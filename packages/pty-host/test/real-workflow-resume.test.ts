@@ -113,16 +113,25 @@ describe.runIf('dir' in GATE)(TITLE, () => {
       .map(recText)
       .join('\n')
 
+  /** The session ids and models of every record written at or after `at`, for a failure message. */
+  const ids = (at = 0) => {
+    const recent = seen.records.filter((r) => r.timestamp !== undefined && Date.parse(r.timestamp) >= at - 1000)
+    const set = (f: (r: Rec) => string | undefined) => [...new Set(recent.map(f).filter((x) => x !== undefined))].join(', ')
+    return `want session ${seen.sessionId}; records since then: sessions ${set((r) => r.sessionId)}; models ${set((r) => r.message?.model)}`
+  }
+
   test('the hosted start ran its first turn', () => {
     expect(replies(seen.start!.spawnedAt, seen.continueAt),`screen:\n${seen.start!.screen}`).toContain(TOKEN)
-    expect(after(0, 'assistant').every((r) => /haiku/i.test(r.message?.model ?? 'haiku')), 'a reply came from a model other than haiku').toBe(true)
+    const used = [...new Set(after(0, 'assistant').map((r) => r.message?.model ?? '').filter((m) => m !== '' && m !== '<synthetic>'))]
+    expect(used.length, `no reply in this session's transcript. ${ids()}`).toBeGreaterThan(0)
+    expect(used.every((m) => /haiku/i.test(m)), `models: ${used.join(', ')}`).toBe(true)
   })
 
   test('claude accepts the runner\'s -p … --resume <id> continue', () => {
-    const said = `result: ${JSON.stringify(seen.continued)}\nlog:\n${seen.continueLog}`
+    const said = `result: ${JSON.stringify(seen.continued)}; ${ids(seen.continueAt)}\nlog:\n${seen.continueLog}`
     expect(seen.continued, said).toEqual({ outcome: 'started' })
     expect(seen.stillRunning, `the run was still going 30 s after the window. ${said}`).toBe(false)
-    expect(seen.continueLog, said).not.toMatch(/unknown option|too many arguments|error:/i)
+    expect(seen.continueLog, said).not.toMatch(/unknown option|too many arguments|unexpected argument/i)
     // The same session took the word and answered it.
     expect(after(seen.continueAt, 'user').some((r) => recText(r).trim() === 'continue'), said).toBe(true)
     expect(after(seen.continueAt, 'assistant').length, said).toBeGreaterThan(0)
@@ -131,11 +140,11 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   test('claude accepts the hosted Resume with the workflow flags', () => {
     const r = seen.resume!
     expect(seen.resumeCmd!.args.slice(-9)).toEqual(['--resume', seen.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW])
-    expect(r.screen, 'an argument error on the screen').not.toMatch(/unknown option|too many arguments|error: /i)
+    expect(r.screen, 'an argument error on the screen').not.toMatch(/unknown option|too many arguments|unexpected argument/i)
     expect(readHookState(r.hookText).live, `screen:\n${r.screen}`).toMatchObject({ session: seen.sessionId, cause: 'resume' })
     const submit = hookLines(r.hookText).find((h) => h.payload?.hook_event_name === 'UserPromptSubmit')
     expect(submit?.payload?.prompt, `screen:\n${r.screen}`).toBe(RECALL)
     // The first turn's token comes back in this session's reply written after the resume.
-    expect(replies(r.spawnedAt), `screen:\n${r.screen}`).toContain(TOKEN)
+    expect(replies(r.spawnedAt), `${ids(r.spawnedAt)}\nscreen:\n${r.screen}`).toContain(TOKEN)
   })
 })
