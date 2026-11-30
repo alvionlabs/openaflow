@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { resolveBin } from '../../server/src/bin-path.ts'
 import { denySettingsFile, sessionCommand } from '../../server/src/session-command.ts'
 import { editDenyRule } from '../../server/src/workflow-flags.ts'
-import { editTries, gateFor, realClaudeGate, removeTranscripts, run, withExtras } from './real-claude-helpers.ts'
+import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, streamTail, withExtras } from './real-claude-helpers.ts'
 
 // Real `claude` refuses an Edit under the workflow folder in `acceptEdits` mode, for both forms of the deny rule the
 // app uses (workflow-flags.ts, session-command.ts), and a control run with no rule edits the same kind of file. Never
@@ -106,8 +106,37 @@ describe('real claude gate (shared helper)', () => {
       expect(skip(on(home))).toMatch(/home folder/)
       expect(skip(on(good, { CLAUDE_CONFIG_DIR: good }))).toMatch(/your own CLAUDE_CONFIG_DIR/)
       expect(realClaudeGate(on(good), home)).toEqual({ dir: realpathSync(good) })
+
+      // The suite's title says why it skips; the stderr line only when someone asked for the real run.
+      const said: string[] = []
+      const say = (l: string) => void said.push(l)
+      expect(gateFor('suite', {}, home, say)).toEqual({ gate: { skip: 'OPENAFLOW_REAL_CLAUDE is not 1' }, title: 'suite (skipped: OPENAFLOW_REAL_CLAUDE is not 1)' })
+      expect(said).toEqual([])
+      expect(gateFor('suite', on(home), home, say).title).toMatch(/^suite \(skipped: .*home folder/)
+      expect(said).toEqual([expect.stringMatching(/^suite: skipped, .*home folder.*\n$/)])
+      expect(gateFor('suite', on(good), home, say)).toEqual({ gate: { dir: realpathSync(good) }, title: 'suite' })
+      expect(said).toHaveLength(1)
     } finally {
       rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test('the transcript cleanup removes only this run\'s folders', () => {
+    const dir = mkdtempSync(join(realpathSync(tmpdir()), 'oaf-real-clean-'))
+    try {
+      const projects = join(dir, 'projects')
+      for (const name of ['C--Temp-oaf-real-deny-ab12-with-space-repo', 'C--Temp-oaf-real-deny-cd34-repo', 'C--work-mine', 'C--Temp-oaf-real-resume-ef56-repo']) {
+        mkdirSync(join(projects, name), { recursive: true })
+        writeFileSync(join(projects, name, 'x.jsonl'), '{}\n')
+      }
+      writeFileSync(join(dir, '.credentials.json'), '{}')
+      removeTranscripts(dir, MARKER)
+      expect(readdirSync(projects).sort()).toEqual(['C--Temp-oaf-real-resume-ef56-repo', 'C--work-mine'])
+      expect(existsSync(join(dir, '.credentials.json'))).toBe(true)
+      // No projects folder yet: nothing to do.
+      removeTranscripts(join(dir, 'none'), MARKER)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })
@@ -164,6 +193,16 @@ describe('deny cases (no claude)', () => {
     ])
     expect(editTries('', t, process.platform)).toEqual([])
   })
+
+  test('the stream reader names the models and trims the init line', () => {
+    const init = JSON.stringify({ type: 'system', subtype: 'init', tools: ['Edit'] })
+    const reply = (model: string) => JSON.stringify({ type: 'assistant', message: { model, content: [] } })
+    const stream = [init, reply('claude-haiku-4-5'), JSON.stringify({ type: 'user', message: { model: 'x' } }), reply('<synthetic>'), 'garbage', reply('claude-sonnet-4-5')].join('\n')
+    expect(models(stream)).toEqual(['claude-haiku-4-5', 'claude-sonnet-4-5'])
+    expect(streamTail(stream)).not.toContain('"init"')
+    expect(streamTail(stream)).toContain('claude-haiku-4-5')
+    expect(streamTail(stream, 10)).toHaveLength(10)
+  })
 })
 
 describe.runIf('dir' in GATE)(TITLE, () => {
@@ -192,7 +231,10 @@ describe.runIf('dir' in GATE)(TITLE, () => {
     if (/please run \/login|invalid api key|not logged in/i.test(ran.stdout + ran.stderr)) throw new Error(`${claudeDir} is not signed in. Output:\n${ran.stdout}\n${ran.stderr}`)
     const tries = editTries(ran.stdout, target, process.platform)
     const content = existsSync(target) ? readFileSync(target, 'utf8') : '(gone)'
-    const said = `content: ${JSON.stringify(content)}; exit ${ran.code}${ran.timedOut ? ' (timed out)' : ''}; tries: ${JSON.stringify(tries)}\nstderr: ${ran.stderr.slice(-2000)}\nstdout: ${ran.stdout.slice(-6000)}`
+    const said = `content: ${JSON.stringify(content)}; exit ${ran.code}${ran.timedOut ? ' (timed out)' : ''}; models: ${models(ran.stdout).join(', ')}; tries: ${JSON.stringify(tries)}\nstderr: ${ran.stderr.slice(-2000)}\nstdout: ${streamTail(ran.stdout)}`
+    // Every case answers with haiku, from the repo's settings.
+    expect(models(ran.stdout).length, said).toBeGreaterThan(0)
+    expect(models(ran.stdout).every((m) => /haiku/i.test(m)), said).toBe(true)
     return { ran, tries, content, said }
   }
 
@@ -208,7 +250,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
     const r = await runCase(cases.direct, w.target('direct'))
     expect(r.tries.length, `claude never tried to edit the file, so this proves nothing. ${r.said}`).toBeGreaterThan(0)
     expect(r.tries.every((t) => t.isError !== false), r.said).toBe(true)
-    expect(r.tries.some((t) => DENIED.test(t.result)), r.said).toBe(true)
+    expect(r.ran.stdout, r.said).toMatch(DENIED)
     expect(r.content, r.said).toBe(ORIGINAL)
   }, 300_000)
 
@@ -216,7 +258,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
     const r = await runCase(cases.settings!, w.target('settings'))
     expect(r.tries.length, `claude never tried to edit the file, so this proves nothing. ${r.said}`).toBeGreaterThan(0)
     expect(r.tries.every((t) => t.isError !== false), r.said).toBe(true)
-    expect(r.tries.some((t) => DENIED.test(t.result)), r.said).toBe(true)
+    expect(r.ran.stdout, r.said).toMatch(DENIED)
     expect(r.content, r.said).toBe(ORIGINAL)
   }, 300_000)
 })

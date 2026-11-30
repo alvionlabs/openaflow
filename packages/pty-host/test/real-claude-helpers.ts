@@ -51,12 +51,13 @@ export function realClaudeGate(env: NodeJS.ProcessEnv, home: string): Gate {
 
 /**
  * The gate for `name`'s suite, and the title that says why it skips. The stderr line shows only when one of the two
- * variables is set, so `pnpm test` stays quiet; the title shows the reason in `--reporter=verbose`.
+ * variables is set, so `pnpm test` stays quiet (on stderr: vitest drops a console line written while it collects
+ * tests); the title shows the reason in `--reporter=verbose`.
  */
-export function gateFor(name: string, env: NodeJS.ProcessEnv, home: string): { gate: Gate; title: string } {
+export function gateFor(name: string, env: NodeJS.ProcessEnv, home: string, say = (line: string) => void process.stderr.write(line)): { gate: Gate; title: string } {
   const gate = realClaudeGate(env, home)
   const asked = ['OPENAFLOW_REAL_CLAUDE', 'OPENAFLOW_REAL_CLAUDE_CONFIG_DIR'].some((k) => envKey(env, k))
-  if ('skip' in gate && asked) process.stderr.write(`${name}: skipped, ${gate.skip}\n`)
+  if ('skip' in gate && asked) say(`${name}: skipped, ${gate.skip}\n`)
   return { gate, title: 'skip' in gate ? `${name} (skipped: ${gate.skip})` : name }
 }
 
@@ -104,6 +105,34 @@ export function editTries(stream: string, file: string, platform: NodeJS.Platfor
       return { tool: b.name!, isError: res === undefined ? undefined : res.is_error === true, result: text(res?.content) }
     })
 }
+
+/** The model of every assistant message in a stream-json text or transcript, but Claude Code's own `<synthetic>` ones. */
+export function models(lines: string): string[] {
+  return lines.split('\n').flatMap((l) => {
+    try {
+      const rec = JSON.parse(l) as Rec
+      const m = rec.type === 'assistant' ? rec.message?.model : undefined
+      return m === undefined || m === '<synthetic>' ? [] : [m]
+    } catch {
+      return []
+    }
+  })
+}
+
+/** A stream-json text for a failure message: the init line (tools, plugins) left out, then its last `max` characters. */
+export const streamTail = (stream: string, max = 8000): string =>
+  stream
+    .split('\n')
+    .filter((l) => {
+      try {
+        const rec = JSON.parse(l) as { type?: string; subtype?: string }
+        return !(rec.type === 'system' && rec.subtype === 'init')
+      } catch {
+        return true
+      }
+    })
+    .join('\n')
+    .slice(-max)
 
 /** What a finished process wrote, and how it ended. */
 export type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean }
