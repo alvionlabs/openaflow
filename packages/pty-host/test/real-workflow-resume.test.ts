@@ -116,8 +116,9 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   }, 600_000)
 
   afterAll(() => {
-    if (root) rmSync(root, { recursive: true, force: true })
-    removeTranscripts(claudeDir, MARKER)
+    if (!root) return
+    rmSync(root, { recursive: true, force: true })
+    removeTranscripts(claudeDir, root)
   })
 
   /** This session's records written at or after `at`, of `type`. */

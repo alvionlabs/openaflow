@@ -125,16 +125,23 @@ describe('real claude gate (shared helper)', () => {
     const dir = mkdtempSync(join(realpathSync(tmpdir()), 'oaf-real-clean-'))
     try {
       const projects = join(dir, 'projects')
-      for (const name of ['C--Temp-oaf-real-deny-ab12-with-space-repo', 'C--Temp-oaf-real-deny-cd34-repo', 'C--work-mine', 'C--Temp-oaf-real-resume-ef56-repo']) {
+      // This run's repo folder, and its parent; another deny run's, still going; a resume run's; the human's own.
+      const ours = ['C--Temp-oaf-real-deny-ab12CD-with-space-repo', 'C--Temp-oaf-real-deny-ab12CD-with-space']
+      const kept = ['C--Temp-oaf-real-deny-cd34EF-with-space-repo', 'C--Temp-oaf-real-resume-ef56GH-with-space-repo', 'C--work-mine']
+      for (const name of [...ours, ...kept]) {
         mkdirSync(join(projects, name), { recursive: true })
         writeFileSync(join(projects, name, 'x.jsonl'), '{}\n')
       }
       writeFileSync(join(dir, '.credentials.json'), '{}')
-      removeTranscripts(dir, MARKER)
-      expect(readdirSync(projects).sort()).toEqual(['C--Temp-oaf-real-resume-ef56-repo', 'C--work-mine'])
+      removeTranscripts(dir, join(tmpdir(), 'oaf-real-deny-ab12CD'))
+      expect(readdirSync(projects).sort()).toEqual([...kept].sort())
       expect(existsSync(join(dir, '.credentials.json'))).toBe(true)
+      // A root with no temp-folder name of its own would match far too much: refused.
+      expect(() => removeTranscripts(dir, join(tmpdir(), MARKER))).toThrow(/not a run's temp folder/)
+      expect(() => removeTranscripts(dir, '')).toThrow(/not a run's temp folder/)
+      expect(readdirSync(projects).sort()).toEqual([...kept].sort())
       // No projects folder yet: nothing to do.
-      removeTranscripts(join(dir, 'none'), MARKER)
+      removeTranscripts(join(dir, 'none'), join(tmpdir(), 'oaf-real-deny-ab12CD'))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -221,8 +228,9 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   })
 
   afterAll(() => {
-    if (root) rmSync(root, { recursive: true, force: true })
-    removeTranscripts(claudeDir, MARKER)
+    if (!root) return
+    rmSync(root, { recursive: true, force: true })
+    removeTranscripts(claudeDir, root)
   })
 
   /** Runs one case and says what it saw, for every assertion's message. */

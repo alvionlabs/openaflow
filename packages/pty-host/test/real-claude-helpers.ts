@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Terminal } from '@xterm/headless'
 import { envKey } from '../../server/src/bin-path.ts'
 import type { SessionCommand } from '../../server/src/session-command.ts'
@@ -277,10 +277,17 @@ export function projectRecords(claudeDir: string, sessionId: string): Rec[] {
 /** The text of a record's message. */
 export const recText = (r: Rec): string => text(r.message?.content)
 
-/** Removes this run's transcript folders: those named with `marker` (the temp folder's prefix), and nothing else in the config folder. */
-export function removeTranscripts(claudeDir: string, marker: string): void {
+/**
+ * Removes this run's transcript folders, and nothing else in the config folder: those whose name holds `root`'s own
+ * temp-folder name (`oaf-real-<kind>-` and mkdtemp's 6 characters) as a whole word. claude names a project folder
+ * after its path with every other character as `-`, so another run's folder, with other characters, stays. A `root`
+ * with no such name throws: a bare prefix would remove every run's folders.
+ */
+export function removeTranscripts(claudeDir: string, root: string): void {
+  const name = basename(root)
+  if (!/^oaf-real-[a-z]+-[A-Za-z0-9]{6}$/.test(name)) throw new Error(`not a run's temp folder: ${JSON.stringify(root)}`)
   const projects = join(claudeDir, 'projects')
   for (const dir of existsSync(projects) ? readdirSync(projects) : []) {
-    if (dir.includes(marker)) rmSync(join(projects, dir), { recursive: true, force: true })
+    if (dir.endsWith(`-${name}`) || dir.includes(`-${name}-`)) rmSync(join(projects, dir), { recursive: true, force: true })
   }
 }
