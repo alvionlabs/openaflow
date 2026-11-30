@@ -35,6 +35,21 @@ const FIRST = `Reply with the token ${TOKEN} only. Use no tools.`
 /** The question the hosted Resume asks: only the first turn's reply holds the answer. */
 const RECALL = 'What exact token did you reply with earlier in this conversation? Answer with that token only.'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** The hosted Resume's flags with the workflow, in order: what `resumeCommand` must end with. */
+const resumeFlags = (sessionId: string) => ['--resume', sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW]
+/** The end of a Resume command's args, as long as `resumeFlags`. */
+const resumeTail = (args: readonly string[]) => args.slice(-10)
+
+describe('resume args (no claude)', () => {
+  test('the hosted Resume ends with the session and the workflow flags', () => {
+    const sessionId = randomUUID()
+    const fake = join(tmpdir(), process.platform === 'win32' ? 'claude.exe' : 'claude')
+    const cmd = resumeCommand({ claude: fake, repo: tmpdir(), sessionId, runMarker: randomUUID(), pluginDir: HOOKS_PLUGIN, workflowDir: WORKFLOW, configDir: join(tmpdir(), 'cfg'), env: {}, platform: process.platform })
+    if (typeof cmd === 'string') throw new Error(cmd)
+    expect(cmd.args).toEqual(resumeFlags(sessionId))
+    expect(resumeTail(cmd.args)).toEqual(resumeFlags(sessionId))
+  })
+})
 
 const seen = {
   sessionId: '',
@@ -139,7 +154,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
 
   test('claude accepts the hosted Resume with the workflow flags', () => {
     const r = seen.resume!
-    expect(seen.resumeCmd!.args.slice(-9)).toEqual(['--resume', seen.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW])
+    expect(resumeTail(seen.resumeCmd!.args)).toEqual(resumeFlags(seen.sessionId))
     expect(r.screen, 'an argument error on the screen').not.toMatch(/unknown option|too many arguments|unexpected argument/i)
     expect(readHookState(r.hookText).live, `screen:\n${r.screen}`).toMatchObject({ session: seen.sessionId, cause: 'resume' })
     const submit = hookLines(r.hookText).find((h) => h.payload?.hook_event_name === 'UserPromptSubmit')
