@@ -59,6 +59,7 @@ stateDiagram-v2
 ## History
 
 - 2026-11-30 · task real-claude-tests · added: `real-workflow-deny.test.ts`, a by-hand real-`claude` proof that both forms of the workflow's Edit deny rule refuse an Edit in `acceptEdits`, with a no-rule control; and the real workflow start's argv pin now expects `--disallowedTools <rule>`.
+- 2026-11-30 · task real-claude-tests · added: `real-workflow-resume.test.ts`, a by-hand real-`claude` proof that a set-up repo's session resumes, with the workflow flags, both through the runner's `-p … --resume <id> continue` and through the hosted Resume's `--resume <id> …`.
 - 2026-11-27 · task pre-v010-fixes fix pass · fixed: a New session or Resume that starts through cmd.exe also gets the workflow's Edit deny rule, from a settings file in the config folder passed with `--settings`; it had `--add-dir` with no rule.
 - 2026-11-27 · task pre-v010-fixes · added: an `Edit(//<workflow>/**)` deny rule (`--disallowedTools`) after the workflow's `--add-dir`, from one builder (`workflow-flags.ts`) for New session, Resume, Continue, and the settings preview, so a session can't change the bundled workflow's files. Not on the cmd.exe start path. The preview quotes words with `( ) * ? [ ]`.
 - 2026-11-24 · task add-dir-workflow · fixed: a set-up repo's session stalled on a read prompt for the bundled workflow's own files. New session, Resume, and the settings preview now add `--add-dir <workflow>` before the workflow's `--plugin-dir`. Proved with real `claude` in `real-workflow-start.test.ts`.
