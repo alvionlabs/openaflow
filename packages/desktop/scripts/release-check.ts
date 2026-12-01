@@ -1,10 +1,12 @@
 // `pnpm release:check <output dir>`: checks a packaged build and starts it. It publishes nothing.
 // Windows: the installer, then it installs it, starts it, and uninstalls it.
 // Linux: the AppImage and latest-linux.yml, then it unpacks it to read it, starts it with temp folders, and ends it.
-// `pnpm release:check --tag=<tag>` checks only the tag against the package version.
+// `pnpm release:check --tag=<tag>` checks only the tag against the package version. release.yml adds `--event=<event>`
+// and `--dispatch-tag=<input>`, so a manual dry run checks its input, or v<package version> (see runTag). On a runner
+// it then writes `tag=<tag>` to GITHUB_OUTPUT.
 // Each failure exits non-zero and names its step.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +31,7 @@ import {
   waitForHealth,
   withInstallLock,
 } from '../src/install-check.ts'
-import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, tagVersion } from '../src/release-rules.ts'
+import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, runTag } from '../src/release-rules.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** The built workflow the packaged copy must match, `.gitkeep` files and empty folders included. */
@@ -162,14 +164,14 @@ async function checkBuild(dir: string): Promise<void> {
 
 async function main(argv: string[]): Promise<void> {
   const args = argv.filter((arg) => arg !== '--')
-  const tag = args.find((arg) => arg.startsWith('--tag='))
-  if (args.length !== 1) throw new StepError('usage: pnpm release:check <output dir>, or pnpm release:check --tag=<tag>')
-  if (tag !== undefined) {
+  if (args.some((arg) => arg.startsWith('--'))) {
     const { version } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')) as { version: string }
-    await step('tag', () => tagVersion(tag.slice('--tag='.length), version))
-    console.log(`openaflow: the tag matches version ${version}`)
+    const tag = await step('tag', () => runTag(args, version))
+    console.log(`openaflow: the tag ${tag} matches version ${version}`)
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`)
     return
   }
+  if (args.length !== 1) throw new StepError('usage: pnpm release:check <output dir>, or pnpm release:check --tag=<tag>')
   // `pnpm --filter … exec` moves into the package folder. INIT_CWD is where the human typed the command.
   await checkBuild(resolve(process.env.INIT_CWD ?? process.cwd(), args[0]!))
 }

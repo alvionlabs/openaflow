@@ -13,6 +13,7 @@ import {
   INSTALLER_FLOOR_BYTES,
   pickAppImage,
   pickInstaller,
+  runTag,
   tagVersion,
 } from './release-rules.ts'
 
@@ -25,6 +26,44 @@ describe('tagVersion', () => {
     for (const bad of ['v1.2', 'v1.2.3-beta', '1.2.3', 'v01.2.3', 'v1.02.3', 'v1.2.03', 'V1.2.3', 'v1.2.3 ', '']) {
       expect(() => tagVersion(bad, bad.replace(/^v/, '')), JSON.stringify(bad)).toThrow(/tag/)
     }
+  })
+})
+
+describe('runTag', () => {
+  const args = (event: string, ref: string, input: string) => [`--tag=${ref}`, `--event=${event}`, `--dispatch-tag=${input}`]
+
+  test('a tag push checks the pushed tag, and ignores any input', () => {
+    expect(runTag(args('push', 'v0.1.0', ''), '0.1.0')).toBe('v0.1.0')
+    expect(runTag(args('push', 'v0.1.0', 'v9.9.9'), '0.1.0')).toBe('v0.1.0')
+    expect(() => runTag(args('push', 'v0.1.1', ''), '0.1.0')).toThrow(/v0\.1\.1.*0\.1\.0/)
+    // An empty ref on a push never falls back to the package version.
+    expect(() => runTag(args('push', '', ''), '0.1.0')).toThrow(/bad tag ""/)
+  })
+
+  test('--tag alone is a tag push, as before', () => {
+    expect(runTag(['--tag=v0.1.0'], '0.1.0')).toBe('v0.1.0')
+    expect(() => runTag(['--tag=v0.2.0'], '0.1.0')).toThrow(/doesn't match/)
+    expect(() => runTag(['--tag='], '0.1.0')).toThrow(/bad tag/)
+  })
+
+  test('a manual run checks its input, or v<package version> when the input is empty', () => {
+    // On a manual run the ref is the branch, never a tag.
+    expect(runTag(args('workflow_dispatch', 'pod-staging', ''), '0.1.0')).toBe('v0.1.0')
+    expect(runTag(args('workflow_dispatch', 'pod-staging', 'v0.1.0'), '0.1.0')).toBe('v0.1.0')
+    expect(() => runTag(args('workflow_dispatch', 'pod-staging', 'v0.2.0'), '0.1.0')).toThrow(/v0\.2\.0.*0\.1\.0/)
+    expect(() => runTag(args('workflow_dispatch', 'v0.1.0', 'pod-staging'), '0.1.0')).toThrow(/bad tag "pod-staging"/)
+    // A ref that is a tag is not used on a manual run: the input or the package version is.
+    expect(runTag(args('workflow_dispatch', 'v0.0.9', ''), '0.1.0')).toBe('v0.1.0')
+  })
+
+  test('any other event, a missing --tag, or a bad argument fails', () => {
+    expect(() => runTag(args('pull_request', 'v0.1.0', ''), '0.1.0')).toThrow(/pull_request/)
+    expect(() => runTag(args('', 'v0.1.0', ''), '0.1.0')).toThrow(/event ""/)
+    expect(() => runTag(['--event=push'], '0.1.0')).toThrow(/--tag/)
+    expect(() => runTag([], '0.1.0')).toThrow(/--tag/)
+    expect(() => runTag(['--tag=v0.1.0', '--tag=v0.1.0'], '0.1.0')).toThrow(/twice/)
+    expect(() => runTag(['--tag=v0.1.0', '--force'], '0.1.0')).toThrow(/--force/)
+    expect(() => runTag(['--tag=v0.1.0', 'packages/desktop/release'], '0.1.0')).toThrow(/packages/)
   })
 })
 
