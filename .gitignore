@@ -9,3 +9,4 @@ coverage/
 .vite/
 *.tsbuildinfo
 CLAUDE.local.md
+.tmp/
