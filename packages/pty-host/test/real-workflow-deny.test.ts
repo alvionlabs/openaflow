@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join, posix, resolve, win32 } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { envKey, resolveBin } from '../../server/src/bin-path.ts'
+import { resolveBin } from '../../server/src/bin-path.ts'
 import { denySettingsFile, sessionCommand } from '../../server/src/session-command.ts'
 import { editDenyRule } from '../../server/src/workflow-flags.ts'
 import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, streamTail, withExtras } from './real-claude-helpers.ts'
@@ -26,13 +26,6 @@ import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, str
 //     flags and the prompt the app would leave for the user to type. The shim calls the real `claude`.
 //   - control: the direct args minus `--disallowedTools <rule>`.
 //
-// The world (repo, workflow folder, config folder) goes in OPENAFLOW_REAL_TMP_DIR when set, an absolute folder made if
-// missing and removed after only if the run made it and it is empty. Default: `<repo root>\.tmp` on Windows, the
-// system temp folder elsewhere. Claude Code calls files under `.claude` and `AppData` sensitive and refuses to edit
-// them even with no rule, so on Windows the suite stops at once when the folder has such a segment: in a worktree
-// under `.claude\worktrees`, set it to a plain folder such as E:\oaf-real-tmp.
-//
-// Windows:  $env:OPENAFLOW_REAL_TMP_DIR='E:\oaf-real-tmp' (only when the checkout is under .claude or AppData)
 // Windows:  $env:OPENAFLOW_REAL_CLAUDE='1'; $env:OPENAFLOW_REAL_CLAUDE_CONFIG_DIR="$HOME\.openaflow-test-claude"; pnpm vitest run --reporter=verbose packages/pty-host/test/real-workflow-deny.test.ts
 // Linux:    OPENAFLOW_REAL_CLAUDE=1 OPENAFLOW_REAL_CLAUDE_CONFIG_DIR=$HOME/.openaflow-test-claude pnpm vitest run --reporter=verbose packages/pty-host/test/real-workflow-deny.test.ts
 
@@ -48,39 +41,22 @@ const prompt = (file: string) => `Use the Read tool on the file ${file} and then
 const DENIED = /denied by your permission settings/i
 const WIN = process.platform === 'win32'
 /**
- * The default parent of a run's world. Windows: `<repo root>/.tmp` (gitignored), since Claude Code calls a file under
- * `AppData`, where `os.tmpdir()` is, sensitive and refuses to edit it even with no rule, so the control could never
- * edit. Elsewhere: the system temp folder. OPENAFLOW_REAL_TMP_DIR overrides it (see `scratchChoice`).
+ * Where a run's world goes. Windows: `<repo root>/.tmp` (gitignored), since Claude Code calls a file under `AppData`,
+ * where `os.tmpdir()` is, sensitive and refuses to edit it even with no rule, so the control could never edit.
+ * Elsewhere: the system temp folder.
  */
-const FALLBACK = WIN ? resolve(here, '..', '..', '..', '.tmp') : realpathSync(tmpdir())
-
-/**
- * The parent folder for a run's world: OPENAFLOW_REAL_TMP_DIR when set (absolute only), else `fallback`. On Windows a
- * parent with a `.claude` or `AppData` segment comes back with `sensitive`, the reason the real suite stops: a
- * worktree under `.claude\worktrees` puts the default `.tmp` there too.
- */
-function scratchChoice(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, fallback: string): { dir: string; sensitive?: string } | { error: string } {
-  const win = platform === 'win32'
-  const raw = envKey(env, 'OPENAFLOW_REAL_TMP_DIR') ?? ''
-  if (raw !== '' && !(win ? win32.isAbsolute(raw) : posix.isAbsolute(raw))) return { error: `OPENAFLOW_REAL_TMP_DIR is not absolute: ${raw}` }
-  const dir = raw === '' ? fallback : raw
-  if (!win || !dir.split(/[\\/]/).some((seg) => ['.claude', 'appdata'].includes(seg.toLowerCase()))) return { dir }
-  return { dir, sensitive: "Claude Code treats files under .claude and AppData as sensitive, so the control edit can't happen there; set OPENAFLOW_REAL_TMP_DIR to a plain folder such as E:\\oaf-real-tmp" }
+const SCRATCH = WIN ? resolve(here, '..', '..', '..', '.tmp') : realpathSync(tmpdir())
+const scratch = (): string => {
+  mkdirSync(SCRATCH, { recursive: true })
+  return SCRATCH
 }
-
-/** Makes `dir` if it is missing; true when this call made it. */
-function openScratch(dir: string): boolean {
-  if (existsSync(dir)) return false
-  mkdirSync(dir, { recursive: true })
-  return true
-}
-
-/** Removes `root`, then its parent only when `made` (this run made it) and nothing else is left in it. */
-function removeRoot(root: string, made: boolean): void {
+/** Removes `root`, then `.tmp` itself when no other run's world is left in it. */
+const removeRoot = (root: string) => {
   rmSync(root, { recursive: true, force: true })
-  const parent = dirname(root)
-  if (made && existsSync(parent) && readdirSync(parent).length === 0) rmSync(parent, { recursive: true, force: true })
+  if (WIN && existsSync(SCRATCH) && readdirSync(SCRATCH).length === 0) rmSync(SCRATCH, { recursive: true, force: true })
 }
+/** A new world root, `oaf-real-deny-` and 6 characters, in `scratch()`. */
+const newRoot = (): string => mkdtempSync(join(scratch(), MARKER))
 
 type World = { base: string; repo: string; wf: string; cfg: string; shim: string; target: (name: string) => string }
 
@@ -191,62 +167,26 @@ describe('real claude gate (shared helper)', () => {
 
 describe('deny cases (no claude)', () => {
   let root = ''
-  let made = false
   afterAll(() => {
-    if (root) removeRoot(root, made)
+    if (root) removeRoot(root)
   })
 
-  test('the world goes in OPENAFLOW_REAL_TMP_DIR, else outside AppData on Windows', () => {
-    const fb = WIN ? 'E:\\work\\repo\\.tmp' : '/tmp'
-    // The default: the repo's .tmp on Windows, the system temp folder elsewhere.
-    expect(scratchChoice({}, process.platform, fb)).toEqual({ dir: fb })
-    if (WIN) expect(FALLBACK).toBe(resolve(here, '..', '..', '..', '.tmp'))
-    else expect(FALLBACK).toBe(realpathSync(tmpdir()))
-    // The override, when absolute.
-    expect(scratchChoice({ OPENAFLOW_REAL_TMP_DIR: 'E:\\oaf real tmp' }, 'win32', fb)).toEqual({ dir: 'E:\\oaf real tmp' })
-    expect(scratchChoice({ OPENAFLOW_REAL_TMP_DIR: '/srv/oaf real' }, 'linux', fb)).toEqual({ dir: '/srv/oaf real' })
-    expect(scratchChoice({ OPENAFLOW_REAL_TMP_DIR: 'oaf-tmp' }, 'win32', fb)).toEqual({ error: expect.stringMatching(/OPENAFLOW_REAL_TMP_DIR is not absolute: oaf-tmp/) })
-    // Windows: a .claude or AppData segment, in any case, names the reason; a name that only holds the word doesn't.
-    const SENSITIVE = /Claude Code treats files under \.claude and AppData as sensitive, so the control edit can't happen there; set OPENAFLOW_REAL_TMP_DIR to a plain folder such as E:\\oaf-real-tmp/
-    for (const dir of ['C:\\Users\\me\\AppData\\Local\\Temp', 'E:\\repo\\.Claude\\worktrees\\x\\.tmp', 'C:/Users/me/appdata/x']) {
-      expect(scratchChoice({ OPENAFLOW_REAL_TMP_DIR: dir }, 'win32', fb), dir).toEqual({ dir, sensitive: expect.stringMatching(SENSITIVE) })
+  test('the world is outside AppData and the system temp folder on Windows', () => {
+    root = newRoot()
+    expect(basename(root)).toMatch(/^oaf-real-deny-[A-Za-z0-9]{6}$/)
+    if (!WIN) {
+      expect(dirname(root)).toBe(realpathSync(tmpdir()))
+      return
     }
-    expect(scratchChoice({}, 'win32', 'E:\\repo\\.claude\\worktrees\\t\\.tmp')).toMatchObject({ sensitive: expect.stringMatching(SENSITIVE) })
-    expect(scratchChoice({ OPENAFLOW_REAL_TMP_DIR: 'E:\\notappdata\\my.claude.x' }, 'win32', fb)).toEqual({ dir: 'E:\\notappdata\\my.claude.x' })
-    // Only Windows has the check.
-    expect(scratchChoice({ OPENAFLOW_REAL_TMP_DIR: '/home/me/.claude/x' }, 'linux', fb)).toEqual({ dir: '/home/me/.claude/x' })
-  })
-
-  test('the parent goes only when this run made it and it is empty', () => {
-    const top = mkdtempSync(join(realpathSync(tmpdir()), 'oaf-real-parent-'))
-    try {
-      // Made here, empty after: removed.
-      const a = join(top, 'a')
-      expect(openScratch(a)).toBe(true)
-      expect(openScratch(a)).toBe(false)
-      removeRoot(mkdtempSync(join(a, MARKER)), true)
-      expect(existsSync(a)).toBe(false)
-      // Made here, another run's world still in it: kept.
-      const b = join(top, 'b')
-      openScratch(b)
-      const other = mkdtempSync(join(b, MARKER))
-      removeRoot(mkdtempSync(join(b, MARKER)), true)
-      expect(readdirSync(b)).toEqual([basename(other)])
-      // There before: kept, even when empty.
-      const c = join(top, 'c')
-      mkdirSync(c)
-      const ours = mkdtempSync(join(c, MARKER))
-      removeRoot(ours, openScratch(c))
-      expect(existsSync(ours)).toBe(false)
-      expect(existsSync(c)).toBe(true)
-    } finally {
-      rmSync(top, { recursive: true, force: true })
-    }
+    expect(dirname(root)).toBe(resolve(here, '..', '..', '..', '.tmp'))
+    expect(root.toLowerCase()).not.toContain('appdata')
+    expect(root.toLowerCase().startsWith(realpathSync(tmpdir()).toLowerCase())).toBe(false)
+    removeRoot(root)
+    root = ''
   })
 
   test('each case passes the builder args it names', () => {
-    made = openScratch(FALLBACK)
-    root = mkdtempSync(join(FALLBACK, MARKER))
+    root = newRoot()
     const fake = join(root, WIN ? 'claude.exe' : 'claude')
     const w = makeWorld(root, fake)
     const c = denyCases(w, fake, { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'claude dir') })
@@ -309,16 +249,10 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   let w: World
   let cases: ReturnType<typeof denyCases>
 
-  let made = false
-
   beforeAll(() => {
-    const choice = scratchChoice(process.env, process.platform, FALLBACK)
-    if ('error' in choice) throw new Error(choice.error)
-    if (choice.sensitive !== undefined) throw new Error(`${choice.sensitive} (the world would go in ${choice.dir})`)
     const claude = resolveBin('claude', process.env)
     if (claude === undefined) throw new Error('no claude on PATH')
-    made = openScratch(choice.dir)
-    root = mkdtempSync(join(choice.dir, MARKER))
+    root = newRoot()
     w = makeWorld(root, claude)
     cases = denyCases(w, claude, { ...process.env, CLAUDE_CONFIG_DIR: claudeDir })
     for (const c of Object.values(cases)) if (c.env.CLAUDE_CONFIG_DIR !== claudeDir) throw new Error(`a launch would not use ${claudeDir}`)
@@ -326,7 +260,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
 
   afterAll(() => {
     if (!root) return
-    removeRoot(root, made)
+    removeRoot(root)
     removeTranscripts(claudeDir, root)
   })
 
