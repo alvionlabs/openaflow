@@ -55,7 +55,7 @@ flowchart TD
 - **Start the app's exe with `windowsHide: false` in a proof.** `windowsHide` starts it with SW_HIDE, and Windows applies that to the first `ShowWindow`, so the window never shows on a sound app. The exe has no console, so nothing extra opens. `hidden-processes.test.ts` allows this only in the files it names. After a failed `installed app runs`, the next tests fail too: that test throws before it stops the app, so the app keeps the lock and later launches exit at once.
 - **Quit and update must never tree-kill.** electron-builder 26.18.1 uses `Stop-Process -Id` or `taskkill /IM`. `build-config.test.ts` fails if a bump adds `taskkill /T`. Hosted sessions end before that, through the quit question; a resumed `claude -p` run must live on.
 - **Restart now's question is unproved on the real path.** No proof drives a packaged app with a feed and a live session: the update proof runs on Windows with no hosted session, and the Electron harness runs unpackaged, with no updater. `update-flow.test.ts` holds the order with fakes.
-- **The workflow has never run on GitHub.** Its launch check on `windows-latest`, `gh release create`, and the GitHub provider are unproved.
+- **The workflow has never run on GitHub.** Its launch check on `windows-latest`, `gh release create`, and the GitHub provider are unproved. A dry run (`gh workflow run release.yml --ref <branch>`) proves all but `gh release create` and the provider, but only once `release.yml` with `workflow_dispatch` is on `main`: GitHub offers a manual run only for a file on the default branch.
 - **Open queue item (before hosting):** no Electron fuses are set, so `ELECTRON_RUN_AS_NODE` still works on the shipped exe.
 - A real install makes `refuseRealInstall` stop every proof. Uninstall first.
 - `pnpm package --test-feed` and `pnpm package --test-hooks` are for proofs only. Never upload their files.
@@ -73,7 +73,7 @@ The app ships the claude-pod version that `packages/workflow/workflow.lock.json`
 
 ### First release: the human's hand-off
 
-1. Set `version` in `packages/desktop/package.json` on the merge target, and merge it.
+1. Set `version` in `packages/desktop/package.json` on the merge target, and merge it. Before the first tag, run the dry run once and watch it pass: `gh workflow run release.yml --ref pod-staging`. It builds and checks both systems and creates no release. It works only after `release.yml` with its `workflow_dispatch` trigger is on `main`; see `pod-docs/codebase-structure.md` (## CI).
 2. Run `git tag v<version>`, then `git push origin v<version>`. Watch the `release` workflow until it passes.
 3. On a machine with no OpenAFlow, download `openaflow-setup-<version>.exe` from Releases, click through SmartScreen (`More info`, `Run anyway`), and open the app from the Start menu.
 4. Set a higher `version`, merge it, and repeat step 2.
@@ -99,3 +99,4 @@ To pull a bad release, delete it on the Releases page, then tag a higher version
 - 2026-11-15 · session-life U2 · Restart now asks the quit question first. Cancel keeps the sessions and the version, as Later does; a confirm ends the sessions, then the restart goes on.
 - 2026-11-24 · default-workflow D1 · the package ships `resources/workflows/claude-pod`, with its notice, its install-check parts, and a `pod-docs` leftover check; the bump step is in the release checklist.
 - 2026-11-24 · default-workflow plan fix · fixed: Setup in the installed app makes the template's empty folders, which the package drops with their `.gitkeep` files; the release check compares the packaged workflow with `dist/claude-pod`.
+- 2026-11-30 · task-release-dry-run · `release.yml` runs by hand as a dry run: both builds, the tag check against an input or `v<version>`, and a new token-free `check-files` job that checks the five file names. Only a pushed tag starts `publish`.

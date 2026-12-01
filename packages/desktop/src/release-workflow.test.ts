@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
@@ -10,9 +12,10 @@ const read = (name: string) => {
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
 }
 
-type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
-type Job = { 'runs-on'?: string; needs?: string | string[]; permissions?: Record<string, string>; env?: unknown; steps?: Step[] }
-type Workflow = { name?: string; on?: Record<string, { tags?: string[]; branches?: string[] }>; permissions?: unknown; env?: unknown; jobs?: Record<string, Job> }
+type Step = { id?: string; name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
+type Job = { 'runs-on'?: string; if?: string; needs?: string | string[]; outputs?: Record<string, string>; permissions?: Record<string, string>; env?: unknown; steps?: Step[] }
+type Input = { description?: string; required?: boolean; default?: unknown; type?: string }
+type Workflow = { name?: string; on?: Record<string, { tags?: string[]; branches?: string[]; inputs?: Record<string, Input> } | null>; permissions?: unknown; env?: unknown; jobs?: Record<string, Job> }
 
 const text = read('release.yml')
 const flow = (parse(text) ?? {}) as Workflow
@@ -20,6 +23,8 @@ const stepsOf = (job: string) => flow.jobs?.[job]?.steps ?? []
 const allSteps = () => Object.keys(flow.jobs ?? {}).flatMap(stepsOf)
 const indexOfRun = (steps: Step[], pattern: RegExp) => steps.findIndex((s) => pattern.test(s.run ?? ''))
 const BUILDS = ['build', 'build-linux'] as const
+/** The one gate in front of a write token: a pushed version tag, never a manual run, even on a tag ref. */
+const TAG_PUSH_ONLY = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
 const uploadPaths = (job: string) =>
   String(stepsOf(job).find((s) => s.uses?.startsWith('actions/upload-artifact@'))?.with?.path ?? '')
     .split('\n')
@@ -27,13 +32,22 @@ const uploadPaths = (job: string) =>
     .filter(Boolean)
     .sort()
 
+/** The tag check's inputs: on a push the tag; on a manual run the event says so, and the input picks the tag. */
+const TAG_ENV = { TAG: '${{ github.ref_name }}', EVENT: '${{ github.event_name }}', DISPATCH_TAG: '${{ inputs.tag }}' }
+
 /** GitHub's filter glob, as far as this file uses it: `[0-9]+` repeats and the rest is literal. */
 const matchesGlob = (glob: string, ref: string) => new RegExp(`^${glob.replaceAll('.', '\\.')}$`).test(ref)
 
 describe('release.yml', () => {
-  test('runs on a version tag only', () => {
+  test('runs on a version tag, or by hand with one optional tag input', () => {
     expect(flow.name).toBe('release')
-    expect(Object.keys(flow.on ?? {})).toEqual(['push'])
+    expect(Object.keys(flow.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch'])
+    const inputs = flow.on?.workflow_dispatch?.inputs ?? {}
+    expect(Object.keys(inputs)).toEqual(['tag'])
+    expect(inputs.tag?.type).toBe('string')
+    expect(inputs.tag?.required).toBe(false)
+    // Empty means v<package version>; see runTag in release-rules.ts.
+    expect(inputs.tag?.default ?? '').toBe('')
     expect(Object.keys(flow.on?.push ?? {})).toEqual(['tags'])
     const globs = flow.on?.push?.tags ?? []
     expect(globs).toHaveLength(1)
@@ -44,7 +58,8 @@ describe('release.yml', () => {
   })
 
   test('each job runs on its system, with Node 22, and pnpm from packageManager', () => {
-    expect(Object.keys(flow.jobs ?? {}).sort()).toEqual(['build', 'build-linux', 'publish'])
+    expect(Object.keys(flow.jobs ?? {}).sort()).toEqual(['build', 'build-linux', 'check-files', 'publish'])
+    expect(flow.jobs?.['check-files']?.['runs-on']).toBe('windows-latest')
     expect(flow.jobs?.build?.['runs-on']).toBe('windows-latest')
     expect(flow.jobs?.['build-linux']?.['runs-on']).toBe('ubuntu-latest')
     expect(flow.jobs?.publish?.['runs-on']).toBe('windows-latest')
@@ -91,6 +106,8 @@ describe('release.yml', () => {
     expect(flow.jobs?.build?.permissions).toEqual({ contents: 'read' })
     expect(flow.jobs?.['build-linux']?.permissions).toEqual({ contents: 'read' })
     expect(flow.jobs?.publish?.permissions).toEqual({ contents: 'write' })
+    // The check of the five files runs on a manual run too, so it holds no token at all.
+    expect(flow.jobs?.['check-files']?.permissions).toEqual({})
     // The token is on one step only: the one that makes the release.
     const tokened = allSteps().filter((s) => /github\.token|secrets\./.test(JSON.stringify(s)))
     expect(tokened).toHaveLength(1)
@@ -99,22 +116,83 @@ describe('release.yml', () => {
     expect(flow.env).toBeUndefined()
     expect(flow.jobs?.publish?.env).toBeUndefined()
     expect(flow.jobs?.build?.env).toBeUndefined()
+    expect(flow.jobs?.['check-files']?.env).toBeUndefined()
     expect(flow.jobs?.['build-linux']?.env).toBeUndefined()
   })
 
-  test('publish waits for both checks', () => {
-    expect([...(flow.jobs?.publish?.needs ?? [])].sort()).toEqual(['build', 'build-linux'])
-    const steps = stepsOf('publish')
-    expect(steps.length).toBeGreaterThan(0)
-    expect(steps.filter((s) => s.uses?.startsWith('actions/checkout@'))).toEqual([])
-    // No code from the repo: only the download and gh itself.
-    expect(steps.filter((s) => /\bpnpm\b|\bnode\b|\btsx\b/.test(s.run ?? ''))).toEqual([])
+  test('only a pushed version tag reaches a write token', () => {
+    const writers = Object.entries(flow.jobs ?? {}).filter(([, job]) => Object.values(job.permissions ?? {}).includes('write'))
+    expect(writers.map(([name]) => name)).toEqual(['publish'])
+    // The gate is on the job, so a manual run never gets the token. A manual run on a tag ref is not a push.
+    for (const [name, job] of writers) expect(job.if, name).toBe(TAG_PUSH_ONLY)
+    for (const step of stepsOf('publish')) expect(step, 'no step-level gate to miss').not.toHaveProperty('if')
+    // The other jobs run on both events.
+    for (const name of [...BUILDS, 'check-files']) expect(flow.jobs?.[name]?.if, name).toBeUndefined()
+    // Only publish names gh release, and nothing else creates a tag or uploads to a release.
+    const releasing = Object.entries(flow.jobs ?? {}).filter(([, job]) => (job.steps ?? []).some((s) => /gh release|git tag|git push|--publish/.test(JSON.stringify(s))))
+    expect(releasing.map(([name]) => name)).toEqual(['publish'])
+  })
+
+  test('publish waits for the check of both builds\' files', () => {
+    expect([...(flow.jobs?.['check-files']?.needs ?? [])].sort()).toEqual(['build', 'build-linux'])
+    expect([flow.jobs?.publish?.needs ?? []].flat()).toEqual(['check-files'])
+    for (const job of ['check-files', 'publish']) {
+      const steps = stepsOf(job)
+      expect(steps.length, job).toBeGreaterThan(0)
+      expect(steps.filter((s) => s.uses?.startsWith('actions/checkout@')), job).toEqual([])
+      // No code from the repo: only the download, PowerShell, and gh itself.
+      expect(steps.filter((s) => /\bpnpm\b|\bnode\b|\btsx\b/.test(s.run ?? '')), job).toEqual([])
+    }
+  })
+
+  test('check-files names the five files a release needs, on both events', () => {
+    const steps = stepsOf('check-files')
+    const download = steps.filter((s) => s.uses?.startsWith('actions/download-artifact@'))
+    expect(download).toHaveLength(1)
+    expect(download[0]?.with).toEqual({ pattern: 'release-files-*', 'merge-multiple': true, path: 'release-files' })
+    // The tag comes from build, which checked it: the pushed tag, or a manual run's input or v<package version>.
+    expect(flow.jobs?.build?.outputs).toEqual({ tag: '${{ steps.tag.outputs.tag }}' })
+    const check = steps.find((s) => s.run !== undefined)
+    expect(check?.env).toEqual({ TAG: '${{ needs.build.outputs.tag }}' })
+    expect(steps.indexOf(check!)).toBeGreaterThan(steps.indexOf(download[0]!))
+
+    /** Runs the step as GitHub runs a pwsh step, in a folder with these files. */
+    const runCheck = (tag: string, names: string[]) => {
+      const work = mkdtempSync(join(tmpdir(), 'openaflow-check-files-'))
+      try {
+        mkdirSync(join(work, 'release-files'))
+        for (const name of names) writeFileSync(join(work, 'release-files', name), 'x')
+        const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${check?.run ?? ''}`], {
+          cwd: work,
+          env: { ...process.env, TAG: tag },
+          encoding: 'utf8',
+          windowsHide: true,
+        })
+        return { status: run.status, output: `${run.stdout}${run.stderr}` }
+      } finally {
+        rmSync(work, { recursive: true, force: true })
+      }
+    }
+    const five = ['openaflow-setup-0.1.0.exe', 'openaflow-setup-0.1.0.exe.blockmap', 'latest.yml', 'openaflow-0.1.0-x86_64.AppImage', 'latest-linux.yml']
+    const good = runCheck('v0.1.0', five)
+    expect(good.status, good.output).toBe(0)
+    for (const [why, tag, names] of [
+      ['one missing', 'v0.1.0', five.slice(1)],
+      ['one more', 'v0.1.0', [...five, 'openaflow-setup-0.0.9.exe']],
+      ['another version', 'v0.1.1', five],
+      ['a wrong name', 'v0.1.0', [...five.slice(0, 4), 'latest-mac.yml']],
+      ['no files', 'v0.1.0', []],
+      ['no tag', '', five],
+    ] as const) {
+      const bad = runCheck(tag, [...names])
+      expect(bad.status, `${why}: ${bad.output}`).not.toBe(0)
+    }
   })
 
   test('build checks and never publishes', () => {
     for (const job of BUILDS) expect(stepsOf(job).filter((s) => /gh release|--publish|GH_TOKEN|GITHUB_TOKEN/.test(JSON.stringify(s))), job).toEqual([])
     const build = stepsOf('build')
-    const tag = indexOfRun(build, /release:check "--tag=\$env:TAG"/)
+    const tag = indexOfRun(build, /^pnpm release:check "--tag=\$env:TAG" "--event=\$env:EVENT" "--dispatch-tag=\$env:DISPATCH_TAG"$/m)
     const verify = indexOfRun(build, /^pnpm verify$/m)
     const pack = indexOfRun(build, /^pnpm package$/m)
     const check = indexOfRun(build, /^pnpm release:check packages\/desktop\/release$/m)
@@ -125,8 +203,9 @@ describe('release.yml', () => {
     expect(check).toBeGreaterThan(pack)
     expect(upload).toBeGreaterThan(check)
     expect(build.filter((s) => /gh release|--publish|GH_TOKEN|GITHUB_TOKEN/.test(JSON.stringify(s)))).toEqual([])
-    // The tag reaches the shell through env, never pasted into a script.
-    expect(build[tag]?.env?.TAG).toBe('${{ github.ref_name }}')
+    // The tag reaches the shell through env, never pasted into a script. So does a manual run's input.
+    expect(build[tag]?.env).toEqual(TAG_ENV)
+    expect(build[tag]?.id).toBe('tag')
     expect(allSteps().filter((s) => (s.run ?? '').includes('${{'))).toEqual([])
   })
 
@@ -140,7 +219,7 @@ describe('release.yml', () => {
     const job = flow.jobs?.['build-linux']
     expect(job?.['runs-on']).toBe('ubuntu-latest')
     const steps = stepsOf('build-linux')
-    const tag = indexOfRun(steps, /^pnpm release:check "--tag=\$TAG"$/m)
+    const tag = indexOfRun(steps, /^pnpm release:check "--tag=\$TAG" "--event=\$EVENT" "--dispatch-tag=\$DISPATCH_TAG"$/m)
     const verify = indexOfRun(steps, /^pnpm verify$/m)
     const pack = indexOfRun(steps, /^pnpm package$/m)
     // Electron's sandbox needs unprivileged user namespaces, which AppArmor limits on Ubuntu 24.04.
@@ -150,7 +229,7 @@ describe('release.yml', () => {
     const order = [tag, verify, pack, sysctl, check, upload]
     expect(order.every((i) => i >= 0), JSON.stringify(order)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
-    expect(steps[tag]?.env?.TAG).toBe('${{ github.ref_name }}')
+    expect(steps[tag]?.env).toEqual(TAG_ENV)
     const install = steps[indexOfRun(steps, /pnpm install --frozen-lockfile/)]
     expect(install?.env?.ELECTRON_SKIP_BINARY_DOWNLOAD).toBe('1')
 

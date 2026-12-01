@@ -1,5 +1,7 @@
-# Starts only when the human pushes a tag v<major>.<minor>.<patch>. `build` checks the Windows installer and
-# `build-linux` the Linux AppImage, each with no write token. `publish` runs no code from the repo.
+# Starts when the human pushes a tag v<major>.<minor>.<patch>, or by hand as a dry run. `build` checks the Windows
+# installer and `build-linux` the Linux AppImage, each with no write token. `check-files` checks the five files with
+# no token. `publish` runs no code from the repo, and only a pushed tag reaches it: a dry run creates no release.
+# Dry run (the file must be on the default branch first): gh workflow run release.yml --ref <branch> [-f tag=v<version>]
 # See pod-docs/codebase-structure.md (## CI).
 name: release
 
@@ -7,6 +9,13 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag to check against the package version. Empty means v<package version>."
+        type: string
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -16,6 +25,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    # The checked tag, for check-files.
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,10 +41,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      # A dry run checks its tag input, or v<package version>, and creates nothing.
       - name: Check the tag against the package version
-        run: pnpm release:check "--tag=$env:TAG"
+        id: tag
+        run: pnpm release:check "--tag=$env:TAG" "--event=$env:EVENT" "--dispatch-tag=$env:DISPATCH_TAG"
         env:
           TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
       - run: pnpm verify
       - run: pnpm package
       - name: Check the installer, install it, and start it
@@ -66,9 +82,11 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - name: Check the tag against the package version
-        run: pnpm release:check "--tag=$TAG"
+        run: pnpm release:check "--tag=$TAG" "--event=$EVENT" "--dispatch-tag=$DISPATCH_TAG"
         env:
           TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
       - run: pnpm verify
       - run: pnpm package
       # Electron's sandbox needs unprivileged user namespaces, which AppArmor limits on Ubuntu 24.04.
@@ -84,8 +102,32 @@ jobs:
             packages/desktop/release/openaflow-*-x86_64.AppImage
             packages/desktop/release/latest-linux.yml
 
-  publish:
+  # Runs on a tag push and on a dry run, with no token: both builds' files, by name, for the checked tag.
+  check-files:
     needs: [build, build-linux]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-files-*
+          merge-multiple: true
+          path: release-files
+      - name: Check the five release files
+        run: |
+          $version = $env:TAG.Substring(1)
+          $expected = @("latest-linux.yml", "latest.yml", "openaflow-$version-x86_64.AppImage", "openaflow-setup-$version.exe", "openaflow-setup-$version.exe.blockmap") | Sort-Object
+          $found = @(Get-ChildItem release-files -File | ForEach-Object Name | Sort-Object)
+          if (($found -join "|") -cne ($expected -join "|")) { throw "expected $($expected -join ', '); got $($found -join ', ')" }
+          Write-Output "release files for v${version}: $($found -join ', ')"
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+
+  # The only job with a write token, and the only one that creates a release. A dry run never starts it, even on a tag ref.
+  publish:
+    needs: [check-files]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
