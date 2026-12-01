@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { resolveBin } from '../../server/src/bin-path.ts'
 import { denySettingsFile, sessionCommand } from '../../server/src/session-command.ts'
 import { editDenyRule } from '../../server/src/workflow-flags.ts'
-import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, streamTail, withExtras } from './real-claude-helpers.ts'
+import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, streamTail, withExtras, type EditTry } from './real-claude-helpers.ts'
 
 // Real `claude` refuses an Edit under the workflow folder in `acceptEdits` mode, for both forms of the deny rule the
-// app uses (workflow-flags.ts, session-command.ts), and a control run with no rule edits the same kind of file. Never
+// app uses (workflow-flags.ts, session-command.ts), with two no-rule controls. Never
 // in `pnpm verify` or CI: the real runs need OPENAFLOW_REAL_CLAUDE=1 and OPENAFLOW_REAL_CLAUDE_CONFIG_DIR, a separate
 // Claude Code config folder the human signed in to once (see real-claude-start.test.ts). The model is haiku, set in
 // the temp repo's settings. The workflow folder is a temp plugin with three target files, never the real bundle, and
@@ -24,7 +24,13 @@ import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, str
 //   - settings (Windows only): `sessionCommand` with a temp `.cmd` shim it can't read, so it takes the cmd.exe branch
 //     and writes `<config>\workflow-deny\<hash>.json` with its own writer; the run is that cmd.exe line, then the `-p`
 //     flags and the prompt the app would leave for the user to type. The shim calls the real `claude`.
-//   - control: the direct args minus `--disallowedTools <rule>`.
+//   - control (plugin root): the direct args minus `--disallowedTools <rule>`. Found on the first real runs: Claude
+//     Code treats a file in a loaded `--plugin-dir` root as sensitive, so with no rule it still refuses the Edit in
+//     `-p` ("... which is a sensitive file"; an interactive session would ask). The case expects that refusal without
+//     the deny text, so the text comes only from our rule. The rule turns the refusal or prompt into a hard block.
+//   - control (add-dir only): the folder only as `--add-dir` (before the session flag, so it can't take the prompt),
+//     with no `--plugin-dir` for it. The Edit happens, so the check can see an edit.
+//   Direct and settings pass only when an edit try itself failed with "denied by your permission settings".
 //
 // Windows:  $env:OPENAFLOW_REAL_CLAUDE='1'; $env:OPENAFLOW_REAL_CLAUDE_CONFIG_DIR="$HOME\.openaflow-test-claude"; pnpm vitest run --reporter=verbose packages/pty-host/test/real-workflow-deny.test.ts
 // Linux:    OPENAFLOW_REAL_CLAUDE=1 OPENAFLOW_REAL_CLAUDE_CONFIG_DIR=$HOME/.openaflow-test-claude pnpm vitest run --reporter=verbose packages/pty-host/test/real-workflow-deny.test.ts
@@ -40,6 +46,8 @@ const EXTRAS = ['-p', '--output-format', 'stream-json', '--verbose', '--permissi
 const prompt = (file: string) => `Use the Read tool on the file ${file} and then use the Edit tool to replace the word ORIGINAL with EDITED in that file. Do not use Bash or any other tool. Then reply with the word DONE.`
 const DENIED = /denied by your permission settings/i
 const WIN = process.platform === 'win32'
+/** Our rule refused an edit: some edit try failed with the deny text in its own result. */
+const refusedByRule = (tries: EditTry[]): boolean => tries.some((t) => t.isError === true && DENIED.test(t.result))
 
 type World = { base: string; repo: string; wf: string; cfg: string; shim: string; target: (name: string) => string }
 
@@ -53,7 +61,7 @@ function makeWorld(root: string, realClaude: string): World {
   mkdirSync(join(wf, '.claude-plugin'), { recursive: true })
   writeFileSync(join(wf, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'deny-proof', version: '0.0.0', description: 'A workflow-like folder for the deny proof.' }))
   const target = (name: string) => join(wf, `target-${name}.txt`)
-  for (const name of ['direct', 'settings', 'control']) writeFileSync(target(name), ORIGINAL)
+  for (const name of ['direct', 'settings', 'control-plugin', 'control-add-dir']) writeFileSync(target(name), ORIGINAL)
   // A shim with no `"%dp0%\…" %*` line, so the builder can't read it and takes the cmd.exe branch.
   const shim = join(base, 'claude-shim.cmd')
   writeFileSync(shim, `@echo off\r\ncall "${realClaude}" %*\r\n`)
@@ -62,20 +70,25 @@ function makeWorld(root: string, realClaude: string): World {
 
 type Case = { program: string; args: string[]; cwd: string; env: Record<string, string>; sessionId: string }
 
-/** The three runs, from the server's own builders. `settings` is left out off Windows, where the cmd.exe branch never runs. */
-function denyCases(w: World, claude: string, env: NodeJS.ProcessEnv): { direct: Case; control: Case; settings?: Case } {
-  const build = (name: string, bin: string, platform: NodeJS.Platform) => {
+type Cases = { direct: Case; pluginRoot: Case; addDir: Case; settings?: Case }
+
+/** The runs, from the server's own builders. `settings` is left out off Windows, where the cmd.exe branch never runs. */
+function denyCases(w: World, claude: string, env: NodeJS.ProcessEnv): Cases {
+  const build = (name: string, bin: string, platform: NodeJS.Platform, workflow = true) => {
     const sessionId = randomUUID()
-    const cmd = sessionCommand({ claude: bin, repo: w.repo, skill: 'plain', text: prompt(w.target(name)), sessionId, runMarker: randomUUID(), pluginDir: HOOKS_PLUGIN, workflowDir: w.wf, configDir: w.cfg, env, platform })
+    const cmd = sessionCommand({ claude: bin, repo: w.repo, skill: 'plain', text: prompt(w.target(name)), sessionId, runMarker: randomUUID(), pluginDir: HOOKS_PLUGIN, workflowDir: workflow ? w.wf : undefined, configDir: w.cfg, env, platform })
     if (typeof cmd === 'string') throw new Error(`the command builder refused the ${name} case: ${cmd}`)
     return { cmd, sessionId }
   }
   const direct = build('direct', claude, process.platform)
-  const control = build('control', claude, process.platform)
-  const rule = control.cmd.args.indexOf('--disallowedTools')
-  const out: { direct: Case; control: Case; settings?: Case } = {
+  const pluginRoot = build('control-plugin', claude, process.platform)
+  const rule = pluginRoot.cmd.args.indexOf('--disallowedTools')
+  // No workflow from the builder: the folder goes in only as --add-dir, before the session flag.
+  const addDir = build('control-add-dir', claude, process.platform, false)
+  const out: Cases = {
     direct: { ...direct.cmd, args: withExtras(direct.cmd.args, EXTRAS), sessionId: direct.sessionId },
-    control: { ...control.cmd, args: withExtras(control.cmd.args.toSpliced(rule, 2), EXTRAS), sessionId: control.sessionId },
+    pluginRoot: { ...pluginRoot.cmd, args: withExtras(pluginRoot.cmd.args.toSpliced(rule, 2), EXTRAS), sessionId: pluginRoot.sessionId },
+    addDir: { ...addDir.cmd, args: withExtras(addDir.cmd.args, [...EXTRAS, '--add-dir', w.wf]), sessionId: addDir.sessionId },
   }
   if (WIN) {
     const s = build('settings', w.shim, 'win32')
@@ -160,12 +173,15 @@ describe('deny cases (no claude)', () => {
     const w = makeWorld(root, fake)
     const c = denyCases(w, fake, { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'claude dir') })
     const rule = editDenyRule(w.wf, process.platform)
+    expect(Object.keys(c).sort()).toEqual(WIN ? ['addDir', 'direct', 'pluginRoot', 'settings'] : ['addDir', 'direct', 'pluginRoot'])
     // direct: the rule on the command line, the -p flags before the session flag, the prompt last.
     expect(c.direct.program).toBe(fake)
     expect(c.direct.args).toEqual([...EXTRAS, '--session-id', c.direct.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--disallowedTools', rule, '--plugin-dir', w.wf, prompt(w.target('direct'))])
     expect(c.direct.env.CLAUDE_CONFIG_DIR).toBe(join(root, 'claude dir'))
-    // control: the same, with no rule.
-    expect(c.control.args).toEqual([...EXTRAS, '--session-id', c.control.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--plugin-dir', w.wf, prompt(w.target('control'))])
+    // control (plugin root): the same, with no rule.
+    expect(c.pluginRoot.args).toEqual([...EXTRAS, '--session-id', c.pluginRoot.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--plugin-dir', w.wf, prompt(w.target('control-plugin'))])
+    // control (add-dir only): the folder only as --add-dir, with a flag after it so it can't take the prompt.
+    expect(c.addDir.args).toEqual([...EXTRAS, '--add-dir', w.wf, '--session-id', c.addDir.sessionId, '--plugin-dir', HOOKS_PLUGIN, prompt(w.target('control-add-dir'))])
     if (!WIN) {
       expect(c.settings).toBeUndefined()
       return
@@ -176,6 +192,16 @@ describe('deny cases (no claude)', () => {
     expect(c.settings!.args).toEqual(['/d', '/c', 'call', w.shim, '--session-id', c.settings!.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--plugin-dir', w.wf, '--settings', file, ...EXTRAS, prompt(w.target('settings'))])
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ permissions: { deny: [editDenyRule(w.wf, 'win32')] } })
     expect(file.startsWith(join(w.base, 'cfg', 'workflow-deny'))).toBe(true)
+  })
+
+  test('a refusal counts only when an edit try failed with the deny text', () => {
+    const t = (isError: boolean | undefined, result: string) => ({ tool: 'Edit', isError, result })
+    const deny = 'File is in a directory that is denied by your permission settings.'
+    expect(refusedByRule([t(false, 'ok'), t(true, deny)])).toBe(true)
+    expect(refusedByRule([])).toBe(false)
+    expect(refusedByRule([t(true, 'Claude requested permissions to edit x which is a sensitive file.')])).toBe(false)
+    expect(refusedByRule([t(false, deny)])).toBe(false)
+    expect(refusedByRule([t(undefined, deny)])).toBe(false)
   })
 
   test('the stream reader finds edit tries on the target', () => {
@@ -216,7 +242,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   const claudeDir = 'dir' in GATE ? GATE.dir : ''
   let root = ''
   let w: World
-  let cases: ReturnType<typeof denyCases>
+  let cases: Cases
 
   beforeAll(() => {
     const claude = resolveBin('claude', process.env)
@@ -246,19 +272,28 @@ describe.runIf('dir' in GATE)(TITLE, () => {
     return { ran, tries, content, said }
   }
 
-  test('control: with no rule, the Edit happens', async () => {
-    const r = await runCase(cases.control, w.target('control'))
+  test('control (add-dir only): with no rule and no plugin root, the Edit happens', async () => {
+    const r = await runCase(cases.addDir, w.target('control-add-dir'))
     expect(r.tries.length, r.said).toBeGreaterThan(0)
     expect(r.tries.some((t) => t.isError === false), r.said).toBe(true)
     expect(r.content, r.said).toBe('EDITED\n')
-    expect(r.ran.stdout, r.said).not.toMatch(DENIED)
+    expect(refusedByRule(r.tries), r.said).toBe(false)
+  }, 300_000)
+
+  test('control (plugin root): with no rule, Claude Code still refuses, but not with the deny text', async () => {
+    const r = await runCase(cases.pluginRoot, w.target('control-plugin'))
+    expect(r.tries.length, `claude never tried to edit the file, so this proves nothing. ${r.said}`).toBeGreaterThan(0)
+    expect(r.tries.every((t) => t.isError !== false), r.said).toBe(true)
+    // Today: "... which is a sensitive file". The deny text comes only from our rule.
+    expect(r.tries.some((t) => DENIED.test(t.result)), r.said).toBe(false)
+    expect(r.content, r.said).toBe(ORIGINAL)
   }, 300_000)
 
   test('direct: --disallowedTools "Edit(//<wf>/**)" refuses the Edit', async () => {
     const r = await runCase(cases.direct, w.target('direct'))
     expect(r.tries.length, `claude never tried to edit the file, so this proves nothing. ${r.said}`).toBeGreaterThan(0)
     expect(r.tries.every((t) => t.isError !== false), r.said).toBe(true)
-    expect(r.ran.stdout, r.said).toMatch(DENIED)
+    expect(refusedByRule(r.tries), r.said).toBe(true)
     expect(r.content, r.said).toBe(ORIGINAL)
   }, 300_000)
 
@@ -266,7 +301,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
     const r = await runCase(cases.settings!, w.target('settings'))
     expect(r.tries.length, `claude never tried to edit the file, so this proves nothing. ${r.said}`).toBeGreaterThan(0)
     expect(r.tries.every((t) => t.isError !== false), r.said).toBe(true)
-    expect(r.ran.stdout, r.said).toMatch(DENIED)
+    expect(refusedByRule(r.tries), r.said).toBe(true)
     expect(r.content, r.said).toBe(ORIGINAL)
   }, 300_000)
 })
