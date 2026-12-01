@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { resolveBin } from '../../server/src/bin-path.ts'
@@ -40,23 +40,6 @@ const EXTRAS = ['-p', '--output-format', 'stream-json', '--verbose', '--permissi
 const prompt = (file: string) => `Use the Read tool on the file ${file} and then use the Edit tool to replace the word ORIGINAL with EDITED in that file. Do not use Bash or any other tool. Then reply with the word DONE.`
 const DENIED = /denied by your permission settings/i
 const WIN = process.platform === 'win32'
-/**
- * Where a run's world goes. Windows: `<repo root>/.tmp` (gitignored), since Claude Code calls a file under `AppData`,
- * where `os.tmpdir()` is, sensitive and refuses to edit it even with no rule, so the control could never edit.
- * Elsewhere: the system temp folder.
- */
-const SCRATCH = WIN ? resolve(here, '..', '..', '..', '.tmp') : realpathSync(tmpdir())
-const scratch = (): string => {
-  mkdirSync(SCRATCH, { recursive: true })
-  return SCRATCH
-}
-/** Removes `root`, then `.tmp` itself when no other run's world is left in it. */
-const removeRoot = (root: string) => {
-  rmSync(root, { recursive: true, force: true })
-  if (WIN && existsSync(SCRATCH) && readdirSync(SCRATCH).length === 0) rmSync(SCRATCH, { recursive: true, force: true })
-}
-/** A new world root, `oaf-real-deny-` and 6 characters, in `scratch()`. */
-const newRoot = (): string => mkdtempSync(join(scratch(), MARKER))
 
 type World = { base: string; repo: string; wf: string; cfg: string; shim: string; target: (name: string) => string }
 
@@ -168,25 +151,11 @@ describe('real claude gate (shared helper)', () => {
 describe('deny cases (no claude)', () => {
   let root = ''
   afterAll(() => {
-    if (root) removeRoot(root)
-  })
-
-  test('the world is outside AppData and the system temp folder on Windows', () => {
-    root = newRoot()
-    expect(basename(root)).toMatch(/^oaf-real-deny-[A-Za-z0-9]{6}$/)
-    if (!WIN) {
-      expect(dirname(root)).toBe(realpathSync(tmpdir()))
-      return
-    }
-    expect(dirname(root)).toBe(resolve(here, '..', '..', '..', '.tmp'))
-    expect(root.toLowerCase()).not.toContain('appdata')
-    expect(root.toLowerCase().startsWith(realpathSync(tmpdir()).toLowerCase())).toBe(false)
-    removeRoot(root)
-    root = ''
+    if (root) rmSync(root, { recursive: true, force: true })
   })
 
   test('each case passes the builder args it names', () => {
-    root = newRoot()
+    root = mkdtempSync(join(realpathSync(tmpdir()), MARKER))
     const fake = join(root, WIN ? 'claude.exe' : 'claude')
     const w = makeWorld(root, fake)
     const c = denyCases(w, fake, { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'claude dir') })
@@ -252,7 +221,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   beforeAll(() => {
     const claude = resolveBin('claude', process.env)
     if (claude === undefined) throw new Error('no claude on PATH')
-    root = newRoot()
+    root = mkdtempSync(join(realpathSync(tmpdir()), MARKER))
     w = makeWorld(root, claude)
     cases = denyCases(w, claude, { ...process.env, CLAUDE_CONFIG_DIR: claudeDir })
     for (const c of Object.values(cases)) if (c.env.CLAUDE_CONFIG_DIR !== claudeDir) throw new Error(`a launch would not use ${claudeDir}`)
@@ -260,7 +229,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
 
   afterAll(() => {
     if (!root) return
-    removeRoot(root)
+    rmSync(root, { recursive: true, force: true })
     removeTranscripts(claudeDir, root)
   })
 
