@@ -41,10 +41,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      # A dry run checks its tag input, or v<package version>, and creates nothing.
+      # A dry run checks its tag input, or v<package version>, and creates nothing. The script reads the three values
+      # from env: pnpm passes extra arguments through a cmd.exe or sh line, where an input would run as a command.
       - name: Check the tag against the package version
         id: tag
-        run: pnpm release:check "--tag=$env:TAG" "--event=$env:EVENT" "--dispatch-tag=$env:DISPATCH_TAG"
+        run: pnpm release:check --tag-from-env
         env:
           TAG: ${{ github.ref_name }}
           EVENT: ${{ github.event_name }}
@@ -82,7 +83,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - name: Check the tag against the package version
-        run: pnpm release:check "--tag=$TAG" "--event=$EVENT" "--dispatch-tag=$DISPATCH_TAG"
+        run: pnpm release:check --tag-from-env
         env:
           TAG: ${{ github.ref_name }}
           EVENT: ${{ github.event_name }}

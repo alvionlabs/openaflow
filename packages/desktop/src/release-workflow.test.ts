@@ -145,46 +145,66 @@ describe('release.yml', () => {
     }
   })
 
-  test(
-    'the Windows tag check passes the checked tag to check-files, on a push and on a manual run',
-    () => {
-      const step = stepsOf('build').find((s) => s.id === 'tag')
-      const { version } = JSON.parse(readFileSync(join(ROOT, 'packages', 'desktop', 'package.json'), 'utf8')) as { version: string }
-      /** Runs the step as GitHub runs a pwsh step, with a temp GITHUB_OUTPUT. */
-      const runTagStep = (env: { TAG: string; EVENT: string; DISPATCH_TAG: string }) => {
-        const work = mkdtempSync(join(tmpdir(), 'openaflow-tag-step-'))
-        try {
-          const output = join(work, 'output')
-          writeFileSync(output, '')
-          const script = `$ErrorActionPreference = 'stop'
-${step?.run ?? ''}
-if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`
-          const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
-            cwd: ROOT,
-            env: { ...process.env, ...env, GITHUB_OUTPUT: output },
-            encoding: 'utf8',
-            windowsHide: true,
-            timeout: 60_000,
-          })
-          return { status: run.status, output: `${run.stdout}${run.stderr}`, written: readFileSync(output, 'utf8') }
-        } finally {
-          rmSync(work, { recursive: true, force: true })
-        }
+  /** Runs a build job's tag step as GitHub runs it (pwsh on Windows, bash on Linux), with a temp GITHUB_OUTPUT. */
+  const runTagStep = (job: (typeof BUILDS)[number], env: { TAG: string; EVENT: string; DISPATCH_TAG: string }) => {
+    const step = stepsOf(job).find((s) => s.name === 'Check the tag against the package version')
+    const work = mkdtempSync(join(tmpdir(), 'openaflow-tag-step-'))
+    try {
+      const output = join(work, 'output')
+      writeFileSync(output, '')
+      const [shell, args] =
+        job === 'build'
+          ? ['pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${step?.run ?? ''}\nif ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`]]
+          : ['bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? '']]
+      const run = spawnSync(shell, args, {
+        cwd: ROOT,
+        env: { ...process.env, ...env, GITHUB_OUTPUT: output },
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 60_000,
+      })
+      return { status: run.status, output: `${run.stdout}${run.stderr}`, written: readFileSync(output, 'utf8') }
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  }
+  const { version } = JSON.parse(readFileSync(join(ROOT, 'packages', 'desktop', 'package.json'), 'utf8')) as { version: string }
+  /** Each tries to run `echo PWNED` through cmd.exe or sh. Run, it prints a line that is only PWNED. */
+  const INJECTIONS = [`v${version}" & echo PWNED & "`, `v${version}"; echo PWNED; "`, '$(echo PWNED)', '`echo PWNED`', `v${version} & echo PWNED`]
+  const RAN = /^\s*PWNED\s*$/m
+
+  const tagStepCases = (job: (typeof BUILDS)[number]) => {
+    const dry = runTagStep(job, { TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: '' })
+    expect(dry.status, dry.output).toBe(0)
+    expect(dry.written).toBe(`tag=v${version}\n`)
+    const wrong = runTagStep(job, { TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: 'v999.0.0' })
+    expect(wrong.status, wrong.output).not.toBe(0)
+    expect(wrong.written).toBe('')
+    const push = runTagStep(job, { TAG: `v${version}`, EVENT: 'push', DISPATCH_TAG: '' })
+    expect(push.status, push.output).toBe(0)
+    expect(push.written).toBe(`tag=v${version}\n`)
+    // The input and a dispatch's branch name are data: they fail the tag check and never run as a command.
+    for (const bad of INJECTIONS) {
+      for (const env of [
+        { TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: bad },
+        { TAG: bad, EVENT: 'workflow_dispatch', DISPATCH_TAG: `v${version}` },
+        { TAG: bad, EVENT: 'push', DISPATCH_TAG: '' },
+      ]) {
+        const run = runTagStep(job, env)
+        const label = `${job} ${JSON.stringify(env)}: ${run.output}`
+        expect(run.output, label).not.toMatch(RAN)
+        // A bad branch name on a dispatch with a good input is not checked: only the input is.
+        if (env.EVENT === 'workflow_dispatch' && env.DISPATCH_TAG === `v${version}`) continue
+        expect(run.status, label).not.toBe(0)
+        expect(run.written, label).toBe('')
       }
-      const dry = runTagStep({ TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: '' })
-      expect(dry.status, dry.output).toBe(0)
-      expect(dry.written).toBe(`tag=v${version}
-`)
-      const wrong = runTagStep({ TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: 'v999.0.0' })
-      expect(wrong.status, wrong.output).not.toBe(0)
-      expect(wrong.written).toBe('')
-      const push = runTagStep({ TAG: `v${version}`, EVENT: 'push', DISPATCH_TAG: '' })
-      expect(push.status, push.output).toBe(0)
-      expect(push.written).toBe(`tag=v${version}
-`)
-    },
-    200_000,
-  )
+    }
+  }
+
+  test('the Windows tag check passes the checked tag to check-files, and runs no input as a command', () => tagStepCases('build'), 600_000)
+
+  // bash on Windows can be the WSL launcher, so the Linux step runs on Linux only (the ubuntu unit job).
+  test.runIf(process.platform === 'linux')('the Linux tag check runs no input as a command', () => tagStepCases('build-linux'), 600_000)
 
   test('check-files names the five files a release needs, on both events', () => {
     const steps = stepsOf('check-files')
@@ -233,7 +253,8 @@ if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`
   test('build checks and never publishes', () => {
     for (const job of BUILDS) expect(stepsOf(job).filter((s) => /gh release|--publish|GH_TOKEN|GITHUB_TOKEN/.test(JSON.stringify(s))), job).toEqual([])
     const build = stepsOf('build')
-    const tag = indexOfRun(build, /^pnpm release:check "--tag=\$env:TAG" "--event=\$env:EVENT" "--dispatch-tag=\$env:DISPATCH_TAG"$/m)
+    // Only env carries the values: pnpm passes arguments through a cmd.exe or sh line.
+    const tag = indexOfRun(build, /^pnpm release:check --tag-from-env$/)
     const verify = indexOfRun(build, /^pnpm verify$/m)
     const pack = indexOfRun(build, /^pnpm package$/m)
     const check = indexOfRun(build, /^pnpm release:check packages\/desktop\/release$/m)
@@ -260,7 +281,7 @@ if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`
     const job = flow.jobs?.['build-linux']
     expect(job?.['runs-on']).toBe('ubuntu-latest')
     const steps = stepsOf('build-linux')
-    const tag = indexOfRun(steps, /^pnpm release:check "--tag=\$TAG" "--event=\$EVENT" "--dispatch-tag=\$DISPATCH_TAG"$/m)
+    const tag = indexOfRun(steps, /^pnpm release:check --tag-from-env$/)
     const verify = indexOfRun(steps, /^pnpm verify$/m)
     const pack = indexOfRun(steps, /^pnpm package$/m)
     // Electron's sandbox needs unprivileged user namespaces, which AppArmor limits on Ubuntu 24.04.

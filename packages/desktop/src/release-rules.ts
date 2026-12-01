@@ -101,6 +101,14 @@ export function pickAppImage(names: string[]): string {
 const TAG_FLAG = /^--(tag|event|dispatch-tag)=(.*)$/s
 
 /**
+ * `runTag`'s arguments from release.yml's env: TAG (the ref name), EVENT (the event name), and DISPATCH_TAG (a manual
+ * run's input). A missing value is empty, so it fails the check: never a push by default.
+ */
+export function tagArgsFromEnv(env: Record<string, string | undefined>): string[] {
+  return [`--tag=${env.TAG ?? ''}`, `--event=${env.EVENT ?? ''}`, `--dispatch-tag=${env.DISPATCH_TAG ?? ''}`]
+}
+
+/**
  * Answers the tag a release run checks, after `tagVersion` passes. The arguments are `--tag=<ref>`, and from
  * release.yml also `--event=<event name>` and `--dispatch-tag=<input>`. With no `--event`, it is a tag push.
  * A tag push checks its own ref, and never the input. A manual run (`workflow_dispatch`) checks the input, or

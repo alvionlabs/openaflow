@@ -1,9 +1,10 @@
 // `pnpm release:check <output dir>`: checks a packaged build and starts it. It publishes nothing.
 // Windows: the installer, then it installs it, starts it, and uninstalls it.
 // Linux: the AppImage and latest-linux.yml, then it unpacks it to read it, starts it with temp folders, and ends it.
-// `pnpm release:check --tag=<tag>` checks only the tag against the package version. release.yml adds `--event=<event>`
-// and `--dispatch-tag=<input>`, so a manual dry run checks its input, or v<package version> (see runTag). On a runner
-// it then writes `tag=<tag>` to GITHUB_OUTPUT.
+// `pnpm release:check --tag=<tag>` checks only the tag against the package version. release.yml runs
+// `pnpm release:check --tag-from-env`, which reads TAG, EVENT, and DISPATCH_TAG from env, so a manual dry run checks
+// its input, or v<package version> (see runTag). The values never go on pnpm's command line: pnpm passes arguments
+// through a cmd.exe or sh line. On a runner it then writes `tag=<tag>` to GITHUB_OUTPUT.
 // Each failure exits non-zero and names its step.
 
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -31,7 +32,7 @@ import {
   waitForHealth,
   withInstallLock,
 } from '../src/install-check.ts'
-import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, runTag } from '../src/release-rules.ts'
+import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, runTag, tagArgsFromEnv } from '../src/release-rules.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** The built workflow the packaged copy must match, `.gitkeep` files and empty folders included. */
@@ -166,7 +167,7 @@ async function main(argv: string[]): Promise<void> {
   const args = argv.filter((arg) => arg !== '--')
   if (args.some((arg) => arg.startsWith('--'))) {
     const { version } = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')) as { version: string }
-    const tag = await step('tag', () => runTag(args, version))
+    const tag = await step('tag', () => runTag(args.length === 1 && args[0] === '--tag-from-env' ? tagArgsFromEnv(process.env) : args, version))
     console.log(`openaflow: the tag ${tag} matches version ${version}`)
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`)
     return

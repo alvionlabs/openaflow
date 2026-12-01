@@ -14,6 +14,7 @@ import {
   pickAppImage,
   pickInstaller,
   runTag,
+  tagArgsFromEnv,
   tagVersion,
 } from './release-rules.ts'
 
@@ -54,6 +55,15 @@ describe('runTag', () => {
     expect(() => runTag(args('workflow_dispatch', 'v0.1.0', 'pod-staging'), '0.1.0')).toThrow(/bad tag "pod-staging"/)
     // A ref that is a tag is not used on a manual run: the input or the package version is.
     expect(runTag(args('workflow_dispatch', 'v0.0.9', ''), '0.1.0')).toBe('v0.1.0')
+  })
+
+  test('the env from release.yml becomes the same arguments, and a missing value fails', () => {
+    expect(tagArgsFromEnv({ TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: '' })).toEqual(args('workflow_dispatch', 'pod-staging', ''))
+    expect(runTag(tagArgsFromEnv({ TAG: 'v0.1.0', EVENT: 'push', DISPATCH_TAG: '' }), '0.1.0')).toBe('v0.1.0')
+    expect(runTag(tagArgsFromEnv({ TAG: 'pod-staging', EVENT: 'workflow_dispatch' }), '0.1.0')).toBe('v0.1.0')
+    // With no EVENT it is not taken as a push.
+    expect(() => runTag(tagArgsFromEnv({ TAG: 'v0.1.0' }), '0.1.0')).toThrow(/event ""/)
+    expect(() => runTag(tagArgsFromEnv({ EVENT: 'push' }), '0.1.0')).toThrow(/bad tag ""/)
   })
 
   test('any other event, a missing --tag, or a bad argument fails', () => {
