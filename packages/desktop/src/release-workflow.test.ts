@@ -145,6 +145,47 @@ describe('release.yml', () => {
     }
   })
 
+  test(
+    'the Windows tag check passes the checked tag to check-files, on a push and on a manual run',
+    () => {
+      const step = stepsOf('build').find((s) => s.id === 'tag')
+      const { version } = JSON.parse(readFileSync(join(ROOT, 'packages', 'desktop', 'package.json'), 'utf8')) as { version: string }
+      /** Runs the step as GitHub runs a pwsh step, with a temp GITHUB_OUTPUT. */
+      const runTagStep = (env: { TAG: string; EVENT: string; DISPATCH_TAG: string }) => {
+        const work = mkdtempSync(join(tmpdir(), 'openaflow-tag-step-'))
+        try {
+          const output = join(work, 'output')
+          writeFileSync(output, '')
+          const script = `$ErrorActionPreference = 'stop'
+${step?.run ?? ''}
+if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`
+          const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
+            cwd: ROOT,
+            env: { ...process.env, ...env, GITHUB_OUTPUT: output },
+            encoding: 'utf8',
+            windowsHide: true,
+            timeout: 60_000,
+          })
+          return { status: run.status, output: `${run.stdout}${run.stderr}`, written: readFileSync(output, 'utf8') }
+        } finally {
+          rmSync(work, { recursive: true, force: true })
+        }
+      }
+      const dry = runTagStep({ TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: '' })
+      expect(dry.status, dry.output).toBe(0)
+      expect(dry.written).toBe(`tag=v${version}
+`)
+      const wrong = runTagStep({ TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: 'v999.0.0' })
+      expect(wrong.status, wrong.output).not.toBe(0)
+      expect(wrong.written).toBe('')
+      const push = runTagStep({ TAG: `v${version}`, EVENT: 'push', DISPATCH_TAG: '' })
+      expect(push.status, push.output).toBe(0)
+      expect(push.written).toBe(`tag=v${version}
+`)
+    },
+    200_000,
+  )
+
   test('check-files names the five files a release needs, on both events', () => {
     const steps = stepsOf('check-files')
     const download = steps.filter((s) => s.uses?.startsWith('actions/download-artifact@'))
