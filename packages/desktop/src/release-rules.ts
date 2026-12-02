@@ -97,3 +97,38 @@ export function pickAppImage(names: string[]): string {
   if (images.length > 1) throw new Error(`more than one AppImage in the output folder: ${images.join(', ')}`)
   return only
 }
+
+const TAG_FLAG = /^--(tag|event|dispatch-tag)=(.*)$/s
+
+/**
+ * `runTag`'s arguments from release.yml's env: TAG (the ref name), EVENT (the event name), and DISPATCH_TAG (a manual
+ * run's input). A missing value is empty, so it fails the check: never a push by default.
+ */
+export function tagArgsFromEnv(env: Record<string, string | undefined>): string[] {
+  return [`--tag=${env.TAG ?? ''}`, `--event=${env.EVENT ?? ''}`, `--dispatch-tag=${env.DISPATCH_TAG ?? ''}`]
+}
+
+/**
+ * Answers the tag a release run checks, after `tagVersion` passes. The arguments are `--tag=<ref>`, and from
+ * release.yml also `--event=<event name>` and `--dispatch-tag=<input>`. With no `--event`, it is a tag push.
+ * A tag push checks its own ref, and never the input. A manual run (`workflow_dispatch`) checks the input, or
+ * `v<package version>` when the input is empty, because its ref is a branch.
+ */
+export function runTag(args: string[], packageVersion: string): string {
+  const flags = new Map<string, string>()
+  for (const arg of args) {
+    const match = TAG_FLAG.exec(arg)
+    if (match === null) throw new Error(`bad argument ${JSON.stringify(arg)}: use --tag=, --event=, and --dispatch-tag=`)
+    if (flags.has(match[1]!)) throw new Error(`--${match[1]} is given twice`)
+    flags.set(match[1]!, match[2]!)
+  }
+  const ref = flags.get('tag')
+  if (ref === undefined) throw new Error('--tag=<tag> is missing')
+  const event = flags.get('event') ?? 'push'
+  let tag: string
+  if (event === 'push') tag = ref
+  else if (event === 'workflow_dispatch') tag = flags.get('dispatch-tag') || `v${packageVersion}`
+  else throw new Error(`release.yml runs on a tag push or a manual run, not on the event ${JSON.stringify(event)}`)
+  tagVersion(tag, packageVersion)
+  return tag
+}
