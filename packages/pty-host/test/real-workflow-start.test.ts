@@ -8,6 +8,7 @@ import { Terminal } from '@xterm/headless'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { envKey, resolveBin } from '../../server/src/bin-path.ts'
 import { sessionCommand, type SessionCommand } from '../../server/src/session-command.ts'
+import { editDenyRule } from '../../server/src/workflow-flags.ts'
 
 // A set-up repo's session with real `claude` (sprint default-workflow §6): the hooks plugin and the bundled
 // claude-pod (`packages/workflow/dist/claude-pod`, made by `pnpm build`), with the server's exact args from `sessionCommand`,
@@ -191,9 +192,9 @@ describe.runIf('dir' in GATE)('real workflow start', () => {
   })
 
   test('bundled workflow writes the state folder', () => {
-    // The server's args: the hooks plugin, the workflow as --add-dir and --plugin-dir, then the prompt. The run above
-    // got past the workflow's own file reads with no prompt, so --add-dir took only the folder, not the prompt.
-    expect(seen.cmd!.args.slice(-7)).toEqual(['--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--plugin-dir', WORKFLOW, `/pod:idea ${IDEA}`])
+    // The server's args: the hooks plugin, the workflow as --add-dir, its Edit deny rule, and --plugin-dir, then the
+    // prompt. The run above got past the workflow's own file reads with no prompt, so --add-dir took only the folder.
+    expect(seen.cmd!.args.slice(-9)).toEqual(['--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW, `/pod:idea ${IDEA}`])
     // The hook file got a SessionStart line, so the hooks plugin loaded beside the workflow.
     expect(hookLines(seen.hookText).some((h) => h.payload?.hook_event_name === 'SessionStart'), `hooks: ${seen.hookText}\nscreen:\n${seen.screen}`).toBe(true)
     // Every new or changed file is under the state folder (claude's own .claude/ aside), and an idea file is one of them.
