@@ -398,6 +398,7 @@ describe('session', () => {
         session.ack(a.link, 100_001)
         await vi.advanceTimersByTimeAsync(30_000)
         expect(pty.calls).toEqual(['pause', 'resume'])
+        a.close() // Only B can pause the pty from here.
         b.send({ type: 'input', id: 'run-1', data: '' })
         session.output('z'.repeat(100_000))
         await settle()
