@@ -550,6 +550,7 @@ _Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. Se
 - **Value in use:** a window port goes stale 30 s after the later of two moments: it went over the 100,000-character limit, and its last message.
 - **Options:** keep this reading of §2; count from the moment it went over only.
 - **From:** queue entry 2026-11-15, sprint session-life, slice H2.
+- **Replaced (2026-12-06, task pty-page-beat):** the page beats on its port, and a port silent for 150 s is dead at any count. No stale rule is left.
 
 ## 2026-11-19 — Session ender edge cases on Linux (agent default — override anytime)
 

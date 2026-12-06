@@ -9,7 +9,7 @@
 
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/headless'
-import { FLOW, sizeOk, STALE_PORT_MS, type HostToWindow } from './protocol.ts'
+import { DEAD_PORT_MS, FLOW, sizeOk, type HostToWindow } from './protocol.ts'
 
 /** The parts of a node-pty process that a session uses. Each may throw once the process has ended. */
 export type SessionPty = { write(data: string): void; resize(cols: number, rows: number): void; pause(): void; resume(): void }
@@ -122,10 +122,10 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   term.loadAddon(serializer)
 
   /**
-   * `overSince`: when its count went over `FLOW.pauseAbove`. `stale`: over, and silent `STALE_PORT_MS` since then
-   * and since its last message, so it no longer holds the pty. Its next message counts it again from 0.
+   * `dead`: the port sent nothing, the page's beat included, for `DEAD_PORT_MS`, so at any count it no longer pauses
+   * the pty or holds a resume. Its next message counts it again from 0.
    */
-  type Attached = { unacked: number; off(): void; overSince?: number; stale: boolean }
+  type Attached = { unacked: number; off(): void; dead: boolean }
   /** Ports that get live data, with the characters they have not acked. */
   const live = new Map<WindowLink, Attached>()
   /** Ports waiting for their replay. A newer attach or a detach replaces or drops the token. */
@@ -135,25 +135,19 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   let exitCode: number | undefined
   let disposed = false
   let paused = false
-  /** While paused: the moment the next port over the limit goes stale. */
-  let staleTimer: ReturnType<typeof setTimeout> | undefined
+  /** While paused: the moment the next port that holds the resume goes dead. */
+  let deadTimer: ReturnType<typeof setTimeout> | undefined
 
-  const staleAt = (link: WindowLink, a: Attached) => Math.max(a.overSince ?? Infinity, link.heardAt()) + STALE_PORT_MS
+  const deadAt = (link: WindowLink) => link.heardAt() + DEAD_PORT_MS
 
   const balance = () => {
-    clearTimeout(staleTimer)
-    staleTimer = undefined
+    clearTimeout(deadTimer)
+    deadTimer = undefined
     if (ended || disposed) return
     const now = Date.now()
-    for (const [link, a] of live) {
-      if (a.unacked <= FLOW.pauseAbove) a.overSince = undefined
-      else {
-        a.overSince ??= now
-        if (now >= staleAt(link, a)) a.stale = true
-      }
-    }
-    const holding = [...live].filter(([, a]) => !a.stale)
-    const counts = holding.map(([, a]) => a.unacked)
+    for (const [link, a] of live) if (now >= deadAt(link)) a.dead = true
+    const counted = [...live].filter(([, a]) => !a.dead)
+    const counts = counted.map(([, a]) => a.unacked)
     if (!paused && counts.some((n) => n > FLOW.pauseAbove)) {
       paused = true
       quietly(() => pty.pause())
@@ -162,8 +156,8 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
       quietly(() => pty.resume())
     }
     if (!paused) return
-    const next = Math.min(...holding.filter(([, a]) => a.overSince !== undefined).map(([link, a]) => staleAt(link, a)))
-    if (Number.isFinite(next)) staleTimer = setTimeout(balance, Math.max(0, next - now))
+    const next = Math.min(...counted.filter(([, a]) => a.unacked >= FLOW.resumeBelow).map(([link]) => deadAt(link)))
+    if (Number.isFinite(next)) deadTimer = setTimeout(balance, Math.max(0, next - now))
   }
 
   const drop = (link: WindowLink) => {
@@ -194,7 +188,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     ended(code) {
       if (ended || disposed) return
       ended = true
-      clearTimeout(staleTimer)
+      clearTimeout(deadTimer)
       term.write('', () => {
         if (disposed) return
         exitCode = code
@@ -221,15 +215,14 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
         }
         const offHeard = link.onHeard(() => {
           const a = live.get(link)
-          if (a === undefined || !a.stale) return
-          a.stale = false
+          if (a === undefined || !a.dead) return
+          a.dead = false
           a.unacked = 0
-          a.overSince = undefined
           balance()
         })
         live.set(link, {
           unacked: 0,
-          stale: false,
+          dead: false,
           off: () => {
             token.off()
             offHeard()
@@ -268,7 +261,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     dispose() {
       if (disposed) return
       disposed = true
-      clearTimeout(staleTimer)
+      clearTimeout(deadTimer)
       for (const link of [...pending.keys(), ...live.keys()]) drop(link)
       term.dispose()
     },

@@ -50,6 +50,8 @@ export type WindowToHost =
   | { type: 'resize'; id: string; cols: number; rows: number }
   /** `chars`: how many characters of `data` the window has written since its last ack. `replay` does not count. */
   | { type: 'ack'; id: string; chars: number }
+  /** Sent every `PAGE_BEAT_MS` while the port is open, with or without a session: it tells a slow page from a dead one. */
+  | { type: 'beat' }
 
 export type HostToWindow =
   | { type: 'replay'; id: string; data: string }
@@ -60,11 +62,27 @@ export type HostToWindow =
 /** Main's message types. A window port that sends one gets `not allowed`. */
 export const MAIN_ONLY: ReadonlySet<string> = new Set(['start', 'kill', 'dispose', 'list', 'snapshot', 'connect', 'flush', 'shutdown'])
 
+/** How often the host tells main it is alive. Not the page's beat: that is `PAGE_BEAT_MS`. */
 export const BEAT_MS = 5_000
-/** A port over `pauseAbove` unacked characters pauses the pty; it resumes once every port is under `resumeBelow`. */
+/**
+ * A port over `pauseAbove` unacked characters pauses the pty; it resumes once every port is under `resumeBelow`.
+ * A dead port (see `DEAD_PORT_MS`) counts toward neither rule.
+ */
 export const FLOW = { pauseAbove: 100_000, resumeBelow: 5_000 }
-/** A port over `FLOW.pauseAbove` that has sent nothing for this long stops holding the pty, until its next message. */
-export const STALE_PORT_MS = 30_000
+/** How often a page sends `beat` on its port, while the port is open and the window shows. */
+export const PAGE_BEAT_MS = 5_000
+/**
+ * The longest gap between a live page's beats when its window is hidden to the tray. Chromium then runs the page's
+ * timers once a minute, from about 1 minute hidden on. Measured in the desktop app on Windows, Electron 45: 59,990 to
+ * 60,012 ms between beats from 79 s to 10 minutes hidden.
+ */
+export const HIDDEN_BEAT_GAP_MS = 60_000
+/**
+ * A port that has sent nothing, beats included, for this long is dead: at any unacked count it no longer pauses the
+ * pty or holds a resume. Its next message counts it again, from 0. Two hidden-window gaps and 30 s more, so a live
+ * hidden page that misses one wake-up still counts.
+ */
+export const DEAD_PORT_MS = 150_000
 /** How often a session's screen file is saved, when its text changed. */
 export const SCREEN_SAVE_MS = 10_000
 /** `flush` answers `flushed` within this, even when a write hangs. */
