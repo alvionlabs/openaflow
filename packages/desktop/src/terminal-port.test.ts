@@ -1,3 +1,5 @@
+import { PAGE_BEAT_MS as HOST_PAGE_BEAT_MS } from '@openaflow/pty-host/protocol'
+import { PAGE_BEAT_MS } from '@openaflow/web/terminal-link'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BridgeCaller } from './folder-bridge.ts'
 import type { StarterEvent, StarterState } from './pty-host-starter.ts'
@@ -314,4 +316,8 @@ describe('the preload side', () => {
       expect(() => readHostState(odd), JSON.stringify(odd)).toThrow(/^forbidden$/)
     }
   })
+})
+
+test("the page beats as often as the host's protocol says", () => {
+  expect(PAGE_BEAT_MS).toBe(HOST_PAGE_BEAT_MS)
 })
