@@ -297,6 +297,131 @@ describe('session', () => {
       expect(pty.calls).toHaveLength(5)
     })
 
+    describe('stale port under the pause limit', () => {
+      // Two ports; A goes over and pauses the session; B holds `held` characters and then goes silent.
+      async function pausedWith(held: number) {
+        vi.useFakeTimers()
+        const t = setup()
+        const settle = () => vi.advanceTimersByTimeAsync(0)
+        const [a, b] = [t.window(), t.window()]
+        t.session.attach(a.link)
+        t.session.attach(b.link)
+        await settle()
+        t.session.output('x'.repeat(held))
+        await settle()
+        t.session.output('y'.repeat(100_001 - held))
+        await settle()
+        // Both ports are at 100,001 now; B acks down to `held`, A acks to 0.
+        b.send({ type: 'ack' })
+        t.session.ack(b.link, 100_001 - held)
+        expect(t.pty.calls).toEqual(['pause'])
+        return { ...t, a, b, settle }
+      }
+
+      test('a silent port at 40,000 blocks the resume until it is stale, 30 s after its last message', async () => {
+        const { session, a, pty } = await pausedWith(40_000)
+        await vi.advanceTimersByTimeAsync(10_000)
+        a.send({ type: 'ack' })
+        session.ack(a.link, 100_001)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(19_900)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(100)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a port that acks down to 50,000 and goes silent is stale after 30 s', async () => {
+        vi.useFakeTimers()
+        const { session, window, pty } = setup()
+        const w = window()
+        session.attach(w.link)
+        await vi.advanceTimersByTimeAsync(0)
+        session.output('x'.repeat(100_001))
+        await vi.advanceTimersByTimeAsync(0)
+        expect(pty.calls).toEqual(['pause'])
+        w.send({ type: 'ack' })
+        session.ack(w.link, 50_001)
+        await vi.advanceTimersByTimeAsync(29_900)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(100)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a silent port under 5,000 never blocks a resume', async () => {
+        const { session, a, pty } = await pausedWith(4_999)
+        session.ack(a.link, 100_001)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a silent port at exactly 5,000 holds the pty, then goes stale', async () => {
+        const { session, a, pty } = await pausedWith(5_000)
+        session.ack(a.link, 100_001)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a port at exactly 100,000 does not pause, and nothing goes stale when not paused', async () => {
+        vi.useFakeTimers()
+        const { session, window, pty } = setup()
+        const w = window()
+        session.attach(w.link)
+        await vi.advanceTimersByTimeAsync(0)
+        session.output('x'.repeat(100_000))
+        await vi.advanceTimersByTimeAsync(0)
+        expect(pty.calls).toEqual([])
+        // Silent for a minute at 100,000, then 1 more: it pauses, and is not already stale.
+        await vi.advanceTimersByTimeAsync(60_000)
+        session.output('y')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(29_900)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(100)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a message just before 30 s restarts the timer', async () => {
+        const { session, a, b, pty } = await pausedWith(40_000)
+        session.ack(a.link, 100_001)
+        await vi.advanceTimersByTimeAsync(29_900)
+        b.send({ type: 'ack' })
+        session.ack(b.link, 1_000) // 39,000: still held.
+        await vi.advanceTimersByTimeAsync(29_900)
+        expect(pty.calls).toEqual(['pause'])
+        await vi.advanceTimersByTimeAsync(100)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a stale port that speaks again counts again from 0', async () => {
+        const { session, a, b, pty, settle } = await pausedWith(40_000)
+        session.ack(a.link, 100_001)
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+        b.send({ type: 'input', id: 'run-1', data: '' })
+        session.output('z'.repeat(100_000))
+        await settle()
+        expect(pty.calls).toEqual(['pause', 'resume'])
+        session.output('z')
+        await settle()
+        expect(pty.calls).toEqual(['pause', 'resume', 'pause'])
+      })
+
+      test('a pending stale timer does nothing after the session ends or is disposed', async () => {
+        const ended = await pausedWith(40_000)
+        ended.session.ack(ended.a.link, 100_001)
+        ended.session.ended(0)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(ended.pty.calls).toEqual(['pause'])
+        const disposed = await pausedWith(40_000)
+        disposed.session.ack(disposed.a.link, 100_001)
+        disposed.session.dispose()
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(disposed.pty.calls).toEqual(['pause'])
+        expect(vi.getTimerCount()).toBe(0)
+      })
+    })
+
     test('a paused session that ends never resumes', async () => {
       const { session, window, settled, pty } = setup()
       const a = window()

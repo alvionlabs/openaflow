@@ -61,9 +61,15 @@ export type HostToWindow =
 export const MAIN_ONLY: ReadonlySet<string> = new Set(['start', 'kill', 'dispose', 'list', 'snapshot', 'connect', 'flush', 'shutdown'])
 
 export const BEAT_MS = 5_000
-/** A port over `pauseAbove` unacked characters pauses the pty; it resumes once every port is under `resumeBelow`. */
+/**
+ * A port over `pauseAbove` unacked characters pauses the pty; it resumes once every port is under `resumeBelow`.
+ * A port that is stale (see `STALE_PORT_MS`) does not count for either rule.
+ */
 export const FLOW = { pauseAbove: 100_000, resumeBelow: 5_000 }
-/** A port over `FLOW.pauseAbove` that has sent nothing for this long stops holding the pty, until its next message. */
+/**
+ * While the session is paused, a port at `FLOW.resumeBelow` unacked characters or more that has sent nothing for
+ * this long, since it reached that count and since the pause, stops holding the pty, until its next message.
+ */
 export const STALE_PORT_MS = 30_000
 /** How often a session's screen file is saved, when its text changed. */
 export const SCREEN_SAVE_MS = 10_000

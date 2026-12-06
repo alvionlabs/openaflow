@@ -122,10 +122,11 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   term.loadAddon(serializer)
 
   /**
-   * `overSince`: when its count went over `FLOW.pauseAbove`. `stale`: over, and silent `STALE_PORT_MS` since then
-   * and since its last message, so it no longer holds the pty. Its next message counts it again from 0.
+   * `heldSince`: when its count reached `FLOW.resumeBelow`; it clears when the count drops under. `stale`: the session
+   * is paused, the count is at `FLOW.resumeBelow` or more, and the port has been silent `STALE_PORT_MS` since
+   * `heldSince`, since its last message, and since the pause, so it no longer holds the pty. Its next message counts it again from 0.
    */
-  type Attached = { unacked: number; off(): void; overSince?: number; stale: boolean }
+  type Attached = { unacked: number; off(): void; heldSince?: number; stale: boolean }
   /** Ports that get live data, with the characters they have not acked. */
   const live = new Map<WindowLink, Attached>()
   /** Ports waiting for their replay. A newer attach or a detach replaces or drops the token. */
@@ -135,10 +136,12 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   let exitCode: number | undefined
   let disposed = false
   let paused = false
-  /** While paused: the moment the next port over the limit goes stale. */
+  /** When the session last paused: no port goes stale from silence that came before it. */
+  let pausedAt = 0
+  /** While paused: the moment the next port at `FLOW.resumeBelow` or more goes stale. */
   let staleTimer: ReturnType<typeof setTimeout> | undefined
 
-  const staleAt = (link: WindowLink, a: Attached) => Math.max(a.overSince ?? Infinity, link.heardAt()) + STALE_PORT_MS
+  const staleAt = (link: WindowLink, a: Attached) => Math.max(a.heldSince ?? Infinity, link.heardAt(), pausedAt) + STALE_PORT_MS
 
   const balance = () => {
     clearTimeout(staleTimer)
@@ -146,23 +149,24 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     if (ended || disposed) return
     const now = Date.now()
     for (const [link, a] of live) {
-      if (a.unacked <= FLOW.pauseAbove) a.overSince = undefined
+      if (a.unacked < FLOW.resumeBelow) a.heldSince = undefined
       else {
-        a.overSince ??= now
-        if (now >= staleAt(link, a)) a.stale = true
+        a.heldSince ??= now
+        if (paused && now >= staleAt(link, a)) a.stale = true
       }
     }
     const holding = [...live].filter(([, a]) => !a.stale)
     const counts = holding.map(([, a]) => a.unacked)
     if (!paused && counts.some((n) => n > FLOW.pauseAbove)) {
       paused = true
+      pausedAt = now
       quietly(() => pty.pause())
     } else if (paused && counts.every((n) => n < FLOW.resumeBelow)) {
       paused = false
       quietly(() => pty.resume())
     }
     if (!paused) return
-    const next = Math.min(...holding.filter(([, a]) => a.overSince !== undefined).map(([link, a]) => staleAt(link, a)))
+    const next = Math.min(...holding.filter(([, a]) => a.heldSince !== undefined).map(([link, a]) => staleAt(link, a)))
     if (Number.isFinite(next)) staleTimer = setTimeout(balance, Math.max(0, next - now))
   }
 
@@ -224,7 +228,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
           if (a === undefined || !a.stale) return
           a.stale = false
           a.unacked = 0
-          a.overSince = undefined
+          a.heldSince = undefined
           balance()
         })
         live.set(link, {
