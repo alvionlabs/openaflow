@@ -28,8 +28,8 @@ export type WindowLink = {
   onClose(fn: () => void): () => void
   /** When the port last sent a message, or was linked. */
   heardAt(): number
-  /** Called on each message from the port, before it is handled. */
-  onHeard(fn: () => void): () => void
+  /** Called on each message from the port, before it is handled, with when the port spoke before this message. */
+  onHeard(fn: (before: number) => void): () => void
 }
 
 export type Session = {
@@ -52,12 +52,13 @@ export type Session = {
 /** Wraps a window port. Call it once per port; it starts the port, as Electron's ports need. */
 export function linkPort(port: WindowPort, onMessage: (data: unknown) => void): WindowLink {
   const closeFns = new Set<() => void>()
-  const heardFns = new Set<() => void>()
+  const heardFns = new Set<(before: number) => void>()
   let closed = false
   let heardAt = Date.now()
   port.on('message', (e) => {
+    const before = heardAt
     heardAt = Date.now()
-    for (const fn of [...heardFns]) fn()
+    for (const fn of [...heardFns]) fn(before)
     onMessage(e?.data)
   })
   port.on('close', () => {
@@ -213,9 +214,10 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
           link.post({ type: 'exit', id, exitCode })
           return
         }
-        const offHeard = link.onHeard(() => {
+        const offHeard = link.onHeard((before) => {
           const a = live.get(link)
-          if (a === undefined || !a.dead) return
+          // Dead also when no check ran during the silence: a session that is not paused has no timer.
+          if (a === undefined || (!a.dead && Date.now() - before < DEAD_PORT_MS)) return
           a.dead = false
           a.unacked = 0
           balance()

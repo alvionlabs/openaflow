@@ -373,6 +373,25 @@ describe('session', () => {
         expect(pty.calls).toEqual(['pause', 'resume', 'pause'])
       })
 
+      test('a port silent for DEAD_PORT_MS while nothing ran counts from 0 when it speaks again', async () => {
+        vi.useFakeTimers()
+        const { session, window, pty } = setup()
+        const w = window()
+        session.attach(w.link)
+        await settle()
+        session.output('x'.repeat(90_000))
+        await settle()
+        // Silent past DEAD_PORT_MS with no output, so nothing checked it in between.
+        await pass(DEAD_PORT_MS)
+        w.send({ type: 'beat' })
+        session.output('y'.repeat(10_001))
+        await settle()
+        expect(pty.calls).toEqual([])
+        session.output('z'.repeat(90_000))
+        await settle()
+        expect(pty.calls).toEqual(['pause'])
+      })
+
       test('a beat just before DEAD_PORT_MS keeps the port alive', async () => {
         const { a, b, pty } = await pausedWith(40_000)
         await pass(DEAD_PORT_MS - 100, [a])
