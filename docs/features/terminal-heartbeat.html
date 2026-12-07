@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a feature reference for engineers, short and exact, with a plain story first
-   IDEA an engineering datasheet page read top to bottom: story, words, problem, fix, behavior table, example, maintainer notes
+   IDEA an engineering datasheet page read top to bottom: story, words, how it works, behavior table, example, links for maintainers
    PICTURE the link diagram (Terminal tab → pty host → claude) and a beat timeline with a step-by-step caption
    COLOUR white, ink #121212, red #e3120b for dead/limits, slate #2e6f8e for alive, pale #e3ecf0 panels
    TYPE Source Serif 4 600 display + Inter
@@ -68,6 +68,8 @@ h3{font:600 18px/1.3 Inter,sans-serif;margin:28px 0 10px}
 .maint{border-top:2px solid var(--ink);margin-top:48px;padding-top:4px}
 .maint>.col>h2:first-child{margin-top:20px}
 .maint .sub{color:var(--mute);margin:0 0 8px}
+ul.after{margin-top:16px}
+a{color:var(--slate)}
 p{margin:0 0 12px}
 ul{margin:0 0 12px;padding-left:20px}
 li{margin-bottom:6px}
@@ -111,18 +113,25 @@ code{font-size:14px;overflow-wrap:anywhere}
 </dl>
 </section>
 
-<h2>The problem it solves</h2>
-<p>When claude prints faster than the Terminal tab can draw, the pty host pauses claude. It resumes claude when the Terminal tab is less than 5,000 characters behind. This brake keeps memory use bounded.</p>
-<p>Before this feature, the Terminal tab sent messages only to confirm text, to send your typing, or to resize. So when it was silent, the pty host could not tell whether it was slow or dead.</p>
-<p>If the link died without a close signal while the Terminal tab was 5,000–100,000 characters behind, the pty host waited forever. Claude froze, and only a restart helped.</p>
+<h2>How it works</h2>
+<p>You never see the heartbeat. It only matters when a link dies.</p>
+</div>
 
-<h2>How the heartbeat fixes it</h2>
-<ul>
-<li>The Terminal tab sends a heartbeat every 5 s while its link is open.</li>
-<li>Any message from the link (a heartbeat, a confirm, your typing, a resize) resets the link's silence clock.</li>
-<li>After 150 s with no message, the link is <span class="bad">dead</span>. The pty host no longer waits for it, however far behind it is.</li>
-<li>If claude is paused, it continues as soon as the last link it waited for is dead.</li>
-<li>If a dead link sends a message again, the pty host counts it again, as 0 behind.</li>
+<section class="pic" aria-label="How the heartbeat flows">
+<div class="flow">
+<div class="box"><b>Terminal tab</b><span>what you see</span></div>
+<div class="arr beat">heartbeat every 5 s<br>+ confirms, typing</div>
+<div class="box"><b>pty host</b><span>pauses, resumes, keeps a copy</span></div>
+<div class="arr">runs</div>
+<div class="box"><b>claude</b><span>never sees the heartbeat</span></div>
+</div>
+</section>
+
+<div class="col">
+<ul class="after">
+<li>When claude prints faster than the Terminal tab can draw, the pty host pauses claude until the tab is less than 5,000 characters behind.</li>
+<li>The Terminal tab sends a heartbeat every 5 s. Any message from it resets its silence clock.</li>
+<li>After 150 s with no message, the link is <span class="bad">dead</span>: the pty host stops waiting for it, and claude continues. Before this feature, a dead link kept claude paused for good.</li>
 </ul>
 
 <h2>Slow or dead: what the pty host does</h2>
@@ -140,15 +149,6 @@ code{font-size:14px;overflow-wrap:anywhere}
 </table>
 </div>
 
-<section class="pic" aria-label="How the heartbeat flows">
-<div class="flow">
-<div class="box"><b>Terminal tab</b><span>what you see</span></div>
-<div class="arr beat">heartbeat every 5 s<br>+ confirms, typing</div>
-<div class="box"><b>pty host</b><span>pauses, resumes, keeps a copy</span></div>
-<div class="arr">runs</div>
-<div class="box"><b>claude</b><span>never sees the heartbeat</span></div>
-</div>
-</section>
 
 <div class="col">
 <h2>Example: the link dies while claude is paused</h2>
@@ -180,47 +180,8 @@ code{font-size:14px;overflow-wrap:anywhere}
 <section class="maint" aria-label="For maintainers">
 <div class="col">
 <h2>For maintainers</h2>
-<p class="sub">Constants, files, edge cases, and what is still open.</p>
-<h3>Constants</h3>
-</div>
-<div class="scroll">
-<table>
-<thead><tr><th>Name</th><th>Value</th><th>Meaning</th></tr></thead>
-<tbody>
-<tr><td><code>PAGE_BEAT_MS</code></td><td class="n">5 s</td><td>How often the Terminal tab sends a heartbeat (<code>{ type: 'beat' }</code>)</td></tr>
-<tr><td><code>HIDDEN_BEAT_GAP_MS</code></td><td class="n">60 s</td><td>Measured gap between heartbeats in a hidden window</td></tr>
-<tr><td><code>DEAD_PORT_MS</code></td><td class="n">150 s</td><td>Silence before a link is dead</td></tr>
-<tr><td><code>FLOW.pauseAbove</code></td><td class="n">100,000</td><td>Characters behind that pause claude</td></tr>
-<tr><td><code>FLOW.resumeBelow</code></td><td class="n">5,000</td><td>Every live link must be less than this to resume</td></tr>
-</tbody>
-</table>
-</div>
-
-<div class="col">
-<h3>Where it lives</h3>
-<ul>
-<li><code>packages/web/src/terminal-link.ts</code>: the Terminal tab's heartbeat timer</li>
-<li><code>packages/pty-host/src/service.ts</code>: accepts <code>beat</code> before the session-id check</li>
-<li><code>packages/pty-host/src/session.ts</code>: the dead-link rule in <code>balance()</code></li>
-<li><code>packages/pty-host/src/protocol.ts</code>: the constants</li>
-</ul>
-
-<h3>Edge cases</h3>
-<ul>
-<li><b>Window reload or pty host restart:</b> the Terminal tab gets a new link and sends heartbeats only on it. The heartbeats on the old link stop.</li>
-<li><b>Laptop sleep longer than 150 s:</b> every link reads dead at the first check, then counts again at its next heartbeat. It recovers on its own.</li>
-<li><b>Heartbeat with no session open:</b> harmless. The pty host sends no error.</li>
-</ul>
-
-<h3>Your decision</h3>
-<p class="note">A dead link can hold claude for up to 150 s. The other choice is <code>backgroundThrottling: false</code> on the app window, which allows a short limit but uses CPU while the app is in the tray. Value in use: 150 s.</p>
-
-<h3>Still to check</h3>
-<ul>
-<li>Measure the hidden-window heartbeat gap on Linux before shipping there. A gap of more than 75 s would mark a live hidden Terminal tab as dead.</li>
-<li><code>PAGE_BEAT_MS</code> is written in two packages. A test in <code>terminal-port.test.ts</code> keeps the two values equal.</li>
-<li>The original hang was found by reading the code. Tests prove the fix; nobody has reproduced the hang in the app.</li>
-</ul>
+<p>The constants, source files, and edge cases live in one place: <a href="../../pod-docs/feature-details/terminal-host.md">pod-docs/feature-details/terminal-host.md</a> (Flow control, Window port, and Watch out). The open decision (150 s or no background throttling) and the Linux check are in <a href="../../pod-docs/handoff-queue.md">pod-docs/handoff-queue.md</a>.</p>
+<p>A step-through example: <a href="terminal-heartbeat-example.html">terminal-heartbeat-example.html</a>.</p>
 </div>
 </section>
 </main>
