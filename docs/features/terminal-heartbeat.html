@@ -7,13 +7,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE work: a feature reference for engineers, short and exact
-   IDEA an engineering datasheet page read top to bottom: words, problem, fix, example, details
+/* VOICE work: a feature reference for engineers, short and exact, with a plain story first
+   IDEA an engineering datasheet page read top to bottom: story, words, problem, fix, behavior table, example, maintainer notes
    PICTURE the link diagram (Terminal tab → pty host → claude) and a beat timeline with a step-by-step caption
    COLOUR white, ink #121212, red #e3120b for dead/limits, slate #2e6f8e for alive, pale #e3ecf0 panels
    TYPE Source Serif 4 600 display + Inter
    LAYOUT one reading column of up to 760px; tables and the picture may use the full 1100px */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#56616b,#9aa7b0);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d4);--panel:light-dark(#e3ecf0,#18262e);--rule:light-dark(#c9d5db,#2b3d47);--card:light-dark(#ffffff,#0f1a20)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#46505a,#b9c4cc);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d4);--panel:light-dark(#e3ecf0,#18262e);--rule:light-dark(#c9d5db,#2b3d47);--card:light-dark(#ffffff,#0f1a20)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -22,8 +22,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-u
 .tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:3px 10px;margin-bottom:14px}
 h1{font:600 clamp(32px,4.6vw,48px)/1.06 "Source Serif 4",Georgia,serif;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
 .lede{margin:0;font-size:17px}
-.meta{font-size:14px;color:var(--mute);margin-top:10px}
-.words{background:var(--panel);padding:16px 20px;margin-top:22px}
+.meta{font-size:15px;color:var(--mute);margin-top:10px}
+.eli5{border:2px solid var(--slate);padding:18px 22px;margin-top:24px}
+.eli5 h2{margin:0 0 10px;font-size:22px}
+.eli5 p{margin:0 0 10px}
+.eli5 p:last-child{margin:0}
+.words{background:var(--panel);padding:16px 20px;margin-top:16px}
 .words h2{font:600 15px/1.3 Inter,sans-serif;margin:0 0 8px}
 .words dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:16px}
 .words dt{font-weight:600}
@@ -34,37 +38,41 @@ h1{font:600 clamp(32px,4.6vw,48px)/1.06 "Source Serif 4",Georgia,serif;letter-sp
 .flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);align-items:center;gap:8px}
 .box{background:var(--card);border:1px solid var(--rule);padding:12px 14px;text-align:center}
 .box b{display:block;font-size:15px}
-.box span{font-size:14px;color:var(--mute)}
-.arr{position:relative;text-align:center;font-size:14px;color:var(--mute);padding-bottom:12px}
+.box span{font-size:15px;color:var(--mute)}
+.arr{position:relative;text-align:center;font-size:15px;color:var(--mute);padding-bottom:12px}
 .arr::after{content:"";position:absolute;left:4px;right:4px;bottom:0;height:2px;background:currentColor}
 .arr::before{content:"";position:absolute;right:0;bottom:-4px;border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
 .arr.beat{color:var(--slate);font-weight:600}
-.strip{position:relative;height:46px;background:var(--card);border:1px solid var(--rule)}
-.tick{position:absolute;bottom:0;width:2px;height:62%;background:var(--slate);transform:translateX(-1px)}
+.strip{position:relative;height:50px;background:var(--card);border:1px solid var(--rule)}
+.tick{position:absolute;bottom:0;width:2px;height:58%;background:var(--slate);transform:translateX(-1px)}
 .hatch{position:absolute;top:8px;height:10px;background:repeating-linear-gradient(135deg,var(--red) 0 4px,transparent 4px 8px);opacity:.75}
 .lim{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--red)}
-.lab{position:absolute;top:22px;font-size:13px;white-space:nowrap}
+.lab{position:absolute;top:22px;font-size:15px;white-space:nowrap}
 .lab.r{color:var(--red);font-weight:600;transform:translateX(-100%);padding-right:6px}
 .lab.m{color:var(--mute);padding-left:6px}
-.axis{position:relative;height:18px;font-size:13px;color:var(--mute);margin-bottom:12px}
+.axis{position:relative;height:22px;font-size:15px;color:var(--mute);margin-bottom:12px}
 .axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .axis span:first-child{transform:none}
 .axis span:last-child{transform:translateX(-100%)}
-.cap{margin:0 0 10px;font-size:15px}
-.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:0 0 12px}
+.cap{margin:0 0 10px;font-size:16px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;margin:0 0 12px}
 .key i{display:inline-block;width:14px;height:12px;vertical-align:-1px;margin-right:6px}
 .key .k1{width:2px;background:var(--slate);margin-right:10px}
 .key .k2{background:repeating-linear-gradient(135deg,var(--red) 0 4px,transparent 4px 8px)}
 .key .k3{width:2px;background:var(--red);margin-right:10px}
-ol.story{margin:0;padding-left:22px;font-size:15px}
+ol.story{margin:0;padding-left:22px}
 ol.story li{margin-bottom:4px}
 ol.story .t{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 h2{font:600 24px/1.2 "Source Serif 4",Georgia,serif;margin:40px 0 12px;text-wrap:balance}
+h3{font:600 18px/1.3 Inter,sans-serif;margin:28px 0 10px}
+.maint{border-top:2px solid var(--ink);margin-top:48px;padding-top:4px}
+.maint>.col>h2:first-child{margin-top:20px}
+.maint .sub{color:var(--mute);margin:0 0 8px}
 p{margin:0 0 12px}
 ul{margin:0 0 12px;padding-left:20px}
 li{margin-bottom:6px}
 table{width:100%;border-collapse:collapse;font-size:15px}
-th{text-align:left;font-weight:600;font-size:14px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+th{text-align:left;font-weight:600;font-size:15px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
 td{border-bottom:1px solid var(--rule);padding:9px 10px 9px 0;vertical-align:top}
 td.n{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
 code{font-size:14px;overflow-wrap:anywhere}
@@ -72,7 +80,7 @@ code{font-size:14px;overflow-wrap:anywhere}
 .ok{color:var(--slate);font-weight:600}.bad{color:var(--red);font-weight:600}
 .note{border-left:3px solid var(--red);padding:2px 0 2px 14px;margin:0 0 12px}
 @media(max-width:760px){.flow{grid-template-columns:minmax(0,1fr)}.arr{padding:0 0 0 14px;text-align:left}.arr::after{left:4px;right:auto;top:0;bottom:0;width:2px;height:auto}.arr::before{left:0;right:auto;bottom:-6px;border:5px solid transparent;border-top:8px solid currentColor;border-bottom:0}.lab.m{display:none}}
-@media(max-width:600px){table{font-size:14px}.words dl{grid-template-columns:minmax(0,1fr)}.words dd{border-top:0;padding-top:0}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:13px}}
+@media(max-width:600px){table{font-size:14px}.lab{font-size:13px}.axis{font-size:13px}.words dl{grid-template-columns:minmax(0,1fr)}.words dd{border-top:0;padding-top:0}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:14px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -84,13 +92,21 @@ code{font-size:14px;overflow-wrap:anywhere}
 <p class="lede">The Terminal tab sends a small heartbeat to the pty host every 5 s. If a link sends nothing for 150 s, the host treats it as dead, so it can no longer keep claude paused.</p>
 <p class="meta">Added in PR #177 (replaces the stale-port rule). Desktop app only: the browser build has no terminal.</p>
 
+<section class="eli5" aria-label="Explain like I'm five">
+<h2>Explain like I'm five</h2>
+<p>Claude is a storyteller who talks very fast. The Terminal tab is a child who draws each part of the story. After each drawing, the child says "Done!"</p>
+<p>When the child falls far behind, the storyteller stops and waits. That is good: otherwise the child gets lost.</p>
+<p>But once, the child fell asleep while the storyteller waited. The child said nothing, so the storyteller could not tell "still drawing" from "asleep". It waited forever.</p>
+<p>Now the child waves every few seconds to say "I'm still here". If the waving stops for a long time, the storyteller knows the child is asleep and goes on with the story. It waits long enough because a child in another room (a hidden window) can only wave once a minute.</p>
+</section>
+
 <section class="words" aria-label="Words on this page">
 <h2>Words on this page</h2>
 <dl>
 <dt>Terminal tab</dt><dd>The tab in the Open AFlow window where you watch claude and type to it.</dd>
 <dt>Link</dt><dd>The Terminal tab's connection to the pty host. One Terminal tab has one link.</dd>
 <dt>pty host</dt><dd>The part of Open AFlow that runs claude and sends its text to the Terminal tab.</dd>
-<dt>Heartbeat</dt><dd>A small "I'm alive" message from the Terminal tab (<code>beat</code> in the code).</dd>
+<dt>Heartbeat</dt><dd>A small "I'm alive" message from the Terminal tab.</dd>
 <dt>Behind</dt><dd>How many characters the pty host sent that the Terminal tab has not yet shown and confirmed.</dd>
 </dl>
 </section>
@@ -108,6 +124,20 @@ code{font-size:14px;overflow-wrap:anywhere}
 <li>If claude is paused, it continues as soon as the last link it waited for is dead.</li>
 <li>If a dead link sends a message again, the pty host counts it again, as 0 behind.</li>
 </ul>
+
+<h2>Slow or dead: what the pty host does</h2>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Terminal tab</th><th>Heartbeats</th><th>pty host action</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Live, caught up</td><td class="ok">Every 5 s</td><td>Nothing</td><td>Normal running</td></tr>
+<tr><td>Live but slow</td><td class="ok">Every 5–60 s</td><td>Keeps claude paused until the tab is less than 5,000 behind</td><td>No flood: the brake works as intended</td></tr>
+<tr><td>Hidden in the tray</td><td class="ok">About every 60 s</td><td>Same as live but slow</td><td>Chromium slows hidden pages; 60 s is less than 150 s</td></tr>
+<tr><td>Link dead, no close signal</td><td class="bad">None</td><td>After 150 s: stops waiting for it; claude continues</td><td>Ends the permanent hang</td></tr>
+<tr><td>Link closed normally</td><td>None</td><td>Stops waiting for it at once</td><td>Electron's close signal; no wait needed</td></tr>
+</tbody>
+</table>
 </div>
 
 <section class="pic" aria-label="How the heartbeat flows">
@@ -136,24 +166,8 @@ code{font-size:14px;overflow-wrap:anywhere}
 <li><span class="t">170 s:</span> 150 s with no message. The pty host marks the link dead, and claude continues. Before this feature, claude stayed paused for good.</li>
 </ol>
 
-<h2>Slow or dead: what the pty host does</h2>
-</div>
-<div class="scroll">
-<table class="stack">
-<thead><tr><th>Terminal tab</th><th>Heartbeats</th><th>pty host action</th><th>Why</th></tr></thead>
-<tbody>
-<tr><td>Live, caught up</td><td class="ok">Every 5 s</td><td>Nothing</td><td>Normal running</td></tr>
-<tr><td>Live but slow</td><td class="ok">Every 5–60 s</td><td>Keeps claude paused until the tab is less than 5,000 behind</td><td>No flood: the brake works as intended</td></tr>
-<tr><td>Hidden in the tray</td><td class="ok">About every 60 s</td><td>Same as live but slow</td><td>Chromium slows hidden pages; 60 s is less than 150 s</td></tr>
-<tr><td>Link dead, no close signal</td><td class="bad">None</td><td>After 150 s: stops waiting for it; claude continues</td><td>Ends the permanent hang</td></tr>
-<tr><td>Link closed normally</td><td>None</td><td>Stops waiting for it at once</td><td>Electron's close signal; no wait needed</td></tr>
-</tbody>
-</table>
-</div>
-
-<div class="col">
 <h2>Why 150 s</h2>
-<p>We measured it in <code>pnpm desktop</code> on Windows (Electron 45). When the window is hidden, Chromium runs the Terminal tab's timers once a minute, from about 1 minute hidden. Heartbeats came 59,990–60,012 ms apart for more than 10 minutes.</p>
+<p>We measured it in the desktop app on Windows (Electron 45). When the window is hidden, Chromium runs the Terminal tab's timers once a minute, from about 1 minute hidden. Heartbeats came 59,990–60,012 ms apart for more than 10 minutes.</p>
 <p>150 s is two 60 s gaps plus 30 s, so a hidden Terminal tab can miss one heartbeat and still count as live. A 30 s limit would mark a live hidden Terminal tab as dead.</p>
 
 <h2>What the pty host does not do</h2>
@@ -161,14 +175,19 @@ code{font-size:14px;overflow-wrap:anywhere}
 <li>It does not close the link, stop claude, or show a message.</li>
 <li>It does not lose output. The pty host keeps its own copy of the terminal and replays it when a Terminal tab connects again.</li>
 </ul>
+</div>
 
-<h2>Constants</h2>
+<section class="maint" aria-label="For maintainers">
+<div class="col">
+<h2>For maintainers</h2>
+<p class="sub">Constants, files, edge cases, and what is still open.</p>
+<h3>Constants</h3>
 </div>
 <div class="scroll">
 <table>
 <thead><tr><th>Name</th><th>Value</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>PAGE_BEAT_MS</code></td><td class="n">5 s</td><td>How often the Terminal tab sends a heartbeat</td></tr>
+<tr><td><code>PAGE_BEAT_MS</code></td><td class="n">5 s</td><td>How often the Terminal tab sends a heartbeat (<code>{ type: 'beat' }</code>)</td></tr>
 <tr><td><code>HIDDEN_BEAT_GAP_MS</code></td><td class="n">60 s</td><td>Measured gap between heartbeats in a hidden window</td></tr>
 <tr><td><code>DEAD_PORT_MS</code></td><td class="n">150 s</td><td>Silence before a link is dead</td></tr>
 <tr><td><code>FLOW.pauseAbove</code></td><td class="n">100,000</td><td>Characters behind that pause claude</td></tr>
@@ -178,14 +197,7 @@ code{font-size:14px;overflow-wrap:anywhere}
 </div>
 
 <div class="col">
-<h2>Edge cases</h2>
-<ul>
-<li><b>Window reload or pty host restart:</b> the Terminal tab gets a new link and sends heartbeats only on it. The heartbeats on the old link stop.</li>
-<li><b>Laptop sleep longer than 150 s:</b> every link reads dead at the first check, then counts again at its next heartbeat. It recovers on its own.</li>
-<li><b>Heartbeat with no session open:</b> harmless. The pty host sends no error.</li>
-</ul>
-
-<h2>Where it lives</h2>
+<h3>Where it lives</h3>
 <ul>
 <li><code>packages/web/src/terminal-link.ts</code>: the Terminal tab's heartbeat timer</li>
 <li><code>packages/pty-host/src/service.ts</code>: accepts <code>beat</code> before the session-id check</li>
@@ -193,14 +205,24 @@ code{font-size:14px;overflow-wrap:anywhere}
 <li><code>packages/pty-host/src/protocol.ts</code>: the constants</li>
 </ul>
 
-<h2>Open items</h2>
-<p class="note"><b>Decision:</b> a dead link can hold claude for up to 150 s. The other choice is <code>backgroundThrottling: false</code>, which allows a short limit but uses CPU while the app is in the tray. Value in use: 150 s.</p>
+<h3>Edge cases</h3>
+<ul>
+<li><b>Window reload or pty host restart:</b> the Terminal tab gets a new link and sends heartbeats only on it. The heartbeats on the old link stop.</li>
+<li><b>Laptop sleep longer than 150 s:</b> every link reads dead at the first check, then counts again at its next heartbeat. It recovers on its own.</li>
+<li><b>Heartbeat with no session open:</b> harmless. The pty host sends no error.</li>
+</ul>
+
+<h3>Your decision</h3>
+<p class="note">A dead link can hold claude for up to 150 s. The other choice is <code>backgroundThrottling: false</code> on the app window, which allows a short limit but uses CPU while the app is in the tray. Value in use: 150 s.</p>
+
+<h3>Still to check</h3>
 <ul>
 <li>Measure the hidden-window heartbeat gap on Linux before shipping there. A gap of more than 75 s would mark a live hidden Terminal tab as dead.</li>
-<li><code>PAGE_BEAT_MS</code> is written in two packages. A test keeps the two values equal.</li>
+<li><code>PAGE_BEAT_MS</code> is written in two packages. A test in <code>terminal-port.test.ts</code> keeps the two values equal.</li>
 <li>The original hang was found by reading the code. Tests prove the fix; nobody has reproduced the hang in the app.</li>
 </ul>
 </div>
+</section>
 </main>
 <script>
 {
