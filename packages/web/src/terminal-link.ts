@@ -3,6 +3,9 @@
 
 import type { TerminalBridge } from './desktop-bridge.ts'
 
+/** How often the page beats on its port. The same value as `PAGE_BEAT_MS` in the pty host's protocol.ts. */
+export const PAGE_BEAT_MS = 5_000
+
 export type TerminalHandlers = {
   /** The screen as it was; no ack. */
   replay(data: string): void
@@ -17,7 +20,11 @@ export type TerminalHandlers = {
 
 type Size = { cols: number; rows: number }
 type Open = { size: Size; handlers: TerminalHandlers }
-type Port = { postMessage(m: unknown): void; onmessage: ((e: { data: unknown }) => void) | null }
+type Port = {
+  postMessage(m: unknown): void
+  onmessage: ((e: { data: unknown }) => void) | null
+  addEventListener?(type: 'close', fn: () => void): void
+}
 
 export type TerminalLink = {
   open(id: string, size: Size, handlers: TerminalHandlers): Promise<void>
@@ -31,6 +38,22 @@ export function createTerminalLink(bridge: TerminalBridge, win: Window = globalT
   const opens = new Map<string, Open>()
   let port: Port | undefined
   let connecting: Promise<boolean> | undefined
+  /** Beats on `port` while it is open, so the host can tell a slow page from a dead one. */
+  let beat: ReturnType<typeof setInterval> | undefined
+
+  function usePort(next: Port | undefined): void {
+    clearInterval(beat)
+    beat = undefined
+    port = next
+    if (next === undefined) return
+    const mine = setInterval(() => next.postMessage({ type: 'beat' }), PAGE_BEAT_MS)
+    beat = mine
+    // Only the beat stops: a host that goes away says so through `onHostState`.
+    next.addEventListener?.('close', () => {
+      clearInterval(mine)
+      if (beat === mine) beat = undefined
+    })
+  }
 
   // Listening starts now: the port's message comes before `connect()` resolves.
   win.addEventListener('message', (e) => {
@@ -39,7 +62,7 @@ export function createTerminalLink(bridge: TerminalBridge, win: Window = globalT
     if ((m.data as { type?: unknown } | null)?.type !== 'openaflow:terminal-port') return
     const next = m.ports?.[0] as unknown as Port | undefined
     if (next === undefined) return
-    port = next
+    usePort(next)
     next.onmessage = (ev) => hear(next, ev.data)
   })
 
@@ -92,11 +115,11 @@ export function createTerminalLink(bridge: TerminalBridge, win: Window = globalT
 
   bridge.onHostState((state) => {
     if (state === 'failed') {
-      port = undefined
+      usePort(undefined)
       unavailableAll()
     } else if (state === 'restarted') {
       // The old ports are dead; the page connects again.
-      port = undefined
+      usePort(undefined)
       connecting = undefined
       void connect().then((ok) => {
         if (!ok) return unavailableAll()

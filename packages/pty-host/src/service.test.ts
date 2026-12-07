@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import type { HostToMain, HostToWindow, StartSpec } from './protocol.ts'
+import { DEAD_PORT_MS, PAGE_BEAT_MS, type HostToMain, type HostToWindow, type StartSpec } from './protocol.ts'
 import type { ScreenFs } from './screen-file.ts'
 import { startPtyHost, type PtyModule, type PtyProcess, type PtySpawnOptions } from './service.ts'
 import type { WindowPort } from './session.ts'
@@ -748,6 +748,52 @@ describe('pty host service', () => {
       expect(h.exits).toEqual([])
       h.service.handle({ type: 'list' })
       expect(h.of('list').at(-1)!.sessions).toMatchObject([{ id: 'run-1', live: true }])
+    })
+
+    test('a beat is harmless, with or without a session: no answer, no state change', async () => {
+      const h = host()
+      h.service.handle({ type: 'start', spec: spec() })
+      const before = h.sent.length
+      const w = h.connect()
+      // A page with no attached session, then one with an attached session.
+      for (const m of [{ type: 'beat' }, { type: 'beat', id: 'run-1' }, { type: 'beat', id: 'nobody' }, { type: 'beat', id: 5 }]) {
+        expect(() => w.send(m)).not.toThrow()
+      }
+      expect(w.got).toEqual([])
+      w.send({ type: 'attach', id: 'run-1' })
+      await until(() => w.got.length === 1)
+      w.send({ type: 'beat' })
+      expect(w.got.map((m) => m.type)).toEqual(['replay'])
+      expect(h.sent.length).toBe(before)
+      expect(h.spawned[0]!.written).toEqual([])
+      expect(h.spawned[0]!.killed).toEqual([])
+      h.service.handle({ type: 'list' })
+      expect(h.of('list').at(-1)!.sessions).toMatchObject([{ id: 'run-1', live: true }])
+    })
+
+    test('a page that beats keeps its port counted; once it stops, the paused session resumes after DEAD_PORT_MS', async () => {
+      vi.useFakeTimers()
+      const h = host()
+      const w = h.connect()
+      h.service.handle({ type: 'start', spec: spec() })
+      const flow: string[] = []
+      h.spawned[0]!.pause = () => void flow.push('pause')
+      h.spawned[0]!.resume = () => void flow.push('resume')
+      w.send({ type: 'attach', id: 'run-1' })
+      await vi.advanceTimersByTimeAsync(0)
+      h.spawned[0]!.emit('x'.repeat(100_001))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(flow).toEqual(['pause'])
+      for (let t = 0; t < DEAD_PORT_MS * 3; t += PAGE_BEAT_MS) {
+        w.send({ type: 'beat' })
+        await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS)
+      }
+      expect(flow).toEqual(['pause'])
+      expect(w.got.filter((m) => m.type === 'error')).toEqual([])
+      await vi.advanceTimersByTimeAsync(DEAD_PORT_MS - PAGE_BEAT_MS - 100)
+      expect(flow).toEqual(['pause'])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(flow).toEqual(['pause', 'resume'])
     })
 
     test('bad messages', () => {

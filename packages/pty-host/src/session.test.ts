@@ -1,6 +1,6 @@
 import { Terminal } from '@xterm/headless'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import type { HostToWindow } from './protocol.ts'
+import { DEAD_PORT_MS, HIDDEN_BEAT_GAP_MS, PAGE_BEAT_MS, type HostToWindow } from './protocol.ts'
 import { createSession, linkPort, plainText, type SessionPty, type WindowPort } from './session.ts'
 
 // A session with a fake pty and the real headless terminal: the parser's order is what these tests are about.
@@ -245,56 +245,180 @@ describe('session', () => {
       expect(pty.calls).toEqual([])
     })
 
-    test('stale port', async () => {
-      vi.useFakeTimers()
-      const { session, window, pty } = setup()
+    describe('dead port', () => {
       const settle = () => vi.advanceTimersByTimeAsync(0)
-      const [stale, healthy] = [window(), window()]
-      session.attach(stale.link)
-      session.attach(healthy.link)
-      await settle()
-      // Silent for a minute before it goes over: the silence counts from when it went over.
-      await vi.advanceTimersByTimeAsync(60_000)
-      session.output('x'.repeat(100_001))
-      await settle()
-      expect(pty.calls).toEqual(['pause'])
-      healthy.send({ type: 'ack' })
-      session.ack(healthy.link, 100_001)
-      expect(pty.calls).toEqual(['pause'])
-      // At 29.9 s it still holds the pty; at 30 s it no longer does.
-      await vi.advanceTimersByTimeAsync(29_900)
-      expect(pty.calls).toEqual(['pause'])
-      await vi.advanceTimersByTimeAsync(100)
-      expect(pty.calls).toEqual(['pause', 'resume'])
-      // It still gets data, and its count no longer pauses the pty.
-      healthy.close()
-      session.output('y'.repeat(200_000))
-      await settle()
-      expect(dataOf(stale.got)).toBe('x'.repeat(100_001) + 'y'.repeat(200_000))
-      expect(pty.calls).toEqual(['pause', 'resume'])
-      // Its next message, of any kind, counts it again from 0: 100,000 more is not over, 1 more is.
-      stale.send({ type: 'input', id: 'run-1', data: '' })
-      session.output('z'.repeat(100_000))
-      await settle()
-      expect(pty.calls).toEqual(['pause', 'resume'])
-      session.output('z')
-      await settle()
-      expect(pty.calls).toEqual(['pause', 'resume', 'pause'])
-      // A message resets the 30 s, so a port that speaks now and then never goes stale while over.
-      await vi.advanceTimersByTimeAsync(20_000)
-      stale.send({ type: 'ack' })
-      await vi.advanceTimersByTimeAsync(20_000)
-      expect(pty.calls).toEqual(['pause', 'resume', 'pause'])
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(pty.calls).toEqual(['pause', 'resume', 'pause', 'resume'])
-      // After dispose no timer fires.
-      stale.send({ type: 'ack' })
-      session.output('w'.repeat(100_001))
-      await settle()
-      expect(pty.calls.at(-1)).toBe('pause')
-      session.dispose()
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(pty.calls).toHaveLength(5)
+      /** Moves the clock `ms` ahead in page-beat steps; each port in `beating` beats at the start of each step. */
+      async function pass(ms: number, beating: { send(data: unknown): void }[] = []) {
+        for (let left = ms; left > 0; left -= PAGE_BEAT_MS) {
+          for (const w of beating) w.send({ type: 'beat' })
+          await vi.advanceTimersByTimeAsync(Math.min(PAGE_BEAT_MS, left))
+        }
+      }
+      /** One port, paused at 100,001, then acked down to `held`. */
+      async function one(held: number) {
+        vi.useFakeTimers()
+        const t = setup()
+        const w = t.window()
+        t.session.attach(w.link)
+        await settle()
+        t.session.output('x'.repeat(100_001))
+        await settle()
+        expect(t.pty.calls).toEqual(['pause'])
+        if (held < 100_001) {
+          w.send({ type: 'ack' })
+          t.session.ack(w.link, 100_001 - held)
+        }
+        return { ...t, w }
+      }
+      /** Ports A and B, paused at 100,001; B acks down to `held` and goes silent; A acks to 0. */
+      async function pausedWith(held: number) {
+        vi.useFakeTimers()
+        const t = setup()
+        const [a, b] = [t.window(), t.window()]
+        t.session.attach(a.link)
+        t.session.attach(b.link)
+        await settle()
+        t.session.output('x'.repeat(100_001))
+        await settle()
+        b.send({ type: 'ack' })
+        t.session.ack(b.link, 100_001 - held)
+        a.send({ type: 'ack' })
+        t.session.ack(a.link, 100_001)
+        expect(t.pty.calls).toEqual(['pause'])
+        return { ...t, a, b }
+      }
+
+      test('a dead port at 40,000 stops blocking a resume after DEAD_PORT_MS', async () => {
+        const { a, pty } = await pausedWith(40_000)
+        await pass(DEAD_PORT_MS - 100, [a])
+        expect(pty.calls).toEqual(['pause'])
+        await pass(100, [a])
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a port that acks down to 50,000 and dies stops blocking after DEAD_PORT_MS', async () => {
+        const { pty } = await one(50_000)
+        await pass(DEAD_PORT_MS - 100)
+        expect(pty.calls).toEqual(['pause'])
+        await pass(100)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a live port that keeps beating but acks nothing stays counted and keeps the session paused', async () => {
+        const { w, pty } = await one(100_001)
+        await pass(DEAD_PORT_MS * 3, [w])
+        expect(pty.calls).toEqual(['pause'])
+        // Only the beats kept it counted: once they stop, it is dead after DEAD_PORT_MS.
+        await pass(DEAD_PORT_MS)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a page in a hidden window, beating once a minute, stays counted, even when it misses one wake-up', async () => {
+        const { w, pty } = await one(100_001)
+        for (let i = 0; i < 10; i++) {
+          w.send({ type: 'beat' })
+          await vi.advanceTimersByTimeAsync(HIDDEN_BEAT_GAP_MS + 1_000)
+        }
+        w.send({ type: 'beat' })
+        await vi.advanceTimersByTimeAsync(HIDDEN_BEAT_GAP_MS * 2 + 1_000)
+        w.send({ type: 'beat' })
+        expect(pty.calls).toEqual(['pause'])
+      })
+
+      test('a dead port over 100,000 also stops counting, for the pause rule too', async () => {
+        const { session, w, pty } = await one(100_001)
+        await pass(DEAD_PORT_MS - 100)
+        expect(pty.calls).toEqual(['pause'])
+        await pass(100)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+        // Still dead: more output reaches it, and its count pauses nothing.
+        session.output('y'.repeat(200_000))
+        await settle()
+        expect(unacked(w.got)).toBe(300_001)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a dead port never pauses a session that was not paused', async () => {
+        vi.useFakeTimers()
+        const { session, window, pty } = setup()
+        const [dead, live] = [window(), window()]
+        session.attach(dead.link)
+        session.attach(live.link)
+        await settle()
+        await pass(DEAD_PORT_MS, [live])
+        session.output('x'.repeat(60_000))
+        await settle()
+        live.send({ type: 'ack' })
+        session.ack(live.link, 60_000)
+        session.output('y'.repeat(60_000))
+        await settle()
+        // The dead port holds 120,000, the live one 60,000.
+        expect(unacked(dead.got)).toBe(120_000)
+        expect(pty.calls).toEqual([])
+      })
+
+      test('a dead port that speaks again counts from 0', async () => {
+        const { session, w, pty } = await one(100_001)
+        await pass(DEAD_PORT_MS)
+        expect(pty.calls).toEqual(['pause', 'resume'])
+        session.output('y'.repeat(50_000))
+        await settle()
+        // A beat is enough: 100,000 more is not over, 1 more is.
+        w.send({ type: 'beat' })
+        session.output('z'.repeat(100_000))
+        await settle()
+        expect(pty.calls).toEqual(['pause', 'resume'])
+        session.output('z')
+        await settle()
+        expect(pty.calls).toEqual(['pause', 'resume', 'pause'])
+      })
+
+      test('a port silent for DEAD_PORT_MS while nothing ran counts from 0 when it speaks again', async () => {
+        vi.useFakeTimers()
+        const { session, window, pty } = setup()
+        const w = window()
+        session.attach(w.link)
+        await settle()
+        session.output('x'.repeat(90_000))
+        await settle()
+        // Silent past DEAD_PORT_MS with no output, so nothing checked it in between.
+        await pass(DEAD_PORT_MS)
+        w.send({ type: 'beat' })
+        session.output('y'.repeat(10_001))
+        await settle()
+        expect(pty.calls).toEqual([])
+        session.output('z'.repeat(90_000))
+        await settle()
+        expect(pty.calls).toEqual(['pause'])
+      })
+
+      test('a beat just before DEAD_PORT_MS keeps the port alive', async () => {
+        const { a, b, pty } = await pausedWith(40_000)
+        await pass(DEAD_PORT_MS - 100, [a])
+        b.send({ type: 'beat' })
+        await pass(DEAD_PORT_MS - 100, [a])
+        expect(pty.calls).toEqual(['pause'])
+        await pass(100, [a])
+        expect(pty.calls).toEqual(['pause', 'resume'])
+      })
+
+      test('a pending dead-port timer does nothing after the session ends or is disposed', async () => {
+        const ended = await pausedWith(40_000)
+        expect(vi.getTimerCount()).toBe(1)
+        ended.session.ended(0)
+        await settle()
+        // The timer is gone at once, not left to fire.
+        expect(vi.getTimerCount()).toBe(0)
+        await pass(DEAD_PORT_MS * 2)
+        expect(ended.pty.calls).toEqual(['pause'])
+        const disposed = await pausedWith(40_000)
+        expect(vi.getTimerCount()).toBe(1)
+        disposed.session.dispose()
+        expect(vi.getTimerCount()).toBe(0)
+        await pass(DEAD_PORT_MS * 2)
+        expect(disposed.pty.calls).toEqual(['pause'])
+        expect(vi.getTimerCount()).toBe(0)
+      })
     })
 
     test('a paused session that ends never resumes', async () => {
