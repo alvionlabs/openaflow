@@ -92,7 +92,7 @@ code{font-size:14px;overflow-wrap:anywhere}
 <div class="tab">Feature · terminal host</div>
 <h1>Terminal heartbeat</h1>
 <p class="lede">The Terminal tab sends a small heartbeat to the pty host every 5 s. If a link sends nothing for 150 s, the host treats it as dead, so it can no longer keep claude paused.</p>
-<p class="meta">Added in PR #177 (replaces the stale-port rule). Desktop app only: the browser build has no terminal.</p>
+<p class="meta">Added in PR #177. Desktop app only: the browser build has no terminal.</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>
@@ -140,9 +140,9 @@ code{font-size:14px;overflow-wrap:anywhere}
 <table class="stack">
 <thead><tr><th>Terminal tab</th><th>Heartbeats</th><th>pty host action</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td>Live, caught up</td><td class="ok">Every 5 s</td><td>Nothing</td><td>Normal running</td></tr>
-<tr><td>Live but slow</td><td class="ok">Every 5–60 s</td><td>Keeps claude paused until the tab is less than 5,000 behind</td><td>No flood: the brake works as intended</td></tr>
-<tr><td>Hidden in the tray</td><td class="ok">About every 60 s</td><td>Same as live but slow</td><td>Chromium slows hidden pages; 60 s is less than 150 s</td></tr>
+<tr><td>Live, caught up</td><td class="ok n">Every 5 s</td><td>Nothing</td><td>Normal running</td></tr>
+<tr><td>Live but slow</td><td class="ok n">Every 5–60 s</td><td>Keeps claude paused until the tab is less than 5,000 behind</td><td>No flood: the brake works as intended</td></tr>
+<tr><td>Hidden in the tray</td><td class="ok n">About every 60 s</td><td>Same as live but slow</td><td>Chromium slows hidden pages; 60 s is less than 150 s</td></tr>
 <tr><td>Link dead, no close signal</td><td class="bad">None</td><td>After 150 s: stops waiting for it; claude continues</td><td>Ends the permanent hang</td></tr>
 <tr><td>Link closed normally</td><td>None</td><td>Stops waiting for it at once</td><td>Electron's close signal; no wait needed</td></tr>
 </tbody>

@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a technical explainer for one engineer, calm and exact
-   IDEA an incident replay: a clock, the screen's backlog meter, and a strip of heartbeats over time
+   IDEA an incident replay: a clock, the Terminal tab's backlog meter, and a strip of heartbeats over time
    PICTURE the heartbeat strip (ticks for each beat, the 150 s limit) above the backlog meter
    COLOUR white, ink #121212, red #e3120b for stuck/dead, slate #2e6f8e for running/alive, pale #e3ecf0 panels
    TYPE Source Serif 4 600 display + Inter
@@ -37,7 +37,7 @@ button:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
 .gap{position:absolute;top:6px;height:10px;background:repeating-linear-gradient(135deg,var(--red) 0 4px,transparent 4px 8px);opacity:.7}
 .lim{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--red)}
 .limt{position:absolute;top:2px;font-size:13px;color:var(--red);font-weight:600;white-space:nowrap;transform:translateX(-100%);padding-right:6px}
-.now{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}
+.cur{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}
 .axis{position:relative;height:18px;font-size:13px;color:var(--mute);margin-bottom:18px}
 .axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .meter{position:relative;height:34px;background:var(--track);border:1px solid var(--rule)}
@@ -80,13 +80,13 @@ code{font-size:14px;overflow-wrap:anywhere}
 <body>
 <main class="band">
 <div class="tab">PR #177 · terminal heartbeat</div>
-<h1>A heartbeat tells a dead terminal screen from a slow one</h1>
-<p class="lede">The Terminal tab now sends a small "I'm alive" message every 5 s. The host waits for a screen only while those messages keep coming. Step through two cases: a screen that dies, and a live screen hidden in the tray.</p>
+<h1>A heartbeat tells a dead terminal link from a slow one</h1>
+<p class="lede">The Terminal tab now sends a small "I'm alive" message every 5 s. The pty host waits for a Terminal tab only while those messages keep coming. Step through two cases: a link that dies, and a live Terminal tab hidden in the tray.</p>
 
 <div class="bar">
 <div class="seg" role="group" aria-label="Case">
-<button id="sDie" aria-pressed="true">Screen dies</button>
-<button id="sHid" aria-pressed="false">Screen hidden in tray</button>
+<button id="sDie" aria-pressed="true">Link dies</button>
+<button id="sHid" aria-pressed="false">Terminal tab hidden in tray</button>
 </div>
 <div class="seg" role="group" aria-label="Code version">
 <button id="mOld" aria-pressed="false">Old code</button>
@@ -97,10 +97,10 @@ code{font-size:14px;overflow-wrap:anywhere}
 <section class="replay" aria-label="Replay">
 <div class="stage">
 <div class="clock" id="clock">0 s</div>
-<p class="lbl" id="stripLbl">Messages from the screen (each tick is a heartbeat)</p>
+<p class="lbl" id="stripLbl">Messages from the Terminal tab (each tick is a heartbeat)</p>
 <div class="strip" id="strip"></div>
 <div class="axis" id="axis"></div>
-<p class="lbl">How far behind the screen is</p>
+<p class="lbl">How far behind the Terminal tab is</p>
 <div class="meter" id="meter"></div>
 <div class="num" id="num"></div>
 <div class="scale" aria-hidden="true"><span style="left:4.17%">5,000</span><span style="left:83.3%">100,000</span></div>
@@ -122,9 +122,9 @@ code{font-size:14px;overflow-wrap:anywhere}
 
 <h2>What PR #177 adds</h2>
 <div class="cols">
-<div><p><b>The page beats.</b> While its terminal link is open, the Terminal tab sends <code>beat</code> every 5 s. It stops when the link closes or the page gets a new link.</p></div>
-<div><p><b>Silence means dead.</b> A link that sends nothing, beats included, for 150 s is dead. It no longer counts for pausing or resuming <code>claude</code>, however far behind it is.</p></div>
-<div><p><b>Why 150 s.</b> In the tray, Chromium runs a hidden page's timers once a minute, so a live hidden page beats every 60 s. 150 s lets it miss one beat and still count.</p></div>
+<div><p><b>The Terminal tab beats.</b> While its terminal link is open, the Terminal tab sends <code>beat</code> every 5 s. It stops when the link closes or the Terminal tab gets a new link.</p></div>
+<div><p><b>Silence means dead.</b> A link that sends nothing, beats included, for 150 s is dead. It no longer counts for pausing or resuming claude, however far behind it is.</p></div>
+<div><p><b>Why 150 s.</b> In the tray, Chromium runs a hidden Terminal tab's timers once a minute, so a live hidden Terminal tab beats every 60 s. 150 s lets it miss one beat and still count.</p></div>
 </div>
 <p class="note">The backlog numbers are an example. The limits (100,000, 5,000, 5 s, 60 s, 150 s) are the real values in <code>packages/pty-host/src/protocol.ts</code>.</p>
 </main>
@@ -137,23 +137,23 @@ const cases = {
   die: {
     beats: { old: [0, 4, 9, 13, 20], fix: every(0, 20, 5) },
     steps: [
-      {t:0, n:1000, paused:false, dead:false, title:'Screen is caught up',
-       fix:'claude writes text. The screen draws it, confirms it, and beats every 5 s.',
-       old:'claude writes text. The screen draws it and confirms it. It sends nothing else.'},
+      {t:0, n:1000, paused:false, dead:false, title:'Terminal tab is caught up',
+       fix:'claude writes text. The Terminal tab draws it, confirms it, and beats every 5 s.',
+       old:'claude writes text. The Terminal tab draws it and confirms it. It sends nothing else.'},
       {t:10, n:101000, paused:true, dead:false, title:'claude prints a big burst',
-       fix:'The screen falls 101,000 behind. Over 100,000, so the host pauses claude. The screen keeps beating.',
-       old:'The screen falls 101,000 behind. Over 100,000, so the host pauses claude.'},
-      {t:20, n:50000, paused:true, dead:false, title:'Screen catches up a bit, then dies',
+       fix:'The Terminal tab falls 101,000 behind. Over 100,000, so the pty host pauses claude. The Terminal tab keeps beating.',
+       old:'The Terminal tab falls 101,000 behind. Over 100,000, so the pty host pauses claude.'},
+      {t:20, n:50000, paused:true, dead:false, title:'Terminal tab catches up a bit, then its link dies',
        fix:'It confirms down to 50,000, then its link dies without a close signal. The beats stop.',
        old:'It confirms down to 50,000, then its link dies without a close signal.'},
       {t:60, n:50000, paused:true, dead:false, title:'40 s of silence',
-       fix:'No beat for 40 s. That is under 150 s, so the host still waits. A hidden screen can be this quiet and still be alive.',
-       old:'The old rule ignores a silent screen only when it is over 100,000. At 50,000 it still counts. Still paused.'},
+       fix:'No beat for 40 s. That is under 150 s, so the pty host still waits. A hidden Terminal tab can be this quiet and still be alive.',
+       old:'The old rule ignores a silent Terminal tab only when it is over 100,000. At 50,000 it still counts. Still paused.'},
       {t:170, n:50000, paused:false, dead:true, title:'150 s with no beat',
-       fix:'No message for 150 s: the host marks the link dead and stops waiting for it. claude continues.',
-       old:'Nothing has changed. The host waits for a screen under 5,000, and this one never moves.', oldStuck:true},
+       fix:'No message for 150 s: the pty host marks the link dead and stops waiting for it. claude continues.',
+       old:'Nothing has changed. The pty host waits for a Terminal tab under 5,000, and this one never moves.', oldStuck:true},
       {t:290, n:50000, paused:false, dead:true, title:'Two minutes later',
-       fix:'claude has run since 170 s. If the screen comes back, it counts again from 0.',
+       fix:'claude has run since 170 s. If the link comes back, it counts again from 0.',
        old:'Still paused, for good. claude looks frozen. Only a restart helps, and the session state is lost.', oldStuck:true}
     ]
   },
@@ -162,21 +162,21 @@ const cases = {
     noOld: true,
     steps: [
       {t:0, n:1000, paused:false, dead:false, title:'You close the window to the tray',
-       fix:'The window hides, but the page keeps running. It beats every 5 s at first.'},
+       fix:'The window hides, but the Terminal tab keeps running. It beats every 5 s at first.'},
       {t:30, n:101000, paused:true, dead:false, title:'claude prints a big burst',
-       fix:'The hidden page draws slowly and falls 101,000 behind. The host pauses claude. This is the brake working as meant.'},
+       fix:'The hidden Terminal tab draws slowly and falls 101,000 behind. The pty host pauses claude. This is the brake working as meant.'},
       {t:120, n:80000, paused:true, dead:false, title:'Chromium slows the hidden page',
-       fix:'From about 1 minute hidden, the page runs its timers once a minute. Beats now come 60 s apart. Each gap is under 150 s, so the screen stays alive.'},
-      {t:240, n:20000, paused:true, dead:false, title:'Screen keeps catching up',
-       fix:'The page draws a little each minute and confirms. The host keeps waiting for it, which is right: it is alive, just slow.'},
+       fix:'From about 1 minute hidden, the Terminal tab runs its timers once a minute. Beats now come 60 s apart. Each gap is under 150 s, so the Terminal tab stays alive.'},
+      {t:240, n:20000, paused:true, dead:false, title:'Terminal tab keeps catching up',
+       fix:'The Terminal tab draws a little each minute and confirms. The pty host keeps waiting for it, which is right: it is alive, just slow.'},
       {t:300, n:2000, paused:false, dead:false, title:'Under 5,000',
-       fix:'The screen is under 5,000 behind, so claude continues. Nothing was marked dead, and the page never got more text than it could hold.'}
+       fix:'The Terminal tab is under 5,000 behind, so claude continues. Nothing was marked dead, and the Terminal tab never got more text than it could hold.'}
     ]
   }
 };
 const ruleText = {
-  pause:['Pause rule','A counted screen over 100,000 behind → pause claude.'],
-  resume:['Resume rule','Every counted screen under 5,000 → continue claude.'],
+  pause:['Pause rule','A counted Terminal tab over 100,000 behind → pause claude.'],
+  resume:['Resume rule','Every counted Terminal tab under 5,000 → continue claude.'],
   old:['Old dead rule','Over 100,000 and silent 30 s → ignore it. At 50,000 it never applies.'],
   dead:['Heartbeat rule','No message for 150 s → the link is dead and no longer counts.']
 };
@@ -195,11 +195,11 @@ function render() {
   const beats = cs.beats[mode].filter((b) => b <= s.t);
   const last = beats[beats.length - 1] ?? 0;
   $('clock').textContent = `${s.t} s`;
-  $('stripLbl').textContent = mode === 'fix' ? 'Messages from the screen (each tick is a heartbeat)' : 'Messages from the screen (only confirms; no heartbeat)';
+  $('stripLbl').textContent = mode === 'fix' ? 'Messages from the Terminal tab (each tick is a heartbeat)' : 'Messages from the Terminal tab (only confirms; no heartbeat)';
   let strip = beats.map((b) => `<div class="beat" style="left:${tp(b)}%"></div>`).join('');
   if (s.t - last > 5) strip += `<div class="gap" style="left:${tp(last)}%;width:${tp(s.t) - tp(last)}%"></div>`;
   if (mode === 'fix' && c === 'die') strip += `<div class="lim" style="left:${tp(170)}%"></div><div class="limt" style="left:${tp(170)}%">150 s after last beat</div>`;
-  strip += `<div class="now" style="left:${tp(s.t)}%"></div>`;
+  strip += `<div class="cur" style="left:${tp(s.t)}%"></div>`;
   $('strip').innerHTML = strip;
   $('axis').innerHTML = [0, 60, 120, 180, 240, 300].map((t) => `<span style="left:${tp(t)}%">${t} s</span>`).join('');
   const cls = dead ? 'dead' : (s.n > 100000 ? 'over' : '');
@@ -215,7 +215,7 @@ function render() {
   if (paused) list.push(['resume', 'hit']);
   if (mode === 'old' && s.t >= 60) list.push(['old', 'hit']);
   if (mode === 'fix' && (s.t >= 60 || c === 'hid')) list.push(['dead', dead || c === 'hid' ? 'fix' : '']);
-  $('rules').innerHTML = list.map(([k, cl]) => `<li class="${cl}"><b>${ruleText[k][0]}</b>${ruleText[k][1]}</li>`).join('') || '<li><b>No rule applies</b>The screen is close to caught up.</li>';
+  $('rules').innerHTML = list.map(([k, cl]) => `<li class="${cl}"><b>${ruleText[k][0]}</b>${ruleText[k][1]}</li>`).join('') || '<li><b>No rule applies</b>The Terminal tab is close to caught up.</li>';
   $('prev').disabled = i === 0;
   $('next').disabled = i === cs.steps.length - 1;
   $('pos').textContent = `Step ${i + 1} of ${cs.steps.length}`;
