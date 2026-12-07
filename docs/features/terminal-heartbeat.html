@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal Heartbeat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a feature reference for engineers, short and exact
+   IDEA an engineering datasheet page: one summary, one diagram, then rule tables
+   PICTURE the link diagram (Terminal tab → pty host → claude) above a beat timeline with the 150 s limit
+   COLOUR white, ink #121212, red #e3120b for dead/limits, slate #2e6f8e for alive, pale #e3ecf0 panels
+   TYPE Source Serif 4 600 display + Inter
+   LAYOUT laptop: title and summary, picture full width, then two-column sections; phone: one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#56616b,#9aa7b0);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d4);--panel:light-dark(#e3ecf0,#18262e);--rule:light-dark(#c9d5db,#2b3d47);--card:light-dark(#ffffff,#0f1a20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:3px 10px;margin-bottom:14px}
+h1{font:600 clamp(32px,4.6vw,48px)/1.06 "Source Serif 4",Georgia,serif;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+.lede{margin:0;max-width:66ch;font-size:17px}
+.meta{font-size:13px;color:var(--mute);margin-top:10px}
+.pic{background:var(--panel);padding:24px clamp(16px,3vw,28px);margin-top:24px}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);align-items:center;gap:8px}
+.box{background:var(--card);border:1px solid var(--rule);padding:12px 14px;text-align:center}
+.box b{display:block;font-size:15px}
+.box span{font-size:13px;color:var(--mute)}
+.arr{position:relative;text-align:center;font-size:13px;color:var(--mute);padding-bottom:12px}
+.arr::after{content:"";position:absolute;left:4px;right:4px;bottom:0;height:2px;background:currentColor}
+.arr::before{content:"";position:absolute;right:0;bottom:-4px;border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
+.arr.beat{color:var(--slate);font-weight:600}
+.tl{margin-top:26px}
+.tl p{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--mute)}
+.strip{position:relative;height:46px;background:var(--card);border:1px solid var(--rule)}
+.tick{position:absolute;bottom:0;width:2px;height:62%;background:var(--slate);transform:translateX(-1px)}
+.hatch{position:absolute;top:8px;height:10px;background:repeating-linear-gradient(135deg,var(--red) 0 4px,transparent 4px 8px);opacity:.75}
+.lim{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--red)}
+.lab{position:absolute;top:22px;font-size:13px;white-space:nowrap}
+.lab.r{color:var(--red);font-weight:600;transform:translateX(-100%);padding-right:6px}
+.lab.m{color:var(--mute);padding-left:6px}
+.axis{position:relative;height:18px;font-size:13px;color:var(--mute)}
+.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.axis span:first-child{transform:none}
+.axis span:last-child{transform:translateX(-100%)}
+h2{font:600 24px/1.2 "Source Serif 4",Georgia,serif;margin:40px 0 12px;text-wrap:balance}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+p{margin:0 0 12px}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--rule);padding:9px 10px 9px 0;vertical-align:top}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+code{font-size:14px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.ok{color:var(--slate);font-weight:600}.bad{color:var(--red);font-weight:600}
+.note{border-left:3px solid var(--red);padding:2px 0 2px 14px;margin:0 0 12px}
+@media(max-width:760px){.flow{grid-template-columns:minmax(0,1fr)}.arr{padding:0 0 0 14px;text-align:left}.arr::after{left:4px;right:auto;top:0;bottom:0;width:2px;height:auto}.arr::before{left:0;right:auto;bottom:-6px;border:5px solid transparent;border-top:8px solid currentColor;border-bottom:0}.two{grid-template-columns:minmax(0,1fr)}.lab.m{display:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:13px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main class="band">
+<div class="tab">Feature · terminal host</div>
+<h1>Terminal heartbeat</h1>
+<p class="lede">The Terminal tab sends a small <code>beat</code> message to the pty host every 5 s. A link that sends nothing for 150 s is treated as dead, so it can no longer keep <code>claude</code> paused.</p>
+<p class="meta">Added in PR #177 (replaces the stale-port rule). Desktop app only: the browser build has no terminal.</p>
+
+<section class="pic" aria-label="How the heartbeat flows">
+<div class="flow">
+<div class="box"><b>Terminal tab</b><span>the screen (xterm page)</span></div>
+<div class="arr beat">beat every 5 s<br>+ ack, input, resize</div>
+<div class="box"><b>pty host</b><span>pauses, resumes, keeps a copy</span></div>
+<div class="arr">runs</div>
+<div class="box"><b>claude</b><span>never sees the beat</span></div>
+</div>
+<div class="tl">
+<p>Example: a screen that dies at 20 s while <code>claude</code> is paused</p>
+<div class="strip" id="strip"></div>
+<div class="axis" id="axis"></div>
+</div>
+</section>
+
+<div class="two">
+<section>
+<h2>The problem it solves</h2>
+<p>When <code>claude</code> prints faster than the screen can draw, the host pauses <code>claude</code> until the screen is under 5,000 characters behind. This brake keeps memory bounded.</p>
+<p>Before, the screen talked only to confirm text. Silence meant either <em>slow</em> or <em>dead</em>. If the link died without a close signal while 5,000–100,000 behind, the host waited forever: <code>claude</code> froze, and only a restart helped.</p>
+</section>
+<section>
+<h2>How it works</h2>
+<ul>
+<li>The page sends <code>{ type: 'beat' }</code> every 5 s while its link is open.</li>
+<li>Any message (beat, ack, input, resize) updates the link's last-heard time.</li>
+<li>No message for 150 s: the link is <span class="bad">dead</span>. It stops counting for the pause and resume rules, at any backlog.</li>
+<li>If <code>claude</code> is paused, a timer resumes it when the last blocking link goes dead.</li>
+<li>A dead link that speaks again counts again, from 0.</li>
+</ul>
+</section>
+</div>
+
+<h2>Slow or dead: what the host does</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Screen</th><th>Beats</th><th>Host action</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Live, caught up</td><td class="ok">Every 5 s</td><td>Nothing</td><td>Normal running</td></tr>
+<tr><td>Live but slow</td><td class="ok">Every 5–60 s</td><td>Keeps <code>claude</code> paused until it is under 5,000</td><td>No flood: the brake works as meant</td></tr>
+<tr><td>Hidden in the tray</td><td class="ok">About every 60 s</td><td>Same as live but slow</td><td>Chromium slows hidden pages; 60 s is under 150 s</td></tr>
+<tr><td>Dead, no close signal</td><td class="bad">None</td><td>After 150 s: stops counting it; <code>claude</code> continues</td><td>Ends the permanent hang</td></tr>
+<tr><td>Closed normally</td><td>None</td><td>Drops it at once</td><td>Electron's <code>close</code>; no wait needed</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="two">
+<section>
+<h2>Why 150 s</h2>
+<p>Measured in <code>pnpm desktop</code> on Windows (Electron 45): a hidden window's page runs its timers once a minute, from about 1 minute hidden. Beats came 59,990–60,012 ms apart for over 10 minutes.</p>
+<p>150 s is two 60 s gaps plus 30 s, so a hidden page can miss one wake-up and still count. A 30 s limit would mark a live hidden screen dead.</p>
+</section>
+<section>
+<h2>What the host does not do</h2>
+<ul>
+<li>It does not close the link, stop <code>claude</code>, or show a message.</li>
+<li>It does not lose output. The host keeps its own copy of the screen and replays it when a page connects again.</li>
+</ul>
+</section>
+</div>
+
+<h2>Constants</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Name</th><th>Value</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>PAGE_BEAT_MS</code></td><td class="n">5 s</td><td>How often the page beats</td></tr>
+<tr><td><code>HIDDEN_BEAT_GAP_MS</code></td><td class="n">60 s</td><td>Measured gap in a hidden window</td></tr>
+<tr><td><code>DEAD_PORT_MS</code></td><td class="n">150 s</td><td>Silence before a link is dead</td></tr>
+<tr><td><code>FLOW.pauseAbove</code></td><td class="n">100,000</td><td>Characters behind that pause <code>claude</code></td></tr>
+<tr><td><code>FLOW.resumeBelow</code></td><td class="n">5,000</td><td>Every counted link must be under this to resume</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="two">
+<section>
+<h2>Edge cases</h2>
+<ul>
+<li><b>Page reload or host restart:</b> the page beats only on its new link; the old beat stops.</li>
+<li><b>Laptop sleep over 150 s:</b> every link reads dead at the first check, then counts again at its next beat. It heals on its own.</li>
+<li><b>Beat with no session:</b> harmless; the host sends no error.</li>
+</ul>
+</section>
+<section>
+<h2>Where it lives</h2>
+<ul>
+<li><code>packages/web/src/terminal-link.ts</code>: the page's beat timer</li>
+<li><code>packages/pty-host/src/service.ts</code>: accepts <code>beat</code> before the session-id check</li>
+<li><code>packages/pty-host/src/session.ts</code>: the dead rule in <code>balance()</code></li>
+<li><code>packages/pty-host/src/protocol.ts</code>: the constants</li>
+</ul>
+</section>
+</div>
+
+<h2>Open items</h2>
+<p class="note"><b>Decision:</b> a dead link can hold <code>claude</code> for up to 150 s. The other way is <code>backgroundThrottling: false</code>, which allows a short limit but uses CPU while the app sits in the tray. Value in use: 150 s.</p>
+<ul>
+<li>Measure the hidden-window gap on Linux before shipping there. A gap over 75 s would mark a live hidden screen dead.</li>
+<li><code>PAGE_BEAT_MS</code> is written in two packages; a test keeps them equal.</li>
+<li>The original hang was found by reading the code. It is proved fixed in tests, not reproduced in the app.</li>
+</ul>
+</main>
+<script>
+{
+const AX = 200, p = (t) => t / AX * 100;
+const beats = [0, 5, 10, 15, 20];
+const strip = document.getElementById('strip');
+strip.innerHTML = beats.map((t) => `<div class="tick" style="left:${p(t)}%"></div>`).join('')
+  + `<div class="hatch" style="left:${p(20)}%;width:${p(170) - p(20)}%"></div>`
+  + `<div class="lab m" style="left:${p(20)}%">no beats</div>`
+  + `<div class="lim" style="left:${p(170)}%"></div>`
+  + `<div class="lab r" style="left:${p(170)}%">170 s: dead, claude continues</div>`;
+document.getElementById('axis').innerHTML = [0, 50, 100, 150, 200].map((t) => `<span style="left:${p(t)}%">${t} s</span>`).join('');
+}
+</script>
+</body>
+</html>
