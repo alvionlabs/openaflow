@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary box choices</title>
+<style>
+:root{color-scheme:light dark;--fbg:light-dark(#f4f6f8,#0b1115);--fink:light-dark(#121212,#e8edf0);--fmute:light-dark(#56616b,#9aa7b0)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--fbg);color:var(--fink);font:16px/1.55 Inter,system-ui,sans-serif;padding:28px max(4vw,16px)}
+h1{font-size:28px;margin:0 0 6px}
+.intro{margin:0 0 24px;color:var(--fmute)}
+h2{font-size:20px;margin:0 0 4px}
+.q p{margin:0 0 16px;color:var(--fmute)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:20px}
+.opt h3{font-size:16px;margin:0 0 2px}
+.opt .c{font-size:14px;color:var(--fmute);margin:0 0 10px}
+.tag{font-size:12px;font-weight:600;padding:1px 7px;margin-left:6px;border:1px solid currentColor;vertical-align:2px}
+.tag.now{color:var(--fmute)}.tag.rec{color:#2e8f5a}
+.why{margin:18px 0 0}
+.reply{margin-top:28px;font-size:18px;font-weight:600}
+
+/* Product look: the dark page and its panel, from docs/features/terminal-heartbeat.html */
+.page{background:#10191e;color:#e8edf0;padding:18px;font:16px/1.6 Inter,system-ui,sans-serif}
+.words{background:#18262e;padding:16px 20px}
+.words .h{font:600 15px/1.3 Inter,sans-serif;margin:0 0 8px}
+.words dl{margin:0}
+.words dt{font-weight:600}
+.words dd{margin:0}
+.words code{font-size:14px}
+
+/* a: now */
+.a dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px}
+
+/* b: rule lines */
+.b dl{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:16px}
+.b dt,.b dd{padding:9px 0;border-top:1px solid #2b3d47}
+.b dt:first-of-type,.b dd:first-of-type{border-top:0;padding-top:2px}
+
+/* c: more spacing */
+.c2 dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:16px 16px}
+
+/* d: cards */
+.d dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.d .card{background:#0f1a20;border:1px solid #2b3d47;padding:10px 12px}
+.d dt{margin-bottom:2px;color:#6fb3d4}
+.d dd{font-size:15px}
+
+/* e: term above definition */
+.e dt{margin-top:12px;color:#6fb3d4}
+.e dt:first-of-type{margin-top:0}
+.e dd{font-size:15px}
+</style>
+</head>
+<body>
+<h1>Glossary box: how to separate the terms</h1>
+<p class="intro">The "Words on this page" box at the top of the terminal heartbeat doc. Today the five terms sit 6 px apart, so they run together.</p>
+
+<section class="q">
+<h2>1. How the terms are separated</h2>
+<p>Each option shows the same five terms in the doc's dark theme. Only the spacing and dividers change.</p>
+<div class="opts" id="opts"></div>
+<p class="why"><b>Why b:</b> a thin line between rows makes each term one clear unit, and keeps the two-column layout, so you can still scan the terms down the left. More space alone (c) still lets long rows blur together.</p>
+</section>
+
+<p class="reply">Reply: 1 b</p>
+
+<script>
+{
+const terms = [
+  ['Terminal tab', 'The tab in the Open AFlow window where you watch claude and type to it.'],
+  ['Link', 'The Terminal tab\'s connection to the pty host. One Terminal tab has one link.'],
+  ['pty host', 'The part of Open AFlow that runs claude and sends its text to the Terminal tab.'],
+  ['Heartbeat', 'A small "I\'m alive" message from the Terminal tab (<code>beat</code> in the code).'],
+  ['Behind', 'How many characters the pty host sent that the Terminal tab has not yet shown and confirmed.']
+];
+const flat = terms.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('');
+const cards = terms.map(([t, d]) => `<div class="card"><dt>${t}</dt><dd>${d}</dd></div>`).join('');
+const opts = [
+  ['a', 'Now', 'Two columns, 6 px between rows.', 'a', flat, 'now'],
+  ['b', 'Rule lines', 'Two columns, a thin line and 9 px above and below each row.', 'b', flat, 'rec'],
+  ['c', 'More space', 'Two columns, 16 px between rows, no lines.', 'c2', flat, ''],
+  ['d', 'Cards', 'Each term in its own small card, in a grid.', 'd', cards, ''],
+  ['e', 'Term above', 'Term on its own line in blue, definition under it.', 'e', flat, '']
+];
+document.getElementById('opts').innerHTML = opts.map(([l, n, c, cls, body, tag]) => `
+  <div class="opt"><h3>${l}. ${n}${tag === 'now' ? '<span class="tag now">now</span>' : ''}${tag === 'rec' ? '<span class="tag rec">recommended</span>' : ''}</h3>
+  <p class="c">${c}</p>
+  <div class="page"><section class="words ${cls}"><p class="h">Words on this page</p><dl>${body}</dl></section></div></div>`).join('');
+}
+</script>
+</body>
+</html>
