@@ -726,8 +726,3 @@ Consequences: the value in use stays until you change it.
 Context: plan `default-workflow`, sorted at plan complete.
 Decision: A set-up repo whose docs are newer than version 2 gets no New session and reads "… Update OpenAFlow to read them.", because the app's older `pod` could damage them.
 Consequences: the value in use stays until you change it.
-
-## 2026-12-07 — Glossary box in feature docs (human)
-Context: the "Words on this page" box in `docs/features/terminal-heartbeat.html`; options drawn in `pod-docs/design-drafts/glossary-box-choices.html`.
-Decision: two columns, with a thin rule line and 9 px of space between terms (option b), so each term reads as one unit.
-Consequences: use the same look for glossary boxes in later feature docs.
