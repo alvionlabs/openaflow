@@ -68,7 +68,7 @@ a{color:var(--slate)}
 <div class="tab">Security · proposal</div>
 <h1>Action token leak</h1>
 <p class="lede">Open AFlow guards its buttons with a secret token. Today the server puts that token in the home page, so any program on the same PC can read it and press the buttons. The fix keeps the token inside the app.</p>
-<p class="meta">Status: open, before release. Found 2026-11-03 in review of the Windows app. Desktop app.</p>
+<p class="meta">Status: open, before release. Found 2026-11-03 in review of the Windows app, by reading the code; the attack has not been demonstrated. Desktop app. Short report: <a href="action-token-leak.md">action-token-leak.md</a>.</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>
@@ -238,7 +238,7 @@ a{color:var(--slate)}
 <li><span class="s">The door gives nothing.</span> In the installed app, <code>GET /</code> returns the page without the token.</li>
 <li><span class="s">A private channel.</span> Electron main started the server, so they share a private link. The server gives the token to main over it.</li>
 <li><span class="s">The preload adds the token.</span> The window calls the preload to send a request, and the preload adds the token itself. The token never enters the page's JavaScript, so a bug in the page can't leak it.</li>
-<li><span class="s">Every request needs it.</span> Reads (the board, the live event stream) need the token too, not only actions. Today another user could read your board: repo paths, plan names, pod's questions.</li>
+<li><span class="s">Every request needs it.</span> Reads need the token too, not only actions. Today these reads need none, so another user could read them: the board (repo paths, plan names, pod's questions), the live event stream, and <b>your agents' transcripts</b> (<code>/api/agents/…/timeline</code>).</li>
 <li><span class="s">Only the app window may ask.</span> Main answers only the app window's main frame, the same check the terminal link uses.</li>
 </ol>
 <p>The private links between Electron's processes are not network ports, so no other program can connect to them. The browser dev version (<code>pnpm dev</code>) has no Electron and keeps the token in the page; it is for development only.</p>
@@ -260,19 +260,20 @@ a{color:var(--slate)}
 <ul>
 <li><code>packages/server/src/web-app.ts</code>: puts the token in the page (<code>injectTokenMeta</code>)</li>
 <li><code>packages/server/src/session-token.ts</code>: makes the token at each launch</li>
-<li><code>packages/server/src/guard.ts</code>: checks the token on actions (<code>actionGuard</code>) and on <code>/api/tools</code> (<code>readGuard</code>)</li>
+<li><code>packages/server/src/guard.ts</code>: checks the token on actions (<code>actionGuard</code>) and on some reads (<code>readGuard</code>)</li>
+<li><code>packages/server/src/app.ts</code>: <code>readGuard</code> covers only <code>/api/tools</code>, <code>/api/sessions</code>, and <code>/api/settings</code>; <code>/api/board</code>, <code>/api/events</code>, and <code>/api/agents/:repoId/:agentId/timeline</code> have no token check</li>
 <li><code>packages/server/src/tool-routes.ts</code> and <code>settings-routes.ts</code>: the two actions that choose what runs</li>
 <li><code>packages/desktop/src/terminal-port.ts</code>: the app-window check to reuse (<code>senderAllowed</code>)</li>
 </ul>
 <h3>What the fix must prove</h3>
 <ul>
 <li>In production, <code>GET /</code> contains no token.</li>
-<li>Reads and actions without the token get 403, in production.</li>
+<li>Reads and actions without the token get 403, in production: <code>/api/board</code>, <code>/api/events</code>, and the agent timeline included.</li>
 <li>A frame other than the app window gets no token from main.</li>
 <li>In the desktop app, the buttons still work: New session, Merge, Answer, Settings.</li>
 </ul>
 <h3>Status</h3>
-<p class="note">Not fixed. The queue entry is in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
+<p class="note">Not fixed, and not demonstrated: found by reading the code. The queue entry is in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
 </div>
 </section>
 </main>
