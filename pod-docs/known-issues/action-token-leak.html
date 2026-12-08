@@ -67,7 +67,7 @@ a{color:var(--slate)}
 <div class="col">
 <div class="tab">Security · proposal</div>
 <h1>Action token leak</h1>
-<p class="lede">Open AFlow guards its buttons with a secret token. Today the server puts that token in the home page, so any program on the same PC can read it and press the buttons. The fix keeps the token inside the app.</p>
+<p class="lede">OpenAFlow guards its buttons with a secret token. Today the server puts that token in the home page, so any program on the same PC can read it and press the buttons. The fix keeps the token inside the app.</p>
 <p class="meta">Status: open, before release. Found 2026-11-03 in review of the Windows app, by reading the code; the attack has not been demonstrated. Desktop app. Short report: <a href="action-token-leak.md">action-token-leak.md</a>.</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
@@ -76,13 +76,13 @@ a{color:var(--slate)}
 <p><b>The problem:</b> the magic word is <b>written on the robot's back</b>. Any kid who walks into your room can read it. Then they can say, "Magic word! Now do what I say," and the robot obeys them.</p>
 <p><b>The fix:</b> wipe the word off the robot's back. Put it only inside <b>your remote control</b>, so the remote says it for you. Other kids can still see the robot, but they never learn the word.</p>
 <table class="map">
-<thead><tr><th>In the story</th><th>In Open AFlow</th></tr></thead>
+<thead><tr><th>In the story</th><th>In OpenAFlow</th></tr></thead>
 <tbody>
-<tr><td>The robot</td><td>The Open AFlow server: it runs claude, git, and gh</td></tr>
+<tr><td>The robot</td><td>The OpenAFlow server: it runs claude, git, and gh</td></tr>
 <tr><td>The magic word</td><td>The token</td></tr>
 <tr><td>Written on the robot's back</td><td>The token is inside the home page, which any program can download</td></tr>
 <tr><td>Other kids in your room</td><td>Other programs, or another Windows user on the same PC</td></tr>
-<tr><td>Your remote control</td><td>The Open AFlow window you click</td></tr>
+<tr><td>Your remote control</td><td>The OpenAFlow window you click</td></tr>
 <tr><td>The remote says the word for you</td><td>The preload adds the token to each request; nobody else sees it</td></tr>
 </tbody>
 </table>
@@ -91,9 +91,9 @@ a{color:var(--slate)}
 <section class="words" aria-label="Words on this page">
 <h2>Words on this page</h2>
 <dl>
-<dt>Server</dt><dd>The part of Open AFlow that runs claude, git, and gh. It listens on a port on 127.0.0.1.</dd>
-<dt>Window</dt><dd>The Open AFlow window you click. It is a web page that talks to the server.</dd>
-<dt>Token</dt><dd>Open AFlow's own secret, made fresh at each launch. Not your Claude login, an API key, or a GitHub token.</dd>
+<dt>Server</dt><dd>The part of OpenAFlow that runs claude, git, and gh. It listens on a port on 127.0.0.1.</dd>
+<dt>Window</dt><dd>The OpenAFlow window you click. It is a web page that talks to the server.</dd>
+<dt>Token</dt><dd>OpenAFlow's own secret, made fresh at each launch. Not your Claude login, an API key, or a GitHub token.</dd>
 <dt>Action</dt><dd>A button press the window sends to the server: New session, Merge, Answer, Settings, and so on.</dd>
 <dt>Preload</dt><dd>The app's own bridge script between Electron and the window (<code>window.openaflow</code>).</dd>
 </dl>
@@ -102,7 +102,7 @@ a{color:var(--slate)}
 <h2>The problem</h2>
 <p>The server refuses any action without the token. That blocks web pages: a site in your browser can't read the token or send actions.</p>
 <p>But the server puts the token in the home page's HTML. Any program on the PC can ask for the home page, read the token, and send actions. On Windows, 127.0.0.1 is shared by every user on the PC, so this includes programs run by another Windows user.</p>
-<p>Some actions are powerful. One sets which file runs as claude; another sets a command that wraps every session. With the token, a program can make Open AFlow run its own file with your rights.</p>
+<p>Some actions are powerful. One sets which file runs as claude; another sets a command that wraps every session. With the token, a program can make OpenAFlow run its own file with your rights.</p>
 </div>
 
 <h2>Today: the attack</h2>
@@ -121,10 +121,10 @@ a{color:var(--slate)}
 <text x="616" y="62" font-size="13" fill="currentColor">on the same PC</text>
 <!-- Boxes -->
 <rect x="48" y="80" width="180" height="70" fill="var(--card)" stroke="currentColor"/>
-<text x="138" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow window</text>
+<text x="138" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">OpenAFlow window</text>
 <text x="138" y="130" font-size="13" text-anchor="middle" fill="currentColor">the page you click</text>
 <rect x="300" y="80" width="210" height="160" fill="var(--card)" stroke="currentColor"/>
-<text x="405" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow server</text>
+<text x="405" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">OpenAFlow server</text>
 <text x="405" y="130" font-size="13" text-anchor="middle" fill="currentColor">127.0.0.1 : port</text>
 <text x="405" y="160" font-size="13" text-anchor="middle" fill="currentColor">holds the token</text>
 <text x="405" y="196" font-size="13" text-anchor="middle" fill="currentColor">GET / → page HTML</text>
@@ -195,10 +195,10 @@ a{color:var(--slate)}
 <text x="616" y="44" font-size="14" font-weight="600" fill="var(--red)">Another user, or a program</text>
 <text x="616" y="62" font-size="13" fill="currentColor">on the same PC</text>
 <rect x="48" y="80" width="180" height="70" fill="var(--card)" stroke="currentColor"/>
-<text x="138" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow window</text>
+<text x="138" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">OpenAFlow window</text>
 <text x="138" y="130" font-size="13" text-anchor="middle" fill="currentColor">the page you click</text>
 <rect x="300" y="80" width="210" height="160" fill="var(--card)" stroke="currentColor"/>
-<text x="405" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow server</text>
+<text x="405" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">OpenAFlow server</text>
 <text x="405" y="130" font-size="13" text-anchor="middle" fill="currentColor">127.0.0.1 : port</text>
 <text x="405" y="160" font-size="13" text-anchor="middle" fill="currentColor">holds the token</text>
 <text x="405" y="196" font-size="13" text-anchor="middle" fill="currentColor">GET / → page HTML</text>
@@ -245,7 +245,7 @@ a{color:var(--slate)}
 
 <h2>Is this common practice?</h2>
 <ul>
-<li><b>Yes:</b> a random token per launch, kept in memory, required on every request, with the server bound to 127.0.0.1. Open AFlow already does most of this.</li>
+<li><b>Yes:</b> a random token per launch, kept in memory, required on every request, with the server bound to 127.0.0.1. OpenAFlow already does most of this.</li>
 <li><b>Yes:</b> keep secrets in Electron main and give the window only named calls through the preload.</li>
 <li><b>Known class of bug:</b> Jupyter, a well-known local server, had an advisory for leaking its access token (CVE-2022-29241).</li>
 <li><b>Stronger, later:</b> serve the window through a custom protocol (<code>protocol.handle</code>), with no network port for the window at all. It removes the door instead of guarding it, but the server, the event stream, and the terminal all use HTTP today, so it is a large change.</li>
