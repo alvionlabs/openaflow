@@ -218,13 +218,20 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     return res.status === 200 && ((await res.json()) as { ok: boolean }).ok
   }
 
+  /** The token from the ready message: with a parent link, the page holds none and the Board needs it. */
+  const readyToken = (r: Run): string => {
+    const ready = r.messages.find((m) => (m as { type?: unknown }).type === 'openaflow:ready') as { token?: string } | undefined
+    return ready?.token ?? ''
+  }
+
   /** The Board has the repo with its session, so a new stop can be sent on. */
   const boardKnowsSession = (r: Run) =>
     until(
       'the session on the Board',
       async () => {
-        const board = (await (await fetch(`${r.base}/api/board`)).json()) as { repos: { agents: { session: string }[] }[] }
-        return board.repos.some((x) => x.agents.some((a) => a.session === SESSION))
+        const board = (await (await fetch(`${r.base}/api/board`, { headers: { 'X-OpenAFlow-Token': readyToken(r) } })).json()) as { repos: { agents: { session: string }[] }[] }
+        // The ready message can come a moment after the listening line: a 403 until then.
+        return (board.repos ?? []).some((x) => x.agents.some((a) => a.session === SESSION))
       },
       BOOT_MS,
       r.out,
@@ -302,7 +309,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       const r = await running()
       await until('the ready message', () => r.messages.length > 0, BOOT_MS, r.out)
       const line = /openaflow API listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(r.out())
-      expect(r.messages).toEqual([{ type: 'openaflow:ready', port: Number(line![1]) }])
+      expect(r.messages).toEqual([{ type: 'openaflow:ready', port: Number(line![1]), token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }])
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: r.c.pid })
 
       // Anything else is ignored.

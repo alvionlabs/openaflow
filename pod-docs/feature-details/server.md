@@ -32,12 +32,13 @@ The API server (`packages/server`) finds the repos to show, reads their pod docs
   - every route: a loopback `Host` on the API or web port (`403 forbidden host`), and an exact `Origin` on writes. No CORS headers; both ports bind `127.0.0.1`.
   - `/api/actions/*` (remove-repo and forget-run included) and `POST /api/repos` (`actionGuard`): Origin, a body over 64 KB (`413`), POST, `application/json`, the token, a JSON object.
   - `GET /api/tools` (production only), `GET /api/sessions/*`, and `GET /api/settings` (`readGuard`): the token only, no `Origin`.
-  - The token is a fresh random value per API start. In dev it's in `<config dir>/session-token`, and Vite puts it in the page's `<meta name="openaflow-token">`. In production it stays in memory, and the server puts it in the page. The page sends it as `X-OpenAFlow-Token`. Compared in constant time. Never in the Board, a URL, a cookie, a log, or `pnpm build` output.
+  - With a parent link (the desktop server, `guardReads`), also `GET /api/board`, `GET /api/events`, and `GET /api/agents/*` (`readGuard`). Only `GET /api/health` stays open. Dev and a plain `pnpm start` leave these three open, because a browser's `EventSource` can't send a header.
+  - The token is a fresh random value per API start. In dev it's in `<config dir>/session-token`, and Vite puts it in the page's `<meta name="openaflow-token">`. In a plain `pnpm start` it stays in memory, and the server puts it in the page. With a parent link, it stays in memory, the page never holds it, and the server sends it to the parent once, in its ready message (`{ type: 'openaflow:ready', port, token }`). The desktop's preload adds it to each request ([desktop.md](desktop.md), **Token flow**). The page sends it as `X-OpenAFlow-Token`. Compared in constant time. Never in the Board, a URL, a cookie, a log, or `pnpm build` output.
 - **Two modes, one wiring** (`startServer` in `start-server.ts`; `runMain` prints a rejection as `openaflow: <message>`, exits 1, and connects the signals). `main.ts` runs dev. `main-production.ts` runs production and finds its `web` folder from `import.meta.url`, never from the working folder.
 
   | | Dev | Production |
   |---|---|---|
-  | Token | Written to `<config dir>/session-token` before anything listens | In memory only. An existing file stays as it is, so a dev page on the same config folder keeps working |
+  | Token | Written to `<config dir>/session-token` before anything listens | In memory only. An existing file stays as it is, so a dev page on the same config folder keeps working. With a parent link (`linkParent(...).linked`: Electron's `parentPort`, or Node IPC), it goes to the parent in the ready message and not into the page, and the reads need it (`tokenToParent`) |
   | Config folder | Created by the token write | Created at start; a failure stops the start, naming the folder |
   | Port | `OPENAFLOW_API_PORT`, default 3000, no fallback | See **Production port** |
   | `Host` and `Origin` | API port and `OPENAFLOW_WEB_PORT` | The bound port only. `OPENAFLOW_WEB_PORT` isn't read |
@@ -102,6 +103,8 @@ All optional, set as environment variables:
 - **Add repo needs the token:** a registered repo is a folder the board reads and runs `gh` in.
 - **`gh` by absolute path from absolute `PATH` entries:** a `gh.exe` planted in a cloned repo could otherwise run on the 30 s refresh.
 - **A new token per launch** keeps `dist` free of it. Trade-off: a page from before a restart must reload.
+- **With a parent link, the token never reaches the page:** any program on the PC, another Windows user's too, can `GET /` on 127.0.0.1, so a token in the page is a token for everyone. The server already has a private channel to the desktop's main process, so the ready message carries it there. An env var from main would also reach every resumed `claude -p`, which inherits `OPENAFLOW_*`. Trade-off: a plain `pnpm start` keeps the meta and open reads, so the browser bench still works; it is a maintainer's tool, as `pnpm dev` is.
+- **The reads need the token too, with a parent link:** the Board and the transcripts show what the human works on. `GET /api/health` stays open: it tells only that the server runs.
 - **Production's token stays in memory:** writing the file would break a `pnpm dev` page open on the same config folder ([plan](../plans/windows-app.md#key-decisions)). The page response is `no-store`, and nothing on disk holds the token.
 - **A missing web file answers 404, not the page:** a fallback to `index.html` would answer `/sw.js` with `200` and HTML ([plan](../plans/windows-app.md#key-decisions)).
 - **The app is built after the bind:** port 0 has no number until the OS picks one, and the guards need the real port. The server binds first, with a handler that the listening callback fills in before any connection can arrive.
@@ -183,3 +186,4 @@ All optional, set as environment variables:
 - 2026-11-15 · session-life W3-fix · no server change. The report of a server that outlived a killed main on Windows came from the test: it killed Playwright's `cmd.exe`, not main. With main's own pid, the server ends with main.
 - 2026-11-15 · session-life S3 · added: `POST /api/actions/resume-session`, `resume-session` entries in the action log, and `GET /api/sessions/<marker>/screen` behind the read guard.
 - 2026-11-15 · settings S4 · added: `settings.json`, `GET /api/settings` behind the read guard, and `POST /api/actions/settings`; New session and Resume read the settings at each start ([settings.md](settings.md)).
+- 2026-12-07 · task-action-token · changed: with a parent link, `GET /` serves no token, the ready message carries it, and `/api/board`, `/api/events`, and `/api/agents/*` need it. A plain `pnpm start` and dev are unchanged.

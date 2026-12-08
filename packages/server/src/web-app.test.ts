@@ -61,6 +61,18 @@ test('serves the page with its token, uncached', async () => {
   await expectPage(await app.request('/index.html'))
 })
 
+test('with no token (the desktop server), every page answer holds no token meta', async () => {
+  const bare = await createWebApp({ dir: web })
+  for (const path of ['/', '/index.html', '/some/page']) {
+    const res = await bare.request(path)
+    expect(res.status, path).toBe(200)
+    expect(res.headers.get('cache-control'), path).toBe('no-store')
+    const body = await res.text()
+    expect(body, path).toBe(INDEX)
+    expect(body, path).not.toContain('openaflow-token')
+  }
+})
+
 test('nothing on disk holds the token', async () => {
   await app.request('/')
   expect(await readFile(join(web, 'index.html'), 'utf8')).toBe(INDEX)

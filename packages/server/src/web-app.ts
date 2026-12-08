@@ -30,8 +30,11 @@ async function listFiles(dir: string): Promise<Map<string, string>> {
   return new Map(files.map((file) => [`/${relative(dir, file).split(sep).join('/')}`, file]))
 }
 
-/** Rejects with an error naming the folder when `dir` or its index.html is missing, or index.html has no </head>. */
-export async function createWebApp(o: { dir: string; token: string }): Promise<Hono> {
+/**
+ * Rejects with an error naming the folder when `dir` or its index.html is missing, or, with a token, index.html has no
+ * </head>. With no `token` (the desktop server), the page is served as built: the desktop's preload sends the token.
+ */
+export async function createWebApp(o: { dir: string; token?: string | undefined }): Promise<Hono> {
   let files: Map<string, string>
   let page: string
   try {
@@ -41,8 +44,8 @@ export async function createWebApp(o: { dir: string; token: string }): Promise<H
     const code = (err as NodeJS.ErrnoException).code
     throw new Error(`no web build in ${o.dir}: the folder or its index.html is missing${code ? ` (${code})` : ''}`)
   }
-  const withToken = injectTokenMeta(page, o.token)
-  if (withToken === page) throw new Error(`bad web build in ${o.dir}: index.html has no </head>`)
+  const withToken = o.token === undefined ? page : injectTokenMeta(page, o.token)
+  if (o.token !== undefined && withToken === page) throw new Error(`bad web build in ${o.dir}: index.html has no </head>`)
 
   const servePage = () => answer(withToken, HTML, 'no-store')
 
