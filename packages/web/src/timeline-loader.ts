@@ -6,6 +6,7 @@
 // key is dropped. An error keeps the last timeline of the same agent.
 
 import type { AgentTimeline } from '@openaflow/model'
+import { readFetch, type ApiFetch } from './api-transport.ts'
 
 export type TimelineKey = { repoId: string; agentId: string; lastAt?: number; ended: boolean }
 export type JsonReply = { status: number; body: unknown }
@@ -21,9 +22,9 @@ export type TimelineState =
 export const timelineUrl = (k: TimelineKey) =>
   `/api/agents/${encodeURIComponent(k.repoId)}/${encodeURIComponent(k.agentId)}/timeline`
 
-/** GET as JSON through the page's own origin; the body only on a 2xx. */
+/** GET as JSON through the page's own origin, with the token where the build has one; the body only on a 2xx. */
 export const fetchJsonVia =
-  (fetchFn: typeof fetch = fetch): FetchJson =>
+  (fetchFn: ApiFetch = readFetch()): FetchJson =>
   async (url) => {
     const res = await fetchFn(url, { cache: 'no-store' })
     return { status: res.status, body: res.ok ? await res.json() : undefined }

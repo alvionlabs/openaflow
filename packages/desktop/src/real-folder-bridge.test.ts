@@ -14,7 +14,7 @@ import { bundleDesktop } from './bundle-desktop.ts'
 // this after `pnpm build`.
 
 /** Every call the preload gives the page, in its order. */
-const BRIDGE_KEYS = ['pickFolder', 'connectTerminals', 'onTerminalHost', 'onQuitting', 'terminalHostState', 'openAtLogin', 'setOpenAtLogin']
+const BRIDGE_KEYS = ['request', 'events', 'pickFolder', 'connectTerminals', 'onTerminalHost', 'onQuitting', 'terminalHostState', 'openAtLogin', 'setOpenAtLogin']
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DESKTOP = join(here, '..')

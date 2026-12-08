@@ -1,9 +1,11 @@
 // Glue: the window's preload, bundled to dist/preload.cjs. It runs sandboxed, so it may require only `electron`.
-// The page gets exactly `window.openaflow.pickFolder()`, `connectTerminals()`, `onTerminalHost(fn)`,
-// `onQuitting(fn)`, `terminalHostState()`, `openAtLogin()`, and `setOpenAtLogin(on)`. The rules are in folder-bridge.ts,
-// terminal-port.ts, quit-flow.ts, and login-item.ts.
+// The page gets exactly `window.openaflow.request(req)`, `events(onEvent, onEnd)`, `pickFolder()`, `connectTerminals()`,
+// `onTerminalHost(fn)`, `onQuitting(fn)`, `terminalHostState()`, `openAtLogin()`, and `setOpenAtLogin(on)`. No call gives
+// the page the session token. The rules are in api-bridge.ts, folder-bridge.ts, terminal-port.ts, quit-flow.ts, and
+// login-item.ts.
 
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import { API_TOKEN_CHANNEL, createPageApi } from './api-bridge.ts'
 import { answerOf, PICK_FOLDER_CHANNEL } from './folder-bridge.ts'
 import { LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginAnswerOf } from './login-item.ts'
 import { QUITTING_CHANNEL, quittingCount } from './quit-flow.ts'
@@ -39,7 +41,14 @@ const loginFailed = (): never => {
   throw new Error('login item failed')
 }
 
+// The token stays in this world: each call asks main for it, and the page gets only the answer.
+const api = createPageApi({ origin: window.location.origin, token: () => ipcRenderer.invoke(API_TOKEN_CHANNEL), fetch: (url, init) => fetch(url, init) })
+
 contextBridge.exposeInMainWorld('openaflow', {
+  /** One API request with the token: `{ method?, path, body? }` → `{ status, body }`. */
+  request: (req: unknown) => api.request(req),
+  /** The live event stream with the token. Returns the stop. */
+  events: (onEvent: (type: string, data: string) => void, onEnd: () => void): (() => void) => api.events(onEvent, onEnd),
   // A failed invoke (no handler, a closed window) reads as a failed dialog, never as Electron's own text.
   pickFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(PICK_FOLDER_CHANNEL).then(answerOf, () => {

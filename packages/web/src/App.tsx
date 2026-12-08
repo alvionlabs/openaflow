@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildFixPipeline, listRuns, type Board, type RunSummary } from '@openaflow/model'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
+import { eventSource } from './api-transport.ts'
 import { createBoardStream, healthProbe, type StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
@@ -14,7 +15,7 @@ export function App() {
 
   useEffect(() => {
     const s = createBoardStream(
-      () => new EventSource('/api/events'),
+      eventSource(),
       (b) => {
         setBoard(b)
         setNow(Date.now())

@@ -172,7 +172,6 @@ type TestHooks = typeof globalThis & {
 }
 
 const LIFE_FIXTURE = join(DESKTOP, 'test', 'fixtures', 'life-claude.mjs')
-const TOKEN_META = /<meta name="openaflow-token" content="([^"]+)"/
 export const LIFE_SIZE = { cols: 200, rows: 30 }
 
 /** A repo with pod docs and no plan, so its row offers New session, and life-claude as `claude`. */
@@ -258,19 +257,17 @@ export function endLifeProcesses(w: LifeWorld): void {
 export const readText = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '(none)')
 export const desktopLog = (w: LifeWorld) => readText(join(w.dir, 'shell', 'desktop.log'))
 
-// The server, as the page talks to it.
+// The server, as the page talks to it: through the preload's `window.openaflow.request`, which adds the token. The
+// page holds none, and the desktop server answers no read or action without it.
 export const baseUrl = (h: Harness) => `http://127.0.0.1:${h.port}`
-export const getBoard = async (h: Harness) => (await (await fetch(`${baseUrl(h)}/api/board`, { signal: AbortSignal.timeout(5_000) })).json()) as Board
-const pageToken = async (h: Harness) => TOKEN_META.exec(await (await fetch(`${baseUrl(h)}/`)).text())![1]!
+export type PageRequest = { method?: 'GET' | 'POST'; path: string; body?: string }
+type Bridged = { openaflow: { request(req: PageRequest): Promise<{ status: number; body: string }> } }
+export const pageRequest = (page: Page, req: PageRequest) => page.evaluate((r) => (window as unknown as Bridged).openaflow.request(r), req)
+export const getBoard = async (h: Harness) => JSON.parse((await pageRequest(h.page, { path: '/api/board' })).body) as Board
 
 export async function postAction(h: Harness, route: string, body: unknown): Promise<Answer> {
-  const res = await fetch(`${baseUrl(h)}/api/actions/${route}`, {
-    method: 'POST',
-    headers: { Origin: baseUrl(h), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await pageToken(h) },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60_000),
-  })
-  return { status: res.status, body: (await res.json()) as Record<string, unknown> }
+  const res = await pageRequest(h.page, { method: 'POST', path: `/api/actions/${route}`, body: JSON.stringify(body) })
+  return { status: res.status, body: JSON.parse(res.body) as Record<string, unknown> }
 }
 
 export const healthy = async (h: Harness) => {

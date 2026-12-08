@@ -22,12 +22,12 @@ const RUN_MS = 180_000
 const BOOT_MS = 60_000
 const SESSION = 'sess-1'
 const OWNER = 'auto-continue-owner.json'
-const META = /<meta name="openaflow-token" content="([^"]+)"/
 
 type Status = {
   mainPid: number
   servers: number[]
   readyPorts: number[]
+  readyTokens: (string | null)[]
   failed?: string
   showWindow: number
   lockLost?: boolean
@@ -243,17 +243,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
   /** A real resume through the route. The fake is the shim's own node.exe, or the proof proves nothing. */
   const resumeRun = async (s: Shell) => {
-    await until(
-      'the session on the Board',
-      async () => {
-        const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: { agents: { session: string }[] }[] }
-        return board.repos.some((x) => x.agents.some((a) => a.session === SESSION))
-      },
-      BOOT_MS,
-      details(s),
-    )
-    const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: { id: string }[] }
-    const token = META.exec(await (await fetch(`${base()}/`)).text())![1]!
+    // The page holds no token: the probe's status has the current server's, from main.
+    const token = s.status()?.readyTokens.at(-1) ?? ''
+    expect(token).not.toBe('')
+    const readBoard = async () => (await (await fetch(`${base()}/api/board`, { headers: { 'X-OpenAFlow-Token': token } })).json()) as { repos: { id: string; agents: { session: string }[] }[] }
+    await until('the session on the Board', async () => (await readBoard()).repos.some((x) => x.agents.some((a) => a.session === SESSION)), BOOT_MS, details(s))
+    const board = await readBoard()
     const res = await fetch(`${base()}/api/actions/resume`, {
       method: 'POST',
       headers: { Origin: base(), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },

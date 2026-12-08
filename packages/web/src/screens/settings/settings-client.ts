@@ -2,7 +2,8 @@
 // token. Every failure comes back as words, never as a throw; a failed load puts its exact cause in the console.
 
 import type { SettingsChange, SettingsView } from '@openaflow/model'
-import { NEED_RELOAD, pageToken, postAction, RESTARTED, UNREACHABLE, type ActionDeps, type ActionReply } from '../../actions-client.ts'
+import { NEED_RELOAD, postAction, RESTARTED, UNREACHABLE, type ActionDeps, type ActionReply } from '../../actions-client.ts'
+import { apiFetch, type ApiFetch } from '../../api-transport.ts'
 import { RELOAD } from '../../add-repo.ts'
 import { noToken, staleToken, type ReloadFlag } from '../../reload-flag.ts'
 import { parseSettingsView } from './settings-view.ts'
@@ -41,11 +42,11 @@ function errorWord(text: string): unknown {
   }
 }
 
-async function askSettings(fetchFn: typeof fetch, token: string, signal: AbortSignal, flag: ReloadFlag | undefined): Promise<SettingsRead> {
+async function askSettings(send: ApiFetch, signal: AbortSignal, flag: ReloadFlag | undefined): Promise<SettingsRead> {
   let res: Response
   let text: string
   try {
-    res = await fetchFn('/api/settings', { method: 'GET', headers: { 'X-OpenAFlow-Token': token }, signal })
+    res = await send('/api/settings', { method: 'GET', signal })
     text = await res.text()
   } catch (e) {
     return signal.aborted ? { ok: false, message: LOAD_FAILED } : failed(String(e))
@@ -64,12 +65,11 @@ async function askSettings(fetchFn: typeof fetch, token: string, signal: AbortSi
 
 /** GET /api/settings with the page token, within `limitMs`. */
 export async function readSettings(deps: ActionDeps = {}, limitMs = LOAD_LIMIT_MS): Promise<SettingsRead> {
-  const token = (deps.token ?? pageToken)()
-  if (!token) {
+  const send = apiFetch(deps)
+  if (!send) {
     noToken(deps.flag)
     return restarted('no page token')
   }
-  const fetchFn = deps.fetch ?? fetch
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<SettingsRead>((resolve) => {
@@ -79,7 +79,7 @@ export async function readSettings(deps: ActionDeps = {}, limitMs = LOAD_LIMIT_M
     }, limitMs)
   })
   try {
-    return await Promise.race([askSettings(fetchFn, token, controller.signal, deps.flag), late])
+    return await Promise.race([askSettings(send, controller.signal, deps.flag), late])
   } finally {
     clearTimeout(timer)
   }
@@ -95,8 +95,7 @@ export async function saveSettings(change: SettingsChange, deps: ActionDeps = {}
       resolve({ ok: false, status: 0, message: UNREACHABLE })
     }, limitMs)
   })
-  const fetchFn = deps.fetch ?? fetch
-  const post = postAction<unknown>('settings', change, { ...deps, fetch: (url, init) => fetchFn(url, { ...init, signal: controller.signal }) })
+  const post = postAction<unknown>('settings', change, { ...deps, signal: controller.signal })
   let reply: ActionReply<unknown>
   try {
     reply = await Promise.race([post, late])
