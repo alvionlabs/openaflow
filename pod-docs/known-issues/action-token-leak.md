@@ -5,7 +5,7 @@ Status: open · found 2026-11-03 · review of the Windows app · before release
 
 **Who it affects:** desktop app users on a PC with more than one Windows user, or with a limited (for example, sandboxed) program running as them. Web pages are not affected: the Host and Origin checks block them.
 
-**What you see:** nothing. Another program reads the token and uses Open AFlow's actions without any sign in the app.
+**What you see:** nothing. Another program reads the token and uses OpenAFlow's actions without any sign in the app.
 
 **How to reproduce:** not demonstrated. From the code, the steps would be:
 1. Start the desktop app.
@@ -15,7 +15,7 @@ Status: open · found 2026-11-03 · review of the Windows app · before release
 
 **Cause:** confirmed in code. `packages/server/src/web-app.ts` puts the token in the page (`injectTokenMeta`), and `GET /` serves it to any caller. 127.0.0.1 is shared by every user on the PC. Also, `/api/board`, `/api/events`, and `/api/agents/:repoId/:agentId/timeline` need no token at all (`packages/server/src/app.ts`), so the board and agent transcripts are readable without one.
 
-**Workaround:** don't run Open AFlow on a PC that other people use.
+**Workaround:** don't run OpenAFlow on a PC that other people use.
 
 **Fix idea:** in the desktop app, `GET /` serves no token. The server gives the token to Electron main over their private link, and the preload adds it to every request, so the page's JavaScript never holds it. Every read needs the token too. Full write-up with diagrams: [action-token-leak.html](action-token-leak.html).
 
