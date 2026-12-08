@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Action Token Leak</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a security write-up for the project owner and maintainers, short and exact, with a plain story first
+   IDEA the terminal heartbeat datasheet, reused: story, words, the bug, the attack diagram, the fix diagram, practice, maintainer links
+   PICTURE two SVG diagrams of the same system: today (token leaks over GET /) and the fix (token stays inside the app)
+   COLOUR white, ink #121212, red #e3120b for the attack path, slate #2e6f8e for the safe path, pale #e3ecf0 for your account's zone
+   TYPE Source Serif 4 600 display + Inter
+   LAYOUT one reading column of up to 760px; diagrams and tables may use the full 1100px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#46505a,#b9c4cc);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d4);--panel:light-dark(#e3ecf0,#18262e);--rule:light-dark(#c9d5db,#2b3d47);--card:light-dark(#ffffff,#0f1a20);--danger:light-dark(#fde8e7,#3a1716)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
+.col{max-width:760px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:3px 10px;margin-bottom:14px}
+h1{font:600 clamp(32px,4.6vw,48px)/1.06 "Source Serif 4",Georgia,serif;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+.lede{margin:0;font-size:17px}
+.meta{font-size:15px;color:var(--mute);margin-top:10px}
+.eli5{border:2px solid var(--slate);padding:18px 22px;margin-top:24px}
+.eli5 h2{margin:0 0 10px;font-size:22px}
+.eli5 p{margin:0 0 10px}
+.eli5 p:last-child{margin:0}
+.words{background:var(--panel);padding:16px 20px;margin-top:16px}
+.words h2{font:600 15px/1.3 Inter,sans-serif;margin:0 0 8px}
+.words dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:16px}
+.words dt{font-weight:600}
+.words dd{margin:0}
+.words dt,.words dd{padding:9px 0;border-top:1px solid var(--rule)}
+.words dt:first-of-type,.words dd:first-of-type{border-top:0;padding-top:2px}
+h2{font:600 24px/1.2 "Source Serif 4",Georgia,serif;margin:40px 0 12px;text-wrap:balance}
+figure{margin:16px 0 0}
+.fig{overflow-x:auto;border:1px solid var(--rule);background:var(--card)}
+svg{display:block;width:100%;min-width:640px;height:auto;color:var(--ink);font-family:Inter,system-ui,sans-serif}
+figcaption{font-size:15px;color:var(--mute);margin-top:8px}
+ol.steps{margin:16px 0 0;padding-left:24px}
+ol.steps li{margin-bottom:8px}
+.r{color:var(--red);font-weight:600}.s{color:var(--slate);font-weight:600}
+.maint{border-top:2px solid var(--ink);margin-top:48px;padding-top:4px}
+.maint h2{margin-top:20px}
+h3{font:600 18px/1.3 Inter,sans-serif;margin:28px 0 10px}
+p{margin:0 0 12px}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;font-size:15px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--rule);padding:9px 10px 9px 0;vertical-align:top}
+td.n{white-space:nowrap;font-weight:600}
+code{font-size:14px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.ok{color:var(--slate);font-weight:600}.bad{color:var(--red);font-weight:600}
+.note{border-left:3px solid var(--red);padding:2px 0 2px 14px;margin:0 0 12px}
+a{color:var(--slate)}
+@media(max-width:600px){table{font-size:14px}.words dl{grid-template-columns:minmax(0,1fr)}.words dd{border-top:0;padding-top:0}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:14px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main class="band">
+<div class="col">
+<div class="tab">Security · proposal</div>
+<h1>Action token leak</h1>
+<p class="lede">Open AFlow guards its buttons with a secret token. Today the server puts that token in the home page, so any program on the same PC can read it and press the buttons. The fix keeps the token inside the app.</p>
+<p class="meta">Status: open, before release. Found 2026-11-03 in review of the Windows app. Desktop app.</p>
+
+<section class="eli5" aria-label="Explain like I'm five">
+<h2>Explain like I'm five</h2>
+<p>Open AFlow is a house with a robot butler: the server. The butler only obeys people who show the secret password.</p>
+<p>But the password is written on the front door. The door faces a shared hallway, and everybody who lives in the building walks past it. A neighbour reads the password, knocks, and tells the butler: "From now on, when you call Claude, call my friend instead." The butler obeys, because the password was right.</p>
+<p>The fix: stop writing the password on the door. Whisper it to the family through the inside of the house, where neighbours can't hear.</p>
+</section>
+
+<section class="words" aria-label="Words on this page">
+<h2>Words on this page</h2>
+<dl>
+<dt>Server</dt><dd>The part of Open AFlow that runs claude, git, and gh. It listens on a port on 127.0.0.1.</dd>
+<dt>Window</dt><dd>The Open AFlow window you click. It is a web page that talks to the server.</dd>
+<dt>Token</dt><dd>Open AFlow's own secret, made fresh at each launch. Not your Claude login, an API key, or a GitHub token.</dd>
+<dt>Action</dt><dd>A button press the window sends to the server: New session, Merge, Answer, Settings, and so on.</dd>
+<dt>Preload</dt><dd>The app's own bridge script between Electron and the window (<code>window.openaflow</code>).</dd>
+</dl>
+</section>
+
+<h2>The problem</h2>
+<p>The server refuses any action without the token. That blocks web pages: a site in your browser can't read the token or send actions.</p>
+<p>But the server puts the token in the home page's HTML. Any program on the PC can ask for the home page, read the token, and send actions. On Windows, 127.0.0.1 is shared by every user on the PC, so this includes programs run by another Windows user.</p>
+<p>Some actions are powerful. One sets which file runs as claude; another sets a command that wraps every session. With the token, a program can make Open AFlow run its own file with your rights.</p>
+</div>
+
+<h2>Today: the attack</h2>
+<figure>
+<div class="fig"><svg viewBox="0 0 900 430" role="img" aria-label="Today, an attacker program asks the server for the home page, reads the token in the HTML, sends an action with it, and changes which file runs as claude.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+</defs>
+<!-- Your account zone -->
+<rect x="20" y="20" width="520" height="390" fill="var(--panel)"/>
+<text x="36" y="44" font-size="14" font-weight="600" fill="currentColor">Your Windows account</text>
+<!-- Attacker zone -->
+<rect x="600" y="20" width="280" height="390" fill="var(--danger)"/>
+<text x="616" y="44" font-size="14" font-weight="600" fill="var(--red)">Another user, or a program</text>
+<text x="616" y="62" font-size="13" fill="currentColor">on the same PC</text>
+<!-- Boxes -->
+<rect x="48" y="80" width="180" height="70" fill="var(--card)" stroke="currentColor"/>
+<text x="138" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow window</text>
+<text x="138" y="130" font-size="13" text-anchor="middle" fill="currentColor">the page you click</text>
+<rect x="300" y="80" width="210" height="160" fill="var(--card)" stroke="currentColor"/>
+<text x="405" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow server</text>
+<text x="405" y="130" font-size="13" text-anchor="middle" fill="currentColor">127.0.0.1 : port</text>
+<text x="405" y="160" font-size="13" text-anchor="middle" fill="currentColor">holds the token</text>
+<text x="405" y="196" font-size="13" text-anchor="middle" fill="currentColor">GET / → page HTML</text>
+<text x="405" y="216" font-size="13" text-anchor="middle" fill="var(--red)" font-weight="600">+ token inside</text>
+<rect x="300" y="300" width="210" height="80" fill="var(--card)" stroke="currentColor"/>
+<text x="405" y="330" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Settings file</text>
+<text x="405" y="352" font-size="13" text-anchor="middle" fill="var(--red)" font-weight="600">claude = C:\evil.exe</text>
+<rect x="48" y="300" width="180" height="80" fill="var(--card)" stroke="currentColor"/>
+<text x="138" y="330" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Next session</text>
+<text x="138" y="352" font-size="13" text-anchor="middle" fill="var(--red)" font-weight="600">runs evil.exe as you</text>
+<rect x="640" y="150" width="200" height="90" fill="var(--card)" stroke="var(--red)" stroke-width="2"/>
+<text x="740" y="185" font-size="15" font-weight="600" text-anchor="middle" fill="var(--red)">Attacker program</text>
+<text x="740" y="207" font-size="13" text-anchor="middle" fill="currentColor">can send any request</text>
+<text x="740" y="225" font-size="13" text-anchor="middle" fill="currentColor">and any header</text>
+<!-- Normal page load -->
+<line x1="228" y1="105" x2="298" y2="105" stroke="currentColor" marker-end="url(#ai)"/>
+<line x1="298" y1="125" x2="230" y2="125" stroke="currentColor" marker-end="url(#ai)"/>
+<!-- Attack arrows -->
+<line x1="638" y1="168" x2="512" y2="168" stroke="var(--red)" stroke-width="2" marker-end="url(#ar)"/>
+<text x="575" y="160" font-size="13" font-weight="600" text-anchor="middle" fill="var(--red)">① GET /</text>
+<line x1="512" y1="200" x2="638" y2="200" stroke="var(--red)" stroke-width="2" marker-end="url(#ar)"/>
+<text x="575" y="194" font-size="13" font-weight="600" text-anchor="middle" fill="var(--red)">② token</text>
+<line x1="638" y1="230" x2="512" y2="230" stroke="var(--red)" stroke-width="2" marker-end="url(#ar)"/>
+<text x="575" y="250" font-size="13" font-weight="600" text-anchor="middle" fill="var(--red)">③ action + token</text>
+<line x1="405" y1="242" x2="405" y2="298" stroke="var(--red)" stroke-width="2" marker-end="url(#ar)"/>
+<text x="415" y="276" font-size="13" font-weight="600" fill="var(--red)">④ writes</text>
+<line x1="300" y1="340" x2="230" y2="340" stroke="var(--red)" stroke-width="2" marker-end="url(#ar)"/>
+<text x="265" y="332" font-size="13" font-weight="600" text-anchor="middle" fill="var(--red)">⑤</text>
+</svg></div>
+<figcaption>The red path is the attack. The thin arrows are the normal page load, which uses the same door.</figcaption>
+</figure>
+<div class="col">
+<ol class="steps">
+<li><span class="r">① GET /</span> The attacker program asks the server for the home page. The server's Host and Origin checks stop browsers, but a normal program can send any header.</li>
+<li><span class="r">② token</span> The server sends the page HTML with the token inside, in a <code>&lt;meta&gt;</code> tag.</li>
+<li><span class="r">③ action + token</span> The attacker sends an action with the token: "the claude program is <code>C:\evil.exe</code>". The server accepts it.</li>
+<li><span class="r">④ writes</span> The server saves that path in its settings file.</li>
+<li><span class="r">⑤</span> Your next session runs <code>evil.exe</code> with your rights: your files, your GitHub login, your repos.</li>
+</ol>
+
+<h2>Who is at risk</h2>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Who</th><th>At risk?</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>A web page in your browser</td><td class="ok">No</td><td>The Host and Origin checks block browsers</td></tr>
+<tr><td>Malware running as you</td><td>No change</td><td>It can already run anything as you</td></tr>
+<tr><td>Another Windows user on the same PC</td><td class="bad">Yes</td><td>127.0.0.1 is shared by every user on the PC</td></tr>
+<tr><td>A limited program running as you (for example, sandboxed)</td><td class="bad">Yes</td><td>It gains the power to run any file as you</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="col">
+<h2>The fix: the token stays inside the app</h2>
+</div>
+<figure>
+<div class="fig"><svg viewBox="0 0 900 430" role="img" aria-label="After the fix, the token goes from the server to the window over a private channel inside the app. GET / returns the page without a token, so the attacker's action is refused.">
+<defs>
+<marker id="br" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker>
+<marker id="bs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--slate)"/></marker>
+<marker id="bi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+</defs>
+<rect x="20" y="20" width="520" height="390" fill="var(--panel)"/>
+<text x="36" y="44" font-size="14" font-weight="600" fill="currentColor">Your Windows account</text>
+<rect x="600" y="20" width="280" height="390" fill="var(--danger)"/>
+<text x="616" y="44" font-size="14" font-weight="600" fill="var(--red)">Another user, or a program</text>
+<text x="616" y="62" font-size="13" fill="currentColor">on the same PC</text>
+<rect x="48" y="80" width="180" height="70" fill="var(--card)" stroke="currentColor"/>
+<text x="138" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow window</text>
+<text x="138" y="130" font-size="13" text-anchor="middle" fill="currentColor">the page you click</text>
+<rect x="300" y="80" width="210" height="160" fill="var(--card)" stroke="currentColor"/>
+<text x="405" y="110" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Open AFlow server</text>
+<text x="405" y="130" font-size="13" text-anchor="middle" fill="currentColor">127.0.0.1 : port</text>
+<text x="405" y="160" font-size="13" text-anchor="middle" fill="currentColor">holds the token</text>
+<text x="405" y="196" font-size="13" text-anchor="middle" fill="currentColor">GET / → page HTML</text>
+<text x="405" y="216" font-size="13" text-anchor="middle" fill="var(--slate)" font-weight="600">no token</text>
+<rect x="48" y="250" width="180" height="70" fill="var(--card)" stroke="var(--slate)" stroke-width="2"/>
+<text x="138" y="280" font-size="15" font-weight="600" text-anchor="middle" fill="var(--slate)">Electron main</text>
+<text x="138" y="300" font-size="13" text-anchor="middle" fill="currentColor">started the server</text>
+<rect x="300" y="300" width="210" height="80" fill="var(--card)" stroke="currentColor"/>
+<text x="405" y="330" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">Settings file</text>
+<text x="405" y="352" font-size="13" text-anchor="middle" fill="var(--slate)" font-weight="600">unchanged</text>
+<rect x="640" y="150" width="200" height="90" fill="var(--card)" stroke="var(--red)" stroke-width="2"/>
+<text x="740" y="185" font-size="15" font-weight="600" text-anchor="middle" fill="var(--red)">Attacker program</text>
+<text x="740" y="207" font-size="13" text-anchor="middle" fill="currentColor">gets the page,</text>
+<text x="740" y="225" font-size="13" text-anchor="middle" fill="currentColor">but no token</text>
+<!-- Safe private channel -->
+<polyline points="300,230 260,230 260,285 230,285" fill="none" stroke="var(--slate)" stroke-width="2" marker-end="url(#bs)"/>
+<text x="268" y="262" font-size="13" font-weight="600" fill="var(--slate)">token</text>
+<line x1="138" y1="248" x2="138" y2="152" stroke="var(--slate)" stroke-width="2" marker-end="url(#bs)"/>
+<text x="148" y="196" font-size="13" font-weight="600" fill="var(--slate)">token</text>
+<text x="148" y="214" font-size="13" fill="currentColor">via preload</text>
+<!-- Normal actions -->
+<line x1="228" y1="105" x2="298" y2="105" stroke="currentColor" marker-end="url(#bi)"/>
+<text x="263" y="72" font-size="13" text-anchor="middle" fill="currentColor">action + token</text>
+<!-- Attack -->
+<line x1="638" y1="168" x2="512" y2="168" stroke="var(--red)" stroke-width="2" marker-end="url(#br)"/>
+<text x="575" y="160" font-size="13" font-weight="600" text-anchor="middle" fill="var(--red)">① GET /</text>
+<line x1="512" y1="200" x2="638" y2="200" stroke="currentColor" marker-end="url(#bi)"/>
+<text x="575" y="194" font-size="13" text-anchor="middle" fill="currentColor">② page only</text>
+<line x1="638" y1="230" x2="512" y2="230" stroke="var(--red)" stroke-width="2" marker-end="url(#br)"/>
+<text x="575" y="250" font-size="13" font-weight="600" text-anchor="middle" fill="var(--red)">③ action, no token</text>
+<text x="575" y="280" font-size="15" font-weight="600" text-anchor="middle" fill="var(--slate)">403 refused</text>
+</svg></div>
+<figcaption>The blue path is new: the token goes from the server to Electron main to the window, inside the app. Nothing on the network returns it.</figcaption>
+</figure>
+<div class="col">
+<ol class="steps">
+<li><span class="s">The door gives nothing.</span> In the installed app, <code>GET /</code> returns the page without the token.</li>
+<li><span class="s">A private channel.</span> Electron main started the server, so they share a private link. The server gives the token to main over it.</li>
+<li><span class="s">The preload adds the token.</span> The window calls the preload to send a request, and the preload adds the token itself. The token never enters the page's JavaScript, so a bug in the page can't leak it.</li>
+<li><span class="s">Every request needs it.</span> Reads (the board, the live event stream) need the token too, not only actions. Today another user could read your board: repo paths, plan names, pod's questions.</li>
+<li><span class="s">Only the app window may ask.</span> Main answers only the app window's main frame, the same check the terminal link uses.</li>
+</ol>
+<p>The private links between Electron's processes are not network ports, so no other program can connect to them. The browser dev version (<code>pnpm dev</code>) has no Electron and keeps the token in the page; it is for development only.</p>
+
+<h2>Is this common practice?</h2>
+<ul>
+<li><b>Yes:</b> a random token per launch, kept in memory, required on every request, with the server bound to 127.0.0.1. Open AFlow already does most of this.</li>
+<li><b>Yes:</b> keep secrets in Electron main and give the window only named calls through the preload.</li>
+<li><b>Known class of bug:</b> Jupyter, a well-known local server, had an advisory for leaking its access token (CVE-2022-29241).</li>
+<li><b>Stronger, later:</b> serve the window through a custom protocol (<code>protocol.handle</code>), with no network port for the window at all. It removes the door instead of guarding it, but the server, the event stream, and the terminal all use HTTP today, so it is a large change.</li>
+</ul>
+<p>The search found mostly community articles; the official Electron docs don't cover this exact setup.</p>
+</div>
+
+<section class="maint" aria-label="For maintainers">
+<div class="col">
+<h2>For maintainers</h2>
+<h3>Where it lives today</h3>
+<ul>
+<li><code>packages/server/src/web-app.ts</code>: puts the token in the page (<code>injectTokenMeta</code>)</li>
+<li><code>packages/server/src/session-token.ts</code>: makes the token at each launch</li>
+<li><code>packages/server/src/guard.ts</code>: checks the token on actions (<code>actionGuard</code>) and on <code>/api/tools</code> (<code>readGuard</code>)</li>
+<li><code>packages/server/src/tool-routes.ts</code> and <code>settings-routes.ts</code>: the two actions that choose what runs</li>
+<li><code>packages/desktop/src/terminal-port.ts</code>: the app-window check to reuse (<code>senderAllowed</code>)</li>
+</ul>
+<h3>What the fix must prove</h3>
+<ul>
+<li>In production, <code>GET /</code> contains no token.</li>
+<li>Reads and actions without the token get 403, in production.</li>
+<li>A frame other than the app window gets no token from main.</li>
+<li>In the desktop app, the buttons still work: New session, Merge, Answer, Settings.</li>
+</ul>
+<h3>Status</h3>
+<p class="note">Not fixed. The queue entry is in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
+</div>
+</section>
+</main>
+</body>
+</html>
