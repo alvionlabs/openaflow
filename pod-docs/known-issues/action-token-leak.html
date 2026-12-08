@@ -27,6 +27,7 @@ h1{font:600 clamp(32px,4.6vw,48px)/1.06 "Source Serif 4",Georgia,serif;letter-sp
 .eli5 h2{margin:0 0 10px;font-size:22px}
 .eli5 p{margin:0 0 10px}
 .eli5 p:last-child{margin:0}
+.eli5 .map{margin-top:6px}
 .words{background:var(--panel);padding:16px 20px;margin-top:16px}
 .words h2{font:600 15px/1.3 Inter,sans-serif;margin:0 0 8px}
 .words dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:16px}
@@ -71,9 +72,20 @@ a{color:var(--slate)}
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>
-<p>Open AFlow is a house with a robot butler: the server. The butler only obeys people who show the secret password.</p>
-<p>But the password is written on the front door. The door faces a shared hallway, and everybody who lives in the building walks past it. A neighbour reads the password, knocks, and tells the butler: "From now on, when you call Claude, call my friend instead." The butler obeys, because the password was right.</p>
-<p>The fix: stop writing the password on the door. Whisper it to the family through the inside of the house, where neighbours can't hear.</p>
+<p><b>You have a toy robot.</b> It does whatever you say, but only if you first say the <b>magic word</b>. That way, other kids can't boss it around.</p>
+<p><b>The problem:</b> the magic word is <b>written on the robot's back</b>. Any kid who walks into your room can read it. Then they can say, "Magic word! Now do what I say," and the robot obeys them.</p>
+<p><b>The fix:</b> wipe the word off the robot's back. Put it only inside <b>your remote control</b>, so the remote says it for you. Other kids can still see the robot, but they never learn the word.</p>
+<table class="map">
+<thead><tr><th>In the story</th><th>In Open AFlow</th></tr></thead>
+<tbody>
+<tr><td>The robot</td><td>The Open AFlow server: it runs claude, git, and gh</td></tr>
+<tr><td>The magic word</td><td>The token</td></tr>
+<tr><td>Written on the robot's back</td><td>The token is inside the home page, which any program can download</td></tr>
+<tr><td>Other kids in your room</td><td>Other programs, or another Windows user on the same PC</td></tr>
+<tr><td>Your remote control</td><td>The Open AFlow window you click</td></tr>
+<tr><td>The remote says the word for you</td><td>The preload adds the token to each request; nobody else sees it</td></tr>
+</tbody>
+</table>
 </section>
 
 <section class="words" aria-label="Words on this page">
