@@ -1,7 +1,7 @@
 # Any program on the PC can read the action token
 
 Severity: high
-Status: open · found 2026-11-03 · review of the Windows app · before release
+Status: fixed for the desktop app in PR https://github.com/alvionlabs/openaflow/pull/179 · open for a plain `pnpm start` in a browser · found 2026-11-03 · review of the Windows app
 
 **Who it affects:** desktop app users on a PC with more than one Windows user, or with a limited (for example, sandboxed) program running as them. Web pages are not affected: the Host and Origin checks block them.
 
@@ -20,3 +20,5 @@ Status: open · found 2026-11-03 · review of the Windows app · before release
 **Fix idea:** in the desktop app, `GET /` serves no token. The server gives the token to Electron main over their private link, and the preload adds it to every request, so the page's JavaScript never holds it. Every read needs the token too. Full write-up with diagrams: [action-token-leak.html](action-token-leak.html).
 
 **Evidence:** traced in code only. Not run against the app.
+
+**Fixed:** PR https://github.com/alvionlabs/openaflow/pull/179. In the desktop app, `GET /` holds no token, the server sends it to Electron main over their private link, and the preload adds it to every request; every read needs it (`/api/health` stays open). A plain `pnpm start` (no parent link) and `pnpm dev` keep the old behavior for the browser test bench.
