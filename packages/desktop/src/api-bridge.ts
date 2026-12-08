@@ -52,8 +52,8 @@ export type PageApi = {
 }
 
 /**
- * The URL for a page path, or undefined. Only a path under `/api/` on the page's own origin, with no `..` part and no
- * backslash: the token goes nowhere else.
+ * The URL for a page path, or undefined. Only a path under `/api/` on the page's own origin, with no `.` or `..` part
+ * and no backslash: the token goes nowhere else.
  */
 function apiUrl(origin: string, path: unknown): string | undefined {
   if (typeof path !== 'string' || !path.startsWith('/api/') || path.includes('\\')) return undefined
@@ -63,9 +63,8 @@ function apiUrl(origin: string, path: unknown): string | undefined {
   } catch {
     return undefined
   }
-  if (url.origin !== origin || !url.pathname.startsWith('/api/')) return undefined
-  if (url.pathname.split('/').some((part) => part === '..' || part === '.' || /^%2e%2e$/i.test(part) || /^%2e$/i.test(part))) return undefined
-  // A path the URL parser changed (dot parts, for one) isn't the path the page asked for.
+  // A path the URL parser changed (a `.` or `..` part, escaped or not) isn't the path the page asked for, and could
+  // leave `/api/`. A path that starts with `/api/` can't name another origin.
   if (`${url.pathname}${url.search}` !== path) return undefined
   return url.href
 }
