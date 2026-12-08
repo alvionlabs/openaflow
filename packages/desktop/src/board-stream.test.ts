@@ -6,7 +6,7 @@ const enc = new TextEncoder()
 const boardAt = (generatedAt: number, name = 'repo'): Board => ({ generatedAt, gh: 'ok', repos: [{ id: name } as Board['repos'][number]] })
 const event = (b: Board) => `event: board\ndata: ${JSON.stringify(b)}\n\n`
 
-type Conn = { url: string; signal: AbortSignal; push(text: string | Uint8Array): void; end(): void; fail(): void }
+type Conn = { url: string; signal: AbortSignal; headers: Record<string, string> | undefined; push(text: string | Uint8Array): void; end(): void; fail(): void }
 
 /** A stand-in fetch: each call is one connection the test drives by hand. */
 function fakeFetch() {
@@ -28,6 +28,7 @@ function fakeFetch() {
     conns.push({
       url,
       signal: init.signal,
+      headers: init.headers,
       push: (text) => ctrl.enqueue(typeof text === 'string' ? enc.encode(text) : text),
       end: () => stop(() => ctrl.close()),
       fail: () => stop(() => ctrl.error(new Error('socket hang up'))),
@@ -53,6 +54,26 @@ describe('board stream', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  test('each connection carries the token main holds at that moment, and none when it has none', async () => {
+    const fake = fakeFetch()
+    let token: string | undefined = 'tok-a'
+    const stream = createBoardStream({ fetch: fake.fetch, token: () => token, onBoard: () => {}, onLost: () => {} })
+    stream.moveTo(47800)
+    await settle()
+    expect(fake.conns[0]?.headers).toEqual({ 'X-OpenAFlow-Token': 'tok-a' })
+    // A server restart: a new token with the new port.
+    token = 'tok-b'
+    stream.moveTo(47801)
+    await settle()
+    expect(fake.conns[1]?.headers).toEqual({ 'X-OpenAFlow-Token': 'tok-b' })
+    // Between servers there is none: the retry sends no stale one.
+    token = undefined
+    fake.conns[1]!.end()
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(fake.conns[2]?.headers).toBeUndefined()
+    stream.close()
   })
 
   test('parses the stream', async () => {
