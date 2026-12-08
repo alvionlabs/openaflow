@@ -412,6 +412,38 @@ describe('production', () => {
     expect(wrong.status).toBe(403)
   })
 
+  test('with the token for the parent (the desktop server), the page holds none and every read needs it', async () => {
+    const port = await freePort()
+    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(port) }), { webDir, tokenToParent: true })
+    const page = await send(started.port, '/')
+    expect(page.status).toBe(200)
+    expect(page.text).toContain('page body')
+    expect(page.text).not.toContain('openaflow-token')
+    expect(started.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(page.text).not.toContain(started.token)
+
+    for (const path of ['/api/board', '/api/events', '/api/agents/x/a1/timeline', '/api/tools', '/api/settings', '/api/sessions/00000000-0000-4000-8000-000000000000/screen']) {
+      const none = await send(started.port, path)
+      expect(none.status, path).toBe(403)
+      expect(JSON.parse(none.text), path).toEqual({ error: 'bad token' })
+    }
+    const headers = { 'X-OpenAFlow-Token': started.token! }
+    expect(JSON.parse((await send(started.port, '/api/board', { headers })).text)).toMatchObject({ repos: [] })
+    expect((await send(started.port, '/api/tools', { headers })).status).toBe(200)
+    expect((await send(started.port, '/api/settings', { headers })).status).toBe(200)
+    expect((await send(started.port, '/api/health')).status).toBe(200)
+    expect((await mergePreview(started.port)).status).toBe(403)
+    expect(JSON.parse((await mergePreview(started.port, started.token)).text)).toEqual({ error: 'not waiting on you' })
+    expect(logs.join('\n')).not.toContain(started.token)
+  })
+
+  test('without the parent flag, production keeps the page token and open reads, as a plain pnpm start', async () => {
+    const { started } = await startProduction()
+    expect(started.token).toBeUndefined()
+    expect(await pageToken(started.port)).toHaveLength(43)
+    expect((await send(started.port, '/api/board')).status).toBe(200)
+  })
+
   test('a new token per start', async () => {
     const one = await startProduction()
     const first = await pageToken(one.started.port)

@@ -54,6 +54,7 @@ export function startNotifier(ctx: ShellContext): void {
   })
   const stream = createBoardStream({
     fetch: (url, init) => fetch(url, init),
+    token: () => ctx.host.token(),
     onBoard: (board) => notifier.board(board),
     onLost: () => notifier.lost(),
   })

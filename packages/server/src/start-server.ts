@@ -48,9 +48,13 @@ import { createWorkflowResolver } from './workflow-resolver.ts'
 
 const HOSTNAME = '127.0.0.1'
 
-/** preferredPort defaults to APP_PORT; tests pass their own. */
-export type Production = { webDir: string; preferredPort?: number }
-export type Started = { port: number; stop(): void }
+/**
+ * preferredPort defaults to APP_PORT; tests pass their own. `tokenToParent`: a parent holds the private link (the
+ * desktop's main process), so the token goes to it in the ready message, never into the page, and every read needs it.
+ */
+export type Production = { webDir: string; preferredPort?: number; tokenToParent?: boolean }
+/** `token` only with `tokenToParent`: for the ready message, and never for a log. */
+export type Started = { port: number; stop(): void; token?: string }
 
 /** Dev: the API port, no fallback, and the web port is also let in. Production: the port plan, and only the bound port is let in. */
 function portPlan(env: Env, production: Production | undefined) {
@@ -93,11 +97,13 @@ export async function startServer(
   const settings = { configFile, ...others }
 
   // A fresh token each launch. Dev writes it before anything listens: no token file, no API.
-  // Production keeps it in memory, so a dev page on the same config folder keeps working.
+  // Production keeps it in memory, so a dev page on the same config folder keeps working. With a parent link, the
+  // page never holds it: the desktop's preload adds it to each request.
   const token = createSessionToken()
+  const tokenToParent = production?.tokenToParent === true
   let web: Hono | undefined
   if (production) {
-    web = await createWebApp({ dir: production.webDir, token })
+    web = await createWebApp({ dir: production.webDir, token: tokenToParent ? undefined : token })
     try {
       await mkdir(configDir, { recursive: true })
     } catch (err) {
@@ -181,6 +187,7 @@ export async function startServer(
     createApp({
       ports: [port, ...extraPorts],
       token,
+      guardReads: tokenToParent,
       source: watcher,
       web,
       tools,
@@ -300,7 +307,7 @@ export async function startServer(
 
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
   const stop = createShutdown({ auto, server: bound.server, work, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
-  return { port: bound.port, stop }
+  return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 
 /**
@@ -331,9 +338,11 @@ export async function runMain(o: { production?: Production } = {}): Promise<void
       guardOutput(process.stderr)
       link = linkParent({ env: process.env, stops })
     }
-    const { port, stop } = await startServer(process.env, { ...o, terminals: link?.terminals })
+    // A parent on the link takes the token, so the page never holds it (the desktop app). A plain `pnpm start` has none.
+    const production = o.production && link?.linked ? { ...o.production, tokenToParent: true } : o.production
+    const { port, stop, token } = await startServer(process.env, { ...(production ? { production } : {}), terminals: link?.terminals })
     // Ready first: a stop that waited for the start then exits after it.
-    link?.ready(port)
+    link?.ready(port, token)
     stops.attach(stop)
     process.on('SIGINT', stops.signal)
     process.on('SIGTERM', stops.signal)

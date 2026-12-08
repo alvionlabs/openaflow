@@ -11,6 +11,7 @@ import { projectDirName } from '../../server/src/transcript-files.ts'
 import { EXE_NAME } from './build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, silentUninstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from './install-check.ts'
 import { APP_ID, APP_NAME } from './shell-config.ts'
+import { devtoolsArg, installedBoard, installedPost } from '../test/installed-page.ts'
 
 // The install proof: the real `pnpm package`, a real per-user install in a temp folder, the installed exe, and a
 // real uninstall. `pnpm test:install` runs it; `pnpm verify` skips it. The tests run in order and share one install.
@@ -32,7 +33,8 @@ const PORT = Number(process.env.OPENAFLOW_PROOF_PORT ?? 3100)
 const RUN_MS = 300_000
 const LOCK_MS = 40 * 60_000
 const TOAST_LINE = 'openaflow desktop: toast sent'
-const META = /<meta name="openaflow-token" content="([^"]+)"/
+/** The installed app's DevTools port: the proof's requests go through the page's preload, which adds the token. */
+const DEVTOOLS_PORT = Number(process.env.OPENAFLOW_PROOF_DEVTOOLS_PORT ?? PORT + 20)
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const alive = (pid: number) => {
@@ -93,7 +95,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
     appPid = 0
   }
 
-  const tokenOf = async () => META.exec(await (await fetch(`${base()}/`)).text())![1]!
+  const board = <T,>() => installedBoard<T>(DEVTOOLS_PORT, base())
+  const post = (path: string, body: unknown) => installedPost(DEVTOOLS_PORT, base(), path, body)
 
   /** A copy of the mock repo with one more plan, whose sprint stopped with an ended engineer, quiet for two hours. */
   const writeFixture = () => {
@@ -253,26 +256,26 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   test(
     'installed app runs',
     async () => {
-      const app = await launch(place)
+      const app = await launch(place, [devtoolsArg(DEVTOOLS_PORT)])
       appPid = app.pid
       appOutput = app.output
       await waitForHealth(place)
 
+      // The page holds no token, and a program outside the app gets 403 for a read and an action.
       const page = await fetch(`${base()}/`)
       expect(page.status).toBe(200)
       const html = await page.text()
       expect(html).toContain('<title>')
-      expect(html).toMatch(META)
+      expect(html).not.toContain('openaflow-token')
       expect(await (await fetch(`${base()}/api/health`)).json()).toEqual({ ok: true })
+      expect((await fetch(`${base()}/api/board`)).status).toBe(403)
+      const outside = await fetch(`${base()}/api/repos`, { method: 'POST', headers: { Origin: base(), 'Content-Type': 'application/json' }, body: JSON.stringify({ path: repo }) })
+      expect(outside.status).toBe(403)
       await until('the window', () => !['', '0'].includes(mainWindow(app.pid)), 30_000, app.output)
 
-      // Add repo, as the page does. The file lands in the temp folder.
-      const added = await fetch(`${base()}/api/repos`, {
-        method: 'POST',
-        headers: { Origin: base(), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await tokenOf() },
-        body: JSON.stringify({ path: repo }),
-      })
-      expect(added.status, await added.clone().text()).toBe(201)
+      // Add repo, as the page does: through its preload, which adds the token. The file lands in the temp folder.
+      const added = await post('/api/repos', { path: repo })
+      expect(added.status, JSON.stringify(added.body)).toBe(201)
       const config = JSON.parse(readFileSync(join(configDir(), 'config.json'), 'utf8')) as { repos: { path: string }[] }
       expect(config.repos.map((r) => r.path)).toEqual([repo])
       expect(readdirSync(place.env.OPENAFLOW_DESKTOP_DATA_DIR!).length).toBeGreaterThan(0)
@@ -285,7 +288,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   test(
     'login start stays in the tray',
     async () => {
-      const app = await launch(place, ['--hidden'])
+      const app = await launch(place, ['--hidden', devtoolsArg(DEVTOOLS_PORT)])
       appPid = app.pid
       appOutput = app.output
       await waitForHealth(place)
@@ -301,11 +304,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   test(
     'installed app sends a toast',
     async () => {
-      // The hidden app keeps running. Its first Board is the baseline, so wait for the board before the new line.
-      await until('the repo on the Board', async () => {
-        const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: unknown[] }
-        return board.repos.length === 1
-      })
+      // The hidden app keeps running. A second launch shows its window, as the tray's Open does: the proof's reads go
+      // through that page. Its first Board is the baseline, so wait for the board before the new line.
+      await launch(place)
+      await until('the window', () => !['', '0'].includes(mainWindow(appPid)), 30_000, appOutput)
+      await until('the repo on the Board', async () => (await board<{ repos: unknown[] }>().catch(() => ({ repos: [] }))).repos.length === 1)
       await sleep(5000)
       const sent = () => appOutput().split(TOAST_LINE).length - 1
       const start = sent()
@@ -322,17 +325,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
     'uninstall keeps config and runs',
     async () => {
       // A real resume through the route, from the running installed app.
-      await until('the session on the Board', async () => {
-        const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: { agents: { session: string }[] }[] }
-        return board.repos.some((r) => r.agents.some((a) => a.session === 'sess-1'))
-      })
-      const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: { id: string }[] }
-      const res = await fetch(`${base()}/api/actions/resume`, {
-        method: 'POST',
-        headers: { Origin: base(), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await tokenOf() },
-        body: JSON.stringify({ repoId: board.repos[0]!.id, run: 'alpha', reply: 'continue' }),
-      })
-      expect(await res.json()).toMatchObject({ outcome: 'started' })
+      await until('the session on the Board', async () =>
+        (await board<{ repos: { agents: { session: string }[] }[] }>()).repos.some((r) => r.agents.some((a) => a.session === 'sess-1')),
+      )
+      const now = await board<{ repos: { id: string }[] }>()
+      const res = await post('/api/actions/resume', { repoId: now.repos[0]!.id, run: 'alpha', reply: 'continue' })
+      expect(res.body).toMatchObject({ outcome: 'started' })
       expect(fakePids()).toHaveLength(1)
       const fake = fakePids()[0]!
       const listed = spawnSync(join(SYS32, 'tasklist.exe'), ['/FI', `PID eq ${fake}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })

@@ -30,6 +30,11 @@ export type AppDeps = {
   pingMs?: number
   /** The per-launch session token every action request must carry. */
   token: string
+  /**
+   * The desktop server: the board, its events, and the timeline need the token too, as the tool list does. Dev and a
+   * plain `pnpm start` leave them open, because a browser's EventSource can't send a header.
+   */
+  guardReads?: boolean
   /** The action routes, mounted at /api/actions behind the action guard. */
   actions?: Hono
   /** The built web app (production), mounted after every API route and behind the request guard. With none, a page route gets 404. */
@@ -101,6 +106,14 @@ export function createApp(deps: AppDeps): Hono {
     app.route('/api/settings', deps.settings)
   }
   app.get('/api/health', (c) => c.json({ ok: true }))
+
+  if (deps.guardReads) {
+    // The Board and the transcripts tell what the human works on: only the app's own page may read them.
+    const reads = readGuard({ ports: deps.ports, token: deps.token })
+    app.use('/api/board', reads)
+    app.use('/api/events', reads)
+    app.use('/api/agents/*', reads)
+  }
 
   app.get('/api/board', (c) => c.json(deps.source.board()))
 

@@ -15,6 +15,8 @@ const status = {
   mainPid: process.pid,
   servers: [] as number[],
   readyPorts: [] as number[],
+  /** The server's token at each ready, for the test's own requests: the page holds none. A temp file only. */
+  readyTokens: [] as (string | null)[],
   failed: undefined as string | undefined,
   showWindow: 0,
   hashes: [] as (string | null)[],
@@ -46,6 +48,7 @@ if (!shell) {
 } else {
   shell.host.onReady((port) => {
     status.readyPorts.push(port)
+    status.readyTokens.push(shell.host.token() ?? null)
     save()
   })
   void app.whenReady().then(() => {

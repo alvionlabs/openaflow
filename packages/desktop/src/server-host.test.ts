@@ -100,6 +100,42 @@ describe('the server host', () => {
     expect(s.ready).toHaveBeenCalledOnce()
   })
 
+  test('keeps the token of the current ready only, and drops it at an exit, a restart, and a stop', async () => {
+    const s = setup()
+    expect(s.host.token()).toBeUndefined()
+    s.host.start()
+    const first = at(s.procs, 0)
+    // Not a string, or empty: no token, and the port still counts.
+    first.message({ type: 'openaflow:ready', port: 3110, token: 7 })
+    expect(s.host.port()).toBe(3110)
+    expect(s.host.token()).toBeUndefined()
+
+    first.exit()
+    const second = at(s.procs, 1)
+    second.message({ type: 'openaflow:ready', port: 3111, token: '' })
+    expect(s.host.token()).toBeUndefined()
+    second.exit()
+    expect(s.host.token()).toBeUndefined()
+
+    const t = setup()
+    t.host.start()
+    at(t.procs, 0).message({ type: 'openaflow:ready', port: 3110, token: 'tok-a' })
+    expect(t.host.token()).toBe('tok-a')
+    // A second ready of the same process changes nothing.
+    at(t.procs, 0).message({ type: 'openaflow:ready', port: 3110, token: 'tok-x' })
+    expect(t.host.token()).toBe('tok-a')
+    // A restart: no token until the new process is ready, then only its own.
+    at(t.procs, 0).exit()
+    expect(t.host.token()).toBeUndefined()
+    at(t.procs, 0).message({ type: 'openaflow:ready', port: 3999, token: 'tok-old' })
+    expect(t.host.token()).toBeUndefined()
+    at(t.procs, 1).message({ type: 'openaflow:ready', port: 3111, token: 'tok-b' })
+    expect(t.host.token()).toBe('tok-b')
+    // A stop drops it at once.
+    void t.host.stop()
+    expect(t.host.token()).toBeUndefined()
+  })
+
   test('a late listener gets the port', () => {
     const s = setup()
     s.host.start()

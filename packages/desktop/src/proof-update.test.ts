@@ -11,6 +11,7 @@ import { EXE_NAME } from './build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from './install-check.ts'
 import { APP_ID } from './shell-config.ts'
 import { TEST_ENV_FILE } from './update-feed.ts'
+import { devtoolsArg, installedBoard, installedPost } from '../test/installed-page.ts'
 
 // The update proof: two `--test-feed` builds in a temp folder, a real per-user install of the older one, and the newer
 // one served from a local static server. Nothing is published. `pnpm test:install` runs it; `pnpm verify` skips it. The
@@ -28,13 +29,14 @@ const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 const PROGRAMS = join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
 const PORT = Number(process.env.OPENAFLOW_PROOF_PORT ?? 3110)
 const FEED_PORT = Number(process.env.OPENAFLOW_PROOF_FEED_PORT ?? 3111)
+/** The older app's DevTools port: the proof's requests go through the page's preload, which adds the token. */
+const DEVTOOLS_PORT = Number(process.env.OPENAFLOW_PROOF_DEVTOOLS_PORT ?? PORT + 20)
 const FEED_URL = `http://127.0.0.1:${FEED_PORT}/`
 const OLDER = '0.1.0'
 const NEWER = '0.1.1'
 const RUN_MS = 300_000
 const BUILDS_MS = 15 * 60_000
 const LOCK_MS = 40 * 60_000
-const META = /<meta name="openaflow-token" content="([^"]+)"/
 /** Set it to a file path to save a picture of the real box. */
 const BOX_PICTURE = process.env.OPENAFLOW_PROOF_BOX_PICTURE
 
@@ -129,7 +131,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   const exe = () => join(place.installDir, EXE_NAME)
   const configDir = () => place.env.OPENAFLOW_CONFIG_DIR!
   const fakePids = () => (pidsFile && existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
-  const tokenOf = async () => META.exec(await (await fetch(`${base()}/`)).text())![1]!
+  const board = <T,>() => installedBoard<T>(DEVTOOLS_PORT, base())
+  const post = (path: string, body: unknown) => installedPost(DEVTOOLS_PORT, base(), path, body)
   // Windows keeps four parts: 0.1.0.0.
   const exeVersion = () => powershell(`(Get-Item -LiteralPath '${exe()}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`).replace(/\.0$/, '')
   const packagedVersion = () => (JSON.parse(extractFile(join(place.installDir, 'resources', 'app.asar'), 'package.json').toString('utf8')) as { version: string }).version
@@ -144,12 +147,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   }
 
   /** A start with the answer in the env. The file carries the same env to the app the installer starts after an update. */
-  const startApp = async (answer: 'restart' | 'later' | null, delayMs = 1000) => {
+  const startApp = async (answer: 'restart' | 'later' | null, delayMs = 1000, args: string[] = []) => {
     Object.assign(place.env, { OPENAFLOW_UPDATE_TEST_FEED: FEED_URL, OPENAFLOW_UPDATE_TEST_DELAY_MS: String(delayMs) })
     if (answer === null) delete place.env.OPENAFLOW_UPDATE_TEST_ANSWER
     else place.env.OPENAFLOW_UPDATE_TEST_ANSWER = answer
     writeFileSync(join(place.root, TEST_ENV_FILE), JSON.stringify(place.env))
-    const app = await launch(place)
+    const app = await launch(place, args)
     appPid = app.pid
     appOutput = app.output
     await waitForHealth(place)
@@ -335,11 +338,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
     async () => {
       // The feed holds its answer until the app has a run and a login value to keep.
       feed!.hold()
-      await startApp('restart')
+      // A DevTools port, so the proof's requests go through the page's preload, which adds the token.
+      await startApp('restart', 1000, [devtoolsArg(DEVTOOLS_PORT)])
+      await until('the app page', () => board().then(() => true, () => false), 30_000, appOutput)
 
-      const headers = async () => ({ Origin: base(), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await tokenOf() })
-      const added = await fetch(`${base()}/api/repos`, { method: 'POST', headers: await headers(), body: JSON.stringify({ path: repo }) })
-      expect(added.status, await added.clone().text()).toBe(201)
+      const added = await post('/api/repos', { path: repo })
+      expect(added.status, JSON.stringify(added.body)).toBe(201)
       configBefore = readFileSync(join(configDir(), 'config.json'), 'utf8')
       toolPathsBefore = readFileSync(join(configDir(), 'tool-paths.json'), 'utf8')
 
@@ -348,13 +352,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
       expect(runBefore).toContain('--hidden')
 
       // A real resume through the route, from the running older app.
-      await until('the session on the Board', async () => {
-        const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: { agents: { session: string }[] }[] }
-        return board.repos.some((r) => r.agents.some((a) => a.session === 'sess-1'))
-      })
-      const board = (await (await fetch(`${base()}/api/board`)).json()) as { repos: { id: string }[] }
-      const res = await fetch(`${base()}/api/actions/resume`, { method: 'POST', headers: await headers(), body: JSON.stringify({ repoId: board.repos[0]!.id, run: 'alpha', reply: 'continue' }) })
-      expect(await res.json()).toMatchObject({ outcome: 'started' })
+      await until('the session on the Board', async () =>
+        (await board<{ repos: { agents: { session: string }[] }[] }>()).repos.some((r) => r.agents.some((a) => a.session === 'sess-1')),
+      )
+      const now = await board<{ repos: { id: string }[] }>()
+      const res = await post('/api/actions/resume', { repoId: now.repos[0]!.id, run: 'alpha', reply: 'continue' })
+      expect(res.body).toMatchObject({ outcome: 'started' })
       fake = fakePids()[0]!
       expect(alive(fake)).toBe(true)
       appendFileSync(join(configDir(), 'keep-me.txt'), 'a file the update must leave\n')

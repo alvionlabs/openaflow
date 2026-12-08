@@ -25,6 +25,8 @@ export type ServerHost = {
   start(): void
   stop(): Promise<StopResult>
   port(): number | undefined
+  /** The current process's session token, from its ready message: undefined whenever `port()` is, and never logged. */
+  token(): string | undefined
   /** Fires at each ready; at once when already ready. */
   onReady(fn: (port: number) => void): () => void
   /** Fires once, when no restart is left; at once when already failed. */
@@ -38,12 +40,13 @@ export type ServerHost = {
   onMessage(fn: (m: unknown, reply: (m: unknown) => void) => void): () => void
 }
 
-/** The port of a `{ type: 'openaflow:ready', port }` message, or `undefined` for anything else. */
-function readyPort(m: unknown): number | undefined {
+/** The port and token of a `{ type: 'openaflow:ready', port, token? }` message, or `undefined` for anything else. */
+function readyOf(m: unknown): { port: number; token: string | undefined } | undefined {
   if (typeof m !== 'object' || m === null) return undefined
-  const { type, port } = m as { type?: unknown; port?: unknown }
+  const { type, port, token } = m as { type?: unknown; port?: unknown; token?: unknown }
   if (type !== 'openaflow:ready' || typeof port !== 'number') return undefined
-  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : undefined
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return undefined
+  return { port, token: typeof token === 'string' && token !== '' ? token : undefined }
 }
 
 function add<T>(set: Set<T>, fn: T): () => void {
@@ -57,6 +60,7 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
   const messageListeners = new Set<(m: unknown, reply: (m: unknown) => void) => void>()
   let current: ServerProcess | undefined
   let port: number | undefined
+  let token: string | undefined
   let started = false
   let restartLeft = true
   let failure: string | undefined
@@ -97,6 +101,7 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
     clearTimers()
     current = undefined
     port = undefined
+    token = undefined
     if (restartLeft) {
       restartLeft = false
       launch()
@@ -125,15 +130,16 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
     }
     p.onMessage((m) => {
       if (current === p) for (const fn of [...messageListeners]) fn(m, reply)
-      const ready = readyPort(m)
+      const ready = readyOf(m)
       if (ready === undefined || sawReady || current !== p || stopping) return
       sawReady = true
-      port = ready
+      port = ready.port
+      token = ready.token
       clearTimeout(readyTimer)
       stableTimer = setTimeout(() => {
         restartLeft = true
       }, STABLE_MS)
-      for (const fn of [...readyListeners]) fn(ready)
+      for (const fn of [...readyListeners]) fn(ready.port)
     })
     p.onExit(() => {
       if (current !== p) return
@@ -175,10 +181,12 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
       if (stopping) return stopping
       clearTimers()
       port = undefined
+      token = undefined
       stopping = current ? runStop(current) : Promise.resolve('not running')
       return stopping
     },
     port: () => port,
+    token: () => token,
     send(m) {
       if (current) post(current, m)
     },

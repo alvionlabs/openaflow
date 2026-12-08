@@ -5,7 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { Board } from '@openaflow/model'
 import { projectDirName } from '../../server/src/transcript-files.ts'
-import { DESKTOP, launchHarness, packagedApp, type Harness } from '../test/electron-harness.ts'
+import { DESKTOP, getBoard, launchHarness, packagedApp, pageRequest, type Harness } from '../test/electron-harness.ts'
 
 // The Terminal tab in the real Electron app, through the product path: the page's New session posts the route, the
 // server starts a fake `claude` (test/fixtures/tab-claude.mjs, sprint terminal-tab §9) in the pty host, and the page's
@@ -96,7 +96,7 @@ const inTerminal = (page: Page) => page.evaluate(() => document.activeElement?.m
  * §4) finds it: the fake writes none, and with none a server with Resume reads `Can't resume · The session file is gone.`
  */
 async function writeTranscript(h: Harness, repo: string): Promise<void> {
-  const board = (await (await fetch(`http://127.0.0.1:${h.port}/api/board`, { signal: AbortSignal.timeout(5_000) })).json()) as Board
+  const board = await getBoard(h)
   // The test's one repo, by the Board's own path: the resume check builds the folder name from it, and on Windows its
   // form may differ from the path the test added.
   const row = board.repos.find((r) => r.hosted?.some((s) => s.state === 'live'))
@@ -121,13 +121,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     repo = makeRepo(dir)
     h = await launchHarness({ env: { OPENAFLOW_CLAUDE_BIN: bin } })
     await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
-    // Add the repo through the API, with the page's own token.
-    const added = await h.page.evaluate(async (path) => {
-      const token = document.querySelector('meta[name="openaflow-token"]')?.getAttribute('content') ?? ''
-      const res = await fetch('/api/repos', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token }, body: JSON.stringify({ path }) })
-      return res.status
-    }, repo)
-    expect(added).toBe(201)
+    // Add the repo through the API, as the page does: the preload adds the token.
+    const added = await pageRequest(h.page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
+    expect(added.status).toBe(201)
     await until('the repo row with the New session form', () => h.page.locator('section.next-step form.new-session').isVisible(), h)
   }, RUN_MS)
 

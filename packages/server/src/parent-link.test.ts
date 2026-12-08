@@ -136,6 +136,24 @@ describe('parentChannel', () => {
     expect(() => linkParent({ env: {}, stops: createStopPath(), proc: {} }).ready(1)).not.toThrow()
   })
 
+  test('ready carries the token over the channel, and only there', () => {
+    const f = fakePort()
+    const port = linkParent({ env: {}, stops: createStopPath(), proc: { parentPort: f.port } })
+    expect(port.linked).toBe(true)
+    port.ready(4100, 'tok-1')
+    port.ready(4100, 'tok-2')
+    expect(f.posted).toEqual([{ type: 'openaflow:ready', port: 4100, token: 'tok-1' }])
+
+    const ipc = fakeIpc()
+    const node = linkParent({ env: {}, stops: createStopPath(), proc: ipc.proc })
+    expect(node.linked).toBe(true)
+    node.ready(4200, 'tok-3')
+    expect(ipc.sent).toEqual([{ type: 'openaflow:ready', port: 4200, token: 'tok-3' }])
+
+    // No channel: nobody could take the token, so the start must keep it in the page.
+    expect(linkParent({ env: {}, stops: createStopPath(), proc: {} }).linked).toBe(false)
+  })
+
   test('the terminal channel needs OPENAFLOW_TERMINALS=1 and a real parentPort', () => {
     const f = fakePort()
     const on = linkParent({ env: { OPENAFLOW_TERMINALS: '1' }, stops: createStopPath(), proc: { parentPort: f.port } })

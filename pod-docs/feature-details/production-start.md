@@ -10,7 +10,7 @@ Two entries share one wiring. `startServer` holds it. `main.ts` runs dev, and `m
 
 | | Dev | Production |
 |---|---|---|
-| Token | New per start, written to `<config dir>/session-token`; Vite puts it in the page | New per start, in memory only; the server puts it in the page |
+| Token | New per start, written to `<config dir>/session-token`; Vite puts it in the page | New per start, in memory only. A plain `pnpm start`: the server puts it in the page. With a parent link (the desktop app): it goes to the parent in the ready message, the page holds none, and every read but `/api/health` needs it |
 | Port | `OPENAFLOW_API_PORT`, default 3000, no fallback | See below |
 | `Host` and `Origin` | API port and web port | The bound port only |
 | Page routes | Vite | The answer order below |
@@ -27,7 +27,7 @@ flowchart TD
   B -->|no| C{GET or HEAD?}
   C -->|no| N
   C -->|yes| D{/ or /index.html?}
-  D -->|yes| P[200 page with token, no-store]
+  D -->|yes| P[200 page, no-store; with the token only with no parent link]
   D -->|no| E{Exact path in the file list made at start?}
   E -->|yes| F[200 file; /assets/ immutable, others no-cache]
   E -->|no| G{Last path part holds a dot?}
@@ -54,7 +54,8 @@ Every web answer, a 404 too, sends `Content-Security-Policy: frame-ancestors 'no
 
 ## Watch out
 
-- **Open queue item (before hosting):** any local process can read the token from `GET /`, and `tool-path` then chooses the file that runs as `claude`.
+- A plain `pnpm start` still puts the token in the page, as `pnpm dev` does: any local process can read it there. Only the desktop app keeps it out. Run `pnpm start` only as a test bench.
+- A Node parent that forks the bundle with an IPC channel counts as a parent link: the page then holds no token and its reads get 403. Take the token from the ready message, as `bundle-app.test.ts` does.
 - A framed page passes the guards, because it holds its own token and sends its own `Origin`. Only the headers stop it.
 - `/sw.js` differs by mode: production answers 404 JSON, and dev's web port answers HTML from Vite.
 - Tests never bind 47800. Set `OPENAFLOW_API_PORT` or pass `preferredPort`.
@@ -69,3 +70,4 @@ Every web answer, a 404 too, sends `Content-Security-Policy: frame-ancestors 'no
 - 2026-11-02 · one-port-server K1 · the one-file bundle, `pnpm start`, and `LICENSE` · [PR #74](https://github.com/iamphduc/pod-board/pull/74)
 - 2026-11-03 · windows-app plan fix · every production web answer refuses framing · [PR #84](https://github.com/iamphduc/pod-board/pull/84)
 - 2026-11-03 · windows-app · final PR #83, verdict fix at round 2, with the `pnpm dev` framing gap open · [report](../reports/windows-app.html)
+- 2026-12-07 · task-action-token · with a parent link, the page holds no token, the ready message carries it, and every read but health needs it

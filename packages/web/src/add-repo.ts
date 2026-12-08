@@ -1,7 +1,8 @@
 // Adding a repo: the POST to /api/repos and the error word as a sentence. The
 // Add repo flow (screens/runs/add-repo-flow.ts) drives them.
 
-import { NEED_RELOAD, pageToken, RELOAD, RESTARTED, type ActionDeps } from './actions-client.ts'
+import { NEED_RELOAD, RELOAD, RESTARTED, type ActionDeps } from './actions-client.ts'
+import { apiFetch } from './api-transport.ts'
 import { noToken, staleToken } from './reload-flag.ts'
 
 /**
@@ -19,14 +20,14 @@ export type PostRepoDeps = ActionDeps
  * the same words the actions use.
  */
 export async function postRepo(path: string, deps: PostRepoDeps = {}): Promise<AddResult> {
-  const token = (deps.token ?? pageToken)()
-  if (!token) {
+  const send = apiFetch(deps)
+  if (!send) {
     noToken(deps.flag)
     return { status: 0, error: NEED_RELOAD }
   }
-  const res = await (deps.fetch ?? fetch)('/api/repos', {
+  const res = await send('/api/repos', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path }),
   })
   let error: unknown

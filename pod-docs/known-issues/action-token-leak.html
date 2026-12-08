@@ -65,10 +65,10 @@ a{color:var(--slate)}
 <body>
 <main class="band">
 <div class="col">
-<div class="tab">Security · proposal</div>
+<div class="tab">Security · fixed in PR #179</div>
 <h1>Action token leak</h1>
 <p class="lede">OpenAFlow guards its buttons with a secret token. Today the server puts that token in the home page, so any program on the same PC can read it and press the buttons. The fix keeps the token inside the app.</p>
-<p class="meta">Status: open, before release. Found 2026-11-03 in review of the Windows app, by reading the code; the attack has not been demonstrated. Desktop app. Short report: <a href="action-token-leak.md">action-token-leak.md</a>.</p>
+<p class="meta">Status: fixed for the desktop app in <a href="https://github.com/alvionlabs/openaflow/pull/179">PR #179</a>; a plain <code>pnpm start</code> in a browser keeps the old behavior. Found 2026-11-03 in review of the Windows app, by reading the code; the attack has not been demonstrated. Desktop app. Short report: <a href="action-token-leak.md">action-token-leak.md</a>.</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>
@@ -273,7 +273,7 @@ a{color:var(--slate)}
 <li>In the desktop app, the buttons still work: New session, Merge, Answer, Settings.</li>
 </ul>
 <h3>Status</h3>
-<p class="note">Not fixed, and not demonstrated: found by reading the code. The queue entry is in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
+<p class="note">Fixed for the desktop app in PR #179. The leak itself was found by reading the code; after the fix, the real-token e2e shows that from outside the app the page has no token and every read gets 403. A plain <code>pnpm start</code> in a browser keeps the old behavior. The queue entry is in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
 </div>
 </section>
 </main>

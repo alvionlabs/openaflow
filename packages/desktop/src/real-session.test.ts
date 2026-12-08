@@ -4,7 +4,7 @@ import type { Board, HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { projectDirName } from '../../server/src/transcript-files.ts'
 import { editDenyRule } from '../../server/src/workflow-flags.ts'
-import { DESKTOP, harnessDir, launchHarness, packagedApp, removeWithRetry, type Harness } from '../test/electron-harness.ts'
+import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../test/electron-harness.ts'
 import { hooksPluginDir, workflowsRoot } from './pty-host-launch.ts'
 import type { TestQuit, TestTerminals } from './test-hooks-main.ts'
 
@@ -19,7 +19,6 @@ const WIN = process.platform === 'win32'
 const PACKAGED = packagedApp() !== undefined
 const RUN_MS = 240_000
 const FIXTURE = join(DESKTOP, 'test', 'fixtures', 'fake-session-claude.mjs')
-const META = /<meta name="openaflow-token" content="([^"]+)"/
 /** Wide, so a printed arg never wraps. */
 const SIZE = { cols: 400, rows: 30 }
 /** A space and an `&`: whole in argv only if no cmd.exe read it. */
@@ -101,18 +100,8 @@ const launch = (w: World) => launchHarness({ dir: w.dir, env: { OPENAFLOW_CLAUDE
 // --- The server, as the page talks to it ---
 
 const base = (h: Harness) => `http://127.0.0.1:${h.port}`
-const board = async (h: Harness) => (await (await fetch(`${base(h)}/api/board`, { signal: AbortSignal.timeout(5_000) })).json()) as Board
-const token = async (h: Harness) => META.exec(await (await fetch(`${base(h)}/`)).text())![1]!
-
-async function post(h: Harness, route: string, body: unknown): Promise<Answer> {
-  const res = await fetch(`${base(h)}/api/actions/${route}`, {
-    method: 'POST',
-    headers: { Origin: base(h), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await token(h) },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60_000),
-  })
-  return { status: res.status, body: (await res.json()) as Record<string, unknown> }
-}
+const board = (h: Harness) => getBoard(h)
+const post = (h: Harness, route: string, body: unknown): Promise<Answer> => postAction(h, route, body)
 
 const health = async (h: Harness) => {
   try {

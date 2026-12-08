@@ -56,10 +56,11 @@ const TIMELINE: AgentTimeline = {
 type TimelineFn = AppDeps['timeline']
 const noTimeline: TimelineFn = async () => undefined
 
-function fakeApp(opts: { pingMs?: number; source?: BoardSource; timeline?: TimelineFn; actions?: Hono; web?: Hono } = {}): Hono {
+function fakeApp(opts: { pingMs?: number; source?: BoardSource; timeline?: TimelineFn; actions?: Hono; web?: Hono; guardReads?: boolean } = {}): Hono {
   return createApp({
     ports: [API, WEB],
     token: TOKEN,
+    ...(opts.guardReads === undefined ? {} : { guardReads: opts.guardReads }),
     ...(opts.actions === undefined ? {} : { actions: opts.actions }),
     ...(opts.web === undefined ? {} : { web: opts.web }),
     source: opts.source ?? fakeSource().source,
@@ -129,6 +130,48 @@ describe('board and events routes', () => {
     const res = await fakeApp({ pingMs: 30 }).request('/api/events', { headers: HOST })
     const text = await readUntil(res, (t) => t.includes(': ping\n'))
     expect(text).toMatch(/^: ping$/m)
+  })
+})
+
+describe('reads with guardReads (the desktop server)', () => {
+  const READS = ['/api/board', '/api/events', '/api/agents/r1/a1/timeline']
+  const app = () => fakeApp({ guardReads: true, timeline: async () => TIMELINE })
+
+  test('every read without the token, or with a wrong one, is 403 bad token', async () => {
+    for (const path of READS) {
+      for (const headers of [HOST, { ...HOST, 'x-openaflow-token': 'nope' }, { ...HOST, 'x-openaflow-token': `${TOKEN}x` }]) {
+        const res = await app().request(path, { headers })
+        expect(res.status, path).toBe(403)
+        expect(await res.json(), path).toEqual({ error: 'bad token' })
+      }
+    }
+  })
+
+  test('a token in the URL does not count', async () => {
+    const res = await app().request(`/api/board?token=${TOKEN}`, { headers: HOST })
+    expect(res.status).toBe(403)
+  })
+
+  test('every read with the token answers', async () => {
+    const withToken = { ...HOST, 'x-openaflow-token': TOKEN }
+    expect(await (await app().request('/api/board', { headers: withToken })).json()).toEqual(BOARD)
+    expect(await (await app().request('/api/agents/r1/a1/timeline', { headers: withToken })).json()).toEqual(TIMELINE)
+    const events = await app().request('/api/events', { headers: withToken })
+    expect(events.status).toBe(200)
+    expect(boardEvents(await readUntil(events, (t) => boardEvents(t).length >= 1))).toEqual([BOARD])
+  })
+
+  test('the Host check still comes first, and health stays open', async () => {
+    const foreign = await app().request('/api/board', { headers: { host: `evil.example:${API}`, 'x-openaflow-token': TOKEN } })
+    expect(foreign.status).toBe(403)
+    expect(await foreign.json()).toEqual({ error: 'forbidden host' })
+    const health = await app().request('/api/health', { headers: HOST })
+    expect(await health.json()).toEqual({ ok: true })
+  })
+
+  test('without guardReads (dev), the reads stay open', async () => {
+    expect((await fakeApp().request('/api/board', { headers: HOST })).status).toBe(200)
+    expect((await fakeApp({ guardReads: false }).request('/api/board', { headers: HOST })).status).toBe(200)
   })
 })
 

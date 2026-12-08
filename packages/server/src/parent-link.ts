@@ -6,7 +6,8 @@
 import { envValue, type Env } from './config.ts'
 
 export const STOP_MESSAGE = { type: 'openaflow:stop' } as const
-export type ReadyMessage = { type: 'openaflow:ready'; port: number }
+/** `token`: the session token, for the desktop's preload. Only this private channel carries it. */
+export type ReadyMessage = { type: 'openaflow:ready'; port: number; token?: string }
 export type ParentChannel = { onMessage(fn: (m: unknown) => void): void; send(m: unknown): void }
 
 /** The parts of a process that a channel needs. `parentPort` is Electron's, in a `utilityProcess`. */
@@ -143,11 +144,16 @@ export function guardOutput(stream: { on(event: 'error', fn: (err: Error) => voi
 
 /**
  * Production's link to whatever started it, made before `startServer`. Throws on a bad
- * `OPENAFLOW_PARENT_PID`, before it attaches anything. `ready` sends once. `terminals`: the channel for the terminal
+ * `OPENAFLOW_PARENT_PID`, before it attaches anything. `ready` sends once, with the token when given. `linked`: a
+ * channel exists, so the parent can take the token. `terminals`: the channel for the terminal
  * link, only with `OPENAFLOW_TERMINALS=1` and a real `parentPort`. Every `OPENAFLOW_*` reaches a resumed `claude -p`
  * too, and that process has no `parentPort`.
  */
-export function linkParent(o: { env: Env; stops: StopPath; proc?: ProcessLike }): { ready(port: number): void; terminals?: ParentChannel } {
+export function linkParent(o: { env: Env; stops: StopPath; proc?: ProcessLike }): {
+  linked: boolean
+  ready(port: number, token?: string): void
+  terminals?: ParentChannel
+} {
   const pid = parentPid(o.env)
   const proc = o.proc ?? (process as unknown as ProcessLike)
   const channel = parentChannel(proc)
@@ -158,11 +164,12 @@ export function linkParent(o: { env: Env; stops: StopPath; proc?: ProcessLike })
   if (pid !== undefined) watchParent({ pid, onGone: () => o.stops.request() })
   let sent = false
   return {
+    linked: channel !== undefined,
     ...(terminals ? { terminals } : {}),
-    ready: (port) => {
+    ready: (port, token) => {
       if (sent) return
       sent = true
-      const message: ReadyMessage = { type: 'openaflow:ready', port }
+      const message: ReadyMessage = { type: 'openaflow:ready', port, ...(token === undefined ? {} : { token }) }
       channel?.send(message)
     },
   }

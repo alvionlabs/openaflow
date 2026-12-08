@@ -2,7 +2,8 @@
 // window-state, tray-menu, login-item (the --hidden start and Open at login), and folder-bridge.
 
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, shell, Tray, type IpcMainInvokeEvent } from 'electron'
+import { API_TOKEN_CHANNEL, createTokenGate } from './api-bridge.ts'
 import { createFolderBridge, PICK_FOLDER_CHANNEL } from './folder-bridge.ts'
 import { isLoginStart } from './login-item.ts'
 import { startLoginItem } from './login-item-main.ts'
@@ -97,16 +98,24 @@ export function startWindow(ctx: ShellContext): void {
     showOpenDialog: (parent, options) => dialog.showOpenDialog(parent, options),
     log: (message) => console.error(message),
   })
-  ipcMain.handle(PICK_FOLDER_CHANNEL, (e) => {
-    // A frame that navigated away or closed reads as no frame, which the bridge refuses.
+  /** The asking frame. A frame that navigated away or closed reads as no frame, which the bridges refuse. */
+  const callerOf = (e: IpcMainInvokeEvent) => {
     let frame: { isMain: boolean; url: string } | undefined
     try {
       frame = e.senderFrame ? { isMain: e.senderFrame.parent === null, url: e.senderFrame.url } : undefined
     } catch {
       frame = undefined
     }
-    return bridge.pick({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined, isMainFrame: frame?.isMain ?? false, url: frame?.url ?? '' })
+    return { window: BrowserWindow.fromWebContents(e.sender) ?? undefined, isMainFrame: frame?.isMain ?? false, url: frame?.url ?? '' }
+  }
+  ipcMain.handle(PICK_FOLDER_CHANNEL, (e) => bridge.pick(callerOf(e)))
+  // The session token, for the preload to add to each request. Never for a log.
+  const tokens = createTokenGate<BrowserWindow>({
+    token: () => host.token(),
+    origin: () => flow.origin(),
+    appWindow: () => (appWindow?.isDestroyed() === false ? appWindow : undefined),
   })
+  ipcMain.handle(API_TOKEN_CHANNEL, (e) => tokens.answer(callerOf(e)))
   startLoginItem({ env: ctx.env, origin: () => flow.origin(), appWindow: () => (appWindow?.isDestroyed() === false ? appWindow : undefined) })
 
   // Tray first: a login start has nothing else on the screen.

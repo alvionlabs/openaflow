@@ -187,7 +187,7 @@ describe('the bundle, run alone', () => {
   })
 
   /** Copies the build out of the repo and starts it from another folder, with only its own temp settings. */
-  const spawnCopy = async (prepare?: (appDir: string) => void) => {
+  const spawnCopy = async (prepare?: (appDir: string) => void, o: { ipc?: boolean } = {}) => {
     expect(existsSync(join(builtDir, 'server.mjs'))).toBe(true)
     const appDir = join(tmp, 'app')
     cpSync(builtDir, appDir, { recursive: true })
@@ -214,17 +214,20 @@ describe('the bundle, run alone', () => {
       OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
       OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
     })
-    const c = spawn(process.execPath, [join(appDir, 'server.mjs')], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const stdio = o.ipc ? (['ignore', 'pipe', 'pipe', 'ipc'] as const) : (['ignore', 'pipe', 'pipe'] as const)
+    const c = spawn(process.execPath, [join(appDir, 'server.mjs')], { cwd, env, stdio: [...stdio], windowsHide: true })
     child = c
     let text = ''
     c.stdout!.on('data', (d) => (text += String(d)))
     c.stderr!.on('data', (d) => (text += String(d)))
-    return { c, port, appDir, base: `http://127.0.0.1:${port}`, out: () => text }
+    const messages: unknown[] = []
+    if (o.ipc) c.on('message', (m) => messages.push(m))
+    return { c, port, appDir, base: `http://127.0.0.1:${port}`, out: () => text, messages }
   }
 
-  /** Starts a copy and resolves once it logs its listening line. */
-  const runCopy = async () => {
-    const run = await spawnCopy()
+  /** Starts a copy and resolves once it logs its listening line. With `ipc`, a parent link, as the desktop's. */
+  const runCopy = async (o: { ipc?: boolean } = {}) => {
+    const run = await spawnCopy(undefined, o)
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${run.out()}`)), BOOT_MS)
       const check = () => {
@@ -352,6 +355,35 @@ describe('the bundle, run alone', () => {
 
     const board = (await (await fetch(`${base}/api/board`)).json()) as Board
     expect(planTitles(board)).toContain('Live edit marker')
+  }, RUN_MS)
+
+  test('with a parent link, the page holds no token, the ready message does, and every read needs it', async () => {
+    const run = await runCopy({ ipc: true })
+    const { base } = run
+    await expect.poll(() => run.messages.length, { timeout: 10_000 }).toBeGreaterThan(0)
+    const ready = run.messages.find((m) => (m as { type?: unknown }).type === 'openaflow:ready') as { port: number; token: string }
+    expect(ready.port).toBe(run.port)
+    expect(ready.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+    const page = await (await fetch(`${base}/`)).text()
+    expect(page).toContain('<title>')
+    expect(page).not.toContain('openaflow-token')
+    expect(page).not.toContain(ready.token)
+
+    for (const path of ['/api/board', '/api/events', '/api/agents/x/a1/timeline', '/api/tools', '/api/settings']) {
+      const res = await fetch(`${base}${path}`)
+      expect(res.status, path).toBe(403)
+      expect(await res.json(), path).toEqual({ error: 'bad token' })
+    }
+    const headers = { 'X-OpenAFlow-Token': ready.token }
+    expect((await fetch(`${base}/api/board`, { headers })).status).toBe(200)
+    const controller = new AbortController()
+    const events = await fetch(`${base}/api/events`, { headers, signal: controller.signal })
+    expect(events.status).toBe(200)
+    controller.abort()
+    expect((await post(base, '/api/actions/merge-preview', { repoId: 'x', number: 1 })).status).toBe(403)
+    expect((await post(base, '/api/actions/merge-preview', { repoId: 'x', number: 1 }, ready.token)).status).toBe(404)
+    expect(run.out()).not.toContain(ready.token)
   }, RUN_MS)
 
   test('the bundle writes no token file', async () => {

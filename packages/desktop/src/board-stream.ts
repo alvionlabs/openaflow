@@ -4,12 +4,17 @@
 
 import type { Board } from '@openaflow/model'
 
+/** The header the server reads the session token from. Main and the preload send it; the page never does. */
+export const TOKEN_HEADER = 'X-OpenAFlow-Token'
+
 export const RETRY_MS = 5000
 /** The server pings every 15 s. */
 export const SILENCE_MS = 45_000
 
 export type BoardStreamOptions = {
-  fetch(url: string, init: { signal: AbortSignal }): Promise<{ ok: boolean; body: ReadableStream<Uint8Array> | null }>
+  fetch(url: string, init: { signal: AbortSignal; headers?: Record<string, string> }): Promise<{ ok: boolean; body: ReadableStream<Uint8Array> | null }>
+  /** The current server's session token, read at each connect. The desktop server answers the stream only with it. */
+  token?(): string | undefined
   onBoard(board: Board): void
   /** The Boards stopped: until the next one, the last one may be stale. */
   onLost(): void
@@ -34,7 +39,7 @@ function asBoard(data: string): Board | undefined {
 }
 
 /** Feeds text in, and calls `onEvent` for each whole event. A line end split across chunks waits for the next one. */
-function sseParser(onEvent: (type: string, data: string) => void): (text: string) => void {
+export function sseParser(onEvent: (type: string, data: string) => void): (text: string) => void {
   let buffer = ''
   let type = ''
   let data: string[] = []
@@ -94,7 +99,8 @@ export function createBoardStream(o: BoardStreamOptions): BoardStream {
   }
 
   async function read(conn: AbortController, url: string): Promise<void> {
-    const res = await o.fetch(url, { signal: conn.signal })
+    const token = o.token?.()
+    const res = await o.fetch(url, { signal: conn.signal, ...(token === undefined ? {} : { headers: { [TOKEN_HEADER]: token } }) })
     if (!res.ok || !res.body) return
     const reader = res.body.getReader()
     // One decoder per connection: `stream` holds a character split across chunks.
