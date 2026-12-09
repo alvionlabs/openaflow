@@ -68,7 +68,7 @@ a{color:var(--slate)}
 <div class="tab">Windows · open</div>
 <h1>Quit can leave a program running on Windows</h1>
 <p class="lede">OpenAFlow puts each session's programs in a Windows job, so Quit ends them all. But a program started in a session's first half second, whose parent then exits, can miss the job. Quit doesn't end it, and it keeps running with nobody watching.</p>
-<p class="meta">Status: open, before release. Seen once in a real quit run (2026-11-27, PR #172) and in flaky Windows CI. Windows only. Short report: <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a>.</p>
+<p class="meta">Status: open, before release. Gap A was seen once in the <code>real-quit</code> test on Windows (2026-11-27, PR #172); gap B shows as a flaky Windows CI test. Not yet reported by a user. Windows only. Short reports: <a href="quit-leftover-processes.md">quit-leftover-processes.md</a> (gap A) and <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a> (gap B).</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>
@@ -108,7 +108,7 @@ a{color:var(--slate)}
 </ol>
 </div>
 
-<h2 class="wide">Today: the half-second gap</h2>
+<h2 class="wide">Today: the half-second gap (an example)</h2>
 <figure>
 <div class="fig"><svg viewBox="0 0 900 360" role="img" aria-label="Timeline: a background program started at 0.2 seconds by a short-lived parent is outside the session job, which starts at 0.5 seconds, so it keeps running after Quit.">
 <defs><marker id="qa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker></defs>
@@ -136,7 +136,7 @@ a{color:var(--slate)}
 <text x="16" y="252" font-size="13" fill="currentColor">its parent is gone, so the walk can't reach it</text>
 </svg>
 </div>
-<figcaption>The red program started before the assign, and its parent exited. The helper's walk follows parent IDs, so it can't reach it. It stays outside the job and survives Quit.</figcaption>
+<figcaption>An example of how it can happen: a hook starts a dev server and exits. The test that saw it used its own test program, not a hook. The red program started before the assign, and its parent exited. The helper's walk follows parent IDs, so it can't reach it. It stays outside the job and survives Quit.</figcaption>
 </figure>
 <div class="col">
 <ol class="steps">
@@ -152,7 +152,7 @@ a{color:var(--slate)}
 <table class="stack">
 <thead><tr><th>Gap</th><th>What happens</th><th>Seen?</th></tr></thead>
 <tbody>
-<tr><td>A. Early orphan</td><td>A program started in the first ~0.5 s, whose parent then exits, is never in the job and survives Quit.</td><td class="bad">Yes: a real quit run left a process alive with port 50090 open</td></tr>
+<tr><td>A. Early orphan</td><td>A program started in the first ~0.5 s, whose parent then exits, is never in the job and survives Quit.</td><td class="bad">Yes, in the <code>real-quit</code> test on Windows: one process stayed alive with port 50090 open</td></tr>
 <tr><td>B. Crash in the gap</td><td>If the app crashes before the first assign, the cleanup at the next start has only the session ID, not the program's ID or start time, so it can't find the session's programs.</td><td>Found by reading the code</td></tr>
 </tbody>
 </table>
@@ -173,7 +173,7 @@ a{color:var(--slate)}
 <thead><tr><th>Where</th><th>At risk?</th><th>Why</th></tr></thead>
 <tbody>
 <tr><td>Windows</td><td class="bad">Yes</td><td>The half-second gap above</td></tr>
-<tr><td>Linux</td><td class="ok">No</td><td>Sessions run in a <code>systemd-run</code> scope, which tracks every child from birth</td></tr>
+<tr><td>Linux</td><td class="ok">No, with the default run wrapper</td><td>By default, sessions run in a <code>systemd-run</code> scope, which tracks every child from birth. If you change or clear the run wrapper in Settings, this protection is gone.</td></tr>
 <tr><td>Later sessions on Windows</td><td>Less</td><td>The helper is already running, so most of its start cost is gone. Not measured.</td></tr>
 </tbody>
 </table>
