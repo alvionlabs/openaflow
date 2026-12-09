@@ -68,7 +68,7 @@ a{color:var(--slate)}
 <div class="tab">Windows · fixed at Quit and crash</div>
 <h1>Quit can leave a program running on Windows</h1>
 <p class="lede">OpenAFlow puts each session's programs in a Windows job, so Quit ends them all. But a program started in a session's first half second, whose parent then exits, can miss the job. Quit doesn't end it, and it keeps running with nobody watching.</p>
-<p class="meta">Status: fixed at Quit and at a crash of the app (task quit-leftover, 2026-12-08): the pty host is in an outer job. Two limits stay, below: ending one session, and programs that WMI starts. Gap A was seen once in the <code>real-quit</code> test on Windows (2026-11-27, PR #172); gap B showed as a flaky Windows CI test. Not reported by a user. Windows only. Short reports: <a href="quit-leftover-processes.md">quit-leftover-processes.md</a> (gap A) and <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a> (gap B).</p>
+<p class="meta">Status: fixed at Quit and at a crash of the app (<a href="https://github.com/alvionlabs/openaflow/pull/180">PR #180</a>, 2026-12-08): the pty host is in an outer job. Two limits stay, below: ending one session, and programs that WMI starts. Gap A was seen once in the <code>real-quit</code> test on Windows (2026-11-27, PR #172); gap B showed as a flaky Windows CI test. Not reported by a user. Windows only. Short reports: <a href="quit-leftover-processes.md">quit-leftover-processes.md</a> (gap A) and <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a> (gap B).</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>

@@ -1,7 +1,7 @@
 # Quit can leave a program running on Windows
 
 Severity: medium
-Status: fixed at Quit and at a crash of the app · found 2026-11-27 · `real-quit` run in task pre-v010-fixes (PR #172) · fixed 2026-12-08 in task quit-leftover · two limits stay (below)
+Status: fixed at Quit and at a crash of the app · found 2026-11-27 · `real-quit` run in task pre-v010-fixes (PR #172) · fixed 2026-12-08 in task quit-leftover (PR https://github.com/alvionlabs/openaflow/pull/180) · two limits stay (below)
 
 **Who it affects:** Windows desktop app users. Before the fix, a program that a session started in its first ~0.5 s, and whose parent then exited, could survive Quit. Linux with the default run wrapper (`systemd-run` scope) is not affected.
 

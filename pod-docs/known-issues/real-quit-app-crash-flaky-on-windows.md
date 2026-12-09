@@ -1,7 +1,7 @@
 # real-quit's app crash test fails now and then on Windows CI
 
 Severity: medium
-Status: fixed · found 2026-11-15 · seen again on PR #157 (run 44643647866) · fixed 2026-12-08 in task quit-leftover
+Status: fixed · found 2026-11-15 · seen again on PR #157 (run 44643647866) · fixed 2026-12-08 in task quit-leftover (PR https://github.com/alvionlabs/openaflow/pull/180)
 
 **Who it affects:** anyone reading Windows CI. Users too: before the fix, a Windows app crash in the first ~0.5 s of a session could leave the session's child processes running.
 
