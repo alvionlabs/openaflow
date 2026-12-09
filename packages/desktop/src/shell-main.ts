@@ -122,9 +122,11 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
   const jobs = process.platform === 'win32' ? createJobControl({ spawn, log }) : undefined
   jobs?.warm()
   const ptyHost = createPtyHost({ entry: ptyHostEntry(place), env: o.env, ...(jobs ? { prepare: (pid) => jobs.hold(pid ?? 0) } : {}) })
-  const testHooks = __OPENAFLOW_TEST_HOOKS__ ? installTestHooks(ptyHost) : undefined
-  const ender = createSessionEnder({ platform: process.platform, os: realEnderOs(), jobs, protectedPids: () => [ptyHost.pid(), serverPid], log })
-  const roster = createSessionRoster({ platform: process.platform, ender, jobs, flush: () => ptyHost.flush(), log })
+  const testHooks = __OPENAFLOW_TEST_HOOKS__ ? installTestHooks(ptyHost, jobs) : undefined
+  // A test-hooks build may hold the session assigns back (real-quit); every other build uses the helper as it is.
+  const sessionJobs = testHooks?.jobs ?? jobs
+  const ender = createSessionEnder({ platform: process.platform, os: realEnderOs(), jobs: sessionJobs, protectedPids: () => [ptyHost.pid(), serverPid], log })
+  const roster = createSessionRoster({ platform: process.platform, ender, jobs: sessionJobs, flush: () => ptyHost.flush(), log })
   // The server's sessions: its start, list, and dispose go to the host; answers, exits, and lost ids come back. Its
   // stop, sweep, and labels feed the roster.
   const relay = startTerminalRelay({ server: host, starter: ptyHost, roster, log })

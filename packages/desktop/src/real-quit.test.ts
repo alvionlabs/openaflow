@@ -67,6 +67,20 @@ const sessionInJob = async (w: LifeWorld) => {
   if (WIN) await lifeUntil('the session in its job', async () => /session \S+ in a job after/.test(desktopLog(w)), 15_000, w)
 }
 
+/** How long a session's job assign waits in the cases that test the app job: far past its early children's start. */
+const ASSIGN_DELAY_MS = 5_000
+
+/**
+ * Windows: checks the pty host is in the app job, then holds each later session's job assign back, so a session's
+ * early children are born before its job and only the app job can end them (known issue quit-leftover-processes).
+ */
+const holdSessionJobsBack = async (h: Harness, w: LifeWorld) => {
+  if (!WIN) return
+  await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
+  await lifeUntil('the pty host in the app job', async () => /terminal host \d+ in the app job after/.test(desktopLog(w)), 15_000, w)
+  await testHooks(h).delayAssigns(ASSIGN_DELAY_MS)
+}
+
 /** Windows: how many conhost.exe processes `pid` owns, so how many consoles of its own it has. */
 const ownConsoles = (pid: number) => {
   const query = `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid} and Name="conhost.exe"').Count`
@@ -220,6 +234,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         // On Windows only the app job, which holds the pty host, holds them (known issue quit-leftover-processes).
         const kinds: LifeChild['kind'][] = WIN ? ['orphan', 'console'] : ['orphan']
         writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(kinds))
+        await holdSessionJobsBack(h, w)
         await lifeSession(h, w)
         await lifeUntil('the early children listening', async () => {
           const up = lifeChildren(w)
@@ -248,6 +263,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
         // The child starts first thing, and the crash comes as soon as it listens: before its session's job.
         writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(['detached']))
+        await holdSessionJobsBack(h, w)
         const answer = await postAction(h, 'new-session', { repoId: (await lifeRepo(h, w))!.id, skill: 'plain', text: '', ...LIFE_SIZE })
         expect(answer.status, JSON.stringify(answer)).toBe(200)
         const until = Date.now() + 15_000

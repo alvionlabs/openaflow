@@ -102,7 +102,7 @@ a{color:var(--slate)}
 <h2>How it works today</h2>
 <ol class="steps">
 <li>Each session gets its own job, set to end every program in it when it closes. Quit closes the jobs.</li>
-<li>The helper puts the session in its job. The first time, this takes about 0.4–0.5 s.</li>
+<li>The helper puts the session in its job. Before the fix, the first time took about 0.4–0.5 s. Now the helper starts with the app, and this takes about 30 ms.</li>
 <li>Programs started after that join the job on their own.</li>
 <li>For programs started before that, the helper walks the process list by parent ID and adds what it finds.</li>
 </ol>
@@ -246,12 +246,12 @@ a{color:var(--slate)}
 <h3>What a fix must prove</h3>
 <ul>
 <li>A spike first: a ConPTY session's console and its children stay in the pty host's job, and can't leave it. Done: the task quit-leftover spike, 2026-12-08.</li>
-<li>A program started in a session's first 0.5 s, whose parent then exits, ends at Quit (the real-quit case, without waiting for the <code>in a job</code> log line).</li>
+<li>A program started in a session's first 0.5 s, whose parent then exits, ends at Quit (the real-quit case, with the session's job assign held back by the <code>delayAssigns</code> test hook, so only the outer job can end it).</li>
 <li>Ending one session still ends only its own programs.</li>
 <li>After a crash in the first 0.5 s, the session's programs end: on Windows with the app, before the next start.</li>
 </ul>
 <h3>Status</h3>
-<p class="note">Fixed at Quit and at a crash of the app by the outer job (task quit-leftover). Tests: <code>windows-jobs.test.ts</code> (real jobs on Windows: an orphan ends at the helper's exit, a breakaway fails with error 5, session jobs nest), <code>pty-host-starter.test.ts</code> (the host waits for its job), and <code>real-quit.test.ts</code> (an early orphan ends at Quit with no wait for the job; a crash in the first 0.5 s leaves nothing). Queue entries in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a>: 2026-11-15 (W1-fix, gap B; D2, the helper's exit ends every job) and 2026-11-27 (task-pre-v010-fixes, the real-quit leftover).</p>
+<p class="note">Fixed at Quit and at a crash of the app by the outer job (task quit-leftover). Tests: <code>windows-jobs.test.ts</code> (real jobs on Windows: an orphan ends at the helper's exit, a breakaway fails with error 5, session jobs nest), <code>pty-host-starter.test.ts</code> (the host waits for its job), and <code>real-quit.test.ts</code> (with each session's job assign held back 5 s by a test hook, an early orphan ends at Quit and a crash in the first 0.5 s leaves nothing; both fail without the outer job). Queue entries in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a>: 2026-11-15 (W1-fix, gap B; D2, the helper's exit ends every job) and 2026-11-27 (task-pre-v010-fixes, the real-quit leftover).</p>
 </div>
 </section>
 </main>

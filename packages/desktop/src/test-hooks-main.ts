@@ -5,6 +5,7 @@
 import type { SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
 import type { PtyHostStarter } from './pty-host-starter.ts'
 import type { QuitAnswer } from './quit-flow.ts'
+import type { JobControl } from './windows-jobs.ts'
 
 export type TestTerminals = {
   start(spec: StartSpec): Promise<{ pid: number }>
@@ -21,12 +22,21 @@ export type TestQuit = {
   answer(a: QuitAnswer): void
 }
 
+/** Windows' job control in a test-hooks build. */
+export type TestJobs = {
+  /**
+   * Holds each later session assign back this long, so a session's early children are born before its job: then only
+   * the app job, which holds the pty host, can end the ones whose parent ended (real-quit). 0 ends the delay.
+   */
+  delayAssigns(ms: number): void
+}
+
 /**
- * Sets `globalThis.__openaflowTest.terminals` and `.quit`, which a Playwright test reaches with `app.evaluate`.
- * Returns the quit question's stand-in.
+ * Sets `globalThis.__openaflowTest.terminals`, `.quit`, and on Windows `.jobs`, which a Playwright test reaches with
+ * `app.evaluate`. Returns the quit question's stand-in, and the job control for the session roster and ender.
  */
-export function installTestHooks(starter: PtyHostStarter): { quitAnswer(): Promise<QuitAnswer> } {
-  const g = globalThis as { __openaflowTest?: { terminals?: TestTerminals; quit?: TestQuit } }
+export function installTestHooks(starter: PtyHostStarter, jobs?: JobControl): { quitAnswer(): Promise<QuitAnswer>; jobs?: JobControl } {
+  const g = globalThis as { __openaflowTest?: { terminals?: TestTerminals; quit?: TestQuit; jobs?: TestJobs } }
   g.__openaflowTest ??= {}
   let next: QuitAnswer = 'end'
   g.__openaflowTest.quit = {
@@ -42,7 +52,17 @@ export function installTestHooks(starter: PtyHostStarter): { quitAnswer(): Promi
     kill: (id) => starter.kill(id),
     hostPid: () => starter.pid(),
   }
+  let assignDelayMs = 0
+  if (jobs) g.__openaflowTest.jobs = { delayAssigns: (ms) => void (assignDelayMs = ms) }
+  const hooked: JobControl | undefined = jobs && {
+    ...jobs,
+    async assign(id, pid, since) {
+      if (assignDelayMs > 0) await new Promise((r) => setTimeout(r, assignDelayMs))
+      return jobs.assign(id, pid, since)
+    },
+  }
   return {
+    ...(hooked ? { jobs: hooked } : {}),
     quitAnswer: async () => {
       const a = next
       next = 'end'
