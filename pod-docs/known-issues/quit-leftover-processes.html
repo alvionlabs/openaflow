@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quit Leftover Processes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a bug write-up for the project owner and maintainers, short and exact, with a plain story first
+   IDEA the action token leak write-up, reused: story, words, how it works, the gap timeline, the fix diagram, options, maintainer links
+   PICTURE a timeline of one session (the program outside the job) and a nesting diagram of the fix
+   COLOUR white, ink #121212, red #e3120b for the leftover, slate #2e6f8e for the job, pale #e3ecf0 panels
+   TYPE Source Serif 4 600 display + Inter
+   LAYOUT one reading column of up to 760px; diagrams and tables may use the full 1100px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#46505a,#b9c4cc);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d4);--panel:light-dark(#e3ecf0,#18262e);--rule:light-dark(#c9d5db,#2b3d47);--card:light-dark(#ffffff,#0f1a20);--danger:light-dark(#fde8e7,#3a1716)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
+.col{max-width:760px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:3px 10px;margin-bottom:14px}
+h1{font:600 clamp(32px,4.6vw,48px)/1.06 "Source Serif 4",Georgia,serif;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+.lede{margin:0;font-size:17px}
+.meta{font-size:15px;color:var(--mute);margin-top:10px}
+.eli5{border:2px solid var(--slate);padding:18px 22px;margin-top:24px}
+.eli5 h2{margin:0 0 10px;font-size:22px}
+.eli5 p{margin:0 0 10px}
+.eli5 p:last-child{margin:0}
+.eli5 .map{margin-top:6px}
+.words{background:var(--panel);padding:16px 20px;margin-top:16px}
+.words h2{font:600 15px/1.3 Inter,sans-serif;margin:0 0 8px}
+.words dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:16px}
+.words dt{font-weight:600}
+.words dd{margin:0}
+.words dt,.words dd{padding:9px 0;border-top:1px solid var(--rule)}
+.words dt:first-of-type,.words dd:first-of-type{border-top:0;padding-top:2px}
+h2{font:600 24px/1.2 "Source Serif 4",Georgia,serif;margin:40px 0 12px;text-wrap:balance}
+figure{margin:16px 0 0}
+.fig{overflow-x:auto;border:1px solid var(--rule);background:var(--card)}
+svg{display:block;width:100%;min-width:640px;height:auto;color:var(--ink);font-family:Inter,system-ui,sans-serif}
+figcaption{font-size:15px;color:var(--mute);margin-top:8px}
+ol.steps{margin:16px 0 0;padding-left:24px}
+ol.steps li{margin-bottom:8px}
+.r{color:var(--red);font-weight:600}.s{color:var(--slate);font-weight:600}
+.maint{border-top:2px solid var(--ink);margin-top:48px;padding-top:4px}
+.maint h2{margin-top:20px}
+h3{font:600 18px/1.3 Inter,sans-serif;margin:28px 0 10px}
+p{margin:0 0 12px}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;font-size:15px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--rule);padding:9px 10px 9px 0;vertical-align:top}
+td.n{white-space:nowrap;font-weight:600}
+code{font-size:14px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.ok{color:var(--slate);font-weight:600}.bad{color:var(--red);font-weight:600}
+.note{border-left:3px solid var(--red);padding:2px 0 2px 14px;margin:0 0 12px}
+a{color:var(--slate)}
+@media(max-width:600px){table{font-size:14px}.words dl{grid-template-columns:minmax(0,1fr)}.words dd{border-top:0;padding-top:0}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:14px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main class="band">
+<div class="col">
+<div class="tab">Windows · open</div>
+<h1>Quit can leave a program running on Windows</h1>
+<p class="lede">OpenAFlow puts each session's programs in a Windows job, so Quit ends them all. But a program started in a session's first half second, whose parent then exits, can miss the job. Quit doesn't end it, and it keeps running with nobody watching.</p>
+<p class="meta">Status: open, before release. Seen once in a real quit run (2026-11-27, PR #172) and in flaky Windows CI. Windows only. Short report: <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a>.</p>
+
+<section class="eli5" aria-label="Explain like I'm five">
+<h2>Explain like I'm five</h2>
+<p><b>You're the teacher on a school trip.</b> Every child gets a <b>red cap</b> right after they get off the bus. At home time you shout "Everyone in a red cap, back on the bus!", and nobody is left behind.</p>
+<p><b>The problem:</b> it takes you half a second to put each cap on. In that half second, one child runs off and tells their little brother to go play, then comes back and gets a cap. The little brother never gets one. When you ask him "Whose brother are you?", nobody answers, because the child who sent him has already gone. At home time, the little brother is still in the park.</p>
+<p><b>The fix:</b> put a big red cap on the <b>whole bus</b> before anyone gets off. Everyone who comes from the bus, and everyone they send off, is already wearing red.</p>
+<table class="map">
+<thead><tr><th>In the story</th><th>In OpenAFlow</th></tr></thead>
+<tbody>
+<tr><td>The red cap</td><td>A Windows job: a group that ends all its programs when it closes</td></tr>
+<tr><td>Putting the cap on</td><td>Adding the session to its job, which takes about 0.5 s</td></tr>
+<tr><td>The little brother</td><td>A program started in that first half second, whose parent then exits</td></tr>
+<tr><td>"Whose brother are you?"</td><td>The app finds early programs by their parent, and the parent is gone</td></tr>
+<tr><td>Home time</td><td>Quit</td></tr>
+<tr><td>A cap on the whole bus</td><td>A job on the pty host itself, before any session starts</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="words" aria-label="Words on this page">
+<h2>Words on this page</h2>
+<dl>
+<dt>Job</dt><dd>A Windows group of programs. Ours is set to end every program in it when it closes. A child joins its parent's job when it starts.</dd>
+<dt>pty host</dt><dd>The part of OpenAFlow that starts claude for each session.</dd>
+<dt>Helper</dt><dd>A hidden PowerShell program that holds the jobs. Its first start compiles a little C#, which is why the first assign takes about 0.5 s.</dd>
+<dt>Assign</dt><dd>Putting a session's program in its job.</dd>
+<dt>Leftover</dt><dd>A program that should have ended at Quit but keeps running.</dd>
+</dl>
+</section>
+
+<h2>How it works today</h2>
+<ol class="steps">
+<li>Each session gets its own job, set to end every program in it when it closes. Quit closes the jobs.</li>
+<li>The helper puts the session in its job. The first time, this takes about 0.4–0.5 s.</li>
+<li>Programs started after that join the job on their own.</li>
+<li>For programs started before that, the helper walks the process list by parent ID and adds what it finds.</li>
+</ol>
+</div>
+
+<h2 class="wide">Today: the half-second gap</h2>
+<figure>
+<div class="fig"><svg viewBox="0 0 900 360" role="img" aria-label="Timeline: a background program started at 0.2 seconds by a short-lived parent is outside the session job, which starts at 0.5 seconds, so it keeps running after Quit.">
+<defs><marker id="qa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--red)"/></marker></defs>
+<rect x="380" y="60" width="320" height="200" fill="var(--panel)" stroke="var(--slate)" stroke-width="2"/>
+<text x="392" y="80" font-size="13" font-weight="600" fill="var(--slate)">session job, from 0.5 s</text>
+<line x1="80" y1="290" x2="860" y2="290" stroke="currentColor"/>
+<text x="80" y="312" font-size="13" text-anchor="middle" fill="currentColor">0 s</text>
+<text x="200" y="312" font-size="13" text-anchor="middle" fill="currentColor">0.2 s</text>
+<text x="380" y="312" font-size="13" text-anchor="middle" fill="currentColor">0.5 s</text>
+<text x="700" y="312" font-size="13" text-anchor="middle" fill="currentColor">Quit</text>
+<line x1="380" y1="40" x2="380" y2="290" stroke="currentColor" stroke-dasharray="4 4"/>
+<text x="386" y="48" font-size="13" fill="currentColor">assign + walk by parent ID</text>
+<line x1="700" y1="40" x2="700" y2="290" stroke="currentColor" stroke-width="2"/>
+<text x="706" y="48" font-size="13" font-weight="600" fill="currentColor">Quit closes the job</text>
+<text x="16" y="114" font-size="14" font-weight="600" fill="currentColor">claude</text>
+<rect x="80" y="100" width="620" height="20" fill="var(--slate)"/>
+<text x="712" y="115" font-size="13" fill="var(--slate)" font-weight="600">ended ✓</text>
+<text x="16" y="164" font-size="14" font-weight="600" fill="currentColor">hook</text>
+<rect x="100" y="150" width="100" height="20" fill="var(--mute)"/>
+<text x="208" y="165" font-size="13" fill="currentColor">exits at 0.2 s</text>
+<line x1="150" y1="170" x2="196" y2="212" stroke="var(--red)" stroke-width="2" marker-end="url(#qa)"/>
+<text x="16" y="224" font-size="14" font-weight="600" fill="var(--red)">dev server</text>
+<rect x="200" y="210" width="660" height="20" fill="var(--red)"/>
+<text x="712" y="252" font-size="13" font-weight="600" fill="var(--red)">still running, port open ✗</text>
+<text x="16" y="252" font-size="13" fill="currentColor">its parent is gone, so the walk can't reach it</text>
+</svg>
+</div>
+<figcaption>The red program started before the assign, and its parent exited. The helper's walk follows parent IDs, so it can't reach it. It stays outside the job and survives Quit.</figcaption>
+</figure>
+<div class="col">
+<ol class="steps">
+<li><span class="r">0 s</span> A session starts. claude, or a hook it runs, starts a short helper program.</li>
+<li><span class="r">~0.2 s</span> That helper starts a background program, for example a dev server, and exits.</li>
+<li><span class="r">~0.5 s</span> The session is put in its job. The walk looks for the session's children, but the background program's parent is gone, so the walk can't link it to the session.</li>
+<li><span class="r">Quit</span> The job closes and ends everything in it. The background program was never in it, so it keeps running and keeps its port open.</li>
+</ol>
+
+<h2>The gaps</h2>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Gap</th><th>What happens</th><th>Seen?</th></tr></thead>
+<tbody>
+<tr><td>A. Early orphan</td><td>A program started in the first ~0.5 s, whose parent then exits, is never in the job and survives Quit.</td><td class="bad">Yes: a real quit run left a process alive with port 50090 open</td></tr>
+<tr><td>B. Crash in the gap</td><td>If the app crashes before the first assign, the cleanup at the next start has only the session ID, not the program's ID or start time, so it can't find the session's programs.</td><td>Found by reading the code</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="col">
+<h2>What you would see</h2>
+<ul>
+<li><b>A busy port.</b> Your next dev server fails with "port already in use".</li>
+<li><b>A program with no window</b> that keeps using memory and CPU until you end it in Task Manager.</li>
+<li><b>Locked files.</b> Windows won't delete a folder that a running program uses, such as a worktree.</li>
+</ul>
+
+<h2>Who is at risk</h2>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Where</th><th>At risk?</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td class="bad">Yes</td><td>The half-second gap above</td></tr>
+<tr><td>Linux</td><td class="ok">No</td><td>Sessions run in a <code>systemd-run</code> scope, which tracks every child from birth</td></tr>
+<tr><td>Later sessions on Windows</td><td>Less</td><td>The helper is already running, so most of its start cost is gone. Not measured.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="col">
+<h2>The proposed fix: a job on the pty host</h2>
+</div>
+<figure>
+<div class="fig"><svg viewBox="0 0 900 370" role="img" aria-label="With the fix, the pty host is in an outer job from the start, and every session program, including a background program whose parent exited, is born inside it, so Quit ends all of them.">
+<rect x="20" y="20" width="700" height="330" fill="var(--panel)" stroke="var(--slate)" stroke-width="3"/>
+<text x="36" y="44" font-size="14" font-weight="600" fill="var(--slate)">pty host job, from app start (new)</text>
+<rect x="44" y="64" width="160" height="60" fill="var(--card)" stroke="currentColor"/>
+<text x="124" y="99" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">pty host</text>
+<rect x="240" y="64" width="456" height="236" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+<text x="252" y="84" font-size="13" fill="currentColor">session job (inside, for ending one session)</text>
+<line x1="204" y1="94" x2="262" y2="124" stroke="currentColor"/>
+<rect x="262" y="104" width="150" height="44" fill="var(--card)" stroke="currentColor"/>
+<text x="337" y="131" font-size="14" font-weight="600" text-anchor="middle" fill="currentColor">claude</text>
+<rect x="262" y="174" width="150" height="44" fill="var(--card)" stroke="currentColor" stroke-dasharray="3 3"/>
+<text x="337" y="201" font-size="14" text-anchor="middle" fill="currentColor">hook (exited)</text>
+<line x1="337" y1="148" x2="337" y2="174" stroke="currentColor"/>
+<rect x="470" y="236" width="200" height="44" fill="var(--card)" stroke="var(--slate)" stroke-width="2"/>
+<text x="570" y="263" font-size="14" font-weight="600" text-anchor="middle" fill="var(--slate)">dev server</text>
+<line x1="412" y1="196" x2="470" y2="252" stroke="currentColor"/>
+<text x="420" y="326" font-size="13" fill="currentColor">born inside, even though its parent exited</text>
+<line x1="740" y1="170" x2="725" y2="170" stroke="var(--slate)" stroke-width="2"/>
+<text x="748" y="152" font-size="14" font-weight="600" fill="var(--slate)">Quit closes</text>
+<text x="748" y="172" font-size="14" font-weight="600" fill="var(--slate)">the outer job:</text>
+<text x="748" y="192" font-size="14" font-weight="600" fill="var(--slate)">everything ends ✓</text>
+</svg>
+</div>
+<figcaption>The blue outer job is new. The pty host joins it when it starts, before any session. Every program a session starts is born inside it, so nothing can be outside at Quit.</figcaption>
+</figure>
+<div class="col">
+<ol class="steps">
+<li><span class="s">An outer job.</span> When the pty host starts, it is put in its own job, set to end everything in it when it closes. No session has started yet, so there is no race.</li>
+<li><span class="s">Born inside.</span> Every program a session starts, and every program those start, joins the outer job at birth. A parent that exits doesn't matter.</li>
+<li><span class="s">Per-session jobs stay.</span> Windows allows a job inside a job, so ending one session still ends only that session's programs.</li>
+<li><span class="s">Quit ends everything.</span> Quit closes the outer job, and Windows ends every program in it.</li>
+<li><span class="s">Gap B too.</span> The crash cleanup gets each session's program ID and start time, so it can find what a crashed app left behind.</li>
+</ol>
+
+<h2>Other ways we looked at</h2>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Option</th><th>How</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td><b>Outer job on the pty host</b> (proposed)</td><td>As above</td><td>ConPTY (node-pty) might start its console with a flag that leaves the job. Windows only allows that if the job permits it; a spike must check it first.</td></tr>
+<tr><td>Start each session paused</td><td>Start the program paused, put it in its job, then let it run. The textbook Windows way.</td><td>node-pty can't start a program paused. Needs a change in node-pty or our own launcher.</td></tr>
+<tr><td>Fix the walk only</td><td>Match leftovers by start time, and give the crash cleanup the program ID.</td><td>Fixes gap B only. An orphan with a dead parent still can't be linked to its session.</td></tr>
+</tbody>
+</table>
+</div>
+
+<section class="maint" aria-label="For maintainers">
+<div class="col">
+<h2>For maintainers</h2>
+<h3>Where it lives today</h3>
+<ul>
+<li><code>packages/desktop/src/windows-jobs.ts</code>: the helper, its C# (<code>Descendants</code>, <code>JoinEarlier</code>, <code>Assign</code>), and the assign protocol</li>
+<li><code>packages/desktop/src/session-roster.ts</code>: <code>sweep</code>, <code>lost</code>, and <code>endAll</code> at Quit</li>
+<li><code>packages/desktop/src/terminal-relay.ts</code> and <code>packages/server/src/start-server.ts</code>: the sweep list, which carries only session IDs today (gap B)</li>
+<li><code>pod-docs/ideas/koffi-windows-jobs.md</code>: the parked idea of a native call instead of the PowerShell helper</li>
+</ul>
+<h3>What a fix must prove</h3>
+<ul>
+<li>A spike first: a ConPTY session's console and its children stay in the pty host's job, and can't leave it.</li>
+<li>A program started in a session's first 0.5 s, whose parent then exits, ends at Quit (the real-quit case, without waiting for the <code>in a job</code> log line).</li>
+<li>Ending one session still ends only its own programs.</li>
+<li>After a crash in the first 0.5 s, the next start's cleanup ends the session's programs.</li>
+</ul>
+<h3>Status</h3>
+<p class="note">Not fixed. Queue entries in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a>: 2026-11-15 (W1-fix, gap B; D2, the helper's exit ends every job) and 2026-11-27 (task-pre-v010-fixes, the real-quit leftover).</p>
+</div>
+</section>
+</main>
+</body>
+</html>
