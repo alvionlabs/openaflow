@@ -13,6 +13,11 @@ export const READY_LIMIT_MS = 20_000
 export const BEAT_LOG_MS = 6_000
 export const UNRESPONSIVE_MS = 11_000
 export const STOP_KILL_MS = 3_000
+/**
+ * The most a ready host waits for `prepare` (Windows: its place in the app's job). Then it turns ready anyway, as before
+ * the job existed. Far under READY_LIMIT_MS, so a slow job helper never costs a host.
+ */
+export const PREPARE_LIMIT_MS = 5_000
 /** Restarts in the app's life. They never come back. */
 export const MAX_RESTARTS = 5
 
@@ -79,12 +84,25 @@ const isSession = (s: unknown): s is SessionInfo =>
 type Run = {
   proc: HostProcess
   ready: boolean
+  /** The host sent `ready` and waits for `prepare`. */
+  preparing?: boolean
   starts: Map<string, Waiter<{ pid: number }>[]>
   snapshots: Map<string, Waiter<string | null>[]>
   lists: Waiter<SessionInfo[]>[]
 }
 
-export function createPtyHostStarter(o: { fork(): HostProcess; log(line: string): void }): PtyHostStarter {
+export type StarterOptions = {
+  fork(): HostProcess
+  log(line: string): void
+  /**
+   * Runs at each host's `ready` message, before the host gets any request: on Windows it puts the host in the app's
+   * kill-on-close job, so every session program is born inside it. False, a throw, or no answer in PREPARE_LIMIT_MS:
+   * one log line, and the host turns ready with no job.
+   */
+  prepare?(pid: number | undefined): Promise<boolean>
+}
+
+export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
   const listeners = new Set<(e: StarterEvent) => void>()
   let state: StarterState = 'idle'
   let run: Run | undefined
@@ -180,20 +198,43 @@ export function createPtyHostStarter(o: { fork(): HostProcess; log(line: string)
     launch()
   }
 
+  /** Settles at prepare's answer or its limit; logs one line unless the answer is true. Never rejects. */
+  const prepared = async (pid: number | undefined) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const limit = new Promise<string>((resolve) => (timer = setTimeout(() => resolve(`no answer in ${PREPARE_LIMIT_MS / 1000} s`), PREPARE_LIMIT_MS)))
+    const asked = Promise.resolve()
+      .then(() => o.prepare!(pid))
+      .then(
+        (ok) => (ok ? '' : 'the job helper refused it'),
+        (err: unknown) => (err instanceof Error ? err.message : String(err)),
+      )
+    const why = await Promise.race([asked, limit])
+    clearTimeout(timer)
+    if (why) o.log(`${LOG} not in a job (${why}); each session still gets its own job`)
+  }
+
+  const turnReady = (r: Run) => {
+    r.ready = true
+    state = 'ready'
+    armBeat()
+    const restarted = everReady
+    everReady = true
+    emit({ type: 'ready', restarted })
+    for (const w of waiting.splice(0)) w.send(r)
+  }
+
   const onMessage = (r: Run, m: unknown) => {
     const line = hostLogLine(m)
     if (line !== undefined) o.log(line)
     // During a stop only the exit counts: a beat or a late ready must not report a host that is going away.
     if (run !== r || stopping || !isRecord(m)) return
-    if (m.type === 'ready' && !r.ready) {
-      r.ready = true
+    if (m.type === 'ready' && !r.ready && !r.preparing) {
       clearTimeout(readyTimer)
-      state = 'ready'
-      armBeat()
-      const restarted = everReady
-      everReady = true
-      emit({ type: 'ready', restarted })
-      for (const w of waiting.splice(0)) w.send(r)
+      if (!o.prepare) return turnReady(r)
+      r.preparing = true
+      void prepared(r.proc.pid).then(() => {
+        if (run === r && !stopping) turnReady(r)
+      })
       return
     }
     if (!r.ready) return
