@@ -6,9 +6,16 @@
 // processes end too. No `electron` import: the glue passes Node's `spawn`. The rules are in
 // pod-docs/sprints/session-life.md (§7, J1).
 //
+// The app job: one more kill-on-close job, made at the first `hold`, holds the pty host and so every program it
+// starts, from birth: each session's program, its console host, and all their children, also those whose parent ended
+// before the session's own job existed. It allows no breakaway, so CREATE_BREAKAWAY_FROM_JOB fails (error 5). The
+// session jobs nest inside it (Windows 8+). Only the helper's exit closes it: at the app's exit, after the quit's ends
+// and stops, or at main's crash. A program that WMI or another service starts is no child of the host and escapes.
+//
 // Lines, one request at a time, answered in order:
-//   main → helper: `assign <id> <pid> [<since>]`  `close <id>`
-//   helper → main: `ok <id> <joined>`  `fail <id> <win32 error> <call> <joined>`  `closed <id>`
+//   main → helper: `hold <pid>`  `assign <id> <pid> [<since>]`  `close <id>`
+//   helper → main: `held host`  `ok <id> <joined>`  `fail <id> <win32 error> <call> <joined>`  `closed <id>`
+// A failed hold answers `fail host <win32 error> <call> 0`.
 // `since`: Unix ms, less BIRTH_SLACK_MS, when main asked the host for the session; nothing the session started is
 // older. `call`: the Win32 call that failed.
 // `joined`: how many processes the session's program started before the assign, and their children, the helper put in
@@ -21,6 +28,13 @@
 // so a stranger's orphan never joins.
 
 export type JobControl = {
+  /**
+   * Puts the pty host in the app job, so every program it starts is born inside it. False on any failure: sessions
+   * then have only their own jobs. Call it before the host starts any session.
+   */
+  hold(pid: number): Promise<boolean>
+  /** Starts the helper now, so the first hold does not wait for PowerShell's start and the compile (about 0.5 s). */
+  warm(): void
   /**
    * Puts a running process in the session's job. `since`: when main asked for the session (Unix ms). False on any
    * failure: the caller falls back to a tree kill.
@@ -135,24 +149,26 @@ public static class OpenAFlowJobs
     static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll")]
     static extern bool TerminateJobObject(IntPtr job, uint exitCode);
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll")]
     static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW", ExactSpelling = true)]
     static extern bool Process32First(IntPtr snapshot, ref ProcessEntry entry);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32NextW", ExactSpelling = true)]
     static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry entry);
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll")]
     static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll")]
     static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll")]
     static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length, IntPtr returned);
 
     const int JobObjectBasicProcessIdList = 3;
+    // The app job: made at the first hold, and closed only by the helper's exit.
+    static IntPtr appJob = IntPtr.Zero;
     const int MEMBERS_MAX = 4096;
     // Passes of JoinEarlier: a process outside the job may start another one between two passes.
     const int JOIN_PASSES = 5;
@@ -275,6 +291,41 @@ public static class OpenAFlowJobs
         return "fail " + id + " " + error + " " + call + " " + joined;
     }
 
+    // A kill-on-close job with no other limit, or zero with the failed call's error and name.
+    static IntPtr KillOnClose(out int error, out string call)
+    {
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        ExtendedLimit info = new ExtendedLimit();
+        info.Basic.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        call = job == IntPtr.Zero ? "CreateJobObject" : SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, (uint)Marshal.SizeOf(typeof(ExtendedLimit))) ? null : "SetInformationJobObject";
+        error = call == null ? 0 : Marshal.GetLastWin32Error();
+        if (call == null) return job;
+        if (job != IntPtr.Zero) CloseHandle(job);
+        return IntPtr.Zero;
+    }
+
+    // Puts pid in job: 0, or the failed call's error, with its name in call.
+    static int Put(IntPtr job, uint pid, out string call)
+    {
+        call = "OpenProcess";
+        IntPtr process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid);
+        if (process == IntPtr.Zero) return Marshal.GetLastWin32Error();
+        call = "AssignProcessToJobObject";
+        int error = AssignProcessToJobObject(job, process) ? 0 : Marshal.GetLastWin32Error();
+        CloseHandle(process);
+        return error;
+    }
+
+    // Puts the pty host in the app job, made at the first hold. A later host (after a restart) joins the same job.
+    static string Hold(uint pid)
+    {
+        int error;
+        string call;
+        if (appJob == IntPtr.Zero && (appJob = KillOnClose(out error, out call)) == IntPtr.Zero) return Fail("host", error, call, 0);
+        error = Put(appJob, pid, out call);
+        return error == 0 ? "held host" : Fail("host", error, call, 0);
+    }
+
     // floor: FILETIME of main's since, or 0.
     static string Assign(Dictionary<string, Job> jobs, string id, uint pid, long floor)
     {
@@ -285,39 +336,18 @@ public static class OpenAFlowJobs
         if (jobs.TryGetValue(id, out record)) job = record.Handle;
         else
         {
-            job = CreateJobObject(IntPtr.Zero, null);
-            if (job == IntPtr.Zero) return Fail(id, Marshal.GetLastWin32Error(), "CreateJobObject", 0);
-            ExtendedLimit info = new ExtendedLimit();
-            info.Basic.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, (uint)Marshal.SizeOf(typeof(ExtendedLimit))))
-            {
-                int setError = Marshal.GetLastWin32Error();
-                CloseHandle(job);
-                return Fail(id, setError, "SetInformationJobObject", 0);
-            }
+            int makeError;
+            string makeCall;
+            job = KillOnClose(out makeError, out makeCall);
+            if (job == IntPtr.Zero) return Fail(id, makeError, makeCall, 0);
             record = new Job();
             record.Handle = job;
             record.Root = pid;
             record.Born = born;
             jobs[id] = record;
         }
-        int error = 0;
-        string call = null;
-        IntPtr process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid);
-        if (process == IntPtr.Zero)
-        {
-            error = Marshal.GetLastWin32Error();
-            call = "OpenProcess";
-        }
-        else
-        {
-            if (!AssignProcessToJobObject(job, process))
-            {
-                error = Marshal.GetLastWin32Error();
-                call = "AssignProcessToJobObject";
-            }
-            CloseHandle(process);
-        }
+        string call;
+        int error = Put(job, pid, out call);
         // Kept on a fail too: what the program started joins, and close or the helper's exit ends it.
         int joined = JoinEarlier(job, pid, born);
         return error != 0 ? Fail(id, error, call, joined) : "ok " + id + " " + joined;
@@ -337,6 +367,11 @@ public static class OpenAFlowJobs
                 long since;
                 long floor = p.Length == 4 && Int64.TryParse(p[3], out since) && since > 0 ? FromUnixMs(since) : 0;
                 answer = UInt32.TryParse(p[2], out pid) ? Assign(jobs, p[1], pid, floor) : Fail(p[1], 87, "parse", 0);
+            }
+            else if (p.Length == 2 && p[0] == "hold")
+            {
+                uint pid;
+                answer = UInt32.TryParse(p[1], out pid) ? Hold(pid) : Fail("host", 87, "parse", 0);
             }
             else if (p.Length == 2 && p[0] == "close")
             {
@@ -370,7 +405,16 @@ public static class OpenAFlowJobs
 const COMPACT = CSHARP.split('\n')
   .map((l) => l.trim())
   .filter((l) => l !== '' && !l.startsWith('//'))
+  .map(tight)
   .join('\n')
+
+/** A C# line with no space around these operators, outside its "strings" (the C# holds no escaped quote). */
+function tight(line: string): string {
+  return line
+    .split('"')
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\s*([(){};=+*<>|&?:!])\s*/g, '$1')))
+    .join('"')
+}
 
 const SCRIPT = `$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -388,11 +432,13 @@ export function helperCommand(systemRoot = process.env.SystemRoot ?? 'C:\\Window
 }
 
 type Request = {
-  /** The answer line that settles it, minus a `fail` for an assign. */
-  kind: 'assign' | 'close'
+  /** The answer line that settles it, minus a `fail` for an assign or a hold. */
+  kind: 'hold' | 'assign' | 'close'
   id: string
   /** When main sent it. */
   at: number
+  /** A hold's pid, for its log line. */
+  pid?: number
   /** Set once the caller has its result (an answer, a timeout, or a dead helper). */
   settle: ((ok: boolean) => void) | null
 }
@@ -431,7 +477,14 @@ export function createJobControl(o: { spawn: SpawnHelper; log(line: string): voi
     const [word, id, code, call, joinedText] = line.trim().split(' ')
     const head = h.queue[0]
     if (!head || head.id !== id) return
-    if (head.kind === 'assign' && (word === 'ok' || word === 'fail')) {
+    if (head.kind === 'hold' && (word === 'held' || word === 'fail')) {
+      h.queue.shift()
+      if (head.settle) {
+        const at = word === 'fail' ? ` not in the app job: error ${code ?? '?'}${call ? ` at ${call}` : ''}` : ` in the app job after ${Date.now() - head.at} ms`
+        o.log(`${LOG} terminal host ${head.pid}${at}`)
+      }
+      finish(head, word === 'held')
+    } else if (head.kind === 'assign' && (word === 'ok' || word === 'fail')) {
       h.queue.shift()
       if (word === 'fail' && head.settle) {
         const joined = Number(joinedText ?? 0)
@@ -490,9 +543,39 @@ export function createJobControl(o: { spawn: SpawnHelper; log(line: string): voi
     }
   }
 
+  const validPid = (pid: number) => Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff
+
   return {
+    hold(pid) {
+      if (!onWindows || disposed || !validPid(pid)) return Promise.resolve(false)
+      helper ??= start()
+      const h = helper
+      if (!h) return Promise.resolve(false)
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          if (!r.settle) return
+          o.log(`${LOG} terminal host ${pid} not in the app job: no answer in ${ANSWER_MS / 1000} s`)
+          finish(r, false)
+        }, ANSWER_MS)
+        const r: Request = {
+          kind: 'hold',
+          id: 'host',
+          at: Date.now(),
+          pid,
+          settle: (ok) => {
+            clearTimeout(timer)
+            resolve(ok)
+          },
+        }
+        send(h, `hold ${pid}`, r)
+      })
+    },
+    warm() {
+      if (!onWindows || disposed) return
+      helper ??= start()
+    },
     assign(id, pid, since) {
-      if (!onWindows || disposed || !ID.test(id) || !Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) {
+      if (!onWindows || disposed || !ID.test(id) || !validPid(pid)) {
         return Promise.resolve(false)
       }
       helper ??= start()

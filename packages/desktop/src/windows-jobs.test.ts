@@ -304,6 +304,96 @@ describe('helper protocol', () => {
   })
 })
 
+describe('the app job (the pty host)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('hold writes one line and answers true at held, with one log line', async () => {
+    const { jobs, helpers, log } = setup()
+    const a = track(jobs.hold(4242))
+    expect(helpers[0]!.lines()).toEqual(['hold 4242'])
+    await vi.advanceTimersByTimeAsync(30)
+    helpers[0]!.say('held host\r\n')
+    await settle()
+    expect(a).toEqual({ done: true, value: true })
+    expect(log.mock.calls).toEqual([['openaflow desktop: terminal host 4242 in the app job after 30 ms']])
+  })
+
+  test('a failed hold answers false and names the call; the helper stays for sessions', async () => {
+    const { jobs, helpers, log } = setup()
+    const a = track(jobs.hold(4242))
+    helpers[0]!.say('fail host 5 AssignProcessToJobObject 0\n')
+    await settle()
+    expect(a).toEqual({ done: true, value: false })
+    expect(log.mock.calls).toEqual([['openaflow desktop: terminal host 4242 not in the app job: error 5 at AssignProcessToJobObject']])
+    const b = track(jobs.assign('s-1', 10))
+    helpers[0]!.say('ok s-1 0\n')
+    await settle()
+    expect(b.value).toBe(true)
+    expect(helpers).toHaveLength(1)
+  })
+
+  test('a hold and an assign at once get their own answers, in order', async () => {
+    const { jobs, helpers } = setup()
+    const a = track(jobs.hold(1))
+    const b = track(jobs.assign('s-1', 2))
+    helpers[0]!.say('held host\nok s-1 0\n')
+    await settle()
+    expect([a.value, b.value]).toEqual([true, true])
+  })
+
+  test('a silent helper makes hold false after the answer limit', async () => {
+    const { jobs, log } = setup()
+    const a = track(jobs.hold(7))
+    await vi.advanceTimersByTimeAsync(ANSWER_MS)
+    expect(a).toEqual({ done: true, value: false })
+    expect(log.mock.calls).toEqual([[`openaflow desktop: terminal host 7 not in the app job: no answer in ${ANSWER_MS / 1000} s`]])
+  })
+
+  test('a dead helper settles a hold false at once', async () => {
+    const { jobs, helpers } = setup()
+    const a = track(jobs.hold(7))
+    helpers[0]!.emit('exit', 1, null)
+    await settle()
+    expect(a).toEqual({ done: true, value: false })
+  })
+
+  test('a bad pid answers false and writes nothing; off Windows hold is false and starts nothing', async () => {
+    const { jobs, helpers } = setup()
+    for (const pid of [0, -1, 1.5, Number.NaN, 0x1_0000_0000]) expect(await jobs.hold(pid)).toBe(false)
+    expect(helpers).toHaveLength(0)
+    const linux = setup('linux')
+    expect(await linux.jobs.hold(10)).toBe(false)
+    linux.jobs.warm()
+    expect(linux.calls).toHaveLength(0)
+  })
+
+  test('warm starts the helper once, before any hold or assign; they use it', async () => {
+    const { jobs, helpers, calls } = setup()
+    jobs.warm()
+    jobs.warm()
+    expect(calls).toHaveLength(1)
+    expect(helpers[0]!.lines()).toEqual([])
+    const a = track(jobs.hold(5))
+    expect(helpers).toHaveLength(1)
+    expect(helpers[0]!.lines()).toEqual(['hold 5'])
+    helpers[0]!.say('held host\n')
+    await settle()
+    expect(a.value).toBe(true)
+  })
+
+  test('the app job kills on close and allows no breakaway', () => {
+    const script = Buffer.from(helperCommand('C:\\Windows').args[3]!, 'base64').toString('utf16le')
+    // Its only flag is KILL_ON_JOB_CLOSE: no BREAKAWAY_OK or SILENT_BREAKAWAY_OK. The real test proves error 5.
+    expect(script).not.toMatch(/BREAKAWAY/)
+    expect(script).toMatch(/static string Hold\(/)
+  })
+})
+
 describe('hidden and Windows only', () => {
   test('on Windows the helper starts at the first assign, hidden, as one PowerShell for all sessions', async () => {
     const { jobs, helpers, calls } = setup('win32')
@@ -364,6 +454,66 @@ const server = createServer((s) => s.end()).listen(0, '127.0.0.1', () => {
 
 type Proc = { pid: number; port: number }
 
+// A stand-in for the pty host: each JSON line on its input is `[file, ...args]`, answered with its pid. Node is
+// started detached (no libuv job, as ConPTY starts a session program); anything else plainly, since PowerShell with
+// no console at all ends at once.
+const HOST = `
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+process.stdout.write(JSON.stringify({ pid: process.pid }) + '\\n')
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const [file, ...args] = JSON.parse(line)
+  const c = spawn(file, args, { detached: file === process.execPath, stdio: 'ignore', windowsHide: true })
+  c.unref()
+  process.stdout.write(JSON.stringify({ pid: c.pid }) + '\\n')
+})
+`
+
+// A program with a port that writes {pid, port} to <out>. With <child>, it then starts a detached copy that writes
+// to <child>; with `orphan`, it ends once that copy is up, so the copy's parent is gone.
+const PORTED = `
+import { createServer } from 'node:net'
+import { spawn } from 'node:child_process'
+import { existsSync, writeFileSync } from 'node:fs'
+const [, script, out, child, mode] = process.argv
+const server = createServer((s) => s.end()).listen(0, '127.0.0.1', () => {
+  writeFileSync(out, JSON.stringify({ pid: process.pid, port: server.address().port }))
+  if (!child) return
+  spawn(process.execPath, [script, child], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  if (mode === 'orphan') setInterval(() => existsSync(child) && process.exit(0), 20)
+})
+`
+
+// Once <Go> exists (when given), starts a 60 s PING with CREATE_BREAKAWAY_FROM_JOB (0x01000000) and
+// CREATE_NO_WINDOW (0x08000000), and writes `failed <win32 error>` or `started <pid>` to <Out>.
+const BREAKAWAY = String.raw`param([string]$Out, [string]$Go)
+while ($Go -and -not (Test-Path $Go)) { Start-Sleep -Milliseconds 50 }
+trap { Set-Content -Path $Out -Value "error $_"; exit 1 }
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Brk
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SI { public int cb; public string r; public string d; public string t; public int x, y, xs, ys, xc, yc, fill, flags; public short show, r2; public IntPtr r3, i, o, e; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PI { public IntPtr hp, ht; public int pid, tid; }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessW(string app, System.Text.StringBuilder cmd, IntPtr pa, IntPtr ta, bool inh, uint flags, IntPtr env, string cwd, ref SI si, out PI pi);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    public static string Try(string cmd)
+    {
+        SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI)); PI pi;
+        bool ok = CreateProcessW(null, new System.Text.StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x01000000 | 0x08000000, IntPtr.Zero, null, ref si, out pi);
+        if (!ok) return "failed " + Marshal.GetLastWin32Error();
+        CloseHandle(pi.hp); CloseHandle(pi.ht);
+        return "started " + pi.pid;
+    }
+}
+'@
+Set-Content -Path $Out -Value ([Brk]::Try("$env:SystemRoot\System32\PING.EXE -n 60 127.0.0.1"))
+`
+
 describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
   let dir = ''
   const pids: number[] = []
@@ -382,6 +532,9 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'oaf-jobs-'))
     writeFileSync(join(dir, 'victim.mjs'), VICTIM)
+    writeFileSync(join(dir, 'host.mjs'), HOST)
+    writeFileSync(join(dir, 'ported.mjs'), PORTED)
+    writeFileSync(join(dir, 'breakaway.ps1'), BREAKAWAY)
   })
   afterEach(() => {
     for (const pid of pids.splice(0)) {
@@ -591,4 +744,119 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
     jobs.dispose()
     await gone(c.self, 'session c after dispose')
   }, 90_000)
+
+  /** Starts the stand-in host; `run` has it start a detached program and answers that program's pid. */
+  async function startHost() {
+    const proc = spawn(process.execPath, [join(dir, 'host.mjs')], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+    const answers: ((pid: number) => void)[] = []
+    let text = ''
+    proc.stdout.on('data', (c: Buffer) => {
+      text += c.toString()
+      let nl: number
+      while ((nl = text.indexOf('\n')) >= 0) {
+        const line = text.slice(0, nl)
+        text = text.slice(nl + 1)
+        answers.shift()?.((JSON.parse(line) as { pid: number }).pid)
+      }
+    })
+    const pid = await new Promise<number>((resolve) => answers.push(resolve))
+    pids.push(pid)
+    const run = async (file: string, ...args: string[]) => {
+      const p = new Promise<number>((resolve) => answers.push(resolve))
+      proc.stdin.write(JSON.stringify([file, ...args]) + '\n')
+      const started = await p
+      pids.push(started)
+      return started
+    }
+    return { pid, run }
+  }
+  /** The {pid, port} a ported program wrote. */
+  async function ported(out: string, what: string) {
+    await waitFor(() => existsSync(out) && readFileSync(out, 'utf8').endsWith('}'), `${what} is up`)
+    const p = JSON.parse(readFileSync(out, 'utf8')) as Proc
+    pids.push(p.pid)
+    return p
+  }
+
+  test('helper exit ends a program whose parent ended before any session job: it was born in the app job', async () => {
+    const jobs = createJobControl({ spawn: spawnHelper, log: (l) => log.push(l) })
+    jobs.warm()
+    const host = await startHost()
+    expect(await jobs.hold(host.pid), log.join('\n')).toBe(true)
+    const [parentOut, orphanOut] = [join(dir, 'parent.json'), join(dir, 'orphan.json')]
+    // As a session's program would in its first 0.5 s: its child starts a grandchild, then ends. No assign at all.
+    const middle = await host.run(process.execPath, join(dir, 'ported.mjs'), parentOut, orphanOut, 'orphan')
+    const orphan = await ported(orphanOut, 'the orphan')
+    await waitFor(() => !alive(middle), 'its parent ends')
+    expect(alive(orphan.pid) && (await portOpen(orphan.port))).toBe(true)
+
+    helpers[0]!.kill()
+    await gone(orphan, 'the orphan')
+    await waitFor(() => !alive(host.pid), 'the held host ends')
+    expect(log[0]).toMatch(/^openaflow desktop: terminal host \d+ in the app job after \d+ ms$/)
+  }, 60_000)
+
+  const ps = `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+  const psArgs = (out: string, go?: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(dir, 'breakaway.ps1'), out, ...(go ? [go] : [])]
+  /** The breakaway script's answer; a started PING is left to the cleanup. */
+  async function breakawayAnswer(out: string) {
+    await waitFor(() => existsSync(out) && readFileSync(out, 'utf8').trim() !== '', 'the breakaway try', 30_000)
+    const answer = readFileSync(out, 'utf8').trim()
+    const started = /^started (\d+)$/.exec(answer)
+    if (started) pids.push(Number(started[1]))
+    return { answer, pid: started ? Number(started[1]) : 0 }
+  }
+
+  test('a program held in the app job cannot break away from it: error 5', async () => {
+    const jobs = createJobControl({ spawn: spawnHelper, log: (l) => log.push(l) })
+    const [out, go] = [join(dir, 'breakaway.txt'), join(dir, 'go')]
+    const held = spawn(ps, psArgs(out, go), { stdio: 'ignore', windowsHide: true })
+    pids.push(held.pid!)
+    expect(await jobs.hold(held.pid!), log.join('\n')).toBe(true)
+    writeFileSync(go, '')
+    expect((await breakawayAnswer(out)).answer).toBe('failed 5')
+    jobs.dispose()
+  }, 60_000)
+
+  test("a breakaway that a child's own job allows still stays in the app job: the helper exit ends it", async () => {
+    // A plain child of Node sits in libuv's job, which allows breakaway: CreateProcess succeeds, but the new process
+    // only leaves the jobs up to the first one that forbids it, the app job.
+    const jobs = createJobControl({ spawn: spawnHelper, log: (l) => log.push(l) })
+    const host = await startHost()
+    expect(await jobs.hold(host.pid), log.join('\n')).toBe(true)
+    const out = join(dir, 'breakaway.txt')
+    await host.run(ps, ...psArgs(out))
+    const { answer, pid } = await breakawayAnswer(out)
+    if (pid === 0) expect(answer).toBe('failed 5')
+    else {
+      expect(alive(pid)).toBe(true)
+      helpers[0]!.kill()
+      await waitFor(() => !alive(pid), `the PING that broke away from libuv's job (pid ${pid}) ends`)
+    }
+    await waitFor(() => !alive(host.pid), 'the held host ends')
+  }, 60_000)
+
+  test('session jobs nest in the app job: closing one ends only its programs; the helper exit ends the rest', async () => {
+    const jobs = createJobControl({ spawn: spawnHelper, log: (l) => log.push(l) })
+    const host = await startHost()
+    expect(await jobs.hold(host.pid), log.join('\n')).toBe(true)
+    const sessions: Record<'a' | 'b', { self: Proc; child: Proc }> = {} as never
+    for (const name of ['a', 'b'] as const) {
+      const [out, childOut] = [join(dir, `${name}.json`), join(dir, `${name}-child.json`)]
+      const pid = await host.run(process.execPath, join(dir, 'ported.mjs'), out, childOut)
+      await assignTimed(jobs, name, pid)
+      sessions[name] = { self: await ported(out, name), child: await ported(childOut, `${name}'s child`) }
+    }
+
+    await jobs.close('a')
+    await gone(sessions.a.self, 'session a')
+    await gone(sessions.a.child, "a's child")
+    for (const p of [sessions.b.self, sessions.b.child]) expect(alive(p.pid) && (await portOpen(p.port))).toBe(true)
+    expect(alive(host.pid)).toBe(true)
+
+    helpers[0]!.kill()
+    await gone(sessions.b.self, 'session b')
+    await gone(sessions.b.child, "b's child")
+    await waitFor(() => !alive(host.pid), 'the held host ends')
+  }, 60_000)
 })
