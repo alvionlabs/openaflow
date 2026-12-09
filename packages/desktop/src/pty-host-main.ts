@@ -4,7 +4,7 @@
 import { dirname } from 'node:path'
 import { utilityProcess, type MessagePortMain } from 'electron'
 import { ptyHostEnv } from './pty-host-launch.ts'
-import { createPtyHostStarter, type HostProcess, type PtyHostStarter } from './pty-host-starter.ts'
+import { createPtyHostStarter, type HostProcess, type PtyHostStarter, type StarterOptions } from './pty-host-starter.ts'
 import { PTY_HOST_SERVICE_NAME } from './shell-config.ts'
 
 function forkHost(entry: string, env: NodeJS.ProcessEnv): HostProcess {
@@ -31,7 +31,11 @@ function forkHost(entry: string, env: NodeJS.ProcessEnv): HostProcess {
   }
 }
 
-/** Made at the start; `start()` forks the first host. */
-export function createPtyHost(o: { entry: string; env: NodeJS.ProcessEnv }): PtyHostStarter {
-  return createPtyHostStarter({ fork: () => forkHost(o.entry, o.env), log: (line) => console.log(line) })
+/** Made at the start; `start()` forks the first host. `prepare`: Windows' app job, before each host turns ready. */
+export function createPtyHost(o: { entry: string; env: NodeJS.ProcessEnv; prepare?: StarterOptions['prepare'] }): PtyHostStarter {
+  return createPtyHostStarter({
+    fork: () => forkHost(o.entry, o.env),
+    log: (line) => console.log(line),
+    ...(o.prepare ? { prepare: o.prepare } : {}),
+  })
 }

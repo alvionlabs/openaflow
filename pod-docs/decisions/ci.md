@@ -132,7 +132,7 @@ These are the job results of the 120 most recent finished `pod-ci` runs, from 20
 
 These runs happened when the jobs were called `verify` and `electron`; the table keeps those names.
 
-**Flaky test:** `real-quit › app crash leftovers` on Windows fails now and then. It is a real bug, not CI noise: if main crashes before the job helper's first assign, the leftovers aren't found. See [known-issues/real-quit-app-crash-flaky-on-windows.md](../known-issues/real-quit-app-crash-flaky-on-windows.md). Fixing it ends the false reds.
+**Flaky test:** `real-quit › app crash leftovers` on Windows fails now and then. It is a real bug, not CI noise: if main crashes before the job helper's first assign, the leftovers aren't found. See [known-issues/real-quit-app-crash-flaky-on-windows.md](../known-issues/real-quit-app-crash-flaky-on-windows.md). Fixing it ends the false reds. Fixed 2026-12-08 (task quit-leftover): on Windows the pty host is in an outer job, so the leftovers end with main.
 
 ## Evidence: similar projects
 
