@@ -83,6 +83,8 @@ describe('bundleDesktop', () => {
     expect(text).not.toContain('__openaflowTest')
     // The quit answer hook: only in a test-hooks bundle. Every other build shows the native box.
     expect(text).not.toContain('quit answer must be end or cancel')
+    // The session assign delay (real-quit): only in a test-hooks bundle.
+    expect(text).not.toContain('delayAssigns')
     expect(text).toContain('Quit and end sessions')
     // The pty host's start is in every build.
     expect(text).toContain('terminal host ready')
@@ -92,6 +94,7 @@ describe('bundleDesktop', () => {
     const hookedText = readFileSync(hooked, 'utf8')
     expect(hookedText).toContain('__openaflowTest')
     expect(hookedText).toContain('hostPid')
+    expect(hookedText).toContain('delayAssigns')
     expect(hookedText).toContain('quit answer must be end or cancel')
     // The test feed is its own flag.
     expect(hookedText).not.toContain('OPENAFLOW_UPDATE_TEST')

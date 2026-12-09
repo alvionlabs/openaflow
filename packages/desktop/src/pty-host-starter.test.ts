@@ -5,6 +5,7 @@ import {
   createPtyHostStarter,
   FLUSH_WAIT_MS,
   MAX_RESTARTS,
+  PREPARE_LIMIT_MS,
   READY_LIMIT_MS,
   STOP_KILL_MS,
   UNRESPONSIVE_MS,
@@ -41,7 +42,7 @@ function fakeHost(pid: number): FakeHost {
   return h
 }
 
-function setup(o: { forkThrows?: number[] } = {}) {
+function setup(o: { forkThrows?: number[]; prepare?: (pid: number | undefined) => Promise<boolean> } = {}) {
   const hosts: FakeHost[] = []
   let forks = 0
   const fork = vi.fn(() => {
@@ -52,7 +53,7 @@ function setup(o: { forkThrows?: number[] } = {}) {
     return h
   })
   const log = vi.fn()
-  const starter = createPtyHostStarter({ fork, log })
+  const starter = createPtyHostStarter({ fork, log, ...(o.prepare ? { prepare: o.prepare } : {}) })
   const events: StarterEvent[] = []
   starter.onEvent((e) => events.push(e))
   const last = () => {
@@ -540,5 +541,134 @@ describe('the pty host starter', () => {
     expect(s.starter.held()).toEqual(['a'])
     h.message({ type: 'exit', id: 'a', exitCode: 0 })
     expect(s.starter.held()).toEqual([])
+  })
+})
+
+/** A prepare whose answers the test gives, one per call. */
+function preparer() {
+  const calls: { pid: number | undefined; answer(ok: boolean): void; fail(err: Error): void }[] = []
+  const prepare = vi.fn(
+    (pid: number | undefined) =>
+      new Promise<boolean>((resolve, reject) => {
+        calls.push({ pid, answer: resolve, fail: reject })
+      }),
+  )
+  return { prepare, calls }
+}
+
+describe('the host job gate (Windows: the host joins the app job before any session)', () => {
+  test('a ready host waits for its job before it gets a start or turns ready', async () => {
+    const p = preparer()
+    const s = setup({ prepare: p.prepare })
+    const early = track(s.starter.startSession(spec('early')))
+    s.starter.start()
+    const h = s.last()
+    h.message(READY)
+    await settle()
+    expect(p.calls.map((c) => c.pid)).toEqual([h.pid])
+    expect(h.types()).toEqual([])
+    expect(s.events).toEqual([])
+    expect(s.starter.state()).toBe('starting')
+    expect(s.starter.connect({})).toBe(false)
+
+    p.calls[0]!.answer(true)
+    await settle()
+    expect(h.types()).toEqual(['start'])
+    expect(s.events).toEqual([{ type: 'ready', restarted: false }])
+    expect(s.starter.state()).toBe('ready')
+    h.message({ type: 'started', id: 'early', pid: 5 })
+    await settle()
+    expect(early).toEqual({ done: true, value: { pid: 5 } })
+    expect(s.log).not.toHaveBeenCalledWith(expect.stringContaining('not in a job'))
+  })
+
+  test('a job that fails, throws, or never answers: the host turns ready anyway, with one log line', async () => {
+    for (const end of ['false', 'throw', 'silent'] as const) {
+      const p = preparer()
+      const s = setup({ prepare: p.prepare })
+      s.starter.start()
+      const h = s.last()
+      const waiting = track(s.starter.startSession(SPEC))
+      h.message(READY)
+      await settle()
+      if (end === 'false') p.calls[0]!.answer(false)
+      if (end === 'throw') p.calls[0]!.fail(new Error('boom'))
+      if (end === 'silent') {
+        await vi.advanceTimersByTimeAsync(PREPARE_LIMIT_MS - 1)
+        expect(h.types(), end).toEqual([])
+        await vi.advanceTimersByTimeAsync(1)
+      }
+      await settle()
+      expect(h.types(), end).toEqual(['start'])
+      expect(s.starter.state(), end).toBe('ready')
+      const lines = s.log.mock.calls.map(([l]) => String(l)).filter((l) => l.includes('not in a job'))
+      expect(lines, end).toHaveLength(1)
+      expect(waiting.done, end).toBe(false)
+      // A late answer changes nothing.
+      p.calls[0]!.answer(true)
+      await settle()
+      expect(s.events.filter((e) => e.type === 'ready'), end).toHaveLength(1)
+    }
+  })
+
+  test('the limit is well under the ready limit', () => {
+    expect(PREPARE_LIMIT_MS).toBeLessThanOrEqual(READY_LIMIT_MS / 4)
+  })
+
+  test('each restarted host joins the job before it turns ready', async () => {
+    const p = preparer()
+    const s = setup({ prepare: p.prepare })
+    s.starter.start()
+    s.last().message(READY)
+    await settle()
+    p.calls[0]!.answer(true)
+    await settle()
+    s.last().exit(1)
+    const waiting = track(s.starter.startSession(SPEC))
+    const next = s.last()
+    next.message(READY)
+    await settle()
+    expect(p.calls.map((c) => c.pid)).toEqual([101, 102])
+    expect(next.types()).toEqual([])
+    p.calls[1]!.answer(true)
+    await settle()
+    expect(next.types()).toEqual(['start'])
+    expect(s.events.at(-1)).toEqual({ type: 'ready', restarted: true })
+    expect(waiting.done).toBe(false)
+  })
+
+  test('a host that ends while it joins, or a stop meanwhile: its late answer readies nothing', async () => {
+    const p = preparer()
+    const s = setup({ prepare: p.prepare })
+    s.starter.start()
+    const first = s.last()
+    first.message(READY)
+    await settle()
+    first.exit(1)
+    const next = s.last()
+    p.calls[0]!.answer(true)
+    await settle()
+    expect(next.types()).toEqual([])
+    expect(s.starter.state()).toBe('starting')
+
+    next.message(READY)
+    await settle()
+    void s.starter.stop()
+    p.calls[1]!.answer(true)
+    await settle()
+    expect(s.events.filter((e) => e.type === 'ready')).toEqual([])
+    expect(s.starter.state()).toBe('stopped')
+  })
+
+  test('the ready limit stops at the ready message: a slow job does not kill the host', async () => {
+    const p = preparer()
+    const s = setup({ prepare: p.prepare })
+    s.starter.start()
+    const h = s.last()
+    await vi.advanceTimersByTimeAsync(READY_LIMIT_MS - 100)
+    h.message(READY)
+    await vi.advanceTimersByTimeAsync(PREPARE_LIMIT_MS)
+    expect(h.kills).toBe(0)
+    expect(s.starter.state()).toBe('ready')
   })
 })

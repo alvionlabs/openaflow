@@ -115,13 +115,18 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
   }
   // The terminal host forks after the server's first ready; until then, terminal calls wait. Its failure leaves the
   // board running.
-  const ptyHost = createPtyHost({ entry: ptyHostEntry(place), env: o.env })
-  const testHooks = __OPENAFLOW_TEST_HOOKS__ ? installTestHooks(ptyHost) : undefined
   const log = (line: string) => console.log(line)
-  // The sessions main started this app life, and their ends: a Job Object per session on Windows only.
+  // Windows only: the app job, which holds each pty host and so every session program from birth, and a Job Object
+  // per session. The helper starts now, so a host's ready never waits for PowerShell. Its exit, at main's exit or
+  // crash, ends what is left in the jobs.
   const jobs = process.platform === 'win32' ? createJobControl({ spawn, log }) : undefined
-  const ender = createSessionEnder({ platform: process.platform, os: realEnderOs(), jobs, protectedPids: () => [ptyHost.pid(), serverPid], log })
-  const roster = createSessionRoster({ platform: process.platform, ender, jobs, flush: () => ptyHost.flush(), log })
+  jobs?.warm()
+  const ptyHost = createPtyHost({ entry: ptyHostEntry(place), env: o.env, ...(jobs ? { prepare: (pid) => jobs.hold(pid ?? 0) } : {}) })
+  const testHooks = __OPENAFLOW_TEST_HOOKS__ ? installTestHooks(ptyHost, jobs) : undefined
+  // A test-hooks build may hold the session assigns back (real-quit); every other build uses the helper as it is.
+  const sessionJobs = testHooks?.jobs ?? jobs
+  const ender = createSessionEnder({ platform: process.platform, os: realEnderOs(), jobs: sessionJobs, protectedPids: () => [ptyHost.pid(), serverPid], log })
+  const roster = createSessionRoster({ platform: process.platform, ender, jobs: sessionJobs, flush: () => ptyHost.flush(), log })
   // The server's sessions: its start, list, and dispose go to the host; answers, exits, and lost ids come back. Its
   // stop, sweep, and labels feed the roster.
   const relay = startTerminalRelay({ server: host, starter: ptyHost, roster, log })

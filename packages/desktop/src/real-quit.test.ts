@@ -67,6 +67,20 @@ const sessionInJob = async (w: LifeWorld) => {
   if (WIN) await lifeUntil('the session in its job', async () => /session \S+ in a job after/.test(desktopLog(w)), 15_000, w)
 }
 
+/** How long a session's job assign waits in the cases that test the app job: far past its early children's start. */
+const ASSIGN_DELAY_MS = 5_000
+
+/**
+ * Windows: checks the pty host is in the app job, then holds each later session's job assign back, so a session's
+ * early children are born before its job and only the app job can end them (known issue quit-leftover-processes).
+ */
+const holdSessionJobsBack = async (h: Harness, w: LifeWorld) => {
+  if (!WIN) return
+  await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
+  await lifeUntil('the pty host in the app job', async () => /terminal host \d+ in the app job after/.test(desktopLog(w)), 15_000, w)
+  await testHooks(h).delayAssigns(ASSIGN_DELAY_MS)
+}
+
 /** Windows: how many conhost.exe processes `pid` owns, so how many consoles of its own it has. */
 const ownConsoles = (pid: number) => {
   const query = `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid} and Name="conhost.exe"').Count`
@@ -211,6 +225,84 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         })
       }),
     )
+  }, RUN_MS)
+
+  test('quit ends what a session started in its first 0.5 s, whose parent ended, with no wait for its job', async (ctx) => {
+    await inWorld(ctx, (w) =>
+      withApp(w, async (h) => {
+        // The fake starts these first thing, before its session's job can exist, and the orphan's parent ends at once.
+        // On Windows only the app job, which holds the pty host, holds them (known issue quit-leftover-processes).
+        const kinds: LifeChild['kind'][] = WIN ? ['orphan', 'console'] : ['orphan']
+        writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(kinds))
+        await holdSessionJobsBack(h, w)
+        await lifeSession(h, w)
+        await lifeUntil('the early children listening', async () => {
+          const up = lifeChildren(w)
+          return kinds.every((k) => up.some((c) => c.kind === k)) && (await Promise.all(up.map((c) => portOpen(c.port)))).every(Boolean)
+        }, 15_000, w)
+        const children = lifeChildren(w)
+        const pids = [lifeStarts(w)[0]!.pid, ...children.map((c) => c.pid)]
+        const at = Date.now()
+        await testHooks(h).quit()
+        await lifeUntil('the quit answered end', () => desktopLog(w).includes('quit asked about 1 sessions: end'), GONE_MS, w)
+        await lifeUntil('no fake, no early child, no open port', () => allGone(pids, children), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        })
+      }),
+    )
+  }, RUN_MS)
+
+  test('app crash in the first 0.5 s: on Windows the leftovers end with main; the next start finds none', async (ctx) => {
+    await inWorld(ctx, async (w) => {
+      let children: LifeChild[] = []
+      await withApp(w, async (h) => {
+        await lifeUntil('the repo on the Board', async () => (await lifeRepo(h, w)) !== undefined, 60_000, w)
+        await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
+        const owner = join(w.cfg, 'auto-continue-owner.json')
+        await lifeUntil('the owner file', () => existsSync(owner), 15_000, w)
+        const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
+        // The child starts first thing, and the crash comes as soon as it listens: before its session's job.
+        writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(['detached']))
+        await holdSessionJobsBack(h, w)
+        const answer = await postAction(h, 'new-session', { repoId: (await lifeRepo(h, w))!.id, skill: 'plain', text: '', ...LIFE_SIZE })
+        expect(answer.status, JSON.stringify(answer)).toBe(200)
+        const until = Date.now() + 15_000
+        while (lifeChildren(w).length === 0) {
+          if (Date.now() > until) throw new Error(`timed out waiting for the early child\n${lifeDetails(w)}`)
+          await sleep(10)
+        }
+        children = lifeChildren(w)
+        const main = h.pid
+        const at = Date.now()
+        process.kill(main, 'SIGKILL')
+        await lifeUntil('main gone', () => !alive(main), 20_000, w)
+        const pids = children.map((c) => c.pid)
+        // The job helper is main's child: its input ends, and the app job's processes end with it.
+        if (WIN) {
+          await lifeUntil('the early child ended with main', () => allGone(pids, children), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
+            throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+          })
+        }
+        const serverUntil = Date.now() + SERVER_AFTER_MAIN_MS
+        while (alive(server) && Date.now() < serverUntil) await sleep(200)
+        if (alive(server)) {
+          try {
+            process.kill(server, 'SIGKILL')
+          } catch {
+            // Gone meanwhile.
+          }
+        }
+      })
+
+      await withApp(w, async (h) => {
+        const pids = children.map((c) => c.pid)
+        await lifeUntil('the leftover child ended', () => allGone(pids, children), 20_000, w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        })
+        await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
+        expect(await testHooks(h).list()).toEqual([])
+      })
+    })
   }, RUN_MS)
 
   test('scope', async (ctx) => {

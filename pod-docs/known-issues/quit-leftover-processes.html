@@ -65,10 +65,10 @@ a{color:var(--slate)}
 <body>
 <main class="band">
 <div class="col">
-<div class="tab">Windows · open</div>
+<div class="tab">Windows · fixed at Quit and crash</div>
 <h1>Quit can leave a program running on Windows</h1>
 <p class="lede">OpenAFlow puts each session's programs in a Windows job, so Quit ends them all. But a program started in a session's first half second, whose parent then exits, can miss the job. Quit doesn't end it, and it keeps running with nobody watching.</p>
-<p class="meta">Status: open, before release. Gap A was seen once in the <code>real-quit</code> test on Windows (2026-11-27, PR #172); gap B shows as a flaky Windows CI test. Not yet reported by a user. Windows only. Short reports: <a href="quit-leftover-processes.md">quit-leftover-processes.md</a> (gap A) and <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a> (gap B).</p>
+<p class="meta">Status: fixed at Quit and at a crash of the app (<a href="https://github.com/alvionlabs/openaflow/pull/180">PR #180</a>, 2026-12-08): the pty host is in an outer job. Two limits stay, below: ending one session, and programs that WMI starts. Gap A was seen once in the <code>real-quit</code> test on Windows (2026-11-27, PR #172); gap B showed as a flaky Windows CI test. Not reported by a user. Windows only. Short reports: <a href="quit-leftover-processes.md">quit-leftover-processes.md</a> (gap A) and <a href="real-quit-app-crash-flaky-on-windows.md">real-quit-app-crash-flaky-on-windows.md</a> (gap B).</p>
 
 <section class="eli5" aria-label="Explain like I'm five">
 <h2>Explain like I'm five</h2>
@@ -102,7 +102,7 @@ a{color:var(--slate)}
 <h2>How it works today</h2>
 <ol class="steps">
 <li>Each session gets its own job, set to end every program in it when it closes. Quit closes the jobs.</li>
-<li>The helper puts the session in its job. The first time, this takes about 0.4–0.5 s.</li>
+<li>The helper puts the session in its job. Before the fix, the first time took about 0.4–0.5 s. Now the helper starts with the app, and this takes about 30 ms.</li>
 <li>Programs started after that join the job on their own.</li>
 <li>For programs started before that, the helper walks the process list by parent ID and adds what it finds.</li>
 </ol>
@@ -180,7 +180,7 @@ a{color:var(--slate)}
 </div>
 
 <div class="col">
-<h2>The proposed fix: a job on the pty host</h2>
+<h2>The fix: a job on the pty host</h2>
 </div>
 <figure>
 <div class="fig"><svg viewBox="0 0 900 370" role="img" aria-label="With the fix, the pty host is in an outer job from the start, and every session program, including a background program whose parent exited, is born inside it, so Quit ends all of them.">
@@ -210,11 +210,13 @@ a{color:var(--slate)}
 </figure>
 <div class="col">
 <ol class="steps">
-<li><span class="s">An outer job.</span> When the pty host starts, it is put in its own job, set to end everything in it when it closes. No session has started yet, so there is no race.</li>
+<li><span class="s">An outer job.</span> When the pty host starts, the job helper puts it in its own job, set to end everything in it when it closes. The host gets no request, so starts no session, until it is in the job, so there is no race. The helper starts with the app, so this takes milliseconds.</li>
 <li><span class="s">Born inside.</span> Every program a session starts, and every program those start, joins the outer job at birth. A parent that exits doesn't matter.</li>
 <li><span class="s">Per-session jobs stay.</span> Windows allows a job inside a job, so ending one session still ends only that session's programs.</li>
-<li><span class="s">Quit ends everything.</span> Quit closes the outer job, and Windows ends every program in it.</li>
-<li><span class="s">Gap B too.</span> The crash cleanup gets each session's program ID and start time, so it can find what a crashed app left behind.</li>
+<li><span class="s">Quit ends everything.</span> When the app exits after Quit, the job helper exits too, the outer job closes, and Windows ends every program in it.</li>
+<li><span class="s">Gap B too.</span> The job helper is the app's child. When the app crashes, the helper's input ends, it exits, and the outer job closes. Measured: nothing a session started was left 3 s after the app was killed. The crash cleanup needs no change.</li>
+<li><span class="s">Limit: ending one session.</span> It closes only that session's job. A program it started in its first 0.5 s, whose parent then exited, runs on until Quit. Accepted (2026-12-08).</li>
+<li><span class="s">Limit: programs a service starts.</span> A program started through WMI (<code>Win32_Process.Create</code>), Task Scheduler, or another service is not a child of the host, so no job holds it, and Quit doesn't end it. No fix.</li>
 </ol>
 
 <h2>Other ways we looked at</h2>
@@ -223,7 +225,7 @@ a{color:var(--slate)}
 <table class="stack">
 <thead><tr><th>Option</th><th>How</th><th>Trade-off</th></tr></thead>
 <tbody>
-<tr><td><b>Outer job on the pty host</b> (proposed)</td><td>As above</td><td>ConPTY (node-pty) might start its console with a flag that leaves the job. Windows only allows that if the job permits it; a spike must check it first.</td></tr>
+<tr><td><b>Outer job on the pty host</b> (built)</td><td>As above</td><td>The spike measured it: node-pty and ConPTY set no breakaway flag, every console and child is born in the job, and a breakaway try fails with error 5.</td></tr>
 <tr><td>Start each session paused</td><td>Start the program paused, put it in its job, then let it run. The textbook Windows way.</td><td>node-pty can't start a program paused. Needs a change in node-pty or our own launcher.</td></tr>
 <tr><td>Fix the walk only</td><td>Match leftovers by start time, and give the crash cleanup the program ID.</td><td>Fixes gap B only. An orphan with a dead parent still can't be linked to its session.</td></tr>
 </tbody>
@@ -235,20 +237,21 @@ a{color:var(--slate)}
 <h2>For maintainers</h2>
 <h3>Where it lives today</h3>
 <ul>
-<li><code>packages/desktop/src/windows-jobs.ts</code>: the helper, its C# (<code>Descendants</code>, <code>JoinEarlier</code>, <code>Assign</code>), and the assign protocol</li>
+<li><code>packages/desktop/src/windows-jobs.ts</code>: the helper, its C# (<code>Hold</code>, <code>Descendants</code>, <code>JoinEarlier</code>, <code>Assign</code>), and the hold and assign protocol</li>
+<li><code>packages/desktop/src/pty-host-starter.ts</code>: the <code>prepare</code> gate, which holds a new host's ready until it is in the outer job</li>
 <li><code>packages/desktop/src/session-roster.ts</code>: <code>sweep</code>, <code>lost</code>, and <code>endAll</code> at Quit</li>
-<li><code>packages/desktop/src/terminal-relay.ts</code> and <code>packages/server/src/start-server.ts</code>: the sweep list, which carries only session IDs today (gap B)</li>
+<li><code>packages/desktop/src/terminal-relay.ts</code> and <code>packages/server/src/start-server.ts</code>: the sweep list, which carries only session IDs. The human dropped adding the program ID and start time (2026-12-08): the outer job covers a crash.</li>
 <li><code>pod-docs/ideas/koffi-windows-jobs.md</code>: the parked idea of a native call instead of the PowerShell helper</li>
 </ul>
 <h3>What a fix must prove</h3>
 <ul>
-<li>A spike first: a ConPTY session's console and its children stay in the pty host's job, and can't leave it.</li>
-<li>A program started in a session's first 0.5 s, whose parent then exits, ends at Quit (the real-quit case, without waiting for the <code>in a job</code> log line).</li>
+<li>A spike first: a ConPTY session's console and its children stay in the pty host's job, and can't leave it. Done: the task quit-leftover spike, 2026-12-08.</li>
+<li>A program started in a session's first 0.5 s, whose parent then exits, ends at Quit (the real-quit case, with the session's job assign held back by the <code>delayAssigns</code> test hook, so only the outer job can end it).</li>
 <li>Ending one session still ends only its own programs.</li>
-<li>After a crash in the first 0.5 s, the next start's cleanup ends the session's programs.</li>
+<li>After a crash in the first 0.5 s, the session's programs end: on Windows with the app, before the next start.</li>
 </ul>
 <h3>Status</h3>
-<p class="note">Not fixed. Queue entries in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a>: 2026-11-15 (W1-fix, gap B; D2, the helper's exit ends every job) and 2026-11-27 (task-pre-v010-fixes, the real-quit leftover).</p>
+<p class="note">Fixed at Quit and at a crash of the app by the outer job (task quit-leftover). Tests: <code>windows-jobs.test.ts</code> (real jobs on Windows: an orphan ends at the helper's exit, a breakaway fails with error 5, session jobs nest), <code>pty-host-starter.test.ts</code> (the host waits for its job), and <code>real-quit.test.ts</code> (with each session's job assign held back 5 s by a test hook, an early orphan ends at Quit and a crash in the first 0.5 s leaves nothing; both fail without the outer job). Queue entries in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a>: 2026-11-15 (W1-fix, gap B; D2, the helper's exit ends every job) and 2026-11-27 (task-pre-v010-fixes, the real-quit leftover).</p>
 </div>
 </section>
 </main>
