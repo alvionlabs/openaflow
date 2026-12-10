@@ -39,8 +39,45 @@ const PATTERNS = [
   /\brequire\s*\(\s*(['"`])([^'"`]+)\1/g, // require('a')
 ]
 
+/**
+ * The source with its comments taken out, so a commented-out import doesn't count and a comment inside an import
+ * list (`a, // it's used`) can't break the match. Strings and templates stay whole, so `'http://x'` keeps its `//`.
+ * A `\` outside a string skips the next character, so a regex literal such as `/\/\//` opens no comment. A `'` or
+ * `"` string ends at the line end, so a quote in a regex literal or in JSX text affects that one line only.
+ */
+function withoutComments(source: string): string {
+  let out = ''
+  let i = 0
+  while (i < source.length) {
+    const c = source[i]
+    const next = source[i + 1]
+    if (c === '/' && next === '/') {
+      const end = source.indexOf('\n', i)
+      i = end === -1 ? source.length : end
+    } else if (c === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2)
+      const stop = end === -1 ? source.length : end + 2
+      out += source.slice(i, stop).replace(/[^\n]/g, ' ')
+      i = stop
+    } else if (c === '\\') {
+      out += source.slice(i, i + 2)
+      i += 2
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1
+      while (j < source.length && source[j] !== c && (c === '`' || source[j] !== '\n')) j += source[j] === '\\' ? 2 : 1
+      out += source.slice(i, j + 1)
+      i = j + 1
+    } else {
+      out += c
+      i += 1
+    }
+  }
+  return out
+}
+
 /** Every module specifier a source file imports, re-exports, requires, or loads with `import()`, in source order. */
-export function specifiers(source: string): string[] {
+export function specifiers(text: string): string[] {
+  const source = withoutComments(text)
   // Keyed by where the specifier ends, so two patterns that reach the same string count it once.
   const found = new Map<number, string>()
   for (const pattern of PATTERNS) {

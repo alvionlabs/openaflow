@@ -161,6 +161,33 @@ describe('specifier scanner', () => {
     expect(specifiers(`// tests import this\nexport { b } from './c'`)).toEqual(['./c'])
   })
 
+  test('sees an import whose list holds a comment', () => {
+    const cases: [string, string[]][] = [
+      [`import {\n  LIVE_TICK_MS, // it's used\n} from '@openaflow/web/selection'`, ['@openaflow/web/selection']],
+      [`import { a /* b; c */ } from 'a'`, ['a']],
+      ['import {\n  a, // see "b"\n  c, // and `d`\n} from \'a\'', ['a']],
+    ]
+    for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
+  })
+
+  test('ignores an import in a comment, but keeps comment marks inside strings', () => {
+    const cases: [string, string[]][] = [
+      [`// import x from 'a'`, []],
+      [`/* import 'a' */`, []],
+      [`/*\n * await import('a')\n */`, []],
+      [`const r = require('a') // require('b')`, ['a']],
+      [`const u = 'http://x/*'\nimport y from 'b'`, ['b']],
+      ['const t = `// not a comment`\nimport y from "b"', ['b']],
+      [`import x from 'a//b'`, ['a//b']],
+      // A regex literal with a quote and an escaped `//` in it: the scan must not take either as a string or a comment.
+      [String.raw`const r = /["']x\/\//` + `\nimport y from 'b'`, ['b']],
+      [String.raw`const r = /x\/\//; import y from 'b'`, ['b']],
+      // A lone quote in a regex literal: the comment on the next line still counts as a comment.
+      [`const q = /'/\n// import x from 'a'\nimport y from 'b'`, ['b']],
+    ]
+    for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
+  })
+
   test('ignores text that only looks like an import', () => {
     for (const source of [
       `const s = 'pnpm --filter @openaflow/server test'`,
@@ -320,6 +347,13 @@ describe('boundary rules', () => {
     expect(out).toEqual([
       `WRONG_WAY pins packages/desktop/src/gone.ts importing '@openaflow/web/next-step', but no file has that import now. Delete the pin: the baseline only shrinks.`,
       `ESCAPES pins packages/web/src/a.test.ts importing '../../model/test/load-fixture.ts', but no file has that import now. Delete the pin: the baseline only shrinks.`,
+    ])
+  })
+
+  test('a pin whose only use is a comment is stale', () => {
+    const pin = { file: 'packages/desktop/src/a.ts', specifier: '@openaflow/server/config' }
+    expect(check([file(pin.file, `// import { c } from '@openaflow/server/config'`)], { wrongWay: [pin] })).toEqual([
+      `WRONG_WAY pins packages/desktop/src/a.ts importing '@openaflow/server/config', but no file has that import now. Delete the pin: the baseline only shrinks.`,
     ])
   })
 
