@@ -10,6 +10,8 @@
     "no-unused-vars": ["warn", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }]
   },
   "overrides": [
+    // A later override that sets the same rule replaces it, so the -view override must stay last and repeat every ban.
+
     // (c) Web: only the API clients and the transport itself talk to the API transport.
     {
       "files": ["packages/web/src/**"],
@@ -26,8 +28,8 @@
     },
     {
       // The transport itself, its own test, and the API clients.
-      // Pinned (today's other importers; a later refactor step moves their calls into *-client.ts files and removes
-      // each pin): add-repo.ts, App.tsx, timeline-loader.ts.
+      // Pinned (today's other importers; refactor step 5 moves their calls into *-client.ts files and removes each
+      // pin): add-repo.ts, App.tsx, timeline-loader.ts.
       "files": [
         "packages/web/src/**/*-client.ts",
         "packages/web/src/api-transport.ts",
@@ -81,41 +83,42 @@
       }
     },
 
-    // Pins for today's default-rule warnings. Each pin names the files that hit the rule when lint was added; a later
-    // clean-up removes the pin once its files are fixed. New files get the rule.
+    // Today's default-rule warnings, turned off per file. The first three are on purpose and stay. The rest are pins:
+    // the `// step N` after each file names the refactor step that fixes the file and removes it from the pin.
+    // New files get every rule.
     {
-      // These regexes strip control characters on purpose: from toast XML, and from native dialog labels.
+      // Stays: these regexes strip control characters on purpose, from toast XML and from native dialog labels.
       "files": ["packages/desktop/src/terminal-relay.ts", "packages/desktop/src/toast-activation.ts"],
       "rules": { "no-control-regex": "off" }
     },
     {
-      // `1e999` is Infinity on purpose: the test feeds bad window sizes.
+      // Stays: `1e999` is Infinity on purpose: the test feeds bad window sizes.
       "files": ["packages/desktop/src/window-state.test.ts"],
       "rules": { "no-loss-of-precision": "off" }
     },
     {
-      // `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
+      // Stays: `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
       "files": ["packages/web/src/screens/setup/setup-client.test.ts"],
       "rules": { "no-unsafe-optional-chaining": "off" }
     },
     {
-      // Pinned: unused test helpers and imports. Removing them is a clean-up outside the lint step.
+      // Pinned: unused test helpers and imports.
       "files": [
-        "packages/desktop/src/real-session.test.ts",
-        "packages/desktop/src/real-terminal-tab.test.ts",
-        "packages/desktop/src/windows-jobs.test.ts",
-        "packages/server/src/action-routes.test.ts",
-        "packages/server/src/auto-continue.test.ts",
-        "packages/server/src/resume-routes.test.ts"
+        "packages/desktop/src/real-session.test.ts",  // step 6
+        "packages/desktop/src/real-terminal-tab.test.ts",  // step 6
+        "packages/desktop/src/windows-jobs.test.ts",  // step 6
+        "packages/server/src/action-routes.test.ts",  // step 4
+        "packages/server/src/auto-continue.test.ts",  // step 4
+        "packages/server/src/resume-routes.test.ts"  // step 4
       ],
       "rules": { "no-unused-vars": "off" }
     },
     {
       // Pinned: escapes in test strings and regexes.
       "files": [
-        "packages/desktop/src/release-workflow.test.ts",
-        "packages/server/src/gh.test.ts",
-        "packages/web/src/screens/runs/runs-screen.test.ts"
+        "packages/desktop/src/release-workflow.test.ts",  // step 6
+        "packages/server/src/gh.test.ts",  // step 4
+        "packages/web/src/screens/runs/runs-screen.test.ts"  // step 5
       ],
       "rules": { "no-useless-escape": "off" }
     },
@@ -123,35 +126,35 @@
       // Pinned: style-only findings, no behavior change. A spread over a live Map or Set can be a needed snapshot, so
       // each one needs a read before it goes.
       "files": [
-        "packages/desktop/src/pty-host-starter.ts",
-        "packages/desktop/src/server-host.ts",
-        "packages/desktop/src/session-roster.ts",
-        "packages/desktop/src/terminal-port.test.ts",
-        "packages/desktop/src/terminal-relay.test.ts",
-        "packages/model/src/auto-continue.test.ts",
-        "packages/pty-host/src/session.ts",
-        "packages/server/src/auto-continue.ts",
-        "packages/server/src/run-wrapper.test.ts",
-        "packages/server/src/session-store.ts",
-        "packages/server/src/shutdown.ts",
-        "packages/server/src/terminal-channel.ts",
-        "packages/server/src/watcher.test.ts",
-        "packages/server/src/watcher.ts",
-        "packages/web/src/terminal-link.ts"
+        "packages/desktop/src/pty-host-starter.ts",  // step 6
+        "packages/desktop/src/server-host.ts",  // step 6
+        "packages/desktop/src/session-roster.ts",  // step 6
+        "packages/desktop/src/terminal-port.test.ts",  // step 6
+        "packages/desktop/src/terminal-relay.test.ts",  // step 6
+        "packages/model/src/auto-continue.test.ts",  // step 3
+        "packages/pty-host/src/session.ts",  // step 3
+        "packages/server/src/auto-continue.ts",  // step 4
+        "packages/server/src/run-wrapper.test.ts",  // step 4
+        "packages/server/src/session-store.ts",  // step 4
+        "packages/server/src/shutdown.ts",  // step 4
+        "packages/server/src/terminal-channel.ts",  // step 4
+        "packages/server/src/watcher.test.ts",  // step 4
+        "packages/server/src/watcher.ts",  // step 4
+        "packages/web/src/terminal-link.ts"  // step 5
       ],
       "rules": { "unicorn/no-useless-spread": "off" }
     },
     {
       // Pinned: style-only finding.
-      "files": ["packages/server/src/settings-store.ts"],
+      "files": ["packages/server/src/settings-store.ts"],  // step 4
       "rules": { "unicorn/no-useless-fallback-in-spread": "off" }
     },
     {
       // Pinned: style-only findings.
       "files": [
-        "packages/desktop/src/session-ender.test.ts",
-        "packages/web/src/screens/board/board-view.ts",
-        "packages/web/src/screens/runs/urgent-banner.test.ts"
+        "packages/desktop/src/session-ender.test.ts",  // step 6
+        "packages/web/src/screens/board/board-view.ts",  // step 5
+        "packages/web/src/screens/runs/urgent-banner.test.ts"  // step 5
       ],
       "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
     }

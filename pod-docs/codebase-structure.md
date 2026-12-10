@@ -85,17 +85,18 @@ How the tools work, for the next change to the configs:
 - ls-lint has no "and" between rules, and Go regex has no lookahead. A rule that is kebab-case and also bans names is one negated regex: `regex:!(.*[^a-z0-9-].*|.*-route|view)`.
 - In Oxlint, when two overrides set the same rule for one file, the later one wins outright. The `-view` override comes last, so it repeats the desktop and web bans.
 
-**Pinned exceptions.** Each is in the config with a comment; a later refactor step removes it.
+**Pinned exceptions.** Each is in the config with a comment that names the refactor step that removes it.
 
-- `api-transport` importers that are not clients: `web/src/add-repo.ts`, `web/src/App.tsx`, and `web/src/timeline-loader.ts`.
-- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, `no-control-regex`, and others). New files get every rule.
+- `api-transport` importers that are not clients: `web/src/add-repo.ts`, `web/src/App.tsx`, and `web/src/timeline-loader.ts` (step 5).
+- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, and others). Each file is tagged with its step: model, pty-host, workflow, and root `test/` files step 3, server step 4, web step 5, desktop step 6. New files get every rule.
+- Three turn-offs stay, because the code is right: `no-control-regex` in `desktop/src/terminal-relay.ts` and `toast-activation.ts` (they strip control characters), `no-loss-of-precision` in `window-state.test.ts` (`1e999` is Infinity on purpose), and `no-unsafe-optional-chaining` in `web/src/screens/setup/setup-client.test.ts`.
 
 **Renames that later refactor steps do.** Each one also removes its `ignore` entry or pin.
 
-- `server/src/screen-route.ts` → `screen-routes.ts` (and its test).
-- `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
-- `desktop/src/host-main.ts` → `server-host-main.ts`.
-- Desktop `quit-flow.ts` and `update-flow.ts` move off the `-flow` suffix, which is for web UI logic only.
+- Step 4: `server/src/screen-route.ts` → `screen-routes.ts` (and its test).
+- Step 5: `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
+- Step 6: `desktop/src/host-main.ts` → `server-host-main.ts`.
+- Step 6: desktop `quit-flow.ts` and `update-flow.ts` move off the `-flow` suffix, which is for web UI logic only.
 
 ## CI
 
