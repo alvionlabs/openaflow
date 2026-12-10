@@ -20,7 +20,7 @@
           "error",
           {
             "patterns": [
-              { "group": ["**/api-transport", "**/api-transport.ts"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
             ]
           }
         ]
@@ -80,7 +80,7 @@
             "patterns": [
               { "group": ["node:*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
               { "group": ["electron/*", "electron-updater/*"], "message": "-view.ts files are pure view-models: no Electron." },
-              { "group": ["**/api-transport", "**/api-transport.ts"], "message": "-view.ts files are pure view-models: no API transport." }
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
             ]
           }
         ]
