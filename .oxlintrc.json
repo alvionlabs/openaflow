@@ -89,13 +89,6 @@
       "rules": { "no-control-regex": "off" }
     },
     {
-      // Pinned, a known bug: three regexes in this test hold raw backspace bytes (0x08) where `\b` was meant (lines
-      // 232, 243, 263), so the parts of their not.toMatch checks that hold one can't fail. Fixing the file removes
-      // this pin.
-      "files": ["packages/web/src/screens/runs/urgent-banner.test.ts"],
-      "rules": { "no-control-regex": "off" }
-    },
-    {
       // `1e999` is Infinity on purpose: the test feeds bad window sizes.
       "files": ["packages/desktop/src/window-state.test.ts"],
       "rules": { "no-loss-of-precision": "off" }
