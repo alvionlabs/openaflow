@@ -28,8 +28,9 @@ ls:
 
   test:
     .dir: kebab-case
-    .ts: kebab-case
-    .test.ts: kebab-case
+    .ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .test.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .*.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
     .mts: kebab-case
     .mjs: kebab-case
 
