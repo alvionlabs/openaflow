@@ -32,9 +32,10 @@ export type Rules = {
 // Each pattern captures the quote, then the specifier. The `import()` pattern doesn't need `)` right after the
 // quote, so `import('a', { with: … })` and `import(/* note */ 'a')` count too.
 const PATTERNS = [
-  /\bimport\s+(?:type\s+)?[^'"`;]*?\bfrom\s*(['"])([^'"]+)\1/g, // import x from 'a', import type { T } from 'a'
+  // `import` then a space, `{`, or `*`: so `import{x}from'a'` counts, and `important` or `import(` don't.
+  /\bimport(?=[\s{*])[^'"`;]*?\bfrom\s*(['"])([^'"]+)\1/g, // import x from 'a', import type { T } from 'a'
   /\bimport\s*(['"])([^'"]+)\1/g, // import 'a'
-  /\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*(['"])([^'"]+)\1/g, // export * from 'a', export { a } from 'a'
+  /\bexport\s*(?:type\b\s*)?(?:\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*(['"])([^'"]+)\1/g, // export * from 'a', export { a } from 'a'
   /\bimport\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(['"`])([^'"`]+)\1/g, // import('a')
   /\brequire\s*\(\s*(['"`])([^'"`]+)\1/g, // require('a')
 ]

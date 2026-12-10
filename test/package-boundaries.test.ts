@@ -148,6 +148,14 @@ describe('specifier scanner', () => {
       [`const m = require( "a" )`, ['a']],
       [`import {\n  a,\n  b,\n  type C,\n} from '../../model/test/load-fixture.ts'`, ['../../model/test/load-fixture.ts']],
       [`import data from './data.json' with { type: 'json' }`, ['./data.json']],
+      // Minified or hand-packed code: no space after the keyword.
+      [`import{x}from'a'`, ['a']],
+      [`import*as ns from'a'`, ['a']],
+      [`import type{T}from'a'`, ['a']],
+      [`export{a}from'a'`, ['a']],
+      [`export*from'a'`, ['a']],
+      [`export*as ns from'a'`, ['a']],
+      [`export type{T}from'a'`, ['a']],
     ]
     for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
   })
@@ -193,6 +201,10 @@ describe('specifier scanner', () => {
       `const s = 'pnpm --filter @openaflow/server test'`,
       `// see the @openaflow/web package`,
       `const imported = from('a')`,
+      `const important = from + 'a'`,
+      `<p>important from 'Bob'</p>`,
+      `const exports = { a } ; from('a')`,
+      `const s = typeof{a}from + 'a'`,
       'const m = await import(`./${name}.ts`)',
       `new URL('../../web', import.meta.url)`,
     ]) {
