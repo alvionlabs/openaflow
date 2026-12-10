@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
-import { checkBoundaries, specifiers, type Pin, type Pkg, type Rules, type SourceFile } from './boundaries.ts'
+import { checkBoundaries, isSourceFile, specifiers, type Pin, type Pkg, type Rules, type SourceFile } from './boundaries.ts'
 
 // Which workspace package may import which. A new edge fails here: add it to this table on purpose, or don't add it.
 // Rules: (a) an `@openaflow/*` import is declared in the importer's package.json; (b) a subpath names a key in the
@@ -82,14 +82,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES = join(ROOT, 'packages')
 const SCANNED = ['src', 'scripts', 'test']
 const SKIPPED = new Set(['node_modules', 'dist', 'fixtures'])
-const SOURCE = /\.(?:[cm]?js|tsx?)$/
 
 function sourcesIn(dir: string, deep: boolean): string[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = join(dir, e.name)
     if (e.isDirectory()) return deep && !SKIPPED.has(e.name) ? sourcesIn(full, true) : []
-    return e.isFile() && SOURCE.test(e.name) ? [full] : []
+    return e.isFile() && isSourceFile(e.name) ? [full] : []
   })
 }
 
@@ -194,6 +193,11 @@ describe('specifier scanner', () => {
       [`const q = /'/\n// import x from 'a'\nimport y from 'b'`, ['b']],
     ]
     for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
+  })
+
+  test('reads every JavaScript and TypeScript file kind', () => {
+    for (const name of ['a.ts', 'a.tsx', 'a.mts', 'a.cts', 'a.d.ts', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs']) expect(isSourceFile(name), name).toBe(true)
+    for (const name of ['a.json', 'a.md', 'a.css', 'a.sh', 'a.ts.snap', 'a.tsv', 'ts']) expect(isSourceFile(name), name).toBe(false)
   })
 
   test('ignores text that only looks like an import', () => {

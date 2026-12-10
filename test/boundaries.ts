@@ -76,6 +76,9 @@ function withoutComments(source: string): string {
   return out
 }
 
+/** Whether the scan reads a file with this name. */
+export const isSourceFile = (name: string): boolean => /\.(?:[cm]?[jt]sx?)$/.test(name)
+
 /** Every module specifier a source file imports, re-exports, requires, or loads with `import()`, in source order. */
 export function specifiers(text: string): string[] {
   const source = withoutComments(text)
