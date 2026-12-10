@@ -366,6 +366,37 @@ describe('boundary rules', () => {
     ])
   })
 
+  // The comment pass does not know regex literals. A slip there may add a hit, but must never hide an import.
+  test('a regex with /* in it does not hide the import after it', () => {
+    const source = "export const isSep = (s: string) => /[/*]/.test(s)\nimport { x } from '@openaflow/web/selection'\n/** end */"
+    expect(check([file('packages/model/src/zz.ts', source)])).toEqual([
+      `packages/model/src/zz.ts imports '@openaflow/web/selection': rule (a), @openaflow/model does not list @openaflow/web in its package.json dependencies or devDependencies.`,
+      `packages/model/src/zz.ts imports '@openaflow/web/selection': rule (b), @openaflow/web has no './selection' in its package.json exports.`,
+      `packages/model/src/zz.ts imports '@openaflow/web/selection': rule (c), model may not import web. Allowed for model: nothing.`,
+      `packages/model/src/zz.ts imports '@openaflow/web/selection': rule (d), web is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
+    ])
+  })
+
+  test('a regex with a backtick, then a template with /*, does not hide the import after them', () => {
+    const source = "const tick = /`/\nconst t = `a /* b`\nimport { n } from '@openaflow/web/next-step'\n/** end */"
+    expect(check([file('packages/desktop/src/zz.ts', source)])).toEqual([
+      `packages/desktop/src/zz.ts imports '@openaflow/web/next-step': rule (d), web is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
+    ])
+  })
+
+  test('a comment inside an import list does not hide the import from the rules', () => {
+    const source = "import {\n  nextSteps, // it's used\n} from '@openaflow/web/next-step'"
+    expect(check([file('packages/desktop/src/zz.ts', source)])).toEqual([
+      `packages/desktop/src/zz.ts imports '@openaflow/web/next-step': rule (d), web is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
+    ])
+  })
+
+  test('a commented-out import is still checked, but keeps no pin in use', () => {
+    expect(check([file('packages/desktop/src/a.ts', `// import { c } from '@openaflow/server/config'`)])).toEqual([
+      `packages/desktop/src/a.ts imports '@openaflow/server/config': rule (d), server is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
+    ])
+  })
+
   test('a pin whose only use is a comment is stale', () => {
     const pin = { file: 'packages/desktop/src/a.ts', specifier: '@openaflow/server/config' }
     expect(check([file(pin.file, `// import { c } from '@openaflow/server/config'`)], { wrongWay: [pin] })).toEqual([

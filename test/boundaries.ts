@@ -81,7 +81,11 @@ export const isSourceFile = (name: string): boolean => /\.(?:[cm]?[jt]sx?)$/.tes
 
 /** Every module specifier a source file imports, re-exports, requires, or loads with `import()`, in source order. */
 export function specifiers(text: string): string[] {
-  const source = withoutComments(text)
+  return scan(withoutComments(text))
+}
+
+/** The patterns' matches, in source order. */
+function scan(source: string): string[] {
   // Keyed by where the specifier ends, so two patterns that reach the same string count it once.
   const found = new Map<number, string>()
   for (const pattern of PATTERNS) {
@@ -116,14 +120,18 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
     if (folder === undefined) continue
     const importer = packages.find((p) => p.folder === folder) ?? { folder, deps: [] }
     const home = `packages/${folder}`
-    for (const spec of specifiers(file.source)) {
+    // The comment pass doesn't know regex literals, so a slip there could erase real code. The rules therefore run
+    // on what the raw text and the comment-free text find together: a slip can add a hit, never hide one. Only the
+    // comment-free text says whether a pin is still in use, so a commented-out import keeps no pin alive.
+    const used = new Set(specifiers(file.source))
+    for (const spec of new Set([...used, ...scan(file.source)])) {
       const id = key(file.path, spec)
       const fail = (why: string) => out.push(`${file.path} imports '${spec}': ${why}`)
 
       if (spec.startsWith('.')) {
         const target = posix.normalize(posix.join(posix.dirname(file.path), spec))
         if (target.startsWith(`${home}/`)) continue
-        seen.add(id)
+        if (used.has(spec)) seen.add(id)
         if (!escapes.has(id)) fail(`rule (e), a relative import leaves ${home} and lands in ${landing(target)}. Import the package by name instead.`)
         continue
       }
@@ -153,7 +161,7 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
       else if (!row.includes(target.folder)) fail(`rule (c), ${folder} may not import ${target.folder}. Allowed for ${folder}: ${row.length === 0 ? 'nothing' : row.join(', ')}.`)
 
       if (rules.internal.includes(target.folder)) {
-        seen.add(id)
+        if (used.has(spec)) seen.add(id)
         if (!wrongWay.has(id)) fail(`rule (d), ${target.folder} is internal and this import is not in WRONG_WAY. Import from a shared package instead.`)
       }
     }
