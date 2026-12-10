@@ -58,6 +58,7 @@ export function isAnswerable(item: { type: string; route: string; isPending: boo
 export type CleanAnswer = { ok: true; text: string } | { ok: false; error: string }
 
 // Control characters that aren't whitespace; whitespace ones (tab, line breaks) become spaces instead.
+// oxlint-disable-next-line no-control-regex -- matching control characters is what this regex is for.
 const CONTROL = /[\u0000-\u0008\u000E-\u001F\u007F]/g
 
 /** The answer text on one line, or why it can't be saved. Length counts characters (code points), after cleaning. */

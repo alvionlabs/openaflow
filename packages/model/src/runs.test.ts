@@ -239,7 +239,6 @@ describe('listRuns', () => {
     const claim = { portBase: 3200, repoPath: '/r/r', plan: 'alpha' }
     const reporter = running({ type: 'pod:reporter', plan: 'alpha' })
     const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass')
-    const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
     const view = (r: BoardRepo) => runsOf(r).map((x) => [x.plan, x.where, x.state])
 
     // Archived, every sprint done, the reporter writing, no hand-back yet → closing out, running.
