@@ -52,6 +52,9 @@
             "paths": [
               { "name": "electron", "message": "Only *-main.ts files and src/main.ts may import electron." },
               { "name": "electron-updater", "message": "Only *-main.ts files and src/main.ts may import electron-updater." }
+            ],
+            "patterns": [
+              { "group": ["electron/*", "electron-updater/*"], "message": "Only *-main.ts files and src/main.ts may import electron or electron-updater." }
             ]
           }
         ]
@@ -76,6 +79,7 @@
             ],
             "patterns": [
               { "group": ["node:*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "group": ["electron/*", "electron-updater/*"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.ts"], "message": "-view.ts files are pure view-models: no API transport." }
             ]
           }
