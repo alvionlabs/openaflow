@@ -1,7 +1,7 @@
 # ls-lint: file and folder names. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint rules".
 #
 # ls-lint reads a file's extension from its first dot, so `foo.test.ts` has the extension `.test.ts`, not `.ts`. A
-# file whose extension has no rule here is not checked, so the `.*.ts`, `.*.mts`, and `.*.tsx` catch-alls cover any
+# file whose extension has no rule here is not checked, so each checked extension has a `.*.<ext>` catch-all for any
 # other multi-dot extension. A more specific rule, such as `.test.ts`, wins over a catch-all.
 #
 # Rules separated by `|` are alternatives. ls-lint has no "and", so a rule that is kebab-case and also bans a name
@@ -24,6 +24,8 @@ ls:
     # Catch-alls: a multi-dot extension with no rule above, such as `.config.ts`, gets the same rule as its last part.
     .*.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
     .*.mts: kebab-case
+    .*.mjs: kebab-case
+    .*.css: kebab-case
     .*.tsx: PascalCase
 
   test:
@@ -33,6 +35,8 @@ ls:
     .*.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
     .mts: kebab-case
     .mjs: kebab-case
+    .*.mts: kebab-case
+    .*.mjs: kebab-case
 
 ignore:
   - node_modules

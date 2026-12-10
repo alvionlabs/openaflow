@@ -81,7 +81,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 
 How the tools work, for the next change to the configs:
 
-- ls-lint reads a file's extension from its first dot, so `foo.test.ts` has the extension `.test.ts`. An extension with no rule is not checked, so the catch-alls `.*.ts`, `.*.mts`, and `.*.tsx` cover any other multi-dot extension (`Foo.config.ts`). A specific rule such as `.d.ts` wins over a catch-all.
+- ls-lint reads a file's extension from its first dot, so `foo.test.ts` has the extension `.test.ts`. An extension with no rule is not checked, so each checked extension has a catch-all (`.*.ts`, `.*.mts`, `.*.mjs`, `.*.css`, and `.*.tsx` in the packages; `.*.ts`, `.*.mts`, and `.*.mjs` in `test/`) that covers every other multi-dot name with that last part (`Foo.config.ts`, `Foo.module.css`). A specific rule such as `.d.ts` wins over a catch-all.
 - ls-lint has no "and" between rules, and Go regex has no lookahead. A rule that is kebab-case and also bans names is one negated regex: `regex:!(.*[^a-z0-9-].*|.*-route|view)`.
 - In Oxlint, when two overrides set the same rule for one file, the later one wins outright. The `-view` override comes last, so it repeats the desktop and web bans.
 
