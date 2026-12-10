@@ -40,13 +40,68 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 - A test that starts the real Electron binary lives in a `real-*.test.ts` file in `packages/desktop/src`, under `describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && …)`: the older files on Windows only, new ones on Linux or Windows. `pnpm verify` skips it. `pnpm test:electron [name…]` runs it after `pnpm build`: only the files whose names hold a name, all with none, and a failure for a name that matches no file. New ones start the app through `packages/desktop/test/electron-harness.ts` (Playwright `_electron`), which sets temp folders; with `OPENAFLOW_PACKAGED_APP=<absolute path>` it starts a `pnpm package --test-hooks` build instead.
 - A test that installs the real app lives in a `proof-*.test.ts` file in `packages/desktop/src`, under `describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && process.platform === 'win32')`. `pnpm verify` and `pnpm test:electron` skip it. `pnpm test:install` runs it.
 - `.gitattributes` forces LF line endings so fixtures check out the same on every OS.
-- No linter yet.
+- `pnpm lint` runs ls-lint (file and folder names, `.ls-lint.yml`) and Oxlint (code, `.oxlintrc.json`, with `--deny-warnings`). `pnpm verify` runs it first. See **Naming and lint rules**. No ESLint: typescript-eslint does not support TypeScript 7.
+
+## Naming and lint rules
+
+**Case.** In `packages/*/src`, `packages/*/test`, `packages/*/scripts`, and the root `test/` folder:
+
+- `.ts`, `.mts`, `.mjs`, `.css`, and `.d.ts` files are kebab-case, tests included (`foo-bar.test.ts`).
+- `.tsx` files are PascalCase, named for the one component they export (`RunHeader.tsx`).
+- Folders are kebab-case.
+- Allowed exceptions, listed in `.ls-lint.yml`'s `ignore`: `web/src/main.tsx` (the entry that `index.html` loads), and a `.tsx` module that exports several small components with no main one, which is kebab-case (`runs/menu-parts.tsx`, `theme/icons.tsx`). A new module of that kind goes on the same list.
+- Not checked: `node_modules`, `dist`, `release`, and fixture data (`pty-host/test/fixtures/proof-skill`).
+
+**Full names.** A file in a folder carries its full name, not a short one: `sessions/session-store.ts`, not `sessions/store.ts`; `runs/runs-view.ts`, not `runs/view.ts`.
+
+**Suffixes.** A suffix says what a file is and what it may import.
+
+| Suffix | Meaning |
+| --- | --- |
+| `-view` | A pure view-model: data in, display data out. No React, no Node built-ins, no Electron, no API transport. |
+| `-flow` | Web UI logic only: the state and steps of one user action, such as a pure reducer and a small driver that sends its requests. |
+| `-routes` | Server HTTP routes, always plural. Never `-route`. |
+| `-store` | Reads and writes one saved file. |
+| `-client` | Web API calls. Only `*-client.ts` files and `api-transport.ts` import `api-transport`. |
+| `-main` | Desktop Electron glue. Only `*-main.ts` files and `desktop/src/main.ts` import `electron` or `electron-updater`. |
+
+**Which tool checks what.**
+
+| Rule | Checked by |
+| --- | --- |
+| Case of files and folders | ls-lint |
+| No `-route` files | ls-lint (negated regex) |
+| No bare `view.ts` (full names for view files) | ls-lint (negated regex) |
+| `-view` files import no `react`, `node:*`, `electron`, `electron-updater`, or `api-transport` | Oxlint `no-restricted-imports` |
+| Only `-main` files import `electron` and `electron-updater` | Oxlint `no-restricted-imports` (static `import`, `import type`, and `import()`), plus `packages/desktop/src/no-electron.test.ts` (also `require()`, which Oxlint's rule does not see) |
+| Only `-client` files and `api-transport.ts` import `api-transport` | Oxlint `no-restricted-imports` |
+| Full names in folders, in general | Written only: ls-lint can't tell a short name from a full one. |
+| What `-flow`, `-store`, and `-routes` files hold | Written only. |
+| Oxlint's default correctness rules | Oxlint |
+
+How the tools work, for the next change to the configs:
+
+- ls-lint reads a file's extension from its first dot, so `foo.test.ts` has the extension `.test.ts`. An extension with no rule is not checked. Each multi-dot extension in use needs its own rule.
+- ls-lint has no "and" between rules, and Go regex has no lookahead. A rule that is kebab-case and also bans names is one negated regex: `regex:!(.*[^a-z0-9-].*|.*-route|view)`.
+- In Oxlint, when two overrides set the same rule for one file, the later one wins outright. The `-view` override comes last, so it repeats the desktop and web bans.
+
+**Pinned exceptions.** Each is in the config with a comment; a later refactor step removes it.
+
+- `api-transport` importers that are not clients: `web/src/add-repo.ts`, `web/src/App.tsx`, and `web/src/timeline-loader.ts`.
+- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, `no-control-regex`, and others). New files get every rule.
+
+**Renames that later refactor steps do.** Each one also removes its `ignore` entry or pin.
+
+- `server/src/screen-route.ts` → `screen-routes.ts` (and its test).
+- `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
+- `desktop/src/host-main.ts` → `server-host-main.ts`.
+- Desktop `quit-flow.ts` and `update-flow.ts` move off the `-flow` suffix, which is for web UI logic only.
 
 ## CI
 
 `.github/workflows/pod-ci.yml` runs on a `pull_request` into `pod-staging` or `main` only, never on a push, and a new push to a PR cancels its older run (a wave PR into the plan branch runs none; see [decisions.md](decisions.md), 2026-11-17 and 2026-11-22):
 
-- **unit** — `unit (windows-latest)` and `unit (ubuntu-latest)`, with Node 22 and pnpm (`pnpm/action-setup`): `pnpm install --frozen-lockfile` with no Electron binary, then `pnpm verify`. No display, no packaging.
+- **unit** — `unit (windows-latest)` and `unit (ubuntu-latest)`, with Node 22 and pnpm (`pnpm/action-setup`): `pnpm install --frozen-lockfile` with no Electron binary, then `pnpm verify`, which runs `pnpm lint` first. No display, no packaging.
 
 - **e2e** — `e2e (windows-latest)` and `e2e (ubuntu-latest)`: install with Electron's binary (`node node_modules/electron/install.js` in `packages/desktop`) and `pnpm build`. Then, one step each, `pnpm test:electron real-start`, `real-pty-proof`, `real-terminal.test`, `real-session`, `real-terminal-tab`, `real-quit`, `real-resume`, `real-folder-bridge`, and `real-settings`. Then `pnpm package --test-hooks`, and `real-pty-proof`, `real-terminal.test`, `real-session`, and `real-resume` again on the packaged app (`release/win-unpacked/OpenAFlow.exe`, `release/linux-unpacked/openaflow`). `real-start` runs Electron's own binary on `dist/main.cjs`, so it has no packaged run; `real-quit`, `real-folder-bridge`, and `real-settings` run unpackaged only. `real-settings` › `windows settings` turns Open at login on and off in the runner's real `HKCU` Run value, only with `CI=true`; `changed wrapper and stop` and `broken wrapper stops the start` run on Linux only, with plain `sh` scripts as the wrapper, so they need no user bus. `real-quit` › `scope` and `real-resume` › `host banner` run on Linux only; `scope` skips, and prints why, when the session runs in no systemd user scope (a runner with no user bus). One file a step, because vitest runs files side by side; a step's name picks every file that holds it, so `real-terminal.test` leaves out `real-terminal-tab`. On Ubuntu it runs under `xvfb-run -a`, after `sysctl kernel.apparmor_restrict_unprivileged_userns=0` for Electron's sandbox. Nothing is uploaded. `packages/desktop/src/ci-workflow.test.ts` holds the file's shape.
 

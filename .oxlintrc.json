@@ -1,0 +1,166 @@
+{
+  // Oxlint: code lint plus per-file import rules. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint
+  // rules". Override globs are relative to this file. When two overrides set the same rule for one file, the later one
+  // wins outright (no merge), so a later no-restricted-imports override must repeat every ban that also applies to it.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Default plugins and the default correctness category stay on.
+  "ignorePatterns": [".claude/**", "**/dist/**", "**/release/**", "**/coverage/**"],
+  "rules": {
+    // `const { a: _, ...rest } = x` drops `a` on purpose; the rest object is the point.
+    "no-unused-vars": ["warn", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }]
+  },
+  "overrides": [
+    // (c) Web: only the API clients and the transport itself talk to the API transport.
+    {
+      "files": ["packages/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/api-transport", "**/api-transport.ts"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The transport itself, its own test, and the API clients.
+      // Pinned (today's other importers; a later refactor step moves their calls into *-client.ts files and removes
+      // each pin): add-repo.ts, App.tsx, timeline-loader.ts.
+      "files": [
+        "packages/web/src/**/*-client.ts",
+        "packages/web/src/api-transport.ts",
+        "packages/web/src/api-transport.test.ts",
+        "packages/web/src/add-repo.ts",
+        "packages/web/src/App.tsx",
+        "packages/web/src/timeline-loader.ts"
+      ],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // (b) Desktop: only the Electron glue (*-main.ts and src/main.ts) imports electron or electron-updater.
+    // Not covered here: `require('electron')` (the rule sees import, import type, and import()). no-electron.test.ts
+    // still covers require.
+    {
+      "files": ["packages/desktop/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "electron", "message": "Only *-main.ts files and src/main.ts may import electron." },
+              { "name": "electron-updater", "message": "Only *-main.ts files and src/main.ts may import electron-updater." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/desktop/**/*-main.ts", "packages/desktop/src/main.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // (a) View files stay pure: no React, no Node built-ins. This override comes last and replaces (b) and (c) for
+    // these files, so it repeats their bans.
+    {
+      "files": ["packages/*/src/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["node:*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "group": ["**/api-transport", "**/api-transport.ts"], "message": "-view.ts files are pure view-models: no API transport." }
+            ]
+          }
+        ]
+      }
+    },
+
+    // Pins for today's default-rule warnings. Each pin names the files that hit the rule when lint was added; a later
+    // clean-up removes the pin once its files are fixed. New files get the rule.
+    {
+      // These regexes strip control characters on purpose: from toast XML, and from native dialog labels.
+      "files": ["packages/desktop/src/terminal-relay.ts", "packages/desktop/src/toast-activation.ts"],
+      "rules": { "no-control-regex": "off" }
+    },
+    {
+      // Pinned, a known bug: three regexes in this test hold raw backspace bytes (0x08) where `\b` was meant (lines
+      // 232, 243, 263), so the parts of their not.toMatch checks that hold one can't fail. Fixing the file removes
+      // this pin.
+      "files": ["packages/web/src/screens/runs/urgent-banner.test.ts"],
+      "rules": { "no-control-regex": "off" }
+    },
+    {
+      // `1e999` is Infinity on purpose: the test feeds bad window sizes.
+      "files": ["packages/desktop/src/window-state.test.ts"],
+      "rules": { "no-loss-of-precision": "off" }
+    },
+    {
+      // `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
+      "files": ["packages/web/src/screens/setup/setup-client.test.ts"],
+      "rules": { "no-unsafe-optional-chaining": "off" }
+    },
+    {
+      // Pinned: unused test helpers and imports. Removing them is a clean-up outside the lint step.
+      "files": [
+        "packages/desktop/src/real-session.test.ts",
+        "packages/desktop/src/real-terminal-tab.test.ts",
+        "packages/desktop/src/windows-jobs.test.ts",
+        "packages/server/src/action-routes.test.ts",
+        "packages/server/src/auto-continue.test.ts",
+        "packages/server/src/resume-routes.test.ts"
+      ],
+      "rules": { "no-unused-vars": "off" }
+    },
+    {
+      // Pinned: escapes in test strings and regexes.
+      "files": [
+        "packages/desktop/src/release-workflow.test.ts",
+        "packages/server/src/gh.test.ts",
+        "packages/web/src/screens/runs/runs-screen.test.ts"
+      ],
+      "rules": { "no-useless-escape": "off" }
+    },
+    {
+      // Pinned: style-only findings, no behavior change. A spread over a live Map or Set can be a needed snapshot, so
+      // each one needs a read before it goes.
+      "files": [
+        "packages/desktop/src/pty-host-starter.ts",
+        "packages/desktop/src/server-host.ts",
+        "packages/desktop/src/session-roster.ts",
+        "packages/desktop/src/terminal-port.test.ts",
+        "packages/desktop/src/terminal-relay.test.ts",
+        "packages/model/src/auto-continue.test.ts",
+        "packages/pty-host/src/session.ts",
+        "packages/server/src/auto-continue.ts",
+        "packages/server/src/run-wrapper.test.ts",
+        "packages/server/src/session-store.ts",
+        "packages/server/src/shutdown.ts",
+        "packages/server/src/terminal-channel.ts",
+        "packages/server/src/watcher.test.ts",
+        "packages/server/src/watcher.ts",
+        "packages/web/src/terminal-link.ts"
+      ],
+      "rules": { "unicorn/no-useless-spread": "off" }
+    },
+    {
+      // Pinned: style-only finding.
+      "files": ["packages/server/src/settings-store.ts"],
+      "rules": { "unicorn/no-useless-fallback-in-spread": "off" }
+    },
+    {
+      // Pinned: style-only findings.
+      "files": [
+        "packages/desktop/src/session-ender.test.ts",
+        "packages/web/src/screens/board/board-view.ts",
+        "packages/web/src/screens/runs/urgent-banner.test.ts"
+      ],
+      "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
+    }
+  ]
+}
