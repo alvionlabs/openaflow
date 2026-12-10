@@ -66,8 +66,8 @@
       "files": ["packages/desktop/**/*-main.ts", "packages/desktop/src/main.ts"],
       "rules": { "no-restricted-imports": "off" }
     },
-    // (a) View files stay pure: no React, no Node built-ins. This override comes last and replaces (b) and (c) for
-    // these files, so it repeats their bans.
+    // (a) View files stay pure: no React, no Node built-ins (with or without `node:`). This override comes last and
+    // replaces (b) and (c) for these files, so it repeats their bans.
     {
       "files": ["packages/*/src/**/*-view.ts"],
       "rules": {
@@ -76,11 +76,27 @@
           {
             "paths": [
               { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
               { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
-              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." },
+              // Node built-ins without the `node:` prefix.
+              { "name": "fs", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "path", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "os", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "child_process", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "http", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "https", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "net", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "url", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "crypto", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "stream", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "events", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "util", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "name": "worker_threads", "message": "-view.ts files are pure view-models: no Node built-ins." }
             ],
             "patterns": [
-              { "group": ["node:*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "group": ["react/*", "react-dom/*"], "message": "-view.ts files are pure view-models: no React." },
+              { "group": ["node:*", "fs/*", "path/*", "stream/*", "util/*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
               { "group": ["electron/*", "electron-updater/*"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
             ]

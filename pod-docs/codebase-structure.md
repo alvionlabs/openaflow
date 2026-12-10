@@ -72,7 +72,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 | Case of files and folders | ls-lint |
 | No `-route` files | ls-lint (negated regex) |
 | No bare `view.ts` (full names for view files) | ls-lint (negated regex) |
-| `-view` files import no `react`, `node:*`, `electron`, `electron-updater`, or `api-transport` | Oxlint `no-restricted-imports` |
+| `-view` files import no `react`, `react-dom`, or their subpaths, no Node built-in (`node:*`, or a bare name such as `fs` or `path`), no `electron` or `electron-updater` (subpaths too), and no `api-transport` | Oxlint `no-restricted-imports` |
 | Only `-main` files import `electron` and `electron-updater` | Oxlint `no-restricted-imports` (static `import`, `import type`, and `import()`), plus `packages/desktop/src/no-electron.test.ts` (also `require()`, which Oxlint's rule does not see) |
 | Only `-client` files, their tests, and `api-transport.ts` import `api-transport` | Oxlint `no-restricted-imports` |
 | Full names in folders, in general | Written only: ls-lint can't tell a short name from a full one. |
