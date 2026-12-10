@@ -62,7 +62,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 | `-flow` | Web UI logic only: the state and steps of one user action, such as a pure reducer and a small driver that sends its requests. |
 | `-routes` | Server HTTP routes, always plural. Never `-route`. |
 | `-store` | Reads and writes one saved file. |
-| `-client` | Web API calls. Only `*-client.ts` files and `api-transport.ts` import `api-transport`. |
+| `-client` | Web API calls. Only `*-client.ts` files, their tests, and `api-transport.ts` import `api-transport`. |
 | `-main` | Desktop Electron glue. Only `*-main.ts` files and `desktop/src/main.ts` import `electron` or `electron-updater`. |
 
 **Which tool checks what.**
@@ -74,7 +74,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 | No bare `view.ts` (full names for view files) | ls-lint (negated regex) |
 | `-view` files import no `react`, `node:*`, `electron`, `electron-updater`, or `api-transport` | Oxlint `no-restricted-imports` |
 | Only `-main` files import `electron` and `electron-updater` | Oxlint `no-restricted-imports` (static `import`, `import type`, and `import()`), plus `packages/desktop/src/no-electron.test.ts` (also `require()`, which Oxlint's rule does not see) |
-| Only `-client` files and `api-transport.ts` import `api-transport` | Oxlint `no-restricted-imports` |
+| Only `-client` files, their tests, and `api-transport.ts` import `api-transport` | Oxlint `no-restricted-imports` |
 | Full names in folders, in general | Written only: ls-lint can't tell a short name from a full one. |
 | What `-flow`, `-store`, and `-routes` files hold | Written only. |
 | Oxlint's default correctness rules | Oxlint |
