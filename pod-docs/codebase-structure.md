@@ -97,7 +97,8 @@ How the tools work, for the next change to the configs:
 - `no-unsafe-optional-chaining` in `web/src/screens/setup/setup-client.test.ts`, per file: when `init` is missing, the TypeError fails the test, which is what it should do.
 - `no-control-regex` at `model/src/queue-answer.ts:61`, one line (`oxlint-disable-next-line`): the regex finds control characters in an answer on purpose.
 - `no-useless-escape` at `desktop/src/build-config.test.ts:214`, one line: in JS, `'C:\o'` is the string `'C:o'`, and changing it changes the test input.
-- `no-unused-vars` with `ignoreRestSiblings: true`, for all files: `const { a: _, ...rest } = x` drops `a` on purpose, and the rest object is the point. The same option keeps Oxlint's default `^_` ignore patterns for arguments, variables, and caught errors.
+- `no-unused-vars` with `ignoreRestSiblings: true`, for all files: `const { a: _, ...rest } = x` drops `a` on purpose, and the rest object is the point. The same option keeps Oxlint's default `^_` ignore patterns for arguments and variables.
+- `no-unused-vars` with `caughtErrorsIgnorePattern: "^_"`, for all files. This one is not an Oxlint default: an unused caught error is named `_e` on purpose, to show that the code ignores it.
 
 **Renames that later refactor steps do.** Each one also removes its `ignore` entry or pin.
 
