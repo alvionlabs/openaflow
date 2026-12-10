@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @openaflow/server --filter @openaflow/web dev",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p test/tsconfig.json",
     "test": "vitest run",
     "build": "pnpm -r build && pnpm --filter @openaflow/server bundle",
     "start": "node packages/server/dist/app/server.mjs",
