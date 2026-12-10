@@ -81,7 +81,7 @@ const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, wrongWay: WRONG_WAY
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES = join(ROOT, 'packages')
 const SCANNED = ['src', 'scripts', 'test']
-const SKIPPED = new Set(['node_modules', 'dist', 'fixtures'])
+const SKIPPED = new Set(['node_modules', 'dist'])
 
 function sourcesIn(dir: string, deep: boolean): string[] {
   if (!existsSync(dir)) return []
@@ -397,7 +397,8 @@ describe('the real repo', () => {
     expect(paths).toContain('packages/web/vite.config.ts')
     expect(paths).toContain('packages/model/test/load-fixture.ts')
     expect(paths).toContain('packages/hooks-plugin/test/record.test.ts')
-    expect(paths.filter((p) => p.includes('/fixtures/'))).toEqual([])
+    // Fixture folders hold code too (fake `claude` scripts), so they are scanned like any other folder.
+    expect(paths).toContain('packages/desktop/test/fixtures/fake-session-claude.mjs')
     const attention = files.find((f) => f.path === 'packages/desktop/src/attention.ts')
     expect(specifiers(attention?.source ?? '')).toContain('@openaflow/web/next-step')
   })
