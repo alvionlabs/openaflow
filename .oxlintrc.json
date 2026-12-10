@@ -96,7 +96,8 @@
             ],
             "patterns": [
               { "group": ["react/*", "react-dom/*"], "message": "-view.ts files are pure view-models: no React." },
-              { "group": ["node:*", "fs/*", "path/*", "stream/*", "util/*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              { "group": ["fs/*", "path/*", "stream/*", "util/*"], "message": "-view.ts files are pure view-models: no Node built-ins." },
               { "group": ["electron/*", "electron-updater/*"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
             ]
