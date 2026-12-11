@@ -161,7 +161,7 @@ export function createAutoContinue(
       unsubscribe = undefined
     },
     settled: async () => {
-      while (pending.size > 0) await Promise.all([...pending])
+      while (pending.size > 0) await Promise.all(pending)
     },
   }
 }

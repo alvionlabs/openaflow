@@ -166,6 +166,7 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
   const commit = (next: StoredSession[]): Promise<void> => {
     if (!o.writable) return Promise.resolve()
     records = next
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     for (const fn of [...listeners]) fn()
     return save()
   }

@@ -64,6 +64,7 @@ function collect(w: BoardWatcher) {
   const waiters: { test: (b: Board) => boolean; resolve: (b: Board) => void }[] = []
   w.subscribe((b) => {
     events.push(b)
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop splices the array it reads.
     for (const waiter of [...waiters]) {
       if (waiter.test(b)) {
         waiters.splice(waiters.indexOf(waiter), 1)

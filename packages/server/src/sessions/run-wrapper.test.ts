@@ -47,7 +47,7 @@ describe('wrapper and probe', () => {
   test('on: the program runs under systemd-run in the marker unit, and stop names the same unit', () => {
     const w = wrapStart(CMD, MARKER, ON)
     expect(w.program).toBe('/usr/bin/systemd-run')
-    expect(w.args).toEqual(['--user', '--scope', '--quiet', `--unit=openaflow-run-${MARKER}.scope`, ...[CMD.program, ...CMD.args]])
+    expect(w.args).toEqual(['--user', '--scope', '--quiet', `--unit=openaflow-run-${MARKER}.scope`, CMD.program, ...CMD.args])
     expect(w.stop).toEqual(['/usr/bin/systemctl', '--user', 'stop', `openaflow-run-${MARKER}.scope`])
     // the stop rules of the server-main contract: 1 to 32 strings, each 1,024 characters at most, the first absolute
     expect(w.stop!.length).toBeGreaterThanOrEqual(1)

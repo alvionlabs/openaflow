@@ -117,6 +117,7 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
     const read = readMessage(m)
     if ('bad' in read) return o.log(`${LOG}: ${read.bad}`)
     // The event first: the store is current before the route that waits on the answer goes on.
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     if (read.event) for (const fn of [...listeners]) fn(read.event)
     const answer = read.answer
     const p = answer && pending.get(answer.req)

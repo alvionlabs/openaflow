@@ -113,6 +113,7 @@ How the tools work, for the next change to the configs:
 - `no-control-regex` at `model/src/queue-answer.ts:61`, one line (`oxlint-disable-next-line`): the regex finds control characters in an answer on purpose.
 - `no-useless-escape` at `desktop/src/build-config.test.ts:214`, one line: in JS, `'C:\o'` is the string `'C:o'`, and changing it changes the test input.
 - `unicorn/no-useless-spread` at the two listener loops in `pty-host/src/session.ts` (`linkPort`), one line each: the spread is a snapshot, because a listener may add or remove listeners while the loop runs.
+- `unicorn/no-useless-spread` at the listener loops in `server/src/sessions/terminal-channel.ts`, `sessions/session-store.ts`, and `board/watcher.ts`, one line each, for the same reason. Also in `server/src/board/watcher.test.ts` (`collect`), one line: the loop splices the array it reads.
 - `no-unused-vars` with `ignoreRestSiblings: true`, for all files: `const { a: _, ...rest } = x` drops `a` on purpose, and the rest object is the point. The same option keeps Oxlint's default `^_` ignore patterns for arguments and variables.
 - `no-unused-vars` with `caughtErrorsIgnorePattern: "^_"`, for all files. This one is not an Oxlint default: an unused caught error is named `_e` on purpose, to show that the code ignores it.
 

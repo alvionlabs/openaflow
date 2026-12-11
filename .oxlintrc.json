@@ -142,13 +142,6 @@
         "packages/desktop/src/session-roster.ts",  // step 6
         "packages/desktop/src/terminal-port.test.ts",  // step 6
         "packages/desktop/src/terminal-relay.test.ts",  // step 6
-        "packages/server/src/auto-continue/auto-continue.ts",  // step 4
-        "packages/server/src/sessions/run-wrapper.test.ts",  // step 4
-        "packages/server/src/sessions/session-store.ts",  // step 4
-        "packages/server/src/lifecycle/shutdown.ts",  // step 4
-        "packages/server/src/sessions/terminal-channel.ts",  // step 4
-        "packages/server/src/board/watcher.test.ts",  // step 4
-        "packages/server/src/board/watcher.ts",  // step 4
         "packages/web/src/terminal-link.ts"  // step 5
       ],
       "rules": { "unicorn/no-useless-spread": "off" }

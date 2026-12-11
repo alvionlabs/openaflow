@@ -30,7 +30,7 @@ export function createWorkTracker(): WorkTracker {
     },
     size: () => running.size,
     settled: async () => {
-      while (running.size > 0) await Promise.allSettled([...running])
+      while (running.size > 0) await Promise.allSettled(running)
     },
   }
 }

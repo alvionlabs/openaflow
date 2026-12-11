@@ -152,6 +152,7 @@ export function createBoardWatcher(o: BoardWatcherOptions): BoardWatcher {
     if (next !== signature) {
       signature = next
       current = board
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
       for (const fn of [...subscribers]) {
         try {
           fn(board)
