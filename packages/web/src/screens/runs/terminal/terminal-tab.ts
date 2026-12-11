@@ -8,7 +8,7 @@ import type { TerminalHandlers } from '../../../terminal-link.ts'
 import { DESKTOP_TERMINAL } from '../flow/next-step.ts'
 import type { ITerminalOptions } from '@xterm/xterm'
 import type { TerminalLook } from '../../../theme/terminal-theme.ts'
-import type { ChipClass } from '../view.ts'
+import type { ChipClass } from '../runs-view.ts'
 
 /** A live session's terminal that the host can't give: it has no such session, or the host can't be used. */
 export const UNAVAILABLE = 'This terminal is not available.'

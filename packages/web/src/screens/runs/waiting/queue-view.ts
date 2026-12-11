@@ -4,7 +4,7 @@
 
 import { entryRows, waitingEntries, type BoardRepo, type EntryRow, type RunSummary } from '@openaflow/model'
 import type { AnswerState } from './answer-flow.ts'
-import type { Chip, ChipClass } from '../view.ts'
+import type { Chip, ChipClass } from '../runs-view.ts'
 
 // The entries and their words live in the model, since the desktop shell's toasts read the same list.
 export { ANSWER_WAITING, waitingEntries } from '@openaflow/model'

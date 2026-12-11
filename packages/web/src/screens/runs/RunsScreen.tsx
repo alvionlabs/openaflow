@@ -55,7 +55,7 @@ import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, tabPress } from './view.ts'
+import { banners, connectionStatus, tabPress } from './runs-view.ts'
 import './runs.css'
 import type { ReloadFlag } from '../../reload-flag.ts'
 

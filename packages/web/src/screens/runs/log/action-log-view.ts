@@ -2,7 +2,7 @@
 // each with its time, repo, target, and a result chip.
 
 import { SKILLS, type ActionEntry } from '@openaflow/model'
-import type { Chip, ChipClass } from '../view.ts'
+import type { Chip, ChipClass } from '../runs-view.ts'
 
 export const ACTION_LOG_CAP = 20
 export const NO_ACTIONS = 'No actions yet.'

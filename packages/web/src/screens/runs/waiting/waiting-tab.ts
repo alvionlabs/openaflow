@@ -6,7 +6,7 @@ import type { MergeState } from '../repo-actions/merge-flow.ts'
 import type { NextItem } from '../flow/next-step.ts'
 import type { RunTarget } from '../repo-actions/resume-flow.ts'
 import { formAnchor, type WaitingRow } from './queue-view.ts'
-import type { Chip, ChipClass } from '../view.ts'
+import type { Chip, ChipClass } from '../runs-view.ts'
 import { KIND_ORDER, type EntryKind } from './entry-kind.ts'
 
 export const NOTHING_ELSE = 'Nothing else waits on you.'

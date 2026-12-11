@@ -5,7 +5,7 @@ import { elsewhere } from './header/elsewhere.ts'
 import { nextSteps } from './flow/next-step.ts'
 import { entryKind } from './waiting/entry-kind.ts'
 import { waitGroups } from './waiting/waiting-tab.ts'
-import { groupChip, nextStatus } from './view.ts'
+import { groupChip, nextStatus } from './runs-view.ts'
 
 // One plan, one fixture, five views. The run flow, the sidebar, the Log tab, the Next step card and the wave
 // board read one rule for "stopped" (`stopsRun`) and one for "running" (`isWaveRunning`), so they can't disagree.

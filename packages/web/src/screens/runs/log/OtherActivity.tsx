@@ -1,6 +1,6 @@
 import { OTHER_CAP, OTHER_WINDOW_MS, type OtherAgent } from '@openaflow/model'
 import { Chip } from '../Chip.tsx'
-import { otherRows } from '../view.ts'
+import { otherRows } from '../runs-view.ts'
 
 /** The quiet strip of the repo's agents tied to no run. Not a run: it counts nowhere. */
 export function OtherActivity({ list }: { list: OtherAgent[] }) {

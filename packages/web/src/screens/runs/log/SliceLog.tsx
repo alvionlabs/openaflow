@@ -2,7 +2,7 @@ import { useId } from 'react'
 import type { LogGroup } from '@openaflow/model'
 import { Chip } from '../Chip.tsx'
 import { DocTitle } from '../DocTitle.tsx'
-import { confidenceTag, logBlocks, rowFigures, type Chip as ChipView } from '../view.ts'
+import { confidenceTag, logBlocks, rowFigures, type Chip as ChipView } from '../runs-view.ts'
 
 type Props = { log: LogGroup[]; sprints: { slug: string; status: string }[]; current: { slug: string; chip: ChipView } | undefined }
 

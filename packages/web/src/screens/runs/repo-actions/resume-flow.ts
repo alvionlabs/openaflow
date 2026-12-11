@@ -6,7 +6,7 @@
 import type { Board, ResumeResult, RunSummary } from '@openaflow/model'
 import { postAction, type ActionReply } from '../../../actions-client.ts'
 import { outcomeChip } from '../log/action-log-view.ts'
-import type { Chip } from '../view.ts'
+import type { Chip } from '../runs-view.ts'
 import { WORKFLOW_MISSING, WORKFLOW_MISSING_TEXT } from '../sessions/workflow-missing.ts'
 
 /** The run a request is for: its repo and its run (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`). */

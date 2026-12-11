@@ -7,7 +7,7 @@ import { cleanAnswer, type AnswerOutcome, type AnswerResult } from '@openaflow/m
 import { postAction, type ActionReply } from '../../../actions-client.ts'
 import { outcomeChip } from '../log/action-log-view.ts'
 import { ANSWER_NOTE } from './queue-view.ts'
-import type { Chip } from '../view.ts'
+import type { Chip } from '../runs-view.ts'
 
 /**
  * The entry an answer is for: its repo and its whole line as the Board read it. `entry`: the text the

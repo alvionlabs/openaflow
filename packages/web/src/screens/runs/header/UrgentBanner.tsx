@@ -1,7 +1,7 @@
 import { Icon } from '../../../theme/icons.tsx'
 import type { Elsewhere } from './elsewhere.ts'
 import { opensHere } from './open-focus.ts'
-import { nextStatus } from '../view.ts'
+import { nextStatus } from '../runs-view.ts'
 import './urgent-banner.css'
 
 /** `onOpen` gets the run's hash, and only for a click that opens it in this tab. */

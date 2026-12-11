@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
-import { agentChip, agentLogRows, banners, confidenceTag, connectionStatus, emptyMessage, groupChip, logBlocks, logRunChip, nextStatus, NO_STATE, otherRows, rowFigures, runCard, runChip, tabPress, titleParts } from './view.ts'
+import { agentChip, agentLogRows, banners, confidenceTag, connectionStatus, emptyMessage, groupChip, logBlocks, logRunChip, nextStatus, NO_STATE, otherRows, rowFigures, runCard, runChip, tabPress, titleParts } from './runs-view.ts'
 import { RunsList } from './list/RunsList.tsx'
 
 const run = (over: Partial<RunSummary>): RunSummary => ({ repoId: 'r', repo: 'chess-web', where: 'x', state: 'idle', ...over })

@@ -6,7 +6,7 @@
 import type { MergeOutcome, MergePreview, MergeResult, PrStatus } from '@openaflow/model'
 import { postAction, type ActionReply } from '../../../actions-client.ts'
 import { outcomeChip } from '../log/action-log-view.ts'
-import type { Chip, ChipClass } from '../view.ts'
+import type { Chip, ChipClass } from '../runs-view.ts'
 
 export type MergeTarget = { repoId: string; number: number }
 export type Post = <T>(path: string, body: object) => Promise<ActionReply<T>>

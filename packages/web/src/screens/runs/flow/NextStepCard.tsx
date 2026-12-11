@@ -15,7 +15,7 @@ import { INITIAL_RESOLVE, createResolveFlow, triageTarget, type ResolveState } f
 import type { ResumeWord } from '../repo-actions/resume-flow.ts'
 import { EMPTY_LOG, cardPanel, focusAfterMerge, holdEndsIn, logCard, logHoldEnd, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
 import { TriageButton, TriageError, TriageLine } from '../waiting/Triage.tsx'
-import { nextStatus } from '../view.ts'
+import { nextStatus } from '../runs-view.ts'
 import './next-step.css'
 
 type Props = { repo: BoardRepo; run: RunSummary; card: NextItem }

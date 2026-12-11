@@ -24,7 +24,7 @@ import {
   type SliceModel,
   type SprintModel,
 } from '@openaflow/model'
-import type { Chip } from '../runs/view.ts'
+import type { Chip } from '../runs/runs-view.ts'
 
 export type CardState = 'needs-you' | 'running' | 'waiting' | 'blocked' | 'merged'
 export type Card = { code: string; title: string; state: CardState; meta: string; critical: boolean; slice: SliceModel; row: LogRow }

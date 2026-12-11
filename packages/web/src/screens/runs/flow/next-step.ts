@@ -5,7 +5,7 @@
 import { nextStepItems, START_DETAIL, type BoardRepo, type NextStepItem, type RunSummary } from '@openaflow/model'
 import { waitingRows, type WaitingRow } from '../waiting/queue-view.ts'
 import { kindChip } from '../waiting/waiting-tab.ts'
-import type { Chip } from '../view.ts'
+import type { Chip } from '../runs-view.ts'
 
 export {
   AT_WORK_DETAIL,

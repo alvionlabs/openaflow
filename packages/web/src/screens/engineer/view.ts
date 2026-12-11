@@ -4,7 +4,7 @@
 // AgentRun.description: the view shows tool names and short summaries only.
 
 import { formatTokens, type AgentRun, type AgentTimeline, type SliceModel, type TestProgress } from '@openaflow/model'
-import type { ChipClass } from '../runs/view.ts'
+import type { ChipClass } from '../runs/runs-view.ts'
 
 export type Detail = { label: string; value: string; mono: boolean }
 export type Row = { key: string; time: string; summary: string; result?: { label: string; cls: ChipClass } }

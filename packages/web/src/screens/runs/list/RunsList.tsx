@@ -5,7 +5,7 @@ import { Icon } from '../../../theme/icons.tsx'
 import { moreButtonId, moreName, repoOfRun } from '../repo-actions/remove-flow.ts'
 import { RunMoreMenu } from './RunMoreMenu.tsx'
 import { runTag } from '../flow/plan-view.ts'
-import { runCard, runChip } from '../view.ts'
+import { runCard, runChip } from '../runs-view.ts'
 
 type Props = {
   runs: RunSummary[]
