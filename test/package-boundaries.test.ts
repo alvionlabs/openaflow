@@ -2,12 +2,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
-import { checkBoundaries, isSourceFile, specifiers, type Pin, type Pkg, type Rules, type SourceFile } from './boundaries.ts'
+import { checkBoundaries, isSourceFile, isTestFile, specifiers, type Pin, type Pkg, type Rules, type SourceFile } from './boundaries.ts'
 
 // Which workspace package may import which. A new edge fails here: add it to this table on purpose, or don't add it.
 // Rules: (a) an `@openaflow/*` import is declared in the importer's package.json; (b) a subpath names a key in the
-// target's `exports`; (c) the edge is in ALLOWED; (d) nothing imports an INTERNAL package, except through its DOORS or the pins in
-// WRONG_WAY; (e) no relative import leaves its package, except the pins in ESCAPES.
+// target's `exports`; (c) the edge is in ALLOWED, or in TEST_EDGES for a test file's import of a testing door; (d) nothing
+// imports an INTERNAL package, except through its DOORS, its TESTING_DOORS, or the pins in WRONG_WAY; (e) no relative
+// import leaves its package, except the pins in ESCAPES; (f) only test files import a testing door (TESTING_DOORS).
 // The two baselines only shrink: a pin that no file uses any more fails too, so delete it with the import.
 const ALLOWED: Record<string, string[]> = {
   model: [],
@@ -29,6 +30,15 @@ const DOORS: Record<string, string[]> = {
   // stop message, the drain cap, and the token page. `src/link.ts` re-exports exactly those. No other subpath opens.
   server: ['./link'],
 }
+
+// Testing doors: `exports` keys that hand other packages' tests a helper or internals. Rule (f): only a test file
+// (`*.test.ts` anywhere, or any file under the package's own `test/` folder) may import one, the package's own
+// non-test files included. A testing door of an INTERNAL package passes rule (d) like a door.
+const TESTING_DOORS: Record<string, string[]> = {}
+
+// Test-only edges: package folder → the packages its test files may import through a testing door, though the edge
+// is not in ALLOWED. The edge must be a devDependency. Any other import along it fails rule (c).
+const TEST_EDGES: Record<string, string[]> = {}
 
 const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) => ({ file, specifier }))
 
@@ -70,7 +80,7 @@ const ESCAPES: Pin[] = [
   ...pins('packages/pty-host/test/real-workflow-start.test.ts', '../../server/src/bin-path.ts', '../../server/src/session-command.ts', '../../server/src/workflow-flags.ts'),
 ]
 
-const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, doors: DOORS, wrongWay: WRONG_WAY, escapes: ESCAPES }
+const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, doors: DOORS, testingDoors: TESTING_DOORS, testEdges: TEST_EDGES, wrongWay: WRONG_WAY, escapes: ESCAPES }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES = join(ROOT, 'packages')
@@ -102,6 +112,7 @@ function realPackages(): Pkg[] {
         folder: e.name,
         ...(json.name !== undefined && { name: json.name }),
         deps: [...Object.keys(json.dependencies ?? {}), ...Object.keys(json.devDependencies ?? {})],
+        runtimeDeps: Object.keys(json.dependencies ?? {}),
         ...(json.exports !== undefined && { exports: Object.keys(json.exports) }),
       }
     })
@@ -229,6 +240,8 @@ const SYNTH_RULES: Rules = {
   allowed: { model: [], server: ['model'], web: ['model', 'server'], desktop: ['model', 'server', 'web'], 'hooks-plugin': [] },
   internal: ['server', 'web'],
   doors: {},
+  testingDoors: {},
+  testEdges: {},
   wrongWay: [],
   escapes: [],
 }
@@ -421,6 +434,125 @@ describe('boundary rules', () => {
     expect(
       check([file('packages/model/src/a.ts', `import x from '@openaflow/model'\nimport y from '@openaflow/model/nope'`)]),
     ).toEqual([`packages/model/src/a.ts imports '@openaflow/model/nope': rule (b), @openaflow/model has no './nope' in its package.json exports.`])
+  })
+
+  test('a test file is a *.test file anywhere, or any file under the package\'s own test/ folder', () => {
+    for (const path of [
+      'packages/web/src/a.test.ts',
+      'packages/web/src/screens/runs/a.test.tsx',
+      'packages/desktop/src/real-exit.test.mts',
+      'packages/desktop/test/electron-harness.ts',
+      'packages/desktop/test/fixtures/fake-claude.mjs',
+      'packages/pty-host/test/real-claude-helpers.ts',
+    ]) {
+      expect(isTestFile(path), path).toBe(true)
+    }
+    for (const path of [
+      'packages/server/src/testing.ts',
+      'packages/pty-host/scripts/build.ts',
+      'packages/web/src/contest/a.ts',
+      'packages/web/src/latest.ts',
+      'packages/web/src/a.test-utils.ts',
+      'packages/web/src/test/a.ts',
+      'packages/web/vite.config.ts',
+      'packages/model/test.ts',
+      'test/a.test.ts',
+    ]) {
+      expect(isTestFile(path), path).toBe(false)
+    }
+  })
+
+  // A testing door: an `exports` key that hands other packages' tests a helper or internals. Tests only.
+  const withTesting = (): Pkg[] => [
+    pkg('model', [], ['.', './testing']),
+    pkg('server', ['model'], ['./config', './link', './testing']),
+    pkg('web', ['model', 'server'], ['./next-step']),
+    pkg('desktop', ['model', 'server', 'web']),
+    { ...pkg('pty-host', ['server'], ['./protocol']), runtimeDeps: [] },
+    { folder: 'hooks-plugin', deps: [] },
+  ]
+  const testingRules: Partial<Rules> = {
+    allowed: { ...SYNTH_RULES.allowed, 'pty-host': [] },
+    doors: { server: ['./link'] },
+    testingDoors: { model: ['./testing'], server: ['./testing'] },
+    testEdges: { 'pty-host': ['server'] },
+  }
+
+  test('(f) a testing door passes from a test file and from a file under test/', () => {
+    expect(
+      check(
+        [
+          file('packages/web/src/screens/a.test.ts', `import { loadFixture } from '@openaflow/model/testing'`),
+          file('packages/desktop/src/b.test.ts', `import { projectDirName } from '@openaflow/server/testing'`),
+          file('packages/desktop/test/harness.ts', `import { projectDirName } from '@openaflow/server/testing'`),
+          file('packages/pty-host/test/real-a.test.ts', `import { envKey } from '@openaflow/server/testing'`),
+          file('packages/pty-host/test/helpers.ts', `import type { SessionCommand } from '@openaflow/server/testing'`),
+        ],
+        testingRules,
+        withTesting(),
+      ),
+    ).toEqual([])
+  })
+
+  test('(f) a testing door fails from a non-test file', () => {
+    const out = check(
+      [
+        file('packages/web/src/screens/a.ts', `import { loadFixture } from '@openaflow/model/testing'`),
+        file('packages/desktop/src/main-helper.ts', `import { projectDirName } from '@openaflow/server/testing'`),
+        file('packages/desktop/scripts/bundle.ts', `import { projectDirName } from '@openaflow/server/testing'`),
+      ],
+      testingRules,
+      withTesting(),
+    )
+    expect(out).toEqual([
+      `packages/web/src/screens/a.ts imports '@openaflow/model/testing': rule (f), './testing' is a testing door of model: only a test file (*.test.ts, or a file under the package's test/ folder) may import it.`,
+      `packages/desktop/src/main-helper.ts imports '@openaflow/server/testing': rule (f), './testing' is a testing door of server: only a test file (*.test.ts, or a file under the package's test/ folder) may import it.`,
+      `packages/desktop/scripts/bundle.ts imports '@openaflow/server/testing': rule (f), './testing' is a testing door of server: only a test file (*.test.ts, or a file under the package's test/ folder) may import it.`,
+    ])
+  })
+
+  test('(f) a package may not take its own testing door into a non-test file', () => {
+    // Model's helper reads files: through its own door, it would bring I/O into src/ past no-io.test.ts.
+    expect(check([file('packages/model/src/a.ts', `import { loadFixture } from '@openaflow/model/testing'`)], testingRules, withTesting())).toEqual([
+      `packages/model/src/a.ts imports '@openaflow/model/testing': rule (f), './testing' is a testing door of model: only a test file (*.test.ts, or a file under the package's test/ folder) may import it.`,
+    ])
+  })
+
+  test('(f) a subpath named testing is no door unless TESTING_DOORS lists it', () => {
+    const out = check([file('packages/desktop/src/a.test.ts', `import { x } from '@openaflow/server/testing'`)], { ...testingRules, testingDoors: {} }, withTesting())
+    expect(out).toEqual([
+      `packages/desktop/src/a.test.ts imports '@openaflow/server/testing': rule (d), server is internal and './testing' is not its public door (./link), nor in WRONG_WAY. Import through the door instead.`,
+    ])
+  })
+
+  test('(c) a test-only edge opens only the testing door, and only from a test file', () => {
+    const out = check(
+      [
+        file('packages/pty-host/test/a.test.ts', `import { x } from '@openaflow/server/link'`),
+        file('packages/pty-host/src/session.ts', `import { x } from '@openaflow/server/testing'`),
+      ],
+      testingRules,
+      withTesting(),
+    )
+    expect(out).toEqual([
+      `packages/pty-host/test/a.test.ts imports '@openaflow/server/link': rule (c), pty-host may import server only in TEST_EDGES: from a test file, through a testing door (./testing).`,
+      `packages/pty-host/src/session.ts imports '@openaflow/server/testing': rule (f), './testing' is a testing door of server: only a test file (*.test.ts, or a file under the package's test/ folder) may import it.`,
+      `packages/pty-host/src/session.ts imports '@openaflow/server/testing': rule (c), pty-host may import server only in TEST_EDGES: from a test file, through a testing door (./testing).`,
+    ])
+  })
+
+  test('(c) a test-only edge must be a devDependency, never a runtime dependency', () => {
+    const packages = withTesting().map((p) => (p.folder === 'pty-host' ? { ...p, runtimeDeps: ['@openaflow/server'] } : p))
+    expect(check([file('packages/pty-host/test/a.test.ts', `import { x } from '@openaflow/server/testing'`)], testingRules, packages)).toEqual([
+      `packages/pty-host/test/a.test.ts imports '@openaflow/server/testing': rule (c), pty-host reaches server only in TEST_EDGES, so @openaflow/pty-host must list @openaflow/server in devDependencies, not dependencies.`,
+    ])
+  })
+
+  test('(c) a test-only edge of one package opens it for no other', () => {
+    const packages = withTesting().map((p) => (p.folder === 'model' ? pkg('model', ['server'], ['.', './testing']) : p))
+    expect(check([file('packages/model/test/a.test.ts', `import { x } from '@openaflow/server/testing'`)], testingRules, packages)).toEqual([
+      `packages/model/test/a.test.ts imports '@openaflow/server/testing': rule (c), model may not import server. Allowed for model: nothing.`,
+    ])
   })
 
   test('a file outside packages/ is not checked', () => {

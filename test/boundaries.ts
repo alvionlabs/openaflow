@@ -9,6 +9,8 @@ export type Pkg = {
   folder: string
   name?: string
   deps: string[]
+  /** The names in `dependencies` alone, not `devDependencies`: what the package needs at run time. */
+  runtimeDeps?: string[]
   /** The keys of `exports`, such as `.` or `./config`. No workspace package uses a `*` pattern, so the check takes none. */
   exports?: string[]
 }
@@ -26,6 +28,10 @@ export type Rules = {
   internal: string[]
   /** An INTERNAL package's public doors: the `exports` keys any other package may import, with no pin. */
   doors: Record<string, string[]>
+  /** A package's testing doors: `exports` keys that only test files may import. */
+  testingDoors: Record<string, string[]>
+  /** Package folder → the package folders its test files may import through a testing door, with no edge in `allowed`. */
+  testEdges: Record<string, string[]>
   wrongWay: Pin[]
   /** Relative imports that leave their own package today. */
   escapes: Pin[]
@@ -80,6 +86,12 @@ function withoutComments(source: string): string {
 
 /** Whether the scan reads a file with this name. */
 export const isSourceFile = (name: string): boolean => /\.(?:[cm]?[jt]sx?)$/.test(name)
+
+/**
+ * Whether a repo-relative file is a test file: a `*.test.<ext>` file anywhere in a package, or any file under the
+ * package's own top-level `test/` folder (helpers and fixtures). A `src/test/` folder does not count.
+ */
+export const isTestFile = (path: string): boolean => /^packages\/[^/]+\/(?:test\/.+|.+\.test\.[cm]?[jt]sx?)$/.test(path)
 
 /** Every module specifier a source file imports, re-exports, requires, or loads with `import()`, in source order. */
 export function specifiers(text: string): string[] {
@@ -148,6 +160,8 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
         continue
       }
       const self = target.folder === folder
+      const test = isTestFile(file.path)
+      const testing = (rules.testingDoors[target.folder] ?? []).includes(sub)
 
       if (!self) {
         if (importer.name === undefined) fail(`rule (a), ${home} has no package.json, so it can declare no dependency on ${name}.`)
@@ -157,14 +171,24 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
       if (target.exports === undefined) fail(`rule (b), ${name} has no exports field in its package.json.`)
       else if (!target.exports.includes(sub)) fail(`rule (b), ${name} has no '${sub}' in its package.json exports.`)
 
+      // Before the self check: a package's own non-test file may not take its testing door either.
+      if (testing && !test) fail(`rule (f), '${sub}' is a testing door of ${target.folder}: only a test file (*.test.ts, or a file under the package's test/ folder) may import it.`)
+
       if (self) continue
       const row = rules.allowed[folder]
-      if (row === undefined) fail(`rule (c), ${folder} has no row in ALLOWED, so it may import no package.`)
-      else if (!row.includes(target.folder)) fail(`rule (c), ${folder} may not import ${target.folder}. Allowed for ${folder}: ${row.length === 0 ? 'nothing' : row.join(', ')}.`)
+      if (row?.includes(target.folder) === true) {
+        // An edge in ALLOWED.
+      } else if (rules.testEdges[folder]?.includes(target.folder) === true) {
+        if (!testing || !test) fail(`rule (c), ${folder} may import ${target.folder} only in TEST_EDGES: from a test file, through a testing door (${(rules.testingDoors[target.folder] ?? []).join(', ')}).`)
+        else if (importer.runtimeDeps?.includes(name) === true) {
+          fail(`rule (c), ${folder} reaches ${target.folder} only in TEST_EDGES, so ${importer.name} must list ${name} in devDependencies, not dependencies.`)
+        }
+      } else if (row === undefined) fail(`rule (c), ${folder} has no row in ALLOWED, so it may import no package.`)
+      else fail(`rule (c), ${folder} may not import ${target.folder}. Allowed for ${folder}: ${row.length === 0 ? 'nothing' : row.join(', ')}.`)
 
       if (rules.internal.includes(target.folder)) {
         const doors = rules.doors[target.folder] ?? []
-        if (doors.includes(sub)) continue
+        if (doors.includes(sub) || testing) continue
         if (used.has(spec)) seen.add(id)
         if (wrongWay.has(id)) continue
         if (doors.length === 0) fail(`rule (d), ${target.folder} is internal and this import is not in WRONG_WAY. Import from a shared package instead.`)
