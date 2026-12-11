@@ -5,7 +5,7 @@ import { apiFetch, desktopApi, eventSource, readFetch } from './api-transport.ts
 import { createBoardStream } from './board-stream.ts'
 import { readSettings, saveSettings } from './screens/settings/settings-client.ts'
 import { readTools } from './screens/setup/setup-client.ts'
-import { fetchJsonVia } from './timeline-loader.ts'
+import { fetchJsonVia } from './timeline-client.ts'
 
 type Req = { method?: string; path: string; body?: string }
 

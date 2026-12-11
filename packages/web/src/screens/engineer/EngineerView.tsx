@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentRun, BoardRepo, SliceModel } from '@openaflow/model'
-import { createTimelineLoader, fetchJsonVia, type TimelineState } from '../../timeline-loader.ts'
+import { createTimelineLoader, type TimelineState } from '../../timeline-loader.ts'
+import { fetchJsonVia } from '../../timeline-client.ts'
 import { Chip } from '../runs/Chip.tsx'
 import type { Chip as ChipView } from '../runs/runs-view.ts'
 import { DocTitle } from '../runs/DocTitle.tsx'
