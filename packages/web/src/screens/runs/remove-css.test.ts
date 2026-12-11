@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { screenCss } from './screen-css.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const read = (...parts: string[]) => readFileSync(join(here, ...parts), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -42,7 +43,7 @@ const style = (css: string, sel: string, media: (m?: string) => boolean = (m) =>
 
 const base = () => read('..', '..', 'theme', 'base.css')
 const menu = () => read('header', 'menu.css')
-const runs = () => read('runs.css')
+const runs = () => screenCss().replace(/\/\*[\s\S]*?\*\//g, '')
 
 describe('danger style', () => {
   it('the danger button fills with --danger and writes in --danger-fg, in every state', () => {
@@ -220,7 +221,7 @@ describe('sidebar cards stack by default', () => {
   })
 
   it('says the real threshold in the comment above the rule', () => {
-    const at = runs().length && readFileSync(join(here, 'runs.css'), 'utf8')
+    const at = runs().length && screenCss()
     expect(at).toContain(`At ${threshold()} px of content or less`)
   })
 
@@ -255,11 +256,11 @@ describe('the ⋯ offsets and the word limit', () => {
   })
 
   it('no longer says the status column has the ⋯ on its right edge', () => {
-    expect(readFileSync(join(here, 'runs.css'), 'utf8')).not.toContain("status column's right edge")
+    expect(screenCss()).not.toContain("status column's right edge")
   })
 
   it('states the two-column limit for a token with no separator', () => {
-    expect(readFileSync(join(here, 'runs.css'), 'utf8')).toMatch(/single token over 157 px with no separator/)
+    expect(screenCss()).toMatch(/single token over 157 px with no separator/)
   })
 
   it('fits the first part of internationalization_settings in the 157 px name column', () => {

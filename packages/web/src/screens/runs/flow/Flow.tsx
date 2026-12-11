@@ -3,6 +3,7 @@ import type { Stage } from '@openaflow/model'
 import { Icon } from '../../../theme/icons.tsx'
 import { backPath, downPath, headPath, stepPath } from '../../board/geometry.ts'
 import { flowColumns, flowEdges, foldLine } from './plan-view.ts'
+import './flow.css'
 
 type Props = { stages: Stage[] }
 type Line = { key: string; d: string; head: string; walked: boolean; dashed: boolean }

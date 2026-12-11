@@ -10,6 +10,7 @@ import { DialogAlert } from '../../../components/DialogAlert.tsx'
 import { folderBridge } from '../../../desktop-bridge.ts'
 import { Icon } from '../../../theme/icons.tsx'
 import { canAdd, createAddRepoFlow, pathHint, type AddRepoFlow, type AddRepoState } from './add-repo-flow.ts'
+import './add-repo-dialog.css'
 
 /** `repoPaths` is kept for the opener; the modal doesn't use it. */
 type Props = { repoPaths: string[]; onClose: () => void }
@@ -36,7 +37,7 @@ type FormProps = { state: Extract<AddRepoState, { kind: 'form' }>; flow: AddRepo
 /**
  * The modal, top to bottom: the heading; the field group (the label, a row with the path field and Browse…
  * (desktop only), and a path error inline under the row); a system error in the shared alert box; then Cancel and
- * Add. A path error marks the field invalid and turns Add off (`canAdd`). Spacing is in runs.css.
+ * Add. A path error marks the field invalid and turns Add off (`canAdd`). Spacing is in add-repo-dialog.css.
  */
 export function AddRepoForm({ state, flow }: FormProps) {
   const headingId = useId()

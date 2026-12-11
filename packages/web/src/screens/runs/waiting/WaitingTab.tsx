@@ -29,6 +29,7 @@ import {
   type ReplySeen,
 } from './waiting-tab.ts'
 import '../tabs.css'
+import './waiting-tab.css'
 
 type Props = { repo: BoardRepo; run: RunSummary; items: NextItem[] }
 

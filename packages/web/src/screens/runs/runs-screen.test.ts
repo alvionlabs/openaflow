@@ -15,6 +15,7 @@ import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
 import { TYPED } from './sessions/new-session-flow.ts'
 import type { TabStorage } from './tab-memory.ts'
+import { screenCss } from './screen-css.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -610,7 +611,7 @@ describe('one remove modal', () => {
     expect(count(src, /<ConfirmModal\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
     expect(existsSync(new URL('./RemoveConfirm.tsx', import.meta.url))).toBe(false)
-    expect(readFileSync(new URL('./runs.css', import.meta.url), 'utf8')).not.toMatch(/remove-confirm|remove-path|remove-body/)
+    expect(screenCss()).not.toMatch(/remove-confirm|remove-path|remove-body/)
     const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))
     expect(list).not.toContain('PANEL')
     // Nothing is open at start.

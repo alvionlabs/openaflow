@@ -3,6 +3,7 @@ import { Icon } from '../../../theme/icons.tsx'
 import { RemoveRepoItem, useMenu } from '../header/menu-parts.tsx'
 import { menuPosition } from './menu-position.ts'
 import '../header/menu.css'
+import './run-more-menu.css'
 
 export type RunMoreMenuViewProps = {
   open: boolean

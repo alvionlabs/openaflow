@@ -8,6 +8,7 @@ import { runTag } from '../flow/plan-view.ts'
 import { SliceLog } from './SliceLog.tsx'
 import { agentChip, agentLogRows, logRunChip } from '../runs-view.ts'
 import '../tabs.css'
+import './log-tab.css'
 
 type Props = { repo: BoardRepo; run: RunSummary; pipeline?: Pipeline; fixPipeline?: FixPipeline; agent?: string; now: number; actions: ActionEntry[] }
 

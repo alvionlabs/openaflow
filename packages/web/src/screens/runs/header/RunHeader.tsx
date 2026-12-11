@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import { Icon } from '../../../theme/icons.tsx'
 import type { RunHeader as Header } from '../flow/plan-view.ts'
+import './run-header.css'
 
 /**
  * The run's header: the run's title and its muted meta line, and `actions` (Auto-continue and the ⋯ menu) at the

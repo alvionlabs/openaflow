@@ -3,6 +3,7 @@ import { Icon } from '../../../theme/icons.tsx'
 import { FORGET_ERRORS } from './forget-flow.ts'
 import { refusalText, warnUnknown } from './remove-flow.ts'
 import { TOGGLE_INITIAL, createToggleFlow, toggleView, type RunTarget, type ToggleState, type ToggleView } from './resume-flow.ts'
+import './auto-continue-button.css'
 
 const ERROR_ID = 'auto-continue-error'
 

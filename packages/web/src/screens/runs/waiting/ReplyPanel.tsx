@@ -15,6 +15,7 @@ import {
   type ResumeWord,
   type RunTarget,
 } from '../repo-actions/resume-flow.ts'
+import './reply-panel.css'
 
 /** A quiet Copy button. `Copied` for COPIED_MS; on a failed copy, the text shown selected to copy by hand. */
 function CopyButton({ text, what }: { text: string; what: string }) {

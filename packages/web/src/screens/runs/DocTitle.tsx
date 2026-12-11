@@ -1,4 +1,5 @@
 import { titleParts } from './runs-view.ts'
+import './doc-title.css'
 
 /** A sprint or plan doc title, with its backticked spans shown as inline code. */
 export function DocTitle({ text }: { text: string }) {

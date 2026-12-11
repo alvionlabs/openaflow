@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { screenCss } from './screen-css.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -38,7 +39,8 @@ function decls(body: string): Record<string, string> {
 }
 
 const NARROW = /^\(\s*max-width:\s*480px\s*\)$/
-const runsRules = () => rules(stripComments(readFileSync(join(here, 'runs.css'), 'utf8')))
+/** Screen 1's rules, from every one of its CSS files in load order. */
+const runsRules = () => rules(stripComments(screenCss()))
 
 /** Declarations of every rule that lists `sel` exactly under `match`, merged in source order. */
 function styleOf(sel: string, match: (media?: string) => boolean): Record<string, string> {
@@ -433,7 +435,7 @@ describe('runs.css flow rows and lines', () => {
 })
 
 describe('breathing running dot', () => {
-  const runsCss = () => stripComments(readFileSync(join(here, 'runs.css'), 'utf8'))
+  const runsCss = () => stripComments(screenCss())
   const baseCss = () => stripComments(readFileSync(join(here, '../../theme/base.css'), 'utf8'))
   const LIVE_MARKS = ['.flow-step.live .flow-mark svg', '.flow-fold[data-state="live"] .flow-mark svg']
   const RUN_DOTS = ['.chip.s-run::before', '.status.s-run::before']
@@ -622,7 +624,29 @@ describe('runs.css log tab', () => {
  * shared controls in base.css. Screens 2 and 3 have their own files.
  */
 describe('spacing scale', () => {
-  const SCREEN_ONE = ['runs.css', 'tabs.css', 'header/menu.css', 'header/urgent-banner.css', '../../theme/base.css']
+  // runs.css and the files split from it, then the other files this check has always read.
+  const SCREEN_ONE = [
+    'runs.css',
+    'list/runs-list.css',
+    'list/run-more-menu.css',
+    'list/side-handle.css',
+    'header/run-header.css',
+    'flow/flow.css',
+    'flow/next-step.css',
+    'waiting/waiting-tab.css',
+    'waiting/reply-panel.css',
+    'waiting/answer-form.css',
+    'log/log-tab.css',
+    'log/other-activity.css',
+    'repo-actions/add-repo-dialog.css',
+    'repo-actions/auto-continue-button.css',
+    'repo-actions/merge-confirm.css',
+    'doc-title.css',
+    'tabs.css',
+    'header/menu.css',
+    'header/urgent-banner.css',
+    '../../theme/base.css',
+  ]
   const SPACING = /^(padding|margin|gap|row-gap|column-gap)(-[a-z-]+)?$/
   /**
    * Values off the 4 px scale on purpose, each with its reason. 2 px is the tight-row allowance: the

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Chip } from '../Chip.tsx'
 import { INITIAL, confirmView, createMergeFlow, type MergeFlow, type MergeState } from './merge-flow.ts'
+import './merge-confirm.css'
 
 /**
  * One merge flow, owned by the pipeline that shows the Merge buttons. With `onMerged` (the Next step card), the panel

@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, dragWidth, keyWidth } from './sidebar-width.ts'
+import './side-handle.css'
 
 type Props = {
   width: number
