@@ -13,7 +13,7 @@ Status: fixed for the desktop app in PR https://github.com/alvionlabs/openaflow/
 3. Send `POST /api/actions/tool-path` with that token in the header and a new path for `claude`.
 4. Start a session in the app: it runs the new path, with your rights.
 
-**Cause:** confirmed in code. `packages/server/src/web-app.ts` puts the token in the page (`injectTokenMeta`), and `GET /` serves it to any caller. 127.0.0.1 is shared by every user on the PC. Also, `/api/board`, `/api/events`, and `/api/agents/:repoId/:agentId/timeline` need no token at all (`packages/server/src/app.ts`), so the board and agent transcripts are readable without one.
+**Cause:** confirmed in code. `packages/server/src/http/web-app.ts` puts the token in the page (`injectTokenMeta`), and `GET /` serves it to any caller. 127.0.0.1 is shared by every user on the PC. Also, `/api/board`, `/api/events`, and `/api/agents/:repoId/:agentId/timeline` need no token at all (`packages/server/src/http/app.ts`), so the board and agent transcripts are readable without one.
 
 **Workaround:** don't run OpenAFlow on a PC that other people use.
 

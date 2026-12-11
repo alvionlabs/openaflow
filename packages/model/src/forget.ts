@@ -1,5 +1,5 @@
 // Forget run: whether one run's port claim may be deleted, and which one. Pure; the route
-// (packages/server/src/forget-run-routes.ts) reads the file again and deletes it. The rules and why are in
+// (packages/server/src/http/routes/forget-run-routes.ts) reads the file again and deletes it. The rules and why are in
 // pod-docs/feature-details/actions.md.
 
 import type { BoardRepo } from './board.ts'
