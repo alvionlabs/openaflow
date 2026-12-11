@@ -147,11 +147,6 @@
       "rules": { "unicorn/no-useless-spread": "off" }
     },
     {
-      // Pinned: style-only finding.
-      "files": ["packages/server/src/settings/settings-store.ts"],  // step 4
-      "rules": { "unicorn/no-useless-fallback-in-spread": "off" }
-    },
-    {
       // Pinned: style-only findings.
       "files": [
         "packages/desktop/src/session-ender.test.ts",  // step 6

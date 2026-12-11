@@ -76,7 +76,7 @@ export function createSettingsStore(o: { file: string; log(line: string): void; 
     change(patch) {
       const next = writes.then(async () => {
         // A file that can't be read, and its bad keys, are replaced by this change.
-        const keys: Record<string, unknown> = { ...((await readKeys(o.file))?.keys ?? {}) }
+        const keys: Record<string, unknown> = { ...(await readKeys(o.file))?.keys }
         for (const key of KEYS) {
           if (!(key in patch)) continue
           if (patch[key] === null) delete keys[key]
