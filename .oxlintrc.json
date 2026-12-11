@@ -1,0 +1,177 @@
+{
+  // Oxlint: code lint plus per-file import rules. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint
+  // rules". Override globs are relative to this file. When two overrides set the same rule for one file, the later one
+  // wins outright (no merge), so a later no-restricted-imports override must repeat every ban that also applies to it.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Default plugins and the default correctness category stay on.
+  "ignorePatterns": [".claude/**", "**/dist/**", "**/release/**", "**/coverage/**"],
+  "rules": {
+    // `const { a: _, ...rest } = x` drops `a` on purpose; the rest object is the point.
+    "no-unused-vars": ["warn", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }]
+  },
+  "overrides": [
+    // A later override that sets the same rule replaces it, so the -view override must stay last and repeat every ban.
+
+    // (c) Web: only the API clients and the transport itself talk to the API transport.
+    {
+      "files": ["packages/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The transport itself, its own test, the API clients, and their tests: a client test may build a fake
+      // transport.
+      // Pinned (today's other importers; refactor step 5 moves their calls into *-client.ts files and removes each
+      // pin): add-repo.ts, App.tsx, timeline-loader.ts.
+      "files": [
+        "packages/web/src/**/*-client.ts",
+        "packages/web/src/**/*-client.test.ts",
+        "packages/web/src/api-transport.ts",
+        "packages/web/src/api-transport.test.ts",
+        "packages/web/src/add-repo.ts",
+        "packages/web/src/App.tsx",
+        "packages/web/src/timeline-loader.ts"
+      ],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // (b) Desktop: only the Electron glue (*-main.ts and src/main.ts) imports electron or electron-updater.
+    // Not covered here: `require('electron')` (the rule sees import, import type, and import()). no-electron.test.ts
+    // still covers require.
+    {
+      "files": ["packages/desktop/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "electron", "message": "Only *-main.ts files and src/main.ts may import electron." },
+              { "name": "electron-updater", "message": "Only *-main.ts files and src/main.ts may import electron-updater." }
+            ],
+            "patterns": [
+              { "group": ["electron/**", "electron-updater/**"], "message": "Only *-main.ts files and src/main.ts may import electron or electron-updater." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/desktop/**/*-main.ts", "packages/desktop/src/main.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // (a) View files stay pure: no React, no Node built-ins (with or without `node:`). This override comes last and
+    // replaces (b) and (c) for these files, so it repeats their bans.
+    {
+      "files": ["packages/*/src/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["react/*", "react-dom/*"], "message": "-view.ts files are pure view-models: no React." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
+              // (from @types/node 22 and Node's docs). To make it again:
+              // node -p "'^(' + [...new Set(require('module').builtinModules.filter((m) => !m.startsWith('node:')).map((m) => m.split('/')[0]))].sort().join('|') + ')(/|$)'"
+              {
+                "regex": "^(_http_agent|_http_client|_http_common|_http_incoming|_http_outgoing|_http_server|_stream_duplex|_stream_passthrough|_stream_readable|_stream_transform|_stream_wrap|_stream_writable|_tls_common|_tls_wrap|assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$)",
+                "message": "-view.ts files are pure view-models: no Node built-ins."
+              },
+              { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
+            ]
+          }
+        ]
+      }
+    },
+
+    // Today's default-rule warnings, turned off per file. The first three are on purpose and stay. The rest are pins:
+    // the `// step N` after each file names the refactor step that fixes the file and removes it from the pin.
+    // New files get every rule.
+    {
+      // Stays: these regexes strip control characters on purpose, from toast XML and from native dialog labels.
+      "files": ["packages/desktop/src/terminal-relay.ts", "packages/desktop/src/toast-activation.ts"],
+      "rules": { "no-control-regex": "off" }
+    },
+    {
+      // Stays: `1e999` is Infinity on purpose: the test feeds bad window sizes.
+      "files": ["packages/desktop/src/window-state.test.ts"],
+      "rules": { "no-loss-of-precision": "off" }
+    },
+    {
+      // Stays: `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
+      "files": ["packages/web/src/screens/setup/setup-client.test.ts"],
+      "rules": { "no-unsafe-optional-chaining": "off" }
+    },
+    {
+      // Pinned: unused test helpers and imports.
+      "files": [
+        "packages/desktop/src/real-session.test.ts",  // step 6
+        "packages/desktop/src/real-terminal-tab.test.ts",  // step 6
+        "packages/desktop/src/windows-jobs.test.ts",  // step 6
+        "packages/server/src/action-routes.test.ts",  // step 4
+        "packages/server/src/auto-continue.test.ts",  // step 4
+        "packages/server/src/resume-routes.test.ts"  // step 4
+      ],
+      "rules": { "no-unused-vars": "off" }
+    },
+    {
+      // Pinned: escapes in test strings and regexes.
+      "files": [
+        "packages/desktop/src/release-workflow.test.ts",  // step 6
+        "packages/server/src/gh.test.ts",  // step 4
+        "packages/web/src/screens/runs/runs-screen.test.ts"  // step 5
+      ],
+      "rules": { "no-useless-escape": "off" }
+    },
+    {
+      // Pinned: style-only findings, no behavior change. A spread over a live Map or Set can be a needed snapshot, so
+      // each one needs a read before it goes.
+      "files": [
+        "packages/desktop/src/pty-host-starter.ts",  // step 6
+        "packages/desktop/src/server-host.ts",  // step 6
+        "packages/desktop/src/session-roster.ts",  // step 6
+        "packages/desktop/src/terminal-port.test.ts",  // step 6
+        "packages/desktop/src/terminal-relay.test.ts",  // step 6
+        "packages/model/src/auto-continue.test.ts",  // step 3
+        "packages/pty-host/src/session.ts",  // step 3
+        "packages/server/src/auto-continue.ts",  // step 4
+        "packages/server/src/run-wrapper.test.ts",  // step 4
+        "packages/server/src/session-store.ts",  // step 4
+        "packages/server/src/shutdown.ts",  // step 4
+        "packages/server/src/terminal-channel.ts",  // step 4
+        "packages/server/src/watcher.test.ts",  // step 4
+        "packages/server/src/watcher.ts",  // step 4
+        "packages/web/src/terminal-link.ts"  // step 5
+      ],
+      "rules": { "unicorn/no-useless-spread": "off" }
+    },
+    {
+      // Pinned: style-only finding.
+      "files": ["packages/server/src/settings-store.ts"],  // step 4
+      "rules": { "unicorn/no-useless-fallback-in-spread": "off" }
+    },
+    {
+      // Pinned: style-only findings.
+      "files": [
+        "packages/desktop/src/session-ender.test.ts",  // step 6
+        "packages/web/src/screens/board/board-view.ts",  // step 5
+        "packages/web/src/screens/runs/urgent-banner.test.ts"  // step 5
+      ],
+      "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
+    }
+  ]
+}

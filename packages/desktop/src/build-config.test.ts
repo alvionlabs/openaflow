@@ -211,6 +211,7 @@ describe('electron-builder config', () => {
     expect(parsePackageArgs(['--test-hooks'])).toEqual({ testHooks: true })
     expect(parsePackageArgs(['--test-hooks', '--test-feed'])).toEqual({ testHooks: true, testFeed: true })
     expect(() => parsePackageArgs(['--test-hooks=1'])).toThrow(/--test-hooks=1/)
+    // oxlint-disable-next-line no-useless-escape -- in JS, 'C:\o' is the string 'C:o'. Changing it changes the test input.
     expect(parsePackageArgs(['--version=1.2.3', '--test-feed', '--output=C:\o'])).toEqual({ version: '1.2.3', output: 'C:\o', testFeed: true })
     expect(() => parsePackageArgs(['--test-feed=1'])).toThrow(/--test-feed=1/)
     expect(() => parsePackageArgs(['--version=1.2'])).toThrow(/version/)

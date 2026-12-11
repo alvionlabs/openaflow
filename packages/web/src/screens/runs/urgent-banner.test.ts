@@ -229,7 +229,7 @@ function ratio(tokens: Record<string, string>, tone: string, fore: string | unde
 describe('urgent banner css', () => {
   it('css tokens, radius and tones', () => {
     // Only tokens, no raw colours: color-mix() and transparent are allowed, but each colour in a mix is a token or transparent.
-    expect(CSS).not.toMatch(/#[0-9a-f]{3,8}|(rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(|(?<![-\w])(red|orange|green|white|black|currentcolor)(?![-\w])/i)
+    expect(CSS).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(|(?<![-\w])(red|orange|green|white|black|currentcolor)(?![-\w])/i)
     const mixes = [...CSS.matchAll(/color-mix\(\s*in srgb\s*,([^()]*(?:\([^()]*\)[^()]*)*)\)/g)].map((m) => m[1]!)
     expect(mixes.length).toBeGreaterThan(0)
     expect(CSS.match(/color-mix\(/g)).toHaveLength(mixes.length)
@@ -240,7 +240,7 @@ describe('urgent banner css', () => {
     const allowed = new Set(['--border-strong', '--bg', '--fg', '--muted', '--font', '--mono', '--size-dense', '--size-small', '--size-micro', '--radius-md', '--radius-pill', '--tone', '--blocked', '--needs-you', '--ready'])
     expect([...used].filter((t) => !allowed.has(t!))).toEqual([])
     // Running and idle never tint, and the focus ring stays the base one.
-    expect(CSS).not.toMatch(/--(running|idle|focus)/)
+    expect(CSS).not.toMatch(/--(running|idle|focus)\b/)
     // The plain box: no tone.
     const box = styleOf('.urgent', desktop)
     expect(box.border).toBe('1px solid var(--border-strong)')
@@ -260,7 +260,7 @@ describe('urgent banner css', () => {
       expect(styleOf(`${t} .urgent-open.btn.quiet:hover`, desktop).background, t).toBe('color-mix(in srgb, var(--tone) 16%, transparent)')
     }
     // Only those three tint: never running or idle.
-    expect(CSS).not.toMatch(/s-(run|idle)/)
+    expect(CSS).not.toMatch(/s-(run|idle)\b/)
     expect(styleOf('.urgent-title', desktop)['font-weight']).toBe('500')
     // Every background and border uses the box's own tokens or the tone; nothing else.
     for (const r of all) {

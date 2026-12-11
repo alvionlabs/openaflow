@@ -1,0 +1,60 @@
+# ls-lint: file and folder names. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint rules".
+#
+# ls-lint reads a file's extension from its first dot, so `foo.test.ts` has the extension `.test.ts`, not `.ts`. A
+# file whose extension has no rule here is not checked, so each checked extension has a `.*.<ext>` catch-all for any
+# other multi-dot extension. A more specific rule, such as `.test.ts`, wins over a catch-all.
+#
+# Rules separated by `|` are alternatives. ls-lint has no "and", so a rule that is kebab-case and also bans a name
+# is one negated Go regex (`regex:!<bad names>`): a name fails when it has a character outside a-z, 0-9, and `-`, or
+# when it is a banned name.
+#   - `-route`: server HTTP route files are `-routes` (plural).
+#   - bare `view`: view files carry their full name, such as `runs-view.ts`.
+
+ls:
+  packages/*/{src,test,scripts}:
+    .dir: kebab-case
+    .ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .test.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .d.ts: kebab-case
+    .mts: kebab-case
+    .mjs: kebab-case
+    .css: kebab-case
+    .tsx: PascalCase
+    .test.tsx: PascalCase
+    # Catch-alls: a multi-dot extension with no rule above, such as `.config.ts`, gets the same rule as its last part.
+    .*.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .*.mts: kebab-case
+    .*.mjs: kebab-case
+    .*.css: kebab-case
+    .*.tsx: PascalCase
+
+  test:
+    .dir: kebab-case
+    .ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .test.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .*.ts: regex:!(.*[^a-z0-9-].*|.*-route|view)
+    .mts: kebab-case
+    .mjs: kebab-case
+    .*.mts: kebab-case
+    .*.mjs: kebab-case
+
+ignore:
+  - node_modules
+  - packages/*/dist
+  - packages/desktop/release
+  # Fixture data: copies of other projects' files, named as those projects name them.
+  - packages/pty-host/test/fixtures/proof-skill
+  # Entry file: Vite's index.html loads it by this name. Stays.
+  - packages/web/src/main.tsx
+  # Allowed, and they stay: a .tsx module that exports several small components, none of them the main one, is
+  # kebab-case, because no one component name fits the file. Each such module is listed here.
+  - packages/web/src/screens/runs/menu-parts.tsx
+  - packages/web/src/theme/icons.tsx
+  # Refactor step 4 renames these to screen-routes.ts and screen-routes.test.ts.
+  - packages/server/src/screen-route.ts
+  - packages/server/src/screen-route.test.ts
+  # Refactor step 5 renames these to runs-view.ts and engineer-view.ts, with their tests.
+  - packages/web/src/screens/runs/view.ts
+  - packages/web/src/screens/engineer/view.ts
+  - packages/web/src/screens/runs/view.test.ts
+  - packages/web/src/screens/engineer/view.test.ts
