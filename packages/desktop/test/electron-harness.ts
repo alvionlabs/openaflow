@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { projectDirName } from '../../server/src/transcript-files.ts'
+import { projectDirName } from '@openaflow/server/testing'
 import { bundleDesktop } from '../src/bundle-desktop.ts'
 
 /** The desktop package folder. */

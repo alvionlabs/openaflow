@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { bundlePtyHost } from '../../pty-host/scripts/build.ts'
+import { bundlePtyHost } from '@openaflow/pty-host/build'
 import { LICENCE_OVERRIDES, bundleRoots, workflowNotice, packageRootsFromMetafile, productionClosure, renderNotices, type BundleMeta } from './licence-notices.ts'
 
 let dir: string

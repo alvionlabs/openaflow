@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { projectDirName } from '../../server/src/transcript-files.ts'
+import { projectDirName } from '@openaflow/server/testing'
 import { bundleDesktop } from './bundle-desktop.ts'
 
 // The real exit proof: Electron's own exe, the real server bundle, a real resume through the route, and

@@ -74,6 +74,9 @@ importers:
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
     devDependencies:
+      '@openaflow/server':
+        specifier: workspace:*
+        version: link:../server
       '@xterm/addon-serialize':
         specifier: 0.14.0
         version: 0.14.0

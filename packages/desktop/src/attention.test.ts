@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { buildRepoModel, hashFor, listRuns, nextStepItems, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
-import { loadFixture } from '../../model/test/load-fixture.ts'
+import { loadFixture } from '@openaflow/model/testing'
 import { attentionItems } from './attention.ts'
 
 // Boards from the chess-web fixture: plan sparring-ladder, on wave 3 of sprint ladder (T1 pending).
