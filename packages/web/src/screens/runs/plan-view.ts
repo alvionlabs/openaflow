@@ -1,7 +1,10 @@
 // The run's flow (columns of step cards), its fold line for phones, and the run header (title, meta
 // line, progress strip, `Wave N of M`), from the model's flow. Pure; the Flow and the header only render these.
 
-import { buildFlow, fixPr, fixRunAgents, isPlanAgent, oneOffKind, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+import { buildFlow, fixRunAgents, isPlanAgent, oneOffKind, runName, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+
+// The name lives in the model, so the desktop shell's toasts name a run as the page does.
+export { runName }
 
 export type Segment = 'done' | 'current' | 'rest'
 /** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; empty for a repo row, whose title is the repo. */
@@ -112,28 +115,6 @@ export function runHeader(run: RunSummary | undefined, repo: BoardRepo | undefin
   const wave = run.fix === undefined && run.plan !== undefined ? waveText(run, repo) : undefined
   if (wave !== undefined) header.wave = wave
   return header
-}
-
-/** A conventional-commit prefix: a known type, an optional `(scope)`, an optional `!`, then `:`. */
-const COMMIT_PREFIX = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]*\))?!?:\s*/i
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-/** `sprint-column` → `Sprint column`. */
-const readable = (slug: string) => capital(slug.replace(/[-_]+/g, ' ').trim())
-
-/**
- * The run's human name, the same in the run header and its sidebar card: the plan's title; a fix run's
- * PR title without its prefix, kept as written, else its slug made readable; a repo row's repo. With no
- * repo (not on the Board yet), what the run summary alone says.
- */
-export function runName(run: RunSummary, repo: BoardRepo | undefined): string {
-  if (run.fix !== undefined) {
-    const pr = repo && run.plan !== undefined ? fixPr(repo, run.plan)?.title?.replace(COMMIT_PREFIX, '').trim() : undefined
-    return pr || readable(run.fix)
-  }
-  if (run.plan === undefined) return run.repo
-  return run.title ?? repo?.model.plans.find((p) => p.slug === run.plan)?.title ?? readable(run.plan)
 }
 
 /** A one-off run's tag: `task` for a /pod:task run (`task-<slug>`), `fix` for an older /pod:fix run; undefined for any other run. */

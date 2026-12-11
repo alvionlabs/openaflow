@@ -2,9 +2,8 @@
 // web page's: the Next step card and its rest, cut to three tiers. Pure. The rules are in
 // pod-docs/feature-details/toasts.md.
 
-import { autoMaySend, hashFor, listRuns, runReplies, type Board, type BoardRepo, type RunReply, type RunSummary } from '@openaflow/model'
+import { autoMaySend, hashFor, listRuns, runName, runReplies, type Board, type BoardRepo, type RunReply, type RunSummary } from '@openaflow/model'
 import { nextSteps, type NextItem } from '@openaflow/web/next-step'
-import { runName } from '@openaflow/web/plan-view'
 
 export type AttentionTier = 'blocked' | 'merge' | 'reply'
 export type AttentionItem = {

@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./next-step": "./src/screens/runs/next-step.ts",
-    "./plan-view": "./src/screens/runs/plan-view.ts"
+    "./next-step": "./src/screens/runs/next-step.ts"
   },
   "scripts": {
     "dev": "vite",
