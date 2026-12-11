@@ -27,7 +27,8 @@ const INTERNAL = ['server', 'web']
 // Each internal package's `exports` holds exactly its doors (tested below), so a new subpath can't slip in.
 const DOORS: Record<string, string[]> = {
   // The desktop shell and web's dev server start, stop, and link to the server process on purpose: config paths, the
-  // stop message, the drain cap, and the token page. `src/link.ts` re-exports exactly those. No other subpath opens.
+  // stop message, the drain cap, and the token page. `src/link.ts` re-exports exactly those. Its only other subpath is
+  // its testing door (TESTING_DOORS), for test files alone.
   server: ['./link'],
 }
 
@@ -565,6 +566,14 @@ describe('the real repo', () => {
     for (const folder of INTERNAL) {
       expect(packages.find((p) => p.folder === folder)?.exports ?? [], folder).toEqual([...(DOORS[folder] ?? []), ...(TESTING_DOORS[folder] ?? [])])
     }
+  })
+
+  test('reads which dependencies are runtime ones, apart from devDependencies', () => {
+    // Rule (c) needs this split to hold a test-only edge to devDependencies.
+    const byFolder = (folder: string) => packages.find((p) => p.folder === folder)
+    expect(byFolder('server')?.runtimeDeps).toContain('@openaflow/model')
+    expect(byFolder('pty-host')?.deps).toContain('@openaflow/server')
+    expect(byFolder('pty-host')?.runtimeDeps).not.toContain('@openaflow/server')
   })
 
   test('each testing door is an export of its package', () => {
