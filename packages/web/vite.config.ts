@@ -1,8 +1,7 @@
 import { homedir } from 'node:os'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { DEFAULT_API_PORT, liveConfigDir, portFromEnv } from '@openaflow/server/config'
-import { tokenMetaPlugin } from '@openaflow/server/session-token'
+import { DEFAULT_API_PORT, liveConfigDir, portFromEnv, tokenMetaPlugin } from '@openaflow/server/link'
 
 const apiPort = portFromEnv(process.env, 'OPENAFLOW_API_PORT', DEFAULT_API_PORT)
 const webPort = portFromEnv(process.env, 'OPENAFLOW_WEB_PORT', 3001)

@@ -24,7 +24,11 @@ const INTERNAL = ['server', 'web']
 
 // The public doors of an INTERNAL package: the only `exports` keys another package may import without a pin.
 // Each internal package's `exports` holds exactly its doors (tested below), so a new subpath can't slip in.
-const DOORS: Record<string, string[]> = {}
+const DOORS: Record<string, string[]> = {
+  // The desktop shell and web's dev server start, stop, and link to the server process on purpose: config paths, the
+  // stop message, the drain cap, and the token page. `src/link.ts` re-exports exactly those. No other subpath opens.
+  server: ['./link'],
+}
 
 const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) => ({ file, specifier }))
 
@@ -36,14 +40,6 @@ const WRONG_WAY: Pin[] = [
   ...pins('packages/desktop/src/notifier.ts', '@openaflow/web/selection'),
   ...pins('packages/desktop/src/notifier.test.ts', '@openaflow/web/selection'),
   ...pins('packages/desktop/src/terminal-port.test.ts', '@openaflow/web/terminal-link'),
-  ...pins('packages/desktop/src/build-config.test.ts', '@openaflow/server/config'),
-  ...pins('packages/desktop/src/install-check.ts', '@openaflow/server/config', '@openaflow/server/parent-link'),
-  ...pins('packages/desktop/src/shell-config.ts', '@openaflow/server/config'),
-  ...pins('packages/desktop/src/server-host.ts', '@openaflow/server/parent-link'),
-  ...pins('packages/desktop/src/server-host.test.ts', '@openaflow/server/parent-link', '@openaflow/server/shutdown'),
-  ...pins('packages/desktop/src/update-flow.test.ts', '@openaflow/server/parent-link'),
-  // web's dev server reads the API port and the token page from server. These are web's only imports of server.
-  ...pins('packages/web/vite.config.ts', '@openaflow/server/config', '@openaflow/server/session-token'),
 ]
 
 // Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.

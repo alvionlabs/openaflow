@@ -1,5 +1,4 @@
-import { STOP_MESSAGE } from '@openaflow/server/parent-link'
-import { DRAIN_CAP_MS } from '@openaflow/server/shutdown'
+import { DRAIN_CAP_MS, STOP_MESSAGE } from '@openaflow/server/link'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createServerHost, READY_LIMIT_MS, STABLE_MS, STOP_KILL_MS, type ServerProcess } from './server-host.ts'
 

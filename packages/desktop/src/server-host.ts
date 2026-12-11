@@ -2,7 +2,7 @@
 // server's own process. A resumed `claude` is detached, and nothing here reaches it. The rules are in
 // pod-docs/feature-details/desktop.md.
 
-import { STOP_MESSAGE } from '@openaflow/server/parent-link'
+import { STOP_MESSAGE } from '@openaflow/server/link'
 
 export const READY_LIMIT_MS = 60_000
 /** Above the server's DRAIN_CAP_MS (70 s). */

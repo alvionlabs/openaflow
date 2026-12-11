@@ -1,4 +1,4 @@
-import { STOP_MESSAGE } from '@openaflow/server/parent-link'
+import { STOP_MESSAGE } from '@openaflow/server/link'
 import { describe, expect, test, vi } from 'vitest'
 import { createServerHost, type ServerProcess } from './server-host.ts'
 import {

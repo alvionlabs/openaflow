@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { appImageName, buildConfig, builderOptions, checkVersion, EXE_NAME, LINUX_UPDATE_FILE, packageTarget, parsePackageArgs, requireWorkflowDist, UPDATER_CACHE_DIR } from './build-config.ts'
 import { hooksPluginDir, workflowsRoot } from './pty-host-launch.ts'
-import { CONFIG_DIR_NAME } from '@openaflow/server/config'
+import { CONFIG_DIR_NAME } from '@openaflow/server/link'
 import { APP_ID, APP_NAME } from './shell-config.ts'
 import { RELEASES_URL } from './update-flow.ts'
 
