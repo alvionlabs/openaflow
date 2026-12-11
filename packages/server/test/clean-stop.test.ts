@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
-import { bundleApp } from '../src/bundle-app.ts'
+import { bundleApp } from '../scripts/bundle-app.ts'
 import { projectDirName } from '../src/board/transcript-files.ts'
 
 // The real bundle, with fake-claude.mjs behind OPENAFLOW_CLAUDE_BIN and temp folders for everything.

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { build } from 'esbuild'
-import { BUNDLE_OPTIONS, bundleApp } from './bundle-app.ts'
+import { BUNDLE_OPTIONS, bundleApp } from '../scripts/bundle-app.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const FIXTURE = join(here, '..', '..', 'model', 'fixtures', 'chess-web')

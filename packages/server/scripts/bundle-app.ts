@@ -6,7 +6,7 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
-const ENTRY = join(dirname(fileURLToPath(import.meta.url)), 'main-production.ts')
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'main-production.ts')
 
 /** ESM has no `require`, and esbuild's shim for a CommonJS dependency's `require('fs')` calls this one. */
 const REQUIRE_IMPORT = 'node:module'
