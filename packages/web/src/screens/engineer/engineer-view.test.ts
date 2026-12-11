@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentRun, AgentTimeline, SliceModel, TestProgress } from '@openaflow/model'
-import { clock, engineerDetails, lastActive, testsLine, timelineRows } from './view.ts'
+import { clock, engineerDetails, lastActive, testsLine, timelineRows } from './engineer-view.ts'
 
 const SEC = 1000
 const MIN = 60 * SEC

@@ -4,7 +4,7 @@ import { createTimelineLoader, fetchJsonVia, type TimelineState } from '../../ti
 import { Chip } from '../runs/Chip.tsx'
 import type { Chip as ChipView } from '../runs/runs-view.ts'
 import { DocTitle } from '../runs/DocTitle.tsx'
-import { engineerDetails, timelineRows } from './view.ts'
+import { engineerDetails, timelineRows } from './engineer-view.ts'
 import './engineer.css'
 
 /** `code · title` and a chip head the view: a slice card's, or a fix run's engineer. A fix run's engineer has no slice. */
