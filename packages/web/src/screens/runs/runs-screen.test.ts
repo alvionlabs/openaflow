@@ -521,7 +521,7 @@ describe('sibling keys', () => {
   it('the flow and the Next step card never share a key', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
-    const keyOf = (tag: string) => new RegExp(`<${tag} key=\{([^}]+\}?)\}`).exec(src)?.[1]
+    const keyOf = (tag: string) => new RegExp(`<${tag} key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('Flow')).toBeDefined()
     expect(keyOf('NextStepCard')).toBeDefined()
     expect(keyOf('Flow')).not.toBe(keyOf('NextStepCard'))
@@ -532,7 +532,7 @@ describe('sibling keys', () => {
   it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
-    const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key=\{([^}]+\}?)\}`).exec(src)?.[1]
+    const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('AutoContinueButton')).toBeDefined()
     expect(keyOf('BarMenu')).toBeDefined()
     expect(keyOf('AutoContinueButton')).not.toBe(keyOf('BarMenu'))
