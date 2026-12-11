@@ -34,7 +34,11 @@ const DOORS: Record<string, string[]> = {
 // Testing doors: `exports` keys that hand other packages' tests a helper or internals. Rule (f): only a test file
 // (`*.test.ts` anywhere, or any file under the package's own `test/` folder) may import one, the package's own
 // non-test files included. A testing door of an INTERNAL package passes rule (d) like a door.
-const TESTING_DOORS: Record<string, string[]> = {}
+const TESTING_DOORS: Record<string, string[]> = {
+  // `loadFixture`: the fixture repos for web's and desktop's tests. It reads files, so it stays in model's test/, out
+  // of src/, which does no I/O (no-io.test.ts).
+  model: ['./testing'],
+}
 
 // Test-only edges: package folder → the packages its test files may import through a testing door, though the edge
 // is not in ALLOWED. The edge must be a devDependency. Any other import along it fails rule (c).
@@ -48,15 +52,7 @@ const WRONG_WAY: Pin[] = []
 
 // Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.
 const ESCAPES: Pin[] = [
-  // web tests → model's test helper.
-  ...pins('packages/web/src/screens/runs/elsewhere.test.ts', '../../../../model/test/load-fixture.ts'),
-  ...pins('packages/web/src/screens/runs/next-step.test.ts', '../../../../model/test/load-fixture.ts'),
-  ...pins('packages/web/src/screens/runs/plan-view.test.ts', '../../../../model/test/load-fixture.ts'),
-  ...pins('packages/web/src/screens/runs/runs-screen.test.ts', '../../../../model/test/load-fixture.ts'),
-  ...pins('packages/web/src/screens/runs/tab-panels.test.ts', '../../../../model/test/load-fixture.ts'),
-  // desktop tests → model's test helper, server's src, and pty-host's build script. Past every `exports`.
-  ...pins('packages/desktop/src/attention.test.ts', '../../model/test/load-fixture.ts'),
-  ...pins('packages/desktop/src/notifier.test.ts', '../../model/test/load-fixture.ts'),
+  // desktop tests → server's src and pty-host's build script. Past every `exports`.
   ...pins('packages/desktop/src/licence-notices.test.ts', '../../pty-host/scripts/build.ts'),
   ...pins('packages/desktop/src/proof-install.test.ts', '../../server/src/transcript-files.ts'),
   ...pins('packages/desktop/src/proof-update.test.ts', '../../server/src/transcript-files.ts'),
@@ -579,9 +575,15 @@ describe('the real repo', () => {
     expect(specifiers(attention?.source ?? '')).toContain('@openaflow/model')
   })
 
-  test('each internal package exports exactly its doors', () => {
+  test('each internal package exports exactly its doors and its testing doors', () => {
     for (const folder of INTERNAL) {
-      expect(packages.find((p) => p.folder === folder)?.exports ?? [], folder).toEqual(DOORS[folder] ?? [])
+      expect(packages.find((p) => p.folder === folder)?.exports ?? [], folder).toEqual([...(DOORS[folder] ?? []), ...(TESTING_DOORS[folder] ?? [])])
+    }
+  })
+
+  test('each testing door is an export of its package', () => {
+    for (const [folder, doors] of Object.entries(TESTING_DOORS)) {
+      expect(packages.find((p) => p.folder === folder)?.exports ?? [], folder).toEqual(expect.arrayContaining(doors))
     }
   })
 

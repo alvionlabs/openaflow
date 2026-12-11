@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildFlow, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type Claim, type PrStatus, type RunSummary, type Stage, type Step } from '@openaflow/model'
-import { loadFixture } from '../../../../model/test/load-fixture.ts'
+import { loadFixture } from '@openaflow/model/testing'
 import { flowColumns, flowEdges, foldLine, runHeader, startedAgo } from './plan-view.ts'
 
 const NOW = Date.UTC(2026, 9, 20, 12)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { loadFixture } from '../../../../model/test/load-fixture.ts'
+import { loadFixture } from '@openaflow/model/testing'
 import { hashFor } from '../../selection.ts'
 import { elsewhere, type Elsewhere } from './elsewhere.ts'
 import { nextSteps } from './next-step.ts'

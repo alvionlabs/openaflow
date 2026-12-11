@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildRepoModel, LIVE_TICK_MS, type AgentRun, type Board, type BoardRepo, type GhRead, type PrStatus } from '@openaflow/model'
-import { loadFixture } from '../../model/test/load-fixture.ts'
+import { loadFixture } from '@openaflow/model/testing'
 import { bundleDesktop } from './bundle-desktop.ts'
 import { createNotifier, type Toast } from './notifier.ts'
 
