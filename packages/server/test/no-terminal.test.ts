@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { bundleApp } from './bundle-app.ts'
+import { bundleApp } from '../src/bundle-app.ts'
 
 const WIN = process.platform === 'win32'
 const META = /<meta name="openaflow-token" content="([^"]+)"/

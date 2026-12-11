@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 // file imports from `child_process`, or starts inside a helper script a test writes, and needs `windowsHide` in the call.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const FOLDERS = ['packages/server/src', 'packages/server/scripts', 'packages/desktop/src', 'packages/desktop/scripts']
+const FOLDERS = ['packages/server/src', 'packages/server/scripts', 'packages/server/test', 'packages/desktop/src', 'packages/desktop/scripts']
 const SOURCE = /\.(?:ts|tsx|mjs|cjs|js)$/
 const STARTS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork'])
 /** A call's own text is at most this long; past it the scan can't find the call's end, and says so. */
