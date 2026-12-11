@@ -34,6 +34,8 @@ const DOORS: Record<string, string[]> = {
 // Testing doors: `exports` keys that hand other packages' tests a helper or internals. Rule (f): only a test file
 // (`*.test.ts` anywhere, or any file under the package's own `test/` folder) may import one, the package's own
 // non-test files included. A testing door of an INTERNAL package passes rule (d) like a door.
+// Not a testing door: pty-host's `./build` (its bundler, which desktop's licence test runs) is an ordinary export.
+// pty-host is not INTERNAL and desktop → pty-host is in ALLOWED, so rules (a) to (c) cover it like `./protocol`.
 const TESTING_DOORS: Record<string, string[]> = {
   // `loadFixture`: the fixture repos for web's and desktop's tests. It reads files, so it stays in model's test/, out
   // of src/, which does no I/O (no-io.test.ts).
@@ -51,17 +53,14 @@ const TEST_EDGES: Record<string, string[]> = {
   'pty-host': ['server'],
 }
 
-const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) => ({ file, specifier }))
-
 // Imports of an INTERNAL package that don't go through a door, by importing file and specifier. Empty: the shell
 // takes shared logic from model and the server's process link from its door. A new pin needs a reason beside it.
 const WRONG_WAY: Pin[] = []
 
-// Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.
-const ESCAPES: Pin[] = [
-  // desktop test → pty-host's build script. Past every `exports`.
-  ...pins('packages/desktop/src/licence-notices.test.ts', '../../pty-host/scripts/build.ts'),
-]
+// Relative imports that leave their package, by importing file and specifier. Empty: other packages' tests take
+// helpers through testing doors, and desktop takes pty-host's bundler through `@openaflow/pty-host/build`. A new pin
+// needs a reason beside it.
+const ESCAPES: Pin[] = []
 
 const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, doors: DOORS, testingDoors: TESTING_DOORS, testEdges: TEST_EDGES, wrongWay: WRONG_WAY, escapes: ESCAPES }
 
