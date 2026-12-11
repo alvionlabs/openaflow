@@ -3,8 +3,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync }
 import { createRequire } from 'node:module'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Terminal } from '@xterm/headless'
-import { envKey } from '../../server/src/bin-path.ts'
-import type { SessionCommand } from '../../server/src/session-command.ts'
+import { envKey, type SessionCommand } from '@openaflow/server/testing'
 
 // Shared parts of the real-`claude` tests that came after real-workflow-start: real-workflow-deny and
 // real-workflow-resume. Not a test file, so importing it runs no suite. The gate is a copy of

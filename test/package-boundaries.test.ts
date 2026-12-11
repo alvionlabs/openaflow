@@ -38,11 +38,18 @@ const TESTING_DOORS: Record<string, string[]> = {
   // `loadFixture`: the fixture repos for web's and desktop's tests. It reads files, so it stays in model's test/, out
   // of src/, which does no I/O (no-io.test.ts).
   model: ['./testing'],
+  // The server internals that desktop's and pty-host's real-`claude` and Electron tests use: the start and resume
+  // commands, the bin search, the hook file, and the transcript folder. `src/testing.ts` re-exports exactly those.
+  server: ['./testing'],
 }
 
 // Test-only edges: package folder → the packages its test files may import through a testing door, though the edge
 // is not in ALLOWED. The edge must be a devDependency. Any other import along it fails rule (c).
-const TEST_EDGES: Record<string, string[]> = {}
+const TEST_EDGES: Record<string, string[]> = {
+  // pty-host's real-`claude` tests drive the server's own start and resume commands through a real pty. pty-host's
+  // code imports nothing; only those tests reach the server, through `@openaflow/server/testing`.
+  'pty-host': ['server'],
+}
 
 const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) => ({ file, specifier }))
 
@@ -52,28 +59,8 @@ const WRONG_WAY: Pin[] = []
 
 // Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.
 const ESCAPES: Pin[] = [
-  // desktop tests → server's src and pty-host's build script. Past every `exports`.
+  // desktop test → pty-host's build script. Past every `exports`.
   ...pins('packages/desktop/src/licence-notices.test.ts', '../../pty-host/scripts/build.ts'),
-  ...pins('packages/desktop/src/proof-install.test.ts', '../../server/src/transcript-files.ts'),
-  ...pins('packages/desktop/src/proof-update.test.ts', '../../server/src/transcript-files.ts'),
-  ...pins('packages/desktop/src/real-exit.test.ts', '../../server/src/transcript-files.ts'),
-  ...pins('packages/desktop/src/real-resume.test.ts', '../../server/src/workflow-flags.ts'),
-  ...pins('packages/desktop/src/real-session.test.ts', '../../server/src/transcript-files.ts', '../../server/src/workflow-flags.ts'),
-  ...pins('packages/desktop/src/real-terminal-tab.test.ts', '../../server/src/transcript-files.ts'),
-  ...pins('packages/desktop/test/electron-harness.ts', '../../server/src/transcript-files.ts'),
-  // pty-host tests → server's src. This direction is not in ALLOWED: pty-host imports nothing.
-  ...pins('packages/pty-host/test/real-claude-helpers.ts', '../../server/src/bin-path.ts', '../../server/src/session-command.ts'),
-  ...pins('packages/pty-host/test/real-claude-start.test.ts', '../../server/src/bin-path.ts', '../../server/src/hook-state.ts', '../../server/src/session-command.ts'),
-  ...pins('packages/pty-host/test/real-workflow-deny.test.ts', '../../server/src/bin-path.ts', '../../server/src/session-command.ts', '../../server/src/workflow-flags.ts'),
-  ...pins(
-    'packages/pty-host/test/real-workflow-resume.test.ts',
-    '../../server/src/bin-path.ts',
-    '../../server/src/claude-runner.ts',
-    '../../server/src/hook-state.ts',
-    '../../server/src/session-command.ts',
-    '../../server/src/workflow-flags.ts',
-  ),
-  ...pins('packages/pty-host/test/real-workflow-start.test.ts', '../../server/src/bin-path.ts', '../../server/src/session-command.ts', '../../server/src/workflow-flags.ts'),
 ]
 
 const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, doors: DOORS, testingDoors: TESTING_DOORS, testEdges: TEST_EDGES, wrongWay: WRONG_WAY, escapes: ESCAPES }

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./link": "./src/link.ts"
+    "./link": "./src/link.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",

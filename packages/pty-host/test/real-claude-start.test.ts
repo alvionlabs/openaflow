@@ -6,9 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Terminal } from '@xterm/headless'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { envKey, resolveBin } from '../../server/src/bin-path.ts'
-import { readHookState } from '../../server/src/hook-state.ts'
-import { resumeCommand, sessionCommand, type SessionCommand } from '../../server/src/session-command.ts'
+import { envKey, readHookState, resolveBin, resumeCommand, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
 
 // The start command with real `claude` (contract §7): never in `pnpm verify` or CI. It runs only with
 // OPENAFLOW_REAL_CLAUDE=1 and OPENAFLOW_REAL_CLAUDE_CONFIG_DIR, a separate Claude Code config folder the human

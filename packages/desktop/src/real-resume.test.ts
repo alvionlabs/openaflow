@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { editDenyRule } from '../../server/src/workflow-flags.ts'
+import { editDenyRule } from '@openaflow/server/testing'
 import type { Page } from 'playwright-core'
 import { describe, expect, test } from 'vitest'
 import {
