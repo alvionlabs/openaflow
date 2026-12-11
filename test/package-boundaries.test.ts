@@ -35,8 +35,8 @@ const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) 
 // Imports of an INTERNAL package that exist today, by importing file and specifier.
 const WRONG_WAY: Pin[] = [
   // desktop reaches into web and server internals. Later refactor steps remove these.
-  ...pins('packages/desktop/src/attention.ts', '@openaflow/web/next-step', '@openaflow/web/plan-view', '@openaflow/web/selection'),
-  ...pins('packages/desktop/src/attention.test.ts', '@openaflow/web/next-step', '@openaflow/web/selection'),
+  ...pins('packages/desktop/src/attention.ts', '@openaflow/web/next-step', '@openaflow/web/plan-view'),
+  ...pins('packages/desktop/src/attention.test.ts', '@openaflow/web/next-step'),
 ]
 
 // Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.
