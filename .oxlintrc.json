@@ -129,7 +129,6 @@
       // Pinned: escapes in test strings and regexes.
       "files": [
         "packages/desktop/src/release-workflow.test.ts",  // step 6
-        "packages/server/src/github/gh.test.ts",  // step 4
         "packages/web/src/screens/runs/runs-screen.test.ts"  // step 5
       ],
       "rules": { "no-useless-escape": "off" }

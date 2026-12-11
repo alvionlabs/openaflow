@@ -922,7 +922,7 @@ describe('PRs found by head branch (fix runs)', () => {
     const reader = createGhReader({ exec: gh.exec, now: clock().now })
     await reader.refresh(REPO, [], ['fix-scroll'])
     expect(reader.get(REPO, 36)).toBeUndefined()
-    expect(reader.getBranch('E:\Projects\other', 'fix-scroll')).toBeUndefined()
+    expect(reader.getBranch('E:\\Projects\\other', 'fix-scroll')).toBeUndefined()
   })
 })
 
@@ -965,7 +965,7 @@ describe('forget and stderr', () => {
     expect(reader.get(REPO, 36)?.state).toBe('merged')
 
     // An open PR inside its cache time is fetched again too, and forget on another repo does nothing.
-    reader.forget('E:\Projects\other', 8)
+    reader.forget('E:\\Projects\\other', 8)
     await reader.refresh(REPO, [8])
     expect(prCalls()).toBe(5)
     reader.forget(REPO, 8)
