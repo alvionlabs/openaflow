@@ -6,7 +6,7 @@ import { checkBoundaries, isSourceFile, specifiers, type Pin, type Pkg, type Rul
 
 // Which workspace package may import which. A new edge fails here: add it to this table on purpose, or don't add it.
 // Rules: (a) an `@openaflow/*` import is declared in the importer's package.json; (b) a subpath names a key in the
-// target's `exports`; (c) the edge is in ALLOWED; (d) nothing imports an INTERNAL package, except the pins in
+// target's `exports`; (c) the edge is in ALLOWED; (d) nothing imports an INTERNAL package, except through its DOORS or the pins in
 // WRONG_WAY; (e) no relative import leaves its package, except the pins in ESCAPES.
 // The two baselines only shrink: a pin that no file uses any more fails too, so delete it with the import.
 const ALLOWED: Record<string, string[]> = {
@@ -21,6 +21,10 @@ const ALLOWED: Record<string, string[]> = {
 
 // `server` and `web` are apps, not libraries: other packages should not reach into them.
 const INTERNAL = ['server', 'web']
+
+// The public doors of an INTERNAL package: the only `exports` keys another package may import without a pin.
+// Each internal package's `exports` holds exactly its doors (tested below), so a new subpath can't slip in.
+const DOORS: Record<string, string[]> = {}
 
 const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) => ({ file, specifier }))
 
@@ -76,7 +80,7 @@ const ESCAPES: Pin[] = [
   ...pins('packages/pty-host/test/real-workflow-start.test.ts', '../../server/src/bin-path.ts', '../../server/src/session-command.ts', '../../server/src/workflow-flags.ts'),
 ]
 
-const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, wrongWay: WRONG_WAY, escapes: ESCAPES }
+const RULES: Rules = { allowed: ALLOWED, internal: INTERNAL, doors: DOORS, wrongWay: WRONG_WAY, escapes: ESCAPES }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES = join(ROOT, 'packages')
@@ -234,6 +238,7 @@ const SYNTH: Pkg[] = [
 const SYNTH_RULES: Rules = {
   allowed: { model: [], server: ['model'], web: ['model', 'server'], desktop: ['model', 'server', 'web'], 'hooks-plugin': [] },
   internal: ['server', 'web'],
+  doors: {},
   wrongWay: [],
   escapes: [],
 }
@@ -313,6 +318,24 @@ describe('boundary rules', () => {
   test('(d) a pinned import passes', () => {
     const pin = { file: 'packages/desktop/src/a.ts', specifier: '@openaflow/server/config' }
     expect(check([file(pin.file, `import { c } from '@openaflow/server/config'`)], { wrongWay: [pin] })).toEqual([])
+  })
+
+  test('(d) an import through a public door passes, with no pin', () => {
+    const packages = [...SYNTH.filter((p) => p.folder !== 'server'), pkg('server', ['model'], ['./config', './link'])]
+    expect(check([file('packages/desktop/src/a.ts', `import { c } from '@openaflow/server/link'`)], { doors: { server: ['./link'] } }, packages)).toEqual([])
+  })
+
+  test('(d) a package with a door: any other subpath fails, even one it exports', () => {
+    const packages = [...SYNTH.filter((p) => p.folder !== 'server'), pkg('server', ['model'], ['./config', './link'])]
+    expect(check([file('packages/desktop/src/a.ts', `import { c } from '@openaflow/server/config'`)], { doors: { server: ['./link'] } }, packages)).toEqual([
+      `packages/desktop/src/a.ts imports '@openaflow/server/config': rule (d), server is internal and './config' is not its public door (./link), nor in WRONG_WAY. Import through the door instead.`,
+    ])
+  })
+
+  test('(d) a door of one package opens no other: web has none', () => {
+    expect(check([file('packages/desktop/src/a.ts', `import { n } from '@openaflow/web/next-step'`)], { doors: { server: ['./next-step'] } })).toEqual([
+      `packages/desktop/src/a.ts imports '@openaflow/web/next-step': rule (d), web is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
+    ])
   })
 
   test('(d) a pin is keyed by file: the same import in a new file fails', () => {
