@@ -40,12 +40,6 @@ describe('selected run', () => {
     expect(after.run).toBe(runs[0])
     expect(after.hash).toBe('#/e--projects-a/alpha')
   })
-
-  it('hashFor and parseHash round-trip, plan or no plan', () => {
-    for (const r of runs) expect(parseHash(hashFor(r))).toEqual({ repoId: r.repoId, plan: r.plan, view: 'pipeline' })
-    expect(hashFor(run('a b', 'p/q'))).toBe('#/a%20b/p%2Fq')
-    expect(parseHash('#/a%20b/p%2Fq')).toEqual({ repoId: 'a b', plan: 'p/q', view: 'pipeline' })
-  })
 })
 
 describe('selection follows the hash', () => {
@@ -66,17 +60,6 @@ describe('selection follows the hash', () => {
 
 describe('routes', () => {
   const slicesOf = (r: RunSummary) => (r.plan === 'alpha' ? ['L1', 'H 1'] : [])
-
-  it('every hash form parses', () => {
-    expect(parseHash('#/r')).toEqual({ repoId: 'r', view: 'pipeline' })
-    expect(parseHash('#/r/p')).toEqual({ repoId: 'r', plan: 'p', view: 'pipeline' })
-    expect(parseHash('#/r/p/board')).toEqual({ repoId: 'r', plan: 'p', view: 'board' })
-    expect(parseHash('#/r/p/board/L1')).toEqual({ repoId: 'r', plan: 'p', view: 'board', slice: 'L1' })
-    expect(parseHash('#/r/p/board/H%201')).toEqual({ repoId: 'r', plan: 'p', view: 'board', slice: 'H 1' })
-    for (const bad of ['#/r/p/pipeline', '#/r/p/board/L1/x', '#/r/p/x/L1', '#/r/p/board/', '#/r//board', '#/r/p/board/%E0%A4%A']) {
-      expect(parseHash(bad), bad).toBeUndefined()
-    }
-  })
 
   it('a plan slug "board" is a plan in the two-segment form', () => {
     expect(parseHash('#/r/board')).toEqual({ repoId: 'r', plan: 'board', view: 'pipeline' })
@@ -128,14 +111,6 @@ describe('routes', () => {
       hash: '#/e--projects-a/alpha',
     })
   })
-
-  it('hashFor builds each form, encoded', () => {
-    expect(hashFor(runs[0]!)).toBe('#/e--projects-a/alpha')
-    expect(hashFor(runs[0]!, 'pipeline', 'L1')).toBe('#/e--projects-a/alpha')
-    expect(hashFor(runs[0]!, 'board')).toBe('#/e--projects-a/alpha/board')
-    expect(hashFor(run('a b', 'p/q'), 'board', 'C/1')).toBe('#/a%20b/p%2Fq/board/C%2F1')
-    expect(parseHash('#/a%20b/p%2Fq/board/C%2F1')).toEqual({ repoId: 'a b', plan: 'p/q', view: 'board', slice: 'C/1' })
-  })
 })
 
 describe('live clock', () => {
@@ -183,10 +158,6 @@ describe('fix run routes', () => {
   it('a plan run never gets the agent route', () => {
     expect(resolveSelection(all, '#/r/alpha/agent/a1', slicesOf, () => ['a1'])).toMatchObject({ run: plan, view: 'pipeline', agent: undefined, hash: '#/r/alpha' })
     expect(hashFor(plan, 'agent', 'a1')).toBe('#/r/alpha')
-  })
-
-  it('hashFor builds the agent route, encoded', () => {
-    expect(hashFor(fix, 'agent', 'a/1')).toBe('#/r/fix-scroll/agent/a%2F1')
   })
 })
 

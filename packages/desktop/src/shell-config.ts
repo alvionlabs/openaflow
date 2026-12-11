@@ -1,6 +1,6 @@
 // The app's identity and its own data folder. The rules are in pod-docs/feature-details/desktop.md.
 
-import { envValue, type Env } from '@openaflow/server/config'
+import { envValue, type Env } from '@openaflow/server/link'
 
 export const APP_NAME = 'OpenAFlow'
 /** The human's choice at the rename to OpenAFlow; installer-and-updates uses this exact value. */

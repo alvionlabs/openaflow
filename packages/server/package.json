@@ -4,10 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./config": "./src/config.ts",
-    "./parent-link": "./src/parent-link.ts",
-    "./session-token": "./src/session-token.ts",
-    "./shutdown": "./src/shutdown.ts"
+    "./link": "./src/link.ts"
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",

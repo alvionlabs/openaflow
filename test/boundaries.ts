@@ -24,6 +24,8 @@ export type Rules = {
   allowed: Record<string, string[]>
   /** Packages that no other package should import. Each such import today is pinned in `wrongWay`. */
   internal: string[]
+  /** An INTERNAL package's public doors: the `exports` keys any other package may import, with no pin. */
+  doors: Record<string, string[]>
   wrongWay: Pin[]
   /** Relative imports that leave their own package today. */
   escapes: Pin[]
@@ -161,8 +163,12 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
       else if (!row.includes(target.folder)) fail(`rule (c), ${folder} may not import ${target.folder}. Allowed for ${folder}: ${row.length === 0 ? 'nothing' : row.join(', ')}.`)
 
       if (rules.internal.includes(target.folder)) {
+        const doors = rules.doors[target.folder] ?? []
+        if (doors.includes(sub)) continue
         if (used.has(spec)) seen.add(id)
-        if (!wrongWay.has(id)) fail(`rule (d), ${target.folder} is internal and this import is not in WRONG_WAY. Import from a shared package instead.`)
+        if (wrongWay.has(id)) continue
+        if (doors.length === 0) fail(`rule (d), ${target.folder} is internal and this import is not in WRONG_WAY. Import from a shared package instead.`)
+        else fail(`rule (d), ${target.folder} is internal and '${sub}' is not its public door (${doors.join(', ')}), nor in WRONG_WAY. Import through the door instead.`)
       }
     }
   }

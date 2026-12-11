@@ -15,7 +15,6 @@
     "@openaflow/model": "workspace:*",
     "@openaflow/pty-host": "workspace:*",
     "@openaflow/server": "workspace:*",
-    "@openaflow/web": "workspace:*",
     "@types/pngjs": "6.0.5",
     "electron": "45.2.1",
     "electron-builder": "26.18.1",

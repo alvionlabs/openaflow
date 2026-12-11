@@ -1,5 +1,5 @@
 import { PAGE_BEAT_MS as HOST_PAGE_BEAT_MS } from '@openaflow/pty-host/protocol'
-import { PAGE_BEAT_MS } from '@openaflow/web/terminal-link'
+import { PAGE_BEAT_MS } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BridgeCaller } from './folder-bridge.ts'
 import type { StarterEvent, StarterState } from './pty-host-starter.ts'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildRepoModel, listRuns, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture } from '../../../../model/test/load-fixture.ts'
 import { cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, gateTitle, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from './view.ts'
@@ -94,6 +94,26 @@ const order = (s: NextSteps) => [s.card, ...s.rest].map((i) => `${i.tier} ${i.ke
 const entryKey = (line: string) => `entry:${line.trim()}`
 
 describe('next step', () => {
+  it("the page adds only chips to the model's items: a row's type chip and an answerable entry's kind chip", () => {
+    const decision = entry('PENDING', 'engineer → human', 'sprint: ladder · slice: T1', 'decision: pick the step size.')
+    const answeredDecision = `${entry('PENDING', 'engineer → human', 'sprint: ladder · slice: T1', 'decision: pick the board color.')} **Answer (human):** blue`
+    const boards = [chess([manual, t1Pushed, addQueue(T1_BLOCKED, UNJOINED, answeredDecision, decision)], { prs: [gh(78, 'open')] }), chess(), chess([onlyQueue()])]
+    const chipless = ({ kind: _kind, entry: row, ...item }: NextItem) => (row ? { ...item, entry: (({ chip: _chip, ...rest }) => rest)(row) } : item)
+    for (const repo of boards) {
+      const page = steps(repo)
+      const core = defined(nextStepItems(runOf(repo), repo, NOW))
+      expect([page.card, ...page.rest].map(chipless)).toEqual([core.card, ...core.rest])
+      for (const item of [page.card, ...page.rest]) if (item.entry) expect(item.entry.chip, item.key).toBeDefined()
+    }
+    const page = steps(boards[0]!)
+    expect([page.card, ...page.rest].find((i) => i.entry?.line === decision)?.kind).toEqual({ cls: 's-run', label: 'decision' })
+    // An answered entry is not answerable: it gets no kind chip, even with a kind word.
+    const answered = [page.card, ...page.rest].find((i) => i.entry?.line === answeredDecision)
+    expect(answered?.tier).toBe('info')
+    expect(answered?.entry?.kind).toBe('decision')
+    expect(answered).not.toHaveProperty('kind')
+  })
+
   it('blocked beats a PR', () => {
     const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
     const s = steps(repo)
