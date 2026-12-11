@@ -89,7 +89,7 @@ How the tools work, for the next change to the configs:
 **Pinned exceptions.** Each is in the config with a comment that names the refactor step that removes it.
 
 - `api-transport` importers that are not clients: `web/src/add-repo.ts`, `web/src/App.tsx`, and `web/src/timeline-loader.ts` (step 5).
-- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, and others). Each file is tagged with its step: model, pty-host, workflow, and root `test/` files step 3, server step 4, web step 5, desktop step 6. New files get every rule.
+- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, and others). Each file is tagged with its step: server step 4, web step 5, desktop step 6. Step 3 (model, pty-host, workflow, and root `test/` files) is done: none of its pins is left. New files get every rule.
 
 **Turn-offs that stay.** The code is right in each case, so no step removes them.
 
@@ -98,6 +98,7 @@ How the tools work, for the next change to the configs:
 - `no-unsafe-optional-chaining` in `web/src/screens/setup/setup-client.test.ts`, per file: when `init` is missing, the TypeError fails the test, which is what it should do.
 - `no-control-regex` at `model/src/queue-answer.ts:61`, one line (`oxlint-disable-next-line`): the regex finds control characters in an answer on purpose.
 - `no-useless-escape` at `desktop/src/build-config.test.ts:214`, one line: in JS, `'C:\o'` is the string `'C:o'`, and changing it changes the test input.
+- `unicorn/no-useless-spread` at the two listener loops in `pty-host/src/session.ts` (`linkPort`), one line each: the spread is a snapshot, because a listener may add or remove listeners while the loop runs.
 - `no-unused-vars` with `ignoreRestSiblings: true`, for all files: `const { a: _, ...rest } = x` drops `a` on purpose, and the rest object is the point. The same option keeps Oxlint's default `^_` ignore patterns for arguments and variables.
 - `no-unused-vars` with `caughtErrorsIgnorePattern: "^_"`, for all files. This one is not an Oxlint default: an unused caught error is named `_e` on purpose, to show that the code ignores it.
 

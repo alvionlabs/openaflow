@@ -299,7 +299,7 @@ describe('autoSends', () => {
     expect(autoSends(board(repo), [toggle('beta')], NOW, always)).toEqual([])
     expect(autoSends(board(repo), [toggle('alpha')], NOW, always)).toEqual([{ repoId: 'id-r', run: 'alpha', session: 'sess-1', key: 'wave-merged:7' }])
     // Each send signal sends with its own key; a fix run too.
-    for (const s of [...SEND_SIGNALS]) {
+    for (const s of SEND_SIGNALS) {
       const f = BY_SIGNAL[s]
       expect(autoSends(board(f.repo), [toggle(f.run)], NOW, always), s).toEqual([{ repoId: 'id-r', run: f.run, session: 'sess-1', key: keyOf(s) }])
     }

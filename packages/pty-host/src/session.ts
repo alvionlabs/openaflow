@@ -58,11 +58,13 @@ export function linkPort(port: WindowPort, onMessage: (data: unknown) => void): 
   port.on('message', (e) => {
     const before = heardAt
     heardAt = Date.now()
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     for (const fn of [...heardFns]) fn(before)
     onMessage(e?.data)
   })
   port.on('close', () => {
     closed = true
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     for (const fn of [...closeFns]) fn()
     closeFns.clear()
     heardFns.clear()
