@@ -41,7 +41,7 @@ Every web answer, a 404 too, sends `Content-Security-Policy: frame-ancestors 'no
 
 **The bundle.** `bundleApp` writes `packages/server/dist/app/`: `server.mjs`, with every dependency inside, and `web/`. The folder runs when you move it anywhere, with no `node_modules`.
 
-**Logic lives in:** `packages/server/src/start-server.ts`, `web-app.ts`, `listen.ts`, and `bundle-app.ts`.
+**Logic lives in:** `packages/server/src/start-server.ts`, `http/web-app.ts`, `http/listen.ts`, and `packages/server/scripts/bundle-app.ts`.
 
 ## Why it's this way
 

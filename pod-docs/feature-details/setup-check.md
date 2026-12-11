@@ -34,7 +34,7 @@ flowchart TD
 
 **Example.** `tool-paths.json` holds `{"claude":"C:/temp/no-such/claude.cmd"}`. The screen shows `git` and `gh` as `found` and `claude` as `bad path`, with the path and a field. Create that file and press Recheck. The board opens.
 
-**Logic lives in:** `packages/server/src/tool-finder.ts`, `tool-routes.ts`, and `packages/web/src/screens/setup/setup-client.ts` and `setup-view.ts`.
+**Logic lives in:** `packages/server/src/tools/tool-finder.ts`, `http/routes/tool-routes.ts`, and `packages/web/src/screens/setup/setup-client.ts` and `setup-view.ts`.
 
 ## Why it's this way
 

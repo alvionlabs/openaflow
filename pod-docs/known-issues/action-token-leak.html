@@ -258,11 +258,11 @@ a{color:var(--slate)}
 <h2>For maintainers</h2>
 <h3>Where it lives today</h3>
 <ul>
-<li><code>packages/server/src/web-app.ts</code>: puts the token in the page (<code>injectTokenMeta</code>)</li>
-<li><code>packages/server/src/session-token.ts</code>: makes the token at each launch</li>
-<li><code>packages/server/src/guard.ts</code>: checks the token on actions (<code>actionGuard</code>) and on some reads (<code>readGuard</code>)</li>
-<li><code>packages/server/src/app.ts</code>: <code>readGuard</code> covers only <code>/api/tools</code>, <code>/api/sessions</code>, and <code>/api/settings</code>; <code>/api/board</code>, <code>/api/events</code>, and <code>/api/agents/:repoId/:agentId/timeline</code> have no token check</li>
-<li><code>packages/server/src/tool-routes.ts</code> and <code>settings-routes.ts</code>: the two actions that choose what runs</li>
+<li><code>packages/server/src/http/web-app.ts</code>: puts the token in the page (<code>injectTokenMeta</code>)</li>
+<li><code>packages/server/src/http/session-token.ts</code>: makes the token at each launch</li>
+<li><code>packages/server/src/http/guard.ts</code>: checks the token on actions (<code>actionGuard</code>) and on some reads (<code>readGuard</code>)</li>
+<li><code>packages/server/src/http/app.ts</code>: <code>readGuard</code> covers only <code>/api/tools</code>, <code>/api/sessions</code>, and <code>/api/settings</code>; <code>/api/board</code>, <code>/api/events</code>, and <code>/api/agents/:repoId/:agentId/timeline</code> have no token check</li>
+<li><code>packages/server/src/http/routes/tool-routes.ts</code> and <code>settings-routes.ts</code>: the two actions that choose what runs</li>
 <li><code>packages/desktop/src/terminal-port.ts</code>: the app-window check to reuse (<code>senderAllowed</code>)</li>
 </ul>
 <h3>What the fix must prove</h3>
