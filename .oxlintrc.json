@@ -30,13 +30,12 @@
       // The transport itself, its own test, the API clients, and their tests: a client test may build a fake
       // transport.
       // Pinned (today's other importers; refactor step 5 moves their calls into *-client.ts files and removes each
-      // pin): add-repo.ts, App.tsx, timeline-loader.ts.
+      // pin): App.tsx, timeline-loader.ts.
       "files": [
         "packages/web/src/**/*-client.ts",
         "packages/web/src/**/*-client.test.ts",
         "packages/web/src/api-transport.ts",
         "packages/web/src/api-transport.test.ts",
-        "packages/web/src/add-repo.ts",
         "packages/web/src/App.tsx",
         "packages/web/src/timeline-loader.ts"
       ],

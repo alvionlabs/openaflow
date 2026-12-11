@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE } from './actions-client.ts'
-import { ADD_ALREADY, ADD_BAD_PATH, SETUP_ALREADY, SETUP_BUSY, SETUP_FAILED, SETUP_MISSING, TRY_AGAIN, RELOAD, addError, postRepo, setupError } from './add-repo.ts'
+import { ADD_ALREADY, ADD_BAD_PATH, SETUP_ALREADY, SETUP_BUSY, SETUP_FAILED, SETUP_MISSING, TRY_AGAIN, RELOAD, addError, setupError } from './add-repo.ts'
+import { postRepo } from './add-repo-client.ts'
 
 describe('the message for a failed add', () => {
   it('a status with no error word is a failed add', () => {

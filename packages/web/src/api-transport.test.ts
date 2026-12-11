@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { postAction, savedScreen } from './actions-client.ts'
-import { postRepo } from './add-repo.ts'
+import { postRepo } from './add-repo-client.ts'
 import { apiFetch, desktopApi, eventSource, readFetch } from './api-transport.ts'
 import { createBoardStream } from './board-stream.ts'
 import { readSettings, saveSettings } from './screens/settings/settings-client.ts'

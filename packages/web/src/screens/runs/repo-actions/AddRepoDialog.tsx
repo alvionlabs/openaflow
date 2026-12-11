@@ -4,7 +4,8 @@
 // page is no longer inert.
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { postAction } from '../../../actions-client.ts'
-import { PODDOCS_WARNING, postRepo } from '../../../add-repo.ts'
+import { PODDOCS_WARNING } from '../../../add-repo.ts'
+import { postRepo } from '../../../add-repo-client.ts'
 import { Modal } from '../../../components/Modal.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
 import { folderBridge } from '../../../desktop-bridge.ts'

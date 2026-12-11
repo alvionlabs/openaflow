@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NEED_RELOAD, postAction, RESTARTED } from './actions-client.ts'
-import { addError, postRepo } from './add-repo.ts'
+import { addError } from './add-repo.ts'
+import { postRepo } from './add-repo-client.ts'
 import { createReloadFlag, RELOAD_NOTE, RELOAD_TITLE } from './reload-flag.ts'
 import { toggleText } from './screens/runs/repo-actions/AutoContinueButton.tsx'
 import { FORGET_ERRORS } from './screens/runs/repo-actions/forget-flow.ts'
