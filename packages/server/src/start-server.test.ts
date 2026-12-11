@@ -5,12 +5,12 @@ import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { liveConfigDir } from './config.ts'
-import type { ParentChannel } from './parent-link.ts'
-import { readSessionToken } from './session-token.ts'
+import { liveConfigDir } from './settings/config.ts'
+import type { ParentChannel } from './lifecycle/parent-link.ts'
+import { readSessionToken } from './http/session-token.ts'
 import { startServer, type Production, type Started } from './start-server.ts'
-import { projectDirName } from './transcript-files.ts'
-import { editDenyRule } from './workflow-flags.ts'
+import { projectDirName } from './board/transcript-files.ts'
+import { editDenyRule } from './repos/workflow-flags.ts'
 
 // Pass-through spies: the real watcher and check run, and the tests see whether they started.
 const spies = vi.hoisted(() => ({
@@ -34,8 +34,8 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...real, default: { ...real, copyFile }, copyFile }
 })
 
-vi.mock('./watcher.ts', async (original) => {
-  const real = await original<typeof import('./watcher.ts')>()
+vi.mock('./board/watcher.ts', async (original) => {
+  const real = await original<typeof import('./board/watcher.ts')>()
   return {
     ...real,
     createBoardWatcher: (o: Parameters<typeof real.createBoardWatcher>[0]) => {
@@ -54,8 +54,8 @@ vi.mock('./watcher.ts', async (original) => {
   }
 })
 
-vi.mock('./auto-continue.ts', async (original) => {
-  const real = await original<typeof import('./auto-continue.ts')>()
+vi.mock('./auto-continue/auto-continue.ts', async (original) => {
+  const real = await original<typeof import('./auto-continue/auto-continue.ts')>()
   return {
     ...real,
     createAutoContinue: (...args: Parameters<typeof real.createAutoContinue>) => {
@@ -72,8 +72,8 @@ vi.mock('./auto-continue.ts', async (original) => {
 
 // No real `gh`: a run starts in the repo's folder and can outlive the server's stop, and on Windows its working
 // folder can't be removed. The fake answers `not-found` at once and records each folder it was asked to run in.
-vi.mock('./gh.ts', async (original) => {
-  const real = await original<typeof import('./gh.ts')>()
+vi.mock('./github/gh.ts', async (original) => {
+  const real = await original<typeof import('./github/gh.ts')>()
   const fake: typeof real.defaultGhExec = (_args, cwd) => {
     spies.ghCwds.push(cwd)
     return Promise.resolve({ status: 'not-found', stdout: '' })
@@ -81,8 +81,8 @@ vi.mock('./gh.ts', async (original) => {
   return { ...real, defaultGhExec: fake, createFoundGhExec: () => fake }
 })
 
-vi.mock('./tool-finder.ts', async (original) => {
-  const real = await original<typeof import('./tool-finder.ts')>()
+vi.mock('./tools/tool-finder.ts', async (original) => {
+  const real = await original<typeof import('./tools/tool-finder.ts')>()
   return {
     ...real,
     createToolFinder: (...args: Parameters<typeof real.createToolFinder>) => {

@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { createAutoContinueStore } from './auto-continue-store.ts'
+import { createAutoContinueStore } from './auto-continue/auto-continue-store.ts'
 import { bundleApp } from './bundle-app.ts'
-import { projectDirName } from './transcript-files.ts'
+import { projectDirName } from './board/transcript-files.ts'
 
 // The real bundle, with fake-claude.mjs behind OPENAFLOW_CLAUDE_BIN and temp folders for everything.
 // Never a real claude, a real repo, or the real config. Each fake is killed in teardown by its recorded process ID.

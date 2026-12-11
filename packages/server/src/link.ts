@@ -2,7 +2,7 @@
 // start, stop, and link to the server process. Exactly what other packages import, nothing more. A new name here is a
 // new contract with the shell, so add one on purpose. The boundary test lets no other server subpath out.
 
-export { CONFIG_DIR_NAME, DEFAULT_API_PORT, configPath, envValue, liveConfigDir, portFromEnv, type Env } from './config.ts'
-export { STOP_MESSAGE, processAlive } from './parent-link.ts'
-export { DRAIN_CAP_MS } from './shutdown.ts'
-export { tokenMetaPlugin } from './session-token.ts'
+export { CONFIG_DIR_NAME, DEFAULT_API_PORT, configPath, envValue, liveConfigDir, portFromEnv, type Env } from './settings/config.ts'
+export { STOP_MESSAGE, processAlive } from './lifecycle/parent-link.ts'
+export { DRAIN_CAP_MS } from './lifecycle/shutdown.ts'
+export { tokenMetaPlugin } from './http/session-token.ts'

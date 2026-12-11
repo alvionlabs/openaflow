@@ -43,7 +43,7 @@ const currentFiles = () => [
  */
 const MOVES: Record<string, RegExp> = {
   // The old config folder the first start copies from.
-  'packages/server/src/config.ts': /'pod-board'/g,
+  'packages/server/src/settings/config.ts': /'pod-board'/g,
   // The old browser keys the page moves once.
   'packages/web/src/old-storage-keys.ts': /'pod-board-(theme|tab|sidebar-width)'/g,
   // The old theme key the boot script reads before main.tsx moves it, so the first load paints the right theme.
