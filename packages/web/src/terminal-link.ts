@@ -124,7 +124,7 @@ export function createTerminalLink(bridge: TerminalBridge, win: Window = globalT
       connecting = undefined
       void connect().then((ok) => {
         if (!ok) return unavailableAll()
-        for (const [id, o] of [...opens]) send(id, o)
+        for (const [id, o] of opens) send(id, o)
       })
     }
   })
