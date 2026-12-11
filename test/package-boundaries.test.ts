@@ -16,7 +16,7 @@ const ALLOWED: Record<string, string[]> = {
   'hooks-plugin': [],
   server: ['model'],
   web: ['model', 'server'],
-  desktop: ['model', 'pty-host', 'server', 'web'],
+  desktop: ['model', 'pty-host', 'server'],
 }
 
 // `server` and `web` are apps, not libraries: other packages should not reach into them.
@@ -32,12 +32,9 @@ const DOORS: Record<string, string[]> = {
 
 const pins = (file: string, ...specs: string[]): Pin[] => specs.map((specifier) => ({ file, specifier }))
 
-// Imports of an INTERNAL package that exist today, by importing file and specifier.
-const WRONG_WAY: Pin[] = [
-  // desktop reaches into web and server internals. Later refactor steps remove these.
-  ...pins('packages/desktop/src/attention.ts', '@openaflow/web/next-step'),
-  ...pins('packages/desktop/src/attention.test.ts', '@openaflow/web/next-step'),
-]
+// Imports of an INTERNAL package that don't go through a door, by importing file and specifier. Empty: the shell
+// takes shared logic from model and the server's process link from its door. A new pin needs a reason beside it.
+const WRONG_WAY: Pin[] = []
 
 // Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.
 const ESCAPES: Pin[] = [
@@ -447,7 +444,13 @@ describe('the real repo', () => {
     // Fixture folders hold code too (fake `claude` scripts), so they are scanned like any other folder.
     expect(paths).toContain('packages/desktop/test/fixtures/fake-session-claude.mjs')
     const attention = files.find((f) => f.path === 'packages/desktop/src/attention.ts')
-    expect(specifiers(attention?.source ?? '')).toContain('@openaflow/web/next-step')
+    expect(specifiers(attention?.source ?? '')).toContain('@openaflow/model')
+  })
+
+  test('each internal package exports exactly its doors', () => {
+    for (const folder of INTERNAL) {
+      expect(packages.find((p) => p.folder === folder)?.exports ?? [], folder).toEqual(DOORS[folder] ?? [])
+    }
   })
 
   test('keeps its package boundaries', () => {

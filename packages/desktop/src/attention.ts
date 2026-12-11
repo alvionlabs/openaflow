@@ -1,9 +1,20 @@
 // What needs the human right now: a Board as items, for the toasts and the tray dot. The rule is the
-// web page's: the Next step card and its rest, cut to three tiers. Pure. The rules are in
+// web page's: the model's Next step card and its rest (`nextStepItems`), cut to three tiers. Pure. The rules are in
 // pod-docs/feature-details/toasts.md.
 
-import { autoMaySend, hashFor, listRuns, runName, runReplies, type Board, type BoardRepo, type RunReply, type RunSummary } from '@openaflow/model'
-import { nextSteps, type NextItem } from '@openaflow/web/next-step'
+import {
+  autoMaySend,
+  hashFor,
+  listRuns,
+  nextStepItems,
+  runName,
+  runReplies,
+  type Board,
+  type BoardRepo,
+  type NextStepItem,
+  type RunReply,
+  type RunSummary,
+} from '@openaflow/model'
 
 export type AttentionTier = 'blocked' | 'merge' | 'reply'
 export type AttentionItem = {
@@ -20,7 +31,7 @@ export type AttentionItem = {
 }
 
 const TIERS: readonly string[] = ['blocked', 'merge', 'reply'] satisfies AttentionTier[]
-const isAttention = (item: NextItem): item is NextItem & { tier: AttentionTier } => TIERS.includes(item.tier)
+const isAttention = (item: NextStepItem): item is NextStepItem & { tier: AttentionTier } => TIERS.includes(item.tier)
 
 /** A bad repo's row has nothing the human can act on from a toast. */
 const unreadable = (run: RunSummary) => run.state === 'error' || run.state === 'unsupported'
@@ -30,7 +41,7 @@ export function attentionItems(board: Board, now: number): AttentionItem[] {
   const items = new Map<string, AttentionItem>()
   for (const run of listRuns(board, now)) {
     const repo = board.repos.find((r) => r.id === run.repoId)
-    const steps = unreadable(run) ? undefined : nextSteps(run, repo, now)
+    const steps = unreadable(run) ? undefined : nextStepItems(run, repo, now)
     if (!repo || !steps) continue
     const found = [steps.card, ...steps.rest].filter(isAttention)
     for (const item of found) {
@@ -49,7 +60,7 @@ export function attentionItems(board: Board, now: number): AttentionItem[] {
  * send an old `fix-merged`, so that stays an item. The board won't send a stop again after its send failed to start, so
  * that stays an item too, as `failed:<key>`.
  */
-function replyKey(board: Board, repo: BoardRepo, item: NextItem, found: NextItem[], stop: RunReply | undefined, now: number): string | undefined {
+function replyKey(board: Board, repo: BoardRepo, item: NextStepItem, found: NextStepItem[], stop: RunReply | undefined, now: number): string | undefined {
   if (item.action.kind !== 'reply' || !stop) return undefined
   if (found.some((other) => other.action.kind === 'merge' && other.action.number === stop.pr)) return undefined
   const { target, rows } = item.action.panel

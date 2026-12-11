@@ -6,7 +6,7 @@ The Electron shell's notifier reads the live Board in the main process, so it wo
 
 ## How it works
 
-**Items.** For each run of `listRuns(board, now)`, take `card` plus `rest` of the web's `nextSteps`, and keep the tiers `blocked`, `merge`, and `reply`. `pending` and `info` never count. These cases give no item of their own:
+**Items.** For each run of `listRuns(board, now)`, take `card` plus `rest` of the model's `nextStepItems` (the same items the web's Next step card shows, without its chips), and keep the tiers `blocked`, `merge`, and `reply`. `pending` and `info` never count. These cases give no item of their own:
 
 - a reply on a PR that is already a merge item of that run
 - a `continue` on a run with auto-continue on and a session, because the board sends it itself. An old `fix-merged` is an item, because the board won't send it (`autoMaySend`)
@@ -59,7 +59,7 @@ flowchart TD
 ## Why it's this way
 
 - **The run in the toast's `launch`, not a table in memory.** A toast outlives the app run, and a file of ids would need its own cleanup. Trade-off: the shell writes the toast's XML itself, so it must escape the text and drop what XML can't hold: control characters, U+FFFE, U+FFFF, and a surrogate with no partner. One of these makes Windows refuse the whole toast, and the log reads `toast sent`, then `toast failed`.
-- **One rule set.** `attention.ts` imports `nextSteps`, `hashFor`, and `runName` from `@openaflow/web`. Turned down: a copy of the rules. Trade-off: the web package exports three pure subpaths, and the shell must import only those.
+- **One rule set.** `attention.ts` imports `nextStepItems`, `hashFor`, and `runName` from `@openaflow/model`, and the web page builds its card from the same `nextStepItems`. Turned down: a copy of the rules, and the shell importing web's own modules. Trade-off: the card's words (titles and details) live in the model; only the chips stay in web.
 - **`fetch`, not `EventSource`.** The main process has no `EventSource`, and `/api/events` needs only a loopback `Host`. So the shell never holds the token.
 - **Only three tiers.** `pending` entries aren't urgent enough to interrupt. Trade-off: a pending decision never toasts.
 - **Each item gets one try.** It is marked seen before its send, so a send that throws can't repeat on every tick.
@@ -109,3 +109,4 @@ To uninstall: Settings, Apps, Installed apps, OpenAFlow, Uninstall.
 - 2026-11-05 · fix-rename-open-aflow · renamed: a toast shows the app name Open AFlow, from the `Open AFlow.lnk` Start-menu shortcut and the app ID `com.alvionlabs.openaflow`.
 - 2026-11-11 · fix-toast-burst · fixed: repos added one by one sent up to 3 toasts each (15 for 5 repos), because only the app's first Board was the baseline. Now the first readable Board of each repo is its baseline, also for the PRs that `gh` first reads for it.
 - 2026-11-11 · fix-toast-burst review · fixed: a repo removed and added again sent a toast for each item that arrived while it was gone. Now its first readable Board after the return is its baseline again. A read error is not a leave.
+- 2026-12-10 · task-fix-wrong-way-imports · changed: the shell reads its items, run hash, and run name from `@openaflow/model`, not from web. No change to which toasts send.

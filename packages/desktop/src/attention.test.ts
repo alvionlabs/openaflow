@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildRepoModel, hashFor, listRuns, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
-import { nextSteps } from '@openaflow/web/next-step'
+import { buildRepoModel, hashFor, listRuns, nextStepItems, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
 import { loadFixture } from '../../model/test/load-fixture.ts'
 import { attentionItems } from './attention.ts'
 
@@ -262,7 +261,7 @@ describe('attention items', () => {
     const bare = (extra: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
     const card = (repo: BoardRepo) => {
       const row = listRuns(boardOf([repo]), NOW).find((r) => r.repoId === repo.id && r.plan === undefined)
-      return nextSteps(row, repo, NOW)?.card
+      return nextStepItems(row, repo, NOW)?.card
     }
 
     // The start card on a repo with no plan: no item.
@@ -275,7 +274,7 @@ describe('attention items', () => {
     expect(items(waiting)).toEqual([])
     // The waiting card on a plan run: no item either.
     const run = chess([manual, onlyQueue()], { agents: [engineer({ session: 'sess-x' })], hosted: [session()] })
-    expect(nextSteps(listRuns(boardOf([run]), NOW).find((r) => r.plan === PLAN), run, NOW)?.card.key).toBe('waiting:mark-1')
+    expect(nextStepItems(listRuns(boardOf([run]), NOW).find((r) => r.plan === PLAN), run, NOW)?.card.key).toBe('waiting:mark-1')
     expect(items(run)).toEqual([])
 
     // A hosted run's reply keeps its tier and its stop key: you type it in the terminal, so it still needs you.

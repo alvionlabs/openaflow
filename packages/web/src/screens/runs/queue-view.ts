@@ -2,10 +2,12 @@
 // The selected plan's own entries first, then the repo's entries that join no plan. Other plans'
 // entries show under their own run. Pure; WaitingOnYou.tsx is the glue.
 
-import { isAnswerable, triage, type BoardRepo, type QueueItem, type RunSummary } from '@openaflow/model'
+import { entryRows, waitingEntries, type BoardRepo, type EntryRow, type RunSummary } from '@openaflow/model'
 import type { AnswerState } from './answer-flow.ts'
-import { entryKind, type EntryKind } from './entry-kind.ts'
 import type { Chip, ChipClass } from './view.ts'
+
+// The entries and their words live in the model, since the desktop shell's toasts read the same list.
+export { ANSWER_WAITING, waitingEntries } from '@openaflow/model'
 
 /** A plan run's note: its Continue resumes /pod:code, which reads the answer. */
 export const ANSWER_NOTE = 'Answer here, then press Continue. pod reads it when the run continues.'
@@ -15,84 +17,18 @@ export const ANSWER_NOTE_NEXT_WAVE = 'Answer here. pod reads it when a /pod:code
 /** The answer form's note for the selected run. */
 export const answerNote = (selected: RunSummary): string =>
   selected.fix === undefined && selected.plan !== undefined ? ANSWER_NOTE : ANSWER_NOTE_NEXT_WAVE
-export const ANSWER_WAITING = 'Waiting for pod to read it.'
 
-export type WaitingRow = {
-  /** Unique within the list, even when two lines read the same. */
-  key: string
-  /** The entry's whole line, its identity for the answer route. */
-  line: string
-  chip: Chip
-  date?: string
-  route: string
-  /** The body as plain text: no bold, code ticks, or link syntax. */
-  body: string
-  /** The kind its body starts with (entry-kind.ts), and the words the row shows for it. */
-  kind: EntryKind
-  kindLabel: string
-  /** `body` without its kind prefix: what the row shows. */
-  text: string
-  /** Shows the Answer button. */
-  answerable: boolean
-  /** The board reads the entry as settled: the reason, shown as `Done: <reason>` with Close. */
-  done?: string
-  /** The entry's value in use, shown as the default with Keep; never with `done`. */
-  keep?: string
-  /** `Your answer: <answer>` on an answered entry. */
-  yourAnswer?: string
-  waiting?: string
-}
+/** A Waiting on you row: the model's row in words (`entryRows`), with its type chip. */
+export type WaitingRow = EntryRow & { chip: Chip }
 
 const TYPE_CLS: Record<string, ChipClass> = { BLOCKED: 's-bad', PENDING: 's-you', NOTE: 's-idle' }
 
 const typeChip = (type: string): Chip => ({ cls: TYPE_CLS[type] ?? 's-idle', label: type || 'ENTRY' })
 
-/** Markdown marks out, the words kept. */
-const plain = (text: string) =>
-  text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[*`]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-/** The entries waiting on you for this run, in list order. */
-export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined): QueueItem[] {
-  if (!repo || !selected || selected.repoId !== repo.id) return []
-  const plans = repo.model.plans
-  // A fix run's name and a repo row name no plan, so only unjoined entries show for them.
-  const own = selected.fix === undefined ? (plans.find((p) => p.slug === selected.plan)?.queue ?? []) : []
-  // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
-  const joined = new Set(plans.flatMap((p) => p.queue.map((e) => e.line)))
-  const unjoined = repo.model.queue.filter((e) => !joined.has(e.line))
-  return [...own, ...unjoined].filter((e) => e.needsYou)
-}
-
 export function waitingRows(repo: BoardRepo | undefined, selected: RunSummary | undefined): WaitingRow[] {
-  if (!repo) return []
-  return waitingEntries(repo, selected).map((e, i) => {
-    const body = plain(e.body)
-    const kind = entryKind(body)
-    const row: WaitingRow = {
-      key: `${i}:${e.line}`,
-      line: e.line,
-      chip: typeChip(e.type),
-      route: e.route.trim(),
-      body,
-      kind: kind.kind,
-      kindLabel: kind.label,
-      text: kind.text,
-      answerable: isAnswerable(e),
-    }
-    if (e.date !== undefined) row.date = e.date
-    const t = triage(repo, e)
-    if (t.done !== undefined) row.done = t.done
-    if (t.keep !== undefined) row.keep = t.keep
-    if (e.answer !== undefined) {
-      row.yourAnswer = `Your answer: ${e.answer}`
-      row.waiting = ANSWER_WAITING
-    }
-    return row
-  })
+  // entryRows maps waitingEntries one to one, so an entry and its row share an index.
+  const entries = waitingEntries(repo, selected)
+  return entryRows(repo, selected).map(({ key, line, ...rest }, i) => ({ key, line, chip: typeChip(entries[i]!.type), ...rest }))
 }
 
 /**
