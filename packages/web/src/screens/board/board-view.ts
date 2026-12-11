@@ -218,7 +218,7 @@ export function engineerFor(repo: BoardRepo, planSlug: string, sprint: string, c
   if (!plan) return undefined
   let best: AgentRun | undefined
   for (const a of repo.agents) {
-    if (!/engineer$/.test(a.type)) continue
+    if (!a.type.endsWith('engineer')) continue
     const role = roleOf(a, plan)
     if (role.kind !== 'slice' || role.sprint !== sprint || role.code !== code) continue
     if (!best || (a.startedAt ?? -Infinity) > (best.startedAt ?? -Infinity)) best = a

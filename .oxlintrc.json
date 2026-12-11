@@ -143,7 +143,6 @@
       // Pinned: style-only findings.
       "files": [
         "packages/desktop/src/session-ender.test.ts",  // step 6
-        "packages/web/src/screens/board/board-view.ts",  // step 5
         "packages/web/src/screens/runs/header/urgent-banner.test.ts"  // step 5
       ],
       "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
