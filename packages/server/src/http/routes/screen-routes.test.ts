@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { Board } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp } from '../app.ts'
-import { createScreenRoutes } from './screen-route.ts'
+import { createScreenRoutes } from './screen-routes.ts'
 import { createSessionStore, type StoredSession } from '../../sessions/session-store.ts'
 import { createSessionToken } from '../session-token.ts'
 

@@ -50,9 +50,6 @@ ignore:
   # kebab-case, because no one component name fits the file. Each such module is listed here.
   - packages/web/src/screens/runs/menu-parts.tsx
   - packages/web/src/theme/icons.tsx
-  # Refactor step 4 renames these to screen-routes.ts and screen-routes.test.ts.
-  - packages/server/src/http/routes/screen-route.ts
-  - packages/server/src/http/routes/screen-route.test.ts
   # Refactor step 5 renames these to runs-view.ts and engineer-view.ts, with their tests.
   - packages/web/src/screens/runs/view.ts
   - packages/web/src/screens/engineer/view.ts
