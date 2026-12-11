@@ -121,10 +121,7 @@
       "files": [
         "packages/desktop/src/real-session.test.ts",  // step 6
         "packages/desktop/src/real-terminal-tab.test.ts",  // step 6
-        "packages/desktop/src/windows-jobs.test.ts",  // step 6
-        "packages/server/src/http/routes/action-routes.test.ts",  // step 4
-        "packages/server/src/auto-continue/auto-continue.test.ts",  // step 4
-        "packages/server/src/http/routes/resume-routes.test.ts"  // step 4
+        "packages/desktop/src/windows-jobs.test.ts"  // step 6
       ],
       "rules": { "no-unused-vars": "off" }
     },

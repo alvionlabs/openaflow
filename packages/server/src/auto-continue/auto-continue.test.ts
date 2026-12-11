@@ -512,12 +512,8 @@ const NEXT_SPRINT_DONE: Stop = {
 }
 /** Wave 2's PR open: `continue` after your merge (not sendable). */
 const WAVE_WAITING: Stop = { sprints: [['one', 'active']], docs: { one: PUSHED }, prs: [gh(7, 'open')] }
-/** Wave 2's PR merged: `continue`, key `wave-merged:7`. */
-const WAVE_MERGED: Stop = { sprints: [['one', 'active']], docs: { one: PUSHED }, prs: [gh(7, 'merged')] }
 /** No sprint started: `go`, key `not-started:alpha`. */
 const FRESH: Stop = { sprints: [['one', 'planned'], ['two', 'planned']] }
-/** Sprint one in progress with work left: no reply at all. */
-const WORKING: Stop = { sprints: [['one', 'active']], docs: { one: [[1, 'A1', '', 'in progress']] } }
 
 let seq = 0
 function agent(over: Partial<AgentRun>): AgentRun {

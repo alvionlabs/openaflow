@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ActionEntry, Board, GhStatus, MergePreview, MergeResult, NewActionEntry } from '@openaflow/model'
+import type { ActionEntry, GhStatus, MergePreview, MergeResult, NewActionEntry } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createActionRoutes } from './action-routes.ts'
 import { createApp } from '../app.ts'

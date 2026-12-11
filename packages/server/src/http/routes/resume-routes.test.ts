@@ -535,15 +535,8 @@ const PUSHED: BoardRow[] = [
 
 /** Sprint one done, two not drafted yet: `continue`, key `sprint-done:one`. */
 const SPRINT_DONE: Stop = { sprints: [['one', 'done'], ['two', 'planned']], docs: { one: [[1, 'A1', 'merged', 'done']] } }
-/** Sprints one and two done, three next: `continue`, key `sprint-done:two`. */
-const NEXT_SPRINT_DONE: Stop = {
-  sprints: [['one', 'done'], ['two', 'done'], ['three', 'planned']],
-  docs: { one: [[1, 'A1', 'merged', 'done']], two: [[1, 'B1', 'merged', 'done']] },
-}
 /** Wave 2's PR open: `continue` after your merge (not sendable). */
 const WAVE_WAITING: Stop = { sprints: [['one', 'active']], docs: { one: PUSHED }, prs: [gh(7, 'open')] }
-/** Wave 2's PR merged: `continue`, key `wave-merged:7`. */
-const WAVE_MERGED: Stop = { sprints: [['one', 'active']], docs: { one: PUSHED }, prs: [gh(7, 'merged')] }
 /** No sprint started: `go`, key `not-started:alpha`. */
 const FRESH: Stop = { sprints: [['one', 'planned'], ['two', 'planned']] }
 const HALT = '- `[2026-10-22 · BLOCKED · orchestrator → human · plan: alpha]` Halted at gate 1. **Resolution:** pending'
