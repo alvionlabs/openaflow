@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildFixPipeline, listRuns, type Board, type RunSummary } from '@openaflow/model'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
-import { eventSource } from './api-transport.ts'
-import { createBoardStream, healthProbe, type StreamState } from './board-stream.ts'
+import { openBoardStream } from './board-client.ts'
+import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
 import { backHash, followRepoId, nextBack, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
@@ -14,15 +14,10 @@ export function App() {
   const [hash, setHash] = useState(() => window.location.hash)
 
   useEffect(() => {
-    const s = createBoardStream(
-      eventSource(),
-      (b) => {
-        setBoard(b)
-        setNow(Date.now())
-      },
-      setStream,
-      { probe: () => healthProbe() },
-    )
+    const s = openBoardStream((b) => {
+      setBoard(b)
+      setNow(Date.now())
+    }, setStream)
     return () => s.stop()
   }, [])
   useEffect(() => startClock(setNow), [])
