@@ -142,8 +142,7 @@
     {
       // Pinned: style-only findings.
       "files": [
-        "packages/desktop/src/session-ender.test.ts",  // step 6
-        "packages/web/src/screens/runs/header/urgent-banner.test.ts"  // step 5
+        "packages/desktop/src/session-ender.test.ts"  // step 6
       ],
       "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
     }

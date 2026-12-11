@@ -266,11 +266,11 @@ describe('urgent banner css', () => {
     for (const r of all) {
       for (const [p, v] of Object.entries(decls(r.body))) {
         // A layer copies the card it sits behind.
-        if (r.selectors.includes('.urgent-layer') && (/^background/.test(p) || p === 'border')) {
+        if (r.selectors.includes('.urgent-layer') && (p.startsWith('background') || p === 'border')) {
           expect(v, `.urgent-layer ${p}`).toBe('inherit')
           continue
         }
-        if (/^background/.test(p) || /^border(-(top|right|bottom|left))?(-color)?$/.test(p)) expect(v, `${r.selectors.join(',')} ${p}`).toMatch(/^(var\(--bg\)|1px solid var\(--border-strong\)|color-mix\(in srgb, var\(--tone\) \d+%, (var\(--bg\)|transparent)\))$/)
+        if (p.startsWith('background') || /^border(-(top|right|bottom|left))?(-color)?$/.test(p)) expect(v, `${r.selectors.join(',')} ${p}`).toMatch(/^(var\(--bg\)|1px solid var\(--border-strong\)|color-mix\(in srgb, var\(--tone\) \d+%, (var\(--bg\)|transparent)\))$/)
       }
     }
     // The quiet text button: the label in --fg (base quiet is muted), no box until hover.
