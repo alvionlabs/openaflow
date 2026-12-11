@@ -1,5 +1,5 @@
 // Adding a repo: the POST to /api/repos and the error word as a sentence. The
-// Add repo flow (screens/runs/add-repo-flow.ts) drives them.
+// Add repo flow (screens/runs/repo-actions/add-repo-flow.ts) drives them.
 
 import { NEED_RELOAD, RELOAD, RESTARTED, type ActionDeps } from './actions-client.ts'
 import { apiFetch } from './api-transport.ts'

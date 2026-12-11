@@ -41,7 +41,7 @@ const style = (css: string, sel: string, media: (m?: string) => boolean = (m) =>
   Object.assign({}, ...rules(css).filter((r) => media(r.media) && r.selectors.includes(sel)).map((r) => decls(r.body))) as Record<string, string>
 
 const base = () => read('..', '..', 'theme', 'base.css')
-const menu = () => read('menu.css')
+const menu = () => read('header', 'menu.css')
 const runs = () => read('runs.css')
 
 describe('danger style', () => {

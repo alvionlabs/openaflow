@@ -192,7 +192,7 @@ describe('tokens', () => {
   })
 
   it('Remove repo stays 4.5 to 1 on its hover, focus, and press tints', () => {
-    const menuCss = stripComments(readFileSync(join(srcDir, 'screens/runs/menu.css'), 'utf8'))
+    const menuCss = stripComments(readFileSync(join(srcDir, 'screens/runs/header/menu.css'), 'utf8'))
     const percents = [...menuCss.matchAll(/color-mix\(in srgb, var\(--danger\) (\d+)%, transparent\)/g)].map((m) => Number(m[1]))
     expect(percents.length).toBeGreaterThanOrEqual(2)
     const hex = (n: number) => Math.round(n).toString(16).padStart(2, '0')

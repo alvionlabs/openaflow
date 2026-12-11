@@ -3,10 +3,10 @@ import { buildFixPipeline, buildPipeline, buildRepoModel, listRuns, type AgentRu
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
-import { LogTab } from './LogTab.tsx'
-import { DESKTOP_TERMINAL, nextSteps, type NextItem } from './next-step.ts'
+import { LogTab } from './log/LogTab.tsx'
+import { DESKTOP_TERMINAL, nextSteps, type NextItem } from './flow/next-step.ts'
 import { RunsScreen } from './RunsScreen.tsx'
-import { WaitingTab } from './WaitingTab.tsx'
+import { WaitingTab } from './waiting/WaitingTab.tsx'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -241,7 +241,7 @@ describe('tab panels', () => {
 
 describe('answer form', () => {
   it('shows the full entry text above the answer box when given', async () => {
-    const { AnswerForm } = await import('./AnswerForm.tsx')
+    const { AnswerForm } = await import('./waiting/AnswerForm.tsx')
     const state = { kind: 'editing', seq: 1, target: { repoId: 'chess', line: 'x' }, text: '' } as const
     const flow = { open() {}, type() {}, save() {}, cancel() {}, key() {} } as unknown as Parameters<typeof AnswerForm>[0]['flow']
     const body = 'gate 3 auto-merge-fail: wave PR https://github.com/o/r/pull/9 has no passing CI and the whole story'

@@ -622,7 +622,7 @@ describe('runs.css log tab', () => {
  * shared controls in base.css. Screens 2 and 3 have their own files.
  */
 describe('spacing scale', () => {
-  const SCREEN_ONE = ['runs.css', 'tabs.css', 'menu.css', 'urgent-banner.css', '../../theme/base.css']
+  const SCREEN_ONE = ['runs.css', 'tabs.css', 'header/menu.css', 'header/urgent-banner.css', '../../theme/base.css']
   const SPACING = /^(padding|margin|gap|row-gap|column-gap)(-[a-z-]+)?$/
   /**
    * Values off the 4 px scale on purpose, each with its reason. 2 px is the tight-row allowance: the
@@ -663,7 +663,7 @@ describe('spacing scale', () => {
 
   it('reads the rules inside @container blocks too', () => {
     // The urgent banner's narrow layout sits in @container blocks: the check must see its gap.
-    const urgent = rules(stripComments(readFileSync(join(here, 'urgent-banner.css'), 'utf8')))
+    const urgent = rules(stripComments(readFileSync(join(here, 'header/urgent-banner.css'), 'utf8')))
     expect(urgent.filter((r) => r.media?.startsWith('@container') && decls(r.body).gap !== undefined).map((r) => decls(r.body).gap)).toContain('8px 12px')
   })
 
@@ -680,7 +680,7 @@ describe('spacing scale', () => {
       ['.other-list li', 1280],
       ['.flow-fold', 375],
     ]
-    const menu = rules(stripComments(readFileSync(join(here, 'menu.css'), 'utf8')))
+    const menu = rules(stripComments(readFileSync(join(here, 'header/menu.css'), 'utf8')))
     const pads = boxes.map(([sel, width]) => [sel, stylesAt(width).get(sel)?.['padding'] ?? ''])
     pads.push(['.mi', decls(menu.find((r) => r.selectors.includes('.mi'))?.body ?? '')['padding'] ?? ''])
     for (const [sel, pad] of pads) {
@@ -714,7 +714,7 @@ describe('spacing scale', () => {
   })
 
   it('opens the ⋯ menu 8 px under its trigger', () => {
-    const menu = rules(stripComments(readFileSync(join(here, 'menu.css'), 'utf8')))
+    const menu = rules(stripComments(readFileSync(join(here, 'header/menu.css'), 'utf8')))
     expect(menu.find((r) => r.selectors.includes('.bar-menu-panel'))?.body).toMatch(/top:\s*calc\(100% \+ 8px\)/)
   })
 })

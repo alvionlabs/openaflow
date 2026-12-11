@@ -18,8 +18,8 @@ import {
 } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
-import type { NextStatus } from './next-step.ts'
-import { runName } from './plan-view.ts'
+import type { NextStatus } from './flow/next-step.ts'
+import { runName } from './flow/plan-view.ts'
 import { toggleTab, type Tab } from './tab-memory.ts'
 
 export type ChipClass = 's-run' | 's-ok' | 's-you' | 's-bad' | 's-idle'

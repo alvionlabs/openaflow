@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { HostedSession } from '@openaflow/model'
 import { hashFor } from '../../selection.ts'
 import { readTab, saveTab, shownTab, TAB_KEY, tabRequest, tabsFor, toggleTab, type TabStorage } from './tab-memory.ts'
-import { hasTerminalTab } from './terminal-tab.ts'
+import { hasTerminalTab } from './terminal/terminal-tab.ts'
 
 /** A plain-object storage; `fail` makes each call throw, as a browser with blocked site data does. */
 function store(initial: Record<string, string> = {}, fail = false): TabStorage & { data: Record<string, string> } {

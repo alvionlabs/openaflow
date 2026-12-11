@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { autoSends, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { buildWaveBoard } from '../board/board-view.ts'
-import { elsewhere } from './elsewhere.ts'
-import { nextSteps } from './next-step.ts'
-import { entryKind } from './entry-kind.ts'
-import { waitGroups } from './waiting-tab.ts'
+import { elsewhere } from './header/elsewhere.ts'
+import { nextSteps } from './flow/next-step.ts'
+import { entryKind } from './waiting/entry-kind.ts'
+import { waitGroups } from './waiting/waiting-tab.ts'
 import { groupChip, nextStatus } from './view.ts'
 
 // One plan, one fixture, five views. The run flow, the sidebar, the Log tab, the Next step card and the wave
