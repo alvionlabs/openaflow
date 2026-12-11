@@ -6,8 +6,7 @@
   "exports": {
     "./next-step": "./src/screens/runs/next-step.ts",
     "./selection": "./src/selection.ts",
-    "./plan-view": "./src/screens/runs/plan-view.ts",
-    "./terminal-link": "./src/terminal-link.ts"
+    "./plan-view": "./src/screens/runs/plan-view.ts"
   },
   "scripts": {
     "dev": "vite",

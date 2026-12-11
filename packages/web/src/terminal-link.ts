@@ -1,10 +1,11 @@
 // The page's side of the terminal link (host-core §4 and §5). Plain TypeScript: the Terminal tab gives it
 // handlers that write to xterm. One port serves every open session.
 
+import { PAGE_BEAT_MS } from '@openaflow/model'
 import type { TerminalBridge } from './desktop-bridge.ts'
 
-/** How often the page beats on its port. The same value as `PAGE_BEAT_MS` in the pty host's protocol.ts. */
-export const PAGE_BEAT_MS = 5_000
+// The beat lives in the model, so the desktop shell checks the page's own value against the pty host's.
+export { PAGE_BEAT_MS }
 
 export type TerminalHandlers = {
   /** The screen as it was; no ack. */

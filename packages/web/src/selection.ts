@@ -11,10 +11,10 @@
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
-import type { RunSummary } from '@openaflow/model'
+import { LIVE_TICK_MS, type RunSummary } from '@openaflow/model'
 
-/** How often live minutes recompute without a new Board. */
-export const LIVE_TICK_MS = 30_000
+// The tick lives in the model, so the desktop shell's toast check keeps the page's pace.
+export { LIVE_TICK_MS }
 
 export type View = 'pipeline' | 'board' | 'agent'
 export type RouteKey = { repoId: string; plan?: string; view: View; slice?: string; agent?: string }

@@ -1,8 +1,7 @@
 // The toast rules and the tray dot's value, from the Boards the stream hands in. The seen set lasts the
 // app run and only grows, so nothing sends twice. The rules are in pod-docs/feature-details/toasts.md.
 
-import type { Board, BoardRepo, GhRead, PrStatus } from '@openaflow/model'
-import { LIVE_TICK_MS } from '@openaflow/web/selection'
+import { LIVE_TICK_MS, type Board, type BoardRepo, type GhRead, type PrStatus } from '@openaflow/model'
 import { attentionItems, type AttentionItem, type AttentionTier } from './attention.ts'
 
 /** Up to this many new items in one pass each get a toast. */

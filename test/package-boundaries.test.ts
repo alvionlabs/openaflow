@@ -37,9 +37,6 @@ const WRONG_WAY: Pin[] = [
   // desktop reaches into web and server internals. Later refactor steps remove these.
   ...pins('packages/desktop/src/attention.ts', '@openaflow/web/next-step', '@openaflow/web/plan-view', '@openaflow/web/selection'),
   ...pins('packages/desktop/src/attention.test.ts', '@openaflow/web/next-step', '@openaflow/web/selection'),
-  ...pins('packages/desktop/src/notifier.ts', '@openaflow/web/selection'),
-  ...pins('packages/desktop/src/notifier.test.ts', '@openaflow/web/selection'),
-  ...pins('packages/desktop/src/terminal-port.test.ts', '@openaflow/web/terminal-link'),
 ]
 
 // Relative imports that leave their package today, by importing file and specifier. Later refactor steps remove them.
