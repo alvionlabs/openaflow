@@ -800,8 +800,17 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
   const psArgs = (out: string, go?: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(dir, 'breakaway.ps1'), out, ...(go ? [go] : [])]
   /** The breakaway script's answer; a started PING is left to the cleanup. */
   async function breakawayAnswer(out: string) {
-    await waitFor(() => existsSync(out) && readFileSync(out, 'utf8').trim() !== '', 'the breakaway try', 30_000)
-    const answer = readFileSync(out, 'utf8').trim()
+    // PowerShell's Set-Content holds the file locked while it writes: a read then fails with EBUSY, so poll again.
+    const read = () => {
+      try {
+        return existsSync(out) ? readFileSync(out, 'utf8').trim() : ''
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EBUSY') return ''
+        throw err
+      }
+    }
+    let answer = ''
+    await waitFor(() => (answer = read()) !== '', 'the breakaway try', 30_000)
     const started = /^started (\d+)$/.exec(answer)
     if (started) pids.push(Number(started[1]))
     return { answer, pid: started ? Number(started[1]) : 0 }
