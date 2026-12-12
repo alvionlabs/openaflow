@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { projectDirName } from '@openaflow/server/testing'
-import { bundleDesktop } from '../src/bundle-desktop.ts'
+import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')

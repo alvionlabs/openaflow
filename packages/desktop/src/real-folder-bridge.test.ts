@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { launchHarness } from '../test/electron-harness.ts'
-import { bundleDesktop } from './bundle-desktop.ts'
+import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 // The folder bridge in real Electron: the real window, preload, and IPC. Only the native dialog is a stand-in
 // (test/bridge-probe-main.ts), because automation can't answer it. Temp folders only. `pnpm test:electron` runs

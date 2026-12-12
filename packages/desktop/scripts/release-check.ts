@@ -12,7 +12,7 @@ import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractFile } from '@electron/asar'
-import { LINUX_UPDATE_FILE } from '../src/build-config.ts'
+import { LINUX_UPDATE_FILE } from './build-config.ts'
 import {
   appImagePlace,
   checkNoPodDocs,
@@ -31,8 +31,8 @@ import {
   unpackAppImage,
   waitForHealth,
   withInstallLock,
-} from '../src/install-check.ts'
-import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, runTag, tagArgsFromEnv } from '../src/release-rules.ts'
+} from './install-check.ts'
+import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, runTag, tagArgsFromEnv } from './release-rules.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** The built workflow the packaged copy must match, `.gitkeep` files and empty folders included. */

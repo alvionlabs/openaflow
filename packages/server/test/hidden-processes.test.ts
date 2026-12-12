@@ -20,7 +20,7 @@ const SPREADS = ['...opts', '...options']
  * Files that start the app's own windowed exe. It has no console to open, and `windowsHide` starts it with SW_HIDE,
  * which Windows applies to its first ShowWindow: the window never shows. Only here may a call say `windowsHide: false`.
  */
-const WINDOWED = ['packages/desktop/src/install-check.ts', 'packages/desktop/src/real-toast.test.ts']
+const WINDOWED = ['packages/desktop/scripts/install-check.ts', 'packages/desktop/src/real-toast.test.ts']
 
 /** The names a file imports from `child_process`, in an import line or a helper's text. */
 function startNames(text: string): string[] {
@@ -94,7 +94,7 @@ describe('every process start hides its window', () => {
 
   test("the install proof starts the app's exe with its window able to show", () => {
     // Hidden, the proof's window check times out on a sound app, and its check that a login start shows no window means nothing.
-    const text = readFileSync(join(ROOT, 'packages/desktop/src/install-check.ts'), 'utf8')
+    const text = readFileSync(join(ROOT, 'packages/desktop/scripts/install-check.ts'), 'utf8')
     expect(text).toMatch(/spawn\(join\(place\.installDir, EXE_NAME\), args, \{[^}]*windowsHide: false[^}]*\}\)/)
   })
 })

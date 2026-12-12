@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { projectDirName } from '@openaflow/server/testing'
-import { bundleDesktop } from './bundle-desktop.ts'
+import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 // The real exit proof: Electron's own exe, the real server bundle, a real resume through the route, and
 // fake-claude.mjs behind a claude.cmd. Temp folders only. Every kill here is by a process ID this test recorded,

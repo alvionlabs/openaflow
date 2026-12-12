@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Configuration } from 'electron-builder'
 import manifest from '../package.json' with { type: 'json' }
-import { APP_ID, APP_NAME } from './app/shell-config.ts'
-import { RELEASE_REPO } from './updates/update-sequence.ts'
+import { APP_ID, APP_NAME } from '../src/app/shell-config.ts'
+import { RELEASE_REPO } from '../src/updates/update-sequence.ts'
 
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 const NODE_PTY_LINK = join(PACKAGE_DIR, '..', 'pty-host', 'node_modules', 'node-pty')

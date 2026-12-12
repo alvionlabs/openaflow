@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildRepoModel, LIVE_TICK_MS, type AgentRun, type Board, type BoardRepo, type GhRead, type PrStatus } from '@openaflow/model'
 import { loadFixture } from '@openaflow/model/testing'
-import { bundleDesktop } from '../bundle-desktop.ts'
+import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { createNotifier, type Toast } from './notifier.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))

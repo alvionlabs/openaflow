@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { bundleDesktop } from './bundle-desktop.ts'
+import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 import { LOG_FILE } from './app/shell-log.ts'
 import { APP_ID } from './app/shell-config.ts'
 

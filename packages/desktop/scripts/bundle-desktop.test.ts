@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { bundleDesktop } from './bundle-desktop.ts'
 
-const here = dirname(fileURLToPath(import.meta.url))
+const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
 
 describe('bundleDesktop', () => {
   let dir: string
@@ -19,7 +19,7 @@ describe('bundleDesktop', () => {
 
   test('bundles the main process', async () => {
     const outfile = join(dir, 'main.cjs')
-    const { externalImports } = await bundleDesktop({ entry: join(here, 'main.ts'), outfile })
+    const { externalImports } = await bundleDesktop({ entry: join(SRC, 'main.ts'), outfile })
 
     expect(existsSync(outfile)).toBe(true)
     expect(externalImports).toContain('electron')
@@ -41,7 +41,7 @@ describe('bundleDesktop', () => {
   test('preload bundle', async () => {
     // pnpm build's second entry, from scripts/bundle.ts.
     const outfile = join(dir, 'preload.cjs')
-    const { externalImports } = await bundleDesktop({ entry: join(here, 'window', 'preload-main.ts'), outfile })
+    const { externalImports } = await bundleDesktop({ entry: join(SRC, 'window', 'preload-main.ts'), outfile })
     // Sandboxed: no Node builtin, only Electron's own require.
     expect(externalImports).toEqual(['electron'])
     const text = readFileSync(outfile, 'utf8')
@@ -54,7 +54,7 @@ describe('bundleDesktop', () => {
 
   test('a default bundle has no test feed', async () => {
     const outfile = join(dir, 'main.cjs')
-    const { externalImports } = await bundleDesktop({ entry: join(here, 'main.ts'), outfile })
+    const { externalImports } = await bundleDesktop({ entry: join(SRC, 'main.ts'), outfile })
     const text = readFileSync(outfile, 'utf8')
     expect(text).not.toContain('OPENAFLOW_UPDATE_TEST')
     // The file a test build reads. Nothing of the test feed stays.
@@ -67,7 +67,7 @@ describe('bundleDesktop', () => {
 
   test('a test bundle has the test feed', async () => {
     const outfile = join(dir, 'main.cjs')
-    const { externalImports } = await bundleDesktop({ entry: join(here, 'main.ts'), outfile, testFeed: true })
+    const { externalImports } = await bundleDesktop({ entry: join(SRC, 'main.ts'), outfile, testFeed: true })
     const text = readFileSync(outfile, 'utf8')
     expect(text).toContain('OPENAFLOW_UPDATE_TEST_FEED')
     expect(text).toContain('OPENAFLOW_UPDATE_TEST_ANSWER')
@@ -78,7 +78,7 @@ describe('bundleDesktop', () => {
 
   test('test hooks exist only in a test-hooks bundle', async () => {
     const plain = join(dir, 'main.cjs')
-    await bundleDesktop({ entry: join(here, 'main.ts'), outfile: plain })
+    await bundleDesktop({ entry: join(SRC, 'main.ts'), outfile: plain })
     const text = readFileSync(plain, 'utf8')
     expect(text).not.toContain('__openaflowTest')
     // The quit answer hook: only in a test-hooks bundle. Every other build shows the native box.
@@ -90,7 +90,7 @@ describe('bundleDesktop', () => {
     expect(text).toContain('terminal host ready')
 
     const hooked = join(dir, 'hooked.cjs')
-    const { externalImports } = await bundleDesktop({ entry: join(here, 'main.ts'), outfile: hooked, testHooks: true })
+    const { externalImports } = await bundleDesktop({ entry: join(SRC, 'main.ts'), outfile: hooked, testHooks: true })
     const hookedText = readFileSync(hooked, 'utf8')
     expect(hookedText).toContain('__openaflowTest')
     expect(hookedText).toContain('hostPid')

@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPackage, extractAll } from '@electron/asar'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { builderOptions } from './build-config.ts'
-import { APPIMAGE_ROOT_PREFIX, machineState, processesUnder, proofLastLine, refuseRealInstall, stateDiff, withInstallLock, type MachineState } from './install-check.ts'
+import { builderOptions } from '../scripts/build-config.ts'
+import { APPIMAGE_ROOT_PREFIX, machineState, processesUnder, proofLastLine, refuseRealInstall, stateDiff, withInstallLock, type MachineState } from '../scripts/install-check.ts'
 
 // The release check's own proof: a real `pnpm package` in a temp folder, then `pnpm release:check` on that build and
 // on builds that must fail. Windows: three bad installers. Linux: a bad sha512, a missing file, and a test-hooks

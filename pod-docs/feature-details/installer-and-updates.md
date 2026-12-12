@@ -34,7 +34,7 @@ flowchart TD
 
 **Example.** A proof installs 0.1.0 and serves 0.1.1 from `http://127.0.0.1:3111/`. The app finds it and logs the ask. On `restart`, it stops the server and quits. About 25 s after the feed's answer, the same install folder runs 0.1.1 (Windows reports `0.1.1.0`) and health answers. A detached `fake-claude` run (a resumed `-p` run, not a hosted session), `config.json`, and the Start at login value all stay.
 
-**Logic lives in:** `packages/desktop/src/build-config.ts`, `src/updates/update-sequence.ts`, `release-rules.ts`, `install-check.ts`, and `.github/workflows/release.yml`.
+**Logic lives in:** `packages/desktop/src/updates/update-sequence.ts`; `packages/desktop/scripts/build-config.ts`, `release-rules.ts`, and `install-check.ts`; and `.github/workflows/release.yml`.
 
 ## Why it's this way
 

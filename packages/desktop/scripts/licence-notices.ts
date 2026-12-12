@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
-import { APP_NAME } from './app/shell-config.ts'
+import { APP_NAME } from '../src/app/shell-config.ts'
 
 export type BundleMeta = { workingDir: string; metafile: { inputs: Record<string, unknown>; outputs: Record<string, unknown> } }
 export type NoticeExtra = { title: string; text: string }
