@@ -114,7 +114,8 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
   /** Flushes that wait for `flushed`. Each ends at the answer, its own time limit, a crash, or the stop. */
   const flushes = new Set<() => void>()
   const endFlushes = () => {
-    for (const done of [...flushes]) done()
+    // Each done deletes itself. A Set's loop still visits every entry not yet visited, and no done adds one.
+    for (const done of flushes) done()
   }
   /** Requests that wait for a ready host. Each posts and registers its answer on the run it gets. */
   let waiting: { send(r: Run): void; reject(err: Error): void }[] = []
@@ -124,6 +125,7 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
   let unresponsiveTimer: ReturnType<typeof setTimeout> | undefined
 
   const emit = (e: StarterEvent) => {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     for (const fn of [...listeners]) fn(e)
   }
   const clearTimers = () => {

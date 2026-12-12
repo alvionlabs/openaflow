@@ -52,6 +52,7 @@ function setup() {
   const relay = startTerminalRelay({ server, starter, roster, log })
   const stop = () => relay.stop()
   const ask = (op: Record<string, unknown>) => {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     for (const fn of [...listeners]) fn({ type: TERMINAL_MESSAGE, ...op }, (m) => out.push({ via: 'reply', m }))
   }
   const host = () => {
@@ -210,6 +211,7 @@ describe('the terminal relay', () => {
     s.ready()
     // Not the terminal type: the server's ready and anything else pass with no line.
     for (const other of [undefined, null, 7, 'start', [], {}, { type: 'openaflow:ready', port: 3110 }, { type: 'other', op: 'start' }]) {
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
       for (const fn of [...s.listeners]) fn(other, () => s.out.push({ via: 'reply', m: 'answered' }))
     }
     expect(s.log).not.toHaveBeenCalled()

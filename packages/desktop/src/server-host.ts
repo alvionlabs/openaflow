@@ -108,6 +108,7 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
       return
     }
     failure = tail
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     for (const fn of [...failedListeners]) fn(failure)
   }
 
@@ -129,6 +130,7 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
       if (current === p) post(p, m)
     }
     p.onMessage((m) => {
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
       if (current === p) for (const fn of [...messageListeners]) fn(m, reply)
       const ready = readyOf(m)
       if (ready === undefined || sawReady || current !== p || stopping) return
@@ -139,6 +141,7 @@ export function createServerHost(o: { fork(): ServerProcess }): ServerHost {
       stableTimer = setTimeout(() => {
         restartLeft = true
       }, STABLE_MS)
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
       for (const fn of [...readyListeners]) fn(ready.port)
     })
     p.onExit(() => {

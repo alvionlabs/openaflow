@@ -112,18 +112,6 @@
       "rules": { "no-unsafe-optional-chaining": "off" }
     },
     {
-      // Pinned: style-only findings, no behavior change. A spread over a live Map or Set can be a needed snapshot, so
-      // each one needs a read before it goes.
-      "files": [
-        "packages/desktop/src/pty-host-starter.ts",  // step 6
-        "packages/desktop/src/server-host.ts",  // step 6
-        "packages/desktop/src/session-roster.ts",  // step 6
-        "packages/desktop/src/terminal-port.test.ts",  // step 6
-        "packages/desktop/src/terminal-relay.test.ts"  // step 6
-      ],
-      "rules": { "unicorn/no-useless-spread": "off" }
-    },
-    {
       // Pinned: style-only findings.
       "files": [
         "packages/desktop/src/session-ender.test.ts"  // step 6

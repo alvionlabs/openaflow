@@ -41,6 +41,7 @@ function fakeStarter(initial: StarterState) {
       if (e.type === 'unresponsive') s.current = 'unresponsive'
       if (e.type === 'crashed') s.current = 'starting'
       if (e.type === 'failed') s.current = 'failed'
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
       for (const fn of [...listeners]) fn(e)
     },
   }

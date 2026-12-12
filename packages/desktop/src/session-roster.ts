@@ -96,7 +96,7 @@ export function createSessionRoster(o: RosterOptions): SessionRoster {
     }
     await Promise.all(runs)
     // A late pid, a lost sweep, or a server sweep that began meanwhile.
-    while (inflight.size > 0) await Promise.all([...inflight])
+    while (inflight.size > 0) await Promise.all(inflight)
   }
 
   return {
