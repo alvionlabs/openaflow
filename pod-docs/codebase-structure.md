@@ -28,7 +28,17 @@ OpenAFlow (repo `alvionlabs/openaflow`) is a local web app that shows every pod 
   - `lifecycle/`: how the process stops: the parent link and the Ctrl+C drain.
   - `test/` (beside `src/`): the tests that span many folders (`repo-id-clash`, `hidden-processes`, `clean-stop`, `no-terminal`, `license`), the bundler's test, and `fake-claude.mjs`.
   - `scripts/` (beside `src/`): `bundle.ts` and the production bundler it runs, `bundle-app.ts`, which bundles `src/main-production.ts`. Nothing in `src/` imports it.
-- `web` (packages/web) — `@openaflow/web`: React + Vite single-page app, the desktop app's interface and the agents' test bench (no PWA manifest). Screen 1 (a full-height sidebar with the title, the runs list, and `Add repo`, which opens a modal with a path field, plus Browse… in the desktop app (the system folder dialog through `desktop-bridge`, which fills the field); and the selected run's header with the ⋯ menu, the run's flow, the Next step card, and Waiting and Log tabs) reads the Board over `/api/events` and runs it through the model's `listRuns` and `buildPipeline`. Screen 2, the wave board (`screens/board`), builds on the same pipeline log; the URL hash picks the run, the view, and an open slice (`selection`). Screen 3, the engineer view (`screens/engineer`), sits under the board when a slice is open and fetches its engineer's tool timeline (`timeline-loader`) each time the agent's `lastAt` moves on the Board. Logic lives in tested `.ts` modules (`board-stream`, `selection`, `add-repo`, `timeline-loader`, each screen's `view.ts` or `board-view.ts`, and screen 1's `next-step` (the model's `nextStepItems` with the page's chips), `plan-view`, `tab-memory`, `add-repo-flow`, and `desktop-bridge`); components are glue. See `pod-docs/feature-details/wave-board.md` and `engineer-view.md`. Screen CSS uses only the theme's tokens.
+- `web` (packages/web) — `@openaflow/web`: React + Vite single-page app, the desktop app's interface and the agents' test bench (no PWA manifest). Screen 1 (a full-height sidebar with the title, the runs list, and `Add repo`, which opens a modal with a path field, plus Browse… in the desktop app (the system folder dialog through `desktop-bridge`, which fills the field); and the selected run's header with the ⋯ menu, the run's flow, the Next step card, and Waiting and Log tabs) reads the Board over `/api/events` and runs it through the model's `listRuns` and `buildPipeline`. Screen 2, the wave board (`screens/board`), builds on the same pipeline log; the URL hash picks the run, the view, and an open slice (`selection`). Screen 3, the engineer view (`screens/engineer`), sits under the board when a slice is open and fetches its engineer's tool timeline (`timeline-loader`) each time the agent's `lastAt` moves on the Board. Logic lives in tested `.ts` modules (`board-stream`, `selection`, `add-repo`, `timeline-loader`, each screen's view-model (`runs-view.ts`, `engineer-view.ts`, or `board-view.ts`), and screen 1's `next-step` (the model's `nextStepItems` with the page's chips), `plan-view`, `tab-memory`, `add-repo-flow`, and `desktop-bridge`); components are glue. See `pod-docs/feature-details/wave-board.md` and `engineer-view.md`. Screen CSS uses only the theme's tokens.
+  Screen 1's `screens/runs/` is grouped by part of the screen. Files keep their full names inside a folder, and each test sits beside its file. Each part's CSS sits beside its component, which imports it (`list/runs-list.css` from `RunsList.tsx`). The import order sets the cascade, because Vite joins CSS in that order. The screen's CSS tests read every file in that order through `screen-css.ts`:
+  - root: `RunsScreen.tsx`, which wires the parts; the screen's view-model `runs-view.ts`; `runs.css`; the tab panels' `tabs.css` (the Log and Waiting tabs import it); the parts that other screens use too (`Chip.tsx`, `DocTitle.tsx`); the open tab's memory (`tab-memory.ts`); and the tests that span many folders (`runs-screen`, `tab-panels`, `run-state-agreement`, `runs-css`, `remove-css`, and their helper `screen-css.ts`). Those tests stay at the root, not in a `test/` folder, because they test the screen as a whole and read `RunsScreen.tsx` beside them. `runs.css` keeps the screen's layout, the rules that several parts share, and three rules that must keep their place in the cascade (each says why).
+  - `list/`: the sidebar's runs list, each card's ⋯ menu and where it opens (`menu-position`), and the resize handle with its saved width.
+  - `header/`: the run header, the bar's ⋯ menu (`BarMenu`, `menu-parts`, `menu-view`, and `menu.css`, which the card's menu uses too), the theme control, the host banner and the quit overlay, and the urgent banner with its pick (`elsewhere`) and its focus rule (`open-focus`).
+  - `flow/`: the run's flow and its view (`plan-view`), and the Next step card (`next-step`) with its stop log.
+  - `waiting/`: the Waiting tab, its queue and entry kinds, the Reply panel, the answer form, and Close and Keep (`resolve-flow`, `Triage`).
+  - `log/`: the Log tab, the slice log, the action log, and other activity.
+  - `terminal/`: the Terminal tab and its xterm view.
+  - `sessions/`: New session (the dialog, the form, and its flow), Resume and Dismiss on the Terminal tab's stop bar, and the `workflow missing` words.
+  - `repo-actions/`: Add repo, Merge, Remove repo, Forget, and Auto-continue with Continue and Go (`resume-flow`).
 
 - `pty-host` (packages/pty-host) — `@openaflow/pty-host`: the terminal host, run by the desktop app in a second `utilityProcess`. It owns each pty (`node-pty`, pinned to `1.2.0-beta.18`) and a headless xterm buffer per session, and talks to the main process by message (`src/protocol.ts`, which the desktop package imports as `@openaflow/pty-host/protocol`). `pnpm build` bundles it into `dist/pty-host.cjs`, with xterm inside and `node-pty` outside, because node-pty loads its native binary from its own folder. It never imports `electron`. See `pod-docs/feature-details/terminal-host.md`.
 
@@ -64,7 +74,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 - `.ts`, `.mts`, `.mjs`, `.css`, and `.d.ts` files are kebab-case, tests included (`foo-bar.test.ts`).
 - `.tsx` files are PascalCase, named for the one component they export (`RunHeader.tsx`).
 - Folders are kebab-case.
-- Allowed exceptions, listed in `.ls-lint.yml`'s `ignore`: `web/src/main.tsx` (the entry that `index.html` loads), and a `.tsx` module that exports several small components with no main one, which is kebab-case (`runs/menu-parts.tsx`, `theme/icons.tsx`). A new module of that kind goes on the same list.
+- Allowed exceptions, listed in `.ls-lint.yml`'s `ignore`: `web/src/main.tsx` (the entry that `index.html` loads), and a `.tsx` module that exports several small components with no main one, which is kebab-case (`runs/header/menu-parts.tsx`, `theme/icons.tsx`). A new module of that kind goes on the same list.
 - Not checked: `node_modules`, `dist`, `release`, and fixture data (`pty-host/test/fixtures/proof-skill`).
 
 **Full names.** A file in a folder carries its full name, not a short one: `sessions/session-store.ts`, not `sessions/store.ts`; `runs/runs-view.ts`, not `runs/view.ts`.
@@ -102,8 +112,8 @@ How the tools work, for the next change to the configs:
 
 **Pinned exceptions.** Each is in the config with a comment that names the refactor step that removes it.
 
-- `api-transport` importers that are not clients: `web/src/add-repo.ts`, `web/src/App.tsx`, and `web/src/timeline-loader.ts` (step 5).
-- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, and others). Each file is tagged with its step: web step 5, desktop step 6. Steps 3 (model, pty-host, workflow, and root `test/` files) and 4 (server) are done: none of their pins is left. New files get every rule.
+- `api-transport` importers that are not clients: none left. Step 5 moved their calls into client files: `add-repo-client.ts` (from `add-repo.ts`), `timeline-client.ts` (from `timeline-loader.ts`), and `board-client.ts` (from `App.tsx`).
+- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, and others). Each file is tagged with its step: desktop step 6. Steps 3 (model, pty-host, workflow, and root `test/` files), 4 (server), and 5 (web) are done: none of their pins is left. New files get every rule.
 
 **Turn-offs that stay.** The code is right in each case, so no step removes them.
 
@@ -120,7 +130,7 @@ How the tools work, for the next change to the configs:
 **Renames that later refactor steps do.** Each one also removes its `ignore` entry or pin.
 
 - Step 4 (done): `server/src/screen-route.ts` → `http/routes/screen-routes.ts` (and its test).
-- Step 5: `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
+- Step 5 (done): `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
 - Step 6: `desktop/src/host-main.ts` → `server-host-main.ts`.
 - Step 6: desktop `quit-flow.ts` and `update-flow.ts` move off the `-flow` suffix, which is for web UI logic only.
 

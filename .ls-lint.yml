@@ -48,10 +48,5 @@ ignore:
   - packages/web/src/main.tsx
   # Allowed, and they stay: a .tsx module that exports several small components, none of them the main one, is
   # kebab-case, because no one component name fits the file. Each such module is listed here.
-  - packages/web/src/screens/runs/menu-parts.tsx
+  - packages/web/src/screens/runs/header/menu-parts.tsx
   - packages/web/src/theme/icons.tsx
-  # Refactor step 5 renames these to runs-view.ts and engineer-view.ts, with their tests.
-  - packages/web/src/screens/runs/view.ts
-  - packages/web/src/screens/engineer/view.ts
-  - packages/web/src/screens/runs/view.test.ts
-  - packages/web/src/screens/engineer/view.test.ts

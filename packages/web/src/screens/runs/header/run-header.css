@@ -1,0 +1,102 @@
+/* The run header: the plan name, its meta line, the progress strip, and the wave board link. */
+
+.run-header {
+  margin-bottom: 24px;
+  min-width: 0;
+}
+
+/* The title and its meta line on the left, Auto-continue and the ⋯ menu at the right end. */
+.run-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.run-title {
+  min-width: 0;
+}
+
+/* A quiet link at the right end of the progress row, with a right arrow. */
+.board-link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* Phones get the short label (below), so the plan name keeps one line beside the link and the menu. */
+.board-link-short {
+  display: none;
+}
+
+.run-name {
+  font-size: 24px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* One muted line under the title, as on a CI run page: repo · kind · started. */
+.run-sub {
+  margin: 0;
+  margin-top: 4px;
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}
+
+/* The progress strip: done steps white, the current one dimmed, the rest grey. */
+.run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.run-wave {
+  font-size: var(--size-small);
+}
+
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.strip i {
+  width: 20px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.strip i.done {
+  background: var(--fg);
+}
+
+.strip i.current {
+  background: var(--fg);
+  opacity: 0.45;
+}
+
+@media (max-width: 480px) {
+  .board-link-long {
+    display: none;
+  }
+
+  .board-link-short {
+    display: inline;
+  }
+
+  .run-header {
+    margin-bottom: 12px;
+  }
+
+  /* The plan's title wraps beside the link and the menu: the strip, the card's heading and its button sit closer in. */
+  .run-meta {
+    margin-top: 8px;
+  }
+
+  .run-name {
+    font-size: 22px;
+  }
+}

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentRun, BoardRepo, SliceModel } from '@openaflow/model'
-import { createTimelineLoader, fetchJsonVia, type TimelineState } from '../../timeline-loader.ts'
+import { createTimelineLoader, type TimelineState } from '../../timeline-loader.ts'
+import { fetchJsonVia } from '../../timeline-client.ts'
 import { Chip } from '../runs/Chip.tsx'
-import type { Chip as ChipView } from '../runs/view.ts'
+import type { Chip as ChipView } from '../runs/runs-view.ts'
 import { DocTitle } from '../runs/DocTitle.tsx'
-import { engineerDetails, timelineRows } from './view.ts'
+import { engineerDetails, timelineRows } from './engineer-view.ts'
 import './engineer.css'
 
 /** `code · title` and a chip head the view: a slice card's, or a fix run's engineer. A fix run's engineer has no slice. */

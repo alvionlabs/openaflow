@@ -7,14 +7,15 @@ import { loadFixture } from '@openaflow/model/testing'
 import type { ActionReply } from '../../actions-client.ts'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
-import { AutoContinueButtonView, toggleText } from './AutoContinueButton.tsx'
-import { MENU_TRIGGER_ID } from './BarMenu.tsx'
-import { confirmView, moreButtonId, removeTarget } from './remove-flow.ts'
-import { createToggleFlow, toggleView, type Post, type ToggleState, type ToggleView } from './resume-flow.ts'
-import { RunsList } from './RunsList.tsx'
+import { AutoContinueButtonView, toggleText } from './repo-actions/AutoContinueButton.tsx'
+import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
+import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
+import { createToggleFlow, toggleView, type Post, type ToggleState, type ToggleView } from './repo-actions/resume-flow.ts'
+import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
-import { TYPED } from './new-session-flow.ts'
+import { TYPED } from './sessions/new-session-flow.ts'
 import type { TabStorage } from './tab-memory.ts'
+import { screenCss } from './screen-css.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -520,7 +521,7 @@ describe('sibling keys', () => {
   it('the flow and the Next step card never share a key', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
-    const keyOf = (tag: string) => new RegExp(`<${tag} key=\{([^}]+\}?)\}`).exec(src)?.[1]
+    const keyOf = (tag: string) => new RegExp(`<${tag} key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('Flow')).toBeDefined()
     expect(keyOf('NextStepCard')).toBeDefined()
     expect(keyOf('Flow')).not.toBe(keyOf('NextStepCard'))
@@ -531,7 +532,7 @@ describe('sibling keys', () => {
   it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
-    const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key=\{([^}]+\}?)\}`).exec(src)?.[1]
+    const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('AutoContinueButton')).toBeDefined()
     expect(keyOf('BarMenu')).toBeDefined()
     expect(keyOf('AutoContinueButton')).not.toBe(keyOf('BarMenu'))
@@ -610,7 +611,7 @@ describe('one remove modal', () => {
     expect(count(src, /<ConfirmModal\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
     expect(existsSync(new URL('./RemoveConfirm.tsx', import.meta.url))).toBe(false)
-    expect(readFileSync(new URL('./runs.css', import.meta.url), 'utf8')).not.toMatch(/remove-confirm|remove-path|remove-body/)
+    expect(screenCss()).not.toMatch(/remove-confirm|remove-path|remove-body/)
     const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))
     expect(list).not.toContain('PANEL')
     // Nothing is open at start.

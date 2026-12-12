@@ -9,16 +9,16 @@ import { returnFocus } from '../../components/modal.ts'
 import { Icon } from '../../theme/icons.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
-import { AddRepoDialog } from './AddRepoDialog.tsx'
-import { AutoContinueButton } from './AutoContinueButton.tsx'
-import { BarMenu } from './BarMenu.tsx'
-import { Flow } from './Flow.tsx'
+import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
+import { AutoContinueButton } from './repo-actions/AutoContinueButton.tsx'
+import { BarMenu } from './header/BarMenu.tsx'
+import { Flow } from './flow/Flow.tsx'
 import { Chip } from './Chip.tsx'
-import { elsewhere } from './elsewhere.ts'
-import { LogTab } from './LogTab.tsx'
-import { NextStepCard } from './NextStepCard.tsx'
-import { WorkflowContext } from './NewSessionForm.tsx'
-import { focusOnArrival } from './open-focus.ts'
+import { elsewhere } from './header/elsewhere.ts'
+import { LogTab } from './log/LogTab.tsx'
+import { NextStepCard } from './flow/NextStepCard.tsx'
+import { WorkflowContext } from './sessions/NewSessionForm.tsx'
+import { focusOnArrival } from './header/open-focus.ts'
 import {
   INITIAL as FORGET_IDLE,
   createForgetFlow,
@@ -27,11 +27,11 @@ import {
   hashAfterForget,
   navigateAfterForget,
   type ForgetState,
-} from './forget-flow.ts'
-import { cardTerminal, nextSteps } from './next-step.ts'
-import { runHeader } from './plan-view.ts'
-import { switchView } from './resume-flow.ts'
-import { MENU_TRIGGER_ID } from './BarMenu.tsx'
+} from './repo-actions/forget-flow.ts'
+import { cardTerminal, nextSteps } from './flow/next-step.ts'
+import { runHeader } from './flow/plan-view.ts'
+import { switchView } from './repo-actions/resume-flow.ts'
+import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
 import {
   INITIAL as REMOVE_IDLE,
   confirmView as removeView,
@@ -42,20 +42,20 @@ import {
   removeTarget,
   repoOfRun,
   type RemoveState,
-} from './remove-flow.ts'
-import { RunHeader } from './RunHeader.tsx'
-import { RunsList } from './RunsList.tsx'
-import { SideHandle } from './SideHandle.tsx'
-import { UrgentBanner } from './UrgentBanner.tsx'
-import { readWidth, saveWidth } from './sidebar-width.ts'
+} from './repo-actions/remove-flow.ts'
+import { RunHeader } from './header/RunHeader.tsx'
+import { RunsList } from './list/RunsList.tsx'
+import { SideHandle } from './list/SideHandle.tsx'
+import { UrgentBanner } from './header/UrgentBanner.tsx'
+import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
-import { TopBanners } from './HostBanner.tsx'
-import { watchBanner, watchOverlay } from './host-banner.ts'
-import { QuitOverlay } from './QuitOverlay.tsx'
-import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal-tab.ts'
-import { TerminalNote, TerminalTab } from './TerminalTab.tsx'
-import { WaitingTab } from './WaitingTab.tsx'
-import { banners, connectionStatus, tabPress } from './view.ts'
+import { TopBanners } from './header/HostBanner.tsx'
+import { watchBanner, watchOverlay } from './header/host-banner.ts'
+import { QuitOverlay } from './header/QuitOverlay.tsx'
+import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
+import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
+import { WaitingTab } from './waiting/WaitingTab.tsx'
+import { banners, connectionStatus, tabPress } from './runs-view.ts'
 import './runs.css'
 import type { ReloadFlag } from '../../reload-flag.ts'
 

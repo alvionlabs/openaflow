@@ -29,16 +29,11 @@
     {
       // The transport itself, its own test, the API clients, and their tests: a client test may build a fake
       // transport.
-      // Pinned (today's other importers; refactor step 5 moves their calls into *-client.ts files and removes each
-      // pin): add-repo.ts, App.tsx, timeline-loader.ts.
       "files": [
         "packages/web/src/**/*-client.ts",
         "packages/web/src/**/*-client.test.ts",
         "packages/web/src/api-transport.ts",
-        "packages/web/src/api-transport.test.ts",
-        "packages/web/src/add-repo.ts",
-        "packages/web/src/App.tsx",
-        "packages/web/src/timeline-loader.ts"
+        "packages/web/src/api-transport.test.ts"
       ],
       "rules": { "no-restricted-imports": "off" }
     },
@@ -128,8 +123,7 @@
     {
       // Pinned: escapes in test strings and regexes.
       "files": [
-        "packages/desktop/src/release-workflow.test.ts",  // step 6
-        "packages/web/src/screens/runs/runs-screen.test.ts"  // step 5
+        "packages/desktop/src/release-workflow.test.ts"  // step 6
       ],
       "rules": { "no-useless-escape": "off" }
     },
@@ -141,17 +135,14 @@
         "packages/desktop/src/server-host.ts",  // step 6
         "packages/desktop/src/session-roster.ts",  // step 6
         "packages/desktop/src/terminal-port.test.ts",  // step 6
-        "packages/desktop/src/terminal-relay.test.ts",  // step 6
-        "packages/web/src/terminal-link.ts"  // step 5
+        "packages/desktop/src/terminal-relay.test.ts"  // step 6
       ],
       "rules": { "unicorn/no-useless-spread": "off" }
     },
     {
       // Pinned: style-only findings.
       "files": [
-        "packages/desktop/src/session-ender.test.ts",  // step 6
-        "packages/web/src/screens/board/board-view.ts",  // step 5
-        "packages/web/src/screens/runs/urgent-banner.test.ts"  // step 5
+        "packages/desktop/src/session-ender.test.ts"  // step 6
       ],
       "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
     }

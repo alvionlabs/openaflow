@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { moveOldKeys } from './old-storage-keys.ts'
-import { SIDE_KEY } from './screens/runs/sidebar-width.ts'
+import { SIDE_KEY } from './screens/runs/list/sidebar-width.ts'
 import { TAB_KEY } from './screens/runs/tab-memory.ts'
 import { THEME_KEY } from './theme/theme.ts'
 
