@@ -175,19 +175,41 @@ describe('repoIds', () => {
   })
 })
 
-// Known issue, open: pod-docs/known-issues/drive-letter-case.md. A Windows drive letter ignores case on every file
-// system, but normalizeRepoPath keeps the case it was given, so with ignoresCase false `e:` and `E:` don't match.
-// Each test states the right behavior and is marked `fails` until the fix; the fix turns them into plain tests.
+// A Windows drive letter ignores case on every file system, even in a case-sensitive folder, so `e:` and `E:` are one
+// drive whatever `ignoresCase` says (pod-docs/known-issues/drive-letter-case.md, fixed).
 describe('drive letter case on a case-sensitive folder', () => {
-  test.fails('sameRepoPath matches e: and E:', () => {
+  test('sameRepoPath matches e: and E:', () => {
     expect(sameRepoPath('e:/x/repo', 'E:/x/repo', 'win32', false)).toBe(true)
   })
 
-  test.fails('isInsideRepo places e:/x/repo/sub in E:/x/repo', () => {
+  test('isInsideRepo places e:/x/repo/sub in E:/x/repo', () => {
     expect(isInsideRepo('e:/x/repo/sub', 'E:/x/repo', 'win32', false)).toBe(true)
   })
 
-  test.fails('repoId gives e: and E: one id', () => {
+  test('repoId gives e: and E: one id', () => {
     expect(repoId('e:/x/repo', 'win32', false)).toBe(repoId('E:/x/repo', 'win32', false))
+  })
+
+  test('normalizeRepoPath upper-cases only the drive letter on win32', () => {
+    expect(normalizeRepoPath('e:/x/Repo', 'win32')).toBe('E:\\x\\Repo')
+    expect(normalizeRepoPath('e:/', 'win32')).toBe('E:\\')
+    expect(repoId('e:/x/Repo', 'win32', false)).toBe('E--x-Repo')
+  })
+
+  test('the rest of a case-sensitive path keeps its case', () => {
+    expect(sameRepoPath('e:/x/repo', 'E:/x/Repo', 'win32', false)).toBe(false)
+  })
+
+  test('a caseless id stays lower case, as before the fix', () => {
+    expect(repoId('E:/x/Repo', 'win32', true)).toBe('e--x-repo')
+  })
+
+  test('a network path has no drive letter to change', () => {
+    expect(normalizeRepoPath('\\\\server\\share\\repo', 'win32')).toBe('\\\\server\\share\\repo')
+  })
+
+  test('POSIX keeps a leading letter and colon as it is: there it is a folder name', () => {
+    expect(normalizeRepoPath('/e:/x', 'linux')).toBe('/e:/x')
+    expect(sameRepoPath('/e:/x', '/E:/x', 'linux', false)).toBe(false)
   })
 })

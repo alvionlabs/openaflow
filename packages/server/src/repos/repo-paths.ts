@@ -6,12 +6,15 @@ const pathFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win3
 
 /**
  * A repo path in one canonical form: resolved, no trailing separator (the
- * root keeps its own), and `\` on win32. Compare two with `sameRepoPath`.
+ * root keeps its own), `\` on win32, and an upper-case drive letter. Compare
+ * two with `sameRepoPath`.
  */
 export function normalizeRepoPath(p: string, platform: NodeJS.Platform): string {
   // `resolve` drops `.`, `..`, doubled and trailing separators, and on win32
   // turns `/` into `\`.
-  return pathFor(platform).resolve(p)
+  // A drive letter ignores case on every Windows file system, even in a case-sensitive folder. A POSIX path
+  // resolves to a leading `/`, so it never has one.
+  return pathFor(platform).resolve(p).replace(/^[a-z]:/, (d) => d.toUpperCase())
 }
 
 /**

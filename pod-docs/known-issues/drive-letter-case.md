@@ -1,7 +1,7 @@
 # A drive letter's case splits one repo in a case-sensitive folder
 
 Severity: low
-Status: open · found 2026-12-11 · PR #188 code review
+Status: fixed · found 2026-12-11 · PR #188 code review · fixed 2026-12-12 in task small-fixes (this branch)
 
 **Who it affects:** only repos in a Windows folder made case-sensitive (`fsutil file setCaseSensitiveInfo <folder> enable`, or a folder made from WSL). There the case probe says the folder doesn't ignore case (`ignoresCase` false). Every other Windows folder ignores case, so it is not affected.
 
@@ -16,8 +16,10 @@ Status: open · found 2026-12-11 · PR #188 code review
 
 **Cause:** `normalizeRepoPath` in `packages/server/src/repos/repo-paths.ts` is `path.win32.resolve`, which keeps the drive letter's case. With `ignoresCase` false, `sameRepoPath`, `isInsideRepo`, and `repoId` compare the text exactly, so `e:` and `E:` differ. A drive letter ignores case on every Windows file system, even inside a case-sensitive folder.
 
-**Workaround:** type the drive letter in upper case when you add a repo. A `cwd` that a tool writes in lower case can't be worked around.
+**Workaround (before the fix):** type the drive letter in upper case when you add a repo. A `cwd` that a tool writes in lower case can't be worked around.
 
-**Fix idea:** in `normalizeRepoPath`, upper-case the drive letter on win32, whatever the case rule. Then remove `.fails` from the three tests. A trial of this fix turned exactly those three tests red (unexpected pass) and kept the other 232 tests in `repos/`, `board/`, and `test/repo-id-clash.test.ts` green. On a case-sensitive folder with a lower-case drive letter, the fix changes that repo's board id once (`E--…` in place of `e--…`).
+**Fix:** `normalizeRepoPath` upper-cases the drive letter on win32, whatever the case rule. The three tests are plain tests now.
+
+**Side effect, once:** a repo in a case-sensitive folder whose stored path has a lower-case drive letter gets a new path (`E:\…`) and a new board id (`E--…` in place of `e--…`). Its auto-continue toggles, keyed by that exact path, read as off until you turn them on again, and a link to the old id opens the first run. Caseless folders, so every default Windows folder, keep their path key and id: both were lower-cased already.
 
 **Evidence:** found in the PR #188 code review. The helper calls above were run on this machine. No case-sensitive folder was made for the full repro in steps 1 and 2.
