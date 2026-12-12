@@ -113,7 +113,7 @@ How the tools work, for the next change to the configs:
 **Pinned exceptions.** Each is in the config with a comment that names the refactor step that removes it.
 
 - `api-transport` importers that are not clients: none left. Step 5 moved their calls into client files: `add-repo-client.ts` (from `add-repo.ts`), `timeline-client.ts` (from `timeline-loader.ts`), and `board-client.ts` (from `App.tsx`).
-- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json` (`no-useless-spread`, `no-useless-escape`, `no-unused-vars`, and others). Each file is tagged with its step: desktop step 6. Steps 3 (model, pty-host, workflow, and root `test/` files), 4 (server), and 5 (web) are done: none of their pins is left. New files get every rule.
+- Default-rule warnings from before lint, turned off per file and rule in `.oxlintrc.json`: none left. Steps 3 (model, pty-host, workflow, and root `test/` files), 4 (server), 5 (web), and 6 (desktop) are done. New files get every rule.
 
 **Turn-offs that stay.** The code is right in each case, so no step removes them.
 

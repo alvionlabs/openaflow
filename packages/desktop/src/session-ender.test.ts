@@ -124,7 +124,7 @@ async function timed(p: Promise<void>, stepMs = 50, capMs = 20_000) {
   return Date.now() - t0
 }
 
-const signals = (calls: string[]) => calls.filter((c) => /^SIG/.test(c))
+const signals = (calls: string[]) => calls.filter((c) => c.startsWith('SIG'))
 
 describe('fake OS', () => {
   beforeEach(() => vi.useFakeTimers())

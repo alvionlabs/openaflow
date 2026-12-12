@@ -93,9 +93,8 @@
       }
     },
 
-    // Today's default-rule warnings, turned off per file. The first three are on purpose and stay. The rest are pins:
-    // the `// step N` after each file names the refactor step that fixes the file and removes it from the pin.
-    // New files get every rule.
+    // Default-rule warnings turned off per file. Each is on purpose and stays. No refactor pin is left (step 6 cleared
+    // the last ones). New files get every rule.
     {
       // Stays: these regexes strip control characters on purpose, from toast XML and from native dialog labels.
       "files": ["packages/desktop/src/terminal-relay.ts", "packages/desktop/src/toast-activation.ts"],
@@ -110,13 +109,6 @@
       // Stays: `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
       "files": ["packages/web/src/screens/setup/setup-client.test.ts"],
       "rules": { "no-unsafe-optional-chaining": "off" }
-    },
-    {
-      // Pinned: style-only findings.
-      "files": [
-        "packages/desktop/src/session-ender.test.ts"  // step 6
-      ],
-      "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
     }
   ]
 }
