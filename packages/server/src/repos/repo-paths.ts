@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
+import { upperDrive } from '@openaflow/model'
 
 const pathFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix)
 
@@ -12,9 +13,7 @@ const pathFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win3
 export function normalizeRepoPath(p: string, platform: NodeJS.Platform): string {
   // `resolve` drops `.`, `..`, doubled and trailing separators, and on win32
   // turns `/` into `\`.
-  // A drive letter ignores case on every Windows file system, even in a case-sensitive folder. A POSIX path
-  // resolves to a leading `/`, so it never has one.
-  return pathFor(platform).resolve(p).replace(/^[a-z]:/, (d) => d.toUpperCase())
+  return upperDrive(pathFor(platform).resolve(p))
 }
 
 /**

@@ -20,6 +20,8 @@ Status: fixed · found 2026-12-11 · PR #188 code review · fixed 2026-12-12 in 
 
 **Fix:** `normalizeRepoPath` upper-cases the drive letter on win32, whatever the case rule. The three tests are plain tests now.
 
-**Side effect, once:** a repo in a case-sensitive folder whose stored path has a lower-case drive letter gets a new path (`E:\…`) and a new board id (`E--…` in place of `e--…`). Its auto-continue toggles, keyed by that exact path, read as off until you turn them on again, and a link to the old id opens the first run. Caseless folders, so every default Windows folder, keep their path key and id: both were lower-cased already.
+**Saved toggles:** `repoPathKey` keeps the drive letter in upper case too, and the auto-continue store upper-cases the drive of every saved toggle when it loads; the next save writes it so. A toggle saved as `e:\…` stays on, in a caseless folder and in a case-sensitive one.
+
+**Side effect, once:** a repo in a case-sensitive folder whose stored path has a lower-case drive letter gets a new board id (`E--…` in place of `e--…`), so an open link to the old id opens the first run. Caseless folders, so every default Windows folder, keep their id: it was lower-cased already.
 
 **Evidence:** found in the PR #188 code review. The helper calls above were run on this machine. No case-sensitive folder was made for the full repro in steps 1 and 2.

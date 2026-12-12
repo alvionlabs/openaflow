@@ -14,8 +14,17 @@ import { SEND_SIGNALS, replySession, runReplies, type RunReply } from './replies
  */
 export type AutoToggle = { path: string; run: string; lastKey?: string; lastFailed?: true; answeredKeys?: string[] }
 
-/** How a toggle names a repo: its normalized path, case-folded where its file system ignores case (the `sameRepoPath` rule). */
-export const repoPathKey = (repo: { path: string; caseless?: boolean }): string => (repo.caseless ? repo.path.toLowerCase() : repo.path)
+/**
+ * A path with its leading win32 drive letter in upper case. A drive letter ignores case on every Windows file system, even
+ * in a case-sensitive folder. Any other path, such as a POSIX one, which starts with `/`, comes back as it is.
+ */
+export const upperDrive = (p: string): string => p.replace(/^[a-z]:/, (d) => d.toUpperCase())
+
+/**
+ * How a toggle names a repo: its normalized path, case-folded where its file system ignores case (the `sameRepoPath`
+ * rule), with the drive letter always in upper case. The toggle store upper-cases the drive of keys saved before.
+ */
+export const repoPathKey = (repo: { path: string; caseless?: boolean }): string => upperDrive(repo.caseless ? repo.path.toLowerCase() : repo.path)
 
 /** How many sent `answered` keys a toggle remembers. */
 export const ANSWERED_KEYS_MAX = 20

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { cpSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { Board } from '@openaflow/model'
 import * as model from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { createAutoContinueStore } from '../auto-continue/auto-continue-store.ts'
 import { createBoardService, finalPrBranches, livePrNumbers, type BoardServiceDeps } from './board-service.ts'
 import { createGhReader, PR_CACHE_MS, type GhExec, type GhReader, type GhStatus, type PrStatus } from '../github/gh.ts'
 import { normalizeRepoPath, repoId } from '../repos/repo-paths.ts'
@@ -161,7 +163,7 @@ describe('board service', () => {
     expect((await withToggles.build()).autoContinue).toEqual([])
     const repo = copyFixture()
     await register(repo)
-    const key = caseless ? normalizeRepoPath(repo, platform).toLowerCase() : normalizeRepoPath(repo, platform)
+    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
     toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one' }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true }, { path: '/not/on/the/board', run: 'alpha' }]
     // Read on every build, under the repo's id now, with the stop it last sent. A repo that isn't on the Board reads off.
     const id = repoId(repo, platform, caseless)
@@ -170,6 +172,33 @@ describe('board service', () => {
       { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true },
     ])
     expect(await createBoardService(deps()).build()).not.toHaveProperty('autoContinue')
+  })
+
+  // A toggle saved before keys upper-cased the drive letter reads on through the store, in a caseless folder and in a
+  // case-sensitive one (pod-docs/known-issues/drive-letter-case.md).
+  test.runIf(platform === 'win32')('a toggle saved with a lower-case drive letter reads on', async (ctx) => {
+    const caselessRepo = copyFixture()
+    const sensitive = join(root, 'cs')
+    await mkdir(sensitive)
+    if (spawnSync('fsutil', ['file', 'setCaseSensitiveInfo', sensitive, 'enable'], { windowsHide: true }).status !== 0) ctx.skip()
+    const sensitiveRepo = join(sensitive, 'Repo')
+    cpSync(FIXTURE, sensitiveRepo, { recursive: true })
+    await register(caselessRepo, sensitiveRepo)
+    const lowerDrive = (p: string) => p[0]!.toLowerCase() + p.slice(1)
+    const toggleFile = join(root, 'config', 'auto-continue.json')
+    await writeFile(
+      toggleFile,
+      JSON.stringify({
+        runs: [
+          { path: lowerDrive(normalizeRepoPath(caselessRepo, platform).toLowerCase()), run: 'alpha' },
+          { path: lowerDrive(normalizeRepoPath(sensitiveRepo, platform)), run: 'alpha' },
+        ],
+      }),
+    )
+    const store = createAutoContinueStore({ file: toggleFile })
+    const board = await createBoardService({ ...deps(), autoContinue: () => store.list() }).build()
+    expect(board.repos.map((r) => r.caseless === true)).toEqual([true, false])
+    expect(board.autoContinue).toEqual(board.repos.map((r) => ({ repoId: r.id, run: 'alpha' })))
   })
 
   test('hosted sessions', async () => {
@@ -1133,7 +1162,7 @@ describe('transcript cache', () => {
     const onBoard = board.repos[0]!
     expect(onBoard.agents).toEqual([])
     // The plan gets no session from it, so no send.
-    const key = caseless ? normalizeRepoPath(repo, platform).toLowerCase() : normalizeRepoPath(repo, platform)
+    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
     expect(model.autoSends(board, [{ path: key, run: 'sparring-ladder' }], NOW, () => true)).toEqual([])
     // The fix run stays listed, with no session to send to.
     expect(model.listRuns(board, NOW).map((r) => r.plan)).toContain('fix-old')

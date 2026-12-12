@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { withAnsweredKey, type AutoToggle } from '@openaflow/model'
+import { upperDrive, withAnsweredKey, type AutoToggle } from '@openaflow/model'
 
 export type AutoContinueStore = {
   /** The toggles that are on, in the order they were turned on. */
@@ -92,7 +92,7 @@ function saved({ lastFailed: _, ...t }: AutoToggle, key: string): AutoToggle {
   return answeredKeys === undefined ? { ...t, lastKey: key } : { ...t, lastKey: key, answeredKeys }
 }
 
-/** The good toggles in the file, first of each run only. Missing, unreadable, or bad JSON → none. A toggle with no path (saved before toggles had one) reads off. */
+/** The good toggles in the file, each path with an upper-case drive letter, first of each run only. Missing, unreadable, or bad JSON → none. A toggle with no path (saved before toggles had one) reads off. */
 function readToggles(file: string): AutoToggle[] {
   let data: unknown
   try {
@@ -105,8 +105,10 @@ function readToggles(file: string): AutoToggle[] {
   const out: AutoToggle[] = []
   for (const r of runs) {
     if (!r || typeof r !== 'object' || Array.isArray(r)) continue
-    const { path, run, lastKey, lastFailed, answeredKeys } = r as Record<string, unknown>
-    if (typeof path !== 'string' || typeof run !== 'string' || (lastKey !== undefined && typeof lastKey !== 'string')) continue
+    const { path: saved, run, lastKey, lastFailed, answeredKeys } = r as Record<string, unknown>
+    if (typeof saved !== 'string' || typeof run !== 'string' || (lastKey !== undefined && typeof lastKey !== 'string')) continue
+    // A key saved before `repoPathKey` upper-cased the drive letter; the next save writes it so.
+    const path = upperDrive(saved)
     if (out.some((t) => t.path === path && t.run === run)) continue
     const t: AutoToggle = lastKey === undefined ? { path, run } : { path, run, lastKey }
     if (lastKey !== undefined && lastFailed === true) t.lastFailed = true

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Board, NewActionEntry } from '@openaflow/model'
+import { repoPathKey, type Board, type NewActionEntry } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createActionRoutes } from '../src/http/routes/action-routes.ts'
@@ -31,7 +31,7 @@ const platform = process.platform
 const SHA = 'a'.repeat(40)
 const caseless = platform === 'win32' || platform === 'darwin'
 /** How a toggle names a repo: its normalized path, case-folded where the file system ignores case. */
-const keyOf = (p: string) => (caseless ? p.toLowerCase() : p)
+const keyOf = (p: string) => repoPathKey({ path: p, caseless })
 
 const ANSWER = '- `[2026-11-01 · PENDING · engineer → human · plan: alpha]` which colour? **Resolution:** pending'
 const KEEP = '- `[2026-11-01 · PENDING · engineer → human · plan: alpha]` decision: badge colour? value in use: `white`. Answer to change. **Resolution:** pending'
