@@ -34,7 +34,7 @@ flowchart TD
 
 **Example.** A proof installs 0.1.0 and serves 0.1.1 from `http://127.0.0.1:3111/`. The app finds it and logs the ask. On `restart`, it stops the server and quits. About 25 s after the feed's answer, the same install folder runs 0.1.1 (Windows reports `0.1.1.0`) and health answers. A detached `fake-claude` run (a resumed `-p` run, not a hosted session), `config.json`, and the Start at login value all stay.
 
-**Logic lives in:** `packages/desktop/src/build-config.ts`, `update-flow.ts`, `release-rules.ts`, `install-check.ts`, and `.github/workflows/release.yml`.
+**Logic lives in:** `packages/desktop/src/build-config.ts`, `update-sequence.ts`, `release-rules.ts`, `install-check.ts`, and `.github/workflows/release.yml`.
 
 ## Why it's this way
 
@@ -45,7 +45,7 @@ flowchart TD
 - **Restart now asks the quit question first.** The install quits the app, and a quit ends every hosted session, dev servers too. So Restart now asks the same question as a quit, before the server stops, and a Cancel keeps the sessions and this version, as Later does. The windows stay while the sessions end, so the Ending overlay shows. Turned down: install anyway and let the quit ask, because the server would already be gone on a Cancel; and skip the question, because the user would lose unsaved work with no warning.
 - **The updater doesn't wait for the server.** A release whose server can't start on a machine must still get its fix. Recovery code that needs the failing part can't run. See [the research](../research/updater-independent-of-server.md).
 - **A fresh start for a second launch during the last chance.** The old copy holds the single-instance lock and a dead page. Showing that page helps nobody. A relaunch retries the server, and the user asked for the app. Turned down: ignore the launch, because the user then sees nothing.
-- **One place for the release repo.** `RELEASE_REPO` in `update-flow.ts` names the owner and the repo. `build-config.ts` takes `publish` from it, and the error box's Releases link comes from it.
+- **One place for the release repo.** `RELEASE_REPO` in `update-sequence.ts` names the owner and the repo. `build-config.ts` takes `publish` from it, and the error box's Releases link comes from it.
 - **The test feed is compiled out.** A build-time flag removes it from every shipped build, and `release:check` refuses a build that holds its text.
 - **The test hooks are compiled out.** `__OPENAFLOW_TEST_HOOKS__` keeps `globalThis.__openaflowTest` only in the Electron harness's bundles and in `pnpm package --test-hooks`. `release:check` refuses a `main.cjs` that holds `__openaflowTest`.
 
@@ -55,7 +55,7 @@ flowchart TD
 - **A proof reaches the installed app's API only through its page.** The page holds no token, and every read and action from outside gets `403 bad token`. So a proof starts the exe with `--remote-debugging-port` (`devtoolsArg`) and sends each request through the preload's `window.openaflow.request` over CDP (`packages/desktop/test/installed-page.ts`). A `--hidden` start has no page: a second launch shows the window first, as the tray's Open does.
 - **Start the app's exe with `windowsHide: false` in a proof.** `windowsHide` starts it with SW_HIDE, and Windows applies that to the first `ShowWindow`, so the window never shows on a sound app. The exe has no console, so nothing extra opens. `hidden-processes.test.ts` allows this only in the files it names. After a failed `installed app runs`, the next tests fail too: that test throws before it stops the app, so the app keeps the lock and later launches exit at once.
 - **Quit and update must never tree-kill.** electron-builder 26.18.1 uses `Stop-Process -Id` or `taskkill /IM`. `build-config.test.ts` fails if a bump adds `taskkill /T`. Hosted sessions end before that, through the quit question; a resumed `claude -p` run must live on.
-- **Restart now's question is unproved on the real path.** No proof drives a packaged app with a feed and a live session: the update proof runs on Windows with no hosted session, and the Electron harness runs unpackaged, with no updater. `update-flow.test.ts` holds the order with fakes.
+- **Restart now's question is unproved on the real path.** No proof drives a packaged app with a feed and a live session: the update proof runs on Windows with no hosted session, and the Electron harness runs unpackaged, with no updater. `update-sequence.test.ts` holds the order with fakes.
 - **The workflow has never run on GitHub.** Its launch check on `windows-latest`, `gh release create`, and the GitHub provider are unproved. A dry run (`gh workflow run release.yml --ref <branch>`) proves all but `gh release create` and the provider, but only once `release.yml` with `workflow_dispatch` is on `main`: GitHub offers a manual run only for a file on the default branch.
 - **Never put a workflow input or ref on a `pnpm` command line.** pnpm passes a root script's extra arguments through a `cmd.exe` or `sh` line, so a quote in the value ends the argument and the rest runs as a command. `release.yml`'s tag step runs `pnpm release:check --tag-from-env`, and the script reads `TAG`, `EVENT`, and `DISPATCH_TAG` from env. `release-workflow.test.ts` runs the step with such inputs.
 - **Open queue item (before hosting):** no Electron fuses are set, so `ELECTRON_RUN_AS_NODE` still works on the shipped exe.
@@ -64,7 +64,7 @@ flowchart TD
 - An uninstall leaves `%LOCALAPPDATA%\openaflow-updater`, about 122 MB. It keeps `%APPDATA%\openaflow-server`, and the old config folder that the first start copied from.
 - `quitAndInstall` often emits `error` and doesn't throw, so the flow treats that as a failed install: it logs and quits.
 - On a check, electron-updater emits `update-downloaded` again for a version that is in its cache. The last chance relies on this to ask again, and asks from its own record when the check fails. It skips that record when any check in this run started another version's download, until the next download finishes, because `getValidCachedUpdateFile` empties the pending cache on a sha512 mismatch before the new download starts.
-- A Restart now can come during the server's first launch, because the updater no longer waits for the ready. The host sends the stop before the ready and ignores a late ready. `update-flow.test.ts` holds this with the real host.
+- A Restart now can come during the server's first launch, because the updater no longer waits for the ready. The host sends the stop before the ready and ignores a late ready. `update-sequence.test.ts` holds this with the real host.
 - The templates match a process by `StartsWith($INSTDIR)`, so an exe in a sibling folder with that prefix also ends.
 - The local proof shows the full-download fallback, not a differential download.
 - This machine has Developer Mode on, so "no Windows setting needed" for electron-builder isn't proved.

@@ -1,4 +1,4 @@
-// Glue: the real updater and the real box. The logic is in update-flow.ts. The rules are in
+// Glue: the real updater and the real box. The logic is in update-sequence.ts. The rules are in
 // pod-docs/feature-details/desktop.md.
 
 import { app, BrowserWindow, dialog } from 'electron'
@@ -7,7 +7,7 @@ import { APP_NAME } from './shell-config.ts'
 import { hideWindows } from './hide-windows.ts'
 import type { ShellContext } from './shell-main.ts'
 import { readTestUpdate } from './update-feed.ts'
-import { createUpdateFlow, type UpdateFlow, type UpdaterPort } from './update-flow.ts'
+import { createUpdateFlow, type UpdateFlow, type UpdaterPort } from './update-sequence.ts'
 
 /** `pnpm package --test-feed` sets this. In every other build the test feed's code is removed. */
 declare const __OPENAFLOW_TEST_FEED__: boolean

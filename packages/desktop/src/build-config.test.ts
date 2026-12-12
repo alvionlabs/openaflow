@@ -7,7 +7,7 @@ import { appImageName, buildConfig, builderOptions, checkVersion, EXE_NAME, LINU
 import { hooksPluginDir, workflowsRoot } from './pty-host-launch.ts'
 import { CONFIG_DIR_NAME } from '@openaflow/server/link'
 import { APP_ID, APP_NAME } from './shell-config.ts'
-import { RELEASES_URL } from './update-flow.ts'
+import { RELEASES_URL } from './update-sequence.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 type Manifest = { version: string; dependencies?: Record<string, string>; devDependencies: Record<string, string> }

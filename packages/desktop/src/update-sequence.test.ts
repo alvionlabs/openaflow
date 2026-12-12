@@ -11,7 +11,7 @@ import {
   relaunchArgs,
   RELEASES_URL,
   type UpdaterPort,
-} from './update-flow.ts'
+} from './update-sequence.ts'
 
 type Answer = 'restart' | 'later'
 
