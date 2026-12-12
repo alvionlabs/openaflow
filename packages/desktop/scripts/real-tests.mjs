@@ -21,7 +21,7 @@ if (missing.length > 0) {
   process.exit(1)
 }
 
-const files = readdirSync(join(pkg, 'src')).filter((name) => /^real-.*\.test\.ts$/.test(name)).sort()
+const files = readdirSync(join(pkg, 'test', 'real')).filter((name) => /^real-.*\.test\.ts$/.test(name)).sort()
 const names = process.argv.slice(2).filter((arg) => arg !== '--')
 const unmatched = names.filter((name) => !files.some((file) => file.includes(name)))
 if (unmatched.length > 0) {
@@ -31,7 +31,7 @@ if (unmatched.length > 0) {
 const chosen = names.length === 0 ? files : files.filter((file) => names.some((name) => file.includes(name)))
 
 const vitest = join(root, 'node_modules', 'vitest', 'vitest.mjs')
-const run = spawnSync(process.execPath, [vitest, 'run', ...chosen.map((file) => `packages/desktop/src/${file}`)], {
+const run = spawnSync(process.execPath, [vitest, 'run', ...chosen.map((file) => `packages/desktop/test/real/${file}`)], {
   cwd: root,
   env: { ...process.env, OPENAFLOW_REAL_ELECTRON: '1' },
   stdio: 'inherit',

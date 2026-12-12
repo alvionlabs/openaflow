@@ -558,7 +558,7 @@ describe('the real repo', () => {
     expect(paths).toContain('packages/hooks-plugin/test/record.test.ts')
     // Fixture folders hold code too (fake `claude` scripts), so they are scanned like any other folder.
     expect(paths).toContain('packages/desktop/test/fixtures/fake-session-claude.mjs')
-    const attention = files.find((f) => f.path === 'packages/desktop/src/attention.ts')
+    const attention = files.find((f) => f.path === 'packages/desktop/src/tray/attention.ts')
     expect(specifiers(attention?.source ?? '')).toContain('@openaflow/model')
   })
 

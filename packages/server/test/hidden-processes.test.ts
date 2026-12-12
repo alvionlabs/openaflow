@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 // file imports from `child_process`, or starts inside a helper script a test writes, and needs `windowsHide` in the call.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const FOLDERS = ['packages/server/src', 'packages/server/scripts', 'packages/server/test', 'packages/desktop/src', 'packages/desktop/scripts']
+const FOLDERS = ['packages/server/src', 'packages/server/scripts', 'packages/server/test', 'packages/desktop/src', 'packages/desktop/scripts', 'packages/desktop/test']
 const SOURCE = /\.(?:ts|tsx|mjs|cjs|js)$/
 const STARTS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork'])
 /** A call's own text is at most this long; past it the scan can't find the call's end, and says so. */
@@ -20,7 +20,7 @@ const SPREADS = ['...opts', '...options']
  * Files that start the app's own windowed exe. It has no console to open, and `windowsHide` starts it with SW_HIDE,
  * which Windows applies to its first ShowWindow: the window never shows. Only here may a call say `windowsHide: false`.
  */
-const WINDOWED = ['packages/desktop/src/install-check.ts', 'packages/desktop/src/real-toast.test.ts']
+const WINDOWED = ['packages/desktop/scripts/install-check.ts', 'packages/desktop/test/real/real-toast.test.ts']
 
 /** The names a file imports from `child_process`, in an import line or a helper's text. */
 function startNames(text: string): string[] {
@@ -94,7 +94,7 @@ describe('every process start hides its window', () => {
 
   test("the install proof starts the app's exe with its window able to show", () => {
     // Hidden, the proof's window check times out on a sound app, and its check that a login start shows no window means nothing.
-    const text = readFileSync(join(ROOT, 'packages/desktop/src/install-check.ts'), 'utf8')
+    const text = readFileSync(join(ROOT, 'packages/desktop/scripts/install-check.ts'), 'utf8')
     expect(text).toMatch(/spawn\(join\(place\.installDir, EXE_NAME\), args, \{[^}]*windowsHide: false[^}]*\}\)/)
   })
 })

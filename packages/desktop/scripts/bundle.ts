@@ -3,9 +3,9 @@
 
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bundleDesktop } from '../src/bundle-desktop.ts'
+import { bundleDesktop } from './bundle-desktop.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 await bundleDesktop({ entry: join(pkg, 'src', 'main.ts'), outfile: join(pkg, 'dist', 'main.cjs') })
-await bundleDesktop({ entry: join(pkg, 'src', 'preload-main.ts'), outfile: join(pkg, 'dist', 'preload.cjs') })
+await bundleDesktop({ entry: join(pkg, 'src', 'window', 'preload-main.ts'), outfile: join(pkg, 'dist', 'preload.cjs') })
 console.log(`openaflow: bundled the desktop main process and preload in ${join(pkg, 'dist')}`)

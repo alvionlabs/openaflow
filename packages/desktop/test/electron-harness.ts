@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { projectDirName } from '@openaflow/server/testing'
-import { bundleDesktop } from '../src/bundle-desktop.ts'
+import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -114,7 +114,7 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     // The preload sits beside main.cjs, where window-main.ts looks for it.
     const main = join(dir, 'app', 'main.cjs')
     await bundleDesktop({ entry: join(DESKTOP, 'test', 'harness-main.ts'), outfile: main, testHooks: true })
-    await bundleDesktop({ entry: join(DESKTOP, 'src', 'preload-main.ts'), outfile: join(dir, 'app', 'preload.cjs'), testHooks: true })
+    await bundleDesktop({ entry: join(DESKTOP, 'src', 'window', 'preload-main.ts'), outfile: join(dir, 'app', 'preload.cjs'), testHooks: true })
     // Resolved here and only here: under Node, the package downloads its binary when it's loaded.
     executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string
     args = [main]

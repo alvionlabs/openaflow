@@ -237,10 +237,10 @@ a{color:var(--slate)}
 <h2>For maintainers</h2>
 <h3>Where it lives today</h3>
 <ul>
-<li><code>packages/desktop/src/windows-jobs.ts</code>: the helper, its C# (<code>Hold</code>, <code>Descendants</code>, <code>JoinEarlier</code>, <code>Assign</code>), and the hold and assign protocol</li>
-<li><code>packages/desktop/src/pty-host-starter.ts</code>: the <code>prepare</code> gate, which holds a new host's ready until it is in the outer job</li>
-<li><code>packages/desktop/src/session-roster.ts</code>: <code>sweep</code>, <code>lost</code>, and <code>endAll</code> at Quit</li>
-<li><code>packages/desktop/src/terminal-relay.ts</code> and <code>packages/server/src/start-server.ts</code>: the sweep list, which carries only session IDs. The human dropped adding the program ID and start time (2026-12-08): the outer job covers a crash.</li>
+<li><code>packages/desktop/src/terminal/windows-jobs.ts</code>: the helper, its C# (<code>Hold</code>, <code>Descendants</code>, <code>JoinEarlier</code>, <code>Assign</code>), and the hold and assign protocol</li>
+<li><code>packages/desktop/src/terminal/pty-host-starter.ts</code>: the <code>prepare</code> gate, which holds a new host's ready until it is in the outer job</li>
+<li><code>packages/desktop/src/terminal/session-roster.ts</code>: <code>sweep</code>, <code>lost</code>, and <code>endAll</code> at Quit</li>
+<li><code>packages/desktop/src/terminal/terminal-relay.ts</code> and <code>packages/server/src/start-server.ts</code>: the sweep list, which carries only session IDs. The human dropped adding the program ID and start time (2026-12-08): the outer job covers a crash.</li>
 <li><code>pod-docs/ideas/koffi-windows-jobs.md</code>: the parked idea of a native call instead of the PowerShell helper</li>
 </ul>
 <h3>What a fix must prove</h3>

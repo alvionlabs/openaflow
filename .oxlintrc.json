@@ -93,58 +93,22 @@
       }
     },
 
-    // Today's default-rule warnings, turned off per file. The first three are on purpose and stay. The rest are pins:
-    // the `// step N` after each file names the refactor step that fixes the file and removes it from the pin.
-    // New files get every rule.
+    // Default-rule warnings turned off per file. Each is on purpose and stays. No refactor pin is left (step 6 cleared
+    // the last ones). New files get every rule.
     {
       // Stays: these regexes strip control characters on purpose, from toast XML and from native dialog labels.
-      "files": ["packages/desktop/src/terminal-relay.ts", "packages/desktop/src/toast-activation.ts"],
+      "files": ["packages/desktop/src/terminal/terminal-relay.ts", "packages/desktop/src/tray/toast-activation.ts"],
       "rules": { "no-control-regex": "off" }
     },
     {
       // Stays: `1e999` is Infinity on purpose: the test feeds bad window sizes.
-      "files": ["packages/desktop/src/window-state.test.ts"],
+      "files": ["packages/desktop/src/window/window-state.test.ts"],
       "rules": { "no-loss-of-precision": "off" }
     },
     {
       // Stays: `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
       "files": ["packages/web/src/screens/setup/setup-client.test.ts"],
       "rules": { "no-unsafe-optional-chaining": "off" }
-    },
-    {
-      // Pinned: unused test helpers and imports.
-      "files": [
-        "packages/desktop/src/real-session.test.ts",  // step 6
-        "packages/desktop/src/real-terminal-tab.test.ts",  // step 6
-        "packages/desktop/src/windows-jobs.test.ts"  // step 6
-      ],
-      "rules": { "no-unused-vars": "off" }
-    },
-    {
-      // Pinned: escapes in test strings and regexes.
-      "files": [
-        "packages/desktop/src/release-workflow.test.ts"  // step 6
-      ],
-      "rules": { "no-useless-escape": "off" }
-    },
-    {
-      // Pinned: style-only findings, no behavior change. A spread over a live Map or Set can be a needed snapshot, so
-      // each one needs a read before it goes.
-      "files": [
-        "packages/desktop/src/pty-host-starter.ts",  // step 6
-        "packages/desktop/src/server-host.ts",  // step 6
-        "packages/desktop/src/session-roster.ts",  // step 6
-        "packages/desktop/src/terminal-port.test.ts",  // step 6
-        "packages/desktop/src/terminal-relay.test.ts"  // step 6
-      ],
-      "rules": { "unicorn/no-useless-spread": "off" }
-    },
-    {
-      // Pinned: style-only findings.
-      "files": [
-        "packages/desktop/src/session-ender.test.ts"  // step 6
-      ],
-      "rules": { "unicorn/prefer-string-starts-ends-with": "off" }
     }
   ]
 }
