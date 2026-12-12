@@ -8,6 +8,7 @@ import {
   endLifeProcesses,
   healthy,
   hostedOf,
+  LAUNCH_MS,
   launchLife,
   LIFE_SIZE,
   lifeChildren,
@@ -38,7 +39,10 @@ import {
 const WIN = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
 const PACKAGED = packagedApp() !== undefined
-const RUN_MS = 240_000
+/** One launch, then the test's own work. */
+const RUN_MS = LAUNCH_MS + 120_000
+/** Two launches (an app restart), then the same work. */
+const RESTART_MS = 2 * LAUNCH_MS + 120_000
 /** §10: a confirmed quit leaves nothing within 10 s. */
 const GONE_MS = 10_000
 /** A forced end of main also ends the server. Under Electron it ends with main; the parent watch (2 s polls) is the backup. */
@@ -303,7 +307,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         expect(await testHooks(h).list()).toEqual([])
       })
     })
-  }, RUN_MS)
+  }, RESTART_MS)
 
   test('scope', async (ctx) => {
     const { skip } = ctx
@@ -431,5 +435,5 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         expect(await testHooks(h).list()).toEqual([])
       })
     })
-  }, RUN_MS)
+  }, RESTART_MS)
 })

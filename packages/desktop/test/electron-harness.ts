@@ -17,7 +17,7 @@ import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
 // One budget for a whole launch: the start, the first window, and its page. GitHub's Ubuntu runner twice took over
 // 60 s to show the first window, so 120 s. A test that launches must allow this and its own work (`RUN_MS`).
-const LAUNCH_MS = 120_000
+export const LAUNCH_MS = 120_000
 const CLOSE_MS = 15_000
 
 export type Harness = {
