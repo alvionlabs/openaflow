@@ -4,7 +4,8 @@
 
 import type { SettingsChange, SettingsView } from '@openaflow/model'
 import { Hono, type Context } from 'hono'
-import { commandTextError, defaultTexts, fillWords, splitCommand, type ScopeProbe } from '../../sessions/run-wrapper.ts'
+import { defaultTexts, type ScopeProbe } from '../../sessions/run-wrapper.ts'
+import { commandTextError, fillWords, splitCommand } from '../../settings/command-text.ts'
 import { isScrollback, type Settings, type SettingsStore } from '../../settings/settings-store.ts'
 import { workflowFlags } from '../../repos/workflow-flags.ts'
 

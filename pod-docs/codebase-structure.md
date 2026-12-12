@@ -23,7 +23,7 @@ OpenAFlow (repo `alvionlabs/openaflow`) is a local web app that shows every pod 
   - `auto-continue/`: the automatic check, its toggle store, and the one-owner file.
   - `github/`: `gh` calls, its cache, and the merge actions.
   - `repos/`: the registered repos, the repo path helpers (`repo-paths.ts`: one path form, same-repo and inside-repo checks, repo ids, and the case probe), repo file reads, the bundled workflow's resolver, and its start flags.
-  - `settings/`: the config folder and env, its one-time copy, `settings.json`, and Claude Code's managed settings.
+  - `settings/`: the config folder and env, its one-time copy, `settings.json`, the command text rules of its run wrapper and stop command (`command-text.ts`), and Claude Code's managed settings.
   - `tools/`: the tool finder and the bin search.
   - `lifecycle/`: how the process stops: the parent link and the Ctrl+C drain.
   - `test/` (beside `src/`): the tests that span many folders (`repo-id-clash`, `hidden-processes`, `clean-stop`, `no-terminal`, `license`), the bundler's test, and `fake-claude.mjs`.

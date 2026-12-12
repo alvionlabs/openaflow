@@ -5,7 +5,7 @@
 import { readFile, rename as fsRename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { SETTINGS_SCROLLBACK, type SettingsChange } from '@openaflow/model'
-import { commandTextError } from '../sessions/run-wrapper.ts'
+import { commandTextError } from './command-text.ts'
 
 /** The settings in force. A text key that is absent means the platform default; `''` means none. */
 export type Settings = { scrollback: number; runWrapper?: string; stopCommand?: string }
