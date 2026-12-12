@@ -7,8 +7,8 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { API_TOKEN_CHANNEL, createPageApi } from './api-bridge.ts'
 import { answerOf, PICK_FOLDER_CHANNEL } from './folder-bridge.ts'
-import { LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginAnswerOf } from './login-item.ts'
-import { QUITTING_CHANNEL, quittingCount } from './quit-sequence.ts'
+import { LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginAnswerOf } from '../login/login-item.ts'
+import { QUITTING_CHANNEL, quittingCount } from '../quit/quit-sequence.ts'
 import {
   createDeliveries,
   createPortRequests,
@@ -20,7 +20,7 @@ import {
   WATCH_PAGE_PORT,
   type HostStateWord,
   type TerminalHostState,
-} from './terminal-port.ts'
+} from '../terminal/terminal-port.ts'
 
 const STATES: readonly unknown[] = ['ready', 'unresponsive', 'restarted', 'failed'] satisfies TerminalHostState[]
 

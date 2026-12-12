@@ -1,7 +1,7 @@
 import { PAGE_BEAT_MS as HOST_PAGE_BEAT_MS } from '@openaflow/pty-host/protocol'
 import { PAGE_BEAT_MS } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import type { BridgeCaller } from './folder-bridge.ts'
+import type { BridgeCaller } from '../window/folder-bridge.ts'
 import type { StarterEvent, StarterState } from './pty-host-starter.ts'
 import {
   createDeliveries,
@@ -13,7 +13,7 @@ import {
   type PortReply,
   type TerminalHostState,
 } from './terminal-port.ts'
-import { originOf } from './window-rules.ts'
+import { originOf } from '../window/window-rules.ts'
 
 type Win = { id: number }
 type Port = { name: string }

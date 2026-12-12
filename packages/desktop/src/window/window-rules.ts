@@ -1,7 +1,7 @@
 // The window's rules: its options, what a close does, where a link goes, and when the window opens, moves,
 // or comes up. window-main.ts is the glue. The rules are in pod-docs/feature-details/desktop.md.
 
-import { APP_NAME } from './shell-config.ts'
+import { APP_NAME } from '../app/shell-config.ts'
 
 export const DEFAULT_WIDTH = 1280
 export const DEFAULT_HEIGHT = 800

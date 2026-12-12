@@ -10,7 +10,7 @@ import { parse } from 'yaml'
 import { projectDirName } from '@openaflow/server/testing'
 import { EXE_NAME } from './build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, silentUninstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from './install-check.ts'
-import { APP_ID, APP_NAME } from './shell-config.ts'
+import { APP_ID, APP_NAME } from './app/shell-config.ts'
 import { devtoolsArg, installedBoard, installedPost } from '../test/installed-page.ts'
 
 // The install proof: the real `pnpm package`, a real per-user install in a temp folder, the installed exe, and a

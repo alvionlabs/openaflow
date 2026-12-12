@@ -54,7 +54,7 @@ flowchart TD
 
 **Linux and macOS.** Toast activation is Windows only (`usesToastActivation`). Elsewhere the shell skips it: no activator is registered, and a notification gets a plain title and body (`notificationOptions`), with no `launch` (#112).
 
-**Logic lives in:** `packages/desktop/src/attention.ts`, `notifier.ts`, `board-stream.ts`, and `toast-activation.ts`. The read marks are in `packages/server/src/github/gh.ts` and `board/board-service.ts`.
+**Logic lives in:** `packages/desktop/src/tray/`: `attention.ts`, `notifier.ts`, `board-stream.ts`, and `toast-activation.ts`. The read marks are in `packages/server/src/github/gh.ts` and `board/board-service.ts`.
 
 ## Why it's this way
 

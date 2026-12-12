@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import type { BridgeCaller } from './folder-bridge.ts'
+import type { BridgeCaller } from '../window/folder-bridge.ts'
 import type { AutostartFs } from './login-autostart.ts'
 import { createLoginBridge, LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginItemFor, repairLoginItem } from './login-item.ts'
 

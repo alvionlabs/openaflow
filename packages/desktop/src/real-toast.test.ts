@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from './bundle-desktop.ts'
-import { LOG_FILE } from './shell-log.ts'
-import { APP_ID } from './shell-config.ts'
+import { LOG_FILE } from './app/shell-log.ts'
+import { APP_ID } from './app/shell-config.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The one registry

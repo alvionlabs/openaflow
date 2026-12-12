@@ -97,12 +97,12 @@
     // the last ones). New files get every rule.
     {
       // Stays: these regexes strip control characters on purpose, from toast XML and from native dialog labels.
-      "files": ["packages/desktop/src/terminal-relay.ts", "packages/desktop/src/toast-activation.ts"],
+      "files": ["packages/desktop/src/terminal/terminal-relay.ts", "packages/desktop/src/tray/toast-activation.ts"],
       "rules": { "no-control-regex": "off" }
     },
     {
       // Stays: `1e999` is Infinity on purpose: the test feeds bad window sizes.
-      "files": ["packages/desktop/src/window-state.test.ts"],
+      "files": ["packages/desktop/src/window/window-state.test.ts"],
       "rules": { "no-loss-of-precision": "off" }
     },
     {

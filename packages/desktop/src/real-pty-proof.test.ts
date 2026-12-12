@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import type { StartSpec } from '@openaflow/pty-host/protocol'
 import { launchHarness, packagedApp } from '../test/electron-harness.ts'
-import type { TestTerminals } from './test-hooks-main.ts'
+import type { TestTerminals } from './app/test-hooks-main.ts'
 
 // node-pty in the real Electron app: the pty host's utilityProcess loads it, starts a program in a pty, and its
 // screen comes back through the test hook. With OPENAFLOW_PACKAGED_APP, the same check runs on a

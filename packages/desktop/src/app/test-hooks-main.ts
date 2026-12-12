@@ -3,9 +3,9 @@
 // pod-docs/sprints/host-core.md (§6).
 
 import type { SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
-import type { PtyHostStarter } from './pty-host-starter.ts'
-import type { QuitAnswer } from './quit-sequence.ts'
-import type { JobControl } from './windows-jobs.ts'
+import type { PtyHostStarter } from '../terminal/pty-host-starter.ts'
+import type { QuitAnswer } from '../quit/quit-sequence.ts'
+import type { JobControl } from '../terminal/windows-jobs.ts'
 
 export type TestTerminals = {
   start(spec: StartSpec): Promise<{ pid: number }>

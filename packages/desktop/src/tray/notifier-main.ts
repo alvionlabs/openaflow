@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { app, Notification, shell } from 'electron'
 import { createBoardStream } from './board-stream.ts'
 import { createNotifier, type Toast } from './notifier.ts'
-import { APP_NAME } from './shell-config.ts'
-import type { ShellContext } from './shell-main.ts'
+import { APP_NAME } from '../app/shell-config.ts'
+import type { ShellContext } from '../app/shell-main.ts'
 import { activatorClsid, hashFromActivation, notificationOptions, usesToastActivation, type ShortcutRead } from './toast-activation.ts'
 
 /** The Start-menu shortcut the installer writes. Undefined when there is none. */

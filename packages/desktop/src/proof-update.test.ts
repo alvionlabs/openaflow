@@ -9,8 +9,8 @@ import { parse } from 'yaml'
 import { projectDirName } from '@openaflow/server/testing'
 import { EXE_NAME } from './build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from './install-check.ts'
-import { APP_ID } from './shell-config.ts'
-import { TEST_ENV_FILE } from './update-feed.ts'
+import { APP_ID } from './app/shell-config.ts'
+import { TEST_ENV_FILE } from './updates/update-feed.ts'
 import { devtoolsArg, installedBoard, installedPost } from '../test/installed-page.ts'
 
 // The update proof: two `--test-feed` builds in a temp folder, a real per-user install of the older one, and the newer

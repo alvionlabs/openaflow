@@ -1,6 +1,6 @@
 import { join, sep } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { hooksPluginDir, workflowsRoot } from './pty-host-launch.ts'
+import { hooksPluginDir, workflowsRoot } from '../terminal/pty-host-launch.ts'
 import { serverEntry, serverEnv } from './server-launch.ts'
 
 const DEV = { packaged: false, appPath: join('E:', 'repo', 'packages', 'desktop'), resourcesPath: join('C:', 'pod', 'resources') }

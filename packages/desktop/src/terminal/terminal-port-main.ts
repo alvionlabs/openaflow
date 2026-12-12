@@ -3,7 +3,7 @@
 // The rules are in terminal-port.ts.
 
 import { app, BrowserWindow, ipcMain, MessageChannelMain, type IpcMainInvokeEvent, type MessagePortMain } from 'electron'
-import type { BridgeCaller } from './folder-bridge.ts'
+import type { BridgeCaller } from '../window/folder-bridge.ts'
 import type { PtyHostStarter } from './pty-host-starter.ts'
 import {
   createTerminalLink,

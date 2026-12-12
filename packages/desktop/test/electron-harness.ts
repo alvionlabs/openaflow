@@ -114,7 +114,7 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     // The preload sits beside main.cjs, where window-main.ts looks for it.
     const main = join(dir, 'app', 'main.cjs')
     await bundleDesktop({ entry: join(DESKTOP, 'test', 'harness-main.ts'), outfile: main, testHooks: true })
-    await bundleDesktop({ entry: join(DESKTOP, 'src', 'preload-main.ts'), outfile: join(dir, 'app', 'preload.cjs'), testHooks: true })
+    await bundleDesktop({ entry: join(DESKTOP, 'src', 'window', 'preload-main.ts'), outfile: join(dir, 'app', 'preload.cjs'), testHooks: true })
     // Resolved here and only here: under Node, the package downloads its binary when it's loaded.
     executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string
     args = [main]

@@ -2,7 +2,7 @@
 // gives a server that main started with OPENAFLOW_TERMINALS=1. The server asks `start`, `list`, and `dispose`; main
 // answers, and sends each session's `exit` and each host crash's `lost`. The server also sends `sweep` after its
 // reconcile and `labels` after a Board rebuild. The messages are sprint terminal-tab's shared contract §2 and
-// session-life's §3; main's side is packages/desktop/src/terminal-relay.ts. The rules are in
+// session-life's §3; main's side is packages/desktop/src/terminal/terminal-relay.ts. The rules are in
 // pod-docs/feature-details/hosted-sessions.md.
 
 import type { ParentChannel } from '../lifecycle/parent-link.ts'

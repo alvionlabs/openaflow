@@ -3,9 +3,9 @@
 
 import { app, BrowserWindow, dialog } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import { APP_NAME } from './shell-config.ts'
-import { hideWindows } from './hide-windows.ts'
-import type { ShellContext } from './shell-main.ts'
+import { APP_NAME } from '../app/shell-config.ts'
+import { hideWindows } from '../window/hide-windows.ts'
+import type { ShellContext } from '../app/shell-main.ts'
 import { readTestUpdate } from './update-feed.ts'
 import { createUpdateFlow, type UpdateFlow, type UpdaterPort } from './update-sequence.ts'
 

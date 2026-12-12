@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { configPath, processAlive } from '@openaflow/server/link'
 import { EXE_NAME, UPDATER_CACHE_DIR } from './build-config.ts'
-import { APP_ID, APP_NAME } from './shell-config.ts'
+import { APP_ID, APP_NAME } from './app/shell-config.ts'
 
 const OWNER_FILE = 'auto-continue-owner.json'
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? 'C:\\Windows'

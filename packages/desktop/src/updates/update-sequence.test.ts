@@ -1,6 +1,6 @@
 import { STOP_MESSAGE } from '@openaflow/server/link'
 import { describe, expect, test, vi } from 'vitest'
-import { createServerHost, type ServerProcess } from './server-host.ts'
+import { createServerHost, type ServerProcess } from '../server/server-host.ts'
 import {
   createUpdateFlow,
   failureText,

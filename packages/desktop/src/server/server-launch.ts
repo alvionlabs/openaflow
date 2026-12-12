@@ -1,7 +1,7 @@
 // Where the server bundle is, and the env it starts with.
 
 import { join } from 'node:path'
-import { hooksPluginDir, workflowsRoot, type Place } from './pty-host-launch.ts'
+import { hooksPluginDir, workflowsRoot, type Place } from '../terminal/pty-host-launch.ts'
 
 const PARENT_PID = 'OPENAFLOW_PARENT_PID'
 /** `1` tells the server it has the terminal channel on its parent port (pod-docs/sprints/terminal-tab.md §2). */

@@ -21,7 +21,7 @@ import {
   type Harness,
   type LifeWorld,
 } from '../test/electron-harness.ts'
-import { hooksPluginDir, workflowsRoot } from './pty-host-launch.ts'
+import { hooksPluginDir, workflowsRoot } from './terminal/pty-host-launch.ts'
 
 // Resume in the real Electron app (sprint session-life §4, §5, §9, §10): the route, the Terminal tab's stop bar over
 // the saved screen, `can't resume`, and the host banner. `claude` is test/fixtures/life-claude.mjs; the test writes

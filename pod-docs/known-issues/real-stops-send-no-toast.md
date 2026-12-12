@@ -12,7 +12,7 @@ Status: open · found 2026-11-04 · merge of `pod-staging` into PR #81
 2. Add a pending `gate 5`, a plain question from the orchestrator, or an `ask:` entry for that plan.
 3. The board reads `needs you`, and no toast arrives.
 
-**Cause:** confirmed in code. `packages/desktop/src/attention.ts` keeps only the `blocked`, `merge`, and `reply` tiers, and these stops are in the `pending` tier. `toasts.md` calls this a trade-off for a pending decision, written before these entries counted as stops. `pod-staging` already behaved this way, except that `ask:` is new.
+**Cause:** confirmed in code. `packages/desktop/src/tray/attention.ts` keeps only the `blocked`, `merge`, and `reply` tiers, and these stops are in the `pending` tier. `toasts.md` calls this a trade-off for a pending decision, written before these entries counted as stops. `pod-staging` already behaved this way, except that `ask:` is new.
 
 **Workaround:** open the app and look at the sidebar.
 

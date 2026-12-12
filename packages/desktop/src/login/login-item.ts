@@ -3,7 +3,7 @@
 // compares the arguments too, so a read and a write always carry the same ones. No `node:` import: the sandboxed
 // preload imports the channels and loginAnswerOf. The rules are in pod-docs/sprints/settings.md §7.
 
-import { senderAllowed, type BridgeCaller } from './folder-bridge.ts'
+import { senderAllowed, type BridgeCaller } from '../window/folder-bridge.ts'
 import { autostartDir, createAutostart, type AutostartFs } from './login-autostart.ts'
 
 export const HIDDEN_FLAG = '--hidden'

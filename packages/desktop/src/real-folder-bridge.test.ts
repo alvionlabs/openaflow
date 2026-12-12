@@ -84,7 +84,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-real-bridge-')))
     // window-main.ts looks for the preload beside the main bundle.
     await bundleDesktop({ entry: join(DESKTOP, 'test', 'bridge-probe-main.ts'), outfile: join(tmp, 'probe.cjs') })
-    await bundleDesktop({ entry: join(DESKTOP, 'src', 'preload-main.ts'), outfile: join(tmp, 'preload.cjs') })
+    await bundleDesktop({ entry: join(DESKTOP, 'src', 'window', 'preload-main.ts'), outfile: join(tmp, 'preload.cjs') })
   }, 120_000)
 
   afterAll(async () => {

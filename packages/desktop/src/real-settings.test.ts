@@ -21,7 +21,7 @@ import {
   type Harness,
   type LifeWorld,
 } from '../test/electron-harness.ts'
-import { hooksPluginDir } from './pty-host-launch.ts'
+import { hooksPluginDir } from './terminal/pty-host-launch.ts'
 
 // The settings in the real Electron app (sprint settings §9): the page's scrollback for new sessions, a changed run
 // wrapper and stop command, a broken wrapper's refusal and Open settings, Open at login, and the `#settings` route set

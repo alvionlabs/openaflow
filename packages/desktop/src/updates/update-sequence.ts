@@ -1,8 +1,8 @@
 // When the app checks for an update, when it asks, and what a Restart now does. No `electron` import: the glue is in
 // updater-main.ts. The rules are in pod-docs/feature-details/installer-and-updates.md.
 
-import { HIDDEN_FLAG } from './login-item.ts'
-import { APP_NAME } from './shell-config.ts'
+import { HIDDEN_FLAG } from '../login/login-item.ts'
+import { APP_NAME } from '../app/shell-config.ts'
 
 export const FIRST_CHECK_MS = 30_000
 export const RECHECK_MS = 6 * 60 * 60_000

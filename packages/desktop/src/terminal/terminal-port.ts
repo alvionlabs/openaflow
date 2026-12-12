@@ -2,7 +2,7 @@
 // The ipcMain glue is terminal-port-main.ts; the page's side is in preload-main.ts. The rules are in
 // pod-docs/sprints/host-core.md (§5) and pod-docs/feature-details/desktop.md (Terminal host).
 
-import { senderAllowed, type BridgeCaller } from './folder-bridge.ts'
+import { senderAllowed, type BridgeCaller } from '../window/folder-bridge.ts'
 import type { PtyHostStarter, StarterEvent, StarterState } from './pty-host-starter.ts'
 
 /** Page → main: asks for a port, with the preload's request number. */

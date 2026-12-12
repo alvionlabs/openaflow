@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildRepoModel, LIVE_TICK_MS, type AgentRun, type Board, type BoardRepo, type GhRead, type PrStatus } from '@openaflow/model'
 import { loadFixture } from '@openaflow/model/testing'
-import { bundleDesktop } from './bundle-desktop.ts'
+import { bundleDesktop } from '../bundle-desktop.ts'
 import { createNotifier, type Toast } from './notifier.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -581,7 +581,7 @@ describe('the bundle', () => {
 
   test('the main bundle holds no React', async () => {
     const outfile = join(dir, 'main.cjs')
-    await bundleDesktop({ entry: join(here, 'main.ts'), outfile })
+    await bundleDesktop({ entry: join(here, '..', 'main.ts'), outfile })
     const text = readFileSync(outfile, 'utf8')
     // The notifier is inside.
     expect(text).toContain('openaflow desktop: toast sent')
@@ -590,7 +590,7 @@ describe('the bundle', () => {
 
     // The check does see React, in a component of the web package.
     const control = join(dir, 'control.cjs')
-    await bundleDesktop({ entry: join(here, '..', '..', 'web', 'src', 'ErrorBoundary.tsx'), outfile: control })
+    await bundleDesktop({ entry: join(here, '..', '..', '..', 'web', 'src', 'ErrorBoundary.tsx'), outfile: control })
     expect(readFileSync(control, 'utf8')).toMatch(REACT)
   }, 60_000)
 })

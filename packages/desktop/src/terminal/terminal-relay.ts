@@ -7,7 +7,7 @@
 import { isAbsolute } from 'node:path'
 import { SESSION_ID, type SessionInfo, type StartSpec } from '@openaflow/pty-host/protocol'
 import type { PtyHostStarter } from './pty-host-starter.ts'
-import type { ServerHost } from './server-host.ts'
+import type { ServerHost } from '../server/server-host.ts'
 import type { SessionRoster } from './session-roster.ts'
 
 export const TERMINAL_MESSAGE = 'openaflow:terminal'

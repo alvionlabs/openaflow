@@ -90,7 +90,7 @@ sequenceDiagram
 - `taskkill /F` on the main process: the server dies with it before its parent watch runs, and the owner file stays for the next start. The fake lives.
 - `taskkill /F` on the server: a new one is ready within seconds. A second kill within 60 s ends in `failed`, with no third start. The fake lives.
 
-**Logic lives in:** `packages/desktop/src/server-host.ts`, `pty-host-starter.ts`, `terminal-relay.ts`, `terminal-port.ts`, `quit-sequence.ts`, `session-roster.ts`, `session-ender.ts`, `proc-scan.ts`, `windows-jobs.ts`, `window-rules.ts`, `folder-bridge.ts`, `login-item.ts`, `login-autostart.ts`, `tray-menu.ts`, and `shell-main.ts`.
+**Logic lives in:** `packages/desktop/src/`: `server/server-host.ts`; `terminal/pty-host-starter.ts`, `terminal-relay.ts`, `terminal-port.ts`, `session-roster.ts`, `session-ender.ts`, `proc-scan.ts`, and `windows-jobs.ts`; `quit/quit-sequence.ts`; `window/window-rules.ts` and `folder-bridge.ts`; `login/login-item.ts` and `login-autostart.ts`; `tray/tray-menu.ts`; and `app/shell-main.ts`.
 
 ## Why it's this way
 

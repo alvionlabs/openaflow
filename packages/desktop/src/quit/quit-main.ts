@@ -4,7 +4,7 @@
 
 import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron'
 import { QUITTING_CHANNEL, type QuitAnswer, type QuitQuestion } from './quit-sequence.ts'
-import { APP_NAME } from './shell-config.ts'
+import { APP_NAME } from '../app/shell-config.ts'
 
 /** Only the first button ends the sessions; Escape, a close, and Cancel keep them. */
 export async function showQuitDialog(q: QuitQuestion): Promise<QuitAnswer> {

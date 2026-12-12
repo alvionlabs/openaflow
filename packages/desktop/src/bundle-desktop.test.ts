@@ -41,7 +41,7 @@ describe('bundleDesktop', () => {
   test('preload bundle', async () => {
     // pnpm build's second entry, from scripts/bundle.ts.
     const outfile = join(dir, 'preload.cjs')
-    const { externalImports } = await bundleDesktop({ entry: join(here, 'preload-main.ts'), outfile })
+    const { externalImports } = await bundleDesktop({ entry: join(here, 'window', 'preload-main.ts'), outfile })
     // Sandboxed: no Node builtin, only Electron's own require.
     expect(externalImports).toEqual(['electron'])
     const text = readFileSync(outfile, 'utf8')

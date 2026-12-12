@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { utilityProcess, type MessagePortMain } from 'electron'
 import { ptyHostEnv } from './pty-host-launch.ts'
 import { createPtyHostStarter, type HostProcess, type PtyHostStarter, type StarterOptions } from './pty-host-starter.ts'
-import { PTY_HOST_SERVICE_NAME } from './shell-config.ts'
+import { PTY_HOST_SERVICE_NAME } from '../app/shell-config.ts'
 
 function forkHost(entry: string, env: NodeJS.ProcessEnv): HostProcess {
   const child = utilityProcess.fork(entry, [], {

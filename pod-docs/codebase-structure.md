@@ -47,6 +47,16 @@ OpenAFlow (repo `alvionlabs/openaflow`) is a local web app that shows every pod 
 - `workflow` (packages/workflow) — `@openaflow/workflow`: the default workflow the app ships, with no runtime exports. `workflow.lock.json` pins claude-pod's repo, tag, and commit; `pnpm bump-workflow <tag>` rewrites it. `pnpm build` clones the locked tag (it needs `git`, and the network the first time), checks the commit, copies only the plugin parts, renames `pod-docs` to `.openaflow/workflows/claude-pod/state`, and writes the git-ignored `packages/workflow/dist/claude-pod/` with `dist/claude-pod.stamp.json`. A stamp equal to the lock skips git. See `pod-docs/feature-details/workflow.md`.
 
 - `desktop` (packages/desktop) — `@openaflow/desktop`: the Electron main process, with `electron` pinned to one exact version. It runs the server bundle in a `utilityProcess`, reads the port from the ready message, restarts a failed server once, and owns the quit. With hosted sessions live, a quit asks first (`Quit and end sessions` or `Cancel`) and then ends each session's process tree; after a host or app crash it ends what the sessions left. A quit still never ends a resumed `claude -p` run, which is no hosted session. It shows the board in a normal window and keeps a tray icon: a close hides the window, and the tray's menu has Open and Quit. Off-origin links go to the system browser. Only `main.ts` and `*-main.ts` files import `electron`; all logic sits in plain modules with fakes. `pnpm build` bundles the main process into `dist/main.cjs`. `pnpm dev` doesn't start it. `pnpm package` makes its per-user Windows installer on Windows and an x64 AppImage on Linux, and stops with an error on any other system. After the server's first ready it forks the pty host, and it relays the server's terminal requests (`start`, `list`, `dispose`) to the host over the server's parent port, with `OPENAFLOW_TERMINALS=1` and the hooks plugin's folder in the server's env. The host saves each session's screen to `<config dir>/screens/<marker>.txt`. See `pod-docs/feature-details/desktop.md` and `hosted-sessions.md`.
+  - `src/main.ts`: the entry. It only starts the shell.
+  - `src/app/`: the shell's wiring and config (`shell-main`, `shell-bus`, `shell-config`, `shell-log`), and the test hooks (`test-hooks-main`).
+  - `src/window/`: the window, its place and rules, the preload, and its bridges (`api-bridge`, `folder-bridge`).
+  - `src/tray/`: the tray menu, the toasts (`notifier`, `attention`, `toast-activation`), and main's own board stream (`board-stream`).
+  - `src/terminal/`: the pty host's launch and starter, the window's terminal port, the server's terminal relay, and the session roster and ender (`proc-scan`, `windows-jobs`).
+  - `src/server/`: the server host, its launch, and its glue (`server-host-main`).
+  - `src/quit/`: the quit sequence and its native box.
+  - `src/updates/`: the update sequence, the test feed, and the updater glue.
+  - `src/login/`: Open at login (`login-item`, and `login-autostart` for Linux).
+  - A `*-main.ts` file keeps that name in any folder: Oxlint and `no-electron.test.ts` key on the suffix. Folders import each other where a slice needs another: `window/api-bridge` takes `tray/board-stream`'s SSE parser, and `folder-bridge`'s sender check serves `login/` and `terminal/` too.
 
 ## How they connect
 
@@ -117,8 +127,8 @@ How the tools work, for the next change to the configs:
 
 **Turn-offs that stay.** The code is right in each case, so no step removes them.
 
-- `no-control-regex` in `desktop/src/terminal-relay.ts` and `toast-activation.ts`, per file: they strip control characters from native dialog labels and toast XML.
-- `no-loss-of-precision` in `desktop/src/window-state.test.ts`, per file: `1e999` is Infinity on purpose, a bad window size.
+- `no-control-regex` in `desktop/src/terminal/terminal-relay.ts` and `tray/toast-activation.ts`, per file: they strip control characters from native dialog labels and toast XML.
+- `no-loss-of-precision` in `desktop/src/window/window-state.test.ts`, per file: `1e999` is Infinity on purpose, a bad window size.
 - `no-unsafe-optional-chaining` in `web/src/screens/setup/setup-client.test.ts`, per file: when `init` is missing, the TypeError fails the test, which is what it should do.
 - `no-control-regex` at `model/src/queue-answer.ts:61`, one line (`oxlint-disable-next-line`): the regex finds control characters in an answer on purpose.
 - `no-useless-escape` at `desktop/src/build-config.test.ts:214`, one line: in JS, `'C:\o'` is the string `'C:o'`, and changing it changes the test input.
@@ -132,8 +142,8 @@ How the tools work, for the next change to the configs:
 
 - Step 4 (done): `server/src/screen-route.ts` → `http/routes/screen-routes.ts` (and its test).
 - Step 5 (done): `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
-- Step 6 (done): `desktop/src/host-main.ts` → `server-host-main.ts`.
-- Step 6 (done): desktop `quit-flow.ts` → `quit-sequence.ts` and `update-flow.ts` → `update-sequence.ts`, off the `-flow` suffix, which is for web UI logic only.
+- Step 6 (done): `desktop/src/host-main.ts` → `server/server-host-main.ts`.
+- Step 6 (done): desktop `quit-flow.ts` → `quit/quit-sequence.ts` and `update-flow.ts` → `updates/update-sequence.ts`, off the `-flow` suffix, which is for web UI logic only.
 
 ## CI
 

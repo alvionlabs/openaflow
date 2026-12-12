@@ -3,7 +3,7 @@
 import { dirname } from 'node:path'
 import { utilityProcess } from 'electron'
 import type { ServerProcess } from './server-host.ts'
-import { SERVER_SERVICE_NAME } from './shell-config.ts'
+import { SERVER_SERVICE_NAME } from '../app/shell-config.ts'
 
 export function forkServer(o: { entry: string; env: NodeJS.ProcessEnv; onSpawn?(pid: number): void }): ServerProcess {
   const child = utilityProcess.fork(o.entry, [], {

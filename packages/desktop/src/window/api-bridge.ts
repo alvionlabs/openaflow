@@ -3,7 +3,7 @@
 // at each request and adds it itself, so the page's own script never holds it. The ipcMain glue is api-bridge-main.ts;
 // the preload's is preload-main.ts. The rules are in pod-docs/feature-details/desktop.md (Token flow).
 
-import { sseParser, TOKEN_HEADER } from './board-stream.ts'
+import { sseParser, TOKEN_HEADER } from '../tray/board-stream.ts'
 import { senderAllowed, type BridgeCaller } from './folder-bridge.ts'
 
 /** Preload → main: the current session token. */

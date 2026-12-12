@@ -6,7 +6,7 @@ import type { Page } from 'playwright-core'
 import { describe, expect, test } from 'vitest'
 import type { HostToWindow, StartSpec } from '@openaflow/pty-host/protocol'
 import { DESKTOP, launchHarness, packagedApp, type Harness } from '../test/electron-harness.ts'
-import type { TestTerminals } from './test-hooks-main.ts'
+import type { TestTerminals } from './app/test-hooks-main.ts'
 
 // The terminal from a window's side, in the real Electron app. Sessions start through the test hook with
 // test/fixtures/numbered.mjs. The page's code below connects with `window.openaflow.connectTerminals()`, takes the

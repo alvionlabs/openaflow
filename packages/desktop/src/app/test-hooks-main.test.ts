@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import type { PtyHostStarter } from './pty-host-starter.ts'
+import type { PtyHostStarter } from '../terminal/pty-host-starter.ts'
 import { installTestHooks } from './test-hooks-main.ts'
-import type { JobControl } from './windows-jobs.ts'
+import type { JobControl } from '../terminal/windows-jobs.ts'
 
 type Hooks = { __openaflowTest?: { jobs?: { delayAssigns(ms: number): void } } }
 
