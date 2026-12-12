@@ -3,7 +3,7 @@
 
 import { existsSync, writeFileSync } from 'node:fs'
 import { app } from 'electron'
-import { forkServer } from '../src/host-main.ts'
+import { forkServer } from '../src/server-host-main.ts'
 import { serverEnv } from '../src/server-launch.ts'
 import { startShell } from '../src/shell-main.ts'
 

@@ -36,7 +36,7 @@ describe('electron imports', () => {
       expect(ELECTRON_IMPORT.test(line), line).toBe(false)
     }
     expect(mayImport('src/main.ts')).toBe(true)
-    expect(mayImport('src/host-main.ts')).toBe(true)
+    expect(mayImport('src/server-host-main.ts')).toBe(true)
     expect(mayImport('src/domain.ts')).toBe(false)
     expect(mayImport('src/server-host.ts')).toBe(false)
   })

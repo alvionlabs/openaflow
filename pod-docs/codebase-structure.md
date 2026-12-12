@@ -132,7 +132,7 @@ How the tools work, for the next change to the configs:
 
 - Step 4 (done): `server/src/screen-route.ts` → `http/routes/screen-routes.ts` (and its test).
 - Step 5 (done): `web/src/screens/runs/view.ts` → `runs-view.ts`, and `web/src/screens/engineer/view.ts` → `engineer-view.ts` (and their tests).
-- Step 6: `desktop/src/host-main.ts` → `server-host-main.ts`.
+- Step 6 (done): `desktop/src/host-main.ts` → `server-host-main.ts`.
 - Step 6: desktop `quit-flow.ts` and `update-flow.ts` move off the `-flow` suffix, which is for web UI logic only.
 
 ## CI
