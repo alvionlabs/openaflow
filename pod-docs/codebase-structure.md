@@ -26,6 +26,7 @@ OpenAFlow (repo `alvionlabs/openaflow`) is a local web app that shows every pod 
   - `settings/`: the config folder and env, its one-time copy, `settings.json`, the command text rules of its run wrapper and stop command (`command-text.ts`), and Claude Code's managed settings.
   - `tools/`: the tool finder and the bin search.
   - `lifecycle/`: how the process stops: the parent link and the Ctrl+C drain.
+  - Imports between folders: a domain folder (any folder above but `http/`) never imports `http/`, and `settings/` never imports `sessions/`. `http/` may import the domains, and the root may import anything. Oxlint checks both (see **Naming and lint rules**).
   - `test/` (beside `src/`): the tests that span many folders (`repo-id-clash`, `hidden-processes`, `clean-stop`, `no-terminal`, `license`), the bundler's test, and `fake-claude.mjs`.
   - `scripts/` (beside `src/`): `bundle.ts` and the production bundler it runs, `bundle-app.ts`, which bundles `src/main-production.ts`. Nothing in `src/` imports it.
 - `web` (packages/web) — `@openaflow/web`: React + Vite single-page app, the desktop app's interface and the agents' test bench (no PWA manifest). Screen 1 (a full-height sidebar with the title, the runs list, and `Add repo`, which opens a modal with a path field, plus Browse… in the desktop app (the system folder dialog through `desktop-bridge`, which fills the field); and the selected run's header with the ⋯ menu, the run's flow, the Next step card, and Waiting and Log tabs) reads the Board over `/api/events` and runs it through the model's `listRuns` and `buildPipeline`. Screen 2, the wave board (`screens/board`), builds on the same pipeline log; the URL hash picks the run, the view, and an open slice (`selection`). Screen 3, the engineer view (`screens/engineer`), sits under the board when a slice is open and fetches its engineer's tool timeline (`timeline-loader`) each time the agent's `lastAt` moves on the Board. Logic lives in tested `.ts` modules (`board-stream`, `selection`, `add-repo`, `timeline-loader`, each screen's view-model (`runs-view.ts`, `engineer-view.ts`, or `board-view.ts`), and screen 1's `next-step` (the model's `nextStepItems` with the page's chips), `plan-view`, `tab-memory`, `add-repo-flow`, and `desktop-bridge`); components are glue. See `pod-docs/feature-details/wave-board.md` and `engineer-view.md`. Screen CSS uses only the theme's tokens.
@@ -109,10 +110,12 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 | Case of files and folders | ls-lint |
 | No `-route` files | ls-lint (negated regex) |
 | No bare `view.ts` (full names for view files) | ls-lint (negated regex) |
-| `-view` files import no `react`, `react-dom`, or their subpaths, no Node built-in (any `node:` import, or any name in Node's `builtinModules`, such as `fs` or `zlib`, with its subpaths), no `electron` or `electron-updater` (deep paths too), and no `api-transport` | Oxlint `no-restricted-imports` |
+| `-view` files import no `react`, `react-dom`, or their subpaths, no Node built-in (any `node:` import, or any name in Node's `builtinModules`, such as `fs` or `zlib`, with its subpaths), no `electron` or `electron-updater` (deep paths too), no `api-transport`, and no server `http/` | Oxlint `no-restricted-imports` |
 | Only `-main` files import `electron` and `electron-updater` | Oxlint `no-restricted-imports` (static `import`, `import type`, and `import()`), plus `packages/desktop/test/repo-checks/no-electron.test.ts` (also `require()`, which Oxlint's rule does not see) |
 | Only `main.ts`, other `-main` files, and tests import a `-main` file: a plain module in desktop `src/` or `scripts/` never does | `packages/desktop/test/repo-checks/no-electron.test.ts` (`glue imports`) |
 | Only `-client` files, their tests, and `api-transport.ts` import `api-transport` | Oxlint `no-restricted-imports` |
+| The server's domain folders (`auto-continue`, `board`, `github`, `lifecycle`, `repos`, `sessions`, `settings`, `tools`) and their tests never import `http/`. `http/` may import the domains, and the root wiring (`start-server.ts`, `main*.ts`, `link.ts`, `testing.ts`) may import anything | Oxlint `no-restricted-imports` (static `import`, `import type`, and `import()`) |
+| Server `settings/` never imports `sessions/`: `sessions/` imports `settings/` | Oxlint `no-restricted-imports` |
 | Full names in folders, in general | Written only: ls-lint can't tell a short name from a full one. |
 | What `-flow`, `-store`, and `-routes` files hold | Written only. |
 | Oxlint's default correctness rules | Oxlint |
@@ -121,7 +124,7 @@ How the tools work, for the next change to the configs:
 
 - ls-lint reads a file's extension from its first dot, so `foo.test.ts` has the extension `.test.ts`. An extension with no rule is not checked, so each checked extension has a catch-all (`.*.ts`, `.*.mts`, `.*.mjs`, `.*.css`, and `.*.tsx` in the packages; `.*.ts`, `.*.mts`, and `.*.mjs` in `test/`) that covers every other multi-dot name with that last part (`Foo.config.ts`, `Foo.module.css`). A specific rule such as `.d.ts` wins over a catch-all.
 - ls-lint has no "and" between rules, and Go regex has no lookahead. A rule that is kebab-case and also bans names is one negated regex: `regex:!(.*[^a-z0-9-].*|.*-route|view)`.
-- In Oxlint, when two overrides set the same rule for one file, the later one wins outright. The `-view` override comes last, so it repeats the desktop and web bans.
+- In Oxlint, when two overrides set the same rule for one file, the later one wins outright. The `settings/` override comes after the server domain override, so it repeats the `http/` ban. The `-view` override comes last, so it repeats the desktop, web, and server `http/` bans.
 
 **Pinned exceptions.** Each is in the config with a comment that names the refactor step that removes it.
 

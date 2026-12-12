@@ -61,8 +61,50 @@
       "files": ["packages/desktop/**/*-main.ts", "packages/desktop/src/main.ts"],
       "rules": { "no-restricted-imports": "off" }
     },
+    // (d) Server: the domain folders never import http/. http/ may import the domains, and the root wiring
+    // (start-server.ts, main*.ts, link.ts, testing.ts) may import anything.
+    {
+      "files": [
+        "packages/server/src/auto-continue/**",
+        "packages/server/src/board/**",
+        "packages/server/src/github/**",
+        "packages/server/src/lifecycle/**",
+        "packages/server/src/repos/**",
+        "packages/server/src/sessions/**",
+        "packages/server/src/settings/**",
+        "packages/server/src/tools/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // settings/ never imports sessions/: sessions/ imports settings/, so the reverse would be a cycle. This override
+      // replaces (d) for these files, so it repeats the http/ ban.
+      "files": ["packages/server/src/settings/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
+            ]
+          }
+        ]
+      }
+    },
     // (a) View files stay pure: no React, no Node built-ins (with or without `node:`). This override comes last and
-    // replaces (b) and (c) for these files, so it repeats their bans.
+    // replaces (b), (c), and (d) for these files, so it repeats their bans. The http/ ban applies to every view file:
+    // a pure view-model never needs the server's http/. The settings/ → sessions/ ban is not repeated, because a
+    // view-model imports neither. No server view file exists yet.
     {
       "files": ["packages/*/src/**/*-view.ts"],
       "rules": {
@@ -86,7 +128,8 @@
                 "message": "-view.ts files are pure view-models: no Node built-ins."
               },
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
-              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["**/http/**"], "message": "-view.ts files are pure view-models: no server http/." }
             ]
           }
         ]
