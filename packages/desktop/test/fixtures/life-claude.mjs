@@ -113,7 +113,7 @@ function startChild(kind, here) {
   if (kind === 'setsid') {
     const setsid = ['/usr/bin/setsid', '/bin/setsid'].find((p) => existsSync(p))
     if (!setsid) return process.stdout.write('no setsid\r\n')
-    spawn(setsid, ['-f', process.execPath, ...childArgs], { env: {}, stdio: 'ignore' }).unref()
+    spawn(setsid, ['-f', process.execPath, ...childArgs], { env: {}, stdio: 'ignore', windowsHide: true }).unref()
     return
   }
   if (kind === 'orphan') {
