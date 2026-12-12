@@ -3,9 +3,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { describe, expect, test } from 'vitest'
-import { APP_ICON_SIZES, renderAppIcon } from '../scripts/make-app-icon.ts'
+import { APP_ICON_SIZES, renderAppIcon } from '../../scripts/make-app-icon.ts'
 
-const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
+const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const ICON = join(pkg, 'assets', 'icon.ico')
 const SOURCE = join(pkg, '..', 'web', 'public', 'icons', 'icon-512.png')
 

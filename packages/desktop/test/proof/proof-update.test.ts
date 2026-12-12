@@ -7,18 +7,18 @@ import { extractFile } from '@electron/asar'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
 import { projectDirName } from '@openaflow/server/testing'
-import { EXE_NAME } from '../scripts/build-config.ts'
-import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../scripts/install-check.ts'
-import { APP_ID } from './app/shell-config.ts'
-import { TEST_ENV_FILE } from './updates/update-feed.ts'
-import { devtoolsArg, installedBoard, installedPost } from '../test/installed-page.ts'
+import { EXE_NAME } from '../../scripts/build-config.ts'
+import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../../scripts/install-check.ts'
+import { APP_ID } from '../../src/app/shell-config.ts'
+import { TEST_ENV_FILE } from '../../src/updates/update-feed.ts'
+import { devtoolsArg, installedBoard, installedPost } from '../installed-page.ts'
 
 // The update proof: two `--test-feed` builds in a temp folder, a real per-user install of the older one, and the newer
 // one served from a local static server. Nothing is published. `pnpm test:install` runs it; `pnpm verify` skips it. The
 // tests run in order and share one install.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DESKTOP = join(here, '..')
+const DESKTOP = join(here, '..', '..')
 const ROOT = join(DESKTOP, '..', '..')
 /** The mock repo to copy. Its path is local to the maintainer's machine, so it comes from the env. */
 const MOCK = process.env.OPENAFLOW_MOCK_REPO ?? ''

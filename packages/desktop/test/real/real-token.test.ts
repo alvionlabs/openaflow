@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { describe, expect, test } from 'vitest'
 import type { Board } from '@openaflow/model'
-import { baseUrl, desktopLog, getBoard, harnessDir, launchHarness, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../test/electron-harness.ts'
+import { baseUrl, desktopLog, getBoard, harnessDir, launchHarness, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../electron-harness.ts'
 
 const PACKAGED = packagedApp() !== undefined
 const RUN_MS = 240_000

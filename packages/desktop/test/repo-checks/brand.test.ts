@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
 
 // The app is OpenAFlow, inside and out. The old names stay only in history: pod-docs reports, sprints, plans,
 // research, design drafts, the handoff queue, decisions, and the History part of each feature-details file.
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 
 /** Pod Board, then Open AFlow. `open_aflow` alone is a test repo name with an underscore, not the old name. */
 const OLD_NAMES = [/pod[-_ ]board|open[- ]aflow/i, /OPEN_AFLOW/]

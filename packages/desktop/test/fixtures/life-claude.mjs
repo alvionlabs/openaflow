@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A fake `claude` for the quit and Resume checks (src/real-quit.test.ts, src/real-resume.test.ts; sprint session-life
+// A fake `claude` for the quit and Resume checks (test/real/real-quit.test.ts, test/real/real-resume.test.ts; sprint session-life
 // §10). Each test copies it into its own temp folder, beside which it works:
 // - It appends `{pid, execPath, args, cgroup}` to `starts.jsonl` there, one line per start (`cgroup`: Linux's
 //   /proc/self/cgroup, so a test sees whether the session runs in its systemd scope).

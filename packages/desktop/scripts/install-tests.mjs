@@ -17,7 +17,7 @@ if (installers.length === 0) {
 
 const vitest = join(root, 'node_modules', 'vitest', 'vitest.mjs')
 const filters = process.argv.slice(2)
-const run = spawnSync(process.execPath, [vitest, 'run', '--reporter=verbose', '--silent=false', ...(filters.length > 0 ? filters : ['packages/desktop/src/proof-'])], {
+const run = spawnSync(process.execPath, [vitest, 'run', '--reporter=verbose', '--silent=false', ...(filters.length > 0 ? filters : ['packages/desktop/test/proof/'])], {
   cwd: root,
   env: { ...process.env, OPENAFLOW_REAL_INSTALL: '1' },
   stdio: 'inherit',

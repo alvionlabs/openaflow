@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { projectDirName } from '@openaflow/server/testing'
-import { DESKTOP, getBoard, launchHarness, packagedApp, pageRequest, type Harness } from '../test/electron-harness.ts'
+import { DESKTOP, getBoard, launchHarness, packagedApp, pageRequest, type Harness } from '../electron-harness.ts'
 
 // The Terminal tab in the real Electron app, through the product path: the page's New session posts the route, the
 // server starts a fake `claude` (test/fixtures/tab-claude.mjs, sprint terminal-tab §9) in the pty host, and the page's

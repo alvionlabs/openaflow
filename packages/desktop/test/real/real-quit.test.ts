@@ -27,7 +27,7 @@ import {
   type Harness,
   type LifeChild,
   type LifeWorld,
-} from '../test/electron-harness.ts'
+} from '../electron-harness.ts'
 
 // The quit and the session ender in the real Electron app (sprint session-life §7, §8, §10): sessions start through
 // the New session route with test/fixtures/life-claude.mjs as `claude`, which on request starts a detached child, and

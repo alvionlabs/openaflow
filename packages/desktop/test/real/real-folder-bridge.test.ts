@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { launchHarness } from '../test/electron-harness.ts'
-import { bundleDesktop } from '../scripts/bundle-desktop.ts'
+import { launchHarness } from '../electron-harness.ts'
+import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 
 // The folder bridge in real Electron: the real window, preload, and IPC. Only the native dialog is a stand-in
 // (test/bridge-probe-main.ts), because automation can't answer it. Temp folders only. `pnpm test:electron` runs
@@ -17,7 +17,7 @@ import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 const BRIDGE_KEYS = ['request', 'events', 'pickFolder', 'connectTerminals', 'onTerminalHost', 'onQuitting', 'terminalHostState', 'openAtLogin', 'setOpenAtLogin']
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DESKTOP = join(here, '..')
+const DESKTOP = join(here, '..', '..')
 const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
 const BOOT_MS = 60_000
 

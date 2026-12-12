@@ -8,16 +8,16 @@ import { extractFile, listPackage } from '@electron/asar'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
 import { projectDirName } from '@openaflow/server/testing'
-import { EXE_NAME } from '../scripts/build-config.ts'
-import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, silentUninstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../scripts/install-check.ts'
-import { APP_ID, APP_NAME } from './app/shell-config.ts'
-import { devtoolsArg, installedBoard, installedPost } from '../test/installed-page.ts'
+import { EXE_NAME } from '../../scripts/build-config.ts'
+import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, silentUninstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../../scripts/install-check.ts'
+import { APP_ID, APP_NAME } from '../../src/app/shell-config.ts'
+import { devtoolsArg, installedBoard, installedPost } from '../installed-page.ts'
 
 // The install proof: the real `pnpm package`, a real per-user install in a temp folder, the installed exe, and a
 // real uninstall. `pnpm test:install` runs it; `pnpm verify` skips it. The tests run in order and share one install.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DESKTOP = join(here, '..')
+const DESKTOP = join(here, '..', '..')
 const ROOT = join(DESKTOP, '..', '..')
 const RELEASE = join(DESKTOP, 'release')
 /** The mock repo to copy. Its path is local to the maintainer's machine, so it comes from the env. */

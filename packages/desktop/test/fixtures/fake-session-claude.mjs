@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A fake `claude` for the hosted-session checks (src/real-session.test.ts; sprint terminal-tab §9). Each test copies
+// A fake `claude` for the hosted-session checks (test/real/real-session.test.ts; sprint terminal-tab §9). Each test copies
 // it into its own temp folder, beside which it works:
 // - It appends `{pid, execPath, args}` to `starts.jsonl` there, one line per start.
 // - It prints its args, one a line, as `arg <i>: <arg>`, and answers each line it reads with `got:<line>`.

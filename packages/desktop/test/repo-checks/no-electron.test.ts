@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 // CI has no Electron binary, and importing `electron` under Node downloads one. So only the glue may import it.
 
 const THIS_FILE = fileURLToPath(import.meta.url)
-const pkg = join(dirname(THIS_FILE), '..')
+const pkg = join(dirname(THIS_FILE), '..', '..')
 const FOLDERS = ['src', 'scripts', 'test']
 const ELECTRON_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']electron(?:-updater)?["']/
 const mayImport = (file: string) => /^main\.ts$|-main\.ts$/.test(basename(file))

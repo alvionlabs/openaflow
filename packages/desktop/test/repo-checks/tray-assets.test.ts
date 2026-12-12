@@ -3,9 +3,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { describe, expect, test } from 'vitest'
-import { darkNeedsYou, renderTrayIcons, TRAY_ICONS } from '../scripts/make-tray-icons.ts'
+import { darkNeedsYou, renderTrayIcons, TRAY_ICONS } from '../../scripts/make-tray-icons.ts'
 
-const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
+const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const tokens = readFileSync(join(pkg, '..', 'web', 'src', 'theme', 'tokens.css'), 'utf8')
 const assetPath = (name: string) => join(pkg, 'assets', name)
 const committed = (name: string) => readFileSync(assetPath(name))

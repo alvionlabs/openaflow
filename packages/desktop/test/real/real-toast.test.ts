@@ -6,16 +6,16 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { bundleDesktop } from '../scripts/bundle-desktop.ts'
-import { LOG_FILE } from './app/shell-log.ts'
-import { APP_ID } from './app/shell-config.ts'
+import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
+import { LOG_FILE } from '../../src/app/shell-log.ts'
+import { APP_ID } from '../../src/app/shell-config.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The one registry
 // key Electron writes for this run is deleted at the end. `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DESKTOP = join(here, '..')
+const DESKTOP = join(here, '..', '..')
 const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
 const WINDIR = process.env.SystemRoot ?? 'C:\\Windows'
 const CSC = join(WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')

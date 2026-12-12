@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { bundleDesktop } from './bundle-desktop.ts'
+import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
+const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src')
 
 describe('bundleDesktop', () => {
   let dir: string

@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { editDenyRule, projectDirName } from '@openaflow/server/testing'
-import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../test/electron-harness.ts'
-import { hooksPluginDir, workflowsRoot } from './terminal/pty-host-launch.ts'
-import type { TestQuit, TestTerminals } from './app/test-hooks-main.ts'
+import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
+import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
+import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
 
 // Hosted sessions through the product path, in the real Electron app: the New session and Dismiss routes, the
 // server's session store, main's terminal link, and the pty host, with test/fixtures/fake-session-claude.mjs as

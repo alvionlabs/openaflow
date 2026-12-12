@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 // by a process ID this test recorded. `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DESKTOP = join(here, '..')
+const DESKTOP = join(here, '..', '..')
 const NEEDED = [join(DESKTOP, 'dist', 'main.cjs'), join(DESKTOP, 'dist', 'preload.cjs'), join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')]
 const OWNER = 'auto-continue-owner.json'
 const START_MS = 60_000

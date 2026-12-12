@@ -6,15 +6,15 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPackage, extractAll } from '@electron/asar'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { builderOptions } from '../scripts/build-config.ts'
-import { APPIMAGE_ROOT_PREFIX, machineState, processesUnder, proofLastLine, refuseRealInstall, stateDiff, withInstallLock, type MachineState } from '../scripts/install-check.ts'
+import { builderOptions } from '../../scripts/build-config.ts'
+import { APPIMAGE_ROOT_PREFIX, machineState, processesUnder, proofLastLine, refuseRealInstall, stateDiff, withInstallLock, type MachineState } from '../../scripts/install-check.ts'
 
 // The release check's own proof: a real `pnpm package` in a temp folder, then `pnpm release:check` on that build and
 // on builds that must fail. Windows: three bad installers. Linux: a bad sha512, a missing file, and a test-hooks
 // AppImage. `pnpm test:install` runs it on Windows; `pnpm verify` skips it. Nothing here publishes.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(here, '..', '..', '..')
+const ROOT = join(here, '..', '..', '..', '..')
 const WORKFLOW = join(ROOT, '.github', 'workflows', 'release.yml')
 const PORT = process.env.OPENAFLOW_PROOF_PORT ?? '3130'
 const RUN_MS = 600_000

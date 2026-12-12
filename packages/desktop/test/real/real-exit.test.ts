@@ -7,14 +7,14 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { projectDirName } from '@openaflow/server/testing'
-import { bundleDesktop } from '../scripts/bundle-desktop.ts'
+import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 
 // The real exit proof: Electron's own exe, the real server bundle, a real resume through the route, and
 // fake-claude.mjs behind a claude.cmd. Temp folders only. Every kill here is by a process ID this test recorded,
 // and each is one process: never a tree, and never a name. `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const DESKTOP = join(here, '..')
+const DESKTOP = join(here, '..', '..')
 const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
 const FAKE = join(DESKTOP, '..', 'server', 'test', 'fake-claude.mjs')
 const SYS32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')

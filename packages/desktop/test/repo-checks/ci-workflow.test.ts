@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 const read = (name: string) => {
   const file = join(ROOT, '.github', 'workflows', name)
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
@@ -105,7 +105,7 @@ describe('pod-ci.yml', () => {
     expect(at(/test:electron real-settings/, true)).toBe(-1)
     for (const i of [...unpackaged, ...packaged]) expect(steps[i]?.run).toMatch(/^\$\{\{ matrix\.display \}\} pnpm test:electron real-[a-z-]+(\.test)?$/)
     // Each step's name picks exactly one file.
-    const files = new Set(readdirSync(join(ROOT, 'packages', 'desktop', 'src')).filter((f) => /^real-.*\.test\.ts$/.test(f)))
+    const files = new Set(readdirSync(join(ROOT, 'packages', 'desktop', 'test', 'real')).filter((f) => /^real-.*\.test\.ts$/.test(f)))
     for (const s of steps) {
       const name = /test:electron (\S+)$/.exec(s.run ?? '')?.[1]
       if (name !== undefined) expect([...files].filter((f) => f.includes(name)), s.run).toHaveLength(1)
