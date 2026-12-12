@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Board, HostedSession } from '@openaflow/model'
+import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { editDenyRule, projectDirName } from '@openaflow/server/testing'
 import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../test/electron-harness.ts'

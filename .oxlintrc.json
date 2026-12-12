@@ -112,15 +112,6 @@
       "rules": { "no-unsafe-optional-chaining": "off" }
     },
     {
-      // Pinned: unused test helpers and imports.
-      "files": [
-        "packages/desktop/src/real-session.test.ts",  // step 6
-        "packages/desktop/src/real-terminal-tab.test.ts",  // step 6
-        "packages/desktop/src/windows-jobs.test.ts"  // step 6
-      ],
-      "rules": { "no-unused-vars": "off" }
-    },
-    {
       // Pinned: escapes in test strings and regexes.
       "files": [
         "packages/desktop/src/release-workflow.test.ts"  // step 6

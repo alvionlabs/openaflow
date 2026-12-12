@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ANSWER_MS, BIRTH_SLACK_MS, CLOSE_MS, createJobControl, helperCommand, type HelperChild, type SpawnHelper } from './windows-jobs.ts'
 
-// Node's own spawn is what main passes in.
-const realSpawn: SpawnHelper = spawn
+// A type check only: Node's own spawn, which main passes in, fits SpawnHelper. The `_` name says nothing reads it.
+const _realSpawn: SpawnHelper = spawn
 
 class FakeStream extends EventEmitter {
   written: string[] = []

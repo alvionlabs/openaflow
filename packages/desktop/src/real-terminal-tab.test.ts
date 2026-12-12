@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import type { Board } from '@openaflow/model'
 import { projectDirName } from '@openaflow/server/testing'
 import { DESKTOP, getBoard, launchHarness, packagedApp, pageRequest, type Harness } from '../test/electron-harness.ts'
 
