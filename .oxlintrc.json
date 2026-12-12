@@ -62,8 +62,12 @@
       "rules": { "no-restricted-imports": "off" }
     },
     // (d) Server: the domain folders never import http/, nor the root wiring that imports it (start-server.ts,
-    // main.ts, main-production.ts, link.ts, testing.ts; a domain file reaches those only through `../`). http/ may
-    // import the domains, and the root wiring may import anything.
+    // main.ts, main-production.ts, link.ts, testing.ts), nor their own package by name. http/ may import the domains,
+    // and the root wiring may import anything. Limits of the root wiring ban: it checks only the files directly in a
+    // domain folder (the second override below), which reach the root as exactly `../<name>`. No domain folder has a
+    // subfolder today; a new subfolder needs a `../../<name>` ban of its own. Odd spellings such as
+    // `./../start-server.ts` or `../board/../start-server.ts` are not caught. The http/ ban still catches a direct
+    // http/ import in any spelling, at any depth.
     {
       "files": [
         "packages/server/src/auto-continue/**",
@@ -81,7 +85,31 @@
           {
             "patterns": [
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
-              { "regex": "^([.][.]/)+(src/)?(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The files directly in a domain folder: (d) plus the root wiring ban.
+      "files": [
+        "packages/server/src/auto-continue/*.ts",
+        "packages/server/src/board/*.ts",
+        "packages/server/src/github/*.ts",
+        "packages/server/src/lifecycle/*.ts",
+        "packages/server/src/repos/*.ts",
+        "packages/server/src/sessions/*.ts",
+        "packages/server/src/tools/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
             ]
           }
         ]
@@ -89,7 +117,8 @@
     },
     {
       // settings/ never imports sessions/: sessions/ imports settings/, so the reverse would be a cycle. This override
-      // replaces (d) for these files, so it repeats its bans.
+      // and the next replace (d) for these files, so they repeat its bans; the next adds the root wiring ban for the
+      // files directly in settings/.
       "files": ["packages/server/src/settings/**"],
       "rules": {
         "no-restricted-imports": [
@@ -97,7 +126,23 @@
           {
             "patterns": [
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
-              { "regex": "^([.][.]/)+(src/)?(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/settings/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
               { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
             ]
           }
@@ -108,7 +153,9 @@
     // each replaces (b), (c), and (d) for its files, so it repeats their bans. The general one comes first, then the
     // server domain views (which add the http/ and root wiring bans), then settings/ views (which add sessions/).
     // The general one bans no sessions/: packages/web/src/screens/runs/sessions/ exists. No server view file exists yet.
-    // The three -view overrides hold the same view bans: change one, change all three.
+    // The three -view overrides hold the same view bans: change one, change all three. The two server ones also hold
+    // the `../<name>` root wiring ban at any depth, so a view file in a future domain subfolder can't import its own
+    // folder's `../link.ts`; split them when such a subfolder appears.
     {
       "files": ["packages/*/src/**/*-view.ts"],
       "rules": {
@@ -163,7 +210,8 @@
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
-              { "regex": "^([.][.]/)+(src/)?(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
             ]
           }
         ]
@@ -194,7 +242,8 @@
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
-              { "regex": "^([.][.]/)+(src/)?(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
               { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
             ]
           }
