@@ -169,7 +169,7 @@
               { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
             ],
             "patterns": [
-              { "group": ["react/*", "react-dom/*"], "message": "-view.ts files are pure view-models: no React." },
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
               { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
               // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
               // (from @types/node 22 and Node's docs). To make it again:
@@ -198,7 +198,7 @@
               { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
             ],
             "patterns": [
-              { "group": ["react/*", "react-dom/*"], "message": "-view.ts files are pure view-models: no React." },
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
               { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
               // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
               // (from @types/node 22 and Node's docs). To make it again:
@@ -230,7 +230,7 @@
               { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
             ],
             "patterns": [
-              { "group": ["react/*", "react-dom/*"], "message": "-view.ts files are pure view-models: no React." },
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
               { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
               // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
               // (from @types/node 22 and Node's docs). To make it again:
