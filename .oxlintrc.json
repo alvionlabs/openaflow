@@ -112,13 +112,6 @@
       "rules": { "no-unsafe-optional-chaining": "off" }
     },
     {
-      // Pinned: escapes in test strings and regexes.
-      "files": [
-        "packages/desktop/src/release-workflow.test.ts"  // step 6
-      ],
-      "rules": { "no-useless-escape": "off" }
-    },
-    {
       // Pinned: style-only findings, no behavior change. A spread over a live Map or Set can be a needed snapshot, so
       // each one needs a read before it goes.
       "files": [

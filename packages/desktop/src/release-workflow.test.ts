@@ -154,7 +154,7 @@ describe('release.yml', () => {
       writeFileSync(output, '')
       const [shell, args] =
         job === 'build'
-          ? ['pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${step?.run ?? ''}\nif ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`]]
+          ? ['pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${step?.run ?? ''}\nif ((Test-Path -LiteralPath variable:LASTEXITCODE)) { exit $LASTEXITCODE }`]]
           : ['bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? '']]
       const run = spawnSync(shell, args, {
         cwd: ROOT,
