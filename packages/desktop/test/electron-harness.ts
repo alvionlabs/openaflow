@@ -15,7 +15,9 @@ import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
-const LAUNCH_MS = 60_000
+// One budget for a whole launch: the start, the first window, and its page. GitHub's Ubuntu runner twice took over
+// 60 s to show the first window, so 120 s. A test that launches must allow this and its own work (`RUN_MS`).
+export const LAUNCH_MS = 120_000
 const CLOSE_MS = 15_000
 
 export type Harness = {
@@ -120,7 +122,9 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     args = [main]
     extra = { OPENAFLOW_HARNESS_APP_PATH: DESKTOP }
   }
-  const app = await _electron.launch({ executablePath, args, env: appEnv(dir, port, { ...extra, ...o.env }), timeout: LAUNCH_MS })
+  const end = Date.now() + LAUNCH_MS
+  const left = () => Math.max(1, end - Date.now())
+  const app = await _electron.launch({ executablePath, args, env: appEnv(dir, port, { ...extra, ...o.env }), timeout: left() })
   // Read once, now: once Playwright has closed its connection, `app.process()` throws (`reading '_object'`). On
   // Windows it is the `cmd.exe` that runs main's electron.exe, so main's own pid comes from main itself.
   const proc = app.process()
@@ -142,8 +146,8 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   }
   try {
     main = await app.evaluate(() => process.pid)
-    const page = await app.firstWindow({ timeout: LAUNCH_MS })
-    await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: LAUNCH_MS })
+    const page = await app.firstWindow({ timeout: left() })
+    await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
     return { app, page, port, dir, pid: main, exited, close }
   } catch (err) {
     // The launch's own error is the one to show, never a later one from the clean-up.

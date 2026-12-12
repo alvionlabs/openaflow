@@ -1,17 +1,19 @@
 import { createHash } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
+import { upperDrive } from '@openaflow/model'
 
 const pathFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix)
 
 /**
  * A repo path in one canonical form: resolved, no trailing separator (the
- * root keeps its own), and `\` on win32. Compare two with `sameRepoPath`.
+ * root keeps its own), `\` on win32, and an upper-case drive letter. Compare
+ * two with `sameRepoPath`.
  */
 export function normalizeRepoPath(p: string, platform: NodeJS.Platform): string {
   // `resolve` drops `.`, `..`, doubled and trailing separators, and on win32
   // turns `/` into `\`.
-  return pathFor(platform).resolve(p)
+  return upperDrive(pathFor(platform).resolve(p))
 }
 
 /**

@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { repoPathKey } from '@openaflow/model'
 import { createAutoContinueStore } from './auto-continue-store.ts'
 
 let root: string
@@ -222,5 +223,42 @@ describe('auto-continue store', () => {
     await Promise.all([store.set('r1', 'a', true), store.set('r1', 'b', true), store.set('r1', 'c', true)])
     expect(store.list().map((t) => t.run)).toEqual(['a', 'b', 'c'])
     expect(saved()).toEqual({ runs: store.list() })
+  })
+
+  // A win32 drive letter ignores case, so a key saved before keys upper-cased it must still name its repo.
+  describe('a toggle saved with a lower-case drive letter', () => {
+    const load = (...paths: string[]) => {
+      put(JSON.stringify({ runs: paths.map((path, i) => ({ path, run: 'alpha', lastKey: `k${i}` })) }))
+      return createAutoContinueStore({ file })
+    }
+
+    test('matches its case-sensitive repo, now at an upper-case drive', () => {
+      expect(load('e:\\x\\Repo').list().map((t) => t.path)).toEqual([repoPathKey({ path: 'E:\\x\\Repo' })])
+    })
+
+    test('matches its caseless repo, as before', () => {
+      expect(load('e:\\x\\repo').list().map((t) => t.path)).toEqual([repoPathKey({ path: 'E:\\X\\Repo', caseless: true })])
+    })
+
+    test('still misses a case-sensitive repo whose folder differs in case', () => {
+      expect(load('e:\\x\\repo').list()[0]!.path).not.toBe(repoPathKey({ path: 'E:\\x\\Repo' }))
+    })
+
+    test('the next save writes the upper-case drive and keeps the other toggles as they were', async () => {
+      put(JSON.stringify({ runs: [{ path: 'e:\\x\\Repo', run: 'alpha', lastKey: 'k0', answeredKeys: ['answered:1'] }, { path: '/keep', run: 'beta', lastKey: 'k1', lastFailed: true }] }))
+      const store = createAutoContinueStore({ file })
+      await store.set('E:\\y', 'gamma', true)
+      expect(saved()).toEqual({
+        runs: [
+          { path: 'E:\\x\\Repo', run: 'alpha', lastKey: 'k0', answeredKeys: ['answered:1'] },
+          { path: '/keep', run: 'beta', lastKey: 'k1', lastFailed: true },
+          { path: 'E:\\y', run: 'gamma' },
+        ],
+      })
+    })
+
+    test('two saved spellings of one drive keep the first, as any repeat does', () => {
+      expect(load('e:\\x\\Repo', 'E:\\x\\Repo').list()).toEqual([{ path: 'E:\\x\\Repo', run: 'alpha', lastKey: 'k0' }])
+    })
   })
 })

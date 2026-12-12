@@ -7,6 +7,7 @@ import {
   DESKTOP,
   endLifeProcesses,
   hostedOf,
+  LAUNCH_MS,
   launchLife,
   lifeRepo,
   lifeSession,
@@ -31,7 +32,10 @@ import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launc
 const WIN = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
 const PACKAGED = packagedApp() !== undefined
-const RUN_MS = 240_000
+/** One launch, then the test's own work. */
+const RUN_MS = LAUNCH_MS + 120_000
+/** Two launches (an app restart), then the same work. */
+const RESTART_MS = 2 * LAUNCH_MS + 120_000
 
 /** The plugin folder main gives the server, for this build. Unpackaged, the harness names the desktop package as the app's folder. */
 async function pluginDir(h: Harness): Promise<string> {
@@ -179,7 +183,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         expect(lifeStarts(w).at(-1)!.args.slice(0, 2)).toEqual(['--resume', sessionId])
       })
     })
-  }, RUN_MS)
+  }, RESTART_MS)
 
   test("can't resume", async () => {
     await inWorld((w) =>

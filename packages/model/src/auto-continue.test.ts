@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as model from './index.ts'
 import type { AgentRun, Board, BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
-import { autoMaySend, autoSends, sendableFrom, sendableReply, type AutoToggle, repoPathKey } from './auto-continue.ts'
+import { autoMaySend, autoSends, sendableFrom, sendableReply, type AutoToggle, repoPathKey, upperDrive } from './auto-continue.ts'
 import { SEND_SIGNALS, runReplies, type ReplySignal, type ReplyWord, type RunReply } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 
@@ -257,9 +257,17 @@ describe('autoSends', () => {
     expect(autoSends(board({ ...repo, path: '/r_2' }), [{ path: '/r', run: 'alpha' }], NOW, always)).toEqual([])
   })
 
-  it('repoPathKey folds case only where the file system ignores it', () => {
-    expect(repoPathKey({ path: 'E:\\X', caseless: true })).toBe('e:\\x')
+  it('repoPathKey folds case only where the file system ignores it, and never the drive letter', () => {
+    expect(repoPathKey({ path: 'E:\\X', caseless: true })).toBe('E:\\x')
+    expect(repoPathKey({ path: 'e:\\X' })).toBe('E:\\X')
     expect(repoPathKey({ path: '/X' })).toBe('/X')
+  })
+
+  it('upperDrive upper-cases only a leading drive letter', () => {
+    expect(upperDrive('e:\\x\\Repo')).toBe('E:\\x\\Repo')
+    expect(upperDrive('E:\\x')).toBe('E:\\x')
+    expect(upperDrive('\\\\server\\share')).toBe('\\\\server\\share')
+    expect(upperDrive('/e:/x')).toBe('/e:/x')
   })
 
   it('sends nothing on a session the board cannot prove is the repo’s', () => {
