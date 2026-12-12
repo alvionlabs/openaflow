@@ -174,3 +174,20 @@ describe('repoIds', () => {
     expect(ids[0]).not.toBe(ids[1])
   })
 })
+
+// Known issue, open: pod-docs/known-issues/drive-letter-case.md. A Windows drive letter ignores case on every file
+// system, but normalizeRepoPath keeps the case it was given, so with ignoresCase false `e:` and `E:` don't match.
+// Each test states the right behavior and is marked `fails` until the fix; the fix turns them into plain tests.
+describe('drive letter case on a case-sensitive folder', () => {
+  test.fails('sameRepoPath matches e: and E:', () => {
+    expect(sameRepoPath('e:/x/repo', 'E:/x/repo', 'win32', false)).toBe(true)
+  })
+
+  test.fails('isInsideRepo places e:/x/repo/sub in E:/x/repo', () => {
+    expect(isInsideRepo('e:/x/repo/sub', 'E:/x/repo', 'win32', false)).toBe(true)
+  })
+
+  test.fails('repoId gives e: and E: one id', () => {
+    expect(repoId('e:/x/repo', 'win32', false)).toBe(repoId('E:/x/repo', 'win32', false))
+  })
+})
