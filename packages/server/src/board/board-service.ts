@@ -26,7 +26,7 @@ import {
 } from '@openaflow/model'
 import { readClaims } from './claims.ts'
 import type { GhReader } from '../github/gh.ts'
-import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../http/guard.ts'
+import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
 import { hostedSession, resumeFacts, resumeOf, type HookReader, type StoredSession } from '../sessions/session-store.ts'
 import type { SessionLabel } from '../sessions/terminal-channel.ts'

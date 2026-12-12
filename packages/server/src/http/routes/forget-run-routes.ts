@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { forgetCheck, type Board, type ForgetRunResult, type NewActionEntry } from '@openaflow/model'
 import { Hono, type Context } from 'hono'
 import { parseClaim } from '../../board/claims.ts'
-import { sameRepoPath } from '../guard.ts'
+import { sameRepoPath } from '../../repos/repo-paths.ts'
 
 export type ForgetRunRouteDeps = {
   /** The current Board. */

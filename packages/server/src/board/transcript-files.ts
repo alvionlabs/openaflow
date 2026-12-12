@@ -2,7 +2,7 @@ import { open, readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { AgentRun } from '@openaflow/model'
 import { envValue, type Env } from '../settings/config.ts'
-import { isInsideRepo, normalizeRepoPath } from '../http/guard.ts'
+import { isInsideRepo, normalizeRepoPath } from '../repos/repo-paths.ts'
 
 /** One subagent's transcript files: `<session>/subagents/agent-<id>.jsonl` and its `.meta.json`. */
 export type AgentFile = { id: string; session: string; jsonlPath: string; metaPath: string }

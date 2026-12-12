@@ -18,7 +18,7 @@ import {
   type SkillId,
 } from '@openaflow/model'
 import { Hono, type Context } from 'hono'
-import { normalizeRepoPath, sameRepoPath } from '../guard.ts'
+import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
 import { hostedSession, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'

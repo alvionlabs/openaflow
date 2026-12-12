@@ -10,7 +10,7 @@ import { createBoardService } from '../board/board-service.ts'
 import { createSessionToken } from './session-token.ts'
 import { createWebApp } from './web-app.ts'
 import type { GhReader } from '../github/gh.ts'
-import { normalizeRepoPath } from './guard.ts'
+import { normalizeRepoPath } from '../repos/repo-paths.ts'
 import { addRepo } from '../repos/repos-config.ts'
 import { createBoardWatcher, type BoardWatcher } from '../board/watcher.ts'
 
