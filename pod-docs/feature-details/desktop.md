@@ -38,7 +38,7 @@
   - `sweep {sessions}`: every id must be a session id (`[a-z0-9-]{1,64}`), and each stop as above, or the whole message is a bad message and nothing is swept. Main skips the ids it holds (`held()`, and starts in flight in the relay), and the roster skips its live, pid-waiting, and already-swept ids. The rest are swept (§7).
   - `labels {labels}`: the newest list replaces the last; at most 100, control characters (C0, DEL, C1) dropped, each cut to 120 characters. After the server is gone, the quit question uses the last list.
   - From a quit's confirm (or `endSessions()` true, or a Windows `session-end`), main sends the server no `exit` or `lost`, so the next start's reconcile reads those sessions `stopped · app closed`. Answers to the server's own requests still go.
-- **Quit with sessions** (`quit-flow.ts`, glue in `quit-main.ts`, wired in `shell-main.ts`). The roster's live sessions (live, or waiting for their pid) decide, at each quit:
+- **Quit with sessions** (`quit-sequence.ts`, glue in `quit-main.ts`, wired in `shell-main.ts`). The roster's live sessions (live, or waiting for their pid) decide, at each quit:
   - None live: today's flow (hide, then the server and host stops together).
   - Else the native box, owned by the window when it shows: message `1 session is active. Quit ends it.` or `N sessions are active. Quit ends them.`; detail: one label a line (no label: `a session`), at most 10, then `and N more`; buttons `Quit and end sessions` and `Cancel`; Cancel is the default and the cancel button. Only the first button ends anything. Cancel, or a box that fails (logged `quit question failed, so nothing ends`), changes nothing, and the next quit asks again. A quit while the box is open, or while the ends run, is ignored.
   - Confirm: the relay goes quiet, every window gets `openaflow:quitting {count}` (the page's `window.openaflow.onQuitting(fn)`, which returns a function that stops the calls), the roster's `endAll()` runs (the host's `flush`, at most 2 s, then each session's end, all at once, about 7 s), then the windows hide and today's stops run. Main logs `openaflow desktop: quit asked about <n> sessions: <answer>`.
@@ -90,7 +90,7 @@ sequenceDiagram
 - `taskkill /F` on the main process: the server dies with it before its parent watch runs, and the owner file stays for the next start. The fake lives.
 - `taskkill /F` on the server: a new one is ready within seconds. A second kill within 60 s ends in `failed`, with no third start. The fake lives.
 
-**Logic lives in:** `packages/desktop/src/server-host.ts`, `pty-host-starter.ts`, `terminal-relay.ts`, `terminal-port.ts`, `quit-flow.ts`, `session-roster.ts`, `session-ender.ts`, `proc-scan.ts`, `windows-jobs.ts`, `window-rules.ts`, `folder-bridge.ts`, `login-item.ts`, `login-autostart.ts`, `tray-menu.ts`, and `shell-main.ts`.
+**Logic lives in:** `packages/desktop/src/server-host.ts`, `pty-host-starter.ts`, `terminal-relay.ts`, `terminal-port.ts`, `quit-sequence.ts`, `session-roster.ts`, `session-ender.ts`, `proc-scan.ts`, `windows-jobs.ts`, `window-rules.ts`, `folder-bridge.ts`, `login-item.ts`, `login-autostart.ts`, `tray-menu.ts`, and `shell-main.ts`.
 
 ## Why it's this way
 

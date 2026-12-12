@@ -21,7 +21,7 @@ flowchart LR
 - **Flow control** (`session.ts`): a port over 100,000 unacked characters pauses the pty; it resumes once every port is under 5,000. The page beats on its port every 5 s (`PAGE_BEAT_MS`). A port silent for 150 s (`DEAD_PORT_MS`), beats included, is dead: it counts toward neither rule until it speaks again, from 0.
 - **Starter** (`pty-host-starter.ts`): forks the host after the server is ready, watches the beat (`unresponsive` at 11 s), and restarts a dead host up to 5 times. After that it is `failed`.
 - **Saved screens**: the host writes each screen to `<config>/screens/<marker>.txt` every 10 s, at exit, and at quit (0600).
-- **Ending sessions** (`session-ender.ts`, `quit-flow.ts`, `windows-jobs.ts`): a quit asks first. A yes flushes screens, runs the record's stop command, then SIGHUP, SIGTERM, SIGKILL on the pty group, its descendants, and anything with the run marker in its env. Windows uses a Job Object helper.
+- **Ending sessions** (`session-ender.ts`, `quit-sequence.ts`, `windows-jobs.ts`): a quit asks first. A yes flushes screens, runs the record's stop command, then SIGHUP, SIGTERM, SIGKILL on the pty group, its descendants, and anything with the run marker in its env. Windows uses a Job Object helper.
 - **Hooks plugin** (`packages/hooks-plugin`): `record.sh` (POSIX `sh`) appends each hook event to `<config>/hooks/<marker>.jsonl`, folder 0700, file 0600.
 - **Start command** (`session-command.ts`): `claude --session-id <id> --plugin-dir <dir> "/pod:<skill> <text>"`. No print, permission, or model flag.
 

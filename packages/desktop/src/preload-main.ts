@@ -1,14 +1,14 @@
 // Glue: the window's preload, bundled to dist/preload.cjs. It runs sandboxed, so it may require only `electron`.
 // The page gets exactly `window.openaflow.request(req)`, `events(onEvent, onEnd)`, `pickFolder()`, `connectTerminals()`,
 // `onTerminalHost(fn)`, `onQuitting(fn)`, `terminalHostState()`, `openAtLogin()`, and `setOpenAtLogin(on)`. No call gives
-// the page the session token. The rules are in api-bridge.ts, folder-bridge.ts, terminal-port.ts, quit-flow.ts, and
+// the page the session token. The rules are in api-bridge.ts, folder-bridge.ts, terminal-port.ts, quit-sequence.ts, and
 // login-item.ts.
 
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { API_TOKEN_CHANNEL, createPageApi } from './api-bridge.ts'
 import { answerOf, PICK_FOLDER_CHANNEL } from './folder-bridge.ts'
 import { LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginAnswerOf } from './login-item.ts'
-import { QUITTING_CHANNEL, quittingCount } from './quit-flow.ts'
+import { QUITTING_CHANNEL, quittingCount } from './quit-sequence.ts'
 import {
   createDeliveries,
   createPortRequests,

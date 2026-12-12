@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { createQuitFlow, quitQuestion, type QuitAnswer, type QuitQuestion } from './quit-flow.ts'
+import { createQuitFlow, quitQuestion, type QuitAnswer, type QuitQuestion } from './quit-sequence.ts'
 
 type Result = 'stopped' | 'killed' | 'not running'
 

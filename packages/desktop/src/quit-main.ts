@@ -1,9 +1,9 @@
-// Glue: the quit question's native box and the windows' `openaflow:quitting` event. The rules are in quit-flow.ts and
+// Glue: the quit question's native box and the windows' `openaflow:quitting` event. The rules are in quit-sequence.ts and
 // pod-docs/sprints/session-life.md (§8). A test-hooks build never calls `showQuitDialog`: shell-main.ts answers from
 // the test hook instead.
 
 import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron'
-import { QUITTING_CHANNEL, type QuitAnswer, type QuitQuestion } from './quit-flow.ts'
+import { QUITTING_CHANNEL, type QuitAnswer, type QuitQuestion } from './quit-sequence.ts'
 import { APP_NAME } from './shell-config.ts'
 
 /** Only the first button ends the sessions; Escape, a close, and Cancel keep them. */

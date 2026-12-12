@@ -4,7 +4,7 @@
 
 import type { SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
 import type { PtyHostStarter } from './pty-host-starter.ts'
-import type { QuitAnswer } from './quit-flow.ts'
+import type { QuitAnswer } from './quit-sequence.ts'
 import type { JobControl } from './windows-jobs.ts'
 
 export type TestTerminals = {
