@@ -48,3 +48,33 @@ describe('electron imports', () => {
     expect(offenders).toEqual([])
   })
 })
+
+// The glue is the edge of the app: main.ts and other glue import it, and plain modules never do, so a plain module
+// stays testable with fakes and never pulls `electron` in through a glue file. Tests may import glue.
+const GLUE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'][^"']*-main(?:\.ts)?["']/
+const isTest = (file: string) => /\.test\.[cm]?[jt]s$/.test(basename(file))
+
+describe('glue imports', () => {
+  test('the check sees every import form of a -main file, and nothing else', () => {
+    for (const line of [
+      `import { startShell } from './app/shell-main.ts'`,
+      `import type { X } from "../server/server-host-main.ts"`,
+      `import './window/preload-main.ts'`,
+      `await import('../quit/quit-main.ts')`,
+      `const g = require('./login-item-main')`,
+    ]) {
+      expect(GLUE_IMPORT.test(line), line).toBe(true)
+    }
+    for (const line of [`import { x } from './server-host.ts'`, `import { y } from './domain.ts'`, `// see shell-main.ts`, `join(SRC, 'window', 'preload-main.ts')`]) {
+      expect(GLUE_IMPORT.test(line), line).toBe(false)
+    }
+  })
+
+  test('plain modules import no glue', () => {
+    const plain = ['src', 'scripts'].flatMap((f) => sources(join(pkg, f))).filter((f) => !mayImport(f) && !isTest(f))
+    expect(plain.map((f) => basename(f))).toContain('session-roster.ts')
+    expect(plain.map((f) => basename(f))).toContain('build-config.ts')
+    const offenders = plain.filter((f) => GLUE_IMPORT.test(readFileSync(f, 'utf8')))
+    expect(offenders).toEqual([])
+  })
+})

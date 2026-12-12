@@ -111,6 +111,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 | No bare `view.ts` (full names for view files) | ls-lint (negated regex) |
 | `-view` files import no `react`, `react-dom`, or their subpaths, no Node built-in (any `node:` import, or any name in Node's `builtinModules`, such as `fs` or `zlib`, with its subpaths), no `electron` or `electron-updater` (deep paths too), and no `api-transport` | Oxlint `no-restricted-imports` |
 | Only `-main` files import `electron` and `electron-updater` | Oxlint `no-restricted-imports` (static `import`, `import type`, and `import()`), plus `packages/desktop/test/repo-checks/no-electron.test.ts` (also `require()`, which Oxlint's rule does not see) |
+| Only `main.ts`, other `-main` files, and tests import a `-main` file: a plain module in desktop `src/` or `scripts/` never does | `packages/desktop/test/repo-checks/no-electron.test.ts` (`glue imports`) |
 | Only `-client` files, their tests, and `api-transport.ts` import `api-transport` | Oxlint `no-restricted-imports` |
 | Full names in folders, in general | Written only: ls-lint can't tell a short name from a full one. |
 | What `-flow`, `-store`, and `-routes` files hold | Written only. |
