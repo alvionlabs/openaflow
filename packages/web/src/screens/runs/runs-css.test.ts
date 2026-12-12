@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { screenCss } from './screen-css.ts'
+import { screenCss, screenCssFiles } from './screen-css.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -39,6 +39,19 @@ function decls(body: string): Record<string, string> {
 }
 
 const NARROW = /^\(\s*max-width:\s*480px\s*\)$/
+describe('screen 1 CSS files', () => {
+  // A part's CSS loads only when its component imports it. A dropped import drops the rules from the page, and
+  // the tests below, which read the files in load order, would stop seeing them too.
+  it('loads every CSS file under screens/runs/ through the imports from RunsScreen.tsx', () => {
+    const all = (readdirSync(here, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).map((f) => join(here, f))
+    expect(all.length).toBeGreaterThan(10)
+    const loaded = screenCssFiles()
+    const name = (f: string) => relative(here, f).split(sep).join('/')
+    expect(all.filter((f) => !loaded.includes(f)).map(name), 'not loaded').toEqual([])
+    expect(loaded).toHaveLength(all.length)
+  })
+})
+
 /** Screen 1's rules, from every one of its CSS files in load order. */
 const runsRules = () => rules(stripComments(screenCss()))
 
