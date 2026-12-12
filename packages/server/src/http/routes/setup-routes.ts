@@ -16,7 +16,7 @@ import {
   type UseWorkflowVersionResult,
 } from '@openaflow/model'
 import { Hono } from 'hono'
-import { ignoresCase as probeIgnoresCase, isInsideRepo, normalizeRepoPath, repoId, sameRepoPath } from '../guard.ts'
+import { ignoresCase as probeIgnoresCase, isInsideRepo, normalizeRepoPath, repoId, sameRepoPath } from '../../repos/repo-paths.ts'
 import { loadRepos } from '../../repos/repos-config.ts'
 import type { WorkflowResolver } from '../../repos/workflow-resolver.ts'
 

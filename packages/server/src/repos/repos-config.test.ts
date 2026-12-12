@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { normalizeRepoPath } from '../http/guard.ts'
+import { normalizeRepoPath } from './repo-paths.ts'
 import { addRepo, loadRepos, removeRepo } from './repos-config.ts'
 
 const platform = process.platform

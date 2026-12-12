@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { ignoresCase, normalizeRepoPath, sameRepoPath } from '../http/guard.ts'
+import { ignoresCase, normalizeRepoPath, sameRepoPath } from './repo-paths.ts'
 
 /**
  * The board's own config file: `{ "version": 1, "repos": [{ "path": "…" }] }`.
