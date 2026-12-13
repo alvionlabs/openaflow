@@ -9,7 +9,7 @@ import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
 import { readSessionToken } from './http/session-token.ts'
 import { startServer, type Production, type Started } from './start-server.ts'
-import { projectDirName } from './board/transcript-files.ts'
+import { projectDirName } from './sessions/session-paths.ts'
 import { editDenyRule } from './repos/workflow-flags.ts'
 
 // Pass-through spies: the real watcher and check run, and the tests see whether they started.

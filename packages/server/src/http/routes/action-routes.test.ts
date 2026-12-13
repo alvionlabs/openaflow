@@ -9,7 +9,7 @@ import { createBoardService, type BoardService } from '../../board/board-service
 import { VIEW_FIELDS } from '../../github/gh-actions.ts'
 import { createGhReader, type ExecResult, type GhExec } from '../../github/gh.ts'
 import { createSessionToken } from '../session-token.ts'
-import { projectDirName } from '../../board/transcript-files.ts'
+import { projectDirName } from '../../sessions/session-paths.ts'
 
 const API = 3040
 const WEB = 3041

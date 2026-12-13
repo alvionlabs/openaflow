@@ -18,7 +18,7 @@ OpenAFlow (repo `alvionlabs/openaflow`) is a local web app that shows every pod 
   - root: wiring only. `main.ts` (dev), `main-production.ts` (the bundle entry), and `start-server.ts`, which builds every part and mounts the routes; plus the two doors, `link.ts` and `testing.ts`.
   - `http/`: the Hono app, the request, action, and read guards, the session token, the port choice (`listen.ts`), and the built web app.
   - `http/routes/`: one `*-routes.ts` file per route group: merge-preview and merge, answer and resolve, forget-run, remove-repo, resume and auto-continue, sessions, screen, settings, setup, and tools.
-  - `sessions/`: hosted sessions and the `claude` commands: the session store, start and resume commands, the run wrapper, the terminal channel, the hook file reader, session activity, and the resume runner (`claude-runner.ts`).
+  - `sessions/`: hosted sessions and the `claude` commands: the session store, start and resume commands, the run wrapper, the terminal channel, the hook file reader, session activity, the resume runner (`claude-runner.ts`), and where Claude keeps a project's session files (`session-paths.ts`: `projectDirName`, `sessionFileOf`, which `board/` reads too).
   - `board/`: the Board: the board service, the file watcher, transcripts and the agent timeline, pod's port claims, the queue writer, and the action log.
   - `auto-continue/`: the automatic check, its toggle store, and the one-owner file.
   - `github/`: `gh` calls, its cache, and the merge actions.

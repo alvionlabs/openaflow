@@ -4,7 +4,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { BoardRepo } from '@openaflow/model'
-import { projectDirName } from '../board/transcript-files.ts'
+import { projectDirName } from './session-paths.ts'
 
 /** How long a session's files must be quiet before it counts as idle. */
 export const SESSION_IDLE_MS = 60_000

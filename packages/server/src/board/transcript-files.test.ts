@@ -8,10 +8,10 @@ import {
   createSessionCwdCache,
   firstCwdOfFile,
   listAgentFiles,
-  projectDirName,
   readAgentFile,
   transcriptDays,
 } from './transcript-files.ts'
+import { projectDirName } from '../sessions/session-paths.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 

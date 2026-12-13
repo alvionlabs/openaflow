@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createTimelineSource } from './agent-timeline.ts'
 import { createBoardService } from './board-service.ts'
 import type { GhReader } from '../github/gh.ts'
-import { projectDirName } from './transcript-files.ts'
+import { projectDirName } from '../sessions/session-paths.ts'
 
 const platform = process.platform
 const NOW = Date.parse('2026-10-19T12:00:00Z')

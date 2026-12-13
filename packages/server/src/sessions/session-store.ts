@@ -10,7 +10,7 @@ import { isSkillId, type HostedSession, type SessionResume, type SkillId, type S
 import { readHookState, type HookState } from './hook-state.ts'
 import { isScrollback } from '../settings/settings-store.ts'
 import type { SessionInfo, TerminalEvent } from './terminal-channel.ts'
-import { sessionFileOf } from '../board/transcript-files.ts'
+import { sessionFileOf } from './session-paths.ts'
 
 export type StoredSession = {
   marker: string

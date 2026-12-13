@@ -17,7 +17,7 @@ import { createRemoveRepoRoutes } from '../src/http/routes/remove-repo-routes.ts
 import { removeRepo } from '../src/repos/repos-config.ts'
 import { createResumeRoutes } from '../src/http/routes/resume-routes.ts'
 import { createSessionToken } from '../src/http/session-token.ts'
-import { projectDirName } from '../src/board/transcript-files.ts'
+import { projectDirName } from '../src/sessions/session-paths.ts'
 
 // Two repos whose paths differ only in a symbol, through the real routes, board service, and temp folders.
 // Every test targets chess_web, which sorts second: a route that takes the first repo with the id hits chess-web.

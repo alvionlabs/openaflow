@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createIdleCheck, SESSION_IDLE_MS, type StatFs } from './session-activity.ts'
-import { projectDirName } from '../board/transcript-files.ts'
+import { projectDirName } from './session-paths.ts'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')
 const SESSION = 'sess-1'

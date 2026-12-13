@@ -13,7 +13,7 @@ import { createGhReader, PR_CACHE_MS, type GhExec, type GhReader, type GhStatus,
 import { normalizeRepoPath, repoId } from '../repos/repo-paths.ts'
 import { blocksSideload } from '../settings/managed-settings.ts'
 import { createHookReader, createSessionStore, type StoredSession } from '../sessions/session-store.ts'
-import { projectDirName } from './transcript-files.ts'
+import { projectDirName } from '../sessions/session-paths.ts'
 import { boardSignature, createBoardWatcher } from './watcher.ts'
 
 // The model as is, with handBackPr and parseAgentTranscript watched, so the test can see the
