@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
@@ -11,8 +11,10 @@ import { LOG_FILE } from '../../src/app/shell-log.ts'
 import { APP_ID } from '../../src/app/shell-config.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
-// INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The one registry
-// key Electron writes for this run is deleted at the end. `pnpm test:electron` runs this after `pnpm build`.
+// INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
+// so the click goes to a start that found an earlier start's Electron.lnk. At the end the test puts back Electron.lnk
+// and its CLSID's key as they were, deletes only a key the run made, and never touches the installed app's key.
+// `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DESKTOP = join(here, '..', '..')
@@ -42,6 +44,16 @@ class P {
 }`
 
 type Status = { readyPorts: number[]; hashes: (string | null)[]; clsid?: string }
+
+/** This process's env without the variables that would change how Electron or the app starts. */
+const cleanEnv = (): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    const u = k.toUpperCase()
+    if (!u.startsWith('OPENAFLOW_') && !u.startsWith('CLAUDE') && !u.startsWith('ELECTRON_') && !u.startsWith('VITEST') && !['NODE_PATH', 'NODE_OPTIONS'].includes(u)) env[k] = v
+  }
+  return env
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const until = async (what: string, ok: () => boolean, ms: number, extra: () => string) => {
@@ -82,11 +94,28 @@ const serverOf = (clsid: string): string | undefined => {
   const r = spawnSync('reg', ['query', `${clsidKey(clsid)}\\LocalServer32`, '/ve'], { encoding: 'utf8', windowsHide: true })
   return r.status === 0 ? /REG_SZ\s+(.+)/.exec(r.stdout)?.[1]?.trim() : undefined
 }
-/** The toast activator CLSID on a shortcut, or undefined. */
+/** The names of the CLSID keys under HKCU, upper case. Throws when it can't list them. */
+const clsidKeys = (): Set<string> => {
+  const r = spawnSync('reg', ['query', 'HKCU\\Software\\Classes\\CLSID'], { encoding: 'utf8', windowsHide: true })
+  if (r.status !== 0) throw new Error(`can't list HKCU\\Software\\Classes\\CLSID: ${r.stderr}`)
+  return new Set([...r.stdout.matchAll(/\\CLSID\\(\{[0-9A-F-]{36}\})\s*$/gim)].map((m) => m[1]!.toUpperCase()))
+}
+// The path comes in an env var, never in the script text, so a quote in it can't break the script.
+const READ_CLSID = [
+  "$ErrorActionPreference = 'Stop'",
+  '$p = $env:OPENAFLOW_TEST_LNK',
+  '$item = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($p)).ParseName([IO.Path]::GetFileName($p))',
+  "if ($null -eq $item) { throw 'no shortcut' }",
+  "$item.ExtendedProperty('System.AppUserModel.ToastActivatorCLSID')",
+].join('; ')
+/** The toast activator CLSID on a shortcut, or undefined when it has none. Throws when it can't read the shortcut. */
 const shortcutClsid = (lnk: string): string | undefined => {
-  const command = `(New-Object -ComObject Shell.Application).NameSpace('${dirname(lnk)}').ParseName('${basename(lnk)}').ExtendedProperty('System.AppUserModel.ToastActivatorCLSID')`
-  const out = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', windowsHide: true }).stdout.trim()
-  return /^\{[0-9A-F-]{36}\}$/i.test(out) ? out.toUpperCase() : undefined
+  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', READ_CLSID], { env: { ...process.env, OPENAFLOW_TEST_LNK: lnk }, encoding: 'utf8', windowsHide: true })
+  const out = (r.stdout ?? '').trim()
+  if (r.status !== 0) throw new Error(`can't read the toast activator CLSID of ${lnk}: ${r.stderr}`)
+  if (out === '') return undefined
+  if (!/^\{[0-9A-F-]{36}\}$/i.test(out)) throw new Error(`the toast activator CLSID of ${lnk} reads ${out}`)
+  return out.toUpperCase()
 }
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform === 'win32')('a toast click from the notification center', () => {
@@ -98,6 +127,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   let lnkBefore: Buffer | undefined
   let lnkClsidBefore: string | undefined
   let keyBefore: string | undefined
+  /** Every CLSID key before the run: only a CLSID that is not here is one the run made, and may be deleted. */
+  let keysBefore: Set<string> | undefined
+  // The installed app's activator: its key is never deleted or rewritten, and the test checks it stays the same.
+  let installedClsid: string | undefined
+  let installedKeyBefore: string | undefined
   let clsidUsed: string | undefined
   const status = (file: string): Status | undefined => {
     try {
@@ -120,11 +154,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
   /** One start of the probe, in its own data folder. The temp config and ports are shared. */
   const startProbe = async (name: string) => {
-    const env: NodeJS.ProcessEnv = {}
-    for (const [k, v] of Object.entries(process.env)) {
-      const u = k.toUpperCase()
-      if (!u.startsWith('OPENAFLOW_') && !u.startsWith('CLAUDE') && !u.startsWith('ELECTRON_') && !u.startsWith('VITEST') && !['NODE_PATH', 'NODE_OPTIONS'].includes(u)) env[k] = v
-    }
+    const env = cleanEnv()
     const statusFile = join(tmp, `${name}-status.json`)
     const quitFile = join(tmp, `${name}-quit`)
     const data = join(tmp, `${name}-shell`)
@@ -192,11 +222,29 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     if (tmp) await removeWithRetry(tmp)
   })
 
+  // The cleanup trusts this read, so it must not read "no CLSID" when it failed: a path with a quote once did.
+  test('reads a shortcut CLSID from a folder whose name holds a quote, and throws on a shortcut it cannot read', async () => {
+    const dir = join(tmp, "o'brien")
+    mkdirSync(dir)
+    const lnk = join(dir, 'Electron.lnk')
+    const clsid = '{0D3A6F1E-5B7C-4C2A-9E8D-1F2A3B4C5D6E}'
+    await bundleDesktop({ entry: join(DESKTOP, 'test', 'shortcut-writer-main.ts'), outfile: join(tmp, 'write-lnk.cjs') })
+    const env = { ...cleanEnv(), OPENAFLOW_TEST_LNK: lnk, OPENAFLOW_TEST_CLSID: clsid }
+    const written = spawnSync(exe, [join(tmp, 'write-lnk.cjs')], { env, encoding: 'utf8', windowsHide: true, timeout: BOOT_MS })
+    expect(written.status, `${written.stdout}${written.stderr}`).toBe(0)
+    expect(shortcutClsid(lnk)).toBe(clsid)
+    expect(() => shortcutClsid(join(dir, 'missing.lnk'))).toThrow()
+  }, BOOT_MS + 30_000)
+
   test('opens the window on the run, also with the toast long gone', async () => {
     const installedBefore = stamp(INSTALLED_LNK)
+    // Read all of it before any start. A read that fails throws here, so the cleanup never acts on a guess.
     lnkBefore = existsSync(DEV_LNK) ? readFileSync(DEV_LNK) : undefined
     lnkClsidBefore = lnkBefore ? shortcutClsid(DEV_LNK) : undefined
     keyBefore = lnkClsidBefore ? serverOf(lnkClsidBefore) : undefined
+    installedClsid = existsSync(INSTALLED_LNK) ? shortcutClsid(INSTALLED_LNK) : undefined
+    installedKeyBefore = installedClsid ? serverOf(installedClsid) : undefined
+    keysBefore = clsidKeys()
     const started: ChildProcess[] = []
     try {
       // A first start leaves Electron.lnk with its CLSID, if no earlier run did. The run that gets the click starts
@@ -239,11 +287,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       for (const p of started) if (p.exitCode === null) p.kill()
       // Put back what the runs changed: the key of the CLSID they used, and Electron.lnk, which they point at this
       // exe. Two shortcuts with one AppID would confuse Windows, so one the runs made goes. The shortcut's own CLSID
-      // counts too: a run that failed before its wait may still have pointed that key at this exe.
+      // counts too: a run that failed before its wait may still have pointed that key at this exe. Only a key that
+      // wasn't there before is deleted; the installed app's key is never touched.
       for (const c of new Set([clsidUsed, lnkClsidBefore])) {
-        if (c === undefined) continue
-        if (c === lnkClsidBefore && keyBefore !== undefined) spawnSync('reg', ['add', `${clsidKey(c)}\\LocalServer32`, '/ve', '/d', keyBefore, '/f'], { windowsHide: true })
-        else spawnSync('reg', ['delete', clsidKey(c), '/f'], { windowsHide: true })
+        if (c === undefined || c === installedClsid || keysBefore === undefined) continue
+        if (!keysBefore.has(c)) spawnSync('reg', ['delete', clsidKey(c), '/f'], { windowsHide: true })
+        else if (c === lnkClsidBefore && keyBefore !== undefined) spawnSync('reg', ['add', `${clsidKey(c)}\\LocalServer32`, '/ve', '/d', keyBefore, '/f'], { windowsHide: true })
       }
       if (lnkBefore) writeFileSync(DEV_LNK, lnkBefore)
       else rmSync(DEV_LNK, { force: true })
@@ -253,6 +302,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   test('leaves the dev shortcut and the activator key as they were', () => {
     expect(clsidUsed, 'the click test registered no activator').toBeDefined()
     expect(existsSync(DEV_LNK) ? readFileSync(DEV_LNK) : undefined).toEqual(lnkBefore)
-    expect(serverOf(clsidUsed!)).toBe(clsidUsed === lnkClsidBefore ? keyBefore : undefined)
+    // A key the run made is gone, and the shortcut's key, if it had one, holds its old value.
+    if (!keysBefore!.has(clsidUsed!)) expect(serverOf(clsidUsed!)).toBeUndefined()
+    if (lnkClsidBefore && keyBefore !== undefined) expect(serverOf(lnkClsidBefore)).toBe(keyBefore)
+    // The installed app's activator still names its own exe.
+    if (installedClsid) expect(serverOf(installedClsid)).toBe(installedKeyBefore)
   })
 })
