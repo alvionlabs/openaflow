@@ -49,6 +49,9 @@ describe('screen 1 CSS files', () => {
     const name = (f: string) => relative(here, f).split(sep).join('/')
     expect(all.filter((f) => !loaded.includes(f)).map(name), 'not loaded').toEqual([])
     expect(loaded).toHaveLength(all.length)
+    // The shared rules and the layout load last, in this order, so they win over every part's rule of equal
+    // specificity, as they did in one runs.css. A part that imports shared.css would move it up (shared.css says why).
+    expect(loaded.slice(-2).map(name), 'the last two files').toEqual(['shared.css', 'runs.css'])
   })
 })
 
