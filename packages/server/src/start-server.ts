@@ -30,7 +30,7 @@ import { createResumeRoutes } from './http/routes/resume-routes.ts'
 import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
 import { createIdleCheck } from './sessions/session-activity.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
-import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
+import { createStopPath, guardOutput, linkParent, processAlive, type ParentChannel } from './lifecycle/parent-link.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSessionRoutes } from './http/routes/session-routes.ts'
 import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } from './http/routes/settings-routes.ts'
@@ -70,7 +70,7 @@ function portPlan(env: Env, production: Production | undefined) {
  */
 async function pickConfigDir(env: Env, platform: NodeJS.Platform): Promise<string> {
   const home = homedir()
-  await moveOldConfig({ from: oldConfigDir(env, platform, home), to: dirname(configPath(env, platform, home)) })
+  await moveOldConfig({ from: oldConfigDir(env, platform, home), to: dirname(configPath(env, platform, home)), alive: processAlive })
   return liveConfigDir(env, platform, home)
 }
 
