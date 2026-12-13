@@ -12,7 +12,9 @@ import { checkBoundaries, isSourceFile, isTestFile, specifiers, type Pin, type P
 // The two baselines only shrink: a pin that no file uses any more fails too, so delete it with the import.
 const ALLOWED: Record<string, string[]> = {
   model: [],
-  'pty-host': [],
+  // `PAGE_BEAT_MS` alone: protocol.ts re-exports model's, so the host and the page share one value. Model is pure, and
+  // the bundle inlines the constant, so pty-host.cjs needs no workspace package at run time (a devDependency).
+  'pty-host': ['model'],
   workflow: [],
   'hooks-plugin': [],
   server: ['model'],
@@ -50,7 +52,7 @@ const TESTING_DOORS: Record<string, string[]> = {
 // is not in ALLOWED. The edge must be a devDependency. Any other import along it fails rule (c).
 const TEST_EDGES: Record<string, string[]> = {
   // pty-host's real-`claude` tests drive the server's own start and resume commands through a real pty. pty-host's
-  // code imports nothing; only those tests reach the server, through `@openaflow/server/testing`.
+  // code imports only model (see ALLOWED); only those tests reach the server, through `@openaflow/server/testing`.
   'pty-host': ['server'],
 }
 

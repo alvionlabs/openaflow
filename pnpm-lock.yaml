@@ -74,6 +74,9 @@ importers:
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
     devDependencies:
+      '@openaflow/model':
+        specifier: workspace:*
+        version: link:../model
       '@openaflow/server':
         specifier: workspace:*
         version: link:../server

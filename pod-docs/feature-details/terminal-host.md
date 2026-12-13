@@ -18,7 +18,7 @@ flowchart LR
 
 - **Host** (`packages/pty-host`): a second `utilityProcess` with `node-pty@1.2.0-beta.18` (pinned) and a headless xterm per session. `started` waits for the pid (about 1 s on Windows). It beats every 5 s. Scrollback comes from the start spec (default 5,000).
 - **Window port** (`terminal-port*.ts`): only the app window's main frame gets one. It may only `beat`, `attach`, `detach`, `input`, `resize`, `ack`; anything else answers `not allowed`. `attach` sends one `replay`, then live `data`, so a window sends `resize` first.
-- **Flow control** (`session.ts`): a port over 100,000 unacked characters pauses the pty; it resumes once every port is under 5,000. The page beats on its port every 5 s (`PAGE_BEAT_MS`). A port silent for 150 s (`DEAD_PORT_MS`), beats included, is dead: it counts toward neither rule until it speaks again, from 0.
+- **Flow control** (`session.ts`): a port over 100,000 unacked characters pauses the pty; it resumes once every port is under 5,000. The page beats on its port every 5 s (`PAGE_BEAT_MS`, defined once in model's `intervals.ts`; `protocol.ts` re-exports it). A port silent for 150 s (`DEAD_PORT_MS`), beats included, is dead: it counts toward neither rule until it speaks again, from 0.
 - **Starter** (`pty-host-starter.ts`): forks the host after the server is ready, watches the beat (`unresponsive` at 11 s), and restarts a dead host up to 5 times. After that it is `failed`.
 - **Saved screens**: the host writes each screen to `<config>/screens/<marker>.txt` every 10 s, at exit, and at quit (0600).
 - **Ending sessions** (`session-ender.ts`, `quit-sequence.ts`, `windows-jobs.ts`): a quit asks first. A yes flushes screens, runs the record's stop command, then SIGHUP, SIGTERM, SIGKILL on the pty group, its descendants, and anything with the run marker in its env. Windows uses a Job Object helper.
@@ -45,6 +45,7 @@ flowchart LR
 - On Windows a program's children can start before the job assign (0.4-1.4 s); the helper adds them later. The helper's C# travels encoded; keep its command line under 24,000 characters.
 - `pnpm test:electron <name>` matches by substring: `real-terminal` also runs `real-terminal-tab`.
 - A window hidden to the tray runs its timers once a minute after about 1 minute hidden, so its beats come 60 s apart. `DEAD_PORT_MS` must stay over two of those gaps, or a live hidden window loses flow control.
+- `pty-host.cjs` holds about 9 KB of model's top-level code that it never uses: model's `package.json` doesn't say `"sideEffects": false`, so esbuild keeps each top-level statement it can't prove pure (such as `new RegExp(…)`) in the modules behind the `protocol.ts` re-export.
 - Never ran: `real-exit`, `real-toast`, and every real-`claude` proof beyond host-core A1 (trust prompt, real Resume, tool hooks). The Windows hand checks are in the queue.
 
 ## History
@@ -68,3 +69,4 @@ flowchart LR
 - 2026-11-19 · plan terminal-host complete · rewrote this page to the current state; plan fix keeps the hook file private · [report](../reports/terminal-host.html), [PR #155](https://github.com/alvionlabs/openaflow/pull/155)
 - 2026-11-27 · task pre-v010-fixes · tested: `real-quit` › `quit ends an orphan` (a grandchild whose parent ended before the quit) and › `quit ends a child with its own console` (Windows; `Start-Process -WindowStyle Hidden`, its own conhost.exe; skipped with a printed reason elsewhere). Both start their children after the session joins its job; on Windows both pass. `life-claude.mjs` gained the `orphan` and `console` kinds and each child's `ppid`.
 - 2026-12-06 · task pty-page-beat · the page beats on its port every 5 s, and a port silent for 150 s is dead at any count, so a dead window no longer keeps a paused session paused. Replaces the 30 s stale rule over 100,000. The 150 s comes from beats measured 60 s apart in a hidden window (Windows, Electron 45).
+- 2026-12-13 · task page-beat-once · `PAGE_BEAT_MS` is defined once, in model's `intervals.ts`: pty-host's `protocol.ts` re-exports it, with model as a devDependency and pty-host → model in `ALLOWED`. `protocol.test.ts` fails on a second definition in pty-host; the desktop equality test is gone. The host reads no model value at run time.
