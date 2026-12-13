@@ -288,9 +288,11 @@ describe('moveOldConfig', () => {
     expect(existsSync(stale)).toBe(false)
   })
 
+  // 40 files x 3 rounds: each guard removed (own part folder, kept-on-lost-rename, part clean-up) failed 10 of 10 runs
+  // down to 5 files x 1 round, so the old 400 x 5 only made the test slow under disk load.
   test('two copies at once: one copies every file, the other keeps it, and no part copy is left', async () => {
-    const names = Array.from({ length: 400 }, (_, i) => `resume-logs/r${i}.log`)
-    for (let round = 0; round < 5; round++) {
+    const names = Array.from({ length: 40 }, (_, i) => `resume-logs/r${i}.log`)
+    for (let round = 0; round < 3; round++) {
       from = join(root, `old-${round}`)
       to = join(root, `new-${round}`)
       await mkdir(join(from, 'resume-logs'), { recursive: true })
