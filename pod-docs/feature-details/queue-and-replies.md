@@ -53,7 +53,7 @@ Which reply pod waits for on a run (`continue`, `go`, or `try`), why, and the ch
 - A pod without claude-pod #96 never rewrites an answered entry's Resolution, so the same `answered` comes back at each later stop with no other reply. Auto-send remembers the `answered` keys it sent and never sends one twice; Continue still can. Turning the toggle off clears the list.
 - The card's form must never read the card's entry once open: the Board moves the card to the next item when its entry leaves the queue, and the form would quote another entry's text above an answer aimed at the old line (fix-next-step-card).
 - pod-staging is shared by every plan, so two listed plans past their final PR both list the same open staging PR, each in its own run.
-- The kind dots reuse the status colors, so a decision's dot is the running blue. It never breathes (`runs.css` stops the animation for `.wait-kind`); a pulsing dot there would read as work in progress.
+- The kind dots reuse the status colors, so a decision's dot is the running blue. It never breathes (`shared.css` in `screens/runs/` stops the animation for `.wait-kind`); a pulsing dot there would read as work in progress.
 - A kind is read only from the first words of the body. A reviewer entry that starts with anything else (for example `Someday maybe:`) is `other`, and it sorts above Someday.
 - One-off runs (task and fix) get no `answered`: no queue field joins an entry to `task-<slug>` or `fix-<slug>`.
 - A plan whose sprints are all `done`, with no halt, hand-back, or agent, isn't a run, so an answered `PENDING` there shows no reply.
