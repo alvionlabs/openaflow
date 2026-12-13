@@ -97,13 +97,13 @@ function appEnv(dir: string, port: number, extra: Record<string, string>): Recor
 /** A new temp folder for `launchHarness({ dir })`. The caller removes it with `removeWithRetry`. */
 export const harnessDir = (): string => realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-harness-')))
 
-/**
- * Starts the app. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
- * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
- */
-export async function launchHarness(o: { env?: Record<string, string>; dir?: string } = {}): Promise<Harness> {
-  const owned = o.dir === undefined
-  const dir = o.dir ?? harnessDir()
+type Started = { app: ElectronApplication; port: number; left: () => number }
+
+// The launch's own error is the one to show, never a later one from the clean-up.
+const cleanupFailed = (cleanup: unknown) => console.error(`electron-harness: clean-up after a failed launch failed: ${String(cleanup)}`)
+
+/** Everything before the app runs: the port, the bundles, and Playwright's launch. `left` is the launch budget's rest. */
+async function startApp(dir: string, env: Record<string, string> | undefined): Promise<Started> {
   const port = await freePort()
   const packaged = packagedApp()
   let executablePath: string
@@ -124,7 +124,26 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   }
   const end = Date.now() + LAUNCH_MS
   const left = () => Math.max(1, end - Date.now())
-  const app = await _electron.launch({ executablePath, args, env: appEnv(dir, port, { ...extra, ...o.env }), timeout: left() })
+  const app = await _electron.launch({ executablePath, args, env: appEnv(dir, port, { ...extra, ...env }), timeout: left() })
+  return { app, port, left }
+}
+
+/**
+ * Starts the app. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
+ * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
+ */
+export async function launchHarness(o: { env?: Record<string, string>; dir?: string } = {}): Promise<Harness> {
+  const owned = o.dir === undefined
+  const dir = o.dir ?? harnessDir()
+  let started: Started
+  try {
+    started = await startApp(dir, o.env)
+  } catch (err) {
+    // No `close()` yet: remove the folder this call made, never a caller's `dir`.
+    if (owned) await removeWithRetry(dir).catch(cleanupFailed)
+    throw err
+  }
+  const { app, port, left } = started
   // Read once, now: once Playwright has closed its connection, `app.process()` throws (`reading '_object'`). On
   // Windows it is the `cmd.exe` that runs main's electron.exe, so main's own pid comes from main itself.
   const proc = app.process()
@@ -150,8 +169,7 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
     return { app, page, port, dir, pid: main, exited, close }
   } catch (err) {
-    // The launch's own error is the one to show, never a later one from the clean-up.
-    await close().catch((cleanup: unknown) => console.error(`electron-harness: clean-up after a failed launch failed: ${String(cleanup)}`))
+    await close().catch(cleanupFailed)
     throw err
   }
 }
