@@ -43,8 +43,10 @@ describe('bundlePtyHost', () => {
     const outfile = join(dir, 'pty-host.cjs')
     await bundlePtyHost({ outfile })
     const meta = JSON.parse(readFileSync(`${outfile}.meta.json`, 'utf8')) as {
-      metafile: { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> }
+      metafile: { inputs: Record<string, unknown>; outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> }
     }
+    // esbuild read model's intervals.ts, so the check below looks at real model inputs, not at none.
+    expect(Object.keys(meta.metafile.inputs).some((input) => input.endsWith('model/src/intervals.ts'))).toBe(true)
     const kept = Object.values(meta.metafile.outputs).flatMap((o) =>
       Object.entries(o.inputs).filter(([input, i]) => input.includes('model/src/') && i.bytesInOutput > 0).map(([input]) => input),
     )
