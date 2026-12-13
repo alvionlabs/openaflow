@@ -5,6 +5,6 @@ export const LIVE_TICK_MS = 30_000
 
 /**
  * How often the page beats on its terminal port. The one definition: the pty host's protocol.ts re-exports it, and
- * its protocol.test.ts fails on a second one in that package.
+ * the root test/one-page-beat.test.ts fails on a second binding of the name in any package.
  */
 export const PAGE_BEAT_MS = 5_000

@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { BEAT_MS, DEAD_PORT_MS, HIDDEN_BEAT_GAP_MS, MAIN_ONLY, PAGE_BEAT_MS, specError } from './protocol.ts'
 
@@ -31,26 +29,5 @@ describe('page beat', () => {
     // The page's beat is not the host's beat to main.
     expect(PAGE_BEAT_MS).toBeGreaterThan(0)
     expect(BEAT_MS).toBeGreaterThan(0)
-  })
-})
-
-describe('one PAGE_BEAT_MS', () => {
-  // The page's beat lives in model's intervals.ts alone; protocol.ts re-exports it. A second definition here would
-  // let the host's idea of the beat drift from the page's.
-  const pkg = join(import.meta.dirname, '..')
-  const sources = (dir: string): string[] =>
-    readdirSync(join(pkg, dir), { recursive: true, encoding: 'utf8' })
-      .filter((f) => /\.[cm]?[jt]sx?$/.test(f))
-      .map((f) => join(dir, f))
-  const DEFINES = /\b(?:const|let|var|function|class|enum)\s+PAGE_BEAT_MS\b|\bas\s+PAGE_BEAT_MS\b/
-
-  test('pty-host defines no PAGE_BEAT_MS of its own', () => {
-    const files = ['src', 'scripts', 'test'].flatMap(sources)
-    expect(files).toContain(join('src', 'protocol.ts'))
-    expect(files.filter((f) => DEFINES.test(readFileSync(join(pkg, f), 'utf8')))).toEqual([])
-  })
-
-  test("protocol.ts hands on model's PAGE_BEAT_MS", () => {
-    expect(readFileSync(join(pkg, 'src', 'protocol.ts'), 'utf8')).toMatch(/^export \{ PAGE_BEAT_MS \} from '@openaflow\/model'$/m)
   })
 })

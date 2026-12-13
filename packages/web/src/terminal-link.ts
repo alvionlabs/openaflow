@@ -4,7 +4,7 @@
 import { PAGE_BEAT_MS } from '@openaflow/model'
 import type { TerminalBridge } from './desktop-bridge.ts'
 
-// The beat lives in the model, so the desktop shell checks the page's own value against the pty host's.
+// The beat lives in model's intervals.ts, the one value the pty host's protocol.ts re-exports too. Its tests read it here.
 export { PAGE_BEAT_MS }
 
 export type TerminalHandlers = {

@@ -71,7 +71,7 @@ export const BEAT_MS = 5_000
 export const FLOW = { pauseAbove: 100_000, resumeBelow: 5_000 }
 /**
  * How often a page sends `beat` on its port, while the port is open and the window shows. Model's intervals.ts holds
- * the one value, which the page reads too; protocol.test.ts fails on a second definition in this package.
+ * the one value, which the page reads too; the root test/one-page-beat.test.ts fails on a second one in any package.
  */
 export { PAGE_BEAT_MS } from '@openaflow/model'
 /**
