@@ -90,7 +90,7 @@ describe('pod-ci.yml', () => {
     const sysctl = steps[at(/sysctl -w kernel\.apparmor_restrict_unprivileged_userns=0/)]
     expect(sysctl?.if).toBe("runner.os == 'Linux'")
 
-    // One file a step: vitest runs files side by side, and three Electron apps at once make the timings flaky.
+    // One file a step, so each step's log and result name one file (`pnpm test:electron` runs its files one at a time too).
     // real-start runs Electron's own binary on dist/main.cjs, so it has no packaged run. `real-terminal.test`, since
     // `pnpm test:electron` runs every file whose name holds the word, and `real-terminal` is in `real-terminal-tab`.
     // real-quit and real-resume (session-life §10): both unpackaged, then real-resume on the packaged build too.
