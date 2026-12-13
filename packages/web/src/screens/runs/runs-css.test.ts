@@ -681,6 +681,8 @@ describe('spacing scale', () => {
     '.chip.tag padding 2px': 'a tag inside a 20 px Log row',
     '.reply-word padding 2px': 'a reply word tag inside its row',
   }
+  /** The listed exceptions the check met; one it never meets means a file dropped out of SCREEN_ONE, or a stale entry. */
+  const seen = new Set<string>()
   const offScale = () => {
     const out: string[] = []
     for (const file of SCREEN_ONE) {
@@ -690,7 +692,11 @@ describe('spacing scale', () => {
           for (const m of value.matchAll(/(-?\d+(?:\.\d+)?)px/g)) {
             const n = Number(m[1])
             if (n % 4 === 0) continue
-            for (const sel of r.selectors) if (!ALLOWED[`${sel} ${prop} ${m[1]}px`]) out.push(`${file} ${sel} ${prop}: ${value}`)
+            for (const sel of r.selectors) {
+              const key = `${sel} ${prop} ${m[1]}px`
+              if (ALLOWED[key]) seen.add(key)
+              else out.push(`${file} ${sel} ${prop}: ${value}`)
+            }
           }
         }
       }
@@ -706,6 +712,7 @@ describe('spacing scale', () => {
 
   it('puts every gap, padding and margin on the 4 px scale, but for the listed exceptions', () => {
     expect(offScale()).toEqual([])
+    expect(Object.keys(ALLOWED).filter((k) => !seen.has(k)), 'listed but never met').toEqual([])
   })
 
   it('pads each box wider than tall, about 12 by 16', () => {
