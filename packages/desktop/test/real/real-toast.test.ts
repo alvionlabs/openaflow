@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { LOG_FILE } from '../../src/app/shell-log.ts'
-import { APP_ID } from '../../src/app/shell-config.ts'
+import { APP_ID, appIdFor } from '../../src/app/shell-config.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
@@ -114,18 +114,32 @@ const clsidKeys = (root = 'HKCU\\Software\\Classes\\CLSID'): Set<string> => {
   return new Set([...r.stdout.matchAll(/\\CLSID\\(\{[0-9A-F-]{36}\})\s*$/gim)].map((m) => m[1]!.toUpperCase()))
 }
 // The path comes in an env var, never in the script text, so a quote in it can't break the script.
-const READ_CLSID = [
-  "$ErrorActionPreference = 'Stop'",
-  '$p = $env:OPENAFLOW_TEST_LNK',
-  '$item = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($p)).ParseName([IO.Path]::GetFileName($p))',
-  "if ($null -eq $item) { throw 'no shortcut' }",
-  "$item.ExtendedProperty('System.AppUserModel.ToastActivatorCLSID')",
-].join('; ')
+const readProperty = (name: string) =>
+  [
+    "$ErrorActionPreference = 'Stop'",
+    '$p = $env:OPENAFLOW_TEST_LNK',
+    '$item = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($p)).ParseName([IO.Path]::GetFileName($p))',
+    "if ($null -eq $item) { throw 'no shortcut' }",
+    `$item.ExtendedProperty('${name}')`,
+  ].join('; ')
+/** A property of a shortcut, '' when it has none. Throws when it can't read the shortcut. */
+const shortcutProperty = (lnk: string, name: string): string => {
+  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', readProperty(name)], { env: { ...process.env, OPENAFLOW_TEST_LNK: lnk }, encoding: 'utf8', windowsHide: true })
+  if (r.status !== 0) throw new Error(`can't read ${name} of ${lnk}: ${r.stderr}`)
+  return (r.stdout ?? '').trim()
+}
+/** The AppUserModelID on a shortcut, '' when it has none. */
+const shortcutAppId = (lnk: string): string => shortcutProperty(lnk, 'System.AppUserModel.ID')
+/** The Start-menu shortcuts, by file name, whose AppUserModelID is the installed app's. An exact match: the dev ID holds it. */
+const shortcutsOnAppId = (): string[] => {
+  const command = `(New-Object -ComObject Shell.Application).NameSpace($env:OPENAFLOW_TEST_DIR).Items() | Where-Object { $_.ExtendedProperty('System.AppUserModel.ID') -ceq '${APP_ID}' } | ForEach-Object { [IO.Path]::GetFileName($_.Path) }`
+  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { env: { ...process.env, OPENAFLOW_TEST_DIR: START_MENU }, encoding: 'utf8', windowsHide: true })
+  if (r.status !== 0) throw new Error(`can't list the Start-menu shortcuts: ${r.stderr}`)
+  return r.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '')
+}
 /** The toast activator CLSID on a shortcut, or undefined when it has none. Throws when it can't read the shortcut. */
 const shortcutClsid = (lnk: string): string | undefined => {
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', READ_CLSID], { env: { ...process.env, OPENAFLOW_TEST_LNK: lnk }, encoding: 'utf8', windowsHide: true })
-  const out = (r.stdout ?? '').trim()
-  if (r.status !== 0) throw new Error(`can't read the toast activator CLSID of ${lnk}: ${r.stderr}`)
+  const out = shortcutProperty(lnk, 'System.AppUserModel.ToastActivatorCLSID')
   if (out === '') return undefined
   if (!/^\{[0-9A-F-]{36}\}$/i.test(out)) throw new Error(`the toast activator CLSID of ${lnk} reads ${out}`)
   return out.toUpperCase()
@@ -158,7 +172,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   const activate = (clsid: string, args: string) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
       let out = ''
-      const c = spawn(client, [clsid, APP_ID, args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+      const c = spawn(client, [clsid, appIdFor(false), args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
       c.stdout!.on('data', (d) => (out += String(d)))
       const timer = setTimeout(() => c.kill(), 20_000)
       c.once('exit', (code) => {
@@ -274,6 +288,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       const first = await startProbe('first')
       started.push(first.proc)
       const clsidFirst = await first.registered()
+      // An unpackaged run's shortcut has its own AppID, so the installed app's toast clicks never go to this exe.
+      // Read it here: the cleanup removes a shortcut the run made.
+      expect(shortcutAppId(DEV_LNK)).toBe(appIdFor(false))
+      expect(shortcutsOnAppId()).toEqual(existsSync(INSTALLED_LNK) ? ['OpenAFlow.lnk'] : [])
       await first.quit()
 
       const shell = await startProbe('second')
@@ -308,7 +326,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     } finally {
       for (const p of started) if (p.exitCode === null) p.kill()
       // Put back what the runs changed: the key of the CLSID they used, and Electron.lnk, which they point at this
-      // exe. Two shortcuts with one AppID would confuse Windows, so one the runs made goes. The shortcut's own CLSID
+      // exe, and a dead exe once this checkout is gone, so one the runs made goes. The shortcut's own CLSID
       // counts too: a run that failed before its wait may still have pointed that key at this exe. Only a key that
       // wasn't there before is deleted; the installed app's key is never touched.
       for (const c of new Set([clsidUsed, lnkClsidBefore])) {
