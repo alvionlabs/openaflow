@@ -79,6 +79,9 @@ jobs:
       - run: ${{ matrix.display }} pnpm test:electron real-resume
       - run: ${{ matrix.display }} pnpm test:electron real-folder-bridge
       - run: ${{ matrix.display }} pnpm test:electron real-settings
+      # Toast activation is Windows only, and the test skips elsewhere.
+      - run: pnpm test:electron real-toast
+        if: runner.os == 'Windows'
       - run: pnpm package --test-hooks
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
         env:
