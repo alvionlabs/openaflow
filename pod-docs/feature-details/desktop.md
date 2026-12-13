@@ -130,7 +130,7 @@ sequenceDiagram
 - The preload runs sandboxed: its bundle may require only `electron` (`bundle-desktop.test.ts` holds this). A preload that fails to load fails quietly, and the page simply has no `window.openaflow`.
 - The preload is found beside the main bundle (`__dirname`). A probe bundled to a temp folder needs its own `preload.cjs` there.
 - Register `ipcMain.handle` once per app, not per window: the window opens again after a close, and a second handle on one channel throws.
-- **Leftovers from dev runs before the dev AppID** (2026-12-13): delete `%APPDATA%MicrosoftWindowsStart MenuProgramsElectron.lnk` if its AppID is `com.alvionlabs.openaflow`, and delete a `com.alvionlabs.openaflow` value under `HKCUSoftwareMicrosoftWindowsCurrentVersionRun` that names a dev `electron.exe`. Leave the installed app's own value.
+- **Leftovers from dev runs before the dev AppID** (2026-12-13): delete `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Electron.lnk` if its AppID is `com.alvionlabs.openaflow`, and delete a `com.alvionlabs.openaflow` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` that names a dev `electron.exe`. Leave the installed app's own value.
 - Never give an unpackaged run `APP_ID`: its toasts make an `Electron.lnk` and a CLSID key for a dev `electron.exe`, and these took the installed app's toast clicks. `install-check`, the install proofs, and `build-config` use `APP_ID`, because they check a packaged app.
 - `session-end` is a window's event. With no window, a session end relies on the parent watch alone.
 - A login start while the app runs arrives as a second launch and shows the window.
