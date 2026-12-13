@@ -51,9 +51,15 @@ if (!shell) {
     status.readyTokens.push(shell.host.token() ?? null)
     save()
   })
-  void app.whenReady().then(() => {
+  // Electron changes its CLSID a moment after the start when an earlier run's shortcut holds one, so save each change.
+  const saveClsid = () => {
+    if (app.toastActivatorCLSID === status.clsid) return
     status.clsid = app.toastActivatorCLSID
     save()
+  }
+  void app.whenReady().then(() => {
+    saveClsid()
+    setInterval(saveClsid, 100)
   })
   shell.bus.onShowWindow((hash) => {
     status.showWindow++
