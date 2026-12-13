@@ -640,6 +640,7 @@ describe('spacing scale', () => {
   // runs.css and the files split from it, then the other files this check has always read.
   const SCREEN_ONE = [
     'runs.css',
+    'shared.css',
     'list/runs-list.css',
     'list/run-more-menu.css',
     'list/side-handle.css',
