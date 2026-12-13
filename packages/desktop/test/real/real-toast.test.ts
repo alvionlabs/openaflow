@@ -13,7 +13,8 @@ import { APP_ID } from '../../src/app/shell-config.ts'
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
 // so the click goes to a start that found an earlier start's Electron.lnk. At the end the test puts back Electron.lnk
-// and its CLSID's key as they were, deletes only a key the run made, and never touches the installed app's key.
+// and its CLSID's key as they were, and deletes only a key the run made. The installed app's key should never
+// change; if a run changed it, the test puts it back and fails.
 // `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -94,10 +95,22 @@ const serverOf = (clsid: string): string | undefined => {
   const r = spawnSync('reg', ['query', `${clsidKey(clsid)}\\LocalServer32`, '/ve'], { encoding: 'utf8', windowsHide: true })
   return r.status === 0 ? /REG_SZ\s+(.+)/.exec(r.stdout)?.[1]?.trim() : undefined
 }
-/** The names of the CLSID keys under HKCU, upper case. Throws when it can't list them. */
-const clsidKeys = (): Set<string> => {
-  const r = spawnSync('reg', ['query', 'HKCU\\Software\\Classes\\CLSID'], { encoding: 'utf8', windowsHide: true })
-  if (r.status !== 0) throw new Error(`can't list HKCU\\Software\\Classes\\CLSID: ${r.stderr}`)
+/** Whether a registry key exists. The path comes in an env var, never in the script text. Throws when it can't tell. */
+const keyExists = (key: string): boolean => {
+  const command = 'Test-Path -LiteralPath ("Registry::" + $env:OPENAFLOW_TEST_KEY)'
+  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { env: { ...process.env, OPENAFLOW_TEST_KEY: key }, encoding: 'utf8', windowsHide: true })
+  const out = (r.stdout ?? '').trim()
+  if (r.status !== 0 || !['True', 'False'].includes(out)) throw new Error(`can't tell whether ${key} exists: ${out}${r.stderr}`)
+  return out === 'True'
+}
+/**
+ * The names of the CLSID keys under HKCU, upper case. A clean machine has no such key until Electron registers its
+ * first activator: then the set is empty. Throws when the key exists and can't be listed.
+ */
+const clsidKeys = (root = 'HKCU\\Software\\Classes\\CLSID'): Set<string> => {
+  if (!keyExists(root)) return new Set()
+  const r = spawnSync('reg', ['query', root], { encoding: 'utf8', windowsHide: true })
+  if (r.status !== 0) throw new Error(`can't list ${root}: ${r.stderr}`)
   return new Set([...r.stdout.matchAll(/\\CLSID\\(\{[0-9A-F-]{36}\})\s*$/gim)].map((m) => m[1]!.toUpperCase()))
 }
 // The path comes in an env var, never in the script text, so a quote in it can't break the script.
@@ -132,6 +145,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   // The installed app's activator: its key is never deleted or rewritten, and the test checks it stays the same.
   let installedClsid: string | undefined
   let installedKeyBefore: string | undefined
+  /** What the installed app's key read after the run, when a run changed it. */
+  let installedKeyChanged: string | undefined
   let clsidUsed: string | undefined
   const status = (file: string): Status | undefined => {
     try {
@@ -222,6 +237,13 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     if (tmp) await removeWithRetry(tmp)
   })
 
+  // A clean machine has no CLSID key under HKCU until Electron registers its first activator, as on a CI runner.
+  test('lists no CLSID keys when the key is missing, and throws on a key it cannot read', () => {
+    expect(clsidKeys('HKCU\\Software\\OpenAFlowTestMissing\\CLSID')).toEqual(new Set())
+    // HKLM\SAM\SAM exists, and a user who isn't SYSTEM can't read it.
+    expect(() => clsidKeys('HKLM\\SAM\\SAM')).toThrow()
+  })
+
   // The cleanup trusts this read, so it must not read "no CLSID" when it failed: a path with a quote once did.
   test('reads a shortcut CLSID from a folder whose name holds a quote, and throws on a shortcut it cannot read', async () => {
     const dir = join(tmp, "o'brien")
@@ -296,6 +318,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       }
       if (lnkBefore) writeFileSync(DEV_LNK, lnkBefore)
       else rmSync(DEV_LNK, { force: true })
+      // The installed app's key: a run should never change it. If one did, put its value back, so the app's toast
+      // clicks keep working, and note it for the cleanup test to fail on.
+      if (installedClsid && installedKeyBefore !== undefined && serverOf(installedClsid) !== installedKeyBefore) {
+        installedKeyChanged = serverOf(installedClsid) ?? 'missing'
+        spawnSync('reg', ['add', `${clsidKey(installedClsid)}\\LocalServer32`, '/ve', '/d', installedKeyBefore, '/f'], { windowsHide: true })
+      }
     }
   }, TEST_MS)
 
@@ -305,7 +333,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     // A key the run made is gone, and the shortcut's key, if it had one, holds its old value.
     if (!keysBefore!.has(clsidUsed!)) expect(serverOf(clsidUsed!)).toBeUndefined()
     if (lnkClsidBefore && keyBefore !== undefined) expect(serverOf(lnkClsidBefore)).toBe(keyBefore)
-    // The installed app's activator still names its own exe.
+    // The installed app's activator still names its own exe, and no run changed it on the way.
+    expect(installedKeyChanged, `the run changed the installed app's key ${installedClsid}; it was put back`).toBeUndefined()
     if (installedClsid) expect(serverOf(installedClsid)).toBe(installedKeyBefore)
   })
 })
