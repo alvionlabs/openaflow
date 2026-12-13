@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { LOG_FILE } from '../../src/app/shell-log.ts'
-import { APP_ID, appIdFor } from '../../src/app/shell-config.ts'
+import { appIdFor } from '../../src/app/shell-config.ts'
+import { clsidKey, clsidKeys, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shortcutAppId, shortcutClsid, shortcutsOnAppId } from '../start-menu.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
@@ -22,7 +23,6 @@ const DESKTOP = join(here, '..', '..')
 const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
 const WINDIR = process.env.SystemRoot ?? 'C:\\Windows'
 const CSC = join(WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
-const START_MENU = join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
 const BOOT_MS = 60_000
 /** Two starts of the probe, and the test's own work. */
 const TEST_MS = 2 * BOOT_MS + 120_000
@@ -84,66 +84,8 @@ const removeWithRetry = async (path: string) => {
     }
   }
 }
-const POWERSHELL = join(WINDIR, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const mainWindow = (pid: number) => spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).MainWindowHandle`], { encoding: 'utf8', windowsHide: true }).stdout.trim()
-const INSTALLED_LNK = join(START_MENU, 'OpenAFlow.lnk')
-const DEV_LNK = join(START_MENU, 'Electron.lnk')
 const stamp = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 'none')
-const clsidKey = (clsid: string) => `HKCU\\Software\\Classes\\CLSID\\${clsid}`
-/** The exe a CLSID's local server names, or undefined when the key is missing. */
-const serverOf = (clsid: string): string | undefined => {
-  const r = spawnSync('reg', ['query', `${clsidKey(clsid)}\\LocalServer32`, '/ve'], { encoding: 'utf8', windowsHide: true })
-  return r.status === 0 ? /REG_SZ\s+(.+)/.exec(r.stdout)?.[1]?.trim() : undefined
-}
-/** Whether a registry key exists. The path comes in an env var, never in the script text. Throws when it can't tell. */
-const keyExists = (key: string): boolean => {
-  const command = 'Test-Path -LiteralPath ("Registry::" + $env:OPENAFLOW_TEST_KEY)'
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { env: { ...process.env, OPENAFLOW_TEST_KEY: key }, encoding: 'utf8', windowsHide: true })
-  const out = (r.stdout ?? '').trim()
-  if (r.status !== 0 || !['True', 'False'].includes(out)) throw new Error(`can't tell whether ${key} exists: ${out}${r.stderr}`)
-  return out === 'True'
-}
-/**
- * The names of the CLSID keys under HKCU, upper case. A clean machine has no such key until Electron registers its
- * first activator: then the set is empty. Throws when the key exists and can't be listed.
- */
-const clsidKeys = (root = 'HKCU\\Software\\Classes\\CLSID'): Set<string> => {
-  if (!keyExists(root)) return new Set()
-  const r = spawnSync('reg', ['query', root], { encoding: 'utf8', windowsHide: true })
-  if (r.status !== 0) throw new Error(`can't list ${root}: ${r.stderr}`)
-  return new Set([...r.stdout.matchAll(/\\CLSID\\(\{[0-9A-F-]{36}\})\s*$/gim)].map((m) => m[1]!.toUpperCase()))
-}
-// The path comes in an env var, never in the script text, so a quote in it can't break the script.
-const readProperty = (name: string) =>
-  [
-    "$ErrorActionPreference = 'Stop'",
-    '$p = $env:OPENAFLOW_TEST_LNK',
-    '$item = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($p)).ParseName([IO.Path]::GetFileName($p))',
-    "if ($null -eq $item) { throw 'no shortcut' }",
-    `$item.ExtendedProperty('${name}')`,
-  ].join('; ')
-/** A property of a shortcut, '' when it has none. Throws when it can't read the shortcut. */
-const shortcutProperty = (lnk: string, name: string): string => {
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', readProperty(name)], { env: { ...process.env, OPENAFLOW_TEST_LNK: lnk }, encoding: 'utf8', windowsHide: true })
-  if (r.status !== 0) throw new Error(`can't read ${name} of ${lnk}: ${r.stderr}`)
-  return (r.stdout ?? '').trim()
-}
-/** The AppUserModelID on a shortcut, '' when it has none. */
-const shortcutAppId = (lnk: string): string => shortcutProperty(lnk, 'System.AppUserModel.ID')
-/** The Start-menu shortcuts, by file name, whose AppUserModelID is the installed app's. An exact match: the dev ID holds it. */
-const shortcutsOnAppId = (): string[] => {
-  const command = `(New-Object -ComObject Shell.Application).NameSpace($env:OPENAFLOW_TEST_DIR).Items() | Where-Object { $_.ExtendedProperty('System.AppUserModel.ID') -ceq '${APP_ID}' } | ForEach-Object { [IO.Path]::GetFileName($_.Path) }`
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { env: { ...process.env, OPENAFLOW_TEST_DIR: START_MENU }, encoding: 'utf8', windowsHide: true })
-  if (r.status !== 0) throw new Error(`can't list the Start-menu shortcuts: ${r.stderr}`)
-  return r.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '')
-}
-/** The toast activator CLSID on a shortcut, or undefined when it has none. Throws when it can't read the shortcut. */
-const shortcutClsid = (lnk: string): string | undefined => {
-  const out = shortcutProperty(lnk, 'System.AppUserModel.ToastActivatorCLSID')
-  if (out === '') return undefined
-  if (!/^\{[0-9A-F-]{36}\}$/i.test(out)) throw new Error(`the toast activator CLSID of ${lnk} reads ${out}`)
-  return out.toUpperCase()
-}
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform === 'win32')('a toast click from the notification center', () => {
   let tmp: string
