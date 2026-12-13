@@ -69,8 +69,11 @@ export const BEAT_MS = 5_000
  * A dead port (see `DEAD_PORT_MS`) counts toward neither rule.
  */
 export const FLOW = { pauseAbove: 100_000, resumeBelow: 5_000 }
-/** How often a page sends `beat` on its port, while the port is open and the window shows. */
-export const PAGE_BEAT_MS = 5_000
+/**
+ * How often a page sends `beat` on its port, while the port is open and the window shows. Model's intervals.ts holds
+ * the one value, which the page reads too; the root test/one-page-beat.test.ts fails on a second one in any package.
+ */
+export { PAGE_BEAT_MS } from '@openaflow/model'
 /**
  * The longest gap between a live page's beats when its window is hidden to the tray. Chromium then runs the page's
  * timers once a minute, from about 1 minute hidden on. Measured in the desktop app on Windows, Electron 45: 59,990 to

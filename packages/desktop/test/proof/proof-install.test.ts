@@ -26,7 +26,10 @@ const FAKE = join(DESKTOP, '..', 'server', 'test', 'fake-claude.mjs')
 const SYS32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
 const POWERSHELL = join(SYS32, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const PROGRAMS = join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
-/** An unpackaged Electron's first toast leaves this shortcut, with the same AppID. Get-StartApps then lists its name. */
+/**
+ * An unpackaged Electron's first toast leaves this shortcut. Since task-dev-app-id it has the dev AppID; one from
+ * before has the installed app's, and Get-StartApps then lists its name for that AppID.
+ */
 const DEV_SHORTCUT = join(PROGRAMS, 'Electron.lnk')
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 const PORT = Number(process.env.OPENAFLOW_PROOF_PORT ?? 3100)
@@ -225,6 +228,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
 
       // The shortcut's own AppID, and then what the Start menu's index lists for that AppID.
       expect(powershell(`(New-Object -ComObject Shell.Application).Namespace('${PROGRAMS}').ParseName('${APP_NAME}.lnk').ExtendedProperty('System.AppUserModel.ID')`)).toBe(APP_ID)
+      // A dev shortcut on this AppID would make Get-StartApps list its name: stop here, with the fix.
+      const devId = existsSync(DEV_SHORTCUT) ? powershell(`(New-Object -ComObject Shell.Application).Namespace('${PROGRAMS}').ParseName('Electron.lnk').ExtendedProperty('System.AppUserModel.ID')`) : undefined
+      expect(devId, `${DEV_SHORTCUT} has the installed app's AppID, from a dev run before the dev AppID: delete it, then run the proof again`).not.toBe(APP_ID)
       let listed = ''
       await until(
         'the Start-menu entry in Get-StartApps',
@@ -234,8 +240,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
         },
         60_000,
       )
-      if (existsSync(DEV_SHORTCUT)) console.log(`${DEV_SHORTCUT} has this AppID too, so Get-StartApps lists: ${listed}`)
-      else expect(listed).toBe(APP_NAME)
+      expect(listed).toBe(APP_NAME)
     },
     RUN_MS,
   )

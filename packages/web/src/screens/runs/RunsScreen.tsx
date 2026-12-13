@@ -56,6 +56,7 @@ import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/termi
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
 import { banners, connectionStatus, tabPress } from './runs-view.ts'
+import './shared.css'
 import './runs.css'
 import type { ReloadFlag } from '../../reload-flag.ts'
 

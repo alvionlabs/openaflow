@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { LOG_FILE } from '../../src/app/shell-log.ts'
-import { APP_ID } from '../../src/app/shell-config.ts'
+import { appIdFor } from '../../src/app/shell-config.ts'
+import { clsidKey, clsidKeys, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shortcutAppId, shortcutClsid, shortcutsOnAppId } from '../start-menu.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
@@ -22,7 +23,6 @@ const DESKTOP = join(here, '..', '..')
 const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
 const WINDIR = process.env.SystemRoot ?? 'C:\\Windows'
 const CSC = join(WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
-const START_MENU = join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
 const BOOT_MS = 60_000
 /** Two starts of the probe, and the test's own work. */
 const TEST_MS = 2 * BOOT_MS + 120_000
@@ -84,52 +84,8 @@ const removeWithRetry = async (path: string) => {
     }
   }
 }
-const POWERSHELL = join(WINDIR, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const mainWindow = (pid: number) => spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).MainWindowHandle`], { encoding: 'utf8', windowsHide: true }).stdout.trim()
-const INSTALLED_LNK = join(START_MENU, 'OpenAFlow.lnk')
-const DEV_LNK = join(START_MENU, 'Electron.lnk')
 const stamp = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 'none')
-const clsidKey = (clsid: string) => `HKCU\\Software\\Classes\\CLSID\\${clsid}`
-/** The exe a CLSID's local server names, or undefined when the key is missing. */
-const serverOf = (clsid: string): string | undefined => {
-  const r = spawnSync('reg', ['query', `${clsidKey(clsid)}\\LocalServer32`, '/ve'], { encoding: 'utf8', windowsHide: true })
-  return r.status === 0 ? /REG_SZ\s+(.+)/.exec(r.stdout)?.[1]?.trim() : undefined
-}
-/** Whether a registry key exists. The path comes in an env var, never in the script text. Throws when it can't tell. */
-const keyExists = (key: string): boolean => {
-  const command = 'Test-Path -LiteralPath ("Registry::" + $env:OPENAFLOW_TEST_KEY)'
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { env: { ...process.env, OPENAFLOW_TEST_KEY: key }, encoding: 'utf8', windowsHide: true })
-  const out = (r.stdout ?? '').trim()
-  if (r.status !== 0 || !['True', 'False'].includes(out)) throw new Error(`can't tell whether ${key} exists: ${out}${r.stderr}`)
-  return out === 'True'
-}
-/**
- * The names of the CLSID keys under HKCU, upper case. A clean machine has no such key until Electron registers its
- * first activator: then the set is empty. Throws when the key exists and can't be listed.
- */
-const clsidKeys = (root = 'HKCU\\Software\\Classes\\CLSID'): Set<string> => {
-  if (!keyExists(root)) return new Set()
-  const r = spawnSync('reg', ['query', root], { encoding: 'utf8', windowsHide: true })
-  if (r.status !== 0) throw new Error(`can't list ${root}: ${r.stderr}`)
-  return new Set([...r.stdout.matchAll(/\\CLSID\\(\{[0-9A-F-]{36}\})\s*$/gim)].map((m) => m[1]!.toUpperCase()))
-}
-// The path comes in an env var, never in the script text, so a quote in it can't break the script.
-const READ_CLSID = [
-  "$ErrorActionPreference = 'Stop'",
-  '$p = $env:OPENAFLOW_TEST_LNK',
-  '$item = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($p)).ParseName([IO.Path]::GetFileName($p))',
-  "if ($null -eq $item) { throw 'no shortcut' }",
-  "$item.ExtendedProperty('System.AppUserModel.ToastActivatorCLSID')",
-].join('; ')
-/** The toast activator CLSID on a shortcut, or undefined when it has none. Throws when it can't read the shortcut. */
-const shortcutClsid = (lnk: string): string | undefined => {
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', READ_CLSID], { env: { ...process.env, OPENAFLOW_TEST_LNK: lnk }, encoding: 'utf8', windowsHide: true })
-  const out = (r.stdout ?? '').trim()
-  if (r.status !== 0) throw new Error(`can't read the toast activator CLSID of ${lnk}: ${r.stderr}`)
-  if (out === '') return undefined
-  if (!/^\{[0-9A-F-]{36}\}$/i.test(out)) throw new Error(`the toast activator CLSID of ${lnk} reads ${out}`)
-  return out.toUpperCase()
-}
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform === 'win32')('a toast click from the notification center', () => {
   let tmp: string
@@ -158,7 +114,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   const activate = (clsid: string, args: string) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
       let out = ''
-      const c = spawn(client, [clsid, APP_ID, args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+      const c = spawn(client, [clsid, appIdFor(false), args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
       c.stdout!.on('data', (d) => (out += String(d)))
       const timer = setTimeout(() => c.kill(), 20_000)
       c.once('exit', (code) => {
@@ -274,6 +230,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       const first = await startProbe('first')
       started.push(first.proc)
       const clsidFirst = await first.registered()
+      // An unpackaged run's shortcut has its own AppID, so the installed app's toast clicks never go to this exe.
+      // Read it here: the cleanup removes a shortcut the run made.
+      expect(shortcutAppId(DEV_LNK)).toBe(appIdFor(false))
+      expect(shortcutsOnAppId()).toEqual(existsSync(INSTALLED_LNK) ? ['OpenAFlow.lnk'] : [])
       await first.quit()
 
       const shell = await startProbe('second')
@@ -308,7 +268,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     } finally {
       for (const p of started) if (p.exitCode === null) p.kill()
       // Put back what the runs changed: the key of the CLSID they used, and Electron.lnk, which they point at this
-      // exe. Two shortcuts with one AppID would confuse Windows, so one the runs made goes. The shortcut's own CLSID
+      // exe, and a dead exe once this checkout is gone, so one the runs made goes. The shortcut's own CLSID
       // counts too: a run that failed before its wait may still have pointed that key at this exe. Only a key that
       // wasn't there before is deleted; the installed app's key is never touched.
       for (const c of new Set([clsidUsed, lnkClsidBefore])) {

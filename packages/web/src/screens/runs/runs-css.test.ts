@@ -49,6 +49,9 @@ describe('screen 1 CSS files', () => {
     const name = (f: string) => relative(here, f).split(sep).join('/')
     expect(all.filter((f) => !loaded.includes(f)).map(name), 'not loaded').toEqual([])
     expect(loaded).toHaveLength(all.length)
+    // The shared rules and the layout load last, in this order, so they win over every part's rule of equal
+    // specificity, as they did in one runs.css. A part that imports shared.css would move it up (shared.css says why).
+    expect(loaded.slice(-2).map(name), 'the last two files').toEqual(['shared.css', 'runs.css'])
   })
 })
 
@@ -640,6 +643,7 @@ describe('spacing scale', () => {
   // runs.css and the files split from it, then the other files this check has always read.
   const SCREEN_ONE = [
     'runs.css',
+    'shared.css',
     'list/runs-list.css',
     'list/run-more-menu.css',
     'list/side-handle.css',
@@ -681,6 +685,8 @@ describe('spacing scale', () => {
     '.chip.tag padding 2px': 'a tag inside a 20 px Log row',
     '.reply-word padding 2px': 'a reply word tag inside its row',
   }
+  /** The listed exceptions the check met; one it never meets means a file dropped out of SCREEN_ONE, or a stale entry. */
+  const seen = new Set<string>()
   const offScale = () => {
     const out: string[] = []
     for (const file of SCREEN_ONE) {
@@ -690,7 +696,11 @@ describe('spacing scale', () => {
           for (const m of value.matchAll(/(-?\d+(?:\.\d+)?)px/g)) {
             const n = Number(m[1])
             if (n % 4 === 0) continue
-            for (const sel of r.selectors) if (!ALLOWED[`${sel} ${prop} ${m[1]}px`]) out.push(`${file} ${sel} ${prop}: ${value}`)
+            for (const sel of r.selectors) {
+              const key = `${sel} ${prop} ${m[1]}px`
+              if (ALLOWED[key]) seen.add(key)
+              else out.push(`${file} ${sel} ${prop}: ${value}`)
+            }
           }
         }
       }
@@ -706,6 +716,7 @@ describe('spacing scale', () => {
 
   it('puts every gap, padding and margin on the 4 px scale, but for the listed exceptions', () => {
     expect(offScale()).toEqual([])
+    expect(Object.keys(ALLOWED).filter((k) => !seen.has(k)), 'listed but never met').toEqual([])
   })
 
   it('pads each box wider than tall, about 12 by 16', () => {
