@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { isSourceFile, specifiers, type SourceFile } from './boundaries.ts'
-import { folderCycles, folderEdges, ROOT_NODE } from './folder-cycles.ts'
+import { folderCycles, folderEdges, ROOT_NODE, type SelfPackage } from './folder-cycles.ts'
 
 // No two top-level folders of packages/server/src import each other, directly or through other folders, whichever
 // way the cycle runs. Oxlint bans the directions that once made a cycle (pod-docs/codebase-structure.md); this test
@@ -26,9 +26,12 @@ const realFiles = (): SourceFile[] =>
 
 const R = 'packages/server/src'
 const file = (path: string, ...imports: string[]): SourceFile => ({ path: `${R}/${path}`, source: imports.join('\n') })
+/** Empty files at these paths, so each import in a test names a file that exists. */
+const stubs = (...paths: string[]): SourceFile[] => paths.map((p) => file(p))
+const SELF: SelfPackage = { name: '@openaflow/server', dir: 'packages/server', exports: { './link': './src/link.ts', './testing': './src/testing.ts' } }
 const edgeList = (files: SourceFile[]) =>
-  [...folderEdges(files, R, specifiers)].flatMap(([from, to]) => [...to.keys()].map((t) => `${from} -> ${t}`)).sort()
-const cycles = (files: SourceFile[]) => folderCycles(folderEdges(files, R, specifiers))
+  [...folderEdges(files, R, specifiers, SELF)].flatMap(([from, to]) => [...to.keys()].map((t) => `${from} -> ${t}`)).sort()
+const cycles = (files: SourceFile[]) => folderCycles(folderEdges(files, R, specifiers, SELF))
 
 describe('folder edges', () => {
   test('every relative import form makes an edge', () => {
@@ -41,11 +44,11 @@ describe('folder edges', () => {
       "const f = () => import('../f/x.ts')",
       "import '../g/x.ts'",
     ].join('\n')
-    expect(edgeList([{ path: `${R}/main/x.ts`, source }])).toEqual(['main -> a', 'main -> b', 'main -> c', 'main -> d', 'main -> e', 'main -> f', 'main -> g'])
+    expect(edgeList([{ path: `${R}/main/x.ts`, source }, ...stubs('a/x.ts', 'b/x.ts', 'c/x.ts', 'd/x.ts', 'e/x.ts', 'f/x.ts', 'g/x.ts')])).toEqual(['main -> a', 'main -> b', 'main -> c', 'main -> d', 'main -> e', 'main -> f', 'main -> g'])
   })
 
   test('a subfolder file counts for its top-level folder, and a root file is its own node', () => {
-    expect(edgeList([file('a/deep/er/x.ts', "import { b } from '../../../b/y/z.ts'"), file('start.ts', "import { a } from './a/x.ts'")])).toEqual([
+    expect(edgeList([file('a/deep/er/x.ts', "import { b } from '../../../b/y/z.ts'"), file('start.ts', "import { a } from './a/x.ts'"), ...stubs('a/x.ts', 'b/y/z.ts')])).toEqual([
       `${ROOT_NODE} -> a`,
       'a -> b',
     ])
@@ -56,18 +59,50 @@ describe('folder edges', () => {
       file('a/x.ts', "import { y } from './y.ts'", "import { z } from '../a/deep/z.ts'", "import { m } from '@openaflow/model'", "import fs from 'node:fs'"),
       file('a/out.ts', "import { w } from '../../../web/src/w.ts'", "// import { b } from '../b/x.ts'", "/* import { c } from '../c/x.ts' */"),
       { path: 'packages/web/src/b/x.ts', source: "import { a } from '../a/x.ts'" },
+      ...stubs('a/y.ts', 'a/deep/z.ts'),
     ]
     expect(edgeList(files)).toEqual([])
+  })
+
+  test('a folder import reaches its index file, also as ..', () => {
+    const files = [
+      file('a/x.ts', "import { b } from '../b'"),
+      file('b/index.ts', "import { a } from '../a/x.ts'"),
+      file('c/x.ts', "import { r } from '..'"),
+      file('index.ts', "import { c } from './c/x.ts'"),
+    ]
+    expect(edgeList(files)).toEqual([`${ROOT_NODE} -> c`, 'a -> b', 'b -> a', `c -> ${ROOT_NODE}`])
+    expect(cycles(files)).toEqual([
+      `${ROOT_NODE} -> c -> ${ROOT_NODE} (index.ts imports './c/x.ts'; c/x.ts imports '..').`,
+      "a -> b -> a (a/x.ts imports '../b'; b/index.ts imports '../a/x.ts').",
+    ])
+  })
+
+  test('an import with no extension, or with .js for a .ts file, reaches the file', () => {
+    expect(edgeList([file('a/x.ts', "import { b } from '../b/y'", "import { c } from '../c/z.js'"), ...stubs('b/y.ts', 'c/z.ts')])).toEqual(['a -> b', 'a -> c'])
+  })
+
+  test('an import of the own package by name is an edge, through its exports', () => {
+    const files = [file('http/plant-link.ts', "import * as l from '@openaflow/server/link'"), file('http/x.test.ts', "import { t } from '@openaflow/server/testing'"), file('link.ts', "export { g } from './http/guard.ts'"), ...stubs('testing.ts', 'http/guard.ts')]
+    expect(edgeList(files)).toEqual([`${ROOT_NODE} -> http`, `http -> ${ROOT_NODE}`])
+    expect(cycles(files)).toEqual([`${ROOT_NODE} -> http -> ${ROOT_NODE} (link.ts imports './http/guard.ts'; http/plant-link.ts imports '@openaflow/server/link').`])
+  })
+
+  test('a target that names no scanned file, or a subpath the package does not export, fails loudly', () => {
+    expect(() => edgeList([file('a/x.ts', "import { b } from '../b/gone.ts'")])).toThrowError("a/x.ts imports '../b/gone.ts', which names no scanned file under packages/server/src.")
+    expect(() => edgeList([file('a/x.ts', "import { b } from '../b'")])).toThrowError(/names no scanned file/)
+    expect(() => edgeList([file('a/x.ts', "import { s } from '@openaflow/server'")])).toThrowError("a/x.ts imports '@openaflow/server', but @openaflow/server exports no '.'.")
+    expect(() => edgeList([file('a/x.ts', "import { s } from '@openaflow/server/http/app.ts'")])).toThrowError(/exports no '.\/http\/app.ts'/)
   })
 })
 
 describe('folder cycles', () => {
   test('no cycle: an empty list', () => {
-    expect(cycles([file('a/x.ts', "import { b } from '../b/x.ts'"), file('b/x.ts', "import { c } from '../c/x.ts'"), file('main.ts', "import { a } from './a/x.ts'")])).toEqual([])
+    expect(cycles([file('a/x.ts', "import { b } from '../b/x.ts'"), file('b/x.ts', "import { c } from '../c/x.ts'"), file('main.ts', "import { a } from './a/x.ts'"), ...stubs('c/x.ts')])).toEqual([])
   })
 
   test('a two-folder cycle fails with its path and the import of each step', () => {
-    expect(cycles([file('board/svc.ts', "import { s } from '../sessions/store.ts'"), file('sessions/store.ts', "import { p } from '../board/paths.ts'")])).toEqual([
+    expect(cycles([file('board/svc.ts', "import { s } from '../sessions/store.ts'"), file('sessions/store.ts', "import { p } from '../board/paths.ts'"), ...stubs('board/paths.ts')])).toEqual([
       "board -> sessions -> board (board/svc.ts imports '../sessions/store.ts'; sessions/store.ts imports '../board/paths.ts').",
     ])
   })
@@ -78,6 +113,7 @@ describe('folder cycles', () => {
         file('a/x.ts', "import { b } from '../b/x.ts'"),
         file('b/x.ts', "import type { C } from '../c/x.ts'"),
         file('c/x.test.ts', "const a = await import('../a/x.ts')"),
+        ...stubs('c/x.ts'),
       ]),
     ).toEqual(["a -> b -> c -> a (a/x.ts imports '../b/x.ts'; b/x.ts imports '../c/x.ts'; c/x.test.ts imports '../a/x.ts')."])
   })
@@ -106,7 +142,8 @@ describe('folder cycles', () => {
 describe('packages/server/src', () => {
   test('has no folder cycle', () => {
     const files = realFiles()
-    const edges = folderEdges(files, SERVER_SRC, specifiers)
+    const json = JSON.parse(readFileSync(join(REPO, 'packages/server/package.json'), 'utf8')) as { name: string; exports: Record<string, string> }
+    const edges = folderEdges(files, SERVER_SRC, specifiers, { name: json.name, dir: 'packages/server', exports: json.exports })
     // The scan saw the real tree: these edges exist on purpose, so an empty scan can't pass.
     expect(files.length).toBeGreaterThan(50)
     expect(edges.get('board')?.has('sessions')).toBe(true)

@@ -16,22 +16,58 @@ export type FolderEdges = Map<string, Map<string, Via[]>>
 /** The top-level folder of a path relative to the scanned folder, or ROOT_NODE for a file directly in it. */
 const nodeOf = (rel: string): string => (rel.includes('/') ? rel.slice(0, rel.indexOf('/')) : ROOT_NODE)
 
+/** The package whose files are scanned: an import of it by name, such as `@openaflow/server/link`, is an edge too. */
+export type SelfPackage = {
+  name: string
+  /** Its repo-relative folder, such as `packages/server`. */
+  dir: string
+  /** Its package.json `exports`: key (`.` or `./link`) → file, relative to `dir`. */
+  exports: Record<string, string>
+}
+
+const EXTENSIONS = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
+/** TypeScript reads `x.js` as `x.ts` too, and so on. */
+const TS_FOR_JS: Record<string, string[]> = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] }
+
 /**
- * Every relative import between top-level folders of `root` (a repo-relative folder, such as `packages/server/src`).
- * `specifiersOf` lists a file's specifiers. An import within one folder, a bare package import, and an import that
- * leaves `root` make no edge.
+ * The scanned file a target path names, as Bundler resolution finds it: the path itself, its TypeScript twin of a
+ * `.js` spelling, `<target>.<ext>`, then `<target>/index.<ext>`. Undefined when none is in `known`.
  */
-export function folderEdges(files: SourceFile[], root: string, specifiersOf: (source: string) => string[]): FolderEdges {
+function resolveFile(target: string, known: Set<string>): string | undefined {
+  const ext = posix.extname(target)
+  const twins = (TS_FOR_JS[ext] ?? []).map((ts) => target.slice(0, -ext.length) + ts)
+  const candidates = [target, ...twins, ...EXTENSIONS.map((e) => `${target}.${e}`), ...EXTENSIONS.map((e) => `${target}/index.${e}`)]
+  return candidates.find((c) => known.has(c))
+}
+
+/**
+ * Every import between top-level folders of `root` (a repo-relative folder, such as `packages/server/src`): relative
+ * imports, and imports of `self` by name through its `exports`. `specifiersOf` lists a file's specifiers. An import
+ * within one folder, another package's import, and a relative import that leaves `root` make no edge. A target in
+ * `root` that is none of `files`, or a name `self` doesn't export, throws, so it can't hide an edge.
+ */
+export function folderEdges(files: SourceFile[], root: string, specifiersOf: (source: string) => string[], self?: SelfPackage): FolderEdges {
   const edges: FolderEdges = new Map()
+  const known = new Set(files.map((f) => f.path))
+  const inRoot = (p: string) => p === root || p.startsWith(`${root}/`)
   for (const file of files) {
     if (!file.path.startsWith(`${root}/`)) continue
     const rel = file.path.slice(root.length + 1)
     for (const specifier of specifiersOf(file.source)) {
-      if (!specifier.startsWith('.')) continue
-      const target = posix.normalize(posix.join(posix.dirname(file.path), specifier))
-      if (!target.startsWith(`${root}/`)) continue
+      let target: string
+      if (specifier.startsWith('.')) {
+        target = posix.normalize(posix.join(posix.dirname(file.path), specifier))
+      } else if (self && (specifier === self.name || specifier.startsWith(`${self.name}/`))) {
+        const key = specifier === self.name ? '.' : `.${specifier.slice(self.name.length)}`
+        const exported = self.exports[key]
+        if (exported === undefined) throw new Error(`${rel} imports '${specifier}', but ${self.name} exports no '${key}'.`)
+        target = posix.normalize(posix.join(self.dir, exported))
+      } else continue
+      if (!inRoot(target)) continue
+      const found = resolveFile(target, known)
+      if (found === undefined) throw new Error(`${rel} imports '${specifier}', which names no scanned file under ${root}.`)
       const from = nodeOf(rel)
-      const to = nodeOf(target.slice(root.length + 1))
+      const to = nodeOf(found.slice(root.length + 1))
       if (from === to) continue
       const out = edges.get(from) ?? new Map<string, Via[]>()
       edges.set(from, out)
