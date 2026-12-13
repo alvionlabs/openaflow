@@ -18,7 +18,7 @@ import { createSessionRoster } from '../terminal/session-roster.ts'
 import { createShellBus, type ShellBus } from './shell-bus.ts'
 import { startTerminalLink } from '../terminal/terminal-port-main.ts'
 import { startTerminalRelay } from '../terminal/terminal-relay.ts'
-import { APP_ID, APP_NAME, dataDirOverride } from './shell-config.ts'
+import { APP_NAME, appIdFor, dataDirOverride } from './shell-config.ts'
 import { createLogFile, LOG_FILE, nodeLogFs, teeConsole } from './shell-log.ts'
 import { installTestHooks } from './test-hooks-main.ts'
 import { applyTestEnv, TEST_ENV_FILE } from '../updates/update-feed.ts'
@@ -72,7 +72,7 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
     return undefined
   }
   app.setName(APP_NAME)
-  app.setAppUserModelId(APP_ID)
+  app.setAppUserModelId(appIdFor(app.isPackaged))
   const dataDir = dataDirOverride(o.env)
   if (dataDir !== undefined) app.setPath('userData', dataDir)
   if (!app.requestSingleInstanceLock()) {

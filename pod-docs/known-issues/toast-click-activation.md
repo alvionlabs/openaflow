@@ -24,6 +24,8 @@ The installed app is not the cause. It calls `setToastActivatorCLSID` with its o
 
 **Fix:** the probe saves `app.toastActivatorCLSID` again when it changes. The test starts the probe twice, so the click always goes to a start that finds an earlier start's `Electron.lnk`, also on a clean CI runner. Each time, it waits until the saved CLSID has a `LocalServer32` key that names this run's `electron.exe`, and only then clicks. It also puts back what it changed: an `Electron.lnk` or a CLSID key that was there before the run gets its old bytes or value, and one that the run made is removed.
 
+**Follow-up (task-dev-app-id, 2026-12-13):** a dev `Electron.lnk` had the installed app's AppID, so it could also take the installed app's toast clicks. An unpackaged run now uses `com.alvionlabs.openaflow.dev`, and the test checks the shortcut's ID. See [toasts.md](../feature-details/toasts.md).
+
 **Evidence:**
 - Before the fix, with `Electron.lnk` present: `CLIENT hr=0x80040154`, and the test fails at line 158. The probe's status 3 s after ready: `"clsid":"{C72CB88C-5829-478B-BCEA-41CD187B8A21}"`, `"later":{"clsid":"{84AD88DD-C3CF-488D-9F49-B20D43749B3E}","shortcut":"{84AD88DD-C3CF-488D-9F49-B20D43749B3E}"}`.
 - Before the fix, with `Electron.lnk` moved away: `Tests 1 passed (1)`.

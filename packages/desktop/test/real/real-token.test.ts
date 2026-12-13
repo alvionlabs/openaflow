@@ -1,13 +1,17 @@
 // The session token in the real desktop app: the page holds none, only the preload adds it, every read and action from
 // outside the app gets 403, and the page's own Answer, Merge, Settings, and live board still work. Unpackaged, on temp
-// folders only. `pnpm test:electron token` runs it after `pnpm build`.
+// folders only. `pnpm test:electron token` runs it after `pnpm build`. The queue line waits on the human, and the Answer
+// test brings a reply, so the app would send a real toast: on Windows that writes Electron.lnk and a CLSID key for this
+// exe. Each start turns toasts off in main, and the last test checks that the run left neither.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
-import { describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test } from 'vitest'
 import type { Board } from '@openaflow/model'
-import { baseUrl, desktopLog, getBoard, harnessDir, launchHarness, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../electron-harness.ts'
+import { baseUrl, DESKTOP, desktopLog, getBoard, harnessDir, launchHarness as launchApp, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../electron-harness.ts'
+import { clsidKeys, DEV_LNK, serverOf } from '../start-menu.ts'
 
 const PACKAGED = packagedApp() !== undefined
 const RUN_MS = 240_000
@@ -15,6 +19,31 @@ const QUEUE_LINE = '- `[2026-12-01 · PENDING · engineer → human · plan: alp
 const PLAN = ['# Plan: Alpha token check', '', '_Generated: 2026-12-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | planned | — |', ''].join('\n')
 
 type World = { dir: string; repo: string }
+
+const WINDOWS = process.platform === 'win32'
+
+/**
+ * The app, with toasts off. This test is about the token, and a real toast from an unpackaged run leaves Electron.lnk
+ * and a CLSID key behind. Off in main, before any item can send: the first Board of a repo sends nothing.
+ */
+async function launchHarness(o: { dir: string }): Promise<Harness> {
+  const h = await launchApp(o)
+  const supported = await h.app.evaluate(({ Notification }) => {
+    Notification.isSupported = () => false
+    return Notification.isSupported()
+  })
+  if (supported) {
+    await h.close()
+    throw new Error('toasts are still on in the app')
+  }
+  return h
+}
+
+/** What a toast from this run would leave: Electron.lnk's bytes, and the CLSID keys that name this run's exe. */
+const leftovers = (exe: string, keysBefore: Set<string>) => ({
+  lnk: existsSync(DEV_LNK) ? readFileSync(DEV_LNK) : undefined,
+  keys: [...clsidKeys()].filter((k) => !keysBefore.has(k) && serverOf(k)?.toLowerCase() === exe.toLowerCase()),
+})
 
 /** A registered repo with one plan and one queue entry that waits on the human. */
 function makeWorld(): World {
@@ -77,6 +106,17 @@ const pageLook = (page: Page) =>
   }))
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (process.platform === 'linux' || process.platform === 'win32'))('the token in the real app (unpackaged)', () => {
+  let exe = ''
+  let keysBefore = new Set<string>()
+  let lnkBefore: Buffer | undefined
+  beforeAll(() => {
+    if (!WINDOWS) return
+    exe = realpathSync.native(createRequire(join(DESKTOP, 'package.json'))('electron') as string)
+    // Read before any start. A read that fails throws here.
+    keysBefore = clsidKeys()
+    lnkBefore = existsSync(DEV_LNK) ? readFileSync(DEV_LNK) : undefined
+  })
+
   test('outside the app: no token in the page, and every read and action is 403', async () => {
     const w = makeWorld()
     const h = await launchHarness({ dir: w.dir })
@@ -201,4 +241,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await removeWithRetry(w.dir)
     }
   }, RUN_MS)
+
+
+  // Runs last. Nothing to put back: the app never turned toasts on, so a leftover here is a bug in launchHarness.
+  test.runIf(WINDOWS)('leaves no Start-menu shortcut and no activator key', () => {
+    expect(leftovers(exe, keysBefore)).toEqual({ lnk: lnkBefore, keys: [] })
+  })
 })
