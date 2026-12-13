@@ -4,7 +4,6 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { processAlive } from '../lifecycle/parent-link.ts'
 
 /** `copied`: done now. `none`: no old folder. `kept`: the new folder exists. `failed`: logged. `in-use`: a live server runs on the old folder. */
 export type MoveResult = 'copied' | 'none' | 'kept' | 'failed' | 'in-use'
@@ -16,6 +15,8 @@ export type MoveOptions = {
   /** The old folder, or undefined when there is none to copy from (a set `OPENAFLOW_CONFIG_DIR`). */
   from: string | undefined
   to: string
+  /** Whether a process runs. The server passes lifecycle's `processAlive`; settings/ doesn't import lifecycle/. */
+  alive: (pid: number) => boolean
   log?: (line: string) => void
   error?: (line: string) => void
   /** Default: `fs.copyFile`. Tests pass one that fails. */
@@ -53,7 +54,7 @@ async function removeStaleParts(to: string): Promise<void> {
 }
 
 /** The live process the old folder's owner file names, if any. No file, a bad file, or a dead pid: none. */
-async function liveHolder(from: string): Promise<number | undefined> {
+async function liveHolder(from: string, alive: (pid: number) => boolean): Promise<number | undefined> {
   const text = await readFile(join(from, OWNER_FILE), 'utf8').catch(() => '')
   let pid: unknown
   try {
@@ -61,7 +62,7 @@ async function liveHolder(from: string): Promise<number | undefined> {
   } catch {
     return undefined
   }
-  return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 && processAlive(pid) ? pid : undefined
+  return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 && alive(pid) ? pid : undefined
 }
 
 /**
@@ -109,7 +110,7 @@ export async function moveOldConfig(o: MoveOptions): Promise<MoveResult> {
   if (await exists(to)) return 'kept'
   if (from === undefined || !(await isFolder(from))) return 'none'
   // A server still runs on the old folder (a start whose copy failed): a copy now would split its writes from ours.
-  const holder = await liveHolder(from)
+  const holder = await liveHolder(from, o.alive)
   if (holder !== undefined) {
     log(`openaflow: the old config folder ${from} is in use by process ${holder}; this start uses it too, and a later start copies it`)
     return 'in-use'
