@@ -12,8 +12,8 @@ import { checkBoundaries, isSourceFile, isTestFile, specifiers, type Pin, type P
 // The two baselines only shrink: a pin that no file uses any more fails too, so delete it with the import.
 const ALLOWED: Record<string, string[]> = {
   model: [],
-  // `PAGE_BEAT_MS` alone: protocol.ts re-exports model's, so the host and the page share one value. Model is pure, and
-  // the bundle inlines the constant, so pty-host.cjs needs no workspace package at run time (a devDependency).
+  // `PAGE_BEAT_MS` alone: protocol.ts re-exports model's, so the host and the page share one value. The bundle inlines
+  // whatever model code it keeps, so pty-host.cjs needs no workspace package at run time (a devDependency).
   'pty-host': ['model'],
   workflow: [],
   'hooks-plugin': [],
