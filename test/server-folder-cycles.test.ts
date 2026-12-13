@@ -21,6 +21,16 @@ function sourcesIn(dir: string): string[] {
   })
 }
 
+/** Every file under `dir`, source or not, as repo-relative paths: a JSON import names a file that isn't source. */
+function allFilesIn(dir: string): string[] {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = join(dir, e.name)
+    if (e.isDirectory()) return allFilesIn(full)
+    return e.isFile() ? [relative(REPO, full).replace(/\\/g, '/')] : []
+  })
+}
+
 const realFiles = (): SourceFile[] =>
   sourcesIn(join(REPO, SERVER_SRC)).map((full) => ({ path: relative(REPO, full).replace(/\\/g, '/'), source: readFileSync(full, 'utf8') }))
 
@@ -80,6 +90,16 @@ describe('folder edges', () => {
 
   test('an import with no extension, or with .js for a .ts file, reaches the file', () => {
     expect(edgeList([file('a/x.ts', "import { b } from '../b/y'", "import { c } from '../c/z.js'"), ...stubs('b/y.ts', 'c/z.ts')])).toEqual(['a -> b', 'a -> c'])
+  })
+
+  test('a JSON import inside one folder makes no edge; across folders it makes one, and it only ends an edge', () => {
+    const files = [file('board/x.ts', 'import data from "./data.json" with { type: "json" }', "import more from '../settings/defaults.json' with { type: 'json' }")]
+    const other = [`${R}/board/data.json`, `${R}/settings/defaults.json`]
+    expect([...folderEdges(files, R, specifiers, SELF, other)].flatMap(([from, to]) => [...to.keys()].map((t) => `${from} -> ${t}`))).toEqual(['board -> settings'])
+  })
+
+  test('a folder import with a trailing slash reaches its index file', () => {
+    expect(edgeList([file('a/x.ts', "import { b } from '../b/'"), ...stubs('b/index.ts')])).toEqual(['a -> b'])
   })
 
   test('an import of the own package by name is an edge, through its exports', () => {
@@ -143,7 +163,7 @@ describe('packages/server/src', () => {
   test('has no folder cycle', () => {
     const files = realFiles()
     const json = JSON.parse(readFileSync(join(REPO, 'packages/server/package.json'), 'utf8')) as { name: string; exports: Record<string, string> }
-    const edges = folderEdges(files, SERVER_SRC, specifiers, { name: json.name, dir: 'packages/server', exports: json.exports })
+    const edges = folderEdges(files, SERVER_SRC, specifiers, { name: json.name, dir: 'packages/server', exports: json.exports }, allFilesIn(join(REPO, SERVER_SRC)))
     // The scan saw the real tree: these edges exist on purpose, so an empty scan can't pass.
     expect(files.length).toBeGreaterThan(50)
     expect(edges.get('board')?.has('sessions')).toBe(true)

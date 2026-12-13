@@ -44,11 +44,19 @@ function resolveFile(target: string, known: Set<string>): string | undefined {
  * Every import between top-level folders of `root` (a repo-relative folder, such as `packages/server/src`): relative
  * imports, and imports of `self` by name through its `exports`. `specifiersOf` lists a file's specifiers. An import
  * within one folder, another package's import, and a relative import that leaves `root` make no edge. A target in
- * `root` that is none of `files`, or a name `self` doesn't export, throws, so it can't hide an edge.
+ * `root` that is none of `files` or `otherFiles`, or a name `self` doesn't export, throws, so it can't hide an edge.
+ * `otherFiles`: the repo-relative paths of the files under `root` that aren't scanned, such as a `.json` file. An
+ * import can reach one, so it can end an edge, but it imports nothing.
  */
-export function folderEdges(files: SourceFile[], root: string, specifiersOf: (source: string) => string[], self?: SelfPackage): FolderEdges {
+export function folderEdges(
+  files: SourceFile[],
+  root: string,
+  specifiersOf: (source: string) => string[],
+  self?: SelfPackage,
+  otherFiles: string[] = [],
+): FolderEdges {
   const edges: FolderEdges = new Map()
-  const known = new Set(files.map((f) => f.path))
+  const known = new Set([...files.map((f) => f.path), ...otherFiles])
   const inRoot = (p: string) => p === root || p.startsWith(`${root}/`)
   for (const file of files) {
     if (!file.path.startsWith(`${root}/`)) continue
@@ -64,7 +72,8 @@ export function folderEdges(files: SourceFile[], root: string, specifiersOf: (so
         target = posix.normalize(posix.join(self.dir, exported))
       } else continue
       if (!inRoot(target)) continue
-      const found = resolveFile(target, known)
+      // `'../b/'` names the folder, as `'../b'` does.
+      const found = resolveFile(target.replace(/\/+$/, ''), known)
       if (found === undefined) throw new Error(`${rel} imports '${specifier}', which names no scanned file under ${root}.`)
       const from = nodeOf(rel)
       const to = nodeOf(found.slice(root.length + 1))
