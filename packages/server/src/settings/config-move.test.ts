@@ -14,7 +14,8 @@ let from: string
 let to: string
 let logs: string[]
 let errors: string[]
-const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l) })
+/** `alive`: only this test's own process runs, so `DEAD_PID` reads as gone. */
+const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l), alive: (pid: number) => pid === process.pid })
 
 /** Every file under `dir`, as forward-slash paths relative to it, sorted. */
 const filesIn = async (dir: string): Promise<string[]> =>

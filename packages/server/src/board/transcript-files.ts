@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { AgentRun } from '@openaflow/model'
 import { envValue, type Env } from '../settings/config.ts'
 import { isInsideRepo, normalizeRepoPath } from '../repos/repo-paths.ts'
+import { projectDirName } from '../sessions/session-paths.ts'
 
 /** One subagent's transcript files: `<session>/subagents/agent-<id>.jsonl` and its `.meta.json`. */
 export type AgentFile = { id: string; session: string; jsonlPath: string; metaPath: string }
@@ -27,11 +28,6 @@ export function transcriptDays(env: Env): number {
     throw new Error(`OPENAFLOW_TRANSCRIPT_DAYS must be a whole number of days, 1 or more, got ${JSON.stringify(raw)}`)
   }
   return days
-}
-
-/** Claude's folder name for a project: each character outside `[A-Za-z0-9]` becomes `-`. */
-export function projectDirName(repoPath: string): string {
-  return repoPath.replace(/[^A-Za-z0-9]/g, '-')
 }
 
 /**
@@ -59,10 +55,6 @@ function isUnderProjectName(dir: string, repo: { path: string; caseless: boolean
     if (dirname(p) === p) return false
   }
 }
-
-/** A session's main chat file, beside its folder. */
-export const sessionFileOf = (claudeDir: string, repoPath: string, session: string): string =>
-  path.join(claudeDir, 'projects', projectDirName(repoPath), `${session}.jsonl`)
 
 const SESSION_CHUNK_BYTES = 64 * 1024
 /** How far into a session file to look for its `cwd`. Claude writes one on its first real record; a main chat can run to many MB. */

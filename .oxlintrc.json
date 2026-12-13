@@ -99,7 +99,6 @@
         "packages/server/src/github/*.ts",
         "packages/server/src/lifecycle/*.ts",
         "packages/server/src/repos/*.ts",
-        "packages/server/src/sessions/*.ts",
         "packages/server/src/tools/*.ts"
       ],
       "rules": {
@@ -116,9 +115,9 @@
       }
     },
     {
-      // settings/ never imports sessions/: sessions/ imports settings/, so the reverse would be a cycle. This override
-      // and the next replace (d) for these files, so they repeat its bans; the next adds the root wiring ban for the
-      // files directly in settings/.
+      // settings/ never imports sessions/ or lifecycle/: both import settings/, so the reverse would be a cycle. This
+      // override and the next replace (d) for these files, so they repeat its bans; the next adds the root wiring ban
+      // for the files directly in settings/.
       "files": ["packages/server/src/settings/**"],
       "rules": {
         "no-restricted-imports": [
@@ -127,7 +126,8 @@
             "patterns": [
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
               { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
-              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." },
+              { "group": ["**/lifecycle/**"], "message": "settings/ doesn't import lifecycle/: lifecycle/ imports settings/. Pass the lifecycle code in as a function." }
             ]
           }
         ]
@@ -143,7 +143,41 @@
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
               { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
               { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
-              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." },
+              { "group": ["**/lifecycle/**"], "message": "settings/ doesn't import lifecycle/: lifecycle/ imports settings/. Pass the lifecycle code in as a function." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // sessions/ never imports board/: board/ imports sessions/, so the reverse would be a cycle. Like settings/ above,
+      // this override and the next replace (d) for these files and repeat its bans.
+      "files": ["packages/server/src/sessions/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "group": ["**/board/**"], "message": "sessions/ doesn't import board/: board/ imports sessions/. Put the shared code in sessions/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/sessions/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["**/board/**"], "message": "sessions/ doesn't import board/: board/ imports sessions/. Put the shared code in sessions/." }
             ]
           }
         ]
@@ -151,9 +185,10 @@
     },
     // (a) View files stay pure: no React, no Node built-ins (with or without `node:`). The -view overrides come last:
     // each replaces (b), (c), and (d) for its files, so it repeats their bans. The general one comes first, then the
-    // server domain views (which add the http/ and root wiring bans), then settings/ views (which add sessions/).
-    // The general one bans no sessions/: packages/web/src/screens/runs/sessions/ exists. No server view file exists yet.
-    // The three -view overrides hold the same view bans: change one, change all three. The two server ones also hold
+    // server domain views (which add the http/ and root wiring bans), then settings/ views (which add sessions/ and
+    // lifecycle/), then sessions/ views (which add board/). The general one bans no sessions/:
+    // packages/web/src/screens/runs/sessions/ exists. No server view file exists yet.
+    // The four -view overrides hold the same view bans: change one, change all four. The three server ones also hold
     // the `../<name>` root wiring ban at any depth, so a view file in a future domain subfolder can't import its own
     // folder's `../link.ts`; split them when such a subfolder appears.
     {
@@ -244,7 +279,41 @@
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
               { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
               { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
-              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." }
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." },
+              { "group": ["**/lifecycle/**"], "message": "settings/ doesn't import lifecycle/: lifecycle/ imports settings/. Pass the lifecycle code in as a function." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/sessions/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
+              // (from @types/node 22 and Node's docs). To make it again:
+              // node -p "'^(' + [...new Set(require('module').builtinModules.filter((m) => !m.startsWith('node:')).map((m) => m.split('/')[0]))].sort().join('|') + ')(/|$)'"
+              {
+                "regex": "^(_http_agent|_http_client|_http_common|_http_incoming|_http_outgoing|_http_server|_stream_duplex|_stream_passthrough|_stream_readable|_stream_transform|_stream_wrap|_stream_writable|_tls_common|_tls_wrap|assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$)",
+                "message": "-view.ts files are pure view-models: no Node built-ins."
+              },
+              { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["**/board/**"], "message": "sessions/ doesn't import board/: board/ imports sessions/. Put the shared code in sessions/." }
             ]
           }
         ]

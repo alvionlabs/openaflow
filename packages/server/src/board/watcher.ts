@@ -8,7 +8,7 @@ import path from 'node:path'
 import type { Board } from '@openaflow/model'
 import { watch, type FSWatcher } from 'chokidar'
 import type { BoardService } from './board-service.ts'
-import { projectDirName } from './transcript-files.ts'
+import { projectDirName } from '../sessions/session-paths.ts'
 
 export const DEBOUNCE_MS = 300
 export const TICK_MS = 30_000

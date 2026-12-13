@@ -32,7 +32,8 @@ import { hostedSession, resumeFacts, resumeOf, type HookReader, type StoredSessi
 import type { SessionLabel } from '../sessions/terminal-channel.ts'
 import { loadRepos } from '../repos/repos-config.ts'
 import type { WorkflowBundle } from '../repos/workflow-resolver.ts'
-import { agentOfRepo, createAgentFileCache, createSessionCwdCache, listAgentFiles, sessionFileOf, type AgentFile } from './transcript-files.ts'
+import { agentOfRepo, createAgentFileCache, createSessionCwdCache, listAgentFiles, type AgentFile } from './transcript-files.ts'
+import { sessionFileOf } from '../sessions/session-paths.ts'
 
 export type BoardServiceDeps = {
   configFile: string

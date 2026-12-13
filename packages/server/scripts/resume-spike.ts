@@ -17,7 +17,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { childEnv, claudeBin, createClaudeRunner, resolveBin, shimTarget, type StartResult } from '../src/sessions/claude-runner.ts'
-import { claudeDir, projectDirName } from '../src/board/transcript-files.ts'
+import { claudeDir } from '../src/board/transcript-files.ts'
+import { projectDirName } from '../src/sessions/session-paths.ts'
 
 const CALL_TIMEOUT_MS = 180_000
 const ECHO = 'pod-spike-ok'
