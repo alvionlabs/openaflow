@@ -238,10 +238,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     } finally {
       for (const p of started) if (p.exitCode === null) p.kill()
       // Put back what the runs changed: the key of the CLSID they used, and Electron.lnk, which they point at this
-      // exe. Two shortcuts with one AppID would confuse Windows, so one the runs made goes.
-      if (clsidUsed) {
-        if (clsidUsed === lnkClsidBefore && keyBefore !== undefined) spawnSync('reg', ['add', `${clsidKey(clsidUsed)}\\LocalServer32`, '/ve', '/d', keyBefore, '/f'], { windowsHide: true })
-        else spawnSync('reg', ['delete', clsidKey(clsidUsed), '/f'], { windowsHide: true })
+      // exe. Two shortcuts with one AppID would confuse Windows, so one the runs made goes. The shortcut's own CLSID
+      // counts too: a run that failed before its wait may still have pointed that key at this exe.
+      for (const c of new Set([clsidUsed, lnkClsidBefore])) {
+        if (c === undefined) continue
+        if (c === lnkClsidBefore && keyBefore !== undefined) spawnSync('reg', ['add', `${clsidKey(c)}\\LocalServer32`, '/ve', '/d', keyBefore, '/f'], { windowsHide: true })
+        else spawnSync('reg', ['delete', clsidKey(c), '/f'], { windowsHide: true })
       }
       if (lnkBefore) writeFileSync(DEV_LNK, lnkBefore)
       else rmSync(DEV_LNK, { force: true })
