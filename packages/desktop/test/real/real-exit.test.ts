@@ -131,6 +131,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
   const fakePids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
   const ownerFile = () => join(cfg, OWNER)
+  const ownerText = () => (existsSync(ownerFile()) ? readFileSync(ownerFile(), 'utf8') : '(no file)')
+  const ownerPid = (): unknown => {
+    try {
+      return (JSON.parse(readFileSync(ownerFile(), 'utf8')) as { pid?: unknown }).pid
+    } catch {
+      return undefined // missing, or caught mid-write: read again
+    }
+  }
 
   const baseEnv = (): NodeJS.ProcessEnv => {
     const env: NodeJS.ProcessEnv = {}
@@ -345,7 +353,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       taskkillMain(s)
       await exitOf(s.c)
       await until('the server to end', () => !alive(server), 15_000)
-      console.info(`openaflow proof: owner file after a killed main process: ${existsSync(ownerFile()) ? 'left behind' : 'removed'}`)
+      console.info(
+        `openaflow proof: owner file after a killed main process: ${existsSync(ownerFile()) ? 'left behind' : 'removed'} (old server pid ${server}, file: ${ownerText()})`,
+      )
       await sleep(2000)
       expect(alive(fake)).toBe(true)
 
@@ -362,7 +372,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       next.stdout!.on('data', (d) => (text += String(d)))
       next.stderr!.on('data', (d) => (text += String(d)))
       await until('the next start', () => text.includes(`openaflow API listening on http://127.0.0.1:${nextPort}`), BOOT_MS, () => text)
-      await until('the owner file', () => existsSync(ownerFile()), 10_000, () => text)
+      // The server logs "listening" before it takes the owner file, and a killed main can leave the old file in place, so the file's existence proves nothing: wait for its holder to be `next`.
+      await until('the owner file to name the next start', () => ownerPid() === next.pid, 10_000, () => `owner file (old server pid ${server}, next pid ${next.pid}): ${ownerText()}\n${text}`)
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: next.pid })
       expect(text).not.toContain("won't auto-continue")
       expect(alive(fake)).toBe(true)
