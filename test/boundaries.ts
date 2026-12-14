@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { parseSync } from 'oxc-parser'
 
 // Pure checks for test/package-boundaries.test.ts. Each takes plain data (packages, file sources), so the test can
 // run them on synthetic input as well as on the real repo.
@@ -37,53 +38,6 @@ export type Rules = {
   escapes: Pin[]
 }
 
-// Each pattern captures the quote, then the specifier. The `import()` pattern doesn't need `)` right after the
-// quote, so `import('a', { with: … })` and `import(/* note */ 'a')` count too.
-const PATTERNS = [
-  // `import` then a space, `{`, or `*`: so `import{x}from'a'` counts, and `important` or `import(` don't.
-  /\bimport(?=[\s{*])[^'"`;]*?\bfrom\s*(['"])([^'"]+)\1/g, // import x from 'a', import type { T } from 'a'
-  /\bimport\s*(['"])([^'"]+)\1/g, // import 'a'
-  /\bexport\s*(?:type\b\s*)?(?:\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*(['"])([^'"]+)\1/g, // export * from 'a', export { a } from 'a'
-  /\bimport\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(['"`])([^'"`]+)\1/g, // import('a')
-  /\brequire\s*\(\s*(['"`])([^'"`]+)\1/g, // require('a')
-]
-
-/**
- * The source with its comments taken out, so a commented-out import doesn't count and a comment inside an import
- * list (`a, // it's used`) can't break the match. Strings and templates stay whole, so `'http://x'` keeps its `//`.
- * A `\` outside a string skips the next character, so a regex literal such as `/\/\//` opens no comment. A `'` or
- * `"` string ends at the line end, so a quote in a regex literal or in JSX text affects that one line only.
- */
-function withoutComments(source: string): string {
-  let out = ''
-  let i = 0
-  while (i < source.length) {
-    const c = source[i]
-    const next = source[i + 1]
-    if (c === '/' && next === '/') {
-      const end = source.indexOf('\n', i)
-      i = end === -1 ? source.length : end
-    } else if (c === '/' && next === '*') {
-      const end = source.indexOf('*/', i + 2)
-      const stop = end === -1 ? source.length : end + 2
-      out += source.slice(i, stop).replace(/[^\n]/g, ' ')
-      i = stop
-    } else if (c === '\\') {
-      out += source.slice(i, i + 2)
-      i += 2
-    } else if (c === "'" || c === '"' || c === '`') {
-      let j = i + 1
-      while (j < source.length && source[j] !== c && (c === '`' || source[j] !== '\n')) j += source[j] === '\\' ? 2 : 1
-      out += source.slice(i, j + 1)
-      i = j + 1
-    } else {
-      out += c
-      i += 1
-    }
-  }
-  return out
-}
-
 /** Whether the scan reads a file with this name. */
 export const isSourceFile = (name: string): boolean => /\.(?:[cm]?[jt]sx?)$/.test(name)
 
@@ -93,23 +47,125 @@ export const isSourceFile = (name: string): boolean => /\.(?:[cm]?[jt]sx?)$/.tes
  */
 export const isTestFile = (path: string): boolean => /^packages\/[^/]+\/(?:test\/.+|.+\.test\.[cm]?[jt]sx?)$/.test(path)
 
-/** Every module specifier a source file imports, re-exports, requires, or loads with `import()`, in source order. */
-export function specifiers(text: string): string[] {
-  return scan(withoutComments(text))
+// The scan parses each file with oxc, oxlint's own parser, and walks the tree. So a comment, a string, a template, or
+// a regex literal can't hide an import or fake one, as they could with the regex scan before it. What counts as an
+// import, by its specifier:
+// - `import … from 'a'`, `import 'a'`, `export … from 'a'`, and `import x = require('a')`;
+// - the type-only forms too: `import type`, `export type … from`, and `typeof import('a')`. A type import ties two
+//   packages as much as a value import does, and the regex scan counted them as well;
+// - `import('a')`, `require('a')`, `require.resolve('a')`, and `vi.mock`, `vi.doMock`, `vi.unmock`, `vi.doUnmock`,
+//   `vi.importActual`, and `vi.importMock` with a specifier first;
+// - `new URL('./a.ts', import.meta.url)`, when the path names a file (its last segment has an extension) beside the
+//   module. A file reached this way, an asset too, ties the module to the package that holds it. A folder, such as
+//   the licence test's `new URL('../../web', import.meta.url)`, names no file, so it doesn't count.
+// A specifier is a string literal or a template with no `${…}`. A computed one in an import form throws: no scan can
+// check where it leads. A computed URL is most often a runtime path, so it counts as nothing.
+
+type Node = { type: string; start: number; [key: string]: unknown }
+
+const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && typeof (v as Node).type === 'string'
+const isName = (v: unknown, name?: string): v is Node & { name: string } => isNode(v) && v.type === 'Identifier' && (name === undefined || v.name === name)
+
+/** The text of a string literal, or of a template with no `${…}`. Undefined for anything computed. */
+function literal(v: unknown): string | undefined {
+  if (!isNode(v)) return undefined
+  if (v.type === 'Literal' && typeof v.value === 'string') return v.value
+  if (v.type === 'TemplateLiteral' && Array.isArray(v.expressions) && v.expressions.length === 0 && Array.isArray(v.quasis)) {
+    const cooked = (v.quasis[0] as { value?: { cooked?: unknown } } | undefined)?.value?.cooked
+    return typeof cooked === 'string' ? cooked : undefined
+  }
+  return undefined
 }
 
-/** The patterns' matches, in source order. */
-function scan(source: string): string[] {
-  // Keyed by where the specifier ends, so two patterns that reach the same string count it once.
-  const found = new Map<number, string>()
-  for (const pattern of PATTERNS) {
-    for (const match of source.matchAll(pattern)) {
-      const spec = match[2]
-      // A template with `${…}` is computed at run time: no scan can name its target.
-      if (spec !== undefined && !spec.includes('${')) found.set(match.index + match[0].length, spec)
+const VI_CALLS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock'])
+
+/** The name of a call that loads a module by its first argument, such as `require` or `vi.mock`. Undefined for any other call. */
+function loaderOf(callee: unknown): string | undefined {
+  if (isName(callee, 'require')) return 'require'
+  if (!isNode(callee) || callee.type !== 'MemberExpression' || callee.computed === true) return undefined
+  const { object, property } = callee
+  if (!isName(object) || !isName(property)) return undefined
+  if (object.name === 'require' && property.name === 'resolve') return 'require.resolve'
+  if (object.name === 'vi' && VI_CALLS.has(property.name)) return `vi.${property.name}`
+  return undefined
+}
+
+/** `import.meta.url` */
+const isModuleUrl = (v: unknown): boolean =>
+  isNode(v) && v.type === 'MemberExpression' && isNode(v.object) && v.object.type === 'MetaProperty' && isName(v.object.meta, 'import') && isName(v.property, 'url')
+
+/** The relative specifier of a `new URL(path, import.meta.url)` whose path names a file. Undefined for any other `new`. */
+function urlFile(node: Node): string | undefined {
+  const args = node.arguments as unknown[]
+  if (!isName(node.callee, 'URL') || args.length !== 2 || !isModuleUrl(args[1])) return undefined
+  const path = literal(args[0])
+  // A scheme (`https:`, `file:`) or a leading `/` leaves the module's folder: it names nothing in the repo.
+  if (path === undefined || /^[a-z][a-z\d+.-]*:/i.test(path) || path.startsWith('/')) return undefined
+  if (posix.extname(path.slice(path.lastIndexOf('/') + 1)) === '') return undefined
+  return /^\.\.?\//.test(path) ? path : `./${path}`
+}
+
+/**
+ * Every module specifier a source file imports, re-exports, requires, mocks, or loads, in source order: one entry per
+ * use, as written. `path` is the file's name: its extension picks the grammar (`.tsx` has JSX, `.ts` has `<T>x`
+ * casts), and the errors name it. Throws when the file doesn't parse, or when an import form takes a computed specifier.
+ */
+export function specifiers(source: string, path: string): string[] {
+  const { program, errors } = parseSync(path, source, { preserveParens: false })
+  if (errors.length > 0) throw new Error(`${path} does not parse: ${errors.map((e) => e.message).join('; ')}`)
+  // The walk visits a parent before its children, and children in source order, so `found` is in source order.
+  const found: string[] = []
+  const take = (arg: unknown, call: string): void => {
+    const spec = literal(arg)
+    if (spec !== undefined) found.push(spec)
+    else if (isNode(arg)) {
+      const line = source.slice(0, arg.start).split('\n').length
+      throw new Error(`${path}:${line}: ${call} takes a computed specifier, so no scan can check where it leads. Write the specifier as a string literal.`)
     }
   }
-  return [...found.entries()].sort(([a], [b]) => a - b).map(([, spec]) => spec)
+  const visit = (node: Node): void => {
+    switch (node.type) {
+      case 'ImportDeclaration':
+      case 'ExportAllDeclaration':
+      case 'ExportNamedDeclaration':
+      case 'TSImportType':
+        // A local `export { a }` has a null source, which names nothing.
+        take(node.source, 'import')
+        break
+      case 'TSExternalModuleReference':
+        take(node.expression, 'require()')
+        break
+      case 'ImportExpression':
+        take(node.source, 'import()')
+        break
+      case 'CallExpression': {
+        const call = loaderOf(node.callee)
+        const first = (node.arguments as unknown[])[0]
+        // `vi.mock(import('./a'))` names its module in the `import()`, which the walk reaches on its own.
+        if (call !== undefined && !(isNode(first) && first.type === 'ImportExpression')) take(first, `${call}()`)
+        break
+      }
+      case 'NewExpression': {
+        const spec = urlFile(node)
+        if (spec !== undefined) found.push(spec)
+        break
+      }
+    }
+  }
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) {
+      for (const x of v) walk(x)
+      return
+    }
+    if (typeof v !== 'object' || v === null) return
+    if (isNode(v)) visit(v)
+    for (const key in v) {
+      const x = (v as Record<string, unknown>)[key]
+      if (typeof x === 'object' && x !== null) walk(x)
+    }
+  }
+  walk(program)
+  return found
 }
 
 const key = (file: string, specifier: string) => `${file}\n${specifier}`
@@ -134,18 +190,22 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
     if (folder === undefined) continue
     const importer = packages.find((p) => p.folder === folder) ?? { folder, deps: [] }
     const home = `packages/${folder}`
-    // The comment pass doesn't know regex literals, so a slip there could erase real code. The rules therefore run
-    // on what the raw text and the comment-free text find together: a slip can add a hit, never hide one. Only the
-    // comment-free text says whether a pin is still in use, so a commented-out import keeps no pin alive.
-    const used = new Set(specifiers(file.source))
-    for (const spec of new Set([...used, ...scan(file.source)])) {
+    // A file the scan can't read (a parse error, a computed specifier) is one failure: the other files are still checked.
+    let found: string[]
+    try {
+      found = specifiers(file.source, file.path)
+    } catch (e) {
+      out.push(e instanceof Error ? e.message : String(e))
+      continue
+    }
+    for (const spec of new Set(found)) {
       const id = key(file.path, spec)
       const fail = (why: string) => out.push(`${file.path} imports '${spec}': ${why}`)
 
       if (spec.startsWith('.')) {
         const target = posix.normalize(posix.join(posix.dirname(file.path), spec))
         if (target.startsWith(`${home}/`)) continue
-        if (used.has(spec)) seen.add(id)
+        seen.add(id)
         if (!escapes.has(id)) fail(`rule (e), a relative import leaves ${home} and lands in ${landing(target)}. Import the package by name instead.`)
         continue
       }
@@ -189,7 +249,7 @@ export function checkBoundaries(packages: Pkg[], files: SourceFile[], rules: Rul
       if (rules.internal.includes(target.folder)) {
         const doors = rules.doors[target.folder] ?? []
         if (doors.includes(sub) || testing) continue
-        if (used.has(spec)) seen.add(id)
+        seen.add(id)
         if (wrongWay.has(id)) continue
         if (doors.length === 0) fail(`rule (d), ${target.folder} is internal and this import is not in WRONG_WAY. Import from a shared package instead.`)
         else fail(`rule (d), ${target.folder} is internal and '${sub}' is not its public door (${doors.join(', ')}), nor in WRONG_WAY. Import through the door instead.`)

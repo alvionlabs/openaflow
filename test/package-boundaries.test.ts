@@ -115,47 +115,116 @@ function realFiles(packages: Pkg[]): SourceFile[] {
 }
 
 describe('specifier scanner', () => {
+  // The scan parses with the file's name, so `a.ts` is TypeScript with no JSX. A case that needs another kind names it.
+  const scan = (source: string, path = 'a.ts') => specifiers(source, path)
+
   test('sees every import form', () => {
     const cases: [string, string[]][] = [
       [`import x from 'a'`, ['a']],
       [`import * as ns from "a"`, ['a']],
       [`import x, { y } from 'a'`, ['a']],
-      [`import type { T } from 'a'`, ['a']],
-      [`import { type T, v } from '@openaflow/model'`, ['@openaflow/model']],
       [`import 'a'`, ['a']],
       [`import "./side-effect.css"`, ['./side-effect.css']],
-      [`export * from 'a'`, ['a']],
-      [`export * as ns from 'a'`, ['a']],
-      [`export { a } from 'a'`, ['a']],
-      [`export type { T } from 'a'`, ['a']],
       [`const m = await import('a')`, ['a']],
       [`const m = await import(\n  "a"\n)`, ['a']],
       [`const m = await import('a', { with: { type: 'json' } })`, ['a']],
       [`const m = await import(/* @vite-ignore */ 'a')`, ['a']],
-      [`type M = typeof import('a')`, ['a']],
+      ['const m = await import(`a`)', ['a']],
+      [`const m = await import(('a'))`, ['a']],
       [`const m = require('a')`, ['a']],
       [`const m = require( "a" )`, ['a']],
+      ['const m = require(`a`)', ['a']],
+      [`import m = require('a')`, ['a']],
       [`import {\n  a,\n  b,\n  type C,\n} from '../../model/test/load-fixture.ts'`, ['../../model/test/load-fixture.ts']],
       [`import data from './data.json' with { type: 'json' }`, ['./data.json']],
       // Minified or hand-packed code: no space after the keyword.
       [`import{x}from'a'`, ['a']],
       [`import*as ns from'a'`, ['a']],
-      [`import type{T}from'a'`, ['a']],
       [`export{a}from'a'`, ['a']],
       [`export*from'a'`, ['a']],
-      [`export*as ns from'a'`, ['a']],
-      [`export type{T}from'a'`, ['a']],
     ]
-    for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
+    for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
+  })
+
+  test('sees a re-export, in each form', () => {
+    const cases: [string, string[]][] = [
+      [`export * from 'a'`, ['a']],
+      [`export * as ns from 'a'`, ['a']],
+      [`export { a } from 'a'`, ['a']],
+      [`export { a as default, b } from 'a'`, ['a']],
+      [`export*as ns from'a'`, ['a']],
+      // A local export names no module.
+      [`const a = 1\nexport { a }`, []],
+    ]
+    for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
+  })
+
+  // A type-only import ties two packages as much as a value import does: it breaks when the target moves. So it
+  // counts, as it did with the regex scan.
+  test('counts a type-only import, re-export, and import type', () => {
+    const cases: [string, string[]][] = [
+      [`import type { T } from 'a'`, ['a']],
+      [`import type{T}from'a'`, ['a']],
+      [`import { type T, v } from '@openaflow/model'`, ['@openaflow/model']],
+      [`export type { T } from 'a'`, ['a']],
+      [`export type{T}from'a'`, ['a']],
+      [`type M = typeof import('a')`, ['a']],
+      [`let t: import('a').T`, ['a']],
+    ]
+    for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
+  })
+
+  test('sees require.resolve, the vi module calls, and a URL to a file next to the module', () => {
+    const cases: [string, string[]][] = [
+      [`const p = require.resolve('a')`, ['a']],
+      [`const p = require.resolve('a/package.json', { paths: [x] })`, ['a/package.json']],
+      [`vi.mock('a')`, ['a']],
+      [`vi.mock(import('./b.ts'), () => ({}))`, ['./b.ts']],
+      [`vi.mock('./b.ts', async (original) => ({ ...(await original()) }))`, ['./b.ts']],
+      [`vi.doMock('a')`, ['a']],
+      [`vi.unmock('a')`, ['a']],
+      [`vi.doUnmock('a')`, ['a']],
+      [`const m = await vi.importActual('a')`, ['a']],
+      [`const m = await vi.importMock('a')`, ['a']],
+      // vi.mock with a type argument, and the `import()` that types its factory: both name the module.
+      [`vi.mock('./b.ts', async (o) => ({ ...(await o<typeof import('./b.ts')>()) }))`, ['./b.ts', './b.ts']],
+      [`const u = new URL('./b.ts', import.meta.url)`, ['./b.ts']],
+      [`const u = new URL('../../web/src/a.tsx', import.meta.url)`, ['../../web/src/a.tsx']],
+      [`const u = new URL('../x/data.json', import.meta.url)`, ['../x/data.json']],
+      // A bare path resolves next to the module, as `./` does.
+      [`const u = new URL('b.css', import.meta.url)`, ['./b.css']],
+    ]
+    for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
+  })
+
+  test('a URL counts only when it names a file next to the module', () => {
+    for (const source of [
+      // A folder: the licence test reads a whole package this way. No module and no file, so no import.
+      `new URL('../../web', import.meta.url)`,
+      `new URL('../../web/', import.meta.url)`,
+      `new URL('.', import.meta.url)`,
+      `new URL('./', import.meta.url)`,
+      // Another base, or none: the URL is not relative to the module.
+      `new URL('./b.ts', 'http://x/')`,
+      `new URL('./b.ts', origin)`,
+      `new URL('./b.ts')`,
+      // An absolute URL or path names nothing in the repo.
+      `new URL('https://example.com/a.js', import.meta.url)`,
+      `new URL('file:///a.js', import.meta.url)`,
+      `new URL('/a.js', import.meta.url)`,
+      // A computed URL is most often a runtime path, so it is not an import, and it does not fail.
+      `new URL(name, import.meta.url)`,
+      'new URL(`./${name}.ts`, import.meta.url)',
+    ]) {
+      expect(scan(source), source).toEqual([])
+    }
   })
 
   test('finds each import of a file once, in source order', () => {
-    expect(specifiers(`import a from 'a'\nimport 'b'\nexport * from 'c'\nconst d = require('d')\nawait import('e')`)).toEqual(['a', 'b', 'c', 'd', 'e'])
-  })
-
-  test('counts a specifier once when two patterns reach it', () => {
-    // The word "import" in the comment and the `from` of the export below meet in the first pattern too.
-    expect(specifiers(`// tests import this\nexport { b } from './c'`)).toEqual(['./c'])
+    expect(scan(`import a from 'a'\nimport 'b'\nexport * from 'c'\nconst d = require('d')\nawait import('e')\nvi.mock('f')`)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+    // Two imports of one module are two uses, as written.
+    expect(scan(`import a from 'a'\nimport type { B } from 'a'`)).toEqual(['a', 'a'])
+    expect(scan(`// tests import this\nexport { b } from './c'`)).toEqual(['./c'])
   })
 
   test('sees an import whose list holds a comment', () => {
@@ -164,30 +233,76 @@ describe('specifier scanner', () => {
       [`import { a /* b; c */ } from 'a'`, ['a']],
       ['import {\n  a, // see "b"\n  c, // and `d`\n} from \'a\'', ['a']],
     ]
-    for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
+    for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
   })
 
-  test('ignores an import in a comment, but keeps comment marks inside strings', () => {
+  test('ignores an import in a comment or a string, but keeps comment marks inside strings', () => {
     const cases: [string, string[]][] = [
       [`// import x from 'a'`, []],
       [`/* import 'a' */`, []],
       [`/*\n * await import('a')\n */`, []],
+      [`// vi.mock('a')`, []],
+      [`/** {@link import('a').T} */\nconst x = 1`, []],
       [`const r = require('a') // require('b')`, ['a']],
+      [`const s = "import x from 'a'"`, []],
+      [`const s = "vi.mock('a'); require.resolve('b')"`, []],
+      ['const t = `import(\'a\')`', []],
+      ['const t = `${"import x from \'a\'"}`', []],
       [`const u = 'http://x/*'\nimport y from 'b'`, ['b']],
       ['const t = `// not a comment`\nimport y from "b"', ['b']],
       [`import x from 'a//b'`, ['a//b']],
-      // A regex literal with a quote and an escaped `//` in it: the scan must not take either as a string or a comment.
+      // A regex literal with a quote, an escaped `//`, a `/*`, or a backtick in it: the code after it still counts.
       [String.raw`const r = /["']x\/\//` + `\nimport y from 'b'`, ['b']],
       [String.raw`const r = /x\/\//; import y from 'b'`, ['b']],
-      // A lone quote in a regex literal: the comment on the next line still counts as a comment.
       [`const q = /'/\n// import x from 'a'\nimport y from 'b'`, ['b']],
+      ["const r = /[/*]/g\nimport y from './b'\n/** end */", ['./b']],
+      ["const r = /[*`]/g\nvi.mock('./b')\nconst t = `x`", ['./b']],
     ]
-    for (const [source, expected] of cases) expect(specifiers(source), source).toEqual(expected)
+    for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
   })
 
   test('reads every JavaScript and TypeScript file kind', () => {
     for (const name of ['a.ts', 'a.tsx', 'a.mts', 'a.cts', 'a.d.ts', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs']) expect(isSourceFile(name), name).toBe(true)
     for (const name of ['a.json', 'a.md', 'a.css', 'a.sh', 'a.ts.snap', 'a.tsv', 'ts']) expect(isSourceFile(name), name).toBe(false)
+  })
+
+  test('parses each file kind by its name', () => {
+    const cases: [string, string, string[]][] = [
+      ['a.tsx', `import x from 'a'\nconst e = <p>important from 'Bob'</p>`, ['a']],
+      ['a.jsx', `import x from 'a'\nconst e = <p>{x}</p>`, ['a']],
+      // `<T>x` is a type cast in .ts, and would be JSX in .tsx.
+      ['a.ts', `import x from 'a'\nconst n = <number>x`, ['a']],
+      ['a.mts', `import x from 'a'\nexport const y = await import('b')`, ['a', 'b']],
+      ['a.cts', `import x = require('a')`, ['a']],
+      ['a.cjs', `const x = require('a')\nmodule.exports = { x }`, ['a']],
+      ['a.mjs', `import x from 'a'\nconst u = new URL('./b.js', import.meta.url)`, ['a', './b.js']],
+      ['a.js', `import x from 'a'`, ['a']],
+      ['a.d.ts', `declare module 'x' { export const y: number }\nexport type { T } from 'a'`, ['a']],
+    ]
+    for (const [path, source, expected] of cases) expect(scan(source, path), path).toEqual(expected)
+  })
+
+  test('a file that does not parse fails, and names the file', () => {
+    expect(() => scan(`import x from 'a'\nconst = 1`, 'packages/web/src/broken.ts')).toThrow(/^packages\/web\/src\/broken\.ts does not parse: /)
+    // JSX in a .ts file is a parse error: the name decides the grammar.
+    expect(() => scan(`const e = <p>x</p>`, 'packages/web/src/a.ts')).toThrow(/^packages\/web\/src\/a\.ts does not parse: /)
+  })
+
+  test('a computed specifier fails, and names the file, the line, and the call', () => {
+    const cases: [string, string][] = [
+      ['\nconst m = await import(`./${name}.ts`)', 'import()'],
+      [`\nconst m = await import(name)`, 'import()'],
+      [`\nconst m = await import('./' + name)`, 'import()'],
+      [`\nconst m = require(name)`, 'require()'],
+      [`\nconst m = require.resolve(name)`, 'require.resolve()'],
+      [`\nvi.mock(name)`, 'vi.mock()'],
+      [`\nconst m = await vi.importActual(name)`, 'vi.importActual()'],
+    ]
+    for (const [source, call] of cases) {
+      expect(() => scan(source, 'packages/web/src/a.ts'), source).toThrow(
+        `packages/web/src/a.ts:2: ${call} takes a computed specifier, so no scan can check where it leads. Write the specifier as a string literal.`,
+      )
+    }
   })
 
   test('ignores text that only looks like an import', () => {
@@ -196,13 +311,18 @@ describe('specifier scanner', () => {
       `// see the @openaflow/web package`,
       `const imported = from('a')`,
       `const important = from + 'a'`,
-      `<p>important from 'Bob'</p>`,
       `const exports = { a } ; from('a')`,
-      `const s = typeof{a}from + 'a'`,
-      'const m = await import(`./${name}.ts`)',
-      `new URL('../../web', import.meta.url)`,
+      `const s = typeof {a} + from + 'a'`,
+      // Calls that look like the import forms but are not: another object, a local name, no argument.
+      `x.mock('a')`,
+      `vi.mocked(a)`,
+      `vi.fn('a')`,
+      `x.require('a')`,
+      `require.cache['a']`,
+      `const m = require()`,
+      `vi.mock()`,
     ]) {
-      expect(specifiers(source), source).toEqual([])
+      expect(scan(source), source).toEqual([])
     }
   })
 })
@@ -377,7 +497,39 @@ describe('boundary rules', () => {
     ])
   })
 
-  // The comment pass does not know regex literals. A slip there may add a hit, but must never hide an import.
+  // Each import form the regex scan missed: a plant of it that leaves its package must fail, and name the plant.
+  test.each([
+    `vi.mock('../../web/src/a.ts')`,
+    `vi.doMock('../../web/src/a.ts', () => ({}))`,
+    `const m = await vi.importActual('../../web/src/a.ts')`,
+    `const m = await vi.importMock('../../web/src/a.ts')`,
+    `const p = require.resolve('../../web/src/a.ts')`,
+    `const u = new URL('../../web/src/a.ts', import.meta.url)`,
+    `const m = await import(('../../web/src/a.ts'))`,
+  ])('a plant of a form the regex scan missed fails, and names it: %s', (source) => {
+    expect(check([file('packages/server/src/zz.test.ts', source)])).toEqual([
+      `packages/server/src/zz.test.ts imports '../../web/src/a.ts': rule (e), a relative import leaves packages/server and lands in packages/web. Import the package by name instead.`,
+    ])
+  })
+
+  test('a vi.mock of another package by name meets every rule an import does', () => {
+    expect(check([file('packages/model/src/zz.test.ts', `vi.mock('@openaflow/web/selection', () => ({}))`)])).toEqual([
+      `packages/model/src/zz.test.ts imports '@openaflow/web/selection': rule (a), @openaflow/model does not list @openaflow/web in its package.json dependencies or devDependencies.`,
+      `packages/model/src/zz.test.ts imports '@openaflow/web/selection': rule (b), @openaflow/web has no './selection' in its package.json exports.`,
+      `packages/model/src/zz.test.ts imports '@openaflow/web/selection': rule (c), model may not import web. Allowed for model: nothing.`,
+      `packages/model/src/zz.test.ts imports '@openaflow/web/selection': rule (d), web is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
+    ])
+  })
+
+  test('a URL to a file in its own package passes, and a URL to a folder is no import', () => {
+    expect(
+      check([
+        file('packages/web/src/a.test.ts', `readFileSync(new URL('./RunsScreen.tsx', import.meta.url))\nnew URL('../vite.config.ts', import.meta.url)`),
+        file('packages/desktop/scripts/b.test.ts', `const web = fileURLToPath(new URL('../../web', import.meta.url))`),
+      ]),
+    ).toEqual([])
+  })
+
   test('a regex with /* in it does not hide the import after it', () => {
     const source = "export const isSep = (s: string) => /[/*]/.test(s)\nimport { x } from '@openaflow/web/selection'\n/** end */"
     expect(check([file('packages/model/src/zz.ts', source)])).toEqual([
@@ -395,6 +547,13 @@ describe('boundary rules', () => {
     ])
   })
 
+  test('a regex with [*`] in it does not hide the vi.mock after it', () => {
+    const source = "const strip = (s: string) => s.replace(/[*`]/g, '')\nvi.mock('../../web/src/a.ts')\nconst t = `x`"
+    expect(check([file('packages/server/src/zz.test.ts', source)])).toEqual([
+      `packages/server/src/zz.test.ts imports '../../web/src/a.ts': rule (e), a relative import leaves packages/server and lands in packages/web. Import the package by name instead.`,
+    ])
+  })
+
   test('a comment inside an import list does not hide the import from the rules', () => {
     const source = "import {\n  nextSteps, // it's used\n} from '@openaflow/web/next-step'"
     expect(check([file('packages/desktop/src/zz.ts', source)])).toEqual([
@@ -402,10 +561,15 @@ describe('boundary rules', () => {
     ])
   })
 
-  test('a commented-out import is still checked, but keeps no pin in use', () => {
-    expect(check([file('packages/desktop/src/a.ts', `// import { c } from '@openaflow/server/config'`)])).toEqual([
-      `packages/desktop/src/a.ts imports '@openaflow/server/config': rule (d), server is internal and this import is not in WRONG_WAY. Import from a shared package instead.`,
-    ])
+  test('an import in a comment or a string is no import', () => {
+    for (const source of [
+      `// import { c } from '@openaflow/server/config'`,
+      `/* vi.mock('../../web/src/a.ts') */`,
+      `const s = "import { c } from '@openaflow/server/config'"`,
+      'const t = `await import(\'../../web/src/a.ts\')`',
+    ]) {
+      expect(check([file('packages/desktop/src/a.ts', source)]), source).toEqual([])
+    }
   })
 
   test('a pin whose only use is a comment is stale', () => {
@@ -413,6 +577,19 @@ describe('boundary rules', () => {
     expect(check([file(pin.file, `// import { c } from '@openaflow/server/config'`)], { wrongWay: [pin] })).toEqual([
       `WRONG_WAY pins packages/desktop/src/a.ts importing '@openaflow/server/config', but no file has that import now. Delete the pin: the baseline only shrinks.`,
     ])
+  })
+
+  test('a file the scan cannot read fails, and names the file', () => {
+    const out = check([
+      file('packages/web/src/broken.ts', `import x from '@openaflow/model'\nconst = 1`),
+      file('packages/web/src/computed.ts', `const m = await import(\`./\${name}.ts\`)`),
+      file('packages/web/src/fine.ts', `import x from '../../model/src/a.ts'`),
+    ])
+    expect(out).toHaveLength(3)
+    expect(out[0]).toMatch(/^packages\/web\/src\/broken\.ts does not parse: /)
+    expect(out[1]).toBe(`packages/web/src/computed.ts:1: import() takes a computed specifier, so no scan can check where it leads. Write the specifier as a string literal.`)
+    // One unreadable file does not stop the check of the others.
+    expect(out[2]).toBe(`packages/web/src/fine.ts imports '../../model/src/a.ts': rule (e), a relative import leaves packages/web and lands in packages/model. Import the package by name instead.`)
   })
 
   test('a package may import itself by name, through its own exports', () => {
@@ -561,7 +738,7 @@ describe('the real repo', () => {
     // Fixture folders hold code too (fake `claude` scripts), so they are scanned like any other folder.
     expect(paths).toContain('packages/desktop/test/fixtures/fake-session-claude.mjs')
     const attention = files.find((f) => f.path === 'packages/desktop/src/tray/attention.ts')
-    expect(specifiers(attention?.source ?? '')).toContain('@openaflow/model')
+    expect(specifiers(attention?.source ?? '', 'packages/desktop/src/tray/attention.ts')).toContain('@openaflow/model')
   })
 
   test('each internal package exports exactly its doors and its testing doors', () => {
