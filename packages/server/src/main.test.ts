@@ -69,6 +69,11 @@ const follow = (c: ChildProcess): Followed => {
   return { out: () => text, closed: new Promise((resolve) => c.once('close', () => resolve())) }
 }
 
+/** On any failure of the running test, prints the entry's process ID and all it wrote. */
+const printOnFailure = (c: ChildProcess, f: Followed) =>
+  // This runs after the teardown has stopped the process, so it shows the output only.
+  onTestFailed(() => console.error(`main.ts (pid ${c.pid}) wrote:\n${f.out()}`))
+
 /** What a failure shows about a process: its ID, how it ended, and all it wrote. */
 const report = (c: ChildProcess, f: Followed) => `pid ${c.pid}, exit code ${c.exitCode}, signal ${c.signalCode}. It wrote:\n${f.out()}`
 
@@ -94,8 +99,7 @@ const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Pr
   })
   child = c // so teardown kills it even if boot fails
   const f = follow(c)
-  // This runs after the teardown has stopped the server, so it shows the output only.
-  onTestFailed(() => console.error(`main.ts (pid ${c.pid}) wrote:\n${f.out()}`))
+  printOnFailure(c, f)
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${f.out()}`)), BOOT_MS)
     const onData = () => {
@@ -199,11 +203,10 @@ const runToExit = async (entry: string, over: Record<string, string>): Promise<{
   })
   const c = spawn(process.execPath, nodeArgs(entry), { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   child = c
-  let text = ''
-  c.stdout!.on('data', (d) => (text += String(d)))
-  c.stderr!.on('data', (d) => (text += String(d)))
-  const code = await new Promise<number | null>((resolve) => c.once('close', (n) => resolve(n)))
-  return { code, text }
+  const f = follow(c)
+  printOnFailure(c, f)
+  await f.closed
+  return { code: c.exitCode, text: f.out() }
 }
 
 describe('the dev entry', () => {
