@@ -64,6 +64,9 @@ const follow = (c: ChildProcess): Followed => {
   return { out: () => text, closed: new Promise((resolve) => c.once('close', () => resolve())) }
 }
 
+/** What a failure shows about a process: its ID, how it ended, and all it wrote. */
+const report = (c: ChildProcess, f: Followed) => `pid ${c.pid}, exit code ${c.exitCode}, signal ${c.signalCode}. It wrote:\n${f.out()}`
+
 /** Starts main.ts on temp folders and resolves once it logs its listening line. Any later failure prints its output. */
 const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Promise<Booted> => {
   const api = await freePort()
@@ -79,14 +82,16 @@ const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Pr
     OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
     ...o.env,
   })
-  const c = spawn(process.execPath, ['--import', TSX, MAIN], {
+  // --trace-exit: an exit through process.exit prints its stack, so a failure tells it from an outside kill.
+  const c = spawn(process.execPath, ['--trace-exit', '--import', TSX, MAIN], {
     env,
     stdio: o.ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
   child = c // so teardown kills it even if boot fails
   const f = follow(c)
-  onTestFailed(() => console.error(`main.ts (pid ${c.pid}, exit code ${c.exitCode}, signal ${c.signalCode}) wrote:\n${f.out()}`))
+  // This runs after the teardown has stopped the server, so it shows the output only.
+  onTestFailed(() => console.error(`main.ts (pid ${c.pid}) wrote:\n${f.out()}`))
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${f.out()}`)), BOOT_MS)
     const onData = () => {
@@ -109,7 +114,7 @@ const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Pr
 const expectUp = async (b: Followed & { child: ChildProcess }) => {
   if (b.child.exitCode === null && b.child.signalCode === null) return
   await b.closed
-  expect.fail(`the server exited (code ${b.child.exitCode}, signal ${b.child.signalCode}). Its output:\n${b.out()}`)
+  expect.fail(`the server exited: ${report(b.child, b)}`)
 }
 
 beforeEach(() => {
@@ -242,7 +247,7 @@ describe('the up check', () => {
     child = c
     const f = follow(c)
     await f.closed
-    await expect(expectUp({ child: c, ...f })).rejects.toThrow(/code 3, signal null\)\. Its output:\n[\s\S]*last words/)
+    await expect(expectUp({ child: c, ...f })).rejects.toThrow(/exit code 3, signal null\. It wrote:\n[\s\S]*last words/)
   }, 60_000)
 })
 
