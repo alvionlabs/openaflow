@@ -11,6 +11,11 @@ const here = dirname(fileURLToPath(import.meta.url))
 const MAIN = join(here, 'main.ts')
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const WIN = process.platform === 'win32'
+/**
+ * How a test runs an entry. --trace-exit: an exit through process.exit prints its stack, so a failure tells the
+ * server's own exit from a kill by another process.
+ */
+const nodeArgs = (entry: string) => ['--trace-exit', '--import', TSX, entry]
 /** Cold tsx start-up on Windows takes a few seconds; leave plenty of room. */
 const BOOT_MS = 30_000
 
@@ -82,8 +87,7 @@ const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Pr
     OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
     ...o.env,
   })
-  // --trace-exit: an exit through process.exit prints its stack, so a failure tells it from an outside kill.
-  const c = spawn(process.execPath, ['--trace-exit', '--import', TSX, MAIN], {
+  const c = spawn(process.execPath, nodeArgs(MAIN), {
     env,
     stdio: o.ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -193,7 +197,7 @@ const runToExit = async (entry: string, over: Record<string, string>): Promise<{
     OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
     ...over,
   })
-  const c = spawn(process.execPath, ['--import', TSX, entry], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const c = spawn(process.execPath, nodeArgs(entry), { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   child = c
   let text = ''
   c.stdout!.on('data', (d) => (text += String(d)))
@@ -238,6 +242,8 @@ describe('the dev entry', () => {
     expect(code).toBe(1)
     expect(text).toContain('openaflow: OPENAFLOW_API_PORT')
     expect(text).not.toContain('listening')
+    // The exit trace: the tests' entries print one for each exit through process.exit.
+    expect(text).toContain('Exited the environment with code 1')
   }, 60_000)
 })
 
