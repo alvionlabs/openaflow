@@ -1,13 +1,14 @@
-import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import path, { dirname, join } from 'node:path'
+import path, { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { childEnv, claudeBin, createClaudeRunner, MAX_RESUME_LOGS, pruneLogs, RESUME_WINDOW_MS } from './claude-runner.ts'
 import { createToolFinder } from '../tools/tool-finder.ts'
 import { editDenyRule } from '../repos/workflow-flags.ts'
+import { leftRunning, stopOwned } from '../../test/owned-pids.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const FAKE = join(here, '..', '..', 'test', 'fake-claude.mjs')
@@ -57,26 +58,31 @@ const npmShim = (rel: string) =>
   ].join('\r\n')
 
 /** A shim the runner can't read, so it goes through cmd.exe. */
-const plainShim = () => `@ECHO off\r\n"${process.execPath}" "${FAKE}" %*\r\n`
+const plainShim = (script: string) => `@ECHO off\r\n"${process.execPath}" "${script}" %*\r\n`
 
 /** A pnpm-style shim the runner can't read: `%*` inside a ( ) block, where an unquoted `)` in an arg ends the block. */
-const blockShim = () => ['@SETLOCAL', '@IF EXIST "%~dp0\\no-node.exe" (', `  "%~dp0\\no-node.exe" "${FAKE}" %*`, ') ELSE (', `  "${process.execPath}" "${FAKE}" %*`, ')', ''].join('\r\n')
+const blockShim = (script: string) => ['@SETLOCAL', '@IF EXIST "%~dp0\\no-node.exe" (', `  "%~dp0\\no-node.exe" "${script}" %*`, ') ELSE (', `  "${process.execPath}" "${script}" %*`, ')', ''].join('\r\n')
 
 /**
  * Installs the fake in `dir`: on Windows as `claude.cmd`, an npm-style shim (with the
- * extensionless sh twin npm also writes), on POSIX as an executable `claude`.
+ * extensionless sh twin npm also writes), on POSIX as an executable `claude`. Each shim runs a
+ * copy of the fake inside `dir`, so the fake's command line holds the test's temp folder name,
+ * which the cleanup checks before it ends a fake.
  */
 function installFake(dir: string, shim: 'npm' | 'plain' | 'block' = 'npm'): void {
   mkdirSync(dir, { recursive: true })
   if (WIN) {
     const pkg = join(dir, 'node_modules', 'fake-claude')
     mkdirSync(pkg, { recursive: true })
-    copyFileSync(FAKE, join(pkg, 'cli.mjs'))
-    writeFileSync(join(dir, 'claude.cmd'), shim === 'npm' ? npmShim('node_modules\\fake-claude\\cli.mjs') : shim === 'block' ? blockShim() : plainShim())
+    const script = join(pkg, 'cli.mjs')
+    copyFileSync(FAKE, script)
+    writeFileSync(join(dir, 'claude.cmd'), shim === 'npm' ? npmShim('node_modules\\fake-claude\\cli.mjs') : shim === 'block' ? blockShim(script) : plainShim(script))
     writeFileSync(join(dir, 'claude'), '#!/bin/sh\necho not this one\n')
   } else {
+    const script = join(dir, 'fake-claude.mjs')
+    copyFileSync(FAKE, script)
     const file = join(dir, 'claude')
-    writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`)
+    writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`)
     chmodSync(file, 0o755)
   }
 }
@@ -133,6 +139,7 @@ const removeWithRetry = async (path: string, opts: { recursive?: boolean } = {})
 beforeEach(() => {
   // The temp root sits behind a link, like macOS /var -> /private/var.
   realTmp = mkdtempSync(join(tmpdir(), 'claude-runner-'))
+  tokens.push(basename(realTmp))
   tmp = `${realTmp}-link`
   symlinkSync(realTmp, tmp, 'junction')
   binDir = join(tmp, 'bin')
@@ -144,13 +151,63 @@ beforeEach(() => {
   installFake(binDir)
 })
 
+/**
+ * The cleanup: stops each fake this test started that still runs, and waits for each to exit. A fake is still ours only
+ * while its command line holds this test's temp folder name: once a fake ends, Windows can give its ID to another
+ * program, and ending that program is the flake this rule prevents (`owned-pids.ts`).
+ */
+const stopFakes = () => stopOwned(startedPids(), basename(realTmp))
+
+/** Every test's temp folder name: no process may still hold one once the file ends. */
+const tokens: string[] = []
+
 afterEach(async () => {
-  // Stop every fake this test started, wait for each to exit, then remove the folders they ran in.
-  const pids = startedPids()
-  for (const pid of pids) if (alive(pid)) process.kill(pid)
-  await waitFor(() => pids.every((p) => !alive(p)))
+  // Stop the fakes, then remove the folders they ran in.
+  await stopFakes()
   await removeWithRetry(tmp)
   await removeWithRetry(realTmp, { recursive: true })
+})
+
+afterAll(async () => {
+  // No fake leaks out of this file: nothing that runs names a temp folder of one of its tests.
+  expect(await leftRunning(tokens)).toEqual([])
+})
+
+describe('the cleanup', () => {
+  /** Resolves with the program's exit code and signal, or with `running` once `ms` pass. */
+  const endOf = (c: ChildProcess, ms: number): Promise<string> =>
+    c.exitCode !== null || c.signalCode !== null
+      ? Promise.resolve(`exit ${c.exitCode}, signal ${c.signalCode}`)
+      : Promise.race([
+          new Promise<string>((resolve) => c.once('exit', (code, signal) => resolve(`exit ${code}, signal ${signal}`))),
+          new Promise<string>((resolve) => setTimeout(() => resolve('running'), ms)),
+        ])
+
+  // A fake ended and Windows gave its ID to another program. A stand-in this test holds plays that program.
+  test('leaves alone a program that took the ID of a fake that ended', async () => {
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
+    try {
+      await waitFor(() => alive(other.pid!))
+      appendFileSync(pidsFile, `${other.pid}\n`)
+      await stopFakes()
+      expect(await endOf(other, 1_000)).toBe('running')
+    } finally {
+      other.kill()
+      await endOf(other, 10_000)
+    }
+  })
+
+  // Each shim kind runs a copy of the fake in the test's temp folder, so the cleanup knows it as ours.
+  test.each(WIN ? (['npm', 'plain', 'block'] as const) : (['npm'] as const))('ends a fake that still runs (%s shim), and waits for it', async (shim) => {
+    const dir = join(tmp, `shim-${shim}`)
+    installFake(dir, shim)
+    const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 3000 })
+    expect(await runner.start({ session: SESSION, word: 'continue', cwd: repo })).toEqual({ outcome: 'started' })
+    const { pid } = await readRecord()
+    expect(alive(pid)).toBe(true)
+    await stopFakes()
+    expect(alive(pid)).toBe(false)
+  })
 })
 
 describe('createClaudeRunner', () => {
