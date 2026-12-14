@@ -136,11 +136,18 @@ export const streamTail = (stream: string, max = 8000): string =>
 /** What a finished process wrote, and how it ended. */
 export type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean }
 
+/** Ends the tree under a running child: `taskkill /T` on Windows, its process group elsewhere. */
+const endTree = (pid: number) => {
+  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  else process.kill(-pid, 'SIGKILL')
+}
+
 /**
  * Runs `program` with stdin closed (an open pipe can keep `claude -p` waiting) and waits for it to end, at most
- * `timeoutMs`; then it ends the whole tree (a shim's `claude` is a grandchild).
+ * `timeoutMs`; then it ends the whole tree (a shim's `claude` is a grandchild). Only while the child runs: once it
+ * has exited, its ID can go to another program, so the time limit ends with it. `kill` is for tests.
  */
-export function run(program: string, args: readonly string[], o: { cwd: string; env: Record<string, string>; timeoutMs: number }): Promise<Ran> {
+export function run(program: string, args: readonly string[], o: { cwd: string; env: Record<string, string>; timeoutMs: number; kill?: (pid: number) => void }): Promise<Ran> {
   return new Promise((done) => {
     const child = spawn(program, args, { cwd: o.cwd, env: o.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' })
     let stdout = ''
@@ -151,8 +158,7 @@ export function run(program: string, args: readonly string[], o: { cwd: string; 
     const timer = setTimeout(() => {
       timedOut = true
       if (child.pid === undefined) return
-      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-      else process.kill(-child.pid, 'SIGKILL')
+      ;(o.kill ?? endTree)(child.pid)
     }, o.timeoutMs)
     let code: number | null = null
     const finish = () => {
@@ -164,6 +170,7 @@ export function run(program: string, args: readonly string[], o: { cwd: string; 
       finish()
     })
     child.on('exit', (c) => {
+      clearTimeout(timer)
       code = c
       // A grandchild may still hold the pipes; don't wait on it for long.
       setTimeout(finish, 5000)
