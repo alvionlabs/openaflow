@@ -2,15 +2,17 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { bundleApp } from '../scripts/bundle-app.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
+import { alive, leftRunning, stopOwned } from './owned-pids.ts'
 
 // The real bundle, with fake-claude.mjs behind OPENAFLOW_CLAUDE_BIN and temp folders for everything.
-// Never a real claude, a real repo, or the real config. Each fake is killed in teardown by its recorded process ID.
+// Never a real claude, a real repo, or the real config. Teardown ends each fake and each helper-started server that
+// still runs and is still ours: its command line names this test's temp folder (a fake) or the bundle's (a server).
 
 const here = dirname(fileURLToPath(import.meta.url))
 const FAKE = join(here, '..', 'test', 'fake-claude.mjs')
@@ -56,22 +58,6 @@ const freePort = async () => {
   return port
 }
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-const killPid = (pid: number) => {
-  try {
-    process.kill(pid)
-  } catch {
-    // already gone
-  }
-}
 
 /** Polls until `ok` holds. On a timeout, throws with `what` and the extra text. */
 const until = async (what: string, ok: () => boolean | Promise<boolean>, ms = BOOT_MS, extra: () => string = () => '') => {
@@ -106,8 +92,15 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     await bundleApp({ webDist: web, outDir: join(root, 'out') })
   }, RUN_MS)
 
+  /** Every test's temp folder name, and the bundle's: no process may still hold one once the file ends. */
+  const tokens: string[] = []
+
   afterAll(async () => {
-    await removeWithRetry(root)
+    try {
+      expect(await leftRunning([...tokens, basename(root)])).toEqual([])
+    } finally {
+      await removeWithRetry(root)
+    }
   })
 
   let tmp: string
@@ -276,6 +269,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
   beforeEach(() => {
     tmp = tempDir('clean-stop-run')
+    tokens.push(basename(tmp))
     cfg = join(tmp, 'cfg')
     mkdirSync(cfg)
     mkdirSync(join(tmp, 'ports'))
@@ -290,17 +284,42 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     writeFileSync(join(cfg, 'tool-paths.json'), JSON.stringify({ git: join(tmp, 'bin', 'git.exe'), gh: join(tmp, 'bin', 'gh.exe') }))
   })
 
-  afterEach(async () => {
-    for (const pid of fakePids()) killPid(pid)
-    for (const pid of otherPids) killPid(pid)
+  /**
+   * The cleanup: ends what this test started and still runs, and waits for it to end. A child through its handle, and
+   * only while it runs. A fake or a helper's server by its recorded ID, and only while its command line is still ours:
+   * once it ends, Windows can give its ID to another program (`owned-pids.ts`).
+   */
+  const stopTestProcesses = async () => {
     for (const c of children) {
       if (c.exitCode === null && c.signalCode === null) {
         c.kill()
         await exitOf(c)
       }
     }
-    await until('the fakes to end', () => [...fakePids(), ...otherPids].every((pid) => !alive(pid)), 10_000)
+    await stopOwned(fakePids(), basename(tmp), { ms: 10_000 })
+    await stopOwned(otherPids, basename(root), { ms: 10_000 })
+  }
+
+  afterEach(async () => {
+    await stopTestProcesses()
     await removeWithRetry(tmp)
+  })
+
+  // A fake or a helper's server ended, and Windows gave its ID to another program. A stand-in this test holds plays
+  // that program.
+  test.each(['fake', 'server'] as const)("the cleanup leaves alone a program that took a %s's ID", async (kind) => {
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
+    try {
+      await until('the stand-in', () => alive(other.pid!))
+      if (kind === 'fake') writeFileSync(pidsFile, `${other.pid}\n`)
+      else otherPids.push(other.pid!)
+      await stopTestProcesses()
+      const end = await Promise.race([exitOf(other).then((code) => `exit ${code}, signal ${other.signalCode}`), sleep(1000).then(() => 'running')])
+      expect(end).toBe('running')
+    } finally {
+      other.kill()
+      await exitOf(other)
+    }
   })
 
   test(
