@@ -44,7 +44,8 @@ const TESTING_DOORS: Record<string, string[]> = {
   // of src/, which does no I/O (no-io.test.ts).
   model: ['./testing'],
   // The server internals that desktop's and pty-host's real-`claude` and Electron tests use: the start and resume
-  // commands, the bin search, the hook file, and the transcript folder. `src/testing.ts` re-exports exactly those.
+  // commands, the bin search, the hook file, and the transcript folder. Also `test/owned-pids.ts`, the cleanup that
+  // ends only the processes a test still owns. `src/testing.ts` re-exports exactly those.
   server: ['./testing'],
 }
 
