@@ -1,12 +1,15 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { describe, expect, test, type TestContext } from 'vitest'
 import {
   alive,
+  armKill,
   desktopLog,
   endLifeProcesses,
   healthy,
+  killOurs,
   hostedOf,
   LAUNCH_MS,
   launchLife,
@@ -265,6 +268,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const owner = join(w.cfg, 'auto-continue-owner.json')
         await lifeUntil('the owner file', () => existsSync(owner), 15_000, w)
         const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
+        // Checked now: a command-line read (about 1 s on Windows) at the crash would come after the job's assign.
+        const killMain = armKill(h, h.pid)
         // The child starts first thing, and the crash comes as soon as it listens: before its session's job.
         writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(['detached']))
         await holdSessionJobsBack(h, w)
@@ -278,7 +283,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         children = lifeChildren(w)
         const main = h.pid
         const at = Date.now()
-        process.kill(main, 'SIGKILL')
+        killMain()
         await lifeUntil('main gone', () => !alive(main), 20_000, w)
         const pids = children.map((c) => c.pid)
         // The job helper is main's child: its input ends, and the app job's processes end with it.
@@ -289,13 +294,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         }
         const serverUntil = Date.now() + SERVER_AFTER_MAIN_MS
         while (alive(server) && Date.now() < serverUntil) await sleep(200)
-        if (alive(server)) {
-          try {
-            process.kill(server, 'SIGKILL')
-          } catch {
-            // Gone meanwhile.
-          }
-        }
+        // Only while it is still this world's: its `--user-data-dir` is in the harness folder.
+        signalOwned([server], tempToken(w.dir), (pid) => process.kill(pid, 'SIGKILL'))
       })
 
       await withApp(w, async (h) => {
@@ -354,8 +354,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const children = await lifeChildrenUp(w, ['detached'])
         const host = await testHooks(h).hostPid()
         expect(host).toBeGreaterThan(0)
+        killOurs(h, host!)
         const at = Date.now()
-        process.kill(host!, 'SIGKILL')
         await lifeUntil('the leftover child ended', () => allGone(children.map((c) => c.pid), children), at + GONE_MS - Date.now(), w)
         expect(await healthy(h)).toBe(true)
       }),
@@ -369,6 +369,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
         const host = await testHooks(h).hostPid()
         expect(host).toBeGreaterThan(0)
+        // Checked now: a command-line read (about 1 s on Windows) at the crash would come after the job's assign.
+        const killHost = armKill(h, host!)
         // The fake starts its child first thing, and the crash comes as soon as the child is up. On Windows the
         // program then ends before the job helper's first assign (about 0.4 s), as in CI run 43779514743.
         writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(['detached']))
@@ -380,7 +382,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
           await sleep(10)
         }
         const at = Date.now()
-        process.kill(host!, 'SIGKILL')
+        killHost()
         const children = lifeChildren(w)
         const pids = children.map((c) => c.pid)
         await lifeUntil('the leftover child ended', () => allGone(pids, children), at + GONE_MS - Date.now(), w).catch(async (err: Error) => {
@@ -403,19 +405,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
         // Main's own pid, not Playwright's cmd.exe wrapper on Windows.
         const main = h.pid
-        process.kill(main, 'SIGKILL')
+        killOurs(h, main)
         await lifeUntil('main gone', () => !alive(main), 20_000, w)
         const until = Date.now() + SERVER_AFTER_MAIN_MS
         while (alive(server) && Date.now() < until) await sleep(200)
         const serverOutlived = alive(server)
-        if (serverOutlived) {
-          // End it by its pid, so a failed check leaves no server holding the port and the owner file.
-          try {
-            process.kill(server, 'SIGKILL')
-          } catch {
-            // Gone meanwhile.
-          }
-        }
+        // End it by its pid, so a failed check leaves no server holding the port and the owner file. Only while it is
+        // still this world's: its `--user-data-dir` is in the harness folder.
+        if (serverOutlived) signalOwned([server], tempToken(w.dir), (pid) => process.kill(pid, 'SIGKILL'))
         expect(serverOutlived, `the server (pid ${server}) still ran ${SERVER_AFTER_MAIN_MS / 1000} s after main ended`).toBe(false)
       })
       // On Linux the detached child outlives the crash: the next start must end it. (On Windows main's job handle

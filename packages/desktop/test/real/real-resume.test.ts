@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { editDenyRule } from '@openaflow/server/testing'
+import { editDenyRule, signalOwned, tempToken } from '@openaflow/server/testing'
 import type { Page } from 'playwright-core'
 import { describe, expect, test } from 'vitest'
 import {
   DESKTOP,
   endLifeProcesses,
   hostedOf,
+  killOurs,
   LAUNCH_MS,
   launchLife,
   lifeRepo,
@@ -95,7 +96,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         // The host's first save comes at most 10 s after the start.
         await lifeUntil('the saved screen', () => existsSync(join(w.cfg, 'screens', `${marker}.txt`)), 15_000, w)
         const old = await testHooks(h).hostPid()
-        process.kill(old!, 'SIGKILL')
+        killOurs(h, old!)
         await lifeUntil('stopped · terminals restarted', async () => (await hostedOf(h, w, marker))?.stopReason === 'terminals restarted', 30_000, w)
         await lifeUntil('a new host, ready', async () => ((await testHooks(h).hostPid()) ?? old) !== old && Array.isArray(await testHooks(h).list()), 30_000, w)
         const repoPath = (await lifeRepo(h, w))!.path
@@ -212,14 +213,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         const host = (await testHooks(h).hostPid())!
         const banner = h.page.locator('.host-banner')
         expect(await banner.count()).toBe(0)
-        process.kill(host, 'SIGSTOP')
+        killOurs(h, host, 'SIGSTOP')
         try {
           // The starter calls the host unresponsive after 11 s with no beat.
           await lifeUntil('the banner', async () => (await banner.count()) === 1 && (await banner.isVisible()), 30_000, w)
           expect(await banner.innerText()).toContain('Terminals are not responding.')
           expect(await banner.innerText()).toContain('Your sessions may still run. The app keeps trying.')
         } finally {
-          process.kill(host, 'SIGCONT')
+          signalOwned([host], tempToken(w.dir), (pid) => process.kill(pid, 'SIGCONT'))
         }
         await lifeUntil('the banner gone', async () => (await banner.count()) === 0, 30_000, w)
         expect(await testHooks(h).hostPid()).toBe(host)

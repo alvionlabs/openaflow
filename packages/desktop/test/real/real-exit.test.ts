@@ -6,12 +6,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { projectDirName } from '@openaflow/server/testing'
+import { ownedPids, projectDirName, stopOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 
 // The real exit proof: Electron's own exe, the real server bundle, a real resume through the route, and
-// fake-claude.mjs behind a claude.cmd. Temp folders only. Every kill here is by a process ID this test recorded,
-// and each is one process: never a tree, and never a name. `pnpm test:electron` runs this after `pnpm build`.
+// fake-claude.mjs behind a claude.cmd. Temp folders only. Every kill here is one process this test still owns: never
+// a tree, and never a name. A process it started ends through its handle, while it runs. One it knows by ID only ends
+// only while its command line holds a folder name of this test's: the fakes run from the file's `bin`, and a probe's
+// server has its `--user-data-dir` in the test's own folder. `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DESKTOP = join(here, '..', '..')
@@ -45,16 +47,7 @@ const alive = (pid: number) => {
   }
 }
 
-/** Ends one process by its recorded ID. */
-const killPid = (pid: number) => {
-  try {
-    process.kill(pid)
-  } catch {
-    // already gone
-  }
-}
-
-/** `taskkill /F` on one process, with no `/T`: it never reaches a child. */
+/** `taskkill /F` on one process, with no `/T`: it never reaches a child. The caller checks that the process is ours. */
 const taskkill = (pid: number) => {
   const r = spawnSync(join(SYS32, 'taskkill.exe'), ['/F', '/PID', String(pid)], { encoding: 'utf8', windowsHide: true })
   expect(r.status, `${r.stdout}${r.stderr}`).toBe(0)
@@ -133,6 +126,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   let port: number
   let pidsFile: string
   let children: ChildProcess[]
+  /** The probes' servers, by ID: the probe reports them, and the test holds no handle. */
   let recorded: number[]
 
   const fakePids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
@@ -211,7 +205,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       windowsHide: true,
     })
     children.push(c)
-    if (c.pid) recorded.push(c.pid)
     let text = ''
     c.stdout!.on('data', (d) => (text += String(d)))
     c.stderr!.on('data', (d) => (text += String(d)))
@@ -274,10 +267,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     writeFixture()
   })
 
+  /** A probe's main, through its handle while it runs. */
+  const taskkillMain = (s: Shell) => {
+    expect(s.c.exitCode ?? s.c.signalCode, 'the probe still runs').toBeNull()
+    taskkill(s.c.pid!)
+  }
+  /** A probe's server, only while it runs and is still this test's. */
+  const taskkillServer = (pid: number) => {
+    expect(ownedPids([pid], tempToken(tmp)), `server ${pid} runs and is this test's`).toEqual([pid])
+    taskkill(pid)
+  }
+
   afterEach(async () => {
-    const all = [...fakePids(), ...recorded]
-    for (const pid of all) killPid(pid)
-    await until('every recorded process to end', () => all.every((pid) => !alive(pid)), 15_000)
+    for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill()
+    await Promise.all([stopOwned(fakePids(), tempToken(root), { ms: 15_000 }), stopOwned(recorded, tempToken(tmp), { ms: 15_000 })])
     await Promise.all(children.map(exitOf))
     await removeWithRetry(tmp)
   })
@@ -339,7 +342,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       const server = status.servers[0]!
       const fake = await resumeRun(s)
 
-      taskkill(s.c.pid!)
+      taskkillMain(s)
       await exitOf(s.c)
       await until('the server to end', () => !alive(server), 15_000)
       console.info(`openaflow proof: owner file after a killed main process: ${existsSync(ownerFile()) ? 'left behind' : 'removed'}`)
@@ -355,7 +358,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
         windowsHide: true,
       })
       children.push(next)
-      if (next.pid) recorded.push(next.pid)
       let text = ''
       next.stdout!.on('data', (d) => (text += String(d)))
       next.stderr!.on('data', (d) => (text += String(d)))
@@ -378,7 +380,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       const first = await waitReady(s)
       const fake = await resumeRun(s)
 
-      taskkill(first.servers[0]!)
+      taskkillServer(first.servers[0]!)
       const second = await (async () => {
         await until('a new ready', () => readyCount(s) >= 2, 30_000, details(s))
         return s.status()!
@@ -389,7 +391,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       expect(alive(fake)).toBe(true)
       expect(s.status()!.failed).toBeUndefined()
 
-      taskkill(second.servers[1]!)
+      taskkillServer(second.servers[1]!)
       await until('the failed report', () => s.status()?.failed !== undefined, 30_000, details(s))
       expect(await exitOf(s.c)).toBe(0)
       await sleep(2000)
