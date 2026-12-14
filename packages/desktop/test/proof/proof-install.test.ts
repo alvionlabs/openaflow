@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { extractFile, listPackage } from '@electron/asar'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
-import { projectDirName } from '@openaflow/server/testing'
+import { killOwned, projectDirName, stopOwned, tempToken } from '@openaflow/server/testing'
 import { EXE_NAME } from '../../scripts/build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, silentUninstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../../scripts/install-check.ts'
 import { APP_ID, APP_NAME } from '../../src/app/shell-config.ts'
@@ -83,17 +83,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   const fakePids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
   const runValue = async () => (await machineState()).runValue
 
+  /**
+   * A recorded process is the proof's only while its command line holds the temp root's name: the fakes run from its
+   * `bin`, and the app from its `install`. The user's installed app holds no part of it.
+   */
+  const token = () => tempToken(place.root)
+
   const stopFakes = async () => {
     const pids = pidsFile ? fakePids() : []
-    for (const pid of pids) {
-      if (alive(pid)) process.kill(pid)
-    }
-    await until('the fakes to end', () => pids.every((pid) => !alive(pid)))
+    if (pids.length > 0) await stopOwned(pids, token(), { ms: 60_000 })
   }
 
   const stopApp = async () => {
     if (appPid === 0) return
-    process.kill(appPid)
+    await stopOwned([appPid], token(), { ms: 60_000 })
     await until('the app to end', async () => !alive(appPid) && (await machineState()).apps.length === 0)
     appPid = 0
   }
@@ -366,7 +369,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
       expect(existsSync(join(configDir(), 'auto-continue-owner.json'))).toBe(true)
       expect(readdirSync(place.env.OPENAFLOW_DESKTOP_DATA_DIR!).length).toBeGreaterThan(0)
 
-      process.kill(fake)
+      killOwned(fake, token())
       await until('the fake to end', () => !alive(fake))
     },
     RUN_MS,
