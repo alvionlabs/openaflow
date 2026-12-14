@@ -193,6 +193,13 @@ describe('specifier scanner', () => {
       [`const u = new URL('../x/data.json', import.meta.url)`, ['../x/data.json']],
       // A bare path resolves next to the module, as `./` does.
       [`const u = new URL('b.css', import.meta.url)`, ['./b.css']],
+      // A query or a hash is no part of the file's path, and the path is percent-decoded, as the URL reads it.
+      [`const u = new URL('../x/data.json?v=1', import.meta.url)`, ['../x/data.json']],
+      [`const u = new URL('../x/data.json#top', import.meta.url)`, ['../x/data.json']],
+      [`const u = new URL('./b.svg?url#icon', import.meta.url)`, ['./b.svg']],
+      [`const u = new URL('./a%20b.json', import.meta.url)`, ['./a b.json']],
+      // A bad escape decodes to nothing, so the path stays as written.
+      [`const u = new URL('./a%zz.json', import.meta.url)`, ['./a%zz.json']],
     ]
     for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
   })
@@ -202,6 +209,8 @@ describe('specifier scanner', () => {
       // A folder: the licence test reads a whole package this way. No module and no file, so no import.
       `new URL('../../web', import.meta.url)`,
       `new URL('../../web/', import.meta.url)`,
+      `new URL('../../web?v=1', import.meta.url)`,
+      `new URL('../../web/#top', import.meta.url)`,
       `new URL('.', import.meta.url)`,
       `new URL('./', import.meta.url)`,
       // Another base, or none: the URL is not relative to the module.

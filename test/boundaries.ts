@@ -94,13 +94,27 @@ function loaderOf(callee: unknown): string | undefined {
 const isModuleUrl = (v: unknown): boolean =>
   isNode(v) && v.type === 'MemberExpression' && isNode(v.object) && v.object.type === 'MetaProperty' && isName(v.object.meta, 'import') && isName(v.property, 'url')
 
+/**
+ * The file path a relative URL names: no `?query` or `#hash`, and percent-decoded (`a%20b.json` is `a b.json`), as
+ * the URL reads it. A bad escape, such as `%zz`, decodes to nothing, so the path stays as written.
+ */
+function filePath(url: string): string {
+  const path = url.replace(/[?#].*$/s, '')
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
 /** The relative specifier of a `new URL(path, import.meta.url)` whose path names a file. Undefined for any other `new`. */
 function urlFile(node: Node): string | undefined {
   const args = node.arguments as unknown[]
   if (!isName(node.callee, 'URL') || args.length !== 2 || !isModuleUrl(args[1])) return undefined
-  const path = literal(args[0])
+  const text = literal(args[0])
   // A scheme (`https:`, `file:`) or a leading `/` leaves the module's folder: it names nothing in the repo.
-  if (path === undefined || /^[a-z][a-z\d+.-]*:/i.test(path) || path.startsWith('/')) return undefined
+  if (text === undefined || /^[a-z][a-z\d+.-]*:/i.test(text) || text.startsWith('/')) return undefined
+  const path = filePath(text)
   if (posix.extname(path.slice(path.lastIndexOf('/') + 1)) === '') return undefined
   return /^\.\.?\//.test(path) ? path : `./${path}`
 }
