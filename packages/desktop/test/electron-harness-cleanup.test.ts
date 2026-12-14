@@ -1,0 +1,167 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { commandLines } from '@openaflow/server/testing'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { armKill, endLifeProcesses, HARNESS_FLAG, killOurs, launchHarness, makeLifeWorld } from './electron-harness.ts'
+
+// The harness's clean-ups end only processes of their own launch. A "stand-in" is a program this test starts and
+// holds the handle of, so its ID can't go to anyone else: it plays the program that took a recorded ID after the
+// launch's own process ended, such as the user's installed app. Its command line lacks the harness folder's name.
+// Playwright's launch is faked: the app's main is one of this test's programs. `os.tmpdir()` points at a private
+// base, so `harnessDir()` folders land there.
+
+const launch = vi.hoisted(() => vi.fn())
+vi.mock('playwright-core', async (original) => ({ ...(await original<typeof import('playwright-core')>()), _electron: { launch } }))
+
+const LOOP = 'setInterval(() => {}, 1000)'
+let base: string
+let held: ChildProcess[]
+
+const start = (args: string[]): ChildProcess => {
+  const c = spawn(process.execPath, args, { stdio: 'ignore', windowsHide: true })
+  held.push(c)
+  return c
+}
+/** A program whose command line holds `folder`'s name: its script is in it. */
+const ours = (folder: string): ChildProcess => {
+  const script = join(folder, 'loop.mjs')
+  writeFileSync(script, LOOP)
+  return start([script])
+}
+const standIn = (): ChildProcess => start(['-e', LOOP])
+
+/** Resolves with how the program ended, or with `running` once `ms` pass. */
+const endOf = (c: ChildProcess, ms: number): Promise<string> =>
+  c.exitCode !== null || c.signalCode !== null
+    ? Promise.resolve('ended')
+    : Promise.race([new Promise<string>((resolve) => c.once('exit', () => resolve('ended'))), new Promise<string>((resolve) => setTimeout(() => resolve('running'), ms))])
+
+/** Waits until the OS lists the program with its full command line (a new process can show an empty one). */
+const listed = async (...cs: ChildProcess[]) => {
+  for (let i = 0; i < 100; i++) {
+    const lines = commandLines(cs.map((c) => c.pid!))
+    if (cs.every((c) => (lines.get(c.pid!) ?? '').includes(process.execPath.slice(-8)))) return
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error('a test program was never listed')
+}
+
+/** An app whose main is `main` and whose window never comes, so the launch fails and runs its clean-up. */
+const fakeApp = (main: number) => ({
+  // Playwright's wrapper, already ended: only main is left to end.
+  process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn() }),
+  close: () => Promise.resolve(),
+  evaluate: () => Promise.resolve(main),
+  firstWindow: () => Promise.reject(new Error('no window')),
+})
+
+beforeEach(() => {
+  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-harness-test-')))
+  for (const key of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(key, base)
+  // Packaged: the harness bundles nothing and needs no Electron binary.
+  vi.stubEnv('OPENAFLOW_PACKAGED_APP', join(base, 'missing', 'OpenAFlow.exe'))
+  launch.mockReset()
+  held = []
+})
+
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  // Through the handle only, and only while it runs: the handle keeps the ID ours.
+  for (const c of held) {
+    if (c.exitCode === null && c.signalCode === null) {
+      c.kill()
+      await endOf(c, 10_000)
+    }
+  }
+  rmSync(base, { recursive: true, force: true })
+})
+
+const harnessFolder = () => realpathSync.native(mkdtempSync(join(base, 'openaflow-harness-')))
+
+describe("a launch's clean-up", () => {
+  test("leaves alone a program that took main's ID", async () => {
+    const other = standIn()
+    await listed(other)
+    launch.mockResolvedValue(fakeApp(other.pid!))
+    await expect(launchHarness({ dir: harnessFolder() })).rejects.toThrow('no window')
+    expect(await endOf(other, 1_000)).toBe('running')
+  })
+
+  test("ends a main that is still the launch's", async () => {
+    const dir = harnessFolder()
+    const main = ours(dir)
+    await listed(main)
+    launch.mockResolvedValue(fakeApp(main.pid!))
+    await expect(launchHarness({ dir })).rejects.toThrow('no window')
+    expect(await endOf(main, 10_000)).toBe('ended')
+  })
+
+  test("a packaged main gets the folder's name in its command line", async () => {
+    const dir = harnessFolder()
+    launch.mockRejectedValue(new Error('no app'))
+    await expect(launchHarness({ dir })).rejects.toThrow('no app')
+    expect((launch.mock.calls[0]![0] as { args: string[] }).args).toEqual([`${HARNESS_FLAG}=${basename(dir)}`])
+  })
+})
+
+describe('endLifeProcesses', () => {
+  test("ends the world's recorded processes and leaves alone a program that took a recorded ID", async () => {
+    const w = makeLifeWorld()
+    const mine = ours(w.bin)
+    const other = standIn()
+    await listed(mine, other)
+    appendFileSync(join(w.bin, 'starts.jsonl'), JSON.stringify({ pid: mine.pid, execPath: process.execPath, args: [] }) + '\n')
+    appendFileSync(join(w.bin, 'children.jsonl'), JSON.stringify({ kind: 'detached', pid: other.pid, port: 1 }) + '\n')
+    endLifeProcesses(w)
+    expect(await endOf(mine, 10_000)).toBe('ended')
+    expect(await endOf(other, 1_000)).toBe('running')
+  })
+})
+
+describe('killOurs', () => {
+  test("ends a process of the launch's folder", async () => {
+    const dir = harnessFolder()
+    const mine = ours(dir)
+    await listed(mine)
+    killOurs({ dir }, mine.pid!)
+    expect(await endOf(mine, 10_000)).toBe('ended')
+  })
+
+  test('throws for a program that took the ID, and leaves it running', async () => {
+    const other = standIn()
+    await listed(other)
+    expect(() => killOurs({ dir: harnessFolder() }, other.pid!)).toThrow(`process ${other.pid} is not this test's`)
+    expect(await endOf(other, 1_000)).toBe('running')
+  })
+})
+
+describe('armKill', () => {
+  test('checks at once, and the later kill ends the process', async () => {
+    const dir = harnessFolder()
+    const mine = ours(dir)
+    await listed(mine)
+    const kill = armKill({ dir }, mine.pid!)
+    expect(await endOf(mine, 300)).toBe('running')
+    kill()
+    expect(await endOf(mine, 10_000)).toBe('ended')
+  })
+
+  test('refuses to arm for a program that took the ID', async () => {
+    const other = standIn()
+    await listed(other)
+    expect(() => armKill({ dir: harnessFolder() }, other.pid!)).toThrow(`process ${other.pid} is not this test's`)
+    expect(await endOf(other, 1_000)).toBe('running')
+  })
+
+  test('the kill throws when the process ended after the check', async () => {
+    const dir = harnessFolder()
+    const mine = ours(dir)
+    await listed(mine)
+    const kill = armKill({ dir }, mine.pid!)
+    mine.kill()
+    await endOf(mine, 10_000)
+    expect(kill).toThrow(`process ${mine.pid} ended before the test's kill`)
+  })
+})
