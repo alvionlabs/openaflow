@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { childEnv, claudeBin, createClaudeRunner, MAX_RESUME_LOGS, pruneLogs, RESUME_WINDOW_MS } from './claude-runner.ts'
 import { createToolFinder } from '../tools/tool-finder.ts'
 import { editDenyRule } from '../repos/workflow-flags.ts'
+import { alive, startedPids as startedFakes, stopFakes } from '../../test/fake-pids.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const FAKE = join(here, '..', '..', 'test', 'fake-claude.mjs')
@@ -23,15 +24,6 @@ let logDir: string
 let repo: string
 let recordFile: string
 let pidsFile: string
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
 
 /** An npm-style `.cmd` shim, as `npm install -g` writes it for a JS bin. */
 const npmShim = (rel: string) =>
@@ -107,10 +99,7 @@ const readRecord = async (): Promise<Record> => {
 }
 
 /** Every fake the test started, from the pid file each one appends to. */
-const startedPids = (): number[] =>
-  existsSync(pidsFile)
-    ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number)
-    : []
+const startedPids = (): number[] => startedFakes(pidsFile)
 
 /**
  * Removes `path`, trying again on EPERM, EBUSY, and ENOTEMPTY. On Windows a killed child's
@@ -146,9 +135,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   // Stop every fake this test started, wait for each to exit, then remove the folders they ran in.
-  const pids = startedPids()
-  for (const pid of pids) if (alive(pid)) process.kill(pid)
-  await waitFor(() => pids.every((p) => !alive(p)))
+  await stopFakes(pidsFile)
   await removeWithRetry(tmp)
   await removeWithRetry(realTmp, { recursive: true })
 })
