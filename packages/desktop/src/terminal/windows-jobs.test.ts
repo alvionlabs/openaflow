@@ -1,9 +1,10 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { commandLines } from '@openaflow/server/testing'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ANSWER_MS, BIRTH_SLACK_MS, CLOSE_MS, createJobControl, helperCommand, type HelperChild, type SpawnHelper } from './windows-jobs.ts'
 
@@ -551,26 +552,9 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
     writeFileSync(join(dir, 'breakaway.ps1'), BREAKAWAY)
   })
   /**
-   * The command line of each running process, by ID: only the given IDs, or every process. One hidden CIM query.
-   * The same rule as `packages/server/test/owned-pids.ts`, which this package can't import.
-   */
-  const commandLines = (pids?: number[]): Map<number, string> => {
-    const filter = pids ? ` -Filter '${pids.map((pid) => `ProcessId=${Math.trunc(pid)}`).join(' OR ')}'` : ''
-    const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process${filter} | ForEach-Object { [string]$_.ProcessId + [char]9 + $_.CommandLine }`
-    const ps = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
-    if (r.status !== 0) throw new Error(`could not read command lines: ${r.error?.message ?? r.stderr}`)
-    const lines = new Map<number, string>()
-    for (const line of r.stdout.split(/\r?\n/)) {
-      const at = line.indexOf('\t')
-      if (at > 0) lines.set(Number(line.slice(0, at)), line.slice(at + 1))
-    }
-    return lines
-  }
-  /**
    * The recorded programs that run now and are still ours. Once a program ends, Windows can give its ID to another
    * program; a kill on that ID ends the other program with exit code 1. So a recorded ID is ours only while its
-   * command line holds its mark.
+   * command line holds its mark. Each record has its own mark, so this keeps its own check over `commandLines`.
    */
   const owned = (list: { pid: number; mark: string }[]) => {
     const live = list.filter((r) => alive(r.pid))

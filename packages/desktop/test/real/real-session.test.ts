@@ -2,8 +2,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { join } from 'node:path'
 import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
-import { editDenyRule, projectDirName } from '@openaflow/server/testing'
-import { DESKTOP, getBoard, harnessDir, LAUNCH_MS, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
+import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
+import { DESKTOP, getBoard, harnessDir, killOurs, LAUNCH_MS, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
 import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
 
@@ -87,15 +87,8 @@ const starts = (w: World): Start[] => {
 }
 /** The fake writes its `SessionStart` line once this file is there. */
 const openGate = (w: World) => writeFileSync(join(w.bin, 'hook-gate'), '')
-const endFakes = (w: World) => {
-  for (const { pid } of starts(w)) {
-    try {
-      process.kill(pid)
-    } catch {
-      // Already gone.
-    }
-  }
-}
+/** Ends each start of the fake that still runs and is still this world's: its script is in `w.bin`. */
+const endFakes = (w: World) => void signalOwned(starts(w).map((s) => s.pid), tempToken(w.dir))
 
 const launch = (w: World) => launchHarness({ dir: w.dir, env: { OPENAFLOW_CLAUDE_BIN: w.claude } })
 
@@ -362,7 +355,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       await until('the owner file', () => existsSync(owner), 15_000, h, w)
       const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
       expect(server).not.toBe(h.app.process().pid)
-      process.kill(server, 'SIGKILL')
+      killOurs(h, server)
       await until('/api/health to go', async () => !(await health(h)), 15_000, h, w)
       await until('/api/health to come back', () => health(h), 60_000, h, w)
 
@@ -383,7 +376,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       const { marker, repoId } = await liveSession(h, w)
       const old = await hooks(h).hostPid()
       expect(old).toBeGreaterThan(0)
-      process.kill(old!, 'SIGKILL')
+      killOurs(h, old!)
 
       await until('stopped · terminals restarted', async () => (await hosted(h, w, marker))?.state === 'stopped', 30_000, h, w)
       expect(await hosted(h, w, marker)).toMatchObject({ state: 'stopped', stopReason: 'terminals restarted' })

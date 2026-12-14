@@ -2,7 +2,7 @@
 // install, launch, and uninstall steps. On Linux: the AppImage's temp place, its unpack, its start, and its end. No
 // `electron` import. The rules are in pod-docs/sprints/installer-and-updates.md and pod-docs/sprints/host-core.md (P1).
 
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { readdir, readFile, readlink } from 'node:fs/promises'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -259,8 +259,8 @@ export async function silentInstall(installer: string, place: ProofPlace): Promi
   if (!existsSync(join(place.installDir, EXE_NAME))) throw new Error(`the installer put no ${EXE_NAME} in ${place.installDir}`)
 }
 
-/** Each main process a proof starts, so that its end stops only those. */
-const launched = new Set<number>()
+/** Each main process a proof starts, by its handle, so that its end stops only those. */
+const launched = new Set<ChildProcess>()
 let lastOutput: () => string = () => ''
 
 export async function launch(place: ProofPlace, args: string[] = []): Promise<{ pid: number; output(): string }> {
@@ -273,7 +273,7 @@ export async function launch(place: ProofPlace, args: string[] = []): Promise<{ 
     child.once('spawn', resolve)
     child.once('error', reject)
   })
-  launched.add(child.pid!)
+  launched.add(child)
   lastOutput = () => text
   return { pid: child.pid!, output: () => text }
 }
@@ -333,21 +333,25 @@ async function removeWithRetry(path: string): Promise<void> {
   }
 }
 
+/** What `endRunning` needs of a process a proof started: its handle. */
+export type StartedChild = Pick<ChildProcess, 'exitCode' | 'signalCode' | 'kill'>
+
+/**
+ * Ends each started process through its handle, and only while it runs. The handle keeps the process's ID from going
+ * to another program, so this can't reach the user's own app. An ID alone can: once a process ends, Windows can give
+ * its ID to the next program that starts, and a kill on that ID ends that program.
+ */
+export function endRunning(children: Iterable<StartedChild>): void {
+  for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill()
+}
+
 /**
  * The `finally` of every proof, on a pass or a failure: uninstalls, removes the temp root and the updater cache the
  * install made, and answers the diff against the state from before the install. It ends only processes a proof
- * started, by their recorded process IDs. The uninstaller ends the rest, the server included.
+ * started, through their handles. The uninstaller ends the rest, the server included.
  */
 export async function finishProof(place: ProofPlace, before: MachineState): Promise<string[]> {
-  for (const pid of launched) {
-    if (processAlive(pid)) {
-      try {
-        process.kill(pid)
-      } catch {
-        // already gone
-      }
-    }
-  }
+  endRunning(launched)
   launched.clear()
   if (existsSync(join(place.installDir, UNINSTALLER))) await silentUninstall(place)
   // A failed uninstall can't take a Run value with it. This one names the temp folder, so it's the proof's own.

@@ -6,11 +6,11 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createRequire } from 'node:module'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { projectDirName } from '@openaflow/server/testing'
+import { killOwned, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 /** The desktop package folder. */
@@ -39,6 +39,12 @@ export function packagedApp(env: NodeJS.ProcessEnv = process.env): string | unde
   if (!isAbsolute(value)) throw new Error(`OPENAFLOW_PACKAGED_APP must be an absolute path, not ${value}`)
   return value
 }
+
+/**
+ * Packaged only: a switch that puts the harness folder's name in main's command line, as the entry's path does for an
+ * unpackaged run. Chromium and the app ignore it.
+ */
+export const HARNESS_FLAG = '--openaflow-harness'
 
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
@@ -111,7 +117,7 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
   let extra: Record<string, string> = {}
   if (packaged !== undefined) {
     executablePath = packaged
-    args = []
+    args = [`${HARNESS_FLAG}=${basename(dir)}`]
   } else {
     // The preload sits beside main.cjs, where window-main.ts looks for it.
     const main = join(dir, 'app', 'main.cjs')
@@ -152,16 +158,14 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   const exited = () => (main === undefined ? wrapperExited() : !alive(main))
   const close = async () => {
     await Promise.race([app.close().catch(() => {}), sleep(CLOSE_MS)])
-    // A main process that is still there after the quit: end that one process by its ID, then the wrapper.
-    if (main !== undefined && alive(main)) {
-      try {
-        process.kill(main, 'SIGKILL')
-      } catch {
-        // Gone meanwhile.
-      }
+    try {
+      // A main process that is still there after the quit: end that one process by its ID, only while it is still
+      // this launch's, then the wrapper through its handle.
+      if (main !== undefined) signalOwned([main], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
+    } finally {
+      if (!wrapperExited()) proc.kill()
+      if (owned) await removeWithRetry(dir)
     }
-    if (!wrapperExited()) proc.kill()
-    if (owned) await removeWithRetry(dir)
   }
   try {
     main = await app.evaluate(() => process.pid)
@@ -266,14 +270,34 @@ export const portOpen = (port: number): Promise<boolean> =>
     socket.once('error', () => done(false))
   })
 
-/** Ends every process the fake recorded, by its own pid only. */
+/** Ends every process the fake recorded that still runs and is still this world's: its script is in `w.bin`. */
 export function endLifeProcesses(w: LifeWorld): void {
-  for (const { pid } of [...lifeStarts(w), ...lifeChildren(w)]) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
-    }
+  signalOwned(
+    [...lifeStarts(w), ...lifeChildren(w)].map((s) => s.pid),
+    tempToken(w.dir),
+    (pid) => process.kill(pid, 'SIGKILL'),
+  )
+}
+
+/**
+ * The test's own kill of one of this launch's processes, such as main, the server, or the terminal host: only while
+ * it runs and is still this launch's, and throws otherwise. Each of them holds the harness folder's name in its
+ * command line: main through its entry (unpackaged) or `HARNESS_FLAG` (packaged), and Electron's helpers, the server
+ * and the terminal host included, through `--user-data-dir`, a folder in it. It reads command lines first: about 1 s
+ * on Windows.
+ */
+export const killOurs = (h: Pick<Harness, 'dir'>, pid: number, signal: NodeJS.Signals = 'SIGKILL'): void => killOwned(pid, tempToken(h.dir), (p) => process.kill(p, signal))
+
+/**
+ * `killOurs` in two steps, for a kill that must come at once after a cue, where a 1 s read would miss it: the check
+ * now (it throws), and later a kill that reads no command line (it throws if the process is gone). Keep the two
+ * close: if the process ends between them and its ID goes to another program at once, the kill reaches that program.
+ */
+export function armKill(h: Pick<Harness, 'dir'>, pid: number, signal: NodeJS.Signals = 'SIGKILL'): () => void {
+  killOwned(pid, tempToken(h.dir), () => {})
+  return () => {
+    if (!alive(pid)) throw new Error(`process ${pid} ended before the test's kill`)
+    process.kill(pid, signal)
   }
 }
 

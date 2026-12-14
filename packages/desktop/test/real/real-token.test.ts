@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { beforeAll, describe, expect, test } from 'vitest'
 import type { Board } from '@openaflow/model'
-import { baseUrl, DESKTOP, desktopLog, getBoard, harnessDir, launchHarness as launchApp, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../electron-harness.ts'
+import { baseUrl, DESKTOP, desktopLog, getBoard, harnessDir, killOurs, launchHarness as launchApp, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../electron-harness.ts'
 import { clsidKeys, DEV_LNK, serverOf } from '../start-menu.ts'
 
 const PACKAGED = packagedApp() !== undefined
@@ -225,7 +225,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const owner = join(w.dir, 'cfg', 'auto-continue-owner.json')
       await until('the owner file', () => existsSync(owner), 15_000, h)
       const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
-      process.kill(server, 'SIGKILL')
+      killOurs(h, server)
       await until('/api/health to go', async () => !(await health(h.port)), 15_000, h)
       await until('/api/health to come back', () => health(h.port), 60_000, h)
       await until('the board through the new server', async () => (await pageRequest(h.page, { path: '/api/board' })).status === 200, 60_000, h)

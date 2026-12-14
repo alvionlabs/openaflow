@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { Page } from 'playwright-core'
+import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { describe, expect, test } from 'vitest'
 import type { HostToWindow, StartSpec } from '@openaflow/pty-host/protocol'
-import { DESKTOP, launchHarness, packagedApp, type Harness } from '../electron-harness.ts'
+import { DESKTOP, killOurs, launchHarness, packagedApp, type Harness } from '../electron-harness.ts'
 import type { TestTerminals } from '../../src/app/test-hooks-main.ts'
 
 // The terminal from a window's side, in the real Electron app. Sessions start through the test hook with
@@ -27,10 +28,11 @@ type Got = HostToWindow & { at: number }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-const spec = (id: string): StartSpec => ({
+/** The harness folder's name is the program's last argument, which the fixture ignores: `endPids` checks it. */
+const spec = (id: string, h: Harness): StartSpec => ({
   id,
   program: process.execPath,
-  args: [FIXTURE],
+  args: [FIXTURE, basename(h.dir)],
   cwd: tmpdir(),
   env: WIN ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows' } : { PATH: '/usr/bin:/bin' },
   ...SIZE,
@@ -76,7 +78,7 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, ms: num
 /** Waits for the hook, then starts a session. Records its pid so a lost session can be ended by its own ID. */
 async function startSession(h: Harness, id: string, pids: number[]): Promise<number> {
   await until('the test hook (is this a --test-hooks build?)', () => h.app.evaluate(() => (globalThis as Hooked).__openaflowTest?.terminals !== undefined), 60_000, h)
-  const { pid } = await hooks(h).start(spec(id))
+  const { pid } = await hooks(h).start(spec(id, h))
   pids.push(pid)
   return pid
 }
@@ -90,15 +92,8 @@ const alive = (pid: number) => {
   }
 }
 
-const endPids = (pids: number[]) => {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
-    }
-  }
-}
+/** Ends each recorded session program that still runs and is still this launch's: `spec` gave it the folder's name. */
+const endPids = (h: Harness, pids: number[]) => void signalOwned(pids, tempToken(h.dir), (pid) => process.kill(pid, 'SIGKILL'))
 
 // --- The window's side: plain page code, as the Terminal tab will do it ---
 
@@ -250,7 +245,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       await echoCheck(h, pids)
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 
@@ -261,7 +256,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       await reloadCheck(h, pids)
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 
@@ -306,7 +301,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       expectEveryLineOnce(numbers(await draw(fresh)))
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 
@@ -326,7 +321,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
       expect(server).not.toBe(h.app.process().pid)
       const crashedAt = await lastNumber(h.page)
-      process.kill(server, 'SIGKILL')
+      killOurs(h, server)
       await until('/api/health to go', async () => !(await health(h.port)), 15_000, h)
       await until('/api/health to come back', () => health(h.port), 60_000, h)
 
@@ -345,7 +340,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       expectEveryLineOnce(numbers(await draw(got)))
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 
@@ -361,7 +356,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       const old = await hooks(h).hostPid()
       expect(old).toBeGreaterThan(0)
 
-      process.kill(old!, 'SIGKILL')
+      killOurs(h, old!)
       await until('a new host process', async () => ((await hooks(h).hostPid()) ?? old) !== old, 30_000, h)
       // list waits for the new host's ready. The new host has no sessions.
       expect(await hooks(h).list()).toEqual([])
@@ -375,7 +370,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       await until('no session in the window', async () => (await pageGot(h.page)).some((m) => m.type === 'error' && m.id === id && m.error === 'no session'), 15_000, h, h.page)
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 
@@ -386,7 +381,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       const hostPid = await hooks(h).hostPid()
       await connect(h.page)
       // Each of main's messages from a page port: `not allowed`, and nothing starts, ends, or stops.
-      const sent = [{ type: 'start', spec: spec('page-1') }, { type: 'kill', id: 'page-1' }, { type: 'dispose', id: 'page-1' }, { type: 'list' }, { type: 'snapshot', id: 'page-1' }, { type: 'connect' }, { type: 'shutdown' }]
+      const sent = [{ type: 'start', spec: spec('page-1', h) }, { type: 'kill', id: 'page-1' }, { type: 'dispose', id: 'page-1' }, { type: 'list' }, { type: 'snapshot', id: 'page-1' }, { type: 'connect' }, { type: 'shutdown' }]
       for (const m of sent) await pagePost(h.page, m)
       const errors = async () => (await pageGot(h.page)).filter((m) => m.type === 'error')
       await until(`${sent.length} errors in the window`, async () => (await errors()).length >= sent.length, 15_000, h, h.page)
@@ -416,7 +411,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         const listed = t.list()
         await t.kill(s.id)
         return { ...(await started), atKill: (await listed).find((x) => x.id === s.id) }
-      }, spec(id))
+      }, spec(id, h))
       console.info(`openaflow proof: a kill right after the start answered ${JSON.stringify(answer)}`)
       if ('pid' in answer) pids.push(answer.pid)
       else expect(answer.error).toMatch(/spawn failed: /)
@@ -426,7 +421,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       if ('pid' in answer) await until(`process ${answer.pid} to end`, () => !alive(answer.pid), 15_000, h)
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 
@@ -440,7 +435,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       await reloadCheck(h, pids)
     } finally {
       await h.close()
-      endPids(pids)
+      endPids(h, pids)
     }
   }, RUN_MS)
 })

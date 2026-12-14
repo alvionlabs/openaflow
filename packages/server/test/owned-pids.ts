@@ -11,7 +11,9 @@
 // `exitCode` and `signalCode` are both null.
 
 import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
 
 /** Whether a process with this ID runs now. `EPERM`: it runs, and it isn't ours to signal. */
 export const alive = (pid: number): boolean => {
@@ -66,6 +68,27 @@ export function parseLines(text: string, sep: string): Map<number, string> {
   return lines
 }
 
+/**
+ * The token of a folder from `mkdtemp`: its own name, which ends in 6 random characters, directly in the OS temp
+ * folder. No other program's command line holds it, the user's installed app included. Throws for any other folder:
+ * a real folder can have such a name too, such as the server's config folder `openaflow-server`. The check compares
+ * strings and reads no disk, so it works on a folder that is already removed. The temp folder counts in both its
+ * spellings, as `TEMP` gives it and as its real path, because Windows CI's `TEMP` can be an 8.3 path.
+ */
+export function tempToken(dir: string): string {
+  const name = basename(dir)
+  const key = (path: string) => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path))
+  const temps = [tmpdir()]
+  try {
+    temps.push(realpathSync.native(tmpdir()))
+  } catch {
+    // No temp folder on disk: its spelling from the env is enough.
+  }
+  const inTemp = dir !== '' && temps.map(key).includes(key(dirname(dir)))
+  if (!inTemp || !/^[\w.-]+-[A-Za-z0-9]{6}$/.test(name)) throw new Error(`${dir} is not a mkdtemp folder in ${tmpdir()}, so its name is no token`)
+  return name
+}
+
 /** The given IDs whose process runs now and is still ours. */
 export function ownedPids(pids: number[], token: string): number[] {
   const live = [...new Set(pids)].filter(alive)
@@ -103,12 +126,8 @@ export type StopOptions = {
   owned?: (pids: number[], token: string) => number[]
 }
 
-/**
- * Ends each recorded process that is still ours, then waits until none of them is both running and ours. Resolves
- * with the IDs it signalled; rejects, naming them, if some still run after `ms`.
- */
-export async function stopOwned(pids: number[], token: string, o: StopOptions = {}): Promise<number[]> {
-  const { ms = 20_000, kill = (pid: number) => process.kill(pid), owned = ownedPids } = o
+/** Signals each recorded process that is still ours, at once, and answers the IDs it signalled. It doesn't wait. */
+export function signalOwned(pids: number[], token: string, kill: (pid: number) => void = (pid) => process.kill(pid), owned = ownedPids): number[] {
   const signalled = owned(pids, token)
   for (const pid of signalled) {
     try {
@@ -117,6 +136,24 @@ export async function stopOwned(pids: number[], token: string, o: StopOptions = 
       // Gone already.
     }
   }
+  return signalled
+}
+
+/**
+ * A test's own kill of one process, such as the crash it causes: it signals only while the process runs and is
+ * still ours, and throws otherwise, so a test never goes on as if its kill happened.
+ */
+export function killOwned(pid: number, token: string, kill: (pid: number) => void = (pid) => process.kill(pid)): void {
+  if (signalOwned([pid], token, kill).length === 0) throw new Error(`process ${pid} is not this test's: it ended, or its command line lacks ${token}`)
+}
+
+/**
+ * Ends each recorded process that is still ours, then waits until none of them is both running and ours. Resolves
+ * with the IDs it signalled; rejects, naming them, if some still run after `ms`.
+ */
+export async function stopOwned(pids: number[], token: string, o: StopOptions = {}): Promise<number[]> {
+  const { ms = 20_000, kill = (pid: number) => process.kill(pid), owned = ownedPids } = o
+  const signalled = signalOwned(pids, token, kill, owned)
   // Wait on the same rule: a signalled ID that a new program took at once is not ours to wait for. Reading command
   // lines costs a process start, so only every 20th poll (about a second) reads them again.
   const end = Date.now() + ms

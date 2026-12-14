@@ -5,11 +5,13 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 // The start proof: the built app (dist/main.cjs, the same file `pnpm desktop` runs) on Electron's own binary,
-// with a plain spawn and temp folders. It answers, logs no crash, and its server ends with it. Every kill here is
-// by a process ID this test recorded. `pnpm test:electron` runs this after `pnpm build`.
+// with a plain spawn and temp folders. It answers, logs no crash, and its server ends with it. Every kill here ends
+// only this test's own: main through its handle while it runs, and a recorded server only while its command line
+// holds the temp folder's name (its `--user-data-dir` is in it). `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DESKTOP = join(here, '..', '..')
@@ -30,12 +32,9 @@ const alive = (pid: number) => {
   }
 }
 
-const killPid = (pid: number, signal?: NodeJS.Signals) => {
-  try {
-    process.kill(pid, signal)
-  } catch {
-    // already gone
-  }
+/** Through the handle, and only while it runs: the handle keeps its ID this test's. */
+const killShell = (c: ChildProcess | undefined) => {
+  if (c && c.exitCode === null && c.signalCode === null) c.kill('SIGKILL')
 }
 
 const until = async (what: string, ok: () => boolean | Promise<boolean>, ms: number, extra: () => string) => {
@@ -94,7 +93,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
   })
 
   afterEach(async () => {
-    for (const pid of recorded) killPid(pid, 'SIGKILL')
+    killShell(shell)
+    signalOwned(recorded, tempToken(tmp), (pid) => process.kill(pid, 'SIGKILL'))
     if (tmp) await removeWithRetry(tmp)
   })
 
@@ -125,7 +125,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       windowsHide: true,
     })
     const main = shell
-    recorded.push(main.pid!)
     main.stdout!.on('data', (d) => (text += String(d)))
     main.stderr!.on('data', (d) => (text += String(d)))
     const log = () => (existsSync(join(data, 'desktop.log')) ? readFileSync(join(data, 'desktop.log'), 'utf8') : '')
@@ -147,7 +146,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     expect(text, details()).not.toMatch(/Uncaught|TypeError/)
 
     // A hard kill: no quit flow runs. The server must not outlive the main process, whatever ends it.
-    killPid(main.pid!, 'SIGKILL')
+    killShell(main)
     await new Promise<void>((resolve) => (main.exitCode !== null || main.signalCode !== null ? resolve() : main.once('exit', () => resolve())))
     const gone = Date.now()
     await until('the server to end', () => !alive(server), FOLLOW_MS + 1_000, details)
