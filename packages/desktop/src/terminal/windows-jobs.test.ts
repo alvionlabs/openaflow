@@ -1,10 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { basename, join } from 'node:path'
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ANSWER_MS, BIRTH_SLACK_MS, CLOSE_MS, createJobControl, helperCommand, type HelperChild, type SpawnHelper } from './windows-jobs.ts'
 
 // A type check only: Node's own spawn, which main passes in, fits SpawnHelper. The `_` name says nothing reads it.
@@ -486,7 +486,9 @@ const server = createServer((s) => s.end()).listen(0, '127.0.0.1', () => {
 
 // Once <Go> exists (when given), starts a 60 s PING with CREATE_BREAKAWAY_FROM_JOB (0x01000000) and
 // CREATE_NO_WINDOW (0x08000000), and writes `failed <win32 error>` or `started <pid>` to <Out>.
-const BREAKAWAY = String.raw`param([string]$Out, [string]$Go)
+// <Wait> is PING's reply timeout: any number works on 127.0.0.1, so each test passes its own, which marks the PING as
+// its own for the cleanup.
+const BREAKAWAY = String.raw`param([string]$Out, [string]$Go, [string]$Wait = '1000')
 while ($Go -and -not (Test-Path $Go)) { Start-Sleep -Milliseconds 50 }
 trap { Set-Content -Path $Out -Value "error $_"; exit 1 }
 Add-Type -TypeDefinition @'
@@ -511,12 +513,22 @@ public static class Brk
     }
 }
 '@
-Set-Content -Path $Out -Value ([Brk]::Try("$env:SystemRoot\System32\PING.EXE -n 60 127.0.0.1"))
+Set-Content -Path $Out -Value ([Brk]::Try("$env:SystemRoot\System32\PING.EXE -n 60 -w $Wait 127.0.0.1"))
 `
 
 describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
   let dir = ''
-  const pids: number[] = []
+  /** Programs this test started and holds a handle for: ended through the handle, and only while they run. */
+  const handles: ChildProcess[] = []
+  /**
+   * Programs this test knows only by ID (detached children, what the stand-in host starts), each with a text that
+   * its command line must hold to be still ours: the test's temp folder name, or its PING's reply timeout.
+   */
+  const recorded: { pid: number; mark: string }[] = []
+  const record = (pid: number, mark = basename(dir)) => void recorded.push({ pid, mark })
+  /** Every mark of every test: no process may still hold one once the file ends. */
+  const marks: string[] = []
+  let pingWait = ''
   const log: string[] = []
   const helpers: ChildProcess[] = []
   const spawnHelper: SpawnHelper = (file, args, options) => {
@@ -531,22 +543,86 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'oaf-jobs-'))
+    pingWait = String(1000 + Math.floor(Math.random() * 900_000))
+    marks.push(basename(dir), ` -w ${pingWait} `)
     writeFileSync(join(dir, 'victim.mjs'), VICTIM)
     writeFileSync(join(dir, 'host.mjs'), HOST)
     writeFileSync(join(dir, 'ported.mjs'), PORTED)
     writeFileSync(join(dir, 'breakaway.ps1'), BREAKAWAY)
   })
-  afterEach(() => {
-    for (const pid of pids.splice(0)) {
+  /**
+   * The command line of each running process, by ID: only the given IDs, or every process. One hidden CIM query.
+   * The same rule as `packages/server/test/owned-pids.ts`, which this package can't import.
+   */
+  const commandLines = (pids?: number[]): Map<number, string> => {
+    const filter = pids ? ` -Filter '${pids.map((pid) => `ProcessId=${Math.trunc(pid)}`).join(' OR ')}'` : ''
+    const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process${filter} | ForEach-Object { [string]$_.ProcessId + [char]9 + $_.CommandLine }`
+    const ps = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+    if (r.status !== 0) throw new Error(`could not read command lines: ${r.error?.message ?? r.stderr}`)
+    const lines = new Map<number, string>()
+    for (const line of r.stdout.split(/\r?\n/)) {
+      const at = line.indexOf('\t')
+      if (at > 0) lines.set(Number(line.slice(0, at)), line.slice(at + 1))
+    }
+    return lines
+  }
+  /**
+   * The recorded programs that run now and are still ours. Once a program ends, Windows can give its ID to another
+   * program; a kill on that ID ends the other program with exit code 1. So a recorded ID is ours only while its
+   * command line holds its mark.
+   */
+  const owned = (list: { pid: number; mark: string }[]) => {
+    const live = list.filter((r) => alive(r.pid))
+    if (live.length === 0) return []
+    const lines = commandLines(live.map((r) => r.pid))
+    return live.filter((r) => lines.get(r.pid)?.includes(r.mark))
+  }
+
+  /** The cleanup: ends what this test started and still runs, and waits for it to end. */
+  const stopTestProcesses = async () => {
+    const ending = handles.splice(0).filter((c) => c.exitCode === null && c.signalCode === null)
+    for (const c of ending) c.kill()
+    const mine = owned(recorded.splice(0))
+    for (const r of mine) {
       try {
-        process.kill(pid)
+        process.kill(r.pid)
       } catch {
-        // already gone
+        // Ended in between.
       }
     }
     for (const h of helpers.splice(0)) h.kill()
+    await waitFor(() => ending.every((c) => c.exitCode !== null || c.signalCode !== null) && owned(mine).length === 0, 'the test programs end')
+  }
+  afterEach(async () => {
+    await stopTestProcesses()
     log.length = 0
     rmSync(dir, { recursive: true, force: true })
+  })
+  afterAll(async () => {
+    // Polled for a few seconds: a program can end a moment after the last cleanup.
+    const left = () => [...commandLines()].filter(([, line]) => marks.some((m) => line.includes(m)))
+    await waitFor(() => left().length === 0, 'no program of this file runs', 5_000).catch(() => {})
+    expect(left()).toEqual([])
+  })
+
+  // A test's program ended (a close, a helper exit, or the test's own kill), and Windows gave its ID to another
+  // program. A stand-in this test holds plays that program.
+  test('the cleanup leaves alone a program that took a recorded ID', async () => {
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
+    const end = () =>
+      Promise.race([
+        new Promise<string>((resolve) => other.once('exit', (code, signal) => resolve(`exit ${code}, signal ${signal}`))),
+        new Promise<string>((resolve) => setTimeout(() => resolve('running'), 1_000)),
+      ])
+    try {
+      await waitFor(() => alive(other.pid!), 'the stand-in starts')
+      record(other.pid!)
+      await stopTestProcesses()
+      expect(await end()).toBe('running')
+    } finally {
+      other.kill()
+    }
   })
 
   const alive = (pid: number) => {
@@ -590,15 +666,15 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
       })
       proc.once('exit', (code) => reject(new Error(`session ${name} exited early: ${code}`)))
     })
-    pids.push(self.pid)
+    handles.push(proc)
     const go = async () => {
       proc.stdin.write('go\n')
       await waitFor(() => existsSync(out) && readFileSync(out, 'utf8').endsWith('}'), `${name} child starts`)
       const child = JSON.parse(readFileSync(out, 'utf8')) as Proc
-      pids.push(child.pid)
+      record(child.pid)
       return child
     }
-    return { self, go }
+    return { self, proc, go }
   }
 
   async function assignTimed(jobs: ReturnType<typeof createJobControl>, id: string, pid: number) {
@@ -658,8 +734,8 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
     const since = Date.now()
     const a = await startSession(name)
     const child = await a.go()
-    process.kill(a.self.pid)
-    await waitFor(() => !alive(a.self.pid), `${name} ends`)
+    a.proc.kill()
+    await waitFor(() => a.proc.exitCode !== null || a.proc.signalCode !== null, `${name} ends`)
     expect(alive(child.pid) && (await portOpen(child.port))).toBe(true)
     return { since, pid: a.self.pid, child }
   }
@@ -760,12 +836,12 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
       }
     })
     const pid = await new Promise<number>((resolve) => answers.push(resolve))
-    pids.push(pid)
+    handles.push(proc)
     const run = async (file: string, ...args: string[]) => {
       const p = new Promise<number>((resolve) => answers.push(resolve))
       proc.stdin.write(JSON.stringify([file, ...args]) + '\n')
       const started = await p
-      pids.push(started)
+      record(started)
       return started
     }
     return { pid, run }
@@ -774,7 +850,7 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
   async function ported(out: string, what: string) {
     await waitFor(() => existsSync(out) && readFileSync(out, 'utf8').endsWith('}'), `${what} is up`)
     const p = JSON.parse(readFileSync(out, 'utf8')) as Proc
-    pids.push(p.pid)
+    record(p.pid)
     return p
   }
 
@@ -797,7 +873,7 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
   }, 60_000)
 
   const ps = `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
-  const psArgs = (out: string, go?: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(dir, 'breakaway.ps1'), out, ...(go ? [go] : [])]
+  const psArgs = (out: string, go?: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(dir, 'breakaway.ps1'), out, go ?? '', pingWait]
   /** The breakaway script's answer; a started PING is left to the cleanup. */
   async function breakawayAnswer(out: string) {
     // PowerShell's Set-Content holds the file locked while it writes: a read then fails with EBUSY, so poll again.
@@ -812,7 +888,7 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
     let answer = ''
     await waitFor(() => (answer = read()) !== '', 'the breakaway try', 30_000)
     const started = /^started (\d+)$/.exec(answer)
-    if (started) pids.push(Number(started[1]))
+    if (started) record(Number(started[1]), ` -w ${pingWait} `)
     return { answer, pid: started ? Number(started[1]) : 0 }
   }
 
@@ -820,7 +896,7 @@ describe.runIf(process.platform === 'win32')('real jobs on Windows', () => {
     const jobs = createJobControl({ spawn: spawnHelper, log: (l) => log.push(l) })
     const [out, go] = [join(dir, 'breakaway.txt'), join(dir, 'go')]
     const held = spawn(ps, psArgs(out, go), { stdio: 'ignore', windowsHide: true })
-    pids.push(held.pid!)
+    handles.push(held)
     expect(await jobs.hold(held.pid!), log.join('\n')).toBe(true)
     writeFileSync(go, '')
     expect((await breakawayAnswer(out)).answer).toBe('failed 5')
