@@ -200,6 +200,14 @@ describe('specifier scanner', () => {
       [`const u = new URL('./a%20b.json', import.meta.url)`, ['./a b.json']],
       // A bad escape decodes to nothing, so the path stays as written.
       [`const u = new URL('./a%zz.json', import.meta.url)`, ['./a%zz.json']],
+      // The URL parser reads a backslash as `/` in a file URL, and folds `.` and `..` segments.
+      [String.raw`const u = new URL('..\\..\\web\\src\\a.ts', import.meta.url)`, ['../../web/src/a.ts']],
+      [String.raw`const u = new URL('.\\b\\c.ts', import.meta.url)`, ['./b/c.ts']],
+      [`const u = new URL('./x/../b.ts', import.meta.url)`, ['./b.ts']],
+      // Out of the module's folder and back into a folder of any name: the path keeps both steps.
+      [`const u = new URL('../m/b.ts', import.meta.url)`, ['../m/b.ts']],
+      [`const u = new URL('../../mm/m/b.ts', import.meta.url)`, ['../../mm/m/b.ts']],
+      [`const u = new URL('./a b.json', import.meta.url)`, ['./a b.json']],
     ]
     for (const [source, expected] of cases) expect(scan(source), source).toEqual(expected)
   })
@@ -221,6 +229,9 @@ describe('specifier scanner', () => {
       `new URL('https://example.com/a.js', import.meta.url)`,
       `new URL('file:///a.js', import.meta.url)`,
       `new URL('/a.js', import.meta.url)`,
+      String.raw`new URL('\\a.js', import.meta.url)`,
+      String.raw`new URL('..\\..\\web\\', import.meta.url)`,
+      `new URL('./b.ts/', import.meta.url)`,
       // A computed URL is most often a runtime path, so it is not an import, and it does not fail.
       `new URL(name, import.meta.url)`,
       'new URL(`./${name}.ts`, import.meta.url)',
@@ -516,6 +527,13 @@ describe('boundary rules', () => {
     `const u = new URL('../../web/src/a.ts', import.meta.url)`,
     `const m = await import(('../../web/src/a.ts'))`,
   ])('a plant of a form the regex scan missed fails, and names it: %s', (source) => {
+    expect(check([file('packages/server/src/zz.test.ts', source)])).toEqual([
+      `packages/server/src/zz.test.ts imports '../../web/src/a.ts': rule (e), a relative import leaves packages/server and lands in packages/web. Import the package by name instead.`,
+    ])
+  })
+
+  test('a URL written with backslashes is checked where the URL parser lands it', () => {
+    const source = String.raw`const u = new URL('..\\..\\web\\src\\a.ts', import.meta.url)`
     expect(check([file('packages/server/src/zz.test.ts', source)])).toEqual([
       `packages/server/src/zz.test.ts imports '../../web/src/a.ts': rule (e), a relative import leaves packages/server and lands in packages/web. Import the package by name instead.`,
     ])

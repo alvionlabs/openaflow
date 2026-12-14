@@ -94,12 +94,8 @@ function loaderOf(callee: unknown): string | undefined {
 const isModuleUrl = (v: unknown): boolean =>
   isNode(v) && v.type === 'MemberExpression' && isNode(v.object) && v.object.type === 'MetaProperty' && isName(v.object.meta, 'import') && isName(v.property, 'url')
 
-/**
- * The file path a relative URL names: no `?query` or `#hash`, and percent-decoded (`a%20b.json` is `a b.json`), as
- * the URL reads it. A bad escape, such as `%zz`, decodes to nothing, so the path stays as written.
- */
-function filePath(url: string): string {
-  const path = url.replace(/[?#].*$/s, '')
+/** A percent-decoded path. A bad escape, such as `%zz`, decodes to nothing, so the path stays as written. */
+function decoded(path: string): string {
   try {
     return decodeURIComponent(path)
   } catch {
@@ -107,16 +103,33 @@ function filePath(url: string): string {
   }
 }
 
+/**
+ * The file path a relative URL names, as the URL parser reads it against the module's folder: `\` is `/`, `.` and
+ * `..` segments fold, the `?query` and `#hash` drop, and the path is percent-decoded (`a%20b.json` is `a b.json`).
+ * Relative to the module, as `./x` or `../x`. A folder keeps its trailing `/`.
+ */
+function filePath(url: string): string {
+  // A stand-in for the module's folders: deeper than any `..` in the URL, so the parser never stops one at the root,
+  // and named apart from every segment of the URL, so `../<name>/` can't land back in the stand-in.
+  let name = 'm'
+  while (decoded(url).includes(name)) name += 'm'
+  const base = `/${`${name}/`.repeat(url.split(/[\\/]/).length + 1)}`
+  const path = decoded(new URL(url, `file://${base}`).pathname)
+  const rel = posix.relative(base, path)
+  const out = rel.startsWith('../') || rel === '..' ? rel : `./${rel}`
+  // `relative` drops the trailing `/` that marks a folder.
+  return path.endsWith('/') && !out.endsWith('/') ? `${out}/` : out
+}
+
 /** The relative specifier of a `new URL(path, import.meta.url)` whose path names a file. Undefined for any other `new`. */
 function urlFile(node: Node): string | undefined {
   const args = node.arguments as unknown[]
   if (!isName(node.callee, 'URL') || args.length !== 2 || !isModuleUrl(args[1])) return undefined
   const text = literal(args[0])
-  // A scheme (`https:`, `file:`) or a leading `/` leaves the module's folder: it names nothing in the repo.
-  if (text === undefined || /^[a-z][a-z\d+.-]*:/i.test(text) || text.startsWith('/')) return undefined
+  // A scheme (`https:`, `file:`) or a leading `/` or `\` leaves the module's folder: it names nothing in the repo.
+  if (text === undefined || /^[a-z][a-z\d+.-]*:/i.test(text) || /^[\\/]/.test(text)) return undefined
   const path = filePath(text)
-  if (posix.extname(path.slice(path.lastIndexOf('/') + 1)) === '') return undefined
-  return /^\.\.?\//.test(path) ? path : `./${path}`
+  return posix.extname(path.slice(path.lastIndexOf('/') + 1)) === '' ? undefined : path
 }
 
 /**

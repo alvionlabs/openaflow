@@ -63,14 +63,15 @@ describe('folder edges', () => {
     expect(edgeList([{ path: `${R}/main/x.ts`, source }, ...stubs(...folders.map((f) => `${f}/x.ts`))])).toEqual(folders.map((f) => `main -> ${f}`))
   })
 
-  test('a URL with a query, a hash, or an escape ends its edge at the file it names', () => {
+  test('a URL with a query, a hash, an escape, or backslashes ends its edge at the file it names', () => {
     const source = [
       "readFileSync(new URL('../b/data.json?v=1', import.meta.url))",
       "readFileSync(new URL('../c/data.json#top', import.meta.url))",
       "readFileSync(new URL('../d/a%20b.json', import.meta.url))",
+      String.raw`readFileSync(new URL('..\\e\\data.json', import.meta.url))`,
     ].join('\n')
-    const other = [`${R}/b/data.json`, `${R}/c/data.json`, `${R}/d/a b.json`]
-    expect([...folderEdges([{ path: `${R}/main/x.ts`, source }], R, specifiers, SELF, other)].flatMap(([from, to]) => [...to.keys()].map((t) => `${from} -> ${t}`))).toEqual(['main -> b', 'main -> c', 'main -> d'])
+    const other = [`${R}/b/data.json`, `${R}/c/data.json`, `${R}/d/a b.json`, `${R}/e/data.json`]
+    expect([...folderEdges([{ path: `${R}/main/x.ts`, source }], R, specifiers, SELF, other)].flatMap(([from, to]) => [...to.keys()].map((t) => `${from} -> ${t}`))).toEqual(['main -> b', 'main -> c', 'main -> d', 'main -> e'])
   })
 
   test('a regex literal with /* in it does not hide the import after it', () => {
