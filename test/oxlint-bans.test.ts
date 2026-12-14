@@ -120,8 +120,8 @@ describe('checkBans on made-up configs', () => {
   })
 
   test('a ban that Oxlint applies where the check expects none fails', () => {
-    // Oxlint matches a `group` without case, and the check's own probe test does, so it can't see that the group
-    // catches the path's probe. The lint run does.
+    // The lint run is the backstop for any place where the check's own matching misses one of Oxlint's: here a
+    // `group` without letter case catches the path's probe on a file that has no path ban.
     const config: Config = { overrides: [ban(['packages/a/src/*.ts'], { patterns: [{ group: ['**/Secret/**'] }] }), ban(['packages/a/README.md'], 'x/secret/x')] }
     expect(check(config, files).problems).toContain(
       'packages/a/src/one-view.ts gets the ban on path x/secret/x, but no override it matches gives it: this check\'s glob matching disagrees with Oxlint\'s.',
@@ -170,6 +170,25 @@ describe('checkBans on made-up configs', () => {
   test('a probe that another ban catches too fails, because dropping its own ban would go unseen', () => {
     const config: Config = { overrides: [ban(['packages/a/**'], 'node:fs', { patterns: [{ regex: '^node:' }] })] }
     expect(check(config, files).problems).toContain('the probe node:fs for path node:fs is also caught by regex ^node:: dropping path node:fs would go unseen.')
+  })
+
+  test('a group catches another ban\'s probe without letter case, as Oxlint does', () => {
+    // Oxlint matches `group` globs without letter case, so `**/SECRET/**` catches `x/secret/x`, the probe of the first
+    // group. Dropping the first group from the -view override would then go unseen.
+    const config: Config = {
+      overrides: [
+        ban(['packages/a/**'], { patterns: [{ group: ['**/secret/**', '**/vault/**'] }, { group: ['**/SECRET/**'] }] }),
+        ban(['packages/a/src/**/*-view.ts'], { patterns: [{ group: ['**/SECRET/**'] }] }),
+      ],
+    }
+    expect(check(config, files).problems).toContain(
+      'the probe x/secret/x for group **/secret/**, **/vault/** is also caught by group **/SECRET/**: dropping group **/secret/**, **/vault/** would go unseen.',
+    )
+  })
+
+  test('a path matches with letter case, as Oxlint does', () => {
+    const config: Config = { overrides: [ban(['packages/a/**'], 'left-pad', 'Left-Pad')] }
+    expect(check(config, files).problems.filter((p) => p.startsWith('the probe'))).toEqual([])
   })
 
   test('a ban shape it does not know fails loudly', () => {

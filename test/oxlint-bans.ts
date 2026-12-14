@@ -48,7 +48,9 @@ function groupBan(group: string[], message?: string): Ban {
   const first = group[0]
   if (first === undefined) throw new Error(`${RULE}: a pattern has an empty group.`)
   const probe = fillGlob(first)
-  const hits = (s: string) => group.some((g) => glob(s, g))
+  // Oxlint matches a `group` without letter case (a path or a regex with it), so a group in other letters still
+  // catches a probe.
+  const hits = (s: string) => group.some((g) => glob(s.toLowerCase(), g.toLowerCase()))
   if (!hits(probe)) throw new Error(`${RULE}: the probe ${probe} does not match its own ${label}.`)
   return { key: label, label, message, probe, hits }
 }
