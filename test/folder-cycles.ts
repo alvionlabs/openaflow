@@ -42,8 +42,9 @@ function resolveFile(target: string, known: Set<string>): string | undefined {
 
 /**
  * Every import between top-level folders of `root` (a repo-relative folder, such as `packages/server/src`): relative
- * imports, and imports of `self` by name through its `exports`. `specifiersOf` lists a file's specifiers. An import
- * within one folder, another package's import, and a relative import that leaves `root` make no edge. A target in
+ * imports, and imports of `self` by name through its `exports`. `specifiersOf` lists a file's specifiers, from its
+ * source and its repo-relative path (the path picks the grammar). An import within one folder, another package's
+ * import, and a relative import that leaves `root` make no edge. A target in
  * `root` that is none of `files` or `otherFiles`, or a name `self` doesn't export, throws, so it can't hide an edge.
  * `otherFiles`: the repo-relative paths of the files under `root` that aren't scanned, such as a `.json` file. An
  * import can reach one, so it can end an edge, but it imports nothing.
@@ -51,7 +52,7 @@ function resolveFile(target: string, known: Set<string>): string | undefined {
 export function folderEdges(
   files: SourceFile[],
   root: string,
-  specifiersOf: (source: string) => string[],
+  specifiersOf: (source: string, path: string) => string[],
   self?: SelfPackage,
   otherFiles: string[] = [],
 ): FolderEdges {
@@ -61,7 +62,7 @@ export function folderEdges(
   for (const file of files) {
     if (!file.path.startsWith(`${root}/`)) continue
     const rel = file.path.slice(root.length + 1)
-    for (const specifier of specifiersOf(file.source)) {
+    for (const specifier of specifiersOf(file.source, file.path)) {
       let target: string
       if (specifier.startsWith('.')) {
         target = posix.normalize(posix.join(posix.dirname(file.path), specifier))

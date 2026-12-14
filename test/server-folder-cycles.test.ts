@@ -53,8 +53,34 @@ describe('folder edges', () => {
       "export type { E } from '../e/x.ts'",
       "const f = () => import('../f/x.ts')",
       "import '../g/x.ts'",
+      "const h = require('../h/x.ts')",
+      "vi.mock('../i/x.ts')",
+      "const j = await vi.importActual('../j/x.ts')",
+      "const k = require.resolve('../k/x.ts')",
+      "const l = new URL('../l/x.ts', import.meta.url)",
     ].join('\n')
-    expect(edgeList([{ path: `${R}/main/x.ts`, source }, ...stubs('a/x.ts', 'b/x.ts', 'c/x.ts', 'd/x.ts', 'e/x.ts', 'f/x.ts', 'g/x.ts')])).toEqual(['main -> a', 'main -> b', 'main -> c', 'main -> d', 'main -> e', 'main -> f', 'main -> g'])
+    const folders = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']
+    expect(edgeList([{ path: `${R}/main/x.ts`, source }, ...stubs(...folders.map((f) => `${f}/x.ts`))])).toEqual(folders.map((f) => `main -> ${f}`))
+  })
+
+  test('a URL with a query, a hash, an escape, or backslashes ends its edge at the file it names', () => {
+    const source = [
+      "readFileSync(new URL('../b/data.json?v=1', import.meta.url))",
+      "readFileSync(new URL('../c/data.json#top', import.meta.url))",
+      "readFileSync(new URL('../d/a%20b.json', import.meta.url))",
+      String.raw`readFileSync(new URL('..\\e\\data.json', import.meta.url))`,
+    ].join('\n')
+    const other = [`${R}/b/data.json`, `${R}/c/data.json`, `${R}/d/a b.json`, `${R}/e/data.json`]
+    expect([...folderEdges([{ path: `${R}/main/x.ts`, source }], R, specifiers, SELF, other)].flatMap(([from, to]) => [...to.keys()].map((t) => `${from} -> ${t}`))).toEqual(['main -> b', 'main -> c', 'main -> d', 'main -> e'])
+  })
+
+  test('a regex literal with /* in it does not hide the import after it', () => {
+    const source = "export const isSep = (s: string) => /[/*]/.test(s)\nimport { a } from '../a/x.ts'\n/** end */"
+    expect(edgeList([{ path: `${R}/main/x.ts`, source }, ...stubs('a/x.ts')])).toEqual(['main -> a'])
+  })
+
+  test('a file that does not parse fails, and names the file', () => {
+    expect(() => edgeList([{ path: `${R}/main/x.ts`, source: "import { a } from '../a/x.ts'\nconst = 1" }, ...stubs('a/x.ts')])).toThrow(/^packages\/server\/src\/main\/x\.ts does not parse: /)
   })
 
   test('a subfolder file counts for its top-level folder, and a root file is its own node', () => {
