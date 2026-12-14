@@ -3,7 +3,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { alive, commandLines, leftRunning, ownedPids, parseLines, runningWith, stopOwned } from './owned-pids.ts'
+import { alive, commandLines, killOwned, leftRunning, ownedPids, parseLines, runningWith, signalOwned, stopOwned, tempToken } from './owned-pids.ts'
 
 // A "stand-in" is a program this test starts and holds the handle of, so its process ID can't go to anyone else. It
 // plays the program that took a recorded ID after the test's own process ended: its command line lacks the token.
@@ -123,6 +123,80 @@ describe('ownedPids', () => {
     const mine = ours()
     await listed(mine)
     expect(ownedPids([mine.pid!], '')).toEqual([])
+  })
+})
+
+describe('tempToken', () => {
+  test("a mkdtemp folder's own name", () => {
+    expect(tempToken(dir)).toBe(token)
+    expect(tempToken(join(tmpdir(), 'openaflow-install-proof-aB3dE9'))).toBe('openaflow-install-proof-aB3dE9')
+  })
+
+  // A cleanup must never match the user's installed app by its path alone: no part of that path is a token.
+  test.each([
+    'C:\\Users\\u\\AppData\\Local\\Programs\\openaflow\\OpenAFlow.exe',
+    'C:\\Users\\u\\AppData\\Local\\Programs\\openaflow',
+    'C:\\Users\\u\\AppData\\Roaming\\OpenAFlow',
+    '/home/u/.config/OpenAFlow',
+    '/opt/OpenAFlow/openaflow',
+    tmpdir(),
+    '',
+  ])('refuses %j: not a mkdtemp folder', (path) => {
+    expect(() => tempToken(path)).toThrow('is not a mkdtemp folder')
+  })
+})
+
+describe('signalOwned', () => {
+  test('signals only the running owned ones, at once, without waiting', async () => {
+    const mine = ours()
+    const other = standIn()
+    await Promise.all([listed(mine), listed(other)])
+    const signalled: number[] = []
+    expect(signalOwned([other.pid!, mine.pid!], token, (pid) => void signalled.push(pid))).toEqual([mine.pid])
+    expect(signalled).toEqual([mine.pid])
+    expect(await endOf(other, 500)).toBe('running')
+  })
+
+  test('a program that now holds a recorded ID is not signalled', async () => {
+    const other = standIn()
+    await listed(other)
+    expect(signalOwned([other.pid!], token)).toEqual([])
+    expect(await endOf(other, 1_000)).toBe('running')
+  })
+
+  test('a kill that throws (the process ended in between) still answers the ID', async () => {
+    const mine = ours()
+    await listed(mine)
+    const kill = (pid: number) => {
+      process.kill(pid)
+      throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
+    }
+    expect(signalOwned([mine.pid!], token, kill)).toEqual([mine.pid])
+  })
+})
+
+describe('killOwned', () => {
+  test('signals a running process that is ours, once', async () => {
+    const mine = ours()
+    await listed(mine)
+    const signalled: number[] = []
+    killOwned(mine.pid!, token, (pid) => void signalled.push(pid))
+    expect(signalled).toEqual([mine.pid])
+  })
+
+  test('throws for a program that now holds the ID, and leaves it running', async () => {
+    const other = standIn()
+    await listed(other)
+    expect(() => killOwned(other.pid!, token)).toThrow(`process ${other.pid} is not this test's`)
+    expect(await endOf(other, 1_000)).toBe('running')
+  })
+
+  test('throws for a process that ended on its own, and signals nothing', async () => {
+    const quick = start([join(dir, 'quick.mjs')])
+    await endOf(quick, 10_000)
+    const signalled: number[] = []
+    expect(() => killOwned(quick.pid!, token, (pid) => void signalled.push(pid))).toThrow(`process ${quick.pid} is not this test's`)
+    expect(signalled).toEqual([])
   })
 })
 
