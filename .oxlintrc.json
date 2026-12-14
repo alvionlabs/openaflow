@@ -2,6 +2,8 @@
   // Oxlint: code lint plus per-file import rules. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint
   // rules". Override globs are relative to this file. When two overrides set the same rule for one file, the later one
   // wins outright (no merge), so a later no-restricted-imports override must repeat every ban that also applies to it.
+  // test/oxlint-bans.test.ts guards this: it lints a planted import per ban and fails when a file loses a ban that an
+  // override it matches gives it. Its NO_FILE_YET lists the globs that match no file yet.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   // Default plugins and the default correctness category stay on.
   "ignorePatterns": [".claude/**", "**/dist/**", "**/release/**", "**/coverage/**"],
@@ -11,6 +13,7 @@
   },
   "overrides": [
     // A later override that sets the same rule replaces it, so the -view override must stay last and repeat every ban.
+    // test/oxlint-bans.test.ts fails on a reorder or a ban that is not repeated.
 
     // (c) Web: only the API clients and the transport itself talk to the API transport.
     {
