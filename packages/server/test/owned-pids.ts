@@ -11,7 +11,9 @@
 // `exitCode` and `signalCode` are both null.
 
 import { spawnSync } from 'node:child_process'
-import { basename, join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
 
 /** Whether a process with this ID runs now. `EPERM`: it runs, and it isn't ours to signal. */
 export const alive = (pid: number): boolean => {
@@ -67,12 +69,23 @@ export function parseLines(text: string, sep: string): Map<number, string> {
 }
 
 /**
- * The token of a folder from `mkdtemp`: its own name, which ends in 6 random characters. No other program's command
- * line holds it, the user's installed app included. Throws for any other folder: its name is no token.
+ * The token of a folder from `mkdtemp`: its own name, which ends in 6 random characters, directly in the OS temp
+ * folder. No other program's command line holds it, the user's installed app included. Throws for any other folder:
+ * a real folder can have such a name too, such as the server's config folder `openaflow-server`. The check compares
+ * strings and reads no disk, so it works on a folder that is already removed. The temp folder counts in both its
+ * spellings, as `TEMP` gives it and as its real path, because Windows CI's `TEMP` can be an 8.3 path.
  */
 export function tempToken(dir: string): string {
   const name = basename(dir)
-  if (!/^[\w.-]+-[A-Za-z0-9]{6}$/.test(name)) throw new Error(`${dir} is not a mkdtemp folder, so its name is no token`)
+  const key = (path: string) => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path))
+  const temps = [tmpdir()]
+  try {
+    temps.push(realpathSync.native(tmpdir()))
+  } catch {
+    // No temp folder on disk: its spelling from the env is enough.
+  }
+  const inTemp = dir !== '' && temps.map(key).includes(key(dirname(dir)))
+  if (!inTemp || !/^[\w.-]+-[A-Za-z0-9]{6}$/.test(name)) throw new Error(`${dir} is not a mkdtemp folder in ${tmpdir()}, so its name is no token`)
   return name
 }
 

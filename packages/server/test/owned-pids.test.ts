@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { alive, commandLines, killOwned, leftRunning, ownedPids, parseLines, runningWith, signalOwned, stopOwned, tempToken } from './owned-pids.ts'
@@ -132,6 +132,13 @@ describe('tempToken', () => {
     expect(tempToken(join(tmpdir(), 'openaflow-install-proof-aB3dE9'))).toBe('openaflow-install-proof-aB3dE9')
   })
 
+  test("a folder in the temp folder's real path counts, and one already removed", () => {
+    // Windows CI's TEMP can be an 8.3 path, and the proofs take the real path of their folder.
+    expect(tempToken(join(realpathSync.native(tmpdir()), 'openaflow-real-exit-Zq81xA'))).toBe('openaflow-real-exit-Zq81xA')
+    rmSync(dir, { recursive: true, force: true })
+    expect(tempToken(dir)).toBe(token)
+  })
+
   // A cleanup must never match the user's installed app by its path alone: no part of that path is a token.
   test.each([
     'C:\\Users\\u\\AppData\\Local\\Programs\\openaflow\\OpenAFlow.exe',
@@ -139,6 +146,14 @@ describe('tempToken', () => {
     'C:\\Users\\u\\AppData\\Roaming\\OpenAFlow',
     '/home/u/.config/OpenAFlow',
     '/opt/OpenAFlow/openaflow',
+    // Real folders whose names end in a hyphen and 6 letters: the server's default config folder on each OS, and a
+    // repo folder. Only a folder directly in the temp folder can be a mkdtemp folder.
+    'C:\\Users\\u\\AppData\\Roaming\\openaflow-server',
+    '/home/u/.config/openaflow-server',
+    '/Users/u/Library/Application Support/openaflow-server',
+    'E:\\alvionlabs\\pod-review',
+    join(tmpdir(), 'nested', 'openaflow-harness-aB3dE9'),
+    join(homedir(), 'openaflow-harness-aB3dE9'),
     tmpdir(),
     '',
   ])('refuses %j: not a mkdtemp folder', (path) => {
