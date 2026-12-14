@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFailed, test } from 'vitest'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const MAIN = join(here, 'main.ts')
@@ -52,8 +52,20 @@ const exitOf = (c: ChildProcess): Promise<number | null> =>
 let tmp: string
 let child: ChildProcess | undefined
 
-/** Starts main.ts on temp folders and resolves once it logs its listening line. */
-const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Promise<{ child: ChildProcess; api: number; out: () => string }> => {
+/** A started process's output so far, and a promise that resolves once all of it is in. */
+type Followed = { out: () => string; closed: Promise<void> }
+type Booted = Followed & { child: ChildProcess; api: number }
+
+/** Collects both of the child's output streams from now on. */
+const follow = (c: ChildProcess): Followed => {
+  let text = ''
+  c.stdout!.on('data', (d) => (text += String(d)))
+  c.stderr!.on('data', (d) => (text += String(d)))
+  return { out: () => text, closed: new Promise((resolve) => c.once('close', () => resolve())) }
+}
+
+/** Starts main.ts on temp folders and resolves once it logs its listening line. Any later failure prints its output. */
+const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Promise<Booted> => {
   const api = await freePort()
   const web = await freePort()
   const env: NodeJS.ProcessEnv = { ...process.env }
@@ -73,16 +85,12 @@ const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Pr
     windowsHide: true,
   })
   child = c // so teardown kills it even if boot fails
-  let text = ''
-  const out = () => text
+  const f = follow(c)
+  onTestFailed(() => console.error(`main.ts (pid ${c.pid}, exit code ${c.exitCode}, signal ${c.signalCode}) wrote:\n${f.out()}`))
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${text}`)),
-      BOOT_MS,
-    )
-    const onData = (d: unknown) => {
-      text += String(d)
-      if (text.includes(`openaflow API listening on http://127.0.0.1:${api}`)) {
+    const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${f.out()}`)), BOOT_MS)
+    const onData = () => {
+      if (f.out().includes(`openaflow API listening on http://127.0.0.1:${api}`)) {
         clearTimeout(timer)
         resolve()
       }
@@ -91,10 +99,17 @@ const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Pr
     c.stderr!.on('data', onData)
     c.once('exit', () => {
       clearTimeout(timer)
-      reject(new Error(`exited before listening:\n${text}`))
+      reject(new Error(`exited before listening:\n${f.out()}`))
     })
   })
-  return { child: c, api, out }
+  return { child: c, api, ...f }
+}
+
+/** Expects the process still running. If it exited, the failure names its exit code and holds all its output. */
+const expectUp = async (b: Followed & { child: ChildProcess }) => {
+  if (b.child.exitCode === null && b.child.signalCode === null) return
+  await b.closed
+  expect.fail(`the server exited (code ${b.child.exitCode}, signal ${b.child.signalCode}). Its output:\n${b.out()}`)
 }
 
 beforeEach(() => {
@@ -199,7 +214,7 @@ describe('the dev entry', () => {
     b.child.on('message', (m) => messages.push(m))
     b.child.send({ type: 'openaflow:stop' })
     await new Promise((r) => setTimeout(r, 3000))
-    expect(b.child.exitCode).toBeNull()
+    await expectUp(b)
     expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
     expect(messages).toEqual([])
   }, 60_000)
@@ -209,7 +224,7 @@ describe('the dev entry', () => {
     const b = await boot({ env: { OPENAFLOW_PARENT_PID: String(gone) } })
     child = b.child
     await new Promise((r) => setTimeout(r, 3000))
-    expect(b.child.exitCode).toBeNull()
+    await expectUp(b)
     expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
   }, 60_000)
 
@@ -218,6 +233,16 @@ describe('the dev entry', () => {
     expect(code).toBe(1)
     expect(text).toContain('openaflow: OPENAFLOW_API_PORT')
     expect(text).not.toContain('listening')
+  }, 60_000)
+})
+
+describe('the up check', () => {
+  test('a process that exited fails it, with its exit code and its output', async () => {
+    const c = spawn(process.execPath, ['-e', "console.log('last words'); process.exitCode = 3"], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    child = c
+    const f = follow(c)
+    await f.closed
+    await expect(expectUp({ child: c, ...f })).rejects.toThrow(/code 3, signal null\)\. Its output:\n[\s\S]*last words/)
   }, 60_000)
 })
 
