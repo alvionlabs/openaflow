@@ -45,7 +45,10 @@ describe('view proxy', () => {
   beforeAll(async () => {
     api = createHttpServer((req, res) => {
       seen.push(req.url ?? '')
-      if (req.url?.startsWith('/view')) {
+      if (req.url?.startsWith('/view/gone')) {
+        res.writeHead(404, { 'Content-Type': 'application/json', 'Content-Security-Policy': VIEW_CSP, 'Cache-Control': 'no-store' })
+        res.end('{"error":"not found"}')
+      } else if (req.url?.startsWith('/view')) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': VIEW_CSP, 'Cache-Control': 'no-store' })
         res.end('<p>view page</p>')
       } else if (req.url === '/api/health') {
@@ -95,6 +98,21 @@ describe('view proxy', () => {
   test('sends /view itself to the API, so it never falls through to the page', async () => {
     const res = await fetch(`${base}/view`)
     expect(await res.text()).toBe('<p>view page</p>')
+  })
+
+  test('sends /view with a query to the API', async () => {
+    seen.length = 0
+    const res = await fetch(`${base}/view?x=1`)
+    expect(await res.text()).toBe('<p>view page</p>')
+    expect(seen).toEqual(['/view?x=1'])
+  })
+
+  test("passes a /view/ 404's CSP through unchanged, with no X-Frame-Options", async () => {
+    const res = await fetch(`${base}/view/gone`)
+    expect(res.status).toBe(404)
+    expect(await res.text()).toBe('{"error":"not found"}')
+    expect(res.headers.get('content-security-policy')).toBe(VIEW_CSP)
+    expect(res.headers.get('x-frame-options')).toBeNull()
   })
 
   test('leaves a path that only starts with /view, such as /viewer, to the page', async () => {
