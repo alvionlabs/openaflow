@@ -4,7 +4,8 @@ _Generated: 2026-12-15 · Status: active_
 
 Port base: 3300
 
-<!-- autopilot-run: started=2026-12-15T08:59:12Z sprints=0 waves=0 -->
+<!-- autopilot-run: started=2026-12-15T08:59:12Z sprints=1 waves=2 -->
+
 
 ## Goal
 Read a run's workflow files inside OpenAFlow: the plan report, design drafts, research, the plan doc, and sprint docs. Today the report is only a path in the hand-back, and the human opens it in another app. A Files tab lists the files of a run, a viewer screen shows one file in a sandboxed frame, and the plan-complete card has an **Open report** button.
@@ -94,7 +95,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| file-viewer | The view route, the run files, the Files tab, the viewer screen, and Open report, with docs | planned | — |
+| file-viewer | The view route, the run files, the Files tab, the viewer screen, and Open report, with docs | done | — |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
