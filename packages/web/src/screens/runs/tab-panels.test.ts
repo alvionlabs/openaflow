@@ -3,6 +3,7 @@ import { buildFixPipeline, buildPipeline, buildRepoModel, listRuns, type AgentRu
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
+import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { DESKTOP_TERMINAL, nextSteps, type NextItem } from './flow/next-step.ts'
 import { RunsScreen } from './RunsScreen.tsx'
@@ -334,5 +335,21 @@ describe('terminal tab on the screen', () => {
     expect(webEnded).toContain('class="term-note"')
     expect(text(webEnded)).toContain('Ended · Claude exited')
     expect(text(webEnded).split(DESKTOP_TERMINAL).length - 1).toBe(1)
+  })
+})
+
+describe('files tab panel', () => {
+  it('lists links under headings, or says there are no files', () => {
+    const repo = chess([(f) => void (f['pod-docs/reports/sparring-ladder.html'] = '<p>done</p>')])
+    const html = renderToStaticMarkup(createElement(FilesTab, { repo, run: runOf(repo) }))
+    expect(html).toMatch(/<h3 class="files-head" id="([^"]+)">Report<\/h3>/)
+    expect(html).toContain('<a class="files-row" href="#/chess/sparring-ladder/file/reports%2Fsparring-ladder.html"><span class="files-name">sparring-ladder.html</span><span class="files-path">pod-docs/reports/sparring-ladder.html</span></a>')
+    expect(html).not.toContain('No files yet.')
+
+    // A plan with no files listed (the server sent no `stateFiles`) says so.
+    const bare = chess([], { model: { ...chess().model, stateFiles: [] } })
+    const empty = renderToStaticMarkup(createElement(FilesTab, { repo: bare, run: runOf(bare) }))
+    expect(empty).toContain('No files yet.')
+    expect(empty).not.toContain('files-row')
   })
 })
