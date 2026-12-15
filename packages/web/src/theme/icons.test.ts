@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Icon, ICON_NAMES, type IconName } from './icons.tsx'
 
-const NAMES: IconName[] = ['plus', 'more', 'check', 'chevron-right', 'chevron-down', 'arrow-up', 'arrow-right', 'folder', 'close', 'dot', 'circle', 'alert', 'blocked', 'fast-forward', 'pause', 'document', 'external']
+const NAMES: IconName[] = ['plus', 'more', 'check', 'chevron-right', 'chevron-down', 'arrow-up', 'arrow-right', 'folder', 'close', 'dot', 'circle', 'alert', 'blocked', 'fast-forward', 'pause', 'document', 'external', 'back']
 
 const render = (name: IconName) => renderToStaticMarkup(createElement(Icon, { name }))
 
@@ -69,9 +69,13 @@ describe('the plus fills its box', () => {
 
 describe('icon names', () => {
   const paths = (name: IconName) => [...render(name).matchAll(/<path d="([^"]*)"/g)].map((m) => m[1])
-  it('lists document and external', () => {
+  it('lists document, external and back', () => {
     expect(ICON_NAMES).toContain('document')
     expect(ICON_NAMES).toContain('external')
+    expect(ICON_NAMES).toContain('back')
+  })
+  it('back is the left chevron of the file-viewer look draft (question 2, option a), 1 px to the right', () => {
+    expect(paths('back')).toEqual(['M11 3 6 8l5 5'])
   })
   it('document is a page with a folded corner and two lines, as in the file-viewer look draft', () => {
     expect(paths('document')).toEqual(['M4 1.75h5.5L12.5 4.75v9.5h-8.5z', 'M6.5 8h4M6.5 10.5h4'])
