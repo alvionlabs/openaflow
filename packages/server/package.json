@@ -17,9 +17,11 @@
     "@hono/node-server": "^2.1.5",
     "@openaflow/model": "workspace:*",
     "chokidar": "^5.0.0",
-    "hono": "^4.13.13"
+    "hono": "^4.13.13",
+    "markdown-it": "^14.3.3"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15"
   }

@@ -43,6 +43,7 @@ import { createTerminalChannel } from './sessions/terminal-channel.ts'
 import { createToolFinder } from './tools/tool-finder.ts'
 import { claudeDir, transcriptDays } from './board/transcript-files.ts'
 import { createBoardWatcher } from './board/watcher.ts'
+import { createViewLinks } from './http/view-links.ts'
 import { createWebApp } from './http/web-app.ts'
 import { createWorkflowResolver } from './repos/workflow-resolver.ts'
 
@@ -182,6 +183,8 @@ export async function startServer(
 
   // Every action is counted while it runs, so Ctrl+C can wait for it.
   const work = createWorkTracker()
+  // One map of view ids per start, outside the app: a restart ends every id.
+  const views = createViewLinks()
 
   const buildApp = (port: number) =>
     createApp({
@@ -193,6 +196,7 @@ export async function startServer(
       tools,
       screens: createScreenRoutes({ store: sessions, configDir }),
       settings: createSettingsRead(settingsDeps()),
+      views,
       addRepo: (p) => addRepo(configFile, p, platform),
       timeline: createTimelineSource({ board: () => watcher.board(), ...settings, now: Date.now }).timeline,
       actions: new Hono()

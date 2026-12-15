@@ -2,10 +2,10 @@ import { EventEmitter } from 'node:events'
 import { cpSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Board } from '@openaflow/model'
-import type { FSWatcher } from 'chokidar'
+import { watch as chokidarWatch, type FSWatcher } from 'chokidar'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createBoardService, type BoardService } from './board-service.ts'
 import type { GhReader } from '../github/gh.ts'
@@ -653,6 +653,77 @@ describe('board watcher', () => {
     expect(keep('workflows/claude-pod/workflow.json.bak', false)).toBe(false)
     expect(keep('workflows/claude-pod/other.json', false)).toBe(false)
     expect(keep('workflows/claude-pod/state/notes.txt', false)).toBe(false)
+  })
+
+  test('view files rebuild', async () => {
+    const repo = await realpath(copyFixture('chess-web'))
+    await register(repo)
+    const { service: svc, quiet } = tracked(service())
+    let builds = 0
+    const counting: BoardService = { build: () => (builds++, svc.build()), refreshGh: svc.refreshGh }
+    // Every event a watch passes on schedules a rebuild, so the paths it passes on show what rebuilds.
+    const passed: string[] = []
+    const watch = ((dir: string, opts: Parameters<typeof chokidarWatch>[1]) => {
+      const w = chokidarWatch(dir, opts)
+      w.on('all', (_event, p) => passed.push(resolve(p)))
+      return w
+    }) as typeof chokidarWatch
+    watcher = createBoardWatcher({ service: counting, configFile, portsDir, claudeDir, tickMs: 1e9, watch })
+    await watcher.start()
+    // An event's build starts one quiet spell after it, so wait that long before waiting for quiet.
+    const settle = async () => {
+      await sleep(DEBOUNCE_MS + 200)
+      await quiet(800)
+    }
+    // Folders always count, so they are made first, and only the files below are counted.
+    await mkdir(join(repo, 'pod-docs', 'reports', 'x'), { recursive: true })
+    await settle()
+
+    let before = builds
+    await writeFile(join(repo, 'pod-docs', 'reports', 'x.html'), '<p>report</p>')
+    await until(() => builds > before)
+    await settle()
+    // A file in a subfolder of reports/ gives none. A kept file written after it marks when its event would have come;
+    // counting builds instead would also count a late event of the earlier write on a busy machine.
+    const jpg = join(repo, 'pod-docs', 'reports', 'x', 'a.jpg')
+    const fence = join(repo, 'pod-docs', 'reports', 'y.html')
+    await writeFile(jpg, 'jpg')
+    await sleep(500)
+    await writeFile(fence, '<p>later</p>')
+    await until(() => passed.includes(fence))
+    await sleep(500)
+    expect(passed).not.toContain(jpg)
+    expect(passed).toContain(join(repo, 'pod-docs', 'reports', 'x.html'))
+  }, 60_000)
+
+  test('view files rebuild: the files each watch keeps', async () => {
+    const repo = await realpath(copyFixture('chess-web'))
+    await register(repo)
+    const targets = watchTargets(await service().build(), { configFile, portsDir, claudeDir })
+    const keeper = (dir: string) => {
+      const target = targets.find((t) => t.dir === dir)!
+      return (rel: string, isDir: boolean | undefined = false) => target.keep(join(dir, ...rel.split('/')), isDir)
+    }
+    const pod = keeper(join(repo, 'pod-docs'))
+    const flow = keeper(join(repo, '.openaflow'))
+    const state = 'workflows/claude-pod/state'
+    for (const folder of ['reports', 'design-drafts', 'research']) {
+      for (const name of ['x.html', 'a.png', 'a b.webp', 'notes.txt']) {
+        expect(pod(`${folder}/${name}`)).toBe(true)
+        expect(flow(`${state}/${folder}/${name}`)).toBe(true)
+      }
+      // A file in a subfolder, and one in another folder, are dropped.
+      expect(pod(`${folder}/x/a.jpg`)).toBe(false)
+      expect(flow(`${state}/${folder}/x/a.jpg`)).toBe(false)
+    }
+    for (const rel of ['x.html', 'ideas/x.html', 'plans/x.html', 'reports.html']) expect(pod(rel)).toBe(false)
+    // Only a workflow's own state folder counts, not one at another depth.
+    for (const rel of ['workflows/claude-pod/reports/x.html', `${state}/x.html`, 'reports/x.html', 'workflows/reports/x.html', `${state}/plans/x.html`]) {
+      expect(flow(rel)).toBe(false)
+    }
+    expect(flow(`${state}/nested/reports/x.html`)).toBe(false)
+    expect(flow('workflows/claude-pod/other/reports/x.html')).toBe(false)
+    expect(flow('other/claude-pod/state/reports/x.html')).toBe(false)
   })
 
   test('.openaflow appears', async () => {

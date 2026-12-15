@@ -131,7 +131,7 @@ describe('runs screen', () => {
     // Tabs follow the card, all closed, with no panel. The flow replaced the Plan tab.
     expect(html.indexOf('class="tabs"')).toBeGreaterThan(html.indexOf('next-step'))
     const tabs = tabsOf(html)
-    expect(tabs.map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+    expect(tabs.map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
     expect(tabs.every((t) => t.expanded === 'false')).toBe(true)
     expect(html).not.toMatch(/tab-panel/)
     // No `live` chip anywhere, and no top bar.
@@ -171,7 +171,7 @@ describe('runs screen', () => {
   it('remembered tab', () => {
     // A `plan` stored before the Plan tab went away opens nothing.
     const plan = render({ repo: chess([onlyQueue()]), tab: 'plan' })
-    expect(tabsOf(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+    expect(tabsOf(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
     expect(tabsOf(plan.html).every((t) => t.expanded === 'false')).toBe(true)
     expect(plan.html).not.toMatch(/tab-slot|tab-panel/)
     // A stored waiting tab opens the Waiting panel.
@@ -191,6 +191,15 @@ describe('runs screen', () => {
     expect(tabsOf(fix.html).find((t) => t.label === 'Log')?.expanded).toBe('true')
     expect(fix.html).toMatch(/log-tab/)
     expect(tabsOf(fix.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+
+    // A stored Files tab opens the Files panel on a plan run: the plan doc is always a file. On a plan-less
+    // row or a one-off run it reads closed.
+    const files = render({ repo: chess([onlyQueue()]), tab: 'files' })
+    expect(tabsOf(files.html).find((t) => t.label === 'Files')?.expanded).toBe('true')
+    expect(files.html).toMatch(/id="tab-files"[^>]*><div class="tab-panel files-tab">/)
+    expect(files.html).toMatch(/<a class="files-row" href="#\/chess\/sparring-ladder\/file\/plans%2Fsparring-ladder\.md">/)
+    expect(render({ repo: chess(), run: row, tab: 'files' }).html).not.toMatch(/tab-files|files-tab/)
+    expect(tabsOf(render({ repo: chess([], { claims: [claim] }), plan: name, tab: 'files' }).html).some((t) => t.label === 'Files')).toBe(false)
   })
 
   it('wave board view', () => {

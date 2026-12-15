@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>file-viewer: how it fits together</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #666; --border: #eaeaea; --surface: #fafafa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #ededed; --muted: #a1a1a1; --border: #262626; --surface: #0a0a0a; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Geist", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { max-width: 80ch; }
+.muted { color: var(--muted); }
+code { font-family: "Geist Mono", monospace; font-size: 13px; }
+.goal { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+.diagram { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); overflow-x: auto; }
+ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+<h1>In-app file viewer: how it fits together</h1>
+<p class="muted">Plan <code>file-viewer</code> · 2026-12-15 · <a href="../plans/file-viewer.md">plan doc</a> · <a href="file-viewer-look.html">look picks</a> (1 b, 2 a, 3 a without row dividers)</p>
+
+<div class="goal">
+<p><b>Goal:</b> read a run's workflow files inside OpenAFlow: the plan report, design drafts, research, the plan doc, and sprint docs. A Files tab lists them. A viewer screen shows one file in a sandboxed frame. The plan-complete card gets <b>Open report</b>.</p>
+<p><b>One sprint, two waves:</b> wave 1 builds the view route, Markdown rendering, and the headers. Wave 2 builds the run files list, the Files tab, the viewer screen, and Open report.</p>
+</div>
+
+<h2>Parts</h2>
+<table>
+<thead><tr><th>Part</th><th>New or changed</th><th>Where</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td>Run files</td><td>new</td><td><code>packages/model</code></td><td>Lists a plan run's files by kind (Report, Design, Research, Plan), from the Board's data. Pure.</td></tr>
+<tr><td>Repo file list</td><td>changed</td><td><code>packages/server/src/repos</code></td><td>Adds the names of <code>reports/</code>, <code>design-drafts/</code>, and <code>research/</code> files to the repo files.</td></tr>
+<tr><td>View links</td><td>new</td><td><code>packages/server/src/http/routes</code></td><td><code>POST /api/view</code> (token) returns a view id for one repo's state folder, kept in memory until the server stops.</td></tr>
+<tr><td>View route</td><td>new</td><td><code>packages/server/src/http</code></td><td><code>GET /view/&lt;id&gt;/&lt;path&gt;</code>: real-path check, Markdown to HTML, sandbox and frame headers, 404 for anything else.</td></tr>
+<tr><td>Web app headers</td><td>changed</td><td><code>packages/server/src/http</code>, Vite config</td><td><code>frame-ancestors 'none'</code> stays on every answer except <code>/view/</code>.</td></tr>
+<tr><td>Files tab</td><td>new</td><td><code>packages/web/src/screens/runs</code></td><td>The run's files grouped by kind, with no row dividers. A click opens the viewer.</td></tr>
+<tr><td>Viewer screen</td><td>new</td><td><code>packages/web/src/screens</code></td><td>A hash route: a 200 px file rail, the frame, a back link, Open in browser. The rail stacks at ≤ 820 px.</td></tr>
+<tr><td>Plan-complete card</td><td>changed</td><td><code>packages/model</code>, <code>packages/web/src/screens/runs/flow</code></td><td>Gets <b>Open report</b> when the report exists.</td></tr>
+<tr><td>Desktop link rule</td><td>changed (if needed)</td><td><code>packages/desktop/src/window</code></td><td><code>http(s)</code> links from the frame open in the OS browser. A frame navigation off the server's origin is denied.</td></tr>
+</tbody>
+</table>
+
+<h2>How they connect</h2>
+<div class="diagram"><pre class="mermaid">
+flowchart LR
+  RepoFiles[Repo file list] -->|file names| Model[Run files]
+  Model -->|files by kind| Tab[Files tab]
+  Model -->|report exists| Card[Plan-complete card]
+  Tab -->|open file| Viewer[Viewer screen]
+  Card -->|open report| Viewer
+  Viewer -->|repoId, stateDir + token| Links[View links]
+  Viewer -->|iframe src /view/id/path| Route[View route]
+  Route -->|real-path check| Disk[(State folder)]
+  Viewer -->|Open in browser| OS[OS browser]
+  OS -->|/view/id/path| Route
+</pre></div>
+
+<h2>Main flow: open the report of a finished plan</h2>
+<div class="diagram"><pre class="mermaid">
+sequenceDiagram
+  actor H as Human
+  participant W as Web page
+  participant S as Server
+  participant F as Frame (sandboxed)
+  H->>W: Open report on the plan-complete card
+  W->>S: POST /api/view {repoId, stateDir} with token
+  S-->>W: {id}
+  W->>W: go to the viewer route, file reports/plan.html
+  W->>F: src = /view/id/reports/plan.html
+  F->>S: GET /view/id/reports/plan.html (no token)
+  S-->>F: the file, CSP sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox, frame-ancestors = app origin
+  F->>S: GET /view/id/reports/plan/add-1200.jpg
+  S-->>F: the image
+  H->>F: click a GitHub link
+  F->>H: opens in the OS browser
+</pre></div>
+
+<h2>Data</h2>
+<p>Nothing is written to disk. The server keeps view ids in memory: an id points to one repo's real state folder. The same folder gets the same id while the server runs, and every id ends when the server stops. The Board carries file names only. Files are read from disk at each request and never cached.</p>
+
+<h2>Open question</h2>
+<ul><li>After you answer the plan-complete hand-back, the finished plan leaves the runs list, and its Files tab goes with it. This plan does not cover reading files after that point.</li></ul>
+</main>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', fontFamily: 'Geist, system-ui, sans-serif' });
+</script>
+</body>
+</html>

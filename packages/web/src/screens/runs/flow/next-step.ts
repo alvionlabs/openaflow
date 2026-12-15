@@ -2,7 +2,7 @@
 // that waits on you. The rules are the model's (`nextStepItems`, next-steps.ts), which the desktop shell's toasts read
 // too; this file adds the page's chips and the card's terminal parts. Pure; the card and the tab only render these.
 
-import { nextStepItems, START_DETAIL, type BoardRepo, type NextStepItem, type RunSummary } from '@openaflow/model'
+import { nextStepItems, PLAN_DONE_TITLE, START_DETAIL, type BoardRepo, type NextStepItem, type RunSummary } from '@openaflow/model'
 import { waitingRows, type WaitingRow } from '../waiting/queue-view.ts'
 import { kindChip } from '../waiting/waiting-tab.ts'
 import type { Chip } from '../runs-view.ts'
@@ -16,6 +16,8 @@ export {
   hostedResumable,
   NOTHING_TITLE,
   PENDING_DETAIL,
+  PLAN_DONE_DETAIL,
+  PLAN_DONE_TITLE,
   RUNNING_TITLE,
   START_DETAIL,
   START_TITLE,
@@ -96,4 +98,28 @@ export function codeParts(text: string): { code: boolean; text: string }[] {
   }
   if (at < text.length) out.push({ code: false, text: text.slice(at) })
   return out
+}
+
+/** One button of the card's button row, in order. Open report is a link to the viewer hash (`href`). */
+export type CardButton =
+  | { kind: 'report'; href: string; primary: boolean; small: boolean }
+  | { kind: 'answer' | 'merge' | 'open-terminal'; primary: boolean; small: boolean }
+
+/**
+ * The card's button row, in order (sprint file-viewer §10). The hand-back card (`PLAN_DONE_TITLE`, still an Answer):
+ * Open report first, primary and small, then Answer small. Any other card: its own button stays primary, then Open
+ * report small. A reply's own buttons are its panel's rows, so its row holds Open report alone. No report: today's buttons.
+ */
+export function cardButtons(card: NextItem, terminals: boolean): CardButton[] {
+  const a = card.action
+  const own = a.kind === 'answer' || a.kind === 'merge' ? a.kind : cardTerminal(card, terminals).openTerminal ? 'open-terminal' : undefined
+  const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: true, small: false }]
+  if (card.report === undefined) return ownButtons
+  if (a.kind === 'answer' && card.title === PLAN_DONE_TITLE) {
+    return [
+      { kind: 'report', href: card.report, primary: true, small: true },
+      { kind: 'answer', primary: false, small: true },
+    ]
+  }
+  return [...ownButtons, { kind: 'report', href: card.report, primary: false, small: true }]
 }

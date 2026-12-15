@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { MAX_DOC_BYTES, readRepoFiles } from './repo-files.ts'
+import { MAX_DOC_BYTES, MAX_VIEW_BYTES, readRepoFiles } from './repo-files.ts'
+import { readViewFile, VIEW_TYPES } from './view-files.ts'
 
 let repo: string
 
@@ -32,6 +33,8 @@ describe('reads only pod docs', () => {
       // The decisions (for the staging merge target) and the research reports (for the flow's Research step).
       'pod-docs/decisions.md',
       'pod-docs/research/folder-picker.md',
+      // Any file directly in research/ is listed by name (see 'view file names').
+      'pod-docs/research/folder-picker.html',
     ]
     for (const rel of wanted) await put(rel, `# ${rel}\n`)
 
@@ -47,7 +50,6 @@ describe('reads only pod docs', () => {
       'pod-docs/sprints/archive/2025/x.md',
       'pod-docs/sprints/x.markdown',
       'docs/plans/x.md',
-      'pod-docs/research/folder-picker.html',
       'pod-docs/research/archive/old.md',
     ]
     for (const rel of unwanted) await put(rel, 'nope')
@@ -238,7 +240,7 @@ describe('workflow state folders', () => {
     await putState('.openaflow/workflows/other-2/state')
     await write('.openaflow/workflows/claude-pod/workflow.json', '{"source":"claude-pod","version":"0.11.10"}\n')
     // Outside the state file set: not read.
-    for (const rel of ['features.md', 'plans/deep/x.md', 'research/archive/old.md', 'research/r.html', 'notes.txt']) {
+    for (const rel of ['features.md', 'plans/deep/x.md', 'research/archive/old.md', 'notes.txt']) {
       await write(`.openaflow/workflows/claude-pod/state/${rel}`, 'nope')
     }
     await write('.openaflow/workflows/claude-pod/other.json', 'nope')
@@ -397,5 +399,140 @@ describe('workflow state folders', () => {
       '.openaflow/workflows/claude-pod/': '',
       [`${state}/research/b.md`]: '',
     })
+  })
+})
+
+describe('view files', () => {
+  // Every path here comes from the resolved temp root (pod-docs/known-issues/temp-paths-resolve-differently.md).
+  let base: string
+  let repoDir: string
+
+  beforeEach(async () => {
+    base = await realpath(await mkdtemp(join(tmpdir(), 'openaflow-r1-repo-')))
+    repoDir = join(base, 'repo')
+    await mkdir(repoDir)
+  })
+
+  afterEach(async () => {
+    await rm(base, { recursive: true, force: true })
+  })
+
+  async function write(rel: string, text: string | Buffer, root = repoDir): Promise<void> {
+    const full = join(root, ...rel.split('/'))
+    await mkdir(join(full, '..'), { recursive: true })
+    await writeFile(full, text)
+  }
+
+  const linkDir = (target: string, at: string) => symlink(target, at, process.platform === 'win32' ? 'junction' : 'dir')
+
+  /** The view files of one state folder, relative to it: reports, drafts of any type, and research pages. */
+  const VIEW = ['reports/x.html', 'design-drafts/x-look.html', 'design-drafts/a.png', 'research/x.html', 'reports/a b.html', 'reports/notes.txt']
+
+  /** Files near the view files that are not listed: subfolders, and other state folders. */
+  const NESTED = ['reports/x/a.jpg', 'reports/x/index.html', 'design-drafts/old/a.png', 'research/archive/x.html', 'ideas/x.html', 'x.html']
+
+  test('view file names', async () => {
+    for (const rel of [...VIEW, ...NESTED]) await write(`pod-docs/${rel}`, `<p>${rel}</p>`)
+    await write('pod-docs/plans/p.md', 'plan')
+    const files = await readRepoFiles(repoDir)
+    const expected: Record<string, string> = { 'pod-docs/plans/p.md': 'plan' }
+    // Keyed with '' and never read.
+    for (const rel of VIEW) expected[`pod-docs/${rel}`] = ''
+    expect(files).toEqual(expected)
+  })
+
+  test('view file names: empty and missing folders give no keys', async () => {
+    await write('pod-docs/plans/p.md', 'plan')
+    await mkdir(join(repoDir, 'pod-docs', 'reports'))
+    await mkdir(join(repoDir, 'pod-docs', 'design-drafts', 'only-a-folder'), { recursive: true })
+    expect(await readRepoFiles(repoDir)).toEqual({ 'pod-docs/plans/p.md': 'plan' })
+  })
+
+  test('view file names in workflows', async () => {
+    for (const name of ['claude-pod', 'other-2']) {
+      for (const rel of [...VIEW, ...NESTED]) await write(`.openaflow/workflows/${name}/state/${rel}`, rel)
+    }
+    // pod-docs is not read once .openaflow is a folder.
+    for (const rel of VIEW) await write(`pod-docs/${rel}`, rel)
+    const files = await readRepoFiles(repoDir)
+    const expected: Record<string, string> = { '.openaflow/': '' }
+    for (const name of ['claude-pod', 'other-2']) {
+      expected[`.openaflow/workflows/${name}/`] = ''
+      for (const rel of VIEW) expected[`.openaflow/workflows/${name}/state/${rel}`] = ''
+    }
+    expect(files).toEqual(expected)
+  })
+
+  test('view file guards', async (ctx) => {
+    // A folder named like a file, and an image one byte over its cap.
+    await mkdir(join(repoDir, 'pod-docs', 'reports', 'x.html'), { recursive: true })
+    await write('pod-docs/design-drafts/big.png', Buffer.alloc(MAX_VIEW_BYTES + 1))
+    // A research/ folder linked out of the repo: its entries are plain files, so only the real path keeps them out.
+    await write('out/reports/secret.html', 'secret', base)
+    await mkdir(join(repoDir, 'pod-docs'), { recursive: true })
+    await linkDir(join(base, 'out', 'reports'), join(repoDir, 'pod-docs', 'research'))
+    await write('pod-docs/plans/p.md', 'plan')
+    expect(MAX_VIEW_BYTES).toBe(20 * 1024 * 1024)
+    expect(await readRepoFiles(repoDir)).toEqual({ 'pod-docs/plans/p.md': 'plan' })
+
+    // A file link out of the repo.
+    await write('secret.png', 'secret', base)
+    try {
+      await symlink(join(base, 'secret.png'), join(repoDir, 'pod-docs', 'design-drafts', 'linked.png'), 'file')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EPERM') ctx.skip('this machine cannot make file symlinks')
+      throw err
+    }
+    expect(await readRepoFiles(repoDir)).toEqual({ 'pod-docs/plans/p.md': 'plan' })
+  })
+
+  test('view file guards: a reports/ folder linked out of the repo is skipped, one linked inside is listed', async () => {
+    await write('out/secret.html', 'secret', base)
+    await mkdir(join(repoDir, 'pod-docs'), { recursive: true })
+    await linkDir(join(base, 'out'), join(repoDir, 'pod-docs', 'reports'))
+    await write('kept/a.png', 'png')
+    await linkDir(join(repoDir, 'kept'), join(repoDir, 'pod-docs', 'design-drafts'))
+    expect(await readRepoFiles(repoDir)).toEqual({ 'pod-docs/design-drafts/a.png': '' })
+  })
+
+  test('view file guards: size caps, 5 MB for .md, .html, .css, .js and 20 MB for images', async () => {
+    // Every doc type, one byte over 5 MB and at exactly 5 MB, in each view folder.
+    const expected: Record<string, string> = {}
+    for (const folder of ['reports', 'design-drafts', 'research']) {
+      // `.HTML` gets its own names: on a case-insensitive disk `at-cap.HTML` is `at-cap.html`.
+      for (const ext of ['.md', '.html', '.css', '.js', '.HTML']) {
+        const tag = ext === '.HTML' ? '-upper' : ''
+        await write(`pod-docs/${folder}/over${tag}${ext}`, Buffer.alloc(MAX_DOC_BYTES + 1))
+        await write(`pod-docs/${folder}/at-cap${tag}${ext}`, Buffer.alloc(MAX_DOC_BYTES))
+        expected[`pod-docs/${folder}/at-cap${tag}${ext}`] = ''
+      }
+    }
+    await write('pod-docs/design-drafts/at-cap.png', Buffer.alloc(MAX_VIEW_BYTES))
+    await write('pod-docs/design-drafts/over-cap.png', Buffer.alloc(MAX_VIEW_BYTES + 1))
+    await write('pod-docs/research/empty.html', '')
+    expected['pod-docs/design-drafts/at-cap.png'] = ''
+    expected['pod-docs/research/empty.html'] = ''
+    expect(await readRepoFiles(repoDir)).toEqual(expected)
+  })
+
+  test('the list and the view route take one cap per view type', async () => {
+    // For each view type, a file one byte under, at, and over each cap: listed exactly when the view route serves it.
+    await mkdir(join(repoDir, 'pod-docs', 'reports'), { recursive: true })
+    const names: string[] = []
+    for (const ext of Object.keys(VIEW_TYPES)) {
+      for (const size of [MAX_DOC_BYTES, MAX_DOC_BYTES + 1, MAX_VIEW_BYTES, MAX_VIEW_BYTES + 1]) {
+        const name = `f${size}${ext}`
+        const handle = await open(join(repoDir, 'pod-docs', 'reports', name), 'w')
+        await handle.truncate(size)
+        await handle.close()
+        names.push(name)
+      }
+    }
+    const listed = await readRepoFiles(repoDir)
+    const reports = await realpath(join(repoDir, 'pod-docs', 'reports'))
+    for (const name of names) {
+      const served = (await readViewFile(reports, [name])) !== undefined
+      expect({ name, listed: Object.hasOwn(listed, `pod-docs/reports/${name}`) }).toEqual({ name, listed: served })
+    }
   })
 })

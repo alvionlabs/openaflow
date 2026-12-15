@@ -38,10 +38,33 @@ const readUrl = (url: string): URL | undefined => {
 }
 const isWeb = (u: URL) => u.protocol === 'http:' || u.protocol === 'https:'
 
-/** A new window never opens in the app: off-origin web links go to the system browser. */
+/** The server's view route: a file name after `/view/`. The URL parser has already resolved `..` and `%2e%2e`. */
+const VIEW_PATH = /^\/view\/./
+const isView = (u: URL, origin: string) => isWeb(u) && u.origin === origin && VIEW_PATH.test(u.pathname)
+/** A fresh frame's own documents, with any hash. */
+const FRAME_BLANKS = new Set(['about:blank', 'about:srcdoc'])
+
+/**
+ * A new window never opens in the app: off-origin web links and the server's view files (Open in browser, a framed
+ * file's `_blank` link) go to the system browser.
+ */
 export function newWindowAction(url: string, origin: string): 'external' | 'deny' {
   const u = readUrl(url)
-  return u && isWeb(u) && u.origin !== origin ? 'external' : 'deny'
+  if (!u || !isWeb(u)) return 'deny'
+  return u.origin !== origin || isView(u, origin) ? 'external' : 'deny'
+}
+
+/**
+ * A frame that isn't the main frame stays on view files: it may load one, or a blank document. An off-origin web link
+ * leaves the frame where it is and opens in the system browser. The main frame keeps `navigateAction`.
+ */
+export function frameNavigateAction(url: string, origin: string): 'allow' | 'external' | 'deny' {
+  const u = readUrl(url)
+  if (!u) return 'deny'
+  if (u.protocol === 'about:') return FRAME_BLANKS.has(`about:${u.pathname}`) && u.search === '' ? 'allow' : 'deny'
+  if (!isWeb(u)) return 'deny'
+  if (u.origin !== origin) return 'external'
+  return isView(u, origin) ? 'allow' : 'deny'
 }
 
 export function navigateAction(url: string, origin: string): 'allow' | 'external' | 'deny' {
