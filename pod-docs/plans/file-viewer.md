@@ -1,6 +1,6 @@
 # Plan: In-app file viewer
 
-_Generated: 2026-12-15 · Status: active_
+_Generated: 2026-12-15 · Status: archived_
 
 Port base: 3300
 

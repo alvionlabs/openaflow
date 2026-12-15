@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: In-app file viewer</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>In-app file viewer</h1>
+<p class="meta">Plan <code>file-viewer</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/207">#207, review: fix (round 2, not passed)</a> · written 2026-12-15 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> read a plan run's workflow files (report, design drafts, research, plan and sprint docs) inside OpenAFlow, with no switch to another app.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>A <b>Files</b> tab on plan runs, with the files grouped by kind.</li>
+  <li>A full-window viewer: a file rail, a sandboxed frame, a back link, and <b>Open in browser</b>.</li>
+  <li><b>Open report</b> on the "The plan is done" card.</li>
+  <li>A read-only <code>/view/&lt;id&gt;/&lt;path&gt;</code> route that serves HTML, images, and Markdown (as HTML) from one state folder.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>1 · 2 · 9</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>4</b><span>PRs</span></div>
+  <div class="stat"><b>80 · +4756 −188</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~9 h</b><span>wall time</span></div>
+  <div class="stat"><b>~1,965k</b><span>agent context</span></div>
+  <div class="stat"><b>fix</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">PRs: #205, #206, #208, and final #207. Wall time is the first to last commit (estimate); about 4 h of it was work, the rest waiting for merges. Agent context is final context size, not tokens billed, and leaves out the #208 fix pass.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>packages/server/src/repos/view-files.ts</code> and <code>http/routes/view-routes.ts</code>: a new route that needs no token. Every path trick is refused here, and the real-path check is the one barrier. The reviewer ran about 25 trick requests and all got 404.</li>
+  <li>The header exception for <code>/view/</code>: <code>sandbox allow-scripts …; frame-ancestors &lt;app origins&gt;</code>. It breaks the old rule that every answer sends <code>frame-ancestors 'none'</code>. Check that no other answer lost it.</li>
+  <li><code>packages/desktop/src/window/window-rules.ts</code>: a script in a framed file can open any http(s) URL in the system browser with no click. The reviewer named it and left it open.</li>
+  <li><code>packages/web/src/view-client.ts</code> and <code>App.tsx</code>: the fix for a dead view id after an API restart. It still fails behind <code>pnpm dev</code>'s proxy, which is why review has not passed.</li>
+  <li><code>packages/model/src/next-steps.ts</code>: the hand-back card now reads "The plan is done" and puts Open report before Answer. Its key, tier, and status are unchanged, so toasts and the tray dot should not change.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">On a finished plan, one click on Open report shows the report with its screenshots inside the app.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Open report</td><td>The plan-complete card has a primary Open report button.</td><td>screenshot below</td></tr>
+  <tr><td>Files tab</td><td>Report, Design, Research, and Plan files, no row dividers.</td><td>screenshot below</td></tr>
+  <tr><td>Viewer</td><td>200 px rail, sandboxed frame, back link, Open in browser.</td><td>screenshot below</td></tr>
+  <tr><td>Markdown files</td><td>A <code>.md</code> file reads as a page; raw HTML shows as text.</td><td>screenshot below</td></tr>
+  <tr><td>View route</td><td>Read-only <code>/view/&lt;id&gt;/…</code> under a sandbox CSP.</td><td>a path trick or unknown id answers <code>404 {"error":"not found"}</code></td></tr>
+</table></div>
+<h3>Plan-complete card and Files tab</h3>
+<div class="shots">
+  <figure><img alt="The Next step card 'The plan is done' with Open report and Answer, and the Files tab open below" src="file-viewer/files-1200.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="The Files tab at 375 px" src="file-viewer/files-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Viewer with a report</h3>
+<div class="shots">
+  <figure><img alt="The viewer: top bar, file rail, and the framed report" src="file-viewer/viewer-1200.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="The viewer at 375 px with the rail above the frame" src="file-viewer/viewer-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>A Markdown file</h3>
+<div class="shots">
+  <figure><img alt="A research Markdown file rendered in the viewer" src="file-viewer/markdown-1200.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="The Markdown file at 375 px" src="file-viewer/markdown-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<p class="note">Shots come from <code>pnpm dev</code> on a mock repo copy at the plan's head. The desktop app window was not shot; the human checked it by hand.</p>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">Most criteria are met and checked by the reviewer; one is not met (the dev-proxy restart case), and the desktop app window rests on the human's hand check.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>After an API restart the viewer never frames a dead id</td><td><span class="pill bad">not met</span></td><td>reviewer</td><td>fixed for <code>pnpm start</code> and the desktop app; behind the dev proxy a short restart is not seen (round 2)</td></tr>
+  <tr><td>Report, Files tab, and Markdown open in the viewer; Open in browser</td><td><span class="pill ok">met</span></td><td>reviewer, engineer's tests</td><td>browser run in round 1; unit tests for each slice</td></tr>
+  <tr><td>Path tricks, bad ids, bad types answer 404; headers right</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>about 25 requests with <code>curl --path-as-is</code>, plus junction tests</td></tr>
+  <tr><td>A framed script cannot reach the token, storage, parent, or API</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>probe page in the frame: origin <code>null</code>, every reach blocked</td></tr>
+  <tr><td>Desktop app: report opens, GitHub link goes to the OS browser</td><td><span class="pill ok">met</span></td><td>human, reviewer</td><td>human checked the window; real Electron frame-links test passes</td></tr>
+  <tr><td>375 px and 820 px: rail stacks, no sideways scroll</td><td><span class="pill ok">met</span></td><td>reviewer, this report</td><td>375 px measured and shot; 820 px by a CSS test only</td></tr>
+</table></div>
+<p class="note">The reviewer ran <code>pnpm verify</code> at <code>7b3321f</code>: it passed. All four checks on #207 pass now.</p>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>This report ran no tests and did not run <code>pnpm verify</code>; the proof comes from the reviewer's comment and CI.</li>
+  <li>The desktop app window: no agent can see it. Only the human's own check covers it.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">One one-way door: a route that needs no token. Everything else is a plain revert.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Any program on this PC that learns a view id can read that repo's state folder until the server stops<span class="small"><code>packages/server/src/http/routes/view-routes.ts</code></span></td><td><code>git revert 2b25c7c</code>, then <code>git revert -m 1 9a1b825</code> (from the queue)</td></tr>
+  <tr><td>The app's own origins may frame <code>/view/</code> pages; the rule "every answer sends <code>frame-ancestors 'none'</code>" now has one exception<span class="small"><code>packages/server/src/http/routes/view-routes.ts</code></span></td><td>Same revert as above</td></tr>
+  <tr><td>In <code>pnpm dev</code>, Vite proxies <code>/view/</code> to the API<span class="small"><code>packages/web/vite.config.ts</code></span></td><td><code>git revert -m 1 8fa5560</code> (from the queue)</td></tr>
+  <tr><td>A framed script can open any http(s) URL in the OS browser with no click (desktop)<span class="small"><code>packages/desktop/src/window/window-rules.ts</code></span></td><td>Revert the D1 merge; or add a user-gesture rule (open in the queue)</td></tr>
+</table></div>
+<p class="note">No auth, data, migration, money, or public-API change besides the new <code>POST /api/view</code> and <code>GET /view/</code> routes above. Nothing is written to disk.</p>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The server serves files by view id; the model lists a run's files; three screens read the model and the view client.</p>
+<pre class="mermaid">
+flowchart LR
+  App["App.tsx"] -- "viewLink, linkDropper" --> VC["view-client.ts"]
+  Viewer["ViewerScreen.tsx"] -- "viewLink" --> VC
+  Viewer -- "runFiles (viewer-view.ts)" --> RF["run-files.ts"]
+  Tab["FilesTab.tsx"] -- "runFiles (files-tab-view.ts)" --> RF
+  NS["next-steps.ts"] -- "runFiles, report" --> RF
+  VC -- "POST /api/view" --> VR["view-routes.ts"]
+  Viewer -- "iframe /view/id/path" --> VR
+  VR -- "id lookup" --> VL["view-links.ts"]
+  VR -- "readViewFile" --> VF["view-files.ts"]
+  VR -- "markdownPage" --> MP["markdown-page.ts"]
+  VF -- "viewCap" --> RepoF["repo-files.ts"]
+  WR["window-rules.ts"] -- "rules for /view/ frames" --> VR
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>The plan has no <code>view-client.ts</code>; the build added it, and a <code>linkDropper</code> in <code>App.tsx</code> (PR #208) so a restart ends the page's ids.</li>
+  <li><code>view-files.ts</code> and <code>view-links.ts</code> are new files; the plan named the route and links only.</li>
+  <li><code>repo-files.ts</code> owns <code>viewCap</code>, one size cap for the list and the route, after a wave 1 fix (a 6 MB <code>.html</code> was listed but refused).</li>
+  <li>The run-files model moved to wave 1, so the three screens could build in parallel; the plan's Q10 note put it in wave 2.</li>
+  <li>The plan said the desktop rule is "if needed"; it was needed (<code>newWindowAction</code>, <code>frameNavigateAction</code>), with a real Electron test in CI.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human chose the one-way door; agents filled the gaps the plan left, and four of those are in decisions.md.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>Load files through a view id, not the token</td><td>human</td><td>An iframe cannot send the token header; a token in the URL would leak.</td><td>Token in the URL</td><td>A route with no token; ids are 128-bit and in memory.</td></tr>
+  <tr><td>Sandbox every <code>/view/</code> answer, scripts on, no same-origin</td><td>human</td><td>Design pages and Mermaid need scripts; an opaque origin blocks the app.</td><td>Scripts off</td><td>One exception to <code>frame-ancestors 'none'</code>.</td></tr>
+  <tr><td>Server renders Markdown, raw HTML off; Open in browser reuses the <code>/view/</code> link</td><td>human</td><td>Links between files work; no new desktop bridge.</td><td>Client-side render; a bridge</td><td>Mermaid stays as code.</td></tr>
+  <tr><td>One sprint, two waves; no "What changed" pages</td><td>human</td><td>Route side first, screens second; claude-pod stays unchanged.</td><td>More sprints</td><td>Nine slices in two PRs.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-15--open-report-on-the-plan-complete-card-agent-default--override-anytime">Open report is primary on the hand-back card, secondary elsewhere</a></td><td>agent</td><td>The plan gave the words but not the button order.</td><td>Keep Answer primary</td><td>Card key, tier, and status are unchanged.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-15--open-report-only-while-the-plan-is-a-run-agent-default--override-anytime">Open report and Files only while the plan is a run</a></td><td>agent</td><td>The run leaves the list after its hand-back is answered.</td><td>Read past plans</td><td>Idea <code>past-plan-files</code> holds the rest.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-15--which-run-lists-a-state-file-agent-default--override-anytime">The longest plan slug owns a draft</a></td><td>agent</td><td><code>ui</code> and <code>ui-rework</code> share a folder.</td><td>First match</td><td>Odd file names may be left out of a run.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-15--viewer-reloads-the-frame-after-a-stream-blip-agent-default--override-anytime">Drop view ids when the stream is lost and when it returns</a></td><td>agent</td><td>A file picked in the gap could frame a dead id.</td><td>Drop only on return</td><td>A short blip reloads the frame and loses scroll.</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">1 to decide now (gate 2), 5 someday; the queue marks none "before hosting".</p>
+<h3>Fix next</h3>
+<ul>
+  <li>Gate 2: behind <code>pnpm dev</code>'s proxy, a restart under 5 s leaves the viewer on a dead id (<code>view-client.ts:81-93</code>, <code>App.tsx:21</code>). The human approves one more fix pass or merges #207 with this as a dev-only issue. The fix must also correct <code>feature-details/file-viewer.md</code> line 45.</li>
+</ul>
+<h3>Before hosting</h3>
+<ul><li>Nothing marked in the queue. The view ids are local-only by design; a hosted server would need a new look at the no-token route (this report's note, not a queue entry).</li></ul>
+<h3>Someday</h3>
+<ul>
+  <li>Hardening: allow external opens from a frame only after a user gesture (<code>window-rules.ts</code>).</li>
+  <li>Product choice: show the stream state (<code>lost · retrying</code>) in the full-window viewer (<code>App.tsx:75</code>).</li>
+  <li>Electron 45 does not call <code>will-frame-navigate</code> for a frame's first load; by design, covered by the server header and the page code.</li>
+  <li>Two test timeouts seen once under parallel runs: <code>windows-jobs.test.ts</code> and <code>board-service.test.ts</code>.</li>
+  <li>Past plans: files of a plan that left the runs list (idea <code>past-plan-files</code>).</li>
+</ul>
+</section>
+
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

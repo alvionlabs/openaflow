@@ -57,3 +57,4 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - 2026-12-15 · file-viewer K1: this file, and the test that the type lists agree.
 - 2026-12-15 · file-viewer T1, S1, C1: the Files tab, the viewer screen, and Open report on the plan-complete card; wave 2 fix: the back chevron.
 - 2026-12-15 · file-viewer review fix (PR #208): the viewer asks for a new view id after the stream is lost or returns, so a restart shows Reload, not the server's 404 JSON.
+- 2026-12-15 · file-viewer plan report: what shipped, proof, and open items · [report](../reports/file-viewer.html), PR #207

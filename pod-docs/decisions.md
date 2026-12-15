@@ -731,3 +731,25 @@ Consequences: the value in use stays until you change it.
 Context: the "Words on this page" box in `docs/features/terminal-heartbeat.html`; options drawn in `pod-docs/design-drafts/glossary-box-choices.html`.
 Decision: two columns, with a thin rule line and 9 px of space between terms (option b), so each term reads as one unit.
 Consequences: use the same look for glossary boxes in later feature docs.
+
+## 2026-12-15 — Open report on the plan-complete card (agent default — override anytime)
+
+- **Value in use:** on the plan-complete hand-back card, the title is "The plan is done", the detail "Read what it built.", **Open report** is the primary button, and **Answer** is a secondary button after it. On any other card of that run (a Merge, a reply), the card's own button stays primary and **Open report** comes after it. The card keeps its key, tier, and status, so toasts, the tray dot, and the urgent banner do not change.
+- **From:** plan `file-viewer`, sprint contract §10, slice C1; the human picked look 1 b (the card) but not the button order.
+
+## 2026-12-15 — Which run lists a state file (agent default — override anytime)
+
+- **Value in use:** a draft belongs to the longest plan slug in its folder, also for the `<slug>.<ext>` form (`ui-rework.html` goes to `ui-rework`, not `ui`); `<slug>.<ext>` means exactly one extension (`ui.v2.html` is not a draft of `ui`); a sprint doc is found by its file name, so one whose `Slug:` header differs is left out.
+- **From:** plan `file-viewer`, slice M1 (`packages/model/src/run-files.ts`).
+
+## 2026-12-15 — Open report only while the plan is a run (agent default — override anytime)
+
+- **Value in use:** the Files tab and **Open report** show only while the finished plan is listed as a run. A plan with every sprint done and no claim leaves the list once its hand-back is answered or its final PR merges, and its files are then not reachable in the app. An answered hand-back that is still pending keeps **Open report** on the reply card. With two pending plan-complete entries, the first is the card and keeps its own title.
+- **Later:** idea `past-plan-files`.
+- **From:** plan `file-viewer`, slice C1.
+
+## 2026-12-15 — Viewer reloads the frame after a stream blip (agent default — override anytime)
+
+- **Value in use:** the page forgets its view ids when the Board stream is lost and when it returns, so a short blip while the server stays up reloads the open frame, and the reader loses the scroll position. Dropping only on return would let a file picked in the gap (up to 30 s) frame a dead id after a restart.
+- **From:** plan `file-viewer`, review fix PR #208.
+
