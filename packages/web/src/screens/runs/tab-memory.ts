@@ -1,11 +1,11 @@
-// The one open tab under the Next step card (Waiting, Log, or Terminal), remembered per browser, not per run.
-// Nothing stored means every tab is closed. A stored Terminal reads closed on a row without the tab (no hosted
-// session, or the browser build), and stays stored for the next row that has it. Pure; the screen passes `localStorage`.
+// The one open tab under the Next step card (Waiting, Log, Files, or Terminal), remembered per browser, not per run.
+// Nothing stored means every tab is closed. A stored Terminal or Files reads closed on a row without the tab (no hosted
+// session or the browser build; a one-off run or a repo row), and stays stored for the next row that has it. Pure; the screen passes `localStorage`.
 
 import type { RunSummary } from '@openaflow/model'
 import { hashFor, type View } from '../../selection.ts'
 
-export type Tab = 'waiting' | 'log' | 'terminal'
+export type Tab = 'waiting' | 'log' | 'files' | 'terminal'
 
 /** The part of `Storage` the tab memory needs, so tests can pass a plain object. */
 export type TabStorage = {
@@ -14,13 +14,22 @@ export type TabStorage = {
   removeItem(key: string): void
 }
 
-/** The tabs a row lists, in order: Terminal last, and only on a row that has it (`hasTerminalTab`). */
-export const tabsFor = (at: { terminal: boolean }): Tab[] => (at.terminal ? ['waiting', 'log', 'terminal'] : ['waiting', 'log'])
+/** The tabs a row lists, in order: Files only on a plan run (`hasFilesTab`), Terminal last and only on a row that has it (`hasTerminalTab`). */
+export const tabsFor = (at: { terminal: boolean; files?: boolean }): Tab[] => [
+  'waiting',
+  'log',
+  ...(at.files === true ? (['files'] as const) : []),
+  ...(at.terminal ? (['terminal'] as const) : []),
+]
+
+/** Whether the row has a Files tab: a plan run (not a one-off run or a repo row) whose plan the repo lists. */
+export const hasFilesTab = (run: { plan?: string; fix?: string } | undefined, plans: readonly { slug: string }[]): boolean =>
+  run?.plan !== undefined && run.fix === undefined && plans.some((p) => p.slug === run.plan)
 
 export const TAB_KEY = 'openaflow-tab'
 
 // A `plan` stored before the flow replaced the Plan tab is unknown now, so it reads as closed.
-const TABS: readonly string[] = ['waiting', 'log', 'terminal'] satisfies Tab[]
+const TABS: readonly string[] = ['waiting', 'log', 'files', 'terminal'] satisfies Tab[]
 
 const isTab = (value: unknown): value is Tab => typeof value === 'string' && TABS.includes(value)
 
@@ -49,11 +58,12 @@ export const toggleTab = (open: Tab | undefined, clicked: Tab): Tab | undefined 
 
 /**
  * The tab to show: the stored one, except an engineer's view always shows Log (the caller doesn't save it), and a
- * stored Terminal reads closed where the row has no Terminal tab (`terminal` false or left out).
+ * stored Terminal or Files reads closed where the row has no such tab (`terminal` or `files` false or left out).
  */
-export function shownTab(stored: Tab | undefined, at: { view: View; terminal?: boolean }): Tab | undefined {
+export function shownTab(stored: Tab | undefined, at: { view: View; terminal?: boolean; files?: boolean }): Tab | undefined {
   if (at.view === 'agent') return 'log'
-  return stored === 'terminal' && at.terminal !== true ? undefined : stored
+  if (stored === 'terminal' && at.terminal !== true) return undefined
+  return stored === 'files' && at.files !== true ? undefined : stored
 }
 
 /** What a tab request does: store `save`, and go to `go` first when given. */
