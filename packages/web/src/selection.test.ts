@@ -254,3 +254,50 @@ describe('settings route', () => {
     expect(moveAfterRemoval('', true)).toBeUndefined()
   })
 })
+
+describe('file view', () => {
+  const fileHash = (repoId: string, plan: string, path: string) => `#/${repoId}/${plan}/file/${encodeURIComponent(path)}`
+  const oneOff = run('e--projects-a', 'task-fix-x')
+  const withOneOff = [...runs, { ...oneOff, fix: 'fix-x' }]
+
+  it('a file hash selects the viewer on its run, with the decoded path and no hash to write back', () => {
+    const hash = fileHash('e--projects-a', 'beta', 'reports/a b.html')
+    expect(resolveSelection(runs, hash)).toEqual({ run: runs[1], view: 'file', slice: undefined, file: 'reports/a b.html', hash: undefined })
+  })
+
+  it('a file hash is never rewritten: not when its run is gone, nor with no runs, nor with a remove in flight', () => {
+    const gone = fileHash('e--projects-a', 'gamma', 'reports/x.html')
+    expect(resolveSelection(runs, gone)).toEqual({ run: undefined, view: 'file', slice: undefined, file: 'reports/x.html', hash: undefined })
+    expect(resolveSelection([], gone)).toEqual({ run: undefined, view: 'file', slice: undefined, file: 'reports/x.html', hash: undefined })
+    // A remove's fallback names another run; the viewer still never moves to it.
+    const shown = resolveSelection(runs, gone, () => [], () => [], '#/e--projects-a/beta')
+    expect(shown.run).toBeUndefined()
+    expect(shown.hash).toBeUndefined()
+    // Another repo's run with the same plan is not the named run.
+    expect(resolveSelection(runs, fileHash('e--projects-b', 'alpha', 'x.md')).run).toBeUndefined()
+  })
+
+  it('a file hash on a one-off run names that run; the viewer decides it has no files', () => {
+    const shown = resolveSelection(withOneOff, fileHash('e--projects-a', 'task-fix-x', 'reports/x.html'))
+    expect(shown.view).toBe('file')
+    expect(shown.run).toBe(withOneOff[3])
+    expect(shown.hash).toBeUndefined()
+  })
+
+  it('a malformed file hash is no file view, and resolves as any unknown hash', () => {
+    expect(resolveSelection(runs, '#/e--projects-a/alpha/file/%E0')).toMatchObject({ run: runs[0], view: 'pipeline', hash: '#/e--projects-a/alpha' })
+    expect(resolveSelection(runs, '#/e--projects-a/alpha/file/')).toMatchObject({ run: runs[0], view: 'pipeline', hash: '#/e--projects-a/alpha' })
+  })
+
+  it('other hashes resolve as before, with no file', () => {
+    for (const hash of ['', '#/e--projects-a/beta', '#/e--projects-a/beta/board', '#/e--projects-b', '#settings']) {
+      expect(resolveSelection(runs, hash).view).not.toBe('file')
+      expect(resolveSelection(runs, hash).file).toBeUndefined()
+    }
+  })
+
+  it('a file hash follows its repo to a new id', () => {
+    const known = new Map([['old', '/p']])
+    expect(followRepoId('#/old/alpha/file/reports%2Fx.html', known, [{ id: 'new', path: '/p' }])).toBe('#/new/alpha/file/reports%2Fx.html')
+  })
+})

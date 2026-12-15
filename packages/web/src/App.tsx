@@ -5,7 +5,8 @@ import { openBoardStream } from './board-client.ts'
 import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
-import { backHash, followRepoId, nextBack, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
+import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
+import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
 
 export function App() {
   const [board, setBoard] = useState<Board>()
@@ -67,6 +68,11 @@ function BoardView({ board, stream, now, hash, setHash }: BoardViewProps) {
     window.history.replaceState(null, '', selection.hash === '' ? window.location.pathname + window.location.search : selection.hash)
     setHash(selection.hash)
   }, [board, selection.hash, hash])
+
+  // A `file` hash: the viewer takes the whole window, with no sidebar.
+  const viewing = selection.view === 'file' && selection.file !== undefined ? parseHash(follow(hash)) : undefined
+  if (viewing && selection.file !== undefined)
+    return <ViewerScreen board={board} run={selection.run} repoId={viewing.repoId} plan={viewing.plan} file={selection.file} />
 
   return (
     <RunsScreen
