@@ -22,6 +22,16 @@ export const FRAME_REFERRER = 'no-referrer'
 /** Where the page's ask for the view link stands (view-client.ts). */
 export type LinkState = { status: 'asking' } | { status: 'ok'; id: string } | { status: 'failed'; message: string; reload?: true }
 
+/** An answer as the screen keeps it: for which repo and folder (`key`), and in which restart epoch it was asked. */
+export type LinkAnswer = { key: string; epoch: number; state: LinkState }
+
+/**
+ * The answer the screen may use: one for another repo or folder, or one asked before the API's last restart (an
+ * older `epoch`, see `dropsLinks`), reads as still asking. So no frame ever gets an id the page knows may be dead.
+ */
+export const shownLink = (answer: LinkAnswer | undefined, key: string | undefined, epoch: number): LinkState =>
+  answer !== undefined && answer.key === key && answer.epoch === epoch ? answer.state : { status: 'asking' }
+
 /** The client's answer as the screen keeps it. */
 export const linkState = (link: ViewLink): LinkState =>
   link.ok ? { status: 'ok', id: link.id } : { status: 'failed', message: link.message, ...(link.reload ? { reload: true as const } : {}) }

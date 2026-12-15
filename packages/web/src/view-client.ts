@@ -1,9 +1,12 @@
 // The viewer's view links (file-viewer §2): POST /api/view with the page's token gives a 32-hex id that the frame's
-// `/view/<id>/…` address uses. One ask per repo and state folder for the page's life; a failure is not kept, so
-// Try again asks again. Every failure comes back as words, never as a throw; the exact cause goes to the console.
+// `/view/<id>/…` address uses. One ask per repo and state folder until the API restarts; a failure is not kept, so
+// Try again asks again. A restart ends every id, so the page forgets them when the Board stream is lost and again
+// when it comes back (`dropsLinks`). Every failure comes back as words, never as a throw; the exact cause goes to
+// the console.
 
 import { RELOAD, type ActionDeps } from './actions-client.ts'
 import { apiFetch } from './api-transport.ts'
+import type { StreamState } from './board-stream.ts'
 import { noToken, staleToken } from './reload-flag.ts'
 
 /** Any failure a retry can fix (§11). Short and warm, with no period at the end (DESIGN.md). */
@@ -68,21 +71,32 @@ async function ask(repoId: string, stateDir: string, deps: ActionDeps): Promise<
   return typeof id === 'string' && VIEW_ID.test(id) ? { ok: true, id } : failed('the answer has no view id')
 }
 
+/** The link asker; `forget` drops every kept id, so the next ask for each pair goes to the server again. */
+export type ViewLinks = ((repoId: string, stateDir: string) => Promise<ViewLink>) & { forget(): void }
+
+/**
+ * Whether a Board stream change can mean the API restarted, so the kept ids may be dead: the stream is lost (the
+ * server can be back before the stream is), or it is live again after a loss. The first connect is not a restart.
+ */
+export const dropsLinks = (prev: StreamState, next: StreamState): boolean => prev !== next && (next === 'lost' || prev === 'lost')
+
 /** The page's link asker. Asks for the same repo and folder share one request and its id; a failure is dropped. */
-export function createViewLinks(deps: ActionDeps = {}): (repoId: string, stateDir: string) => Promise<ViewLink> {
+export function createViewLinks(deps: ActionDeps = {}): ViewLinks {
   const kept = new Map<string, Promise<ViewLink>>()
-  return (repoId, stateDir) => {
+  const asker = (repoId: string, stateDir: string) => {
     const key = JSON.stringify([repoId, stateDir])
     const known = kept.get(key)
     if (known) return known
-    const asked = ask(repoId, stateDir, deps).then((link) => {
-      if (!link.ok) kept.delete(key)
+    const asked: Promise<ViewLink> = ask(repoId, stateDir, deps).then((link) => {
+      // Only this ask's own entry: after a forget, the key can hold a newer ask.
+      if (!link.ok && kept.get(key) === asked) kept.delete(key)
       return link
     })
     kept.set(key, asked)
     return asked
   }
+  return Object.assign(asker, { forget: () => kept.clear() })
 }
 
-/** The page's own asker, kept for the page's life. */
+/** The page's own asker, kept for the page's life; App forgets its ids on `dropsLinks`. */
 export const viewLink = createViewLinks()

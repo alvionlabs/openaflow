@@ -6,6 +6,7 @@ import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
 import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
+import { dropsLinks, viewLink } from './view-client.ts'
 import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
 
 export function App() {
@@ -13,12 +14,25 @@ export function App() {
   const [stream, setStream] = useState<StreamState>('connecting')
   const [now, setNow] = useState(() => Date.now())
   const [hash, setHash] = useState(() => window.location.hash)
+  // Counts the stream changes that can mean an API restart, so the viewer drops its view ids and asks again.
+  const [linkEpoch, setLinkEpoch] = useState(0)
 
   useEffect(() => {
-    const s = openBoardStream((b) => {
-      setBoard(b)
-      setNow(Date.now())
-    }, setStream)
+    let last: StreamState = 'connecting'
+    const s = openBoardStream(
+      (b) => {
+        setBoard(b)
+        setNow(Date.now())
+      },
+      (next) => {
+        if (dropsLinks(last, next)) {
+          viewLink.forget()
+          setLinkEpoch((n) => n + 1)
+        }
+        last = next
+        setStream(next)
+      },
+    )
     return () => s.stop()
   }, [])
   useEffect(() => startClock(setNow), [])
@@ -30,15 +44,15 @@ export function App() {
 
   return (
     <ErrorBoundary resetKey={board?.generatedAt}>
-      <BoardView board={board} stream={stream} now={now} hash={hash} setHash={setHash} />
+      <BoardView board={board} stream={stream} now={now} hash={hash} setHash={setHash} linkEpoch={linkEpoch} />
     </ErrorBoundary>
   )
 }
 
-type BoardViewProps = { board: Board | undefined; stream: StreamState; now: number; hash: string; setHash: (h: string) => void }
+type BoardViewProps = { board: Board | undefined; stream: StreamState; now: number; hash: string; setHash: (h: string) => void; linkEpoch: number }
 
 /** Everything computed from the Board, inside the error boundary so a throw here can't unmount the stream. */
-function BoardView({ board, stream, now, hash, setHash }: BoardViewProps) {
+function BoardView({ board, stream, now, hash, setHash, linkEpoch }: BoardViewProps) {
   const runs = useMemo(() => (board ? listRuns(board, now) : []), [board, now])
   const slicesOf = (run: RunSummary) =>
     run.plan === undefined ? [] : boardSlices(board?.repos.find((r) => r.id === run.repoId), run.plan, now)
@@ -72,7 +86,7 @@ function BoardView({ board, stream, now, hash, setHash }: BoardViewProps) {
   // A `file` hash: the viewer takes the whole window, with no sidebar.
   const viewing = selection.view === 'file' && selection.file !== undefined ? parseHash(follow(hash)) : undefined
   if (viewing && selection.file !== undefined)
-    return <ViewerScreen board={board} run={selection.run} repoId={viewing.repoId} plan={viewing.plan} file={selection.file} />
+    return <ViewerScreen board={board} run={selection.run} repoId={viewing.repoId} plan={viewing.plan} file={selection.file} linkEpoch={linkEpoch} />
 
   return (
     <RunsScreen

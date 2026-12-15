@@ -15,7 +15,9 @@ import {
   LOADING,
   NOT_IN_RUN,
   openUrl,
+  shownLink,
   viewerView,
+  type LinkAnswer,
   type LinkState,
   type Viewer,
 } from './viewer-view.ts'
@@ -258,5 +260,41 @@ describe('the page', () => {
     const reload = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready'))
     expect(text(reload)).toContain(RELOAD)
     expect(reload).not.toContain('Try again')
+  })
+})
+
+describe('after an API restart', () => {
+  const askKey = JSON.stringify(['e--a', 'pod-docs'])
+  const okAt = (epoch: number): LinkAnswer => ({ key: askKey, epoch, state: { status: 'ok', id: ID } })
+
+  it('shows the answer only for the same repo, folder, and restart epoch', () => {
+    expect(shownLink(okAt(0), askKey, 0)).toEqual({ status: 'ok', id: ID })
+    expect(shownLink(okAt(0), askKey, 1)).toEqual({ status: 'asking' })
+    expect(shownLink(okAt(2), askKey, 1)).toEqual({ status: 'asking' })
+    expect(shownLink(okAt(0), JSON.stringify(['e--a', 'other']), 0)).toEqual({ status: 'asking' })
+    expect(shownLink(undefined, askKey, 0)).toEqual({ status: 'asking' })
+  })
+
+  it('never frames an id from before the restart, for the open file or the next one; Open in browser is off', () => {
+    for (const file of ['reports/alpha.html', 'research/alpha.md']) {
+      const v = as(viewerView(board, alpha, key(alpha, file), shownLink(okAt(0), askKey, 1)), 'ready')
+      expect(v.frame).toBeUndefined()
+      const page = html(v)
+      expect(page).not.toContain('<iframe')
+      expect(page).not.toContain(`/view/${ID}`)
+      expect(/<button[^>]*>.*?Open in browser<\/button>/.exec(page)?.[0]).toContain('disabled')
+    }
+  })
+
+  it("the new epoch's answer: Reload words with no Try again, Try again for an outage, or the new id's frame", () => {
+    const ID2 = 'fedcba9876543210fedcba9876543210'
+    const at = (state: LinkState) => html(as(viewerView(board, alpha, key(alpha, 'research/alpha.md'), shownLink({ key: askKey, epoch: 1, state }, askKey, 1)), 'ready'))
+    const reload = at({ status: 'failed', message: RELOAD, reload: true })
+    expect(text(reload)).toContain(RELOAD)
+    expect(reload).not.toContain('Try again')
+    expect(reload).not.toContain('<iframe')
+    const outage = at({ status: 'failed', message: OPEN_FAILED })
+    expect(outage).toMatch(/<button[^>]*>Try again<\/button>/)
+    expect(at({ status: 'ok', id: ID2 })).toContain(`src="/view/${ID2}/research/alpha.md"`)
   })
 })
