@@ -9,14 +9,19 @@ import { isLoginStart } from '../login/login-item.ts'
 import { startLoginItem } from '../login/login-item-main.ts'
 import { APP_NAME } from '../app/shell-config.ts'
 import type { ShellContext } from '../app/shell-main.ts'
+import { recordExternalOpens } from '../app/test-hooks-main.ts'
 import { trayMenu } from '../tray/tray-menu.ts'
-import { createWindowFlow, navigateAction, newWindowAction, windowOptions, type WindowHandle } from './window-rules.ts'
+import { createWindowFlow, frameNavigateAction, navigateAction, newWindowAction, windowOptions, type WindowHandle } from './window-rules.ts'
 import { readWindowState, saveWindowState } from './window-state.ts'
 
 // Kept here so the tray isn't collected. A collected tray leaves the notification area.
 let tray: Tray | undefined
 
-const openExternal = (url: string) => void shell.openExternal(url).catch(() => {})
+/** The Electron harness and `pnpm package --test-hooks` set this. In every other build the test hooks' code is removed. */
+declare const __OPENAFLOW_TEST_HOOKS__: boolean
+
+/** The system browser. A test-hooks build records the URL instead, so a real test never starts a browser. */
+const openExternal: (url: string) => void = __OPENAFLOW_TEST_HOOKS__ ? recordExternalOpens() : (url) => void shell.openExternal(url).catch(() => {})
 
 /** The preload sits beside the main bundle: dist/preload.cjs, or the probe's temp folder in a real test. */
 const PRELOAD = join(__dirname, 'preload.cjs')
@@ -48,6 +53,14 @@ export function startWindow(ctx: ShellContext): void {
     })
     win.webContents.on('will-navigate', (e) => {
       const action = navigateAction(e.url, flow.origin() ?? '')
+      if (action === 'allow') return
+      e.preventDefault()
+      if (action === 'external') openExternal(e.url)
+    })
+    // Every other frame, such as the viewer's: will-navigate sees only the main frame.
+    win.webContents.on('will-frame-navigate', (e) => {
+      if (e.isMainFrame) return
+      const action = frameNavigateAction(e.url, flow.origin() ?? '')
       if (action === 'allow') return
       e.preventDefault()
       if (action === 'external') openExternal(e.url)

@@ -31,12 +31,29 @@ export type TestJobs = {
   delayAssigns(ms: number): void
 }
 
+/** The system browser in a test-hooks build: each URL main would open, in order. None opens. */
+export type TestExternal = { opened(): string[] }
+
+type Hooks = { __openaflowTest?: { terminals?: TestTerminals; quit?: TestQuit; jobs?: TestJobs; external?: TestExternal } }
+
+/**
+ * Sets `globalThis.__openaflowTest.external` and returns the stand-in for `shell.openExternal`: it records the URL
+ * and opens nothing, so a real test never starts a browser (file-viewer §8).
+ */
+export function recordExternalOpens(): (url: string) => void {
+  const g = globalThis as Hooks
+  g.__openaflowTest ??= {}
+  const opened: string[] = []
+  g.__openaflowTest.external = { opened: () => [...opened] }
+  return (url) => void opened.push(url)
+}
+
 /**
  * Sets `globalThis.__openaflowTest.terminals`, `.quit`, and on Windows `.jobs`, which a Playwright test reaches with
  * `app.evaluate`. Returns the quit question's stand-in, and the job control for the session roster and ender.
  */
 export function installTestHooks(starter: PtyHostStarter, jobs?: JobControl): { quitAnswer(): Promise<QuitAnswer>; jobs?: JobControl } {
-  const g = globalThis as { __openaflowTest?: { terminals?: TestTerminals; quit?: TestQuit; jobs?: TestJobs } }
+  const g = globalThis as Hooks
   g.__openaflowTest ??= {}
   let next: QuitAnswer = 'end'
   g.__openaflowTest.quit = {

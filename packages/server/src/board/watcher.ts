@@ -76,20 +76,41 @@ export function watchTargets(board: Board, o: Pick<BoardWatcherOptions, 'configF
     { dir: path.resolve(o.portsDir), depth: 0, keep: () => true },
   ]
   for (const repo of board.repos) {
-    // Pod docs live up to two folders down (`plans/archive/x.md`); only `.md` files count.
-    targets.push({ dir: path.resolve(repo.path, 'pod-docs'), depth: 2, keep: (p, isDir) => isDir !== false || p.endsWith('.md') })
-    // A set-up repo's workflows: `.openaflow/workflows/<name>/state/plans/archive/x.md` is five folders down. Only `.md`
-    // files and each `workflow.json` count. Watched beside pod-docs, so a repo that sets up, or drops its
-    // `.openaflow`, rebuilds.
+    // Pod docs live up to two folders down (`plans/archive/x.md`). `.md` files count, and so does any file directly in
+    // `reports/`, `design-drafts/`, or `research/`.
+    const podDocs = path.resolve(repo.path, 'pod-docs')
     targets.push({
-      dir: path.resolve(repo.path, '.openaflow'),
+      dir: podDocs,
+      depth: 2,
+      keep: (p, isDir) => isDir !== false || p.endsWith('.md') || isViewFile(path.relative(podDocs, p).split(path.sep)),
+    })
+    // A set-up repo's workflows: `.openaflow/workflows/<name>/state/plans/archive/x.md` is five folders down. `.md`
+    // files, each `workflow.json`, and the view files of each `state/` count. Watched beside pod-docs, so a repo that
+    // sets up, or drops its `.openaflow`, rebuilds.
+    const openaflow = path.resolve(repo.path, '.openaflow')
+    targets.push({
+      dir: openaflow,
       depth: 5,
-      keep: (p, isDir) => isDir !== false || p.endsWith('.md') || path.basename(p) === 'workflow.json',
+      keep: (p, isDir) => isDir !== false || p.endsWith('.md') || path.basename(p) === 'workflow.json' || isWorkflowViewFile(openaflow, p),
     })
     const project = path.resolve(o.claudeDir, 'projects', projectDirName(repo.path))
     targets.push({ dir: project, depth: 2, keep: (p, isDir) => keepTranscriptPath(project, p, isDir) })
   }
   return targets
+}
+
+/** The folders of a state folder whose files are listed by name, any type, for the file viewer. */
+const VIEW_FOLDERS = new Set(['reports', 'design-drafts', 'research'])
+
+/** Whether `parts` (relative to a state folder) name a file directly in one of its view folders. */
+function isViewFile(parts: string[]): boolean {
+  return parts.length === 2 && VIEW_FOLDERS.has(parts[0]!)
+}
+
+/** Whether `p` is a file directly in a view folder of `<openaflow>/workflows/<name>/state/`. */
+function isWorkflowViewFile(openaflow: string, p: string): boolean {
+  const parts = path.relative(openaflow, p).split(path.sep)
+  return parts[0] === 'workflows' && parts[2] === 'state' && isViewFile(parts.slice(3))
 }
 
 /** Inside a Claude project folder, only `<session>/subagents/agent-*` files matter; session logs and tool output don't. */

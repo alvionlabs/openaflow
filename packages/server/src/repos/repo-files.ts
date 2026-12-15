@@ -4,6 +4,17 @@ import type { RepoFiles } from '@openaflow/model'
 
 /** Larger files are skipped: a pod doc is never this big, and the board keeps every doc in memory. */
 export const MAX_DOC_BYTES = 5 * 1024 * 1024
+/** The cap for an image, and for a listed file of no view type: it is listed by name, never read. */
+export const MAX_VIEW_BYTES = 20 * 1024 * 1024
+
+/** The view types capped at `MAX_DOC_BYTES`, lowercase. */
+const DOC_EXTS: ReadonlySet<string> = new Set(['.md', '.html', '.css', '.js'])
+
+/**
+ * The size cap for a file with extension `ext` (any case): `MAX_DOC_BYTES` for `.md`, `.html`, `.css`, and `.js`,
+ * `MAX_VIEW_BYTES` for the rest. The file list and the view route both use it, so a listed file always opens.
+ */
+export const viewCap = (ext: string): number => (DOC_EXTS.has(ext.toLowerCase()) ? MAX_DOC_BYTES : MAX_VIEW_BYTES)
 
 /** A workflow folder name under `.openaflow/workflows/`. A folder with another name is not a workflow. */
 const WORKFLOW_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -11,8 +22,8 @@ const WORKFLOW_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
 /** The state files of one folder (`pod-docs`, or a workflow's `state`), read with their text. */
 const singleFiles = (state: string) => [`${state}/README.md`, `${state}/handoff-queue.md`, `${state}/decisions.md`]
 const mdFolders = (state: string) => [`${state}/plans`, `${state}/plans/archive`, `${state}/sprints`, `${state}/sprints/archive`]
-/** Research reports: the model uses only their names, so they are keyed with `''` and never read. */
-const researchFolder = (state: string) => `${state}/research`
+/** Reports, design drafts, and research: only their names count, so their files are keyed with `''` and never read. */
+const viewFolders = (state: string) => [`${state}/reports`, `${state}/design-drafts`, `${state}/research`]
 
 /**
  * The docs `buildRepoModel` needs, keyed by repo-relative path with `/`.
@@ -24,11 +35,13 @@ const researchFolder = (state: string) => `${state}/research`
  * a file, or a link out of the repo) the state files of `pod-docs` are read.
  *
  * The state files of a folder: its README, handoff queue, and decisions (for a staging merge target), the `.md` files
- * directly in its plan and sprint folders and their `archive/`, and the research reports directly in `research/`
- * (for the flow's Research step), keyed with `''`. Nothing else is read, and every file is opened read-only. A missing
- * repo folder throws; a missing doc or folder is left out, and so is a doc whose real path, after every link on the
- * way (a symlink or junction on the file or a folder above it), is outside the repo's real path, one that is not a
- * plain file, and one over the size limit. Links that stay inside the repo still work.
+ * directly in its plan and sprint folders and their `archive/`, and every file directly in `reports/`,
+ * `design-drafts/`, and `research/` (for the flow's Research step and the file viewer), keyed with `''` and never
+ * read. Nothing else is read, and every file is opened read-only. A missing repo folder throws; a missing doc or
+ * folder is left out, and so is a doc whose real path, after every link on the way (a symlink or junction on the
+ * file or a folder above it), is outside the repo's real path, one that is not a plain file, and one over its size
+ * limit: `viewCap` of its extension, the same cap the view route uses. Links that stay inside the
+ * repo still work.
  */
 export async function readRepoFiles(repoPath: string): Promise<RepoFiles> {
   if (!(await stat(repoPath)).isDirectory()) throw new Error(`not a directory: ${repoPath}`)
@@ -43,7 +56,7 @@ export async function readRepoFiles(repoPath: string): Promise<RepoFiles> {
   for (const name of await workflowNames(repoPath, repoReal)) {
     const folder = `.openaflow/workflows/${name}`
     files[`${folder}/`] = ''
-    const json = await readDoc(repoReal, path.join(repoPath, ...folder.split('/'), 'workflow.json'), true)
+    const json = await readDoc(repoReal, path.join(repoPath, ...folder.split('/'), 'workflow.json'), true, MAX_DOC_BYTES)
     if (json !== undefined) files[`${folder}/workflow.json`] = json
     await readState(repoPath, repoReal, `${folder}/state`, files)
   }
@@ -53,13 +66,16 @@ export async function readRepoFiles(repoPath: string): Promise<RepoFiles> {
 /** Adds the state files of `state` (a repo-relative folder) to `files`. */
 async function readState(repoPath: string, repoReal: string, state: string, files: RepoFiles): Promise<void> {
   const keys = singleFiles(state)
-  for (const folder of mdFolders(state)) keys.push(...(await mdFilesIn(repoPath, folder)))
+  for (const folder of mdFolders(state)) keys.push(...(await filesIn(repoPath, folder, '.md')))
   for (const key of keys) {
-    const text = await readDoc(repoReal, path.join(repoPath, ...key.split('/')), true)
+    const text = await readDoc(repoReal, path.join(repoPath, ...key.split('/')), true, MAX_DOC_BYTES)
     if (text !== undefined) files[key] = text
   }
-  for (const key of await mdFilesIn(repoPath, researchFolder(state))) {
-    if ((await readDoc(repoReal, path.join(repoPath, ...key.split('/')), false)) !== undefined) files[key] = ''
+  for (const folder of viewFolders(state)) {
+    for (const key of await filesIn(repoPath, folder)) {
+      const cap = viewCap(path.extname(key))
+      if ((await readDoc(repoReal, path.join(repoPath, ...key.split('/')), false, cap)) !== undefined) files[key] = ''
+    }
   }
 }
 
@@ -86,12 +102,13 @@ async function isDirInside(repoReal: string, p: string): Promise<boolean> {
   }
 }
 
-async function mdFilesIn(repoPath: string, folder: string): Promise<string[]> {
+/** The keys of the plain files directly in `folder` whose names end with `suffix` (any name when it is `''`), sorted. */
+async function filesIn(repoPath: string, folder: string, suffix = ''): Promise<string[]> {
   try {
     const entries = await readdir(path.join(repoPath, ...folder.split('/')), { withFileTypes: true })
     // Plain files only: a folder or a symlink named `x.md` is left out.
     return entries
-      .filter((e) => e.isFile() && e.name.endsWith('.md'))
+      .filter((e) => e.isFile() && e.name.endsWith(suffix))
       .map((e) => `${folder}/${e.name}`)
       .sort()
   } catch {
@@ -107,9 +124,9 @@ function isInside(root: string, real: string): boolean {
 
 /**
  * The file's text (`read`), or `''` when it passes the checks unread; `undefined` when it is missing, outside the
- * repo, not a plain file, or over the size limit.
+ * repo, not a plain file, or over `maxBytes`.
  */
-async function readDoc(repoReal: string, file: string, read: boolean): Promise<string | undefined> {
+async function readDoc(repoReal: string, file: string, read: boolean, maxBytes: number): Promise<string | undefined> {
   let handle
   try {
     const real = await realpath(file)
@@ -122,7 +139,7 @@ async function readDoc(repoReal: string, file: string, read: boolean): Promise<s
   try {
     // Size is checked on the open handle, so a file swapped after listing can't slip past it.
     const info = await handle.stat()
-    if (!info.isFile() || info.size > MAX_DOC_BYTES) return undefined
+    if (!info.isFile() || info.size > maxBytes) return undefined
     return read ? await handle.readFile('utf8') : ''
   } catch {
     return undefined
