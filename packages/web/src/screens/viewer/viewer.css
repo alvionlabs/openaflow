@@ -1,0 +1,143 @@
+/*
+ * The viewer screen (file-viewer, look draft pick 2 a): a top bar, a 200 px rail of the run's files, and the frame
+ * filling the rest of the window. At 820 px and below the rail stacks above the frame and the page scrolls down,
+ * never sideways. Theme tokens only.
+ */
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+}
+
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* The back link is the run's name: it may be long, so it gives way to the button. */
+.viewer-back {
+  min-width: 0;
+  text-decoration: none;
+}
+
+.viewer-back,
+.viewer-back:hover {
+  color: var(--fg);
+}
+
+.viewer-bar .btn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewer-bar .btn.lead {
+  flex: none;
+}
+
+.viewer-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.viewer-rail {
+  width: 200px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.viewer-group + .viewer-group {
+  margin-top: 12px;
+}
+
+.viewer-heading {
+  margin: 4px 8px;
+  font-size: var(--size-micro);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.viewer-rail ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.viewer-rail a {
+  display: block;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--size-small);
+  color: var(--fg);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewer-rail a:hover {
+  color: var(--focus);
+}
+
+.viewer-rail a[aria-current="page"] {
+  background: var(--hover);
+  font-weight: 500;
+}
+
+.viewer-rail a[aria-current="page"]:hover {
+  color: var(--fg);
+}
+
+.viewer-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.viewer-frame {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  border: 0;
+}
+
+.viewer-note {
+  margin: 0;
+  padding: 16px;
+}
+
+.viewer-note p {
+  margin: 0 0 12px;
+}
+
+@media (max-width: 820px) {
+  .viewer {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .viewer-body {
+    flex-direction: column;
+  }
+
+  .viewer-rail {
+    width: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow-y: visible;
+  }
+
+  .viewer-frame {
+    min-height: 80vh;
+  }
+}
