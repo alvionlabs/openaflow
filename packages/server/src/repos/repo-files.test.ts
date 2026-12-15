@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { MAX_DOC_BYTES, MAX_VIEW_BYTES, readRepoFiles } from './repo-files.ts'
+import { readViewFile, VIEW_TYPES } from './view-files.ts'
 
 let repo: string
 
@@ -494,19 +495,44 @@ describe('view files', () => {
     expect(await readRepoFiles(repoDir)).toEqual({ 'pod-docs/design-drafts/a.png': '' })
   })
 
-  test('view file guards: size caps, 5 MB for .md and 20 MB for the rest', async () => {
+  test('view file guards: size caps, 5 MB for .md, .html, .css, .js and 20 MB for images', async () => {
+    // Every doc type, one byte over 5 MB and at exactly 5 MB, in each view folder.
+    const expected: Record<string, string> = {}
+    for (const folder of ['reports', 'design-drafts', 'research']) {
+      // `.HTML` gets its own names: on a case-insensitive disk `at-cap.HTML` is `at-cap.html`.
+      for (const ext of ['.md', '.html', '.css', '.js', '.HTML']) {
+        const tag = ext === '.HTML' ? '-upper' : ''
+        await write(`pod-docs/${folder}/over${tag}${ext}`, Buffer.alloc(MAX_DOC_BYTES + 1))
+        await write(`pod-docs/${folder}/at-cap${tag}${ext}`, Buffer.alloc(MAX_DOC_BYTES))
+        expected[`pod-docs/${folder}/at-cap${tag}${ext}`] = ''
+      }
+    }
     await write('pod-docs/design-drafts/at-cap.png', Buffer.alloc(MAX_VIEW_BYTES))
     await write('pod-docs/design-drafts/over-cap.png', Buffer.alloc(MAX_VIEW_BYTES + 1))
-    await write('pod-docs/reports/big.html', Buffer.alloc(MAX_DOC_BYTES + 1))
-    await write('pod-docs/reports/at-cap.md', Buffer.alloc(MAX_DOC_BYTES))
-    await write('pod-docs/reports/over-cap.md', Buffer.alloc(MAX_DOC_BYTES + 1))
-    await write('pod-docs/research/OVER.MD', Buffer.alloc(MAX_DOC_BYTES + 1))
     await write('pod-docs/research/empty.html', '')
-    expect(await readRepoFiles(repoDir)).toEqual({
-      'pod-docs/design-drafts/at-cap.png': '',
-      'pod-docs/reports/big.html': '',
-      'pod-docs/reports/at-cap.md': '',
-      'pod-docs/research/empty.html': '',
-    })
+    expected['pod-docs/design-drafts/at-cap.png'] = ''
+    expected['pod-docs/research/empty.html'] = ''
+    expect(await readRepoFiles(repoDir)).toEqual(expected)
+  })
+
+  test('the list and the view route take one cap per view type', async () => {
+    // For each view type, a file one byte under, at, and over each cap: listed exactly when the view route serves it.
+    await mkdir(join(repoDir, 'pod-docs', 'reports'), { recursive: true })
+    const names: string[] = []
+    for (const ext of Object.keys(VIEW_TYPES)) {
+      for (const size of [MAX_DOC_BYTES, MAX_DOC_BYTES + 1, MAX_VIEW_BYTES, MAX_VIEW_BYTES + 1]) {
+        const name = `f${size}${ext}`
+        const handle = await open(join(repoDir, 'pod-docs', 'reports', name), 'w')
+        await handle.truncate(size)
+        await handle.close()
+        names.push(name)
+      }
+    }
+    const listed = await readRepoFiles(repoDir)
+    const reports = await realpath(join(repoDir, 'pod-docs', 'reports'))
+    for (const name of names) {
+      const served = (await readViewFile(reports, [name])) !== undefined
+      expect({ name, listed: Object.hasOwn(listed, `pod-docs/reports/${name}`) }).toEqual({ name, listed: served })
+    }
   })
 })

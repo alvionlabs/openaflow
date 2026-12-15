@@ -3,10 +3,10 @@
 
 import { open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { MAX_DOC_BYTES } from './repo-files.ts'
+import { MAX_VIEW_BYTES, viewCap } from './repo-files.ts'
 
-/** The largest image the view route serves. */
-export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** The largest image the view route serves: the list's cap, from `repo-files.ts`. */
+export const MAX_IMAGE_BYTES = MAX_VIEW_BYTES
 
 const HTML = 'text/html; charset=utf-8'
 
@@ -24,9 +24,6 @@ export const VIEW_TYPES: Readonly<Record<string, string>> = {
   '.webp': 'image/webp',
 }
 
-/** The doc types: capped at `MAX_DOC_BYTES`. Every other view type is an image, capped at `MAX_IMAGE_BYTES`. */
-const DOCS = new Set(['.html', '.md', '.css', '.js'])
-
 /** `ext`: the real file's lowercase extension; `type`: its `VIEW_TYPES` type. */
 export type ViewFile = { ext: string; type: string; bytes: Buffer }
 
@@ -42,7 +39,7 @@ const viewType = (name: string): string | undefined => {
 /**
  * The file at `names` under `folderReal` (a real path), read now; `undefined` when a name is bad, the asked name or the
  * real file has no view type, the real path (after every link, symlink, or junction) is not strictly inside
- * `folderReal`, it is not a plain file, it is over its cap, or it can't be read. Type and size are checked on the open
+ * `folderReal`, it is not a plain file, it is over its cap (`viewCap`), or it can't be read. Type and size are checked on the open
  * handle, so a file swapped after the path check can't slip past them.
  */
 export async function readViewFile(folderReal: string, names: readonly string[]): Promise<ViewFile | undefined> {
@@ -61,7 +58,7 @@ export async function readViewFile(folderReal: string, names: readonly string[])
   }
   try {
     const info = await handle.stat()
-    if (!info.isFile() || info.size > (DOCS.has(ext) ? MAX_DOC_BYTES : MAX_IMAGE_BYTES)) return undefined
+    if (!info.isFile() || info.size > viewCap(ext)) return undefined
     return { ext, type: VIEW_TYPES[ext]!, bytes: await handle.readFile() }
   } catch {
     return undefined

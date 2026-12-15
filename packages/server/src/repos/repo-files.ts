@@ -4,8 +4,17 @@ import type { RepoFiles } from '@openaflow/model'
 
 /** Larger files are skipped: a pod doc is never this big, and the board keeps every doc in memory. */
 export const MAX_DOC_BYTES = 5 * 1024 * 1024
-/** The cap for a view file that isn't `.md` (a report page, a draft, an image): it is listed by name, never read. */
+/** The cap for an image, and for a listed file of no view type: it is listed by name, never read. */
 export const MAX_VIEW_BYTES = 20 * 1024 * 1024
+
+/** The view types capped at `MAX_DOC_BYTES`, lowercase. */
+const DOC_EXTS: ReadonlySet<string> = new Set(['.md', '.html', '.css', '.js'])
+
+/**
+ * The size cap for a file with extension `ext` (any case): `MAX_DOC_BYTES` for `.md`, `.html`, `.css`, and `.js`,
+ * `MAX_VIEW_BYTES` for the rest. The file list and the view route both use it, so a listed file always opens.
+ */
+export const viewCap = (ext: string): number => (DOC_EXTS.has(ext.toLowerCase()) ? MAX_DOC_BYTES : MAX_VIEW_BYTES)
 
 /** A workflow folder name under `.openaflow/workflows/`. A folder with another name is not a workflow. */
 const WORKFLOW_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -31,7 +40,7 @@ const viewFolders = (state: string) => [`${state}/reports`, `${state}/design-dra
  * read. Nothing else is read, and every file is opened read-only. A missing repo folder throws; a missing doc or
  * folder is left out, and so is a doc whose real path, after every link on the way (a symlink or junction on the
  * file or a folder above it), is outside the repo's real path, one that is not a plain file, and one over its size
- * limit: `MAX_DOC_BYTES` for a `.md` file, `MAX_VIEW_BYTES` for any other listed file. Links that stay inside the
+ * limit: `viewCap` of its extension, the same cap the view route uses. Links that stay inside the
  * repo still work.
  */
 export async function readRepoFiles(repoPath: string): Promise<RepoFiles> {
@@ -64,7 +73,7 @@ async function readState(repoPath: string, repoReal: string, state: string, file
   }
   for (const folder of viewFolders(state)) {
     for (const key of await filesIn(repoPath, folder)) {
-      const cap = path.extname(key).toLowerCase() === '.md' ? MAX_DOC_BYTES : MAX_VIEW_BYTES
+      const cap = viewCap(path.extname(key))
       if ((await readDoc(repoReal, path.join(repoPath, ...key.split('/')), false, cap)) !== undefined) files[key] = ''
     }
   }
