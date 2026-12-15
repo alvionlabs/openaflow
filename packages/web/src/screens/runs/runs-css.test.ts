@@ -766,3 +766,39 @@ describe('spacing scale', () => {
     expect(menu.find((r) => r.selectors.includes('.bar-menu-panel'))?.body).toMatch(/top:\s*calc\(100% \+ 8px\)/)
   })
 })
+
+describe('files tab css', () => {
+  const css = stripComments(readFileSync(join(here, 'files/files-tab.css'), 'utf8'))
+  const tokens = new Set([...stripComments(readFileSync(join(here, '../../theme/tokens.css'), 'utf8')).matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
+
+  it('is one of the files the page loads', () => {
+    expect(screenCssFiles().map((f) => relative(here, f).split(sep).join('/'))).toContain('files/files-tab.css')
+  })
+
+  it('draws no line between rows or groups, at any width', () => {
+    const all = rules(css)
+    expect(all.length).toBeGreaterThan(3)
+    for (const r of all) {
+      for (const [prop, value] of Object.entries(decls(r.body))) {
+        if (prop.startsWith('border')) expect(value === '0' || value === 'none', `${r.selectors.join(', ')} ${prop}`).toBe(true)
+      }
+      expect(r.body, r.selectors.join(', ')).not.toMatch(/<hr|linear-gradient/)
+    }
+  })
+
+  it('reads its colours, sizes and fonts from theme tokens, and sets the path in mono at the small size', () => {
+    const used = [...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!)
+    expect(used.length).toBeGreaterThan(0)
+    for (const name of used) expect(tokens.has(name), name).toBe(true)
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i)
+    const path = rules(css).find((r) => r.selectors.includes('.files-path'))
+    expect(path && decls(path.body)['font']).toMatch(/var\(--size-small\).*var\(--mono\)/)
+  })
+
+  it('lets a long path wrap, so nothing scrolls sideways', () => {
+    const path = rules(css).find((r) => r.selectors.includes('.files-path'))
+    expect(decls(path!.body)['overflow-wrap']).toBe('anywhere')
+    const row = rules(css).find((r) => r.selectors.includes('.files-row'))
+    expect(decls(row!.body)['min-width']).toBe('0')
+  })
+})

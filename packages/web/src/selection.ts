@@ -6,6 +6,8 @@
 //   #/<repoId>/task-<slug>            a one-off run's pipeline and agent log (it has no wave board);
 //                                     an older /pod:fix run's is #/<repoId>/fix-<slug>
 //   #/<repoId>/task-<slug>/agent/<id> the same, with that engineer's view open
+//   #/<repoId>/<plan>/file/<path>     the viewer on one of the run's state files, full window. Never rewritten: the
+//                                     viewer itself says when the run or the file is gone.
 //   #settings                         the settings page beside the sidebar, with no run selected
 // A hash that names no run falls back to the first run's pipeline; no runs means
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
@@ -27,6 +29,8 @@ export type Selection = {
   hash: string | undefined
   /** `#settings`: the settings page in the main column, with no run selected. */
   settings?: true
+  /** The `file` view's path inside the plan's state folder (`reports/x.html`). */
+  file?: string
 }
 
 /** The settings page's hash (settings §8). No slash, so `parseHash` never reads it as a repo. */
@@ -64,6 +68,8 @@ export function resolveSelection(
   if (hash === SETTINGS_HASH) return { run: undefined, view: 'pipeline', slice: undefined, hash: undefined, settings: true }
   const key = parseHash(hash)
   const named = key && runs.find((r) => r.repoId === key.repoId && r.plan === key.plan)
+  // The viewer: the named run or none, never another, and no hash, so nothing rewrites a `file` hash.
+  if (key?.view === 'file' && key.file !== undefined) return { run: named, view: 'file', slice: undefined, file: key.file, hash: undefined }
   // A run that vanished (its repo was just removed) goes to `fallback`, the run the remove planned, when it names one.
   const back = fallback === undefined ? undefined : parseHash(fallback)
   const run = named ?? (back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)) ?? runs[0]

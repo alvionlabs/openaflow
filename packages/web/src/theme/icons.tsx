@@ -24,6 +24,7 @@ export type IconName =
   | 'pause'
   | 'document'
   | 'external'
+  | 'back'
 
 /** Stroked shapes, drawn on a 16 × 16 grid. */
 const STROKED: Record<Exclude<IconName, 'more' | 'dot'>, ReactNode> = {
@@ -66,6 +67,9 @@ const STROKED: Record<Exclude<IconName, 'more' | 'dot'>, ReactNode> = {
       <path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5" />
     </>
   ),
+  // Back to where you came from: the look draft's left chevron, 1 px right of its box centre so its ink sits centred
+  // and a 4 px gap shows about 8 px before a label (the file viewer's back link to its run).
+  back: <path d="M11 3 6 8l5 5" />,
 }
 
 export const ICON_NAMES: readonly IconName[] = [...(Object.keys(STROKED) as IconName[]), 'more', 'dot']

@@ -1,0 +1,262 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { buildRepoModel, hashFor, type Board, type BoardRepo, type RepoFiles, type RunSummary } from '@openaflow/model'
+import { RELOAD } from '../../actions-client.ts'
+import { Icon } from '../../theme/icons.tsx'
+import { OPEN_FAILED } from '../../view-client.ts'
+import { ViewerScreenView } from './ViewerScreen.tsx'
+import {
+  FRAME_REFERRER,
+  FRAME_SANDBOX,
+  framePath,
+  GONE,
+  linkState,
+  LOADING,
+  NOT_IN_RUN,
+  openUrl,
+  viewerView,
+  type LinkState,
+  type Viewer,
+} from './viewer-view.ts'
+
+const ID = '0123456789abcdef0123456789abcdef'
+const README = '# pod docs\n\npod docs: 2\n'
+const planDoc = (title: string, sprints: string[]) =>
+  [
+    `# Plan: ${title}`,
+    '',
+    '_Generated: 2026-12-15 · Status: active_',
+    '',
+    '## Sprint sequence',
+    '',
+    '| Sprint | Goal | Status | Depends on |',
+    '|--------|------|--------|------------|',
+    ...sprints.map((s) => `| ${s} | g | active | — |`),
+    '',
+  ].join('\n')
+const sprintDoc = (slug: string) =>
+  [
+    `# Sprint: ${slug}`,
+    '',
+    `_Slug: ${slug} · Status: active · Generated: 2026-12-15_`,
+    '',
+    '## Status board',
+    '',
+    '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |',
+    '|------|-------|-------|--------|----|--------|------------|------------|',
+    `| 1 | A1 | Title | ${slug}-A1 | — | pending | — | — |`,
+    '',
+  ].join('\n')
+
+const under = (dir: string, files: RepoFiles): RepoFiles => Object.fromEntries(Object.entries(files).map(([rel, text]) => [`${dir}/${rel}`, text]))
+
+const POD_FILES: RepoFiles = {
+  'README.md': README,
+  'plans/alpha.md': planDoc('Alpha plan', ['alpha-s1']),
+  'plans/empty.md': planDoc('Empty plan', []),
+  'plans/a b.md': planDoc('Spaced plan', []),
+  // A plan whose slug is also a one-off run's claim name.
+  'plans/task-x.md': planDoc('Task-named plan', []),
+  'sprints/alpha-s1.md': sprintDoc('alpha-s1'),
+  'reports/a b.html': '',
+  'reports/alpha.html': '',
+  'design-drafts/alpha-look.html': '',
+  'research/alpha.md': '',
+}
+
+const repoOf = (id: string, files: RepoFiles): BoardRepo => ({
+  id,
+  name: id,
+  path: `/r/${id}`,
+  source: 'registered',
+  model: buildRepoModel(files),
+  agents: [],
+  prs: [],
+  claims: [],
+})
+
+const legacy = repoOf('e--a', under('pod-docs', POD_FILES))
+const setUp = repoOf('e--w', { '.openaflow/': '', '.openaflow/workflows/pod/': '', ...under('.openaflow/workflows/pod/state', POD_FILES) })
+const board: Board = { generatedAt: 1, gh: 'ok', repos: [legacy, setUp] } as unknown as Board
+
+const run = (repoId: string, plan?: string, extra: Partial<RunSummary> = {}): RunSummary => ({
+  repoId,
+  repo: repoId,
+  where: 'x',
+  state: 'running',
+  ...(plan === undefined ? {} : { plan }),
+  ...extra,
+})
+const alpha = run('e--a', 'alpha')
+const spaced = run('e--a', 'a b')
+const key = (r: RunSummary, file: string) => ({ repoId: r.repoId, plan: r.plan, file })
+const ok: LinkState = { status: 'ok', id: ID }
+
+/** The view's state, narrowed to one kind. */
+function as<K extends Viewer['kind']>(v: Viewer, kind: K): Extract<Viewer, { kind: K }> {
+  expect(v.kind).toBe(kind)
+  return v as Extract<Viewer, { kind: K }>
+}
+
+const html = (v: Viewer) => renderToStaticMarkup(createElement(ViewerScreenView, { viewer: v, onRetry: () => {}, onOpen: () => {} }))
+const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
+
+describe('states', () => {
+  it('loading: no Board yet', () => {
+    expect(viewerView(undefined, undefined, key(alpha, 'reports/alpha.html'))).toEqual({ kind: 'loading' })
+    expect(text(html({ kind: 'loading' }))).toBe(LOADING)
+  })
+
+  it('gone: the Board has no such run; the back link goes to its hash', () => {
+    const v = as(viewerView(board, undefined, { repoId: 'e--a', plan: 'gamma', file: 'reports/x.html' }), 'gone')
+    expect(v.back).toEqual({ href: '#/e--a/gamma', label: 'gamma' })
+    const page = html(v)
+    expect(text(page)).toContain(GONE)
+    expect(page).not.toContain('<iframe')
+    expect(page).toContain('href="#/e--a/gamma"')
+  })
+
+  it('not in run: a path runFiles does not list, on a plan with files, a plan with none, and a one-off run', () => {
+    for (const file of ['reports/nope.html', 'reports/../../package.json', 'README.md', 'reports', '']) {
+      const v = as(viewerView(board, alpha, key(alpha, file), ok), 'not-in-run')
+      expect(v.back).toEqual({ href: hashFor(alpha), label: 'Alpha plan' })
+      expect(v.rail.map((g) => g.heading)).toEqual(['Report', 'Design', 'Research', 'Plan'])
+      expect(v.rail.flatMap((g) => g.rows).some((r) => r.current)).toBe(false)
+      const page = html(v)
+      expect(text(page)).toContain(NOT_IN_RUN)
+      expect(page).not.toContain('<iframe')
+    }
+    const empty = run('e--a', 'empty')
+    const none = as(viewerView(board, empty, key(empty, 'reports/alpha.html'), ok), 'not-in-run')
+    expect(none.rail.map((g) => g.heading)).toEqual(['Plan'])
+    const oneOff = run('e--a', 'task-x', { fix: 'x' })
+    expect(as(viewerView(board, oneOff, key(oneOff, 'reports/alpha.html'), ok), 'not-in-run').rail).toEqual([])
+    // A run whose repo is not on the Board has no files either.
+    const lost = run('e--gone', 'alpha')
+    expect(viewerView(board, lost, key(lost, 'reports/alpha.html'), ok).kind).toBe('not-in-run')
+  })
+
+  it('ready: the frame path is /view/<id>/ and each segment of the path encoded', () => {
+    const v = as(viewerView(board, spaced, key(spaced, 'reports/a b.html'), ok), 'ready')
+    expect(v.frame).toBe(`/view/${ID}/reports/a%20b.html`)
+    expect(v.title).toBe('a b.html')
+    expect(v.ask).toEqual({ repoId: 'e--a', stateDir: 'pod-docs' })
+    expect(v.back).toEqual({ href: hashFor(spaced), label: 'Spaced plan' })
+  })
+
+  it('ready on a set-up repo asks for its workflow state folder', () => {
+    const r = run('e--w', 'alpha')
+    const v = as(viewerView(board, r, key(r, 'research/alpha.md'), ok), 'ready')
+    expect(v.ask).toEqual({ repoId: 'e--w', stateDir: '.openaflow/workflows/pod/state' })
+    expect(v.frame).toBe(`/view/${ID}/research/alpha.md`)
+  })
+
+  it('ready before the id, or with a failed ask: no frame, and the words for the failure', () => {
+    expect(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html')), 'ready').frame).toBeUndefined()
+    expect(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'asking' }), 'ready').frame).toBeUndefined()
+    const retry = as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: OPEN_FAILED }), 'ready')
+    expect(retry.frame).toBeUndefined()
+    expect(retry.error).toEqual({ message: OPEN_FAILED, retry: true })
+    const reload = as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready')
+    expect(reload.error).toEqual({ message: RELOAD, retry: false })
+    // A failure never leaves an old frame behind.
+    expect(reload.frame).toBeUndefined()
+  })
+})
+
+describe('link state', () => {
+  it('keeps the id, or the words and whether only a reload helps', () => {
+    expect(linkState({ ok: true, id: ID })).toEqual({ status: 'ok', id: ID })
+    expect(linkState({ ok: false, message: OPEN_FAILED })).toEqual({ status: 'failed', message: OPEN_FAILED })
+    expect(linkState({ ok: false, message: RELOAD, reload: true })).toEqual({ status: 'failed', message: RELOAD, reload: true })
+  })
+})
+
+describe('frame path', () => {
+  it('encodes each segment, never the slashes, and keeps names with #, ?, and %', () => {
+    expect(framePath(ID, 'reports/a b.html')).toBe(`/view/${ID}/reports/a%20b.html`)
+    expect(framePath(ID, 'research/a#b?c%d.md')).toBe(`/view/${ID}/research/a%23b%3Fc%25d.md`)
+    expect(framePath(ID, 'design-drafts/ünï.png')).toBe(`/view/${ID}/design-drafts/%C3%BCn%C3%AF.png`)
+  })
+
+  it('takes only a 32 lowercase hex id', () => {
+    for (const id of ['', ID.slice(1), ID.toUpperCase(), `${ID}0`, '../../api/board/0123456789abcdef', `${ID.slice(2)}/x`]) {
+      expect(framePath(id, 'reports/a.html')).toBeUndefined()
+      expect(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'ok', id }), 'ready').frame).toBeUndefined()
+    }
+  })
+
+  it('Open in browser opens the frame address on the page origin', () => {
+    expect(openUrl(`/view/${ID}/reports/a%20b.html`, 'http://127.0.0.1:3371')).toBe(`http://127.0.0.1:3371/view/${ID}/reports/a%20b.html`)
+  })
+})
+
+describe('rail', () => {
+  it('lists runFiles under the §11 headings in order, each row a link to its viewer hash; the open one is current', () => {
+    const v = as(viewerView(board, alpha, key(alpha, 'design-drafts/alpha-look.html'), ok), 'ready')
+    expect(v.rail).toEqual([
+      { heading: 'Report', rows: [{ name: 'alpha.html', path: 'reports/alpha.html', href: hashFor(alpha, 'file', 'reports/alpha.html'), current: false }] },
+      { heading: 'Design', rows: [{ name: 'alpha-look.html', path: 'design-drafts/alpha-look.html', href: hashFor(alpha, 'file', 'design-drafts/alpha-look.html'), current: true }] },
+      { heading: 'Research', rows: [{ name: 'alpha.md', path: 'research/alpha.md', href: hashFor(alpha, 'file', 'research/alpha.md'), current: false }] },
+      {
+        heading: 'Plan',
+        rows: [
+          { name: 'alpha.md', path: 'plans/alpha.md', href: hashFor(alpha, 'file', 'plans/alpha.md'), current: false },
+          { name: 'alpha-s1.md', path: 'sprints/alpha-s1.md', href: hashFor(alpha, 'file', 'sprints/alpha-s1.md'), current: false },
+        ],
+      },
+    ])
+  })
+})
+
+describe('the page', () => {
+  const ready = () => as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), ok), 'ready')
+
+  it('frames the file sandboxed, with no referrer, titled with the file name', () => {
+    expect(FRAME_SANDBOX).toBe('allow-scripts allow-popups allow-popups-to-escape-sandbox')
+    expect(FRAME_REFERRER).toBe('no-referrer')
+    const page = html(as(viewerView(board, spaced, key(spaced, 'reports/a b.html'), ok), 'ready'))
+    const frame = /<iframe[^>]*>/.exec(page)?.[0] ?? ''
+    expect(frame).toContain(`src="/view/${ID}/reports/a%20b.html"`)
+    expect(frame).toContain(`sandbox="${FRAME_SANDBOX}"`)
+    expect(frame).toContain('referrerPolicy="no-referrer"')
+    expect(frame).toContain('title="a b.html"')
+  })
+
+  it('the top bar has the back link to the run and Open in browser, on only once the id is known', () => {
+    const page = html(ready())
+    const back = new RegExp(`<a[^>]*href="${hashFor(alpha)}"[^>]*>(.*?)</a>`).exec(page)
+    expect(back, 'the back link').not.toBeNull()
+    // The back chevron comes before the run's name; the icon is hidden, so the name alone names the link.
+    expect(back![1]).toBe(`${renderToStaticMarkup(createElement(Icon, { name: 'back' }))}Alpha plan`)
+    expect(back![0]).not.toContain('aria-label')
+    expect(text(back![0])).toBe('Alpha plan')
+    const button = /<button[^>]*>.*?Open in browser<\/button>/.exec(page)?.[0] ?? ''
+    expect(button).not.toBe('')
+    expect(button).not.toContain('disabled')
+    expect(button).toContain('<svg')
+    const asking = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'asking' }), 'ready'))
+    expect(/<button[^>]*>.*?Open in browser<\/button>/.exec(asking)?.[0]).toContain('disabled')
+    expect(text(asking)).toContain(LOADING)
+    expect(asking).not.toContain('<iframe')
+  })
+
+  it('the rail rows are links; only the open file is aria-current="page"', () => {
+    const page = html(ready())
+    const current = [...page.matchAll(/<a[^>]*aria-current="page"[^>]*>/g)].map((m) => m[0])
+    expect(current).toHaveLength(1)
+    expect(current[0]).toContain(`href="${hashFor(alpha, 'file', 'reports/alpha.html')}"`)
+    expect(page).toContain(`href="${hashFor(alpha, 'file', 'research/alpha.md')}"`)
+    for (const h of ['Report', 'Design', 'Research', 'Plan']) expect(text(page)).toContain(h)
+  })
+
+  it('a failed ask shows its words; Try again only when a retry can help', () => {
+    const retry = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: OPEN_FAILED }), 'ready'))
+    expect(text(retry)).toContain(OPEN_FAILED)
+    expect(retry).toMatch(/<button[^>]*>Try again<\/button>/)
+    const reload = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready'))
+    expect(text(reload)).toContain(RELOAD)
+    expect(reload).not.toContain('Try again')
+  })
+})
