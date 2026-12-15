@@ -1,0 +1,149 @@
+# Plan: In-app file viewer
+
+_Generated: 2026-12-15 · Status: active_
+
+Port base: 3300
+
+<!-- autopilot-run: started=2026-12-15T08:59:12Z sprints=0 waves=0 -->
+
+## Goal
+Read a run's workflow files inside OpenAFlow: the plan report, design drafts, research, the plan doc, and sprint docs. Today the report is only a path in the hand-back, and the human opens it in another app. A Files tab lists the files of a run, a viewer screen shows one file in a sandboxed frame, and the plan-complete card has an **Open report** button.
+
+## Why
+- The human reads every plan report and design pick. Opening each one in another app breaks the flow of work in OpenAFlow.
+- Success: on a finished plan, one click on **Open report** shows the report with its screenshots, inside the app. In both the desktop app and the browser version, every file the run lists opens in the viewer, and links between files work.
+- Constraints:
+  - The desktop app keeps the token out of the page (PR #179, [action-token-leak](../known-issues/action-token-leak.md)). An `<iframe>` cannot send the token header.
+  - Every other answer keeps `frame-ancestors 'none'` ([server.md](../feature-details/server.md), Production answers).
+  - The app must work offline.
+  - Windows first.
+
+## Scope
+**In scope:**
+- A read-only server route that serves HTML, Markdown (as HTML), and image files from one repo's state folder (`pod-docs/` or `.openaflow/workflows/<name>/state/`), through an unguessable view id.
+- A list of each plan run's files in the model: its plan doc, sprint docs, `reports/<plan>.html`, `design-drafts/<plan>-*`, and the research files the flow already joins to the plan.
+- A **Files** tab beside Waiting, Log, and Terminal.
+- A full-width viewer screen with a file list on the left, the frame, a back link, and **Open in browser**.
+- An **Open report** button on the plan-complete card.
+- Docs: a new `feature-details/file-viewer.md`, and updates to `server.md`, `runs-and-pipeline.md`, and `codebase-structure.md`.
+
+**Out of scope:**
+- "What changed" pages. Nothing writes them yet, and adding them is a claude-pod change. The viewer shows them with no extra work once a workflow writes them in the state folder.
+- A repo-wide view of all files, and the files of a plan whose run has left the runs list (see Open questions).
+- Mermaid rendering in Markdown. Mermaid blocks show as code.
+- Files for one-off task and fix runs. They write no files of their own, so they get no Files tab.
+- Editing files, and making the Research and Ship flow steps clickable (parked idea `flow-node-opens-wave-board`).
+
+## How it fits together
+Drawn in [file-viewer-overview.html](../design-drafts/file-viewer-overview.html).
+
+**Parts:**
+
+| Part | New or changed | Where (existing folder or module) | Does |
+|------|----------------|-----------------------------------|------|
+| Run files | new | `packages/model` | Lists a plan run's files by kind (Report, Design, Research, Plan), from the Board's data. Pure. |
+| Repo file list | changed | `packages/server/src/repos` | Adds the names (not the text) of `reports/`, `design-drafts/`, and `research/` files to the repo files the model reads. |
+| View links | new | `packages/server/src/http/routes` | `POST /api/view` (token, action guard) takes `{ repoId, stateDir }` and returns a view id. The id maps to one real state folder, in memory, until the server stops. |
+| View route | new | `packages/server/src/http` | `GET /view/<id>/<path>` serves one file under that folder after the real-path check. It renders `.md` to HTML (raw HTML off) and sends the sandbox and frame headers. It answers 404 for anything else. |
+| Web app headers | changed | `packages/server/src/http`, `packages/web` (Vite config) | `frame-ancestors 'none'` stays on every answer except `/view/`. |
+| Files tab | new | `packages/web/src/screens/runs` | Lists the run's files grouped by kind. Group headings, no hairlines between rows. A click opens the viewer. |
+| Viewer screen | new | `packages/web/src/screens` | A new hash route. A 200 px file rail (it stacks above the frame at ≤ 820 px), the sandboxed frame, a back link, and Open in browser. |
+| Plan-complete card | changed | `packages/model` (next steps), `packages/web/src/screens/runs/flow` | The plan-complete hand-back card gets **Open report** when the report exists. |
+| Desktop link rule | changed (if needed) | `packages/desktop/src/window` | A link from the frame to `http(s)` opens in the OS browser. A frame navigation off the server's origin is denied. |
+
+**How they connect:**
+
+```mermaid
+flowchart LR
+  RepoFiles[Repo file list] -->|file names| Model[Run files]
+  Model -->|files by kind| Tab[Files tab]
+  Model -->|report exists| Card[Plan-complete card]
+  Tab -->|open file| Viewer[Viewer screen]
+  Card -->|open report| Viewer
+  Viewer -->|repoId, stateDir + token| Links[View links]
+  Viewer -->|iframe src /view/id/path| Route[View route]
+  Route -->|real-path check| Disk[(State folder)]
+  Viewer -->|Open in browser| OS[OS browser]
+  OS -->|/view/id/path| Route
+```
+
+**Main flow:** the human opens the report of a finished plan.
+
+```mermaid
+sequenceDiagram
+  actor H as Human
+  participant W as Web page
+  participant S as Server
+  participant F as Frame (sandboxed)
+  H->>W: Open report on the plan-complete card
+  W->>S: POST /api/view {repoId, stateDir} with token
+  S-->>W: {id}
+  W->>W: go to the viewer route, file reports/plan.html
+  W->>F: src = /view/id/reports/plan.html
+  F->>S: GET /view/id/reports/plan.html (no token)
+  S-->>F: the file, CSP sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox, frame-ancestors = app origin
+  F->>S: GET /view/id/reports/plan/add-1200.jpg
+  S-->>F: the image
+  H->>F: click a GitHub link
+  F->>H: opens in the OS browser
+```
+
+**Data:** nothing is written to disk. The server keeps view ids in memory: an id → one repo's real state folder. The same folder gets the same id for the life of the server, and every id ends when the server stops. The Board carries the file names. Files are read from disk at each request, never cached.
+
+## Sprint sequence
+
+| Sprint | Goal | Status | Depends on |
+|--------|------|--------|------------|
+| file-viewer | The view route, the run files, the Files tab, the viewer screen, and Open report, with docs | planned | — |
+
+Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
+
+## Look
+The app's current look stays (calm-dashboard tokens and Geist, dark by default; [DESIGN.md](../../DESIGN.md)). The human picked where things sit on 2026-12-15:
+- **Thesis:** your workflow's documents, one click from the run, read in place.
+- **Palette:** unchanged: the tokens in `packages/web/src/theme/tokens.css` (`--bg`, `--surface`, `--fg`, `--muted`, `--border`, `--primary-bg`, `--focus`). The frame shows each file in that file's own colors.
+- **Type:** unchanged: Geist and Geist Mono, self-hosted. File paths in Geist Mono at `--size-small`.
+- **Layout:**
+  - **Open report** (pick 1 b): the action of the plan-complete card, a primary small button with the document icon. Its words: "The plan is done" / "Read what it built."
+  - **Viewer screen** (pick 2 a): a top bar with a back link (the run's name), and **Open in browser** at the right. Below it, a 200 px rail lists the files under group headings (Report, Design, Research, Plan), and the open file has the `--hover` fill. The frame fills the rest. At ≤ 820 px the rail stacks above the frame.
+  - **Files tab** (pick 3 a, with the human's change): rows grouped by kind, report first. Each row has the name and the mono path under it. Groups are split by their heading and the gap. Rows have no hairlines between them, because the human found "a divider between each item" weird.
+- **Signature detail:** the report opens with its screenshots in place, with no window switch.
+- **Rules out:** a new window or tab, browser-default file lists, a hairline under every row in the Files tab, and text glyphs as icons.
+- **Draft:** `pod-docs/design-drafts/file-viewer-look.html` (picks: 1 b, 2 a, 3 a without row dividers)
+
+## Key decisions
+- **Load files through a view id, not the token** (human, Q5 a). An iframe cannot send the token header, and a token in the URL would leak it to the framed page. The id gives read-only access to one state folder and to nothing else.
+- **Sandbox every `/view/` answer** (human, Q5 a and Q6): `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; frame-ancestors <app origin>`. Without `allow-same-origin`, the page has an opaque origin, so its scripts cannot reach the app, its storage, or the API. Scripts run, because design-choice pages and Mermaid overviews need them. This is a change to the [server.md](../feature-details/server.md) rule that every answer sends `frame-ancestors 'none'`. That rule stops a click in a frame from counting as an action. A `/view/` page holds no token and cannot call an action, so the reason does not apply to it.
+- **The id covers the whole state folder, not one file**, so a report's relative links to `../feature-details/x.md` and its screenshots work in the frame.
+- **The server renders Markdown** (human, Q7), with raw HTML off, so links between Markdown and HTML files work in the frame. Mermaid blocks stay as code (default).
+- **Open in browser opens the same `/view/` link** (human, Q8). It needs no new desktop bridge, and the link works while the app runs.
+- **One sprint, two waves** (human, Q10): wave 1 builds the route side, and wave 2 builds the screens.
+- **"What changed" pages are out** (human, Q2). OpenAFlow makes no changes to claude-pod.
+- **Only plan runs get a Files tab** (default). One-off task and fix runs write no files of their own.
+- **Allowed file types** (default): `.html`, `.md`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.css`, `.js`. Anything else answers 404. `.svg` is served under the same sandbox.
+- **Size cap** (default): the existing `MAX_DOC_BYTES` (5 MB) for text, and 20 MB for images.
+- **Both layouts** (default): the route serves `pod-docs/` and `.openaflow/workflows/<name>/state/`, until the parked idea `drop-pod-docs-support` removes `pod-docs/`.
+- **No cache** (default): every `/view/` answer is `no-store`, so an updated report shows on reload.
+
+## Known risks
+- **Reading files outside the state folder** through `..`, a symlink, a junction, or a case trick on Windows. Mitigation: reuse the real-path check in `packages/server/src/repos` (`isInsideRepo`, `readDoc`), check after `realpath`, and test each trick.
+- **A framed page escapes its sandbox,** for example through top-level navigation or a frame navigation to another site in Electron. Mitigation: no `allow-top-navigation` and no `allow-same-origin`. The desktop app denies frame navigation off the server's origin. Test both builds.
+- **Another local program reads a file with a guessed id.** Mitigation: 128-bit random ids, kept only in memory. The files are already readable on disk by any program that runs as the same user.
+- **A report is no longer a pending hand-back** when the human wants it, so the card and its button go away. Mitigation: the Files tab still lists the report while the run is listed. See Open questions for after that.
+- **Vite dev proxy:** in `pnpm dev`, `/view/` must be proxied to the API server like `/api`, without the no-framing headers. Mitigation: a test in the Vite config tests.
+
+## Open questions
+- **Files of a plan whose run has left the list.** A finished plan stays a run only while its plan-complete hand-back is pending. After you answer it, the run and its Files tab go away, and the report is not reachable in the app. This plan does not cover that case. A later plan could add a "Past plans" or repo files view.
+
+## Verification
+- On a finished plan with a pending plan-complete hand-back, the card shows **Open report**. One click shows the report with its screenshots in the viewer, in the browser version and in the desktop app.
+- The Files tab of a plan run lists its plan doc, sprint docs, report, design drafts, and research files, grouped by kind, with no row dividers. Each one opens in the viewer.
+- A Markdown file opens as rendered HTML. Its relative links to other state files open in the viewer.
+- Raw HTML in a Markdown file is not rendered.
+- `GET /view/<id>/../../package.json`, an encoded `..`, a symlink or junction out of the folder, an unknown id, and a disallowed file type all answer 404.
+- Every `/view/` answer has the sandbox CSP, `frame-ancestors` set to the app's origin only, and `no-store`. Every other answer still has `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- A script in a framed page cannot read the token, `localStorage`, or the parent page, and `fetch('/api/board')` from it fails the guards.
+- A GitHub link in the report opens in the OS browser. The app window stays on the viewer.
+- **Open in browser** opens the same file in the OS browser.
+- At 375 px and 820 px, the viewer's rail stacks above the frame, and nothing scrolls sideways.
+- `pnpm verify` passes, and `pod-docs/feature-details/file-viewer.md` exists and is linked from `features.md`.
