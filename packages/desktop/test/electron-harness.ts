@@ -195,6 +195,7 @@ type TestHooks = typeof globalThis & {
     terminals?: { list(): Promise<{ id: string; pid: number; live: boolean }[]>; kill(id: string): Promise<void>; snapshot(id: string): Promise<string | null>; hostPid(): number | undefined }
     quit?: { answer(a: 'end' | 'cancel'): void }
     jobs?: { delayAssigns(ms: number): void }
+    external?: { opened(): string[] }
   }
 }
 
@@ -339,6 +340,8 @@ export const testHooks = (h: Harness) => ({
   quitAnswer: (a: 'end' | 'cancel') => h.app.evaluate((_e, a) => (globalThis as TestHooks).__openaflowTest!.quit!.answer(a), a),
   /** Windows: holds each later session's job assign back `ms`, so only the app job holds its early children. */
   delayAssigns: (ms: number) => h.app.evaluate((_e, ms) => (globalThis as TestHooks).__openaflowTest!.jobs!.delayAssigns(ms), ms),
+  /** Each URL main sent to the system browser, in order. A test-hooks build records them and opens none. */
+  externalOpens: () => h.app.evaluate(() => (globalThis as TestHooks).__openaflowTest!.external!.opened()),
   /** A quit as the tray's Quit asks for it. */
   quit: () => h.app.evaluate(({ app }) => app.quit()).catch(() => {}),
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { afterRestart, closeAction, createWindowFlow, hashOf, navigateAction, newWindowAction, originOf, windowOptions, windowUrl, type WindowHandle } from './window-rules.ts'
+import { afterRestart, closeAction, createWindowFlow, frameNavigateAction, hashOf, navigateAction, newWindowAction, originOf, windowOptions, windowUrl, type WindowHandle } from './window-rules.ts'
 
 const ORIGIN = originOf(3130)
 const PRELOAD = 'C:\\app\\dist\\preload.cjs'
@@ -64,6 +64,43 @@ describe('link rules', () => {
     for (const url of ['file:///C:/Windows/notepad.exe', 'javascript:alert(1)', 'ms-settings:display', 'vscode://x', 'about:blank', 'data:text/html,x', 'not a url', '']) {
       expect(newWindowAction(url, ORIGIN), url).toBe('deny')
     }
+  })
+
+  test('new windows', () => {
+    // A view file opens in the system browser: Open in browser, and a frame's _blank link to another view file.
+    expect(newWindowAction(`${ORIGIN}/view/x`, ORIGIN)).toBe('external')
+    expect(newWindowAction(`${ORIGIN}/view/0123456789abcdef0123456789abcdef/reports/a%20b.html#top`, ORIGIN)).toBe('external')
+    // The rest of the server's origin never opens: the page, the API, a path that only starts with "view", and /view itself.
+    for (const path of ['/', '/viewer', '/view', '/view/', '/api/board', '/views/x', '/x/view/y', '/view/../api/board', '/view/%2e%2e/api/board']) {
+      expect(newWindowAction(`${ORIGIN}${path}`, ORIGIN), path).toBe('deny')
+    }
+    // /view/ on another origin is off-origin, so the system browser as before.
+    expect(newWindowAction('https://example.com/view/x', ORIGIN)).toBe('external')
+    expect(newWindowAction('https://github.com/x', ORIGIN)).toBe('external')
+    for (const url of ['file:///C:/view/x.html', 'about:blank', 'data:text/html,x', 'javascript:alert(1)']) expect(newWindowAction(url, ORIGIN), url).toBe('deny')
+    // No origin yet (between servers): a /view/ path has no server to match, so it reads as off-origin http.
+    expect(newWindowAction(`${ORIGIN}/view/x`, '')).toBe('external')
+  })
+
+  test('frame navigations', () => {
+    expect(frameNavigateAction(`${ORIGIN}/view/x`, ORIGIN)).toBe('allow')
+    expect(frameNavigateAction(`${ORIGIN}/view/0123456789abcdef0123456789abcdef/feature-details/x.md?a=1#b`, ORIGIN)).toBe('allow')
+    expect(frameNavigateAction('about:blank', ORIGIN)).toBe('allow')
+    expect(frameNavigateAction('about:srcdoc', ORIGIN)).toBe('allow')
+    expect(frameNavigateAction('about:blank#top', ORIGIN)).toBe('allow')
+    // Off-origin web links: the frame stays, and the system browser opens them.
+    expect(frameNavigateAction('https://github.com/x', ORIGIN)).toBe('external')
+    expect(frameNavigateAction('http://127.0.0.1:9/view/x', ORIGIN)).toBe('external')
+    expect(frameNavigateAction('http://127.0.0.1.evil.example:3130/view/x', ORIGIN)).toBe('external')
+    // The rest of the board's origin, and anything that isn't the web, never loads in a frame.
+    for (const path of ['/', '/#/repo', '/api/board', '/viewer', '/view', '/view/', '/view/../api/board', '/view/%2e%2e/api/board']) {
+      expect(frameNavigateAction(`${ORIGIN}${path}`, ORIGIN), path).toBe('deny')
+    }
+    for (const url of ['data:text/html,<p>x', 'javascript:alert(1)', 'file:///C:/a.html', 'about:settings', 'about:blank/x', 'about:blank?x=1', 'about:srcdoc?x', 'blob:http://127.0.0.1:3130/abc', 'vscode://x', 'not a url', '']) {
+      expect(frameNavigateAction(url, ORIGIN), url).toBe('deny')
+    }
+    // The origin follows the current port: an old port's /view/ is now off-origin.
+    expect(frameNavigateAction(`${ORIGIN}/view/x`, originOf(3999))).toBe('external')
   })
 
   test('the window stays on the board', () => {
