@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture } from '@openaflow/model/testing'
-import { cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, gateTitle, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, gateTitle, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { menuRepo } from '../sessions/new-session-flow.ts'
+import { NextStepCard } from './NextStepCard.tsx'
 
 const BRIDGE = { connect: async () => {}, onHostState: () => () => {} }
 
@@ -811,5 +814,68 @@ describe('hosted sessions', () => {
     // A session still open never says to resume, whatever `resume` holds.
     const open = steps(merged([held({ state: 'live', resume: 'ok' })])).card
     expect(open.detail).toBe('Open the terminal and type `continue`.')
+  })
+})
+
+// Sprint file-viewer §10: a finished plan's card opens its report.
+describe('open report', () => {
+  const REPORT = `#/chess/${PLAN}/file/reports%2F${PLAN}.html`
+  const withReport: Edit = (f) => {
+    f[`pod-docs/reports/${PLAN}.html`] = ''
+  }
+  const DONE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — read the report.`)
+  const noReport = ({ report: _report, ...card }: NextItem): NextItem => card
+  const labels = (card: NextItem, terminals = true) => cardButtons(card, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}${b.small ? ' sm' : ''}`)
+
+  it('open report buttons', () => {
+    // The web item keeps the model's report on the card, and never on the rest.
+    const done = steps(chess([manual, withReport, onlyQueue(DONE, T1_BLOCKED)]))
+    expect(done.card).toMatchObject({ tier: 'blocked', report: REPORT })
+    expect(done.rest.filter((i) => 'report' in i)).toEqual([])
+    const handBack = steps(chess([manual, withReport, onlyQueue(DONE)])).card
+    expect(handBack).toMatchObject({ title: 'The plan is done', detail: 'Read what it built.', report: REPORT, action: { kind: 'answer' } })
+
+    // The hand-back card: Open report first, primary and small; Answer after it, small and not primary.
+    expect(labels(handBack)).toEqual(['report primary sm', 'answer sm'])
+    expect(cardButtons(handBack, true)[0]).toMatchObject({ kind: 'report', href: REPORT })
+    // Any other card: its own button stays primary, and Open report follows, small and not primary.
+    expect(labels(done.card)).toEqual(['answer primary', 'report sm'])
+    const merge = steps(chess([manual, withReport, onlyQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete: merge https://github.com/o/r/pull/80'))], { prs: [gh(80, 'open')] })).card
+    expect(merge).toMatchObject({ key: 'pr:80', report: REPORT })
+    expect(labels(merge)).toEqual(['merge primary', 'report sm'])
+    // Open terminal (the waiting card) in the desktop app; the browser shows its note, so Open report is alone.
+    const waiting: NextItem = { key: 'waiting:m', tier: 'pending', status: 'needs-you', goesOn: true, title: WAITING_TITLE, action: { kind: 'open-terminal' }, report: REPORT }
+    expect(labels(waiting)).toEqual(['open-terminal primary', 'report sm'])
+    expect(labels(waiting, false)).toEqual(['report sm'])
+    // A reply's own buttons are its panel's rows, and the calm card has none: Open report alone.
+    const reply = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: [engineer()] })).card
+    expect(reply).toMatchObject({ tier: 'reply', report: REPORT })
+    expect(labels(reply)).toEqual(['report sm'])
+    const calm = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: [engineer({ ended: false, lastAt: NOW })] })).card
+    expect(calm).toMatchObject({ tier: 'nothing', report: REPORT })
+    expect(labels(calm)).toEqual(['report sm'])
+
+    // The card draws that order: the link to the report, with the document icon, then Answer; Merge, then the link;
+    // a reply's panel, then the link.
+    const html = (repo: BoardRepo, card: NextItem) => renderToStaticMarkup(createElement(NextStepCard, { repo, run: runOf(repo), card }))
+    const link = `<a class="btn sm primary lead" href="${REPORT}"><svg`
+    const handBackHtml = html(chess([manual, withReport, onlyQueue(DONE)]), handBack)
+    expect(handBackHtml).toContain(link)
+    expect(handBackHtml).toMatch(/Open report<\/a><button class="btn sm" type="button" aria-expanded="false">Answer<\/button>/)
+    expect(handBackHtml.match(/<svg[^>]*>(.*?)<\/svg>Open report/)?.[1]).toBe('<path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z"></path><path d="M6.5 8h4M6.5 10.5h4"></path>')
+    const mergeHtml = html(chess([manual, withReport], { prs: [gh(80, 'open')] }), merge)
+    expect(mergeHtml).toMatch(new RegExp(`>Merge</button><a class="btn sm lead" href="${REPORT.replace(/[/#.]/g, '\\$&')}"><svg`))
+    const replyHtml = html(chess([manual, withReport], { agents: [engineer()] }), reply)
+    expect(replyHtml.indexOf('Open report')).toBeGreaterThan(replyHtml.lastIndexOf('reply-panel'))
+    expect(replyHtml).toContain(`<a class="btn sm lead" href="${REPORT}">`)
+
+    // No report: the buttons are today's, each primary at full size.
+    const plain = steps(chess([manual, onlyQueue(DONE, T1_BLOCKED)])).card
+    expect(plain).not.toHaveProperty('report')
+    expect(labels(plain)).toEqual(['answer primary'])
+    expect(labels(steps(chess([manual, onlyQueue(DONE)])).card)).toEqual(['answer primary'])
+    expect(labels(noReport(merge))).toEqual(['merge primary'])
+    expect(labels(noReport(waiting))).toEqual(['open-terminal primary'])
+    expect(labels(noReport(reply))).toEqual([])
   })
 })

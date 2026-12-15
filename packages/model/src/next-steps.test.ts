@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture } from '../test/load-fixture.ts'
-import type { BoardRepo, PrStatus } from './board.ts'
-import { BLOCKED_DETAIL, emptyMessage, entryRows, nextStepItems, NO_STATE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import type { BoardRepo, Claim, PrStatus } from './board.ts'
+import { BLOCKED_DETAIL, emptyMessage, entryRows, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRuns, type RunSummary } from './runs.ts'
 
@@ -99,5 +99,108 @@ describe('next step items', () => {
     expect(rows.map((r) => r.key)).toEqual(rows.map((r, i) => `${i}:${r.line}`))
     expect(rows.find((r) => r.line === PICK)).toMatchObject({ kind: 'decision', text: 'pick the step size.' })
     expect(entryRows(undefined, run)).toEqual([])
+  })
+})
+
+// Sprint file-viewer §10: a finished plan's card opens its report.
+describe('plan report', () => {
+  const MIN = 60_000
+  const REPORT = `#/chess/${PLAN}/file/${encodeURIComponent(`reports/${PLAN}.html`)}`
+  const withReport: Edit = (f) => {
+    f[`pod-docs/reports/${PLAN}.html`] = ''
+  }
+  const DONE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan \`${PLAN}\` complete — read the report.`)
+  const DONE_PR = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete: merge https://github.com/o/r/pull/80')
+  const GATE7 = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Gate 7 plan-complete: staging PR #91 is open.')
+  const HALT = entry('BLOCKED', 'orchestrator → human', `plan: ${PLAN}`, 'Gate 1: T1 is blocked, the rates file is missing.')
+  const steps = (repo: BoardRepo, plan = PLAN) => nextStepItems(runOf(repo, plan), repo, NOW)!
+  const sprintDone: Edit = (f) => {
+    const doc = 'pod-docs/plans/sparring-ladder.md'
+    f[doc] = f[doc]!.replace(/(\| ladder \|.*\| )active( \| — \|)/, '$1done$2')
+  }
+  const claims: Claim[] = [{ portBase: 3100, repoPath: '/c', plan: PLAN }]
+  const finalMerged = gh(80, 'merged')
+  const stagingOpen: PrStatus = { ...gh(91, 'open'), branch: 'pod-staging', base: 'main' }
+
+  it('plan complete card', () => {
+    const bold = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, '**Plan complete.** Read the report.')
+    for (const done of [DONE, DONE.replace(`\`${PLAN}\``, PLAN), entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete. Read the report.'), bold]) {
+      const plain = steps(chess([manual, onlyQueue(done)]))
+      const found = steps(chess([manual, withReport, onlyQueue(done)]))
+      expect(plain.card.key).toBe(`entry:${done}`)
+      expect(plain.card).not.toHaveProperty('report')
+      expect(found.card).toEqual({ ...plain.card, title: PLAN_DONE_TITLE, detail: PLAN_DONE_DETAIL, report: REPORT })
+      expect(found.card).toMatchObject({ title: 'The plan is done', detail: 'Read what it built.' })
+      expect(found.rest).toEqual(plain.rest)
+    }
+    // The last plan-complete entry is the hand-back: a repeat (#2) is it, so the first as the card keeps its words.
+    const twice = steps(chess([manual, withReport, onlyQueue(DONE, DONE)]))
+    expect(twice.card).toMatchObject({ key: `entry:${DONE}`, title: `plan ${PLAN} complete — read the report.`, report: REPORT })
+    expect(twice.rest.map((i) => [i.key, i.title, 'report' in i])).toEqual([[`entry:${DONE}#2`, `plan ${PLAN} complete — read the report.`, false]])
+    // Two plan-complete entries: the later one is the hand-back, so the gate 7 halt as the card keeps its own sentence.
+    const two = steps(chess([manual, withReport, onlyQueue(GATE7, DONE)]))
+    expect(two.card).toMatchObject({ key: `entry:${GATE7}`, title: 'Plan complete: review and merge the staging PR', report: REPORT })
+    expect(two.rest.map((i) => [i.key, 'report' in i])).toEqual([[`entry:${DONE}`, false]])
+  })
+
+  it('report on other cards', () => {
+    // The final PR: Merge stays the card, with its own title, and gets the report.
+    const final = steps(chess([manual, withReport, onlyQueue(DONE_PR)], { prs: [gh(80, 'open')] }))
+    expect(final.card).toMatchObject({ key: 'pr:80', tier: 'merge', title: 'Merge PR #80', report: REPORT })
+    // The staging → main PR, once the final PR merged.
+    const staging = steps(chess([manual, sprintDone, withReport, onlyQueue(DONE)], { claims, prs: [{ ...finalMerged, branch: PLAN, base: 'pod-staging', mergedAt: NOW - 60 * MIN }, stagingOpen] }))
+    expect(staging.card).toMatchObject({ key: 'pr:91', title: 'Merge PR #91', report: REPORT })
+    // A reply: the final PR merged and a safe session, so Send continue is the card.
+    const agents = [{ id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 60 * MIN, lastAt: NOW - 40 * MIN }]
+    const reply = steps(chess([manual, withReport, onlyQueue(DONE_PR)], { prs: [gh(80, 'merged')], agents }))
+    expect(reply.card).toMatchObject({ tier: 'reply', title: 'Send continue', report: REPORT })
+    // A blocked entry over the hand-back keeps its words too.
+    const blocked = steps(chess([manual, withReport, onlyQueue(DONE, HALT)]))
+    expect(blocked.card).toMatchObject({ key: `entry:${HALT}`, tier: 'blocked', report: REPORT })
+    expect(blocked.card.title).not.toBe(PLAN_DONE_TITLE)
+    // A gate 7 halt counts as plan complete: as the card it is the hand-back; under a Merge it adds the report.
+    const gate = steps(chess([manual, withReport, onlyQueue(GATE7)]))
+    expect(gate.card).toMatchObject({ key: `entry:${GATE7}`, title: PLAN_DONE_TITLE, detail: PLAN_DONE_DETAIL, report: REPORT })
+    const gateMerge = steps(chess([manual, sprintDone, withReport, onlyQueue(GATE7)], { claims, prs: [{ ...finalMerged, branch: PLAN, base: 'pod-staging', mergedAt: NOW - 60 * MIN }, stagingOpen] }))
+    expect(gateMerge.card).toMatchObject({ key: 'pr:91', title: 'Merge PR #91', report: REPORT })
+    // The hand-back answered, waiting for pod to read it: no action is left, so the calm card carries the report.
+    const live = [{ id: 'e2', session: 's2', type: 'pod:engineer', tokens: 0, ended: false, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 10 * MIN, lastAt: NOW }]
+    const answered = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: live }))
+    expect(answered.card).toMatchObject({ key: 'nothing', tier: 'nothing', report: REPORT })
+    for (const s of [final, staging, reply, blocked, gate, gateMerge, answered]) expect(s.rest.filter((i) => 'report' in i)).toEqual([])
+  })
+
+  it('no report', () => {
+    const none = (s: { card: NextStepItem; rest: NextStepItem[] }) => all(s).filter((i) => 'report' in i)
+    // No report file.
+    expect(none(steps(chess([manual, onlyQueue(DONE)])))).toEqual([])
+    // No pending hand-back: none at all, one closed with an answer, one from an engineer, one for another plan, one that only mentions it.
+    const resolved = `${DONE.replace('**Resolution:** pending', '**Answer (human):** ok **Resolution:** read by pod')}`
+    const fromEngineer = entry('PENDING', 'engineer → human', `plan: ${PLAN}`, `plan ${PLAN} complete — read the report.`)
+    const otherPlan = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'plan old-ladder complete — read the report.')
+    const mention = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `Is plan ${PLAN} complete?`)
+    // A BLOCKED between agents is listed, but it isn't to you.
+    const toEngineer = entry('BLOCKED', 'orchestrator → engineer', `plan: ${PLAN}`, `plan ${PLAN} complete.`)
+    // An entry that joins no plan is no plan's hand-back, whatever it says.
+    const unjoined = entry('PENDING', 'orchestrator → human', '', 'Plan complete.')
+    for (const queue of [[], [resolved], [fromEngineer], [otherPlan], [mention], [toEngineer], [unjoined], [GATE7.replace('Gate 7 plan-complete', 'Gate 6 escalation-valve')]]) {
+      const s = steps(chess([manual, withReport, onlyQueue(...queue)]))
+      expect(none(s), queue.join()).toEqual([])
+      expect(all(s).map((i) => i.title)).not.toContain(PLAN_DONE_TITLE)
+    }
+    // A one-off run with a report named after it: no report, and none in its rest.
+    const name = 'fix-scroll'
+    const fixDone = entry('PENDING', 'orchestrator → human', '', `plan ${name} complete.`)
+    const fixRepo = chess([withReport, (f) => (f[`pod-docs/reports/${name}.html`] = ''), onlyQueue(fixDone, DONE)], {
+      claims: [{ portBase: 3100, repoPath: '/c', plan: name }],
+      agents: [{ id: 'f1', session: 's', type: 'pod:engineer', tokens: 0, ended: true, branch: name, startedAt: NOW - 60 * MIN, lastAt: NOW - 40 * MIN }],
+      prs: [{ ...gh(36, 'open'), branch: name }],
+    })
+    const fix = steps(fixRepo, name)
+    expect(runOf(fixRepo, name).fix).toBeDefined()
+    expect(none(fix)).toEqual([])
+    // A repo row names no plan: no report either.
+    const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
+    expect(none(nextStepItems(row, chess([withReport, onlyQueue(DONE)]), NOW)!)).toEqual([])
   })
 })

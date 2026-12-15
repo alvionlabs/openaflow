@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { rowSessions, shownSession, type BoardRepo, type ResumeResult, type RunSummary } from '@openaflow/model'
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
+import { Icon } from '../../../theme/icons.tsx'
 import { AnswerForm } from '../waiting/AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, formView, type AnswerState } from '../waiting/answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
-import { cardTerminal, codeParts, type NextItem } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, type NextItem } from './next-step.ts'
 import { NewSessionForm, useNewSession } from '../sessions/NewSessionForm.tsx'
 import { TYPE_UNKNOWN, TYPED } from '../sessions/new-session-flow.ts'
 import { answerNote } from '../waiting/queue-view.ts'
@@ -91,6 +92,65 @@ export function NextStepCard({ repo, run, card }: Props) {
   // The line to type yourself, while the row's shown session is open and not yet prompted (new-session-flow.ts).
   const shown = shownSession(rowSessions(repo, run.plan, Date.now()))
   const typeLine = shown && TYPED.line(shown)
+  // Merge hides while the card still names a PR the list shows merged: the Board hasn't caught up.
+  const buttons = cardButtons(card, terminals).filter((b) => b.kind !== 'merge' || !stops.hideMerge)
+  // A reply's own buttons are its panel's rows: Open report follows the panel.
+  const actsAfterPanel = a.kind === 'reply' && !hostedReply
+  const acts = buttons.length > 0 && (
+    <div className="inplace-actions next-acts">
+      {buttons.map((b) => {
+        const cls = `btn${b.small ? ' sm' : ''}${b.primary ? ' primary' : ''}`
+        if (b.kind === 'report') {
+          return (
+            <a key="report" className={`${cls} lead`} href={b.href}>
+              <Icon name="document" />
+              Open report
+            </a>
+          )
+        }
+        if (b.kind === 'answer' && a.kind === 'answer') {
+          return (
+            <Fragment key="answer">
+              <button
+                ref={answerButton}
+                className={cls}
+                type="button"
+                aria-expanded={answerLine === a.line}
+                disabled={saving}
+                onClick={() => answerFlow.open({ repoId: a.repoId, line: a.line, ...(card.entry ? { entry: card.entry.text } : {}) })}
+              >
+                Answer
+              </button>
+              {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size={b.small ? 'sm' : 'md'} />}
+            </Fragment>
+          )
+        }
+        if (b.kind === 'merge' && a.kind === 'merge') {
+          return (
+            <button
+              key="merge"
+              id={mergeButtonId(a.number)}
+              className={cls}
+              type="button"
+              aria-expanded={merge.kind !== 'idle' && merge.target.number === a.number}
+              disabled={merge.kind === 'merging'}
+              onClick={() => mergeFlow.open({ repoId: a.repoId, number: a.number })}
+            >
+              Merge
+            </button>
+          )
+        }
+        if (b.kind === 'open-terminal') {
+          return (
+            <button key="terminal" className={cls} type="button" onClick={() => requestTab('terminal')}>
+              Open terminal
+            </button>
+          )
+        }
+        return null
+      })}
+    </div>
+  )
   return (
     <>
       <section ref={cardRef} className={calm ? 'card calm next-step' : 'card next-step'} aria-labelledby={titleId}>
@@ -126,49 +186,14 @@ export function NextStepCard({ repo, run, card }: Props) {
         )}
         {a.kind === 'answer' && card.entry && <TriageLine row={card.entry} />}
         <StopList items={stops.items} />
-        {a.kind === 'answer' && (
-          <div className="inplace-actions next-acts">
-            <button
-              ref={answerButton}
-              className="btn primary"
-              type="button"
-              aria-expanded={answerLine === a.line}
-              disabled={saving}
-              onClick={() => answerFlow.open({ repoId: a.repoId, line: a.line, ...(card.entry ? { entry: card.entry.text } : {}) })}
-            >
-              Answer
-            </button>
-            {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size="md" />}
-          </div>
-        )}
-        {/* Hidden while the card still names a PR the list shows merged: the Board hasn't caught up. */}
-        {a.kind === 'merge' && !stops.hideMerge && (
-          <div className="inplace-actions next-acts">
-            <button
-              id={mergeButtonId(a.number)}
-              className="btn primary"
-              type="button"
-              aria-expanded={merge.kind !== 'idle' && merge.target.number === a.number}
-              disabled={merge.kind === 'merging'}
-              onClick={() => mergeFlow.open({ repoId: a.repoId, number: a.number })}
-            >
-              Merge
-            </button>
-          </div>
-        )}
         {term.form && <NewSessionForm repoId={repo.id} state={session} flow={sessionFlow} />}
-        {term.openTerminal && (
-          <div className="inplace-actions next-acts">
-            <button className="btn primary" type="button" onClick={() => requestTab('terminal')}>
-              Open terminal
-            </button>
-          </div>
-        )}
+        {!actsAfterPanel && acts}
         {term.note && <p className="next-detail next-desktop">{term.note}</p>}
         {/* A hosted reply draws no reply rows: you type the word in the terminal. The slot stays for a last result. */}
         {run.plan !== undefined && (
           <ReplyPanel key="reply-panel" view={hostedReply ? undefined : cardPanel(log, card)} target={{ repoId: repo.id, run: run.plan }} framed={false} onSent={onSent} />
         )}
+        {actsAfterPanel && acts}
       </section>
       {/* The form quotes the entry it opened for, never the card's current one: the Board can move the card on. */}
       {answer.kind !== 'idle' && <AnswerForm state={answer} flow={answerFlow} note={answerNote(run)} {...(quote === undefined ? {} : { entry: quote })} />}

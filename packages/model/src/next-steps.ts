@@ -9,6 +9,8 @@
 // without, so it raises no toast and no urgent banner; a repo row whose shown session is starting or live gets the
 // running card (Open terminal), in the nothing tier as the start card; a hosted run's reply says to type the word in the terminal.
 // Words only: the page adds its chips (web's next-step.ts).
+// A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
+// card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
 
 import type { BoardRepo, HostedSession } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
@@ -18,7 +20,9 @@ import { haltGate, holdsRun, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
-import type { QueueItem } from './run-model.ts'
+import { runFiles } from './run-files.ts'
+import { hashFor } from './run-hash.ts'
+import type { PlanModel, QueueItem } from './run-model.ts'
 import { unsupportedCase, type RunSummary } from './runs.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -156,6 +160,8 @@ export type NextStepItem = {
   /** A pending entry that doesn't stop the run (`stopsRun`), or that joins no plan: it raises no banner and ranks as nothing. */
   goesOn?: true
   action: NextAction
+  /** The card of a finished plan with a report: the viewer hash of `reports/<slug>.html`. Never on `rest`. */
+  report?: string
 }
 /** `card` is the first action item; `rest` is every other item (the Waiting tab's count is its length). */
 export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
@@ -174,6 +180,10 @@ export const RUNNING_TITLE = "A session runs in this repo's terminal"
 export const HOSTED_STOPPED = "This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before."
 /** The same, when Resume works: `word` is what to type once the session is back. */
 export const hostedResumable = (word: string): string => `This run's terminal has stopped. Resume it in the Terminal tab, then type \`${word}\`.`
+
+/** The plan-complete hand-back as the card, with a report to read. */
+export const PLAN_DONE_TITLE = 'The plan is done'
+export const PLAN_DONE_DETAIL = 'Read what it built.'
 
 const TITLE_MAX = 80
 
@@ -352,12 +362,37 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   // A stable sort: list order holds within a tier, and within a kind in the pending tier.
   const sorted = items.sort(byTier)
   const first = sorted.find((i) => !unjoined.has(i.key))
-  if (first && ACTION_TIERS.has(first.tier)) return { card: first, rest: sorted.filter((i) => i !== first) }
+  // The last plan-complete entry of the plan is its hand-back.
+  const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && isPlanComplete(e, plan))
+  const done = (card: NextStepItem): NextStepItems['card'] => (plan && handBack !== undefined && handBack >= 0 ? withReport(card, run, repo, plan, keys[handBack]!) : card)
+  if (first && ACTION_TIERS.has(first.tier)) return { card: done(first), rest: sorted.filter((i) => i !== first) }
   const view = shown && sessionView(shown, now)
   // A repo New session can open in: its live session gets the running card, as a start would.
   const readable = run.state !== 'error' && canOpenNewSession(repo)
   if (shown && readable && run.plan === undefined && (view === 'starting' || view === 'live')) return { card: runningCard(shown, run), rest: sorted }
-  return { card: canStart(run, repo, shown) ? startCard(run, repo) : nothingCard(run, repo), rest: sorted }
+  return { card: done(canStart(run, repo, shown) ? startCard(run, repo) : nothingCard(run, repo)), rest: sorted }
+}
+
+const FROM_ORCHESTRATOR = /^orchestrator\b/i
+const TO_HUMAN = /(?:→|->)\s*human\s*$/i
+/** `plan <slug> complete` (the slug may be in backticks) or `Plan complete`, at the body's start. */
+const PLAN_COMPLETE = /^plan(?:\s+`?([\w.-]+)`?)?\s+complete\b/i
+
+/** An entry from the orchestrator to you that says this plan is complete, or its gate 7 halt (§10). Only pending entries reach it (`waitingEntries`). */
+function isPlanComplete(e: QueueItem, plan: PlanModel): boolean {
+  const route = e.route.trim()
+  if (!FROM_ORCHESTRATOR.test(route) || !TO_HUMAN.test(route)) return false
+  if (haltGate(e.body) === 7) return true
+  const head = PLAN_COMPLETE.exec(e.body.replace(/\*/g, '').trim())
+  return head !== null && (head[1] === undefined || head[1] === plan.slug)
+}
+
+/** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */
+function withReport(card: NextStepItem, run: RunSummary, repo: BoardRepo, plan: PlanModel, handBackKey: string): NextStepItem {
+  const file = runFiles(repo.model, plan).find((f) => f.kind === 'report')
+  if (!file) return card
+  const report = hashFor(run, 'file', file.path)
+  return card.key === handBackKey ? { ...card, title: PLAN_DONE_TITLE, detail: PLAN_DONE_DETAIL, report } : { ...card, report }
 }
 
 export type GateTitle = { title: string; link?: { text: string; href: string } }
