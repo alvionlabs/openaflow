@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp, type AppDeps, type BoardSource } from './app.ts'
 import { createBoardService } from '../board/board-service.ts'
 import { createSessionToken } from './session-token.ts'
+import { createViewLinks } from './view-links.ts'
 import { createWebApp } from './web-app.ts'
 import type { GhReader } from '../github/gh.ts'
 import { normalizeRepoPath } from '../repos/repo-paths.ts'
@@ -778,6 +779,33 @@ describe('web seam', () => {
       const page = await app.request('/', { headers: HOST })
       expect(page.status).toBe(200)
       expect(await page.text()).toContain(TOKEN)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('framing stays off elsewhere', () => {
+  test('with the view route mounted, the page and an /api/ 404 still refuse framing in production', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'openaflow-app-frame-')))
+    try {
+      await writeFile(join(root, 'index.html'), '<html><head></head><body>page</body></html>')
+      const web = await createWebApp({ dir: root, token: TOKEN })
+      const app = createApp({
+        ports: [API],
+        token: TOKEN,
+        source: fakeSource().source,
+        addRepo: async () => ({ error: 'not a directory' }),
+        timeline: noTimeline,
+        web,
+        views: createViewLinks(),
+      })
+      for (const path of ['/', '/some/page', '/api/nope', '/viewer']) {
+        const res = await app.request(path, { headers: HOST })
+        expect(res.headers.get('content-security-policy'), path).toBe("frame-ancestors 'none'")
+        expect(res.headers.get('x-frame-options'), path).toBe('DENY')
+      }
+      expect((await app.request('/api/nope', { headers: HOST })).status).toBe(404)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

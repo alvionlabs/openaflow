@@ -8,6 +8,8 @@ import { AGENT_ID } from '../board/agent-timeline.ts'
 import { actionGuard, readGuard, requestGuard } from './guard.ts'
 import type { AddRepoError } from '../repos/repos-config.ts'
 import { createToolRoutes, type ToolRoutesDeps } from './routes/tool-routes.ts'
+import { createViewRoutes } from './routes/view-routes.ts'
+import type { ViewLinks } from './view-links.ts'
 
 export const PING_MS = 15_000
 /** The largest request body `/api/actions/*` and `POST /api/repos` take. Every real one is under 1 KB. */
@@ -45,6 +47,11 @@ export type AppDeps = {
   screens?: Hono | undefined
   /** `GET /api/settings` (`createSettingsRead`), mounted at /api/settings behind the read guard. With none: 404. */
   settings?: Hono | undefined
+  /**
+   * The view ids (`createViewLinks`), one map per server start, so every app built from it keeps its ids. With it,
+   * `POST /api/view` (behind the action guard) and `GET /view/*` (no token) exist, before the web app. With none: 404.
+   */
+  views?: ViewLinks | undefined
 }
 
 /**
@@ -90,6 +97,8 @@ export function createApp(deps: AppDeps): Hono {
   app.use('/api/actions/*', limit, guard)
   // Adding a repo makes the board read its files and run gh in it, so it's guarded like an action.
   app.use('/api/repos', limit, guard)
+  // A view id lets any program read a state folder until the server stops: only the app's own page may ask for one.
+  app.use('/api/view', limit, guard)
   if (deps.actions) app.route('/api/actions', deps.actions)
   if (deps.tools) {
     app.use('/api/tools', readGuard({ ports: deps.ports, token: deps.token }))
@@ -168,6 +177,8 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ path: result.path, openaflow, podDocs }, 201)
   })
 
+  // Before the web app: every `/view` path is answered here, so none falls through to the page.
+  if (deps.views) app.route('/', createViewRoutes({ board: () => deps.source.board(), links: deps.views, ports: deps.ports }))
   if (deps.web) app.route('/', deps.web)
   // In dev no web app is mounted: an unknown path is JSON, as web-app.ts answers /api/* in production.
   app.notFound((c) => c.json({ error: 'not found' }, 404))
