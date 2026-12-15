@@ -80,6 +80,18 @@ export type ViewLinks = ((repoId: string, stateDir: string) => Promise<ViewLink>
  */
 export const dropsLinks = (prev: StreamState, next: StreamState): boolean => prev !== next && (next === 'lost' || prev === 'lost')
 
+/** A Board stream state handler: on `dropsLinks` it forgets the kept ids, then calls `onDrop`. Starts at `connecting`. */
+export function linkDropper(links: Pick<ViewLinks, 'forget'>, onDrop: () => void): (next: StreamState) => void {
+  let last: StreamState = 'connecting'
+  return (next) => {
+    const drop = dropsLinks(last, next)
+    last = next
+    if (!drop) return
+    links.forget()
+    onDrop()
+  }
+}
+
 /** The page's link asker. Asks for the same repo and folder share one request and its id; a failure is dropped. */
 export function createViewLinks(deps: ActionDeps = {}): ViewLinks {
   const kept = new Map<string, Promise<ViewLink>>()

@@ -6,7 +6,7 @@ import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
 import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
-import { dropsLinks, viewLink } from './view-client.ts'
+import { linkDropper, viewLink } from './view-client.ts'
 import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
 
 export function App() {
@@ -18,18 +18,14 @@ export function App() {
   const [linkEpoch, setLinkEpoch] = useState(0)
 
   useEffect(() => {
-    let last: StreamState = 'connecting'
+    const dropLinks = linkDropper(viewLink, () => setLinkEpoch((n) => n + 1))
     const s = openBoardStream(
       (b) => {
         setBoard(b)
         setNow(Date.now())
       },
       (next) => {
-        if (dropsLinks(last, next)) {
-          viewLink.forget()
-          setLinkEpoch((n) => n + 1)
-        }
-        last = next
+        dropLinks(next)
         setStream(next)
       },
     )
