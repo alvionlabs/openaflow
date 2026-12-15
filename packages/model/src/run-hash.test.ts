@@ -42,4 +42,25 @@ describe('run hash', () => {
   it('hashFor builds the agent route, encoded', () => {
     expect(hashFor(fix, 'agent', 'a/1')).toBe('#/r/fix-scroll/agent/a%2F1')
   })
+
+  it('file view', () => {
+    const plan = run('r', 'p')
+    const hash = hashFor(plan, 'file', 'reports/a b.html')
+    expect(hash).toBe('#/r/p/file/reports%2Fa%20b.html')
+    expect(parseHash(hash)).toEqual({ repoId: 'r', plan: 'p', view: 'file', file: 'reports/a b.html' })
+    expect(parseHash(hashFor(run('a b', 'p/q'), 'file', 'design-drafts/%x#.png'))).toEqual({ repoId: 'a b', plan: 'p/q', view: 'file', file: 'design-drafts/%x#.png' })
+    // A one-off run, a repo row, or no path: the run's own hash.
+    expect(hashFor(fix, 'file', 'reports/a.html')).toBe('#/r/fix-scroll')
+    expect(hashFor(run('r'), 'file', 'reports/a.html')).toBe('#/r')
+    expect(hashFor(plan, 'file')).toBe('#/r/p')
+    expect(hashFor(plan, 'file', '')).toBe('#/r/p')
+    // A malformed escape, an empty or split path, or no plan reads nothing.
+    for (const bad of ['#/r/p/file/%E0', '#/r/p/file', '#/r/p/file/', '#/r/p/file/a/b', '#/r/file/a', '#/r/p/file/a/board']) {
+      expect(parseHash(bad), bad).toBeUndefined()
+    }
+    // Old hashes parse as before, with no file.
+    expect(parseHash('#/r/p/board/L1')).toStrictEqual({ repoId: 'r', plan: 'p', view: 'board', slice: 'L1' })
+    expect(parseHash('#/r/fix-scroll/agent/a%2F1')).toStrictEqual({ repoId: 'r', plan: 'fix-scroll', view: 'agent', agent: 'a/1' })
+    expect(parseHash('#/r/p')).toStrictEqual({ repoId: 'r', plan: 'p', view: 'pipeline' })
+  })
 })

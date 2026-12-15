@@ -76,6 +76,11 @@ export type RepoModel = {
   staging?: string
   openaflow?: true
   workflows?: RepoWorkflow[]
+  /**
+   * The repo-relative keys of the files directly in `plans/`, `plans/archive/`, `sprints/`, `sprints/archive/`,
+   * `reports/`, `design-drafts/`, and `research/` of each supported state folder, sorted, each once. Absent when none.
+   */
+  stateFiles?: string[]
 }
 
 const LEGACY = 'pod-docs'
@@ -112,7 +117,24 @@ function buildPart(repo: Map<string, string>, stateDir: string): RepoModel {
   const out: RepoModel = { docs, plans, queue, research: mdIn(repo, `${stateDir}/research/`).map((f) => f.slug) }
   const staging = stagingBranch(repo.get(`${stateDir}/decisions.md`))
   if (staging !== undefined) out.staging = staging
+  const listed = filesIn(repo, stateDir)
+  if (listed.length > 0) out.stateFiles = listed
   return out
+}
+
+/** The folders of a state folder whose direct files the viewer can list. */
+const FILE_FOLDERS = ['plans/', 'plans/archive/', 'sprints/', 'sprints/archive/', 'reports/', 'design-drafts/', 'research/']
+
+/** The keys of the files directly in the state folder's `FILE_FOLDERS`, sorted. */
+function filesIn(repo: Map<string, string>, stateDir: string): string[] {
+  const found = [...repo.keys()].filter((key) =>
+    FILE_FOLDERS.some((folder) => {
+      const prefix = `${stateDir}/${folder}`
+      const name = key.startsWith(prefix) ? key.slice(prefix.length) : ''
+      return name !== '' && !name.includes('/')
+    }),
+  )
+  return found.sort(compare)
 }
 
 /**
@@ -139,6 +161,9 @@ function mergeParts(workflows: RepoWorkflow[], parts: RepoModel[]): RepoModel {
   }
   const staging = parts.find((p) => p.staging !== undefined)?.staging
   if (staging !== undefined) out.staging = staging
+  // Each part's keys start with its own folder, so none repeats.
+  const listed = parts.flatMap((p) => p.stateFiles ?? []).sort(compare)
+  if (listed.length > 0) out.stateFiles = listed
   return out
 }
 
