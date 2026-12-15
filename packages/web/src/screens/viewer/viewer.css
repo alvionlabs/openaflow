@@ -21,14 +21,21 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* The back link is the run's name: it may be long, so it gives way to the button. */
+/* The back link is a chevron and the run's name: it may be long, so it gives way to the button. */
 .viewer-back {
   min-width: 0;
   text-decoration: none;
 }
 
-.viewer-back,
-.viewer-back:hover {
+/*
+ * Balanced on its ink (DESIGN.md, Buttons with icons): the chevron's box has about 5 px of space on its left and
+ * 4 px on its right, so 8 px of padding and a 4 px gap show about 13 px beside it (as the 12 px text side shows
+ * with its last letter's own space) and 8 px between it and the name. Four classes outrank .btn.ghost's muted
+ * colour and .btn.sm.lead's padding.
+ */
+.viewer-bar .btn.ghost.viewer-back {
+  padding-left: 8px;
+  gap: 4px;
   color: var(--fg);
 }
 

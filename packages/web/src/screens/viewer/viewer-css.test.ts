@@ -61,6 +61,24 @@ describe('layout', () => {
     expect(style('.viewer-rail a')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis' })
   })
 
+  it('the back link is balanced on its ink: the chevron sits 6–8 px from the name, and its side matches the 12 px text side', () => {
+    const back = style('.viewer-bar .btn.ghost.viewer-back')
+    // The draft draws the name in the text colour; this selector outranks .btn.ghost's muted one.
+    expect(back).toMatchObject({ color: 'var(--fg)' })
+    const px = (v: string | undefined) => Number(/^(\d+(?:\.\d+)?)px$/.exec(v ?? '')?.[1] ?? NaN)
+    const padLeft = px(back['padding-left'])
+    const gap = px(back['gap'])
+    // The chevron M11 3 6 8l5 5 spans x 6 to 11 in its 16 px box, with a 1.75 px line beside a label.
+    const half = 1.75 / 2
+    const inkLeft = padLeft + 6 - half
+    const inkGap = gap + (16 - 11) - half
+    expect(inkGap).toBeGreaterThanOrEqual(6)
+    expect(inkGap).toBeLessThanOrEqual(8.5)
+    // The text side: .btn.sm's 12 px padding and about 1 px of the last letter's own side space.
+    expect(padLeft).toBeLessThan(12)
+    expect(Math.abs(inkLeft - 13)).toBeLessThanOrEqual(1)
+  })
+
   it('at ≤ 820 px the rail stacks above the frame', () => {
     expect(all.some((r) => r.media === NARROW)).toBe(true)
     expect(style('.viewer-body', NARROW)).toMatchObject({ 'flex-direction': 'column' })

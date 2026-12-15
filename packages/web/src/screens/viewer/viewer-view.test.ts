@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, hashFor, type Board, type BoardRepo, type RepoFiles, type RunSummary } from '@openaflow/model'
 import { RELOAD } from '../../actions-client.ts'
+import { Icon } from '../../theme/icons.tsx'
 import { OPEN_FAILED } from '../../view-client.ts'
 import { ViewerScreenView } from './ViewerScreen.tsx'
 import {
@@ -225,7 +226,12 @@ describe('the page', () => {
 
   it('the top bar has the back link to the run and Open in browser, on only once the id is known', () => {
     const page = html(ready())
-    expect(page).toMatch(new RegExp(`<a[^>]*href="${hashFor(alpha)}"[^>]*>[^<]*Alpha plan</a>`))
+    const back = new RegExp(`<a[^>]*href="${hashFor(alpha)}"[^>]*>(.*?)</a>`).exec(page)
+    expect(back, 'the back link').not.toBeNull()
+    // The back chevron comes before the run's name; the icon is hidden, so the name alone names the link.
+    expect(back![1]).toBe(`${renderToStaticMarkup(createElement(Icon, { name: 'back' }))}Alpha plan`)
+    expect(back![0]).not.toContain('aria-label')
+    expect(text(back![0])).toBe('Alpha plan')
     const button = /<button[^>]*>.*?Open in browser<\/button>/.exec(page)?.[0] ?? ''
     expect(button).not.toBe('')
     expect(button).not.toContain('disabled')

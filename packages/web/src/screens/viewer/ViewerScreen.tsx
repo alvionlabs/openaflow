@@ -59,7 +59,8 @@ export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
   return (
     <>
       <header className="viewer-bar">
-        <a className="btn sm ghost viewer-back" href={viewer.back.href}>
+        <a className="btn sm ghost lead viewer-back" href={viewer.back.href}>
+          <Icon name="back" />
           {viewer.back.label}
         </a>
         {ready && (
