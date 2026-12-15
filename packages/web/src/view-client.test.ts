@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RELOAD } from './actions-client.ts'
 import { createReloadFlag } from './reload-flag.ts'
-import { createViewLinks, LINK_LIMIT_MS, OPEN_FAILED } from './view-client.ts'
+import { createViewLinks, dropsLinks, LINK_LIMIT_MS, linkDropper, OPEN_FAILED } from './view-client.ts'
 
 const ID = '0123456789abcdef0123456789abcdef'
 const token = () => 'tok-1'
@@ -120,5 +120,92 @@ describe('view link', () => {
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     await expect(result).resolves.toEqual({ ok: false, message: OPEN_FAILED })
+  })
+})
+
+describe('after an API restart', () => {
+  const ID2 = 'fedcba9876543210fedcba9876543210'
+
+  it('forget drops the kept ids: the same pair asks again and gets the new id', async () => {
+    const ids = [ID, ID2]
+    const fetchFn = vi.fn<typeof fetch>(async () => answer({ id: ids.shift() }))
+    const link = createViewLinks({ fetch: fetchFn, token })
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
+    link.forget()
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID2 })
+    await link('e--a', 'pod-docs')
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('with a new token on the server, the ask after forget gives the reload words and sets the flag', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const flag = createReloadFlag()
+    let restarted = false
+    const fetchFn = vi.fn<typeof fetch>(async () => (restarted ? answer({ error: 'bad token' }, 403) : answer({ id: ID })))
+    const link = createViewLinks({ fetch: fetchFn, token, flag })
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
+    const onState = linkDropper(link, () => {})
+    onState('live')
+    restarted = true
+    onState('lost')
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: false, message: RELOAD, reload: true })
+    expect(flag.get()).toBe(true)
+  })
+
+  it('an ask in flight across forget: its late answer is not kept, and its late failure leaves the new ask kept', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pending: ((r: Response) => void)[] = []
+    const fetchFn = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => pending.push(resolve)))
+    const link = createViewLinks({ fetch: fetchFn, token })
+    const old = link('e--a', 'pod-docs')
+    link.forget()
+    const fresh = link('e--a', 'pod-docs')
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+    pending[1]!(answer({ id: ID2 }))
+    await expect(fresh).resolves.toEqual({ ok: true, id: ID2 })
+    // The old ask fails late: the new id stays kept.
+    pending[0]!(answer('', 502))
+    await expect(old).resolves.toEqual({ ok: false, message: OPEN_FAILED })
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID2 })
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+    // The old ask answers late with an id: it is not kept either.
+    const again = link('e--b', 'pod-docs')
+    link.forget()
+    pending[2]!(answer({ id: ID }))
+    await again
+    const next = link('e--b', 'pod-docs')
+    expect(fetchFn).toHaveBeenCalledTimes(4)
+    pending[3]!(answer({ id: ID2 }))
+    await expect(next).resolves.toEqual({ ok: true, id: ID2 })
+  })
+
+  it("the stream's state handler forgets the ids and tells the page on a loss and a return, not on the first connect", async () => {
+    const ids = [ID, ID2, ID]
+    const fetchFn = vi.fn<typeof fetch>(async () => answer({ id: ids.shift() }))
+    const link = createViewLinks({ fetch: fetchFn, token })
+    const onDrop = vi.fn()
+    const onState = linkDropper(link, onDrop)
+    onState('connecting')
+    onState('live')
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
+    await link('e--a', 'pod-docs')
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    expect(onDrop).not.toHaveBeenCalled()
+    onState('lost')
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID2 })
+    onState('live')
+    expect(onDrop).toHaveBeenCalledTimes(2)
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
+    expect(fetchFn).toHaveBeenCalledTimes(3)
+  })
+
+  it('the stream drops the ids when it is lost and again when it comes back, not on its first connect', () => {
+    expect(dropsLinks('connecting', 'live')).toBe(false)
+    expect(dropsLinks('connecting', 'lost')).toBe(true)
+    expect(dropsLinks('live', 'lost')).toBe(true)
+    expect(dropsLinks('lost', 'live')).toBe(true)
+    expect(dropsLinks('live', 'live')).toBe(false)
+    expect(dropsLinks('lost', 'lost')).toBe(false)
   })
 })

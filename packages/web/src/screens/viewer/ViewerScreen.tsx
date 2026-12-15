@@ -20,9 +20,10 @@ import {
   NOT_IN_RUN,
   OPEN_IN_BROWSER,
   openUrl,
+  shownLink,
   TRY_AGAIN,
   viewerView,
-  type LinkState,
+  type LinkAnswer,
   type RailGroup,
   type Viewer,
 } from './viewer-view.ts'
@@ -105,31 +106,33 @@ type Props = {
   plan: string | undefined
   file: string
   reloadFlag?: ReloadFlag | undefined
+  /** Goes up when the API may have restarted (App, `dropsLinks`): the screen asks for its view id again. */
+  linkEpoch?: number
 }
 
 /** The viewer, with its one ask for the view link and the banners the runs screen also shows. */
-export function ViewerScreen({ board, run, repoId, plan, file, reloadFlag }: Props) {
+export function ViewerScreen({ board, run, repoId, plan, file, reloadFlag, linkEpoch = 0 }: Props) {
   const key = { repoId, plan, file }
   const ask = (() => {
     const v = viewerView(board, run, key)
     return v.kind === 'ready' ? v.ask : undefined
   })()
   const askKey = ask && JSON.stringify([ask.repoId, ask.stateDir])
-  // The answer for one repo and folder; an answer for another reads as still asking.
-  const [link, setLink] = useState<{ key: string; state: LinkState }>()
+  // The answer for one repo and folder in one restart epoch; any other reads as still asking (`shownLink`).
+  const [link, setLink] = useState<LinkAnswer>()
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!ask || askKey === undefined) return
     let live = true
     void viewLink(ask.repoId, ask.stateDir).then((answer) => {
-      if (live) setLink({ key: askKey, state: linkState(answer) })
+      if (live) setLink({ key: askKey, epoch: linkEpoch, state: linkState(answer) })
     })
     return () => {
       live = false
     }
     // `ask` is new on each render; its key says when it changes.
-  }, [askKey, tries])
-  const viewer = viewerView(board, run, key, link !== undefined && link.key === askKey ? link.state : { status: 'asking' })
+  }, [askKey, tries, linkEpoch])
+  const viewer = viewerView(board, run, key, shownLink(link, askKey, linkEpoch))
 
   const [bridge] = useState(() => terminalBridge())
   const [hostDown, setHostDown] = useState(false)
