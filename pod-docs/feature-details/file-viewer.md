@@ -42,7 +42,8 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - A draft belongs to the longest plan slug of its folder: `ui-rework-look.html` goes to `ui-rework`, not to `ui`.
 - A file in a subfolder of `reports/`, `design-drafts/`, or `research/` is not listed and gives no rebuild.
 - In Electron 45, a frame's first `src` load does not pass through `will-frame-navigate`. The rules cover the navigations after it. The viewer frames only `/view/` paths, so the first load is safe.
-- After an API restart, the page forgets its view ids when the stream is lost and when it returns, so a frame never uses a dead id. The new ask then gets `bad token`, and the viewer shows the Reload words. A short stream blip while the server stays up also reloads the open frame, and the reader loses the scroll position. Under `pnpm start` the stream notices a loss at once; behind the dev proxy it can take up to the 5 s health probe.
+- After an API restart, the page forgets its view ids when the stream is lost and when it returns, so a frame never uses a dead id. The new ask then gets `bad token`, and the viewer shows the Reload words. A short stream blip while the server stays up also reloads the open frame, and the reader loses the scroll position. Under `pnpm start` the stream notices a loss at once. Behind the dev proxy, the stream can look open after the API stops, so the page relies on the health check.
+- The health check runs on the first Board of each stream, and then every 5 s. A failed check is a loss. A check that names another server start (`X-OpenAFlow-Start`, [server.md](server.md)) is also a loss, because a `tsx watch` restart can end before any check fails. Until that check, an open frame can show the server's `{"error":"not found"}` for up to 5 s. Then the viewer corrects itself with no click. A server that sends no start id gives only the failed-check rule.
 - `pnpm preview` has no `/view/` proxy: the viewer needs `pnpm dev` or a production start.
 - Tests build temp paths from `realpath(mkdtemp(...))` (known issue `temp-paths-resolve-differently`).
 
@@ -58,3 +59,4 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - 2026-12-15 · file-viewer T1, S1, C1: the Files tab, the viewer screen, and Open report on the plan-complete card; wave 2 fix: the back chevron.
 - 2026-12-15 · file-viewer review fix (PR #208): the viewer asks for a new view id after the stream is lost or returns, so a restart shows Reload, not the server's 404 JSON.
 - 2026-12-15 · file-viewer plan report: what shipped, proof, and open items · [report](../reports/file-viewer.html), PR #207
+- 2026-12-18 · file-viewer fix 2: a restart that no health check saw fail now counts as a stream loss, by the server's start id. So the viewer leaves the dead view id within 5 s behind the dev proxy.

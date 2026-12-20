@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RELOAD } from './actions-client.ts'
+import { createBoardStream, PROBE_EVERY_MS, type Health } from './board-stream.ts'
 import { createReloadFlag } from './reload-flag.ts'
 import { createViewLinks, dropsLinks, LINK_LIMIT_MS, linkDropper, OPEN_FAILED } from './view-client.ts'
 
@@ -198,6 +199,33 @@ describe('after an API restart', () => {
     expect(onDrop).toHaveBeenCalledTimes(2)
     await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
     expect(fetchFn).toHaveBeenCalledTimes(3)
+  })
+
+  it('a health check with a new start id, while the stream still looks open, makes the next ask get the new id', async () => {
+    vi.useFakeTimers()
+    const ids = [ID, ID2]
+    const fetchFn = vi.fn<typeof fetch>(async () => answer({ id: ids.shift() }))
+    const link = createViewLinks({ fetch: fetchFn, token })
+    const onDrop = vi.fn()
+    let health: Health = { ok: true, startId: 'a' }
+    const listeners = new Map<string, (ev: { data?: unknown }) => void>()
+    const stream = createBoardStream(
+      () => ({ addEventListener: (type, fn) => void listeners.set(type, fn), close: () => {} }),
+      () => {},
+      linkDropper(link, onDrop),
+      { probe: async () => health },
+    )
+    listeners.get('board')!({ data: JSON.stringify({ generatedAt: 1, gh: 'ok', repos: [] }) })
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
+    await vi.advanceTimersByTimeAsync(PROBE_EVERY_MS)
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID })
+    expect(onDrop).not.toHaveBeenCalled()
+    health = { ok: true, startId: 'b' }
+    await vi.advanceTimersByTimeAsync(PROBE_EVERY_MS)
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    await expect(link('e--a', 'pod-docs')).resolves.toEqual({ ok: true, id: ID2 })
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+    stream.stop()
   })
 
   it('the stream drops the ids when it is lost and again when it comes back, not on its first connect', () => {

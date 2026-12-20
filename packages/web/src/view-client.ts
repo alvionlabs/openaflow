@@ -1,8 +1,8 @@
 // The viewer's view links (file-viewer §2): POST /api/view with the page's token gives a 32-hex id that the frame's
 // `/view/<id>/…` address uses. One ask per repo and state folder until the API restarts; a failure is not kept, so
 // Try again asks again. A restart ends every id, so the page forgets them when the Board stream is lost and again
-// when it comes back (`dropsLinks`). Every failure comes back as words, never as a throw; the exact cause goes to
-// the console.
+// when it comes back (`dropsLinks`). The stream also reports a loss when a health check names another server start
+// (board-stream.ts). Every failure comes back as words, never as a throw; the exact cause goes to the console.
 
 import { RELOAD, type ActionDeps } from './actions-client.ts'
 import { apiFetch } from './api-transport.ts'
