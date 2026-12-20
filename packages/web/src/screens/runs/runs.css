@@ -92,25 +92,6 @@
   min-width: 0;
 }
 
-/* Fills the row, the icon and label centred on even sides. */
-.side-foot .add-repo {
-  flex: 1 1 auto;
-  justify-content: center;
-  /* Centred on the ink: the plus has about 2 px of empty space on its left. */
-  padding-left: 15px;
-  padding-right: 17px;
-}
-
-/* Settings: the ghost style; while its page is open it keeps the hover fill (draft §6). */
-.side-foot .settings-open {
-  flex: 1 1 auto;
-}
-
-.side-foot .settings-open[aria-current="page"] {
-  background: var(--hover);
-  color: var(--foreground);
-}
-
 .side {
   min-width: 0;
 }

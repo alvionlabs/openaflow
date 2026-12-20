@@ -153,8 +153,7 @@ describe('Auto-continue sign on a card', () => {
     renderToStaticMarkup(createElement(RunsList, { runs: list, selected: list[0], repos: [repo({})], auto: (r: RunSummary) => switchView(r, board)?.on === true })).match(
       /<li class="run-item">[\s\S]*?<\/li>/g,
     )!
-  const FF = '<path d="M2 3.5l5.5 4.5L2 12.5zM8.5 3.5L14 8l-5.5 4.5z"></path>'
-  const SIGN = `<span class="run-auto" role="img" aria-label="Auto-continue on" title="Auto-continue on"><svg[^>]*>${FF.replace(/[.()]/g, (c) => `\\${c}`)}</svg></span>`
+  const SIGN = '<span class="run-auto" role="img" aria-label="Auto-continue on" title="Auto-continue on"><svg[^>]*lucide-fast-forward[^>]*>(?:(?!</svg>).)*</svg></span>'
 
   it('an auto-continue run shows the fast-forward icon on the title row, named Auto-continue on, and no chip', () => {
     const [on] = items(runs)

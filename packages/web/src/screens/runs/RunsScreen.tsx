@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmModal } from '../../components/ConfirmModal.tsx'
+import { Button } from '../../components/ui/Button.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
-import { Icon } from '../../theme/icons.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
@@ -320,21 +321,22 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             auto={(r) => switchView(r, board)?.on === true}
           />
           <div className="side-foot">
-            <button ref={repoButton} className="btn lead add-repo" type="button" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Icon name="plus" />
+            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+              <Plus data-icon="inline-start" />
               Add repo
-            </button>
-            <button
+            </Button>
+            {/* While its page is open it keeps the hover fill. */}
+            <Button
               ref={settingsButton}
-              className="btn ghost settings-open"
-              type="button"
+              variant="ghost"
+              className="flex-auto aria-[current=page]:bg-muted"
               aria-current={settings ? 'page' : undefined}
               onClick={() => {
                 if (!settings) go(SETTINGS_HASH)
               }}
             >
               Settings
-            </button>
+            </Button>
           </div>
         </aside>
         <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />

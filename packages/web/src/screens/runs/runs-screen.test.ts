@@ -8,7 +8,7 @@ import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../test/dom.ts'
-import { buttonsIn, primaryIn, tabsIn } from '../../../test/markup.ts'
+import { buttonsIn, elementsIn, primaryIn, tabsIn } from '../../../test/markup.ts'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import type { StreamState } from '../../board-stream.ts'
@@ -529,7 +529,8 @@ function sideOf(html: string): string {
 const headerOf = (html: string) => /<header class="run-header"[\s\S]*?<\/header>/.exec(html)?.[0] ?? ''
 
 describe('sidebar', () => {
-  const ADD = /<button[^>]*class="btn lead add-repo"[^>]*>[\s\S]*?<svg[\s\S]*?<\/svg>Add repo<\/button>/
+  /** Add repo in a piece of markup: its place, or -1. */
+  const addAt = (html: string) => html.search(/>Add repo<\/button>/)
 
   it('runs top to bottom: title, runs head, runs list, Add repo', () => {
     const { html } = render({ repo: chess([onlyQueue()]) })
@@ -541,11 +542,12 @@ describe('sidebar', () => {
     expect(text(side)).not.toMatch(/active/)
     expect(at('runs-head')).toBeGreaterThan(at('OpenAFlow'))
     expect(at('class="run-list"')).toBeGreaterThan(at('runs-head'))
-    expect(side).toMatch(ADD)
-    expect(side.search(ADD)).toBeGreaterThan(at('class="run-list"'))
+    expect(addAt(side)).toBeGreaterThan(at('class="run-list"'))
     // The button opens a dialog, and nothing is open at start.
-    expect(side).toMatch(/aria-haspopup="dialog"/)
-    expect(html).not.toMatch(/<dialog/)
+    const add = buttonsIn(side).find((b) => b.name === 'Add repo')!
+    expect(add.attrs['aria-haspopup']).toBe('dialog')
+    expect(add.html).toMatch(/lucide-plus/)
+    expect(html).not.toMatch(/role="dialog"/)
   })
 
   it('names each card as its run header does, with the repo as a muted line; no sprint or wave', () => {
@@ -634,7 +636,7 @@ describe('sidebar', () => {
     expect(text(html)).toMatch(/No repos yet/)
     expect(text(html)).toMatch(/Add repo/)
     expect(text(html)).not.toMatch(/in the bar/)
-    expect(sideOf(html)).toMatch(ADD)
+    expect(addAt(sideOf(html))).toBeGreaterThan(-1)
     // The app ships claude-pod, so no screen names pod's install steps.
     expect(text(html)).not.toContain('/plugin marketplace add')
     expect(text(html)).not.toContain('/plugin install pod@pod')
@@ -656,6 +658,37 @@ describe('sidebar', () => {
     // A 10-day window: that start is at the edge, so it reads as a date.
     const day = new Date(NOW - 10 * D)
     expect(headerWith(10)).toContain(`started ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getMonth()]} ${day.getDate()}`)
+  })
+})
+
+describe('sidebar buttons', () => {
+  it('Add repo opens its dialog, and Escape gives focus back to it', async () => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()])])))
+    const add = dom.getByRole('button', { name: 'Add repo' })
+    await dom.user.click(add)
+    await dom.findByRole('dialog')
+    await dom.user.keyboard('{Escape}')
+    await dom.waitFor(() => expect(dom.queryByRole('dialog')).toBeNull())
+    await dom.waitFor(() => expect(focused()).toBe(add))
+  })
+
+  it('Settings goes to the settings page once; Back gives focus back to it', async () => {
+    // The settings page reads its values from the server, which takes its time here.
+    server()
+    const navigate = vi.fn()
+    const props = propsOf([chess([onlyQueue()])], { navigate })
+    const dom = renderDom(screenOf(props))
+    const settings = () => dom.getByRole('button', { name: 'Settings' })
+    await dom.user.click(settings())
+    expect(navigate.mock.calls).toEqual([['#settings']])
+    // On the page already: a press goes nowhere.
+    dom.rerender(screenOf({ ...props, selected: undefined, settings: { back: '#/chess/sparring-ladder' } }))
+    expect(settings().getAttribute('aria-current')).toBe('page')
+    await dom.user.click(settings())
+    expect(navigate).toHaveBeenCalledTimes(1)
+    await dom.user.click(dom.getByRole('button', { name: 'Back' }))
+    expect(navigate.mock.calls.at(-1)).toEqual(['#/chess/sparring-ladder'])
+    await dom.waitFor(() => expect(focused()).toBe(settings()))
   })
 })
 
@@ -973,14 +1006,14 @@ describe('Open the wave board in the progress row', () => {
     const { html, run } = render({ repo: chess([onlyQueue()]) })
     const { top, meta } = partsOf(html)
     expect(top).not.toMatch(/wave board/i)
-    const link = /<a[^>]*class="btn sm trail quiet board-link"[^>]*>[\s\S]*?<\/a>/.exec(meta)?.[0]
-    expect(link, 'the link in the progress row').toBeDefined()
-    expect(link).toContain(`href="${hashFor(run, 'board')}"`)
-    expect(link).toMatch(/aria-label="Open the wave board"/)
-    // Full label on desktop, short on phones, then a right arrow.
-    expect(link).toMatch(/<span class="board-link-long">Open the wave board<\/span><span class="board-link-short">Wave board<\/span><svg/)
-    expect(link).toContain('d="M3 8h9.5M8 3.5L12.5 8 8 12.5"')
-    expect(meta.indexOf('run-wave')).toBeLessThan(meta.indexOf('board-link'))
+    const [link, ...more] = elementsIn(meta, 'a')
+    expect(more).toEqual([])
+    expect(link!.attrs['href']).toBe(hashFor(run, 'board'))
+    expect(link!.attrs['aria-label']).toBe('Open the wave board')
+    // Full label on desktop, short on phones, then a right arrow. Quiet: never the page's primary button.
+    expect(link!.html).toMatch(/Open the wave board<\/span><span[^>]*>Wave board<\/span><svg[^>]*lucide-arrow-right/)
+    expect(primaryIn(meta)).toEqual([])
+    expect(meta.indexOf('run-wave')).toBeLessThan(meta.indexOf('<a '))
   })
 
   it('a fix run and the wave board view have none', () => {
@@ -1097,8 +1130,6 @@ describe('hosted cards', () => {
 
 // Settings (settings §8): the sidebar foot's button, and the page in the main column on #settings.
 describe('sidebar settings button', () => {
-  const SETTINGS = /<button[^>]*class="btn ghost settings-open"[^>]*>Settings<\/button>/
-  const ADD = /<button[^>]*class="btn lead add-repo"[^>]*>[\s\S]*?Add repo<\/button>/
   const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve(), openAtLogin: async () => false, setOpenAtLogin: async (on: boolean) => on }, fn)
   const screen = (over: Partial<Parameters<typeof RunsScreen>[0]> = {}) => {
     const board = boardOf(chess([onlyQueue()]))
@@ -1111,18 +1142,16 @@ describe('sidebar settings button', () => {
   it('the sidebar foot holds Settings after Add repo, in both builds', () => {
     for (const html of [screen(), inDesktop(() => screen())]) {
       const foot = /<div class="side-foot">[\s\S]*?<\/div>/.exec(sideOf(html))?.[0] ?? ''
-      expect(foot).toMatch(ADD)
-      expect(foot).toMatch(SETTINGS)
-      expect(foot.search(SETTINGS)).toBeGreaterThan(foot.search(ADD))
+      expect(buttonsIn(foot).map((b) => b.name)).toEqual(['Add repo', 'Settings'])
       // Not open: no current page, and the run screen in the main column.
-      expect(foot.match(SETTINGS)![0]).not.toMatch(/aria-current/)
+      expect(foot).not.toMatch(/aria-current/)
       expect(html).not.toMatch(/class="settings"/)
     }
   })
 
   it('on #settings the main column is the settings page, beside the sidebar, with no run selected', () => {
     for (const html of [screen({ selected: undefined, settings: { back: '#/chess/sparring-ladder' } }), inDesktop(() => screen({ selected: undefined, settings: { back: '' } }))]) {
-      expect(sideOf(html)).toMatch(/<button[^>]*class="btn ghost settings-open"[^>]*aria-current="page"[^>]*>Settings<\/button>/)
+      expect(buttonsIn(sideOf(html)).find((b) => b.name === 'Settings')!.attrs['aria-current']).toBe('page')
       expect(sideOf(html)).not.toMatch(/aria-current="true"/)
       const main = /<main class="main settings-main">[\s\S]*<\/main>/.exec(html)?.[0] ?? ''
       // Back, then the title.
