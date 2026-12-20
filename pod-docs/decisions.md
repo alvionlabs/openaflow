@@ -774,3 +774,11 @@ Decision:
 - **Keyboard focus in menus:** only the gray fill, as stock shadcn menus have. No ring on a menu item.
 - **Build for easy rewriting:** "do the way that it's easier to rewrite in plan 2 because if something goes off we will eventually improve it". In sprint `shadcn-controls`, use the stock component as it ships. Do not add custom values or wrappers to make it fit an old layout exactly. A small misfit in an old layout is accepted until plan 2. Broken behavior, unreadable text, or sideways scroll is not.
 Consequences: the viewer's dropdown loses its ring in `shadcn-controls`. Plan 2 fixes the misfits with the layouts.
+
+## 2026-12-20 — shadcn controls: tabs, theme menu, and red contrast (agent default — override anytime)
+
+- **Value in use:**
+  - **Tabs:** the stock `Tabs` with the stock `line` variant. `value={null}` means no tab is open, so all tabs can close, and the stock arrow keys move focus. A press on the open tab closes it, also with Enter and Space. Tabs now carry `role="tab"` and `aria-selected`, not `aria-expanded`.
+  - **Theme:** System, Dark, and Light are radio items in a group labeled "Theme" at the top of the header's ⋯ menu, not a segmented control (`.seg`). A pick applies and saves at once, and the menu stays open.
+  - **Red contrast:** stock red text on a stock red tint is about 4:1 in light, under 4.5:1: a destructive button, and a focused destructive menu item. The stock values stay, because the plan takes shadcn's own destructive color. All other text keeps 4.5:1. `DESIGN.md` records this exception.
+- **From:** plan `shadcn-migration`, sprint `shadcn-controls` (contract §4, §5, §7), slice Z1.
