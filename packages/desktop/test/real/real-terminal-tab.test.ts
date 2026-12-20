@@ -125,8 +125,11 @@ const token = (page: Page, name: string) => page.evaluate((n) => getComputedStyl
 /** Picks a theme in the ⋯ menu, as a user does, and closes the menu. */
 async function pickTheme(page: Page, label: 'System' | 'Dark' | 'Light'): Promise<void> {
   await page.locator('#run-menu-trigger').click()
-  await page.locator('.seg').getByRole('button', { name: label, exact: true }).click()
-  if ((await page.locator('#run-menu-trigger').getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape')
+  await page.getByRole('menuitemradio', { name: label, exact: true }).click()
+  // The pick shows at once, and the menu stays open until Escape.
+  await page.getByRole('menuitemradio', { name: label, exact: true, checked: true }).waitFor({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
 }
 
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
@@ -181,18 +184,22 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('Plan picked', async () => /^Plan\b/.test(await box.innerText()), h)
       await until('the list closed', async () => (await page.getByRole('listbox').count()) === 0, h)
 
-      // ⋯ New session by keys: Enter opens the menu (a group of buttons), Tab reaches New session, Enter opens the modal
-      // with focus in the text field.
+      // ⋯ New session by keys: Enter opens the menu on its first item, the arrow keys reach New session, and Enter opens
+      // the dialog with focus in the text field.
       await page.locator('#run-menu-trigger').focus()
       await page.keyboard.press('Enter')
-      await until('the menu', async () => (await page.locator('#run-menu-trigger').getAttribute('aria-expanded')) === 'true', h)
       const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')
-      for (let i = 0; i < 12 && (await focused()) !== 'New session'; i++) await page.keyboard.press('Tab')
-      expect(await focused()).toBe('New session')
-      await page.keyboard.press('Enter')
+      for (const name of ['System', 'Dark', 'Light', 'New session']) {
+        await until(`the menu, on ${name}`, async () => (await focused()) === name, h)
+        await page.keyboard.press(name === 'New session' ? 'Enter' : 'ArrowDown')
+      }
       const dialog = page.getByRole('dialog', { name: 'New session in notes-app' })
       await until('the dialog', () => dialog.isVisible(), h)
       await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('[role="dialog"] form.new-session input.ns-text') === true), h)
+      // The menu has left, and it took no focus with it.
+      await until('the menu closed', async () => (await page.getByRole('menu').count()) === 0, h)
+      await sleep(300)
+      expect(await page.evaluate(() => document.activeElement?.matches('input.ns-text') === true)).toBe(true)
 
       // Its list opens above the dialog and takes a click: the option is what the pointer hits.
       const pick = dialog.getByRole('combobox', { name: 'Start with' })
