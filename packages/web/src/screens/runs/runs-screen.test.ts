@@ -1,9 +1,12 @@
+// @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
+import { renderDom, type Dom } from '../../../test/dom.ts'
 import { buttonsIn, primaryIn, tabsIn } from '../../../test/markup.ts'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
@@ -105,6 +108,17 @@ function cardOf(html: string): string {
   return m![0]
 }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
+
+/** Renders with `window.openaflow` on the page, as the desktop app's preload puts it. */
+function onPage<T>(openaflow: object, fn: () => T): T {
+  const page = window as { openaflow?: unknown }
+  page.openaflow = openaflow
+  try {
+    return fn()
+  } finally {
+    delete page.openaflow
+  }
+}
 const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.source, 'g'))].length
 
 describe('runs screen', () => {
@@ -124,11 +138,11 @@ describe('runs screen', () => {
     expect(headerOf(html)).toMatch(/class="strip" role="img" aria-label="\d+ of \d+ steps done"/)
     expect(text(headerOf(html))).toMatch(/Wave 3 of 3/)
     // Tabs follow the card, all closed, with no panel. The flow replaced the Plan tab.
-    expect(html.indexOf('class="tabs"')).toBeGreaterThan(html.indexOf('next-step'))
+    expect(html.indexOf('role="tablist"')).toBeGreaterThan(html.indexOf('next-step'))
     const tabs = tabsIn(html)
     expect(tabs.map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
     expect(tabs.every((t) => !t.open)).toBe(true)
-    expect(html).not.toMatch(/tab-panel/)
+    expect(html).not.toMatch(/role="tabpanel"/)
     // No `live` chip anywhere, and no top bar.
     expect(text(html)).not.toMatch(/\blive\b/i)
     expect(html).not.toMatch(/class="bar"/)
@@ -168,7 +182,7 @@ describe('runs screen', () => {
     const plan = render({ repo: chess([onlyQueue()]), tab: 'plan' })
     expect(tabsIn(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
     expect(tabsIn(plan.html).every((t) => !t.open)).toBe(true)
-    expect(plan.html).not.toMatch(/tab-slot|tab-panel/)
+    expect(plan.html).not.toMatch(/role="tabpanel"/)
     // A stored waiting tab opens the Waiting panel.
     expect(render({ repo: chess([onlyQueue()]), tab: 'waiting' }).html).toMatch(/waiting-tab/)
 
@@ -203,8 +217,143 @@ describe('runs screen', () => {
     expect(html).toMatch(new RegExp(`<a[^>]*href="${hashFor(run).replace(/[/#]/g, (c) => `\\${c}`)}"[^>]*>Back to the run</a>`))
     expect(html).toMatch(/run-header/)
     expect(html).not.toMatch(/next-step/)
-    expect(html).not.toMatch(/class="tabs"/)
-    expect(html).not.toMatch(/tab-panel/)
+    expect(html).not.toMatch(/role="tab/)
+  })
+})
+
+type ScreenProps = Parameters<typeof RunsScreen>[0]
+/** The screen's props for a Board of `repos`, on the plan run of the first one unless `selected` is given. */
+function propsOf(repos: BoardRepo[], over: Partial<ScreenProps> = {}): ScreenProps {
+  const board = boardOf(...repos)
+  const runs = listRuns(board, NOW)
+  return { board, stream: 'live', runs, selected: runs.find((r) => r.plan === PLAN), view: 'pipeline', slice: undefined, now: NOW, storage: storage(), ...over }
+}
+const screenOf = (props: ScreenProps) => createElement(RunsScreen, props)
+const focused = () => document.activeElement
+/** The open tab's name without its count, or undefined with all tabs closed. */
+const openTab = (dom: Dom) => dom.queryByRole('tab', { selected: true })?.textContent?.replace(/\s*\d+$/, '')
+const tabNamed = (dom: Dom, name: string) => dom.getByRole('tab', { name: new RegExp(`^${name}`) })
+
+describe('tabs open and close', () => {
+  const page = (over: Partial<ScreenProps> = {}) => propsOf([chess([onlyQueue()])], over)
+
+  it('a press opens a closed tab and closes the open one, by click', async () => {
+    const store = storage()
+    const dom = renderDom(screenOf(page({ storage: store })))
+    expect(openTab(dom)).toBeUndefined()
+    expect(dom.queryByRole('tabpanel')).toBeNull()
+    await dom.user.click(tabNamed(dom, 'Log'))
+    expect(openTab(dom)).toBe('Log')
+    expect(dom.getAllByRole('tabpanel')).toEqual([dom.getByRole('tabpanel', { name: 'Log' })])
+    expect(store.getItem('')).toBe('log')
+    // Another tab takes its place: one tab is open at most.
+    await dom.user.click(tabNamed(dom, 'Files'))
+    expect(openTab(dom)).toBe('Files')
+    expect(dom.getAllByRole('tabpanel')).toEqual([dom.getByRole('tabpanel', { name: 'Files' })])
+    // The open tab, pressed once, closes, and stays closed.
+    await dom.user.click(tabNamed(dom, 'Files'))
+    expect(openTab(dom)).toBeUndefined()
+    expect(dom.queryByRole('tabpanel')).toBeNull()
+    expect(store.getItem('')).toBeNull()
+  })
+
+  it.each(['{Enter}', ' '])('the key "%s" presses a tab, and its focus stays', async (key) => {
+    const dom = renderDom(screenOf(page()))
+    tabNamed(dom, 'Log').focus()
+    for (const open of ['Log', undefined, 'Log']) {
+      await dom.user.keyboard(key)
+      expect(openTab(dom)).toBe(open)
+      expect(focused()).toBe(tabNamed(dom, 'Log'))
+    }
+  })
+
+  it('arrow keys move focus, wrap, and open nothing', async () => {
+    const dom = renderDom(screenOf(page({ storage: storage('log') })))
+    tabNamed(dom, 'Log').focus()
+    for (const name of ['Files', 'Waiting', 'Log', 'Files']) {
+      await dom.user.keyboard('{ArrowRight}')
+      await dom.waitFor(() => expect(focused()).toBe(tabNamed(dom, name)))
+      expect(openTab(dom)).toBe('Log')
+    }
+    await dom.user.keyboard('{ArrowLeft}')
+    await dom.waitFor(() => expect(focused()).toBe(tabNamed(dom, 'Log')))
+    expect(openTab(dom)).toBe('Log')
+  })
+
+  it('with all tabs closed, the Tab key reaches the bar, also after the tab that had focus is gone', async () => {
+    const props = page()
+    const dom = renderDom(screenOf(props))
+    const stops = () => dom.getAllByRole('tab').filter((t) => t.tabIndex === 0)
+    // From the control just before the bar, Tab lands on a tab.
+    const reach = async () => {
+      ;(focused() as HTMLElement | null)?.blur()
+      for (let i = 0; i < 40; i++) {
+        await dom.user.tab()
+        if (focused()?.getAttribute('role') === 'tab') return true
+      }
+      return false
+    }
+    expect(openTab(dom)).toBeUndefined()
+    expect(await reach()).toBe(true)
+    // Files holds the stop; the repo's own row has no Files tab.
+    await dom.user.click(tabNamed(dom, 'Files'))
+    await dom.user.click(tabNamed(dom, 'Files'))
+    const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
+    dom.rerender(screenOf({ ...props, selected: row }))
+    expect(dom.getAllByRole('tab')).toHaveLength(2)
+    expect(openTab(dom)).toBeUndefined()
+    await dom.waitFor(() => expect(stops()).toHaveLength(1))
+    expect(await reach()).toBe(true)
+  })
+
+  it('is a named tab bar whose open tab names its panel', async () => {
+    const dom = renderDom(screenOf(page({ storage: storage('waiting') })))
+    expect(dom.getByRole('tablist', { name: 'More about this run' })).toBeTruthy()
+    expect(dom.getAllByRole('tab').map((t) => t.hasAttribute('aria-expanded'))).toEqual([false, false, false])
+    const panel = dom.getByRole('tabpanel', { name: 'Waiting 0' })
+    await dom.waitFor(() => expect(tabNamed(dom, 'Waiting').getAttribute('aria-controls')).toBe(panel.id))
+  })
+})
+
+describe('remembered tab', () => {
+  const name = 'fix-scroll'
+  const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
+
+  it('the stored tab opens after a new mount', async () => {
+    const store = storage()
+    const props = propsOf([chess([onlyQueue()])], { storage: store })
+    const first = renderDom(screenOf(props))
+    await first.user.click(tabNamed(first, 'Files'))
+    first.unmount()
+    const second = renderDom(screenOf(props))
+    expect(openTab(second)).toBe('Files')
+    // Closed, it stays closed.
+    await second.user.click(tabNamed(second, 'Files'))
+    second.unmount()
+    expect(openTab(renderDom(screenOf(props)))).toBeUndefined()
+  })
+
+  it('a storage that refuses still opens the tab', async () => {
+    const refuse = () => {
+      throw new Error('blocked')
+    }
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()])], { storage: { getItem: refuse, setItem: refuse, removeItem: refuse } })))
+    await dom.user.click(tabNamed(dom, 'Log'))
+    expect(openTab(dom)).toBe('Log')
+  })
+
+  it('the agent view always shows Log, and a press there leaves it', async () => {
+    for (const tab of [null, 'waiting', 'log']) {
+      const repo = chess([], { claims: [claim] })
+      const run = listRuns(boardOf(repo), NOW).find((r) => r.plan === name)!
+      const dom = renderDom(screenOf(propsOf([repo], { selected: run, view: 'agent', agent: 'f1', storage: storage(tab) })))
+      expect(openTab(dom), `stored: ${tab}`).toBe('Log')
+      expect(dom.getByRole('tabpanel', { name: 'Log' })).toBeTruthy()
+      await dom.user.click(tabNamed(dom, 'Waiting'))
+      expect(window.location.hash).toBe(hashFor(run))
+      dom.unmount()
+      window.location.hash = ''
+    }
   })
 })
 
@@ -561,9 +710,8 @@ describe('sidebar resize handle', () => {
 
 describe('sibling keys', () => {
   // React keeps a stale child when two siblings share a key: switching runs left the last run's flow on screen.
-  it('the flow and the Next step card never share a key', async () => {
-    const { readFileSync } = await import('node:fs')
-    const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
+  it('the flow and the Next step card never share a key', () => {
+    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     const keyOf = (tag: string) => new RegExp(`<${tag} key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('Flow')).toBeDefined()
     expect(keyOf('NextStepCard')).toBeDefined()
@@ -572,9 +720,8 @@ describe('sibling keys', () => {
 
   // Found in the browser: with one key, switching runs left the last run's Auto-continue button beside the new
   // one, and a press on it posted the toggle for the run you had left.
-  it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', async () => {
-    const { readFileSync } = await import('node:fs')
-    const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
+  it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', () => {
+    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('AutoContinueButton')).toBeDefined()
     expect(keyOf('BarMenu')).toBeDefined()
@@ -650,10 +797,10 @@ describe('one remove modal', () => {
   })
 
   it('leaves no in-place remove panel: one ConfirmModal on the screen, no panel slot under a card', () => {
-    const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
+    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     expect(count(src, /<ConfirmModal\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
-    expect(existsSync(new URL('./RemoveConfirm.tsx', import.meta.url))).toBe(false)
+    expect(existsSync(join(import.meta.dirname, 'RemoveConfirm.tsx'))).toBe(false)
     const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))
     expect(list).not.toContain('PANEL')
     // Nothing is open at start.
@@ -779,19 +926,7 @@ describe('Open the wave board in the progress row', () => {
 // Hosted sessions (terminal-tab N1): what the card draws in the desktop app (a terminal bridge on the page) and in the
 // browser build (none).
 describe('hosted cards', () => {
-  /** Renders with `window.openaflow.connectTerminals` on the page, as the desktop app's preload puts it. */
-  function inDesktop<T>(fn: () => T): T {
-    const g = globalThis as { window?: unknown }
-    const had = 'window' in g
-    const before = g.window
-    g.window = { openaflow: { connectTerminals: () => Promise.resolve() } }
-    try {
-      return fn()
-    } finally {
-      if (had) g.window = before
-      else delete g.window
-    }
-  }
+  const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve() }, fn)
   const session = (over: Partial<HostedSession> = {}): HostedSession => ({
     marker: '7f3c9a12-0000-4000-8000-00000000abcd',
     sessionId: 'sess-x',
@@ -897,19 +1032,7 @@ describe('hosted cards', () => {
 describe('sidebar settings button', () => {
   const SETTINGS = /<button[^>]*class="btn ghost settings-open"[^>]*>Settings<\/button>/
   const ADD = /<button[^>]*class="btn lead add-repo"[^>]*>[\s\S]*?Add repo<\/button>/
-  /** Renders with the desktop preload's calls on the page, as the desktop app has them. */
-  function inDesktop<T>(fn: () => T): T {
-    const g = globalThis as { window?: unknown }
-    const had = 'window' in g
-    const before = g.window
-    g.window = { openaflow: { connectTerminals: () => Promise.resolve(), openAtLogin: async () => false, setOpenAtLogin: async (on: boolean) => on } }
-    try {
-      return fn()
-    } finally {
-      if (had) g.window = before
-      else delete g.window
-    }
-  }
+  const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve(), openAtLogin: async () => false, setOpenAtLogin: async (on: boolean) => on }, fn)
   const screen = (over: Partial<Parameters<typeof RunsScreen>[0]> = {}) => {
     const board = boardOf(chess([onlyQueue()]))
     const runs = listRuns(board, NOW)
@@ -940,7 +1063,7 @@ describe('sidebar settings button', () => {
       expect(main.indexOf('>Back<')).toBeLessThan(main.search(/<h1[^>]*>Settings<\/h1>/))
       expect(main).toMatch(/Loading settings…/)
       // No run, no "No repos yet", no tabs.
-      expect(main).not.toMatch(/No repos yet|run-header|class="tabs"/)
+      expect(main).not.toMatch(/No repos yet|run-header|role="tab/)
     }
     // Before the first Board too: the page needs none.
     const early = screen({ board: undefined, runs: [], selected: undefined, settings: { back: '' } })
