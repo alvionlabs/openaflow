@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { AgentRun, BoardRepo, SliceModel } from '@openaflow/model'
 import { createTimelineLoader, type TimelineState } from '../../timeline-loader.ts'
 import { fetchJsonVia } from '../../timeline-client.ts'
+import { Button } from '../../components/ui/Button.tsx'
 import { Chip } from '../runs/Chip.tsx'
 import type { Chip as ChipView } from '../runs/runs-view.ts'
 import { DocTitle } from '../runs/DocTitle.tsx'
@@ -51,9 +52,9 @@ export function EngineerView({ repo, code, title, chip, slice, agent, now }: Pro
           ))}
         </dl>
         <div className="ev-actions">
-          <button className="btn" type="button" disabled title="Phase 3">
+          <Button variant="outline" disabled title="Phase 3">
             Step in (phase 3)
-          </button>
+          </Button>
         </div>
       </div>
       <div className="ev-side">

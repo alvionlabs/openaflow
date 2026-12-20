@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react'
 import type { Board, RunSummary } from '@openaflow/model'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
-import { Icon } from '../../theme/icons.tsx'
+import { ChevronLeft, ExternalLink } from 'lucide-react'
+import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { viewLink } from '../../view-client.ts'
 import { TopBanners } from '../runs/header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from '../runs/header/host-banner.ts'
@@ -38,15 +39,15 @@ export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
   return (
     <>
       <header className="viewer-bar">
-        <a className="btn sm ghost lead viewer-back" href={viewer.back.href}>
-          <Icon name="back" />
+        <a className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'viewer-back' })} href={viewer.back.href}>
+          <ChevronLeft data-icon="inline-start" />
           {viewer.back.label}
         </a>
         {ready && (
-          <button type="button" className="btn sm lead" disabled={ready.frame === undefined} onClick={onOpen}>
-            <Icon name="external" />
+          <Button variant="outline" size="sm" className="viewer-open" disabled={ready.frame === undefined} onClick={onOpen}>
+            <ExternalLink data-icon="inline-start" />
             {OPEN_IN_BROWSER}
-          </button>
+          </Button>
         )}
       </header>
       <div className="viewer-body">
@@ -62,9 +63,9 @@ export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
             <div className="viewer-note">
               <p>{viewer.error.message}</p>
               {viewer.error.retry && (
-                <button type="button" className="btn sm" onClick={onRetry}>
+                <Button variant="outline" size="sm" onClick={onRetry}>
                   {TRY_AGAIN}
-                </button>
+                </Button>
               )}
             </div>
           ) : (
