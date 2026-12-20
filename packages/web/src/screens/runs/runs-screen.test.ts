@@ -4,6 +4,9 @@ import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type 
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
+import { buttonsIn, primaryIn, tabsIn } from '../../../test/markup.ts'
+import { Button, buttonVariants } from '../../components/ui/Button.tsx'
+import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import type { ActionReply } from '../../actions-client.ts'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
@@ -103,21 +106,14 @@ function cardOf(html: string): string {
 }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
 const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.source, 'g'))].length
-/** Each tab button's label and its aria-expanded. */
-function tabsOf(html: string): { label: string; expanded: string }[] {
-  return [...html.matchAll(/<button[^>]*class="tab"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => ({
-    label: text(m[1]!).replace(/\s+/g, ' ').trim(),
-    expanded: /aria-expanded="(true|false)"/.exec(m[0])?.[1] ?? '',
-  }))
-}
 
 describe('runs screen', () => {
   it('card then closed tabs', () => {
     const { html } = render({ repo: chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }) })
     const card = cardOf(html)
     // The card: Merge as its one primary button, the only primary button on the page.
-    expect(count(html, /class="btn primary[^"]*"/)).toBe(1)
-    expect(card).toMatch(/<button[^>]*class="btn primary"[^>]*>Merge<\/button>/)
+    expect(primaryIn(html)).toEqual(['Merge'])
+    expect(primaryIn(card)).toEqual(['Merge'])
     expect(card).toMatch(/id="merge-pr-78"/)
     expect(text(card)).toMatch(/Merge PR #78/)
     expect(text(card)).toMatch(/Needs you/)
@@ -129,9 +125,9 @@ describe('runs screen', () => {
     expect(text(headerOf(html))).toMatch(/Wave 3 of 3/)
     // Tabs follow the card, all closed, with no panel. The flow replaced the Plan tab.
     expect(html.indexOf('class="tabs"')).toBeGreaterThan(html.indexOf('next-step'))
-    const tabs = tabsOf(html)
+    const tabs = tabsIn(html)
     expect(tabs.map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
-    expect(tabs.every((t) => t.expanded === 'false')).toBe(true)
+    expect(tabs.every((t) => !t.open)).toBe(true)
     expect(html).not.toMatch(/tab-panel/)
     // No `live` chip anywhere, and no top bar.
     expect(text(html)).not.toMatch(/\blive\b/i)
@@ -139,7 +135,7 @@ describe('runs screen', () => {
     // The old views are gone.
     // (The header's short wave board link says "Wave board"; the old Wave board tab is gone from the tabs.)
     expect(text(html)).not.toMatch(/Waiting on you|Add a repo/)
-    expect(tabsOf(html).some((t) => /Wave board/.test(t.label))).toBe(false)
+    expect(tabsIn(html).some((t) => /Wave board/.test(t.label))).toBe(false)
   })
 
   it('shows the connection status only while lost', () => {
@@ -151,11 +147,11 @@ describe('runs screen', () => {
   it('blocked first, rest counted', () => {
     const { html } = render({ repo: chess([onlyQueue(HALT), t1Pushed], { prs: [gh(78, 'open')] }) })
     const card = cardOf(html)
-    expect(card).toMatch(/<button[^>]*class="btn primary"[^>]*>Answer<\/button>/)
+    expect(primaryIn(card)).toEqual(['Answer'])
     expect(card).not.toMatch(/>Merge</)
     expect(text(card)).toMatch(/Blocked/)
     // The PR is the one other item.
-    expect(tabsOf(html)[0]!.label).toBe('Waiting 1')
+    expect(tabsIn(html)[0]!.label).toBe('Waiting 1')
   })
 
   it('nothing to do', () => {
@@ -164,14 +160,14 @@ describe('runs screen', () => {
     expect(card).toMatch(/^<section class="card calm next-step"/)
     expect(text(card)).toMatch(/Nothing to do/)
     expect(card).not.toMatch(/<button/)
-    expect(tabsOf(html)[0]!.label).toBe('Waiting 0')
+    expect(tabsIn(html)[0]!.label).toBe('Waiting 0')
   })
 
   it('remembered tab', () => {
     // A `plan` stored before the Plan tab went away opens nothing.
     const plan = render({ repo: chess([onlyQueue()]), tab: 'plan' })
-    expect(tabsOf(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
-    expect(tabsOf(plan.html).every((t) => t.expanded === 'false')).toBe(true)
+    expect(tabsIn(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
+    expect(tabsIn(plan.html).every((t) => !t.open)).toBe(true)
     expect(plan.html).not.toMatch(/tab-slot|tab-panel/)
     // A stored waiting tab opens the Waiting panel.
     expect(render({ repo: chess([onlyQueue()]), tab: 'waiting' }).html).toMatch(/waiting-tab/)
@@ -179,7 +175,7 @@ describe('runs screen', () => {
     // A plan-less row: the same two tabs, no flow, and the stored plan shows nothing.
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     const bare = render({ repo: chess(), run: row, tab: 'plan' })
-    expect(tabsOf(bare.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+    expect(tabsIn(bare.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
     expect(bare.html).not.toMatch(/tab-panel/)
     expect(bare.html).not.toMatch(/aria-label="Run flow"/)
 
@@ -187,18 +183,18 @@ describe('runs screen', () => {
     const name = 'fix-scroll'
     const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
     const fix = render({ repo: chess([], { claims: [claim] }), plan: name, view: 'agent', agent: 'f1', tab: 'plan' })
-    expect(tabsOf(fix.html).find((t) => t.label === 'Log')?.expanded).toBe('true')
+    expect(tabsIn(fix.html).find((t) => t.label === 'Log')?.open).toBe(true)
     expect(fix.html).toMatch(/log-tab/)
-    expect(tabsOf(fix.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+    expect(tabsIn(fix.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
 
     // A stored Files tab opens the Files panel on a plan run: the plan doc is always a file. On a plan-less
     // row or a one-off run it reads closed.
     const files = render({ repo: chess([onlyQueue()]), tab: 'files' })
-    expect(tabsOf(files.html).find((t) => t.label === 'Files')?.expanded).toBe('true')
-    expect(files.html).toMatch(/id="tab-files"[^>]*><div class="tab-panel files-tab">/)
+    expect(tabsIn(files.html).find((t) => t.label === 'Files')?.open).toBe(true)
+    expect(count(files.html, /class="[^"]*\bfiles-tab\b/)).toBe(1)
     expect(files.html).toMatch(/<a class="files-row" href="#\/chess\/sparring-ladder\/file\/plans%2Fsparring-ladder\.md">/)
-    expect(render({ repo: chess(), run: row, tab: 'files' }).html).not.toMatch(/tab-files|files-tab/)
-    expect(tabsOf(render({ repo: chess([], { claims: [claim] }), plan: name, tab: 'files' }).html).some((t) => t.label === 'Files')).toBe(false)
+    expect(render({ repo: chess(), run: row, tab: 'files' }).html).not.toMatch(/files-tab/)
+    expect(tabsIn(render({ repo: chess([], { claims: [claim] }), plan: name, tab: 'files' }).html).some((t) => t.label === 'Files')).toBe(false)
   })
 
   it('wave board view', () => {
@@ -209,6 +205,43 @@ describe('runs screen', () => {
     expect(html).not.toMatch(/next-step/)
     expect(html).not.toMatch(/class="tabs"/)
     expect(html).not.toMatch(/tab-panel/)
+  })
+})
+
+describe('reads old and new markup', () => {
+  const tab = (value: string, ...children: ReactNode[]) => createElement(TabsTrigger, { key: value, value }, ...children)
+  const stock = (value: string | null) =>
+    renderToStaticMarkup(createElement(Tabs, { value }, createElement(TabsList, { variant: 'line' }, tab('waiting', 'Waiting', createElement('span', { className: 'n' }, 2)), tab('log', 'Log'), tab('terminal', createElement('i', { className: 's-run' }), 'Terminal'))))
+  const old = (open: string) =>
+    ['Waiting<span class="n">2</span>', 'Log', '<i class="s-run"></i>Terminal'].map((l) => `<button class="tab" type="button" aria-expanded="${l.startsWith(open)}">${l}</button>`).join('')
+
+  it('tabsIn: the label, whether it is open, and what is in it', () => {
+    for (const html of [stock('log'), old('Log')]) {
+      expect(tabsIn(html).map((t) => [t.label, t.open])).toEqual([['Waiting 2', false], ['Log', true], ['Terminal', false]])
+      expect(tabsIn(html).map((t) => t.html.includes('s-run'))).toEqual([false, false, true])
+    }
+    // With all tabs closed: the stock Tabs takes null.
+    for (const html of [stock(null), old('none')]) expect(tabsIn(html).map((t) => t.open)).toEqual([false, false, false])
+    // Any attribute order, and no other button.
+    expect(tabsIn('<button aria-selected="true" role="tab">A</button><button aria-expanded="true" class="table">B</button>')).toEqual([{ label: 'A', open: true, html: 'A' }])
+  })
+
+  it('primaryIn: the primary buttons and links, by name', () => {
+    const now = renderToStaticMarkup(
+      createElement(
+        'div',
+        {},
+        createElement(Button, { variant: 'outline' }, 'Cancel'),
+        createElement(Button, { size: 'sm' }, 'Use <1.0> & go'),
+        ...(['ghost', 'destructive', 'secondary', 'link'] as const).map((variant) => createElement(Button, { key: variant, variant }, variant)),
+        createElement('a', { className: buttonVariants({ size: 'sm' }), href: '#r' }, 'Open report'),
+        createElement('a', { className: buttonVariants({ variant: 'outline' }), href: '#r' }, 'Other'),
+        createElement(Button, { 'aria-label': 'Add' }, '+'),
+      ),
+    )
+    expect(primaryIn(now)).toEqual(['Use <1.0> & go', 'Open report', 'Add'])
+    expect(primaryIn('<button type="button" class="btn">Cancel</button><a href="#r" class="btn sm primary lead"><svg></svg>Open report</a><button class="btn primary" disabled="">Go</button>')).toEqual(['Open report', 'Go'])
+    expect(primaryIn('<p class="bg-primary">no button</p>')).toEqual([])
   })
 })
 
@@ -263,8 +296,10 @@ describe('run flow', () => {
     expect(count(flow.markup, /<button/)).toBe(1)
     expect(count(html, /id="merge-pr-78"/)).toBe(1)
     // The fold line for phones: the current step, with its mark, closed at start.
-    expect(flow.markup).toMatch(/<button[^>]*class="flow-fold"[^>]*aria-expanded="false"[^>]*>[\s\S]*?<svg[\s\S]*?Wave 3 · PR #78 · you merge[\s\S]*?<\/button>/)
-    expect(flow.markup).not.toMatch(/class="flow-frame open"/)
+    const [fold] = buttonsIn(flow.markup)
+    expect(fold!.text).toContain('Wave 3 · PR #78 · you merge')
+    expect(fold!.html).toContain('<svg')
+    expect(fold!.attrs['aria-expanded']).toBe('false')
     // The wave board link sits in the header's progress row (see its own tests); not in the flow.
     expect(flow.markup).not.toMatch(/Open the wave board/)
     expect(partsOf(html).meta).toContain(`href="${hashFor(run, 'board')}"`)
@@ -317,7 +352,7 @@ describe('run flow', () => {
     expect(flow.markup).not.toMatch(/Open the wave board/)
     expect(headerOf(html)).not.toMatch(/Open the wave board/)
     // A fix run folds too: its first waiting step.
-    expect(flow.markup).toMatch(/class="flow-fold"[\s\S]*?Engineer · not started/)
+    expect(buttonsIn(flow.markup)[0]!.text).toContain('Engineer · not started')
     expect(html.indexOf('aria-label="Run flow"')).toBeLessThan(html.indexOf('next-step'))
   })
 
@@ -572,7 +607,7 @@ describe('urgent banner', () => {
     expect(slot).toMatch(/aria-label="Open run Sparring ladder to Liem"/)
     // X's own card is still the decision, with the page's one primary button.
     expect(text(cardOf(html))).toMatch(/pick the port/)
-    expect(count(html, /class="btn primary[^"]*"/)).toBe(1)
+    expect(primaryIn(html)).toHaveLength(1)
   })
 
   it('no banner when nothing outranks', () => {
@@ -772,7 +807,6 @@ describe('hosted cards', () => {
   const files = { 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/handoff-queue.md': '' }
   const bare = (extra: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
   const rowOf = (repo: BoardRepo) => listRuns(boardOf(repo), NOW).find((r) => r.plan === undefined)!
-  const primaries = (html: string) => [...html.matchAll(/<button[^>]*class="btn primary"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])
 
   it('the start card: the form in the desktop app, the desktop note in the browser', () => {
     const repo = bare()
@@ -786,7 +820,7 @@ describe('hosted cards', () => {
     expect(text(desk)).toMatch(/What to build/)
     expect(desk).toMatch(/maxLength="2000"/)
     expect(desk).not.toMatch(/autofocus/i)
-    expect(primaries(desk)).toEqual(['New session'])
+    expect(primaryIn(desk)).toEqual(['New session'])
 
     const web = cardOf(render({ repo, run: rowOf(repo) }).html)
     expect(text(web)).toMatch(/Open the desktop app to start a session\./)
@@ -799,7 +833,7 @@ describe('hosted cards', () => {
     expect(text(desk)).toMatch(/Claude waits for you in the terminal/)
     expect(text(desk)).toMatch(/It may ask you to trust this folder or to sign in\. The app never answers for you\./)
     expect(text(desk)).toMatch(/Needs you/)
-    expect(primaries(desk)).toEqual(['Open terminal'])
+    expect(primaryIn(desk)).toEqual(['Open terminal'])
 
     const web = cardOf(render({ repo, run: rowOf(repo) }).html)
     expect(text(web)).toMatch(/Open the desktop app to use the terminal\./)
@@ -816,7 +850,7 @@ describe('hosted cards', () => {
       expect(desk).toContain('<code class="mono">/pod:plan</code>')
       expect(text(desk)).toMatch(/Running/)
       expect(text(desk)).not.toMatch(/Nothing to do|No active plan/)
-      expect(primaries(desk)).toEqual(['Open terminal'])
+      expect(primaryIn(desk)).toEqual(['Open terminal'])
 
       const web = cardOf(render({ repo, run: rowOf(repo) }).html)
       expect(text(web)).toContain('A session runs in this repo&#x27;s terminal')
@@ -829,14 +863,14 @@ describe('hosted cards', () => {
     const eng = { id: 'e1', session: 'sess-1', type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 3_600_000, lastAt: NOW - 2_400_000 }
     const outside = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [eng] })
     // Outside the app: today's Continue.
-    expect(primaries(cardOf(inDesktop(() => render({ repo: outside }).html)))).toEqual(['Continue'])
+    expect(primaryIn(cardOf(inDesktop(() => render({ repo: outside }).html)))).toEqual(['Continue'])
 
     const hosted = { ...outside, hosted: [session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'] })] }
     const desk = cardOf(inDesktop(() => render({ repo: hosted }).html))
     expect(text(desk)).toMatch(/Send continue/)
     expect(text(desk).replace(/\s+/g, ' ')).toMatch(/Open the terminal and type continue \./)
     expect(desk).toContain('<code class="mono">continue</code>')
-    expect(primaries(desk)).toEqual(['Open terminal'])
+    expect(primaryIn(desk)).toEqual(['Open terminal'])
     expect(text(desk)).not.toMatch(/\bCopy\b|Run it yourself|Continue\b/)
 
     const web = cardOf(render({ repo: hosted }).html)
@@ -901,7 +935,9 @@ describe('sidebar settings button', () => {
       expect(sideOf(html)).toMatch(/<button[^>]*class="btn ghost settings-open"[^>]*aria-current="page"[^>]*>Settings<\/button>/)
       expect(sideOf(html)).not.toMatch(/aria-current="true"/)
       const main = /<main class="main settings-main">[\s\S]*<\/main>/.exec(html)?.[0] ?? ''
-      expect(main).toMatch(/<button class="btn ghost" type="button">Back<\/button><h1 class="settings-title">Settings<\/h1>/)
+      // Back, then the title.
+      expect(buttonsIn(main)[0]!.name).toBe('Back')
+      expect(main.indexOf('>Back<')).toBeLessThan(main.search(/<h1[^>]*>Settings<\/h1>/))
       expect(main).toMatch(/Loading settings…/)
       // No run, no "No repos yet", no tabs.
       expect(main).not.toMatch(/No repos yet|run-header|class="tabs"/)

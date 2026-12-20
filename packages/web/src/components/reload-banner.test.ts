@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { renderDom } from '../../test/dom.ts'
 import { postRepo } from '../add-repo-client.ts'
 import { createReloadFlag, type ReloadFlag } from '../reload-flag.ts'
 import { HostBanner, TopBanners } from '../screens/runs/header/HostBanner.tsx'
@@ -15,29 +17,17 @@ const on = (): ReloadFlag => {
 }
 const count = (html: string, cls: string) => html.match(new RegExp(`class="[^"]*\\b${cls}\\b`, 'g'))?.length ?? 0
 
-type Node = { type?: unknown; props?: { children?: unknown; onClick?: () => void; className?: string } }
-/** The `<button>` elements in a rendered tree, components called through. */
-function buttons(node: unknown): Node[] {
-  const n = node as Node
-  if (!n || typeof n !== 'object') return []
-  if (typeof n.type === 'function') return buttons((n.type as (p: unknown) => unknown)(n.props))
-  const own = n.type === 'button' ? [n] : []
-  const kids = n.props?.children
-  return [...own, ...(Array.isArray(kids) ? kids : [kids]).flatMap(buttons)]
-}
-
 describe('the Reload banner', () => {
-  it('shows the title, the note, and one small Reload button that reloads the page', () => {
+  it('shows the title, the note, and one small Reload button that reloads the page', async () => {
     const reload = vi.fn()
     const html = renderToStaticMarkup(createElement(ReloadBannerView, { onReload: reload }))
     expect(html).toContain('<b>OpenAFlow restarted in the background.</b>')
     expect(html).toContain('Reload to continue.')
     expect(html).toMatch(/^<div class="alert-banner reload-banner" role="status"><span class="alert-banner-dot" aria-hidden="true"><\/span>/)
-    expect(html.match(/<button/g)).toHaveLength(1)
-    expect(html).toMatch(/<button class="btn sm" type="button">Reload<\/button>/)
-    const [button] = buttons(ReloadBannerView({ onReload: reload }))
+    const dom = renderDom(createElement(ReloadBannerView, { onReload: reload }))
+    expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Reload'])
     expect(reload).not.toHaveBeenCalled()
-    button!.props!.onClick!()
+    await dom.user.click(dom.getByRole('button', { name: 'Reload' }))
     expect(reload).toHaveBeenCalledOnce()
   })
 
