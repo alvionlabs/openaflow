@@ -43,11 +43,11 @@
 
 .stop-when {
   font-size: var(--size-micro);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .stop-note {
   font-size: var(--size-micro);
-  color: var(--muted);
+  color: var(--muted-foreground);
   max-width: 72ch;
 }

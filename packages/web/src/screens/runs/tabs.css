@@ -1,6 +1,6 @@
 /*
  * The tab panels under the Next step card: Waiting and Log.
- * Plain rows split by hairlines, no fills or coloured edges. Text is --fg or --muted;
+ * Plain rows split by hairlines, no fills or coloured edges. Text is --fg or muted;
  * the only status colour is the dot (.status).
  */
 
@@ -77,13 +77,13 @@
 .answer-entry {
   margin: 0;
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
 
 .wait-meta {
   font-size: var(--size-micro);
-  color: var(--muted);
+  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
 
@@ -130,7 +130,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--size-small);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* A failed Close or Keep: its reason, then Dismiss. */

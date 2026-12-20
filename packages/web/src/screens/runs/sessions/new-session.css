@@ -82,12 +82,12 @@
 
 .wrapper-error-line {
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* The reason can be one long word (a path): it wraps anywhere, so it never widens the box on a phone. */
 .wrapper-error-code {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--size-small);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -110,7 +110,7 @@
 .ns-workflow-text,
 .ns-version {
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -119,7 +119,7 @@
 .ns-workflow-warning {
   flex-basis: 100%;
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
   min-width: 0;
   overflow-wrap: anywhere;
 }

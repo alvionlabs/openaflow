@@ -106,6 +106,29 @@ async function writeTranscript(h: Harness, repo: string): Promise<void> {
   writeFileSync(join(project, `${session}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'add a clock' } })}\n`)
 }
 
+/** `value` as Chromium computes it for `prop`, so a token and a drawn color compare as one form. */
+const computed = (page: Page, prop: 'color' | 'backgroundColor', value: string) =>
+  page.evaluate(
+    ([p, v]) => {
+      const el = document.createElement('div')
+      el.style[p as 'color'] = v!
+      document.body.append(el)
+      const out = getComputedStyle(el)[p as 'color']
+      el.remove()
+      return out
+    },
+    [prop, value],
+  )
+
+const token = (page: Page, name: string) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name)
+
+/** Picks a theme in the ⋯ menu, as a user does, and closes the menu. */
+async function pickTheme(page: Page, label: 'System' | 'Dark' | 'Light'): Promise<void> {
+  await page.locator('#run-menu-trigger').click()
+  await page.locator('.seg').getByRole('button', { name: label, exact: true }).click()
+  if ((await page.locator('#run-menu-trigger').getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape')
+}
+
 const terminalTab = (page: Page) => page.locator('.main > .tabs button.tab', { hasText: 'Terminal' })
 const count = (text: string, part: string) => text.split(part).length - 1
 
@@ -259,6 +282,120 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('the replay after the tab press', async () => (await screen(page)).includes('got:focus2'), h)
       await sleep(500)
       expect(await inTerminal(page)).toBe(false)
+    },
+    RUN_MS,
+  )
+
+  // No screen uses the new components yet, so these three draw elements with classes that Button.tsx holds.
+  test(
+    'classes beat the old rules',
+    async () => {
+      const { page } = h
+      await pickTheme(page, 'Dark')
+      const seen = await page.evaluate(() => {
+        const box = document.createElement('div')
+        box.innerHTML = '<a href="#x" class="text-primary-foreground">a</a><h2 class="text-sm">b</h2><h2>c</h2>'
+        document.querySelector('.main')!.append(box)
+        const [link, small, plain] = [...box.children].map((el) => getComputedStyle(el))
+        const out = { link: link!.color, small: small!.fontSize, plain: plain!.fontSize }
+        box.remove()
+        return out
+      })
+      // The old rules give a link --fg and an h2 22 px.
+      expect(seen).toEqual({ link: 'rgb(23, 23, 23)', small: '14px', plain: '22px' })
+    },
+    RUN_MS,
+  )
+
+  test(
+    'a muted fill is the stock fill, and muted text the stock text',
+    async () => {
+      const { page } = h
+      const drawn = () =>
+        page.evaluate(() => {
+          const el = document.createElement('div')
+          el.setAttribute('aria-expanded', 'true')
+          el.className = 'aria-expanded:bg-muted text-muted-foreground'
+          document.body.append(el)
+          const { backgroundColor, color } = getComputedStyle(el)
+          el.remove()
+          return { fill: backgroundColor, text: color }
+        })
+      try {
+        await pickTheme(page, 'Dark')
+        expect(await drawn()).toEqual({ fill: 'rgb(38, 38, 38)', text: 'rgb(161, 161, 161)' })
+        await pickTheme(page, 'Light')
+        expect(await drawn()).toEqual({ fill: 'rgb(245, 245, 245)', text: 'rgb(115, 115, 115)' })
+      } finally {
+        await pickTheme(page, 'Dark')
+      }
+    },
+    RUN_MS,
+  )
+
+  test(
+    'dark classes follow the theme',
+    async () => {
+      const { page } = h
+      const filled = () =>
+        page.evaluate(() => {
+          const el = document.createElement('div')
+          el.className = 'dark:bg-input/30'
+          document.body.append(el)
+          const color = getComputedStyle(el).backgroundColor
+          el.remove()
+          return color !== 'rgba(0, 0, 0, 0)'
+        })
+      const seen: Record<string, boolean> = {}
+      try {
+        for (const os of ['dark', 'light'] as const) {
+          await page.emulateMedia({ colorScheme: os })
+          for (const pick of ['Dark', 'Light', 'System'] as const) {
+            await pickTheme(page, pick)
+            seen[`${pick} on a ${os} OS`] = await filled()
+          }
+        }
+      } finally {
+        await page.emulateMedia({ colorScheme: null })
+        await pickTheme(page, 'Dark')
+      }
+      expect(seen).toEqual({
+        'Dark on a dark OS': true,
+        'Light on a dark OS': false,
+        'System on a dark OS': true,
+        'Dark on a light OS': true,
+        'Light on a light OS': false,
+        'System on a light OS': false,
+      })
+    },
+    RUN_MS,
+  )
+
+  test(
+    'terminal colors follow the theme',
+    async () => {
+      const { page } = h
+      // xterm draws its background on the box around its screen, and its text color on the rows.
+      const drawn = () =>
+        page.evaluate(() => {
+          const rows = document.querySelector('.term .xterm-rows')!
+          const ground = rows.closest('.xterm-scrollable-element')!
+          return { background: getComputedStyle(ground).backgroundColor, text: getComputedStyle(rows).color }
+        })
+      const wanted = async () => ({
+        background: await computed(page, 'backgroundColor', await token(page, '--surface')),
+        text: await computed(page, 'color', await token(page, '--fg')),
+      })
+      try {
+        await pickTheme(page, 'Dark')
+        await until('the Dark terminal', async () => JSON.stringify(await drawn()) === JSON.stringify(await wanted()), h)
+        expect(await drawn()).toEqual({ background: 'rgb(23, 23, 23)', text: 'rgb(250, 250, 250)' })
+        await pickTheme(page, 'Light')
+        await until('the Light terminal', async () => JSON.stringify(await drawn()) === JSON.stringify(await wanted()), h)
+        expect(await drawn()).toEqual({ background: 'rgb(255, 255, 255)', text: 'rgb(10, 10, 10)' })
+      } finally {
+        await pickTheme(page, 'Dark')
+      }
     },
     RUN_MS,
   )

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './theme/index.css'
+import './theme/base.css'
 import { moveOldKeys } from './old-storage-keys.ts'
 import { applyTheme, readChoice } from './theme/theme.ts'
 import { App } from './App.tsx'

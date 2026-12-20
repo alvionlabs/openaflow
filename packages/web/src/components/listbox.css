@@ -3,7 +3,7 @@
  * base.css) that shows the pick's label and slash command. It opens a list drawn as the draft's open dropdown: --bg,
  * a --border-strong frame, an 8 px radius, and the menu's shadow token. Each option: the label, its command in mono,
  * and one muted line. The active option sits on --hover. A divider is a 1 px rule in --border. Text is --fg or
- * --muted only; no status colour is text. The button is 320 px wide at most, as the draft; on a narrow screen, the
+ * muted only; no status colour is text. The button is 320 px wide at most, as the draft; on a narrow screen, the
  * width of its column. The open list is as wide as the button, under it or over it, fixed to the viewport so a
  * modal panel never clips it.
  */
@@ -41,7 +41,7 @@
 .listbox-chevron {
   display: inline-flex;
   flex: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .listbox-list {
@@ -97,7 +97,12 @@
 .listbox-line {
   font-size: var(--size-small);
   line-height: 1.4;
-  color: var(--muted);
+  color: var(--muted-foreground);
+}
+
+/* Muted text is too faint on the fill in light. */
+.listbox-option[data-active] .listbox-line {
+  color: var(--foreground);
 }
 
 .listbox-divider {

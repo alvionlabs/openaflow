@@ -169,6 +169,8 @@ Decision: keep `you merge` on the final PR. It is right at gate 2 (review still 
 Consequences: in that window, Merge on the board races autopilot to the same merge. Revisit if pod writes the marker in the plan doc.
 
 ## 2026-10-28 — states are dots plus words; the ink tokens go
+_Replaced in part on 2026-12-19: the palette is stock shadcn `neutral`, and `tokens.test.ts` is gone. See the 2026-12-19 entry below._
+
 Context: the calm-dashboard plan's Look (draft `pod-docs/design-drafts/calm-dashboard-look-3.html`) replaces the board-read look: black and white, Geist fonts, no colored card edges or fills, dark first (sprint calm-screen, slice L1).
 Decision: every state is a dot in its status color plus a word in `--fg` or `--muted`; status colors and `--faint` are never a text color (`tokens.test.ts` checks every CSS file under `packages/web/src`). This makes the 2026-10-19 "light chip text: darker ink tokens" decision obsolete. Nothing stored for the theme reads as Dark.
 Consequences: an error or a merge reason is plain text with a colored dot before it. The `--*-ink` and `--*-soft` tokens, and the other board-read names, are gone; screens use only the new tokens.
@@ -753,3 +755,14 @@ Consequences: use the same look for glossary boxes in later feature docs.
 - **Value in use:** the page forgets its view ids when the Board stream is lost and when it returns, so a short blip while the server stays up reloads the open frame, and the reader loses the scroll position. Dropping only on return would let a file picked in the gap (up to 30 s) frame a dead id after a restart.
 - **From:** plan `file-viewer`, review fix PR #208.
 
+## 2026-12-19 — the web UI moves to stock shadcn, Nova style (human)
+Context: plan `shadcn-migration`. The human wants shadcn components, and stock Tailwind classes before our own tokens.
+Decision: `packages/web` uses Tailwind 4 and shadcn's Nova components on Base UI, with the stock `neutral` colors and corners. This entry replaces:
+- **The 2026-10-28 look.** The dark page is `#0a0a0a`, not pure black. The focus ring is no longer blue. "Status colors are never text" is no longer an absolute rule: destructive text uses shadcn's own color. States stay a dot plus a word in normal text.
+- **The `DESIGN.md` rules for button ink balance, icon padding, our button classes, and the red focus ring.** shadcn's own styles replace them in new parts. Old screens keep those rules until sprint `shadcn-controls`, which also updates `DESIGN.md`.
+
+Two old color names are not stock, for now:
+- `--focus` is the primary color (`#171717` light, `#e5e5e5` dark), not the stock ring gray. That gray is too faint for the terminal's cursor and for link text.
+- `--danger` in light stays `#b81d25`, not `--destructive`. The stock red is about 3.7:1 on the old menu's red tint.
+
+Consequences: both exceptions go with their old rules. Muted text on a `--muted` or `--accent` fill is about 4.35:1 in light, so text on those fills uses `--foreground`. `contrast.test.ts` keeps the palette and 4.5:1. The tests that read screen CSS are gone, so compare screens by eye after a CSS change.

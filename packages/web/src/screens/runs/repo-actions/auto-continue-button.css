@@ -24,10 +24,10 @@
 }
 
 .auto-button[aria-pressed="false"] {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
-.auto-button[aria-pressed="false"]:hover {
+.auto-button[aria-pressed="false"]:is(:hover, :active) {
   color: var(--fg);
 }
 

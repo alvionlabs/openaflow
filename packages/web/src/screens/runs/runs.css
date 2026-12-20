@@ -108,6 +108,7 @@
 
 .side-foot .settings-open[aria-current="page"] {
   background: var(--hover);
+  color: var(--foreground);
 }
 
 .side {
@@ -254,5 +255,7 @@
   background: transparent;
   color: var(--fg);
   font: 500 var(--size-small) / 1.2 var(--font);
+  /* Its h3 tightens the letters, and Tailwind's reset lets a button inherit that. */
+  letter-spacing: normal;
   cursor: pointer;
 }

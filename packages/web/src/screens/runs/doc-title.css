@@ -3,6 +3,7 @@
   padding: 0 4px;
   border-radius: var(--radius-sm);
   background: var(--hover);
+  color: var(--foreground);
   font: var(--size-small) / 1 var(--mono);
   overflow-wrap: anywhere;
 }
