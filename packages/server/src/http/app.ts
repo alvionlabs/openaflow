@@ -1,4 +1,5 @@
 import type { AgentTimeline, Board } from '@openaflow/model'
+import { randomUUID } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
@@ -14,6 +15,12 @@ import type { ViewLinks } from './view-links.ts'
 export const PING_MS = 15_000
 /** The largest request body `/api/actions/*` and `POST /api/repos` take. Every real one is under 1 KB. */
 export const BODY_LIMIT = 64 * 1024
+
+/**
+ * The header of `GET /api/health` that names this server start, so the page can notice a restart that no check saw
+ * fail. Its own random value, never from the token or a view id, and no route takes it: the route needs no token.
+ */
+export const START_HEADER = 'X-OpenAFlow-Start'
 
 /** Where the routes get the Board. The board watcher is one. */
 export type BoardSource = {
@@ -114,7 +121,10 @@ export function createApp(deps: AppDeps): Hono {
     app.use('/api/settings', readGuard({ ports: deps.ports, token: deps.token }))
     app.route('/api/settings', deps.settings)
   }
-  app.get('/api/health', (c) => c.json({ ok: true }))
+  // One app is built per server start (start-server.ts), so this is one id per start.
+  const startId = randomUUID()
+  // In a header: checks outside the page compare the body exactly.
+  app.get('/api/health', (c) => c.json({ ok: true }, 200, { [START_HEADER]: startId }))
 
   if (deps.guardReads) {
     // The Board and the transcripts tell what the human works on: only the app's own page may read them.
