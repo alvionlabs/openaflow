@@ -307,6 +307,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         expect(await main.locator('section[aria-label="Run wrapper"]').count()).toBe(0)
         expect(await main.locator('section[aria-label="General"]').count()).toBe(1)
         expect(await main.locator('#settings-runWrapper').count()).toBe(0)
+        // The switch is found by its role and name, and it is the stock Switch.
+        const toggle = h.page.getByRole('switch', { name: 'Open at login' })
+        expect(await toggle.count()).toBe(1)
+        expect(await toggle.getAttribute('data-slot')).toBe('switch')
+        expect(await toggle.getAttribute('aria-checked')).toBe('false')
 
         // Turning it on writes the real HKCU Run value, so only on a CI runner.
         if (process.env.CI !== 'true') {
