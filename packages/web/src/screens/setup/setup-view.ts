@@ -3,7 +3,7 @@
 
 import { RELOAD, type ActionReply } from '../../actions-client.ts'
 
-/** The server's `ToolState` (packages/server/src/tool-finder.ts). The web app takes no server code into its bundle. */
+/** The server's `ToolState` (packages/server/src/tools/tool-finder.ts). The web app takes no server code into its bundle. */
 export type ToolName = 'git' | 'gh' | 'claude'
 export type ToolState =
   | { tool: ToolName; state: 'found'; path: string; source: 'env' | 'settings' | 'path' | 'registry' | 'known' }

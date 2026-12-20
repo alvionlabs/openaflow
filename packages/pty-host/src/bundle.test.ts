@@ -37,6 +37,23 @@ describe('bundlePtyHost', () => {
     expect(inputs.some((i) => i.includes('node-pty'))).toBe(false)
   }, 60_000)
 
+  test('the bundle holds no model code: the host reads nothing from model at run time', async () => {
+    // protocol.ts re-exports model's PAGE_BEAT_MS for the desktop. Model's `"sideEffects": false` lets esbuild drop
+    // every model module that the host doesn't use, which is all of them.
+    const outfile = join(dir, 'pty-host.cjs')
+    await bundlePtyHost({ outfile })
+    const meta = JSON.parse(readFileSync(`${outfile}.meta.json`, 'utf8')) as {
+      metafile: { inputs: Record<string, unknown>; outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> }
+    }
+    // esbuild read model's intervals.ts, so the check below looks at real model inputs, not at none.
+    expect(Object.keys(meta.metafile.inputs).some((input) => input.endsWith('model/src/intervals.ts'))).toBe(true)
+    const kept = Object.values(meta.metafile.outputs).flatMap((o) =>
+      Object.entries(o.inputs).filter(([input, i]) => input.includes('model/src/') && i.bytesInOutput > 0).map(([input]) => input),
+    )
+    expect(kept).toEqual([])
+    expect(readFileSync(outfile, 'utf8')).not.toContain('model/src/')
+  }, 60_000)
+
   test('nothing under the pty host imports electron', () => {
     const src = join(import.meta.dirname, '..')
     for (const file of ['src/protocol.ts', 'src/service.ts', 'src/host-entry.ts', 'scripts/build.ts']) {

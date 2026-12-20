@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @openaflow/server --filter @openaflow/web dev",
-    "typecheck": "pnpm -r typecheck",
+    "lint": "ls-lint && oxlint --deny-warnings",
+    "typecheck": "pnpm -r typecheck && tsc -p test/tsconfig.json",
     "test": "vitest run",
     "build": "pnpm -r build && pnpm --filter @openaflow/server bundle",
     "start": "node packages/server/dist/app/server.mjs",
@@ -19,10 +20,13 @@
     "bump-workflow": "pnpm --filter @openaflow/workflow bump",
     "test:install": "node packages/desktop/scripts/install-tests.mjs",
     "release:check": "pnpm --filter @openaflow/desktop exec tsx scripts/release-check.ts",
-    "verify": "pnpm typecheck && pnpm --filter @openaflow/workflow build && pnpm test && pnpm build"
+    "verify": "pnpm lint && pnpm typecheck && pnpm --filter @openaflow/workflow build && pnpm test && pnpm build"
   },
   "devDependencies": {
+    "@ls-lint/ls-lint": "2.3.2",
     "@types/node": "^22.19.0",
+    "oxc-parser": "0.162.0",
+    "oxlint": "1.97.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }

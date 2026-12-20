@@ -279,10 +279,10 @@ describe('confirm modal details look', () => {
   })
 })
 
-// The Add repo modal's own rules live in runs.css (its field error is the shared `.modal-field-error`), scoped under `.add-repo-modal`, so Remove repo and Forget keep
+// The Add repo modal's own rules live in screens/runs/repo-actions/add-repo-dialog.css (its field error is the shared `.modal-field-error`), scoped under `.add-repo-modal`, so Remove repo and Forget keep
 // the shared modal's spacing.
 describe('Add repo modal look', () => {
-  const runsCss = () => stripComments(readFileSync(join(here, '..', 'screens', 'runs', 'runs.css'), 'utf8'))
+  const runsCss = () => stripComments(readFileSync(join(here, '..', 'screens', 'runs', 'repo-actions', 'add-repo-dialog.css'), 'utf8'))
   const px = (value: string | undefined, what: string) => {
     if (value === '0') return 0
     const m = /^(\d+)px$/.exec(value ?? '')

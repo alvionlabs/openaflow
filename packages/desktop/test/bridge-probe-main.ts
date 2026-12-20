@@ -4,7 +4,7 @@
 
 import { existsSync, writeFileSync } from 'node:fs'
 import { app, BrowserWindow, dialog } from 'electron'
-import { startShell } from '../src/shell-main.ts'
+import { startShell } from '../src/app/shell-main.ts'
 
 const env = process.env
 const statusFile = env.OPENAFLOW_PROBE_STATUS!

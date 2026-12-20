@@ -6,9 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Terminal } from '@xterm/headless'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { envKey, resolveBin } from '../../server/src/bin-path.ts'
-import { sessionCommand, type SessionCommand } from '../../server/src/session-command.ts'
-import { editDenyRule } from '../../server/src/workflow-flags.ts'
+import { editDenyRule, envKey, resolveBin, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
 
 // A set-up repo's session with real `claude` (sprint default-workflow §6): the hooks plugin and the bundled
 // claude-pod (`packages/workflow/dist/claude-pod`, made by `pnpm build`), with the server's exact args from `sessionCommand`,

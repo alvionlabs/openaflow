@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A fake `claude` for the settings checks (src/real-settings.test.ts; sprint settings §9). Each test copies it into
+// A fake `claude` for the settings checks (test/real/real-settings.test.ts; sprint settings §9). Each test copies it into
 // its own temp folder, beside which it works:
 // - It appends `{pid, execPath, args}` to `starts.jsonl` there, one line per start.
 // - It prints `n <i>` for i from 1 to N, where N comes from `--lines N`: two args, or inside one arg, such as the

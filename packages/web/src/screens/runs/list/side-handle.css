@@ -1,0 +1,46 @@
+/*
+ * The resize handle: an 8 px strip over the sidebar's right border, in the sidebar's own cell so it
+ * stays in view as the page scrolls. Its 2 px line shows on hover, on focus, and while dragging.
+ */
+.side-handle {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 8px;
+  height: 100vh;
+  height: 100dvh;
+  margin-right: -4px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.side-handle::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.side-handle:hover::after,
+.side-handle:focus-visible::after,
+[data-resizing] .side-handle::after {
+  background: var(--focus);
+}
+
+.side-handle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+@media (max-width: 820px) {
+  /* The sidebar stacks, so there is no edge to drag. */
+  .side-handle {
+    display: none;
+  }
+}

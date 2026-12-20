@@ -1,0 +1,144 @@
+/* Reply panel: the reply pod waits for, under the bar, and the chat to paste it in. Quiet: .inplace's panel, no state colour. */
+.reply-panel {
+  max-width: 760px;
+}
+
+.reply-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.reply-row,
+.reply-cmd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.reply-word {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: var(--size-small);
+  font-weight: 500;
+}
+
+.reply-why {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}
+
+.reply-chat {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  min-width: 0;
+}
+
+.reply-session,
+.reply-folder {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-cmd code {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}
+
+.reply-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reply-failed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reply-failed .input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A reply row, and the result of its Continue or Go under it. */
+.reply-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.reply-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.resume-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  min-width: 0;
+  font-size: var(--size-small);
+}
+
+.resume-result,
+.resume-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Phone: each row stacks, the copy and send buttons under its text, full width. */
+@media (max-width: 480px) {
+  .reply-row,
+  .reply-cmd,
+  .reply-actions,
+  .resume-outcome {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* In a column the 14rem basis would be a height; size to the text instead. */
+  .reply-why,
+  .reply-cmd code {
+    flex: 0 0 auto;
+  }
+
+  .reply-copy,
+  .reply-copy .btn,
+  .reply-actions > .btn,
+  .resume-outcome > .btn {
+    width: 100%;
+  }
+}

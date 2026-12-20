@@ -1,0 +1,62 @@
+/*
+ * A card's ⋯ button: beside the card's link (never inside it), at the card's bottom right: on the repo line or,
+ * stacked with no repo line, on the status line. 12 px from the right puts its last dot within 1 px of the card's
+ * text edge; 8 px from the bottom centres it on that line within 1 px. It shows on hover, while the card holds keyboard focus, and while its menu is open;
+ * on a touch screen always, with a 44 px target around its 24 px box. The look is .btn.ghost's.
+ */
+.run-more-wrap {
+  display: flex;
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+}
+
+.run-more {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  opacity: 0;
+}
+
+/* .btn.icon is 40 px square; this one is 24 px. */
+.btn.icon.run-more {
+  width: 24px;
+  height: 24px;
+}
+
+.run-more svg {
+  width: 16px;
+  height: 16px;
+}
+
+.run-wrap:hover .run-more,
+.run-wrap:focus-within .run-more,
+.run-more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* base.css makes every icon button 44 px on a phone; this one keeps its 24 px box, and touch gets the target below. */
+@media (max-width: 480px) {
+  .btn.icon.run-more {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}
+
+@media (hover: none) {
+  .run-more {
+    opacity: 1;
+  }
+
+  /* The touch target reaches 44 px around the 24 px button without moving the card's layout. */
+  .run-more::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}

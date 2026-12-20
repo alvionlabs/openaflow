@@ -1,0 +1,50 @@
+/* The merge confirm, in place under the card or a Waiting row. */
+
+.merge-confirm {
+  margin-top: 8px;
+}
+
+.merge-confirm:focus {
+  outline: none;
+}
+
+.merge-confirm:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.merge-head {
+  display: grid;
+  gap: 4px;
+  max-width: 72ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.merge-title {
+  color: var(--fg);
+}
+
+.merge-facts,
+.merge-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: var(--size-small);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.merge-result {
+  max-width: 72ch;
+}
+
+.merge-why,
+.merge-error,
+.merge-status {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}

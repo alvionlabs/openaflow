@@ -5,12 +5,12 @@ import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { liveConfigDir } from './config.ts'
-import type { ParentChannel } from './parent-link.ts'
-import { readSessionToken } from './session-token.ts'
+import { liveConfigDir } from './settings/config.ts'
+import type { ParentChannel } from './lifecycle/parent-link.ts'
+import { readSessionToken } from './http/session-token.ts'
 import { startServer, type Production, type Started } from './start-server.ts'
-import { projectDirName } from './transcript-files.ts'
-import { editDenyRule } from './workflow-flags.ts'
+import { projectDirName } from './sessions/session-paths.ts'
+import { editDenyRule } from './repos/workflow-flags.ts'
 
 // Pass-through spies: the real watcher and check run, and the tests see whether they started.
 const spies = vi.hoisted(() => ({
@@ -34,8 +34,8 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...real, default: { ...real, copyFile }, copyFile }
 })
 
-vi.mock('./watcher.ts', async (original) => {
-  const real = await original<typeof import('./watcher.ts')>()
+vi.mock('./board/watcher.ts', async (original) => {
+  const real = await original<typeof import('./board/watcher.ts')>()
   return {
     ...real,
     createBoardWatcher: (o: Parameters<typeof real.createBoardWatcher>[0]) => {
@@ -54,8 +54,8 @@ vi.mock('./watcher.ts', async (original) => {
   }
 })
 
-vi.mock('./auto-continue.ts', async (original) => {
-  const real = await original<typeof import('./auto-continue.ts')>()
+vi.mock('./auto-continue/auto-continue.ts', async (original) => {
+  const real = await original<typeof import('./auto-continue/auto-continue.ts')>()
   return {
     ...real,
     createAutoContinue: (...args: Parameters<typeof real.createAutoContinue>) => {
@@ -72,8 +72,8 @@ vi.mock('./auto-continue.ts', async (original) => {
 
 // No real `gh`: a run starts in the repo's folder and can outlive the server's stop, and on Windows its working
 // folder can't be removed. The fake answers `not-found` at once and records each folder it was asked to run in.
-vi.mock('./gh.ts', async (original) => {
-  const real = await original<typeof import('./gh.ts')>()
+vi.mock('./github/gh.ts', async (original) => {
+  const real = await original<typeof import('./github/gh.ts')>()
   const fake: typeof real.defaultGhExec = (_args, cwd) => {
     spies.ghCwds.push(cwd)
     return Promise.resolve({ status: 'not-found', stdout: '' })
@@ -81,8 +81,8 @@ vi.mock('./gh.ts', async (original) => {
   return { ...real, defaultGhExec: fake, createFoundGhExec: () => fake }
 })
 
-vi.mock('./tool-finder.ts', async (original) => {
-  const real = await original<typeof import('./tool-finder.ts')>()
+vi.mock('./tools/tool-finder.ts', async (original) => {
+  const real = await original<typeof import('./tools/tool-finder.ts')>()
   return {
     ...real,
     createToolFinder: (...args: Parameters<typeof real.createToolFinder>) => {
@@ -410,6 +410,38 @@ describe('production', () => {
 
     const wrong = await mergePreview(started.port, 'x'.repeat(43))
     expect(wrong.status).toBe(403)
+  })
+
+  test('with the token for the parent (the desktop server), the page holds none and every read needs it', async () => {
+    const port = await freePort()
+    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(port) }), { webDir, tokenToParent: true })
+    const page = await send(started.port, '/')
+    expect(page.status).toBe(200)
+    expect(page.text).toContain('page body')
+    expect(page.text).not.toContain('openaflow-token')
+    expect(started.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(page.text).not.toContain(started.token)
+
+    for (const path of ['/api/board', '/api/events', '/api/agents/x/a1/timeline', '/api/tools', '/api/settings', '/api/sessions/00000000-0000-4000-8000-000000000000/screen']) {
+      const none = await send(started.port, path)
+      expect(none.status, path).toBe(403)
+      expect(JSON.parse(none.text), path).toEqual({ error: 'bad token' })
+    }
+    const headers = { 'X-OpenAFlow-Token': started.token! }
+    expect(JSON.parse((await send(started.port, '/api/board', { headers })).text)).toMatchObject({ repos: [] })
+    expect((await send(started.port, '/api/tools', { headers })).status).toBe(200)
+    expect((await send(started.port, '/api/settings', { headers })).status).toBe(200)
+    expect((await send(started.port, '/api/health')).status).toBe(200)
+    expect((await mergePreview(started.port)).status).toBe(403)
+    expect(JSON.parse((await mergePreview(started.port, started.token)).text)).toEqual({ error: 'not waiting on you' })
+    expect(logs.join('\n')).not.toContain(started.token)
+  })
+
+  test('without the parent flag, production keeps the page token and open reads, as a plain pnpm start', async () => {
+    const { started } = await startProduction()
+    expect(started.token).toBeUndefined()
+    expect(await pageToken(started.port)).toHaveLength(43)
+    expect((await send(started.port, '/api/board')).status).toBe(200)
   })
 
   test('a new token per start', async () => {

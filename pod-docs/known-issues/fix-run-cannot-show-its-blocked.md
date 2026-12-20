@@ -12,7 +12,7 @@ Status: open · found 2026-11-03 · PR #81
 2. Add a `BLOCKED` entry to you with no `plan:` in the queue, as the skill's `Concerns` are written.
 3. Open the fix run.
 
-**Cause:** confirmed in code. The skill writes these entries with no plan, and an entry with no plan never affects a plan or fix run's state, banner, or Next step (`packages/web/src/screens/runs/next-step.ts`). A fix run has no way to claim an entry as its own.
+**Cause:** confirmed in code. The skill writes these entries with no plan, and an entry with no plan never affects a plan or fix run's state, banner, or Next step (`packages/web/src/screens/runs/flow/next-step.ts`). A fix run has no way to claim an entry as its own.
 
 **Workaround:** read the chat hand-back, because `/pod:task` (`/pod:fix` in pod before 0.10) repeats any `BLOCKED` there, and check the Waiting tab.
 

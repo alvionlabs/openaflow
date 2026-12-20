@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { screenCss, screenCssFiles } from './screen-css.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -38,7 +39,24 @@ function decls(body: string): Record<string, string> {
 }
 
 const NARROW = /^\(\s*max-width:\s*480px\s*\)$/
-const runsRules = () => rules(stripComments(readFileSync(join(here, 'runs.css'), 'utf8')))
+describe('screen 1 CSS files', () => {
+  // A part's CSS loads only when its component imports it. A dropped import drops the rules from the page, and
+  // the tests below, which read the files in load order, would stop seeing them too.
+  it('loads every CSS file under screens/runs/ through the imports from RunsScreen.tsx', () => {
+    const all = (readdirSync(here, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).map((f) => join(here, f))
+    expect(all.length).toBeGreaterThan(10)
+    const loaded = screenCssFiles()
+    const name = (f: string) => relative(here, f).split(sep).join('/')
+    expect(all.filter((f) => !loaded.includes(f)).map(name), 'not loaded').toEqual([])
+    expect(loaded).toHaveLength(all.length)
+    // The shared rules and the layout load last, in this order, so they win over every part's rule of equal
+    // specificity, as they did in one runs.css. A part that imports shared.css would move it up (shared.css says why).
+    expect(loaded.slice(-2).map(name), 'the last two files').toEqual(['shared.css', 'runs.css'])
+  })
+})
+
+/** Screen 1's rules, from every one of its CSS files in load order. */
+const runsRules = () => rules(stripComments(screenCss()))
 
 /** Declarations of every rule that lists `sel` exactly under `match`, merged in source order. */
 function styleOf(sel: string, match: (media?: string) => boolean): Record<string, string> {
@@ -433,7 +451,7 @@ describe('runs.css flow rows and lines', () => {
 })
 
 describe('breathing running dot', () => {
-  const runsCss = () => stripComments(readFileSync(join(here, 'runs.css'), 'utf8'))
+  const runsCss = () => stripComments(screenCss())
   const baseCss = () => stripComments(readFileSync(join(here, '../../theme/base.css'), 'utf8'))
   const LIVE_MARKS = ['.flow-step.live .flow-mark svg', '.flow-fold[data-state="live"] .flow-mark svg']
   const RUN_DOTS = ['.chip.s-run::before', '.status.s-run::before']
@@ -622,7 +640,30 @@ describe('runs.css log tab', () => {
  * shared controls in base.css. Screens 2 and 3 have their own files.
  */
 describe('spacing scale', () => {
-  const SCREEN_ONE = ['runs.css', 'tabs.css', 'menu.css', 'urgent-banner.css', '../../theme/base.css']
+  // runs.css and the files split from it, then the other files this check has always read.
+  const SCREEN_ONE = [
+    'runs.css',
+    'shared.css',
+    'list/runs-list.css',
+    'list/run-more-menu.css',
+    'list/side-handle.css',
+    'header/run-header.css',
+    'flow/flow.css',
+    'flow/next-step.css',
+    'waiting/waiting-tab.css',
+    'waiting/reply-panel.css',
+    'waiting/answer-form.css',
+    'log/log-tab.css',
+    'log/other-activity.css',
+    'repo-actions/add-repo-dialog.css',
+    'repo-actions/auto-continue-button.css',
+    'repo-actions/merge-confirm.css',
+    'doc-title.css',
+    'tabs.css',
+    'header/menu.css',
+    'header/urgent-banner.css',
+    '../../theme/base.css',
+  ]
   const SPACING = /^(padding|margin|gap|row-gap|column-gap)(-[a-z-]+)?$/
   /**
    * Values off the 4 px scale on purpose, each with its reason. 2 px is the tight-row allowance: the
@@ -644,6 +685,8 @@ describe('spacing scale', () => {
     '.chip.tag padding 2px': 'a tag inside a 20 px Log row',
     '.reply-word padding 2px': 'a reply word tag inside its row',
   }
+  /** The listed exceptions the check met; one it never meets means a file dropped out of SCREEN_ONE, or a stale entry. */
+  const seen = new Set<string>()
   const offScale = () => {
     const out: string[] = []
     for (const file of SCREEN_ONE) {
@@ -653,7 +696,11 @@ describe('spacing scale', () => {
           for (const m of value.matchAll(/(-?\d+(?:\.\d+)?)px/g)) {
             const n = Number(m[1])
             if (n % 4 === 0) continue
-            for (const sel of r.selectors) if (!ALLOWED[`${sel} ${prop} ${m[1]}px`]) out.push(`${file} ${sel} ${prop}: ${value}`)
+            for (const sel of r.selectors) {
+              const key = `${sel} ${prop} ${m[1]}px`
+              if (ALLOWED[key]) seen.add(key)
+              else out.push(`${file} ${sel} ${prop}: ${value}`)
+            }
           }
         }
       }
@@ -663,12 +710,13 @@ describe('spacing scale', () => {
 
   it('reads the rules inside @container blocks too', () => {
     // The urgent banner's narrow layout sits in @container blocks: the check must see its gap.
-    const urgent = rules(stripComments(readFileSync(join(here, 'urgent-banner.css'), 'utf8')))
+    const urgent = rules(stripComments(readFileSync(join(here, 'header/urgent-banner.css'), 'utf8')))
     expect(urgent.filter((r) => r.media?.startsWith('@container') && decls(r.body).gap !== undefined).map((r) => decls(r.body).gap)).toContain('8px 12px')
   })
 
   it('puts every gap, padding and margin on the 4 px scale, but for the listed exceptions', () => {
     expect(offScale()).toEqual([])
+    expect(Object.keys(ALLOWED).filter((k) => !seen.has(k)), 'listed but never met').toEqual([])
   })
 
   it('pads each box wider than tall, about 12 by 16', () => {
@@ -680,7 +728,7 @@ describe('spacing scale', () => {
       ['.other-list li', 1280],
       ['.flow-fold', 375],
     ]
-    const menu = rules(stripComments(readFileSync(join(here, 'menu.css'), 'utf8')))
+    const menu = rules(stripComments(readFileSync(join(here, 'header/menu.css'), 'utf8')))
     const pads = boxes.map(([sel, width]) => [sel, stylesAt(width).get(sel)?.['padding'] ?? ''])
     pads.push(['.mi', decls(menu.find((r) => r.selectors.includes('.mi'))?.body ?? '')['padding'] ?? ''])
     for (const [sel, pad] of pads) {
@@ -714,7 +762,43 @@ describe('spacing scale', () => {
   })
 
   it('opens the ⋯ menu 8 px under its trigger', () => {
-    const menu = rules(stripComments(readFileSync(join(here, 'menu.css'), 'utf8')))
+    const menu = rules(stripComments(readFileSync(join(here, 'header/menu.css'), 'utf8')))
     expect(menu.find((r) => r.selectors.includes('.bar-menu-panel'))?.body).toMatch(/top:\s*calc\(100% \+ 8px\)/)
+  })
+})
+
+describe('files tab css', () => {
+  const css = stripComments(readFileSync(join(here, 'files/files-tab.css'), 'utf8'))
+  const tokens = new Set([...stripComments(readFileSync(join(here, '../../theme/tokens.css'), 'utf8')).matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]!))
+
+  it('is one of the files the page loads', () => {
+    expect(screenCssFiles().map((f) => relative(here, f).split(sep).join('/'))).toContain('files/files-tab.css')
+  })
+
+  it('draws no line between rows or groups, at any width', () => {
+    const all = rules(css)
+    expect(all.length).toBeGreaterThan(3)
+    for (const r of all) {
+      for (const [prop, value] of Object.entries(decls(r.body))) {
+        if (prop.startsWith('border')) expect(value === '0' || value === 'none', `${r.selectors.join(', ')} ${prop}`).toBe(true)
+      }
+      expect(r.body, r.selectors.join(', ')).not.toMatch(/<hr|linear-gradient/)
+    }
+  })
+
+  it('reads its colours, sizes and fonts from theme tokens, and sets the path in mono at the small size', () => {
+    const used = [...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!)
+    expect(used.length).toBeGreaterThan(0)
+    for (const name of used) expect(tokens.has(name), name).toBe(true)
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i)
+    const path = rules(css).find((r) => r.selectors.includes('.files-path'))
+    expect(path && decls(path.body)['font']).toMatch(/var\(--size-small\).*var\(--mono\)/)
+  })
+
+  it('lets a long path wrap, so nothing scrolls sideways', () => {
+    const path = rules(css).find((r) => r.selectors.includes('.files-path'))
+    expect(decls(path!.body)['overflow-wrap']).toBe('anywhere')
+    const row = rules(css).find((r) => r.selectors.includes('.files-row'))
+    expect(decls(row!.body)['min-width']).toBe('0')
   })
 })

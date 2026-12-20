@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { buildFixPipeline, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '../../../../model/test/load-fixture.ts'
-import { LogTab } from './LogTab.tsx'
-import { DESKTOP_TERMINAL, nextSteps, type NextItem } from './next-step.ts'
+import { loadFixture } from '@openaflow/model/testing'
+import { FilesTab } from './files/FilesTab.tsx'
+import { LogTab } from './log/LogTab.tsx'
+import { DESKTOP_TERMINAL, nextSteps, type NextItem } from './flow/next-step.ts'
 import { RunsScreen } from './RunsScreen.tsx'
-import { WaitingTab } from './WaitingTab.tsx'
+import { WaitingTab } from './waiting/WaitingTab.tsx'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -241,7 +242,7 @@ describe('tab panels', () => {
 
 describe('answer form', () => {
   it('shows the full entry text above the answer box when given', async () => {
-    const { AnswerForm } = await import('./AnswerForm.tsx')
+    const { AnswerForm } = await import('./waiting/AnswerForm.tsx')
     const state = { kind: 'editing', seq: 1, target: { repoId: 'chess', line: 'x' }, text: '' } as const
     const flow = { open() {}, type() {}, save() {}, cancel() {}, key() {} } as unknown as Parameters<typeof AnswerForm>[0]['flow']
     const body = 'gate 3 auto-merge-fail: wave PR https://github.com/o/r/pull/9 has no passing CI and the whole story'
@@ -334,5 +335,21 @@ describe('terminal tab on the screen', () => {
     expect(webEnded).toContain('class="term-note"')
     expect(text(webEnded)).toContain('Ended · Claude exited')
     expect(text(webEnded).split(DESKTOP_TERMINAL).length - 1).toBe(1)
+  })
+})
+
+describe('files tab panel', () => {
+  it('lists links under headings, or says there are no files', () => {
+    const repo = chess([(f) => void (f['pod-docs/reports/sparring-ladder.html'] = '<p>done</p>')])
+    const html = renderToStaticMarkup(createElement(FilesTab, { repo, run: runOf(repo) }))
+    expect(html).toMatch(/<h3 class="files-head" id="([^"]+)">Report<\/h3>/)
+    expect(html).toContain('<a class="files-row" href="#/chess/sparring-ladder/file/reports%2Fsparring-ladder.html"><span class="files-name">sparring-ladder.html</span><span class="files-path">pod-docs/reports/sparring-ladder.html</span></a>')
+    expect(html).not.toContain('No files yet.')
+
+    // A plan with no files listed (the server sent no `stateFiles`) says so.
+    const bare = chess([], { model: { ...chess().model, stateFiles: [] } })
+    const empty = renderToStaticMarkup(createElement(FilesTab, { repo: bare, run: runOf(bare) }))
+    expect(empty).toContain('No files yet.')
+    expect(empty).not.toContain('files-row')
   })
 })

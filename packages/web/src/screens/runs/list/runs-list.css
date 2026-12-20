@@ -1,0 +1,185 @@
+/* The sidebar's runs list: one card per run. */
+
+.runs {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+  /* A long list scrolls in its own row, so Add repo stays at the bottom in view. */
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the whole focus ring (2px outline + 2px offset in base.css), which the scroll box would clip. */
+  margin: -4px;
+  padding: 4px;
+  /* The list clips its corners, so an auto row would squash it rather than scroll. */
+  grid-auto-rows: max-content;
+}
+
+.run-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+/*
+ * Each run is its own card, as in the sidebar before plan calm-dashboard. It holds the name, the status, and the
+ * repo line (the muted repo, the fix tag, and the ⋯). Every status sits in one fixed-width column, dot first, so
+ * the dots share one x. The ⋯'s place is always kept, so nothing jumps when it appears.
+ *
+ * The card is a named container (run-card): the sidebar is resizable while the viewport stays put, so the
+ * stacked layout below follows the card, not a media query. The ⋯ and its fixed menu sit outside the container.
+ */
+.run-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.run {
+  display: block;
+  container: run-card / inline-size;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  font-size: var(--size-dense);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.run:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.run[aria-current="true"] {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+
+.run-body {
+  display: grid;
+  /* 88 px holds the longest label the sidebar shows: `update pod`, 85 px with its dot. */
+  grid-template-columns: minmax(0, 1fr) 88px;
+  column-gap: 12px;
+  align-items: start;
+}
+
+.run b {
+  font-weight: 500;
+  overflow-wrap: break-word;
+}
+
+/* A word with a hyphen or an underscore stays whole, unless it alone is wider than the line: then it breaks there. */
+.run-word {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.run .status {
+  justify-self: start;
+  /* As tall as the name's first line (14 px at 1.55), so its word and dot centre on that line. */
+  min-height: calc(var(--size-dense) * 1.55);
+}
+
+/*
+ * The second line: 24 px tall on every card, for the ⋯, and its text stops short of it. The ⋯'s box is taller
+ * than the text, so the line sits 4 px into the card's bottom padding, and the text keeps an even space below.
+ */
+.run-line {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  min-height: 24px;
+  margin-bottom: -4px;
+  padding-right: 28px;
+}
+
+/*
+ * A card with no repo line has no empty row. In two columns, one with a ⋯ keeps the line, since the status column
+ * fills the right of the first line, and the ⋯ can't go there. Stacked, its ⋯ sits at the right of the status line.
+ */
+.run-line:empty {
+  display: none;
+}
+
+.run-wrap:has(> .run-more-wrap) .run-line:empty {
+  display: flex;
+}
+
+.run-repo {
+  min-width: 0;
+  font-size: var(--size-micro);
+  overflow-wrap: break-word;
+}
+
+/*
+ * The Auto-continue sign: a 16 px fast-forward icon on the title row while the board sends `continue` for the run
+ * by itself. In two columns it takes its own column between the name and the status, so the status keeps its 88 px
+ * column and every dot stays on one rail. Its word is in the tooltip and the card's link name.
+ */
+.run-body:has(> .run-auto) {
+  grid-template-columns: minmax(0, 1fr) auto 88px;
+}
+
+.run-body > .run-auto {
+  display: flex;
+  align-items: center;
+  /* As tall as the name's first line, so the icon centres on it. */
+  min-height: calc(var(--size-dense) * 1.55);
+}
+
+.run-body > .run-auto svg {
+  width: 16px;
+  height: 16px;
+  color: var(--running);
+}
+
+/*
+ * Stacked by default: name at full width, status, then the repo line. At 256 px of content or less (a card of
+ * 290 px, a sidebar of 323 px, so the default 260 px too) a two-column name is under 156 px, and a long word such
+ * as `open_aflow_long_repo` would break. Above that, a word with a hyphen or an underscore breaks only there. A
+ * single token over 157 px with no separator may still break mid-word just above the threshold; that limit is
+ * accepted. Stacked, only a word wider than the whole line may break.
+ */
+@container run-card (max-width: 256px) {
+  .run-body {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .run .status {
+    min-height: 0;
+  }
+
+  .run-wrap:has(> .run-more-wrap) .run-line:empty {
+    display: none;
+  }
+
+  /* Stacked, the icon sits in the top-right corner beside the name, and the status line spans the card under it. */
+  .run-body:has(> .run-auto) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .run-body:has(> .run-auto) > .status {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 820px) {
+  .runs {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 480px) {
+  .runs-head {
+    display: none;
+  }
+}

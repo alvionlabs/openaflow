@@ -1,19 +1,18 @@
-// Sends one action to the API with the page's session token. The Vite dev
-// server puts the token in a <meta name="openaflow-token"> tag; the API checks
-// it on every /api/actions/ route. Every failure comes back as words a person
-// can act on, never as a throw.
+// Sends one action to the API with the session token. In the desktop app the preload adds it, and the page never
+// holds it; in the browser build the page's <meta name="openaflow-token"> gives it (api-transport.ts). The API checks
+// it on every /api/actions/ route. Every failure comes back as words a person can act on, never as a throw.
 
 import type { ResumeSessionResult } from '@openaflow/model'
+import { apiFetch, type TransportDeps } from './api-transport.ts'
 import { noToken, staleToken, type ReloadFlag } from './reload-flag.ts'
 
 export type ActionReply<T> = { ok: true; data: T } | { ok: false; status: number; message: string }
 
-export type ActionDeps = {
-  fetch?: typeof fetch
-  /** The session token; by default the page's token meta, read on each call. */
-  token?: () => string | null | undefined
+export type ActionDeps = TransportDeps & {
   /** The flag a stale or missing token sets; by default the page's (reload-flag.ts). */
   flag?: ReloadFlag
+  /** Ends the request, for a time limit. */
+  signal?: AbortSignal
 }
 
 /**
@@ -28,25 +27,23 @@ export const NEED_RELOAD = RELOAD
 export const RESTARTED = RELOAD
 export const UNREACHABLE = "Can't reach the board."
 
-/** The page's session token, from the `openaflow-token` meta tag. */
-export const pageToken = () => document.querySelector('meta[name="openaflow-token"]')?.getAttribute('content')
-
 /**
  * POST `/api/actions/<path>` with `body` as JSON. `path` is the action's name
  * under /api/actions, such as `merge-preview` (no leading slash).
  */
 export async function postAction<T>(path: string, body: object, deps: ActionDeps = {}): Promise<ActionReply<T>> {
-  const token = (deps.token ?? pageToken)()
-  if (!token) {
+  const send = apiFetch(deps)
+  if (!send) {
     noToken(deps.flag)
     return { ok: false, status: 0, message: NEED_RELOAD }
   }
   let res: Response
   try {
-    res = await (deps.fetch ?? fetch)(`/api/actions/${path}`, {
+    res = await send(`/api/actions/${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      ...(deps.signal ? { signal: deps.signal } : {}),
     })
   } catch {
     return { ok: false, status: 0, message: UNREACHABLE }
@@ -88,10 +85,10 @@ const MARKER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * alone, with no error. The text is never logged.
  */
 export async function savedScreen(marker: string, deps: ActionDeps = {}): Promise<string | undefined> {
-  const token = (deps.token ?? pageToken)()
-  if (!token || !MARKER.test(marker)) return undefined
+  const send = apiFetch(deps)
+  if (!send || !MARKER.test(marker)) return undefined
   try {
-    const res = await (deps.fetch ?? fetch)(`/api/sessions/${marker}/screen`, { method: 'GET', headers: { 'X-OpenAFlow-Token': token } })
+    const res = await send(`/api/sessions/${marker}/screen`, { method: 'GET' })
     if (res.status === 403) staleToken(403, ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error, deps.flag)
     if (res.status !== 200) return undefined
     const data = (await res.json()) as { text?: unknown } | null

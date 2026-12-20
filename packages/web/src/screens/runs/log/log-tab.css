@@ -1,0 +1,175 @@
+/* The Log tab: one block per sprint with its slices, and a one-off run's agent log. */
+
+.log-frame {
+  position: relative;
+  /* The status rail: wide enough for `● merged PR #1234` on one line. */
+  --log-rail: 176px;
+  display: grid;
+  gap: 16px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+/* Slice log */
+
+/*
+ * One faint block per sprint (the Action log row's fill, 8 px corners, no border), 16 px apart. Padding is
+ * 12 px by 16 px: wider than tall, since the lines carry vertical air; its 16 px text inset matches the
+ * tabs and the Action log. Inside: the sprint's name and state, then its waves, 8 px apart, each a
+ * `Wave N` row and its slices: 20 px lines with 2 px a side (rows about 24 px, a wave 4 px above its first
+ * slice). No dividers. Sprint > wave > slice: the sprint semibold, the wave regular and muted. Every
+ * status sits on one rail: a fixed-width, left-aligned last column (`--log-rail`), so the dots line up.
+ */
+.log-group {
+  min-width: 560px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.log-sprint {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--log-rail);
+  column-gap: 16px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.log-sprint > .chip {
+  justify-self: start;
+}
+
+.log-sprint-name {
+  margin: 0;
+  font-size: var(--size-dense);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.slice-log {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--size-dense);
+  line-height: 20px;
+}
+
+.slice-log th,
+.slice-log td {
+  padding: 2px 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.slice-log td:last-child {
+  width: calc(var(--log-rail) + 16px);
+  padding-left: 16px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* Confidence is an attribute, not a state: a quiet tag after the title. */
+.slice-log .chip.tag {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
+.slice-log .figures {
+  color: var(--muted);
+  font: var(--size-micro) / 1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.slice-log tr.grp th {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.log-wave tr:last-child > * {
+  padding-bottom: 0;
+}
+
+.log-wave + .log-wave tr.grp > * {
+  padding-top: 8px;
+}
+
+.slice-log .code {
+  font: 500 var(--size-small) / 1 var(--mono);
+}
+
+/* A fix run's agent log: the slice log's table, each engineer a link to its view. */
+.agent-log a {
+  color: var(--fg);
+  font-weight: 500;
+  text-underline-offset: 2px;
+}
+
+.agent-log tr[aria-current="true"] td {
+  background: var(--hover);
+}
+
+/* Phone: the blocks fill the width; each slice is one line where it fits, its status after the title. */
+
+@media (max-width: 560px) {
+  .log-group {
+    min-width: 0;
+  }
+
+  .log-wave tr:last-child {
+    padding-bottom: 0;
+  }
+
+  .log-wave + .log-wave tr.grp {
+    padding-top: 8px;
+  }
+
+  .log-wave + .log-wave tr.grp > * {
+    padding-top: 0;
+  }
+
+  .slice-log tbody,
+  .slice-log tr {
+    display: block;
+  }
+
+  .slice-log tr {
+    padding: 2px 0;
+  }
+
+  .slice-log tr.grp {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .slice-log th,
+  .slice-log td,
+  .slice-log tr.grp th,
+  .slice-log tr.grp td {
+    display: block;
+    padding: 0;
+  }
+
+  .slice-log tr:not(.grp) td {
+    display: inline;
+  }
+
+  .slice-log td:last-child {
+    width: auto;
+    padding-left: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .log-sprint {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .slice-log tr:not(.grp) td:last-child:not(:empty)::before {
+    content: " · ";
+    color: var(--muted);
+  }
+}

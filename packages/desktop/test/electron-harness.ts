@@ -6,16 +6,18 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createRequire } from 'node:module'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { projectDirName } from '../../server/src/transcript-files.ts'
-import { bundleDesktop } from '../src/bundle-desktop.ts'
+import { killOwned, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
+import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
-const LAUNCH_MS = 60_000
+// One budget for a whole launch: the start, the first window, and its page. GitHub's Ubuntu runner twice took over
+// 60 s to show the first window, so 120 s. A test that launches must allow this and its own work (`RUN_MS`).
+export const LAUNCH_MS = 120_000
 const CLOSE_MS = 15_000
 
 export type Harness = {
@@ -37,6 +39,12 @@ export function packagedApp(env: NodeJS.ProcessEnv = process.env): string | unde
   if (!isAbsolute(value)) throw new Error(`OPENAFLOW_PACKAGED_APP must be an absolute path, not ${value}`)
   return value
 }
+
+/**
+ * Packaged only: a switch that puts the harness folder's name in main's command line, as the entry's path does for an
+ * unpackaged run. Chromium and the app ignore it.
+ */
+export const HARNESS_FLAG = '--openaflow-harness'
 
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
@@ -95,13 +103,13 @@ function appEnv(dir: string, port: number, extra: Record<string, string>): Recor
 /** A new temp folder for `launchHarness({ dir })`. The caller removes it with `removeWithRetry`. */
 export const harnessDir = (): string => realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-harness-')))
 
-/**
- * Starts the app. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
- * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
- */
-export async function launchHarness(o: { env?: Record<string, string>; dir?: string } = {}): Promise<Harness> {
-  const owned = o.dir === undefined
-  const dir = o.dir ?? harnessDir()
+type Started = { app: ElectronApplication; port: number; left: () => number }
+
+// The launch's own error is the one to show, never a later one from the clean-up.
+const cleanupFailed = (cleanup: unknown) => console.error(`electron-harness: clean-up after a failed launch failed: ${String(cleanup)}`)
+
+/** Everything before the app runs: the port, the bundles, and Playwright's launch. `left` is the launch budget's rest. */
+async function startApp(dir: string, env: Record<string, string> | undefined): Promise<Started> {
   const port = await freePort()
   const packaged = packagedApp()
   let executablePath: string
@@ -109,18 +117,39 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   let extra: Record<string, string> = {}
   if (packaged !== undefined) {
     executablePath = packaged
-    args = []
+    args = [`${HARNESS_FLAG}=${basename(dir)}`]
   } else {
     // The preload sits beside main.cjs, where window-main.ts looks for it.
     const main = join(dir, 'app', 'main.cjs')
     await bundleDesktop({ entry: join(DESKTOP, 'test', 'harness-main.ts'), outfile: main, testHooks: true })
-    await bundleDesktop({ entry: join(DESKTOP, 'src', 'preload-main.ts'), outfile: join(dir, 'app', 'preload.cjs'), testHooks: true })
+    await bundleDesktop({ entry: join(DESKTOP, 'src', 'window', 'preload-main.ts'), outfile: join(dir, 'app', 'preload.cjs'), testHooks: true })
     // Resolved here and only here: under Node, the package downloads its binary when it's loaded.
     executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string
     args = [main]
     extra = { OPENAFLOW_HARNESS_APP_PATH: DESKTOP }
   }
-  const app = await _electron.launch({ executablePath, args, env: appEnv(dir, port, { ...extra, ...o.env }), timeout: LAUNCH_MS })
+  const end = Date.now() + LAUNCH_MS
+  const left = () => Math.max(1, end - Date.now())
+  const app = await _electron.launch({ executablePath, args, env: appEnv(dir, port, { ...extra, ...env }), timeout: left() })
+  return { app, port, left }
+}
+
+/**
+ * Starts the app. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
+ * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
+ */
+export async function launchHarness(o: { env?: Record<string, string>; dir?: string } = {}): Promise<Harness> {
+  const owned = o.dir === undefined
+  const dir = o.dir ?? harnessDir()
+  let started: Started
+  try {
+    started = await startApp(dir, o.env)
+  } catch (err) {
+    // No `close()` yet: remove the folder this call made, never a caller's `dir`.
+    if (owned) await removeWithRetry(dir).catch(cleanupFailed)
+    throw err
+  }
+  const { app, port, left } = started
   // Read once, now: once Playwright has closed its connection, `app.process()` throws (`reading '_object'`). On
   // Windows it is the `cmd.exe` that runs main's electron.exe, so main's own pid comes from main itself.
   const proc = app.process()
@@ -129,25 +158,22 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   const exited = () => (main === undefined ? wrapperExited() : !alive(main))
   const close = async () => {
     await Promise.race([app.close().catch(() => {}), sleep(CLOSE_MS)])
-    // A main process that is still there after the quit: end that one process by its ID, then the wrapper.
-    if (main !== undefined && alive(main)) {
-      try {
-        process.kill(main, 'SIGKILL')
-      } catch {
-        // Gone meanwhile.
-      }
+    try {
+      // A main process that is still there after the quit: end that one process by its ID, only while it is still
+      // this launch's, then the wrapper through its handle.
+      if (main !== undefined) signalOwned([main], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
+    } finally {
+      if (!wrapperExited()) proc.kill()
+      if (owned) await removeWithRetry(dir)
     }
-    if (!wrapperExited()) proc.kill()
-    if (owned) await removeWithRetry(dir)
   }
   try {
     main = await app.evaluate(() => process.pid)
-    const page = await app.firstWindow({ timeout: LAUNCH_MS })
-    await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: LAUNCH_MS })
+    const page = await app.firstWindow({ timeout: left() })
+    await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
     return { app, page, port, dir, pid: main, exited, close }
   } catch (err) {
-    // The launch's own error is the one to show, never a later one from the clean-up.
-    await close().catch((cleanup: unknown) => console.error(`electron-harness: clean-up after a failed launch failed: ${String(cleanup)}`))
+    await close().catch(cleanupFailed)
     throw err
   }
 }
@@ -168,11 +194,12 @@ type TestHooks = typeof globalThis & {
   __openaflowTest?: {
     terminals?: { list(): Promise<{ id: string; pid: number; live: boolean }[]>; kill(id: string): Promise<void>; snapshot(id: string): Promise<string | null>; hostPid(): number | undefined }
     quit?: { answer(a: 'end' | 'cancel'): void }
+    jobs?: { delayAssigns(ms: number): void }
+    external?: { opened(): string[] }
   }
 }
 
 const LIFE_FIXTURE = join(DESKTOP, 'test', 'fixtures', 'life-claude.mjs')
-const TOKEN_META = /<meta name="openaflow-token" content="([^"]+)"/
 export const LIFE_SIZE = { cols: 200, rows: 30 }
 
 /** A repo with pod docs and no plan, so its row offers New session, and life-claude as `claude`. */
@@ -244,33 +271,51 @@ export const portOpen = (port: number): Promise<boolean> =>
     socket.once('error', () => done(false))
   })
 
-/** Ends every process the fake recorded, by its own pid only. */
+/** Ends every process the fake recorded that still runs and is still this world's: its script is in `w.bin`. */
 export function endLifeProcesses(w: LifeWorld): void {
-  for (const { pid } of [...lifeStarts(w), ...lifeChildren(w)]) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
-    }
+  signalOwned(
+    [...lifeStarts(w), ...lifeChildren(w)].map((s) => s.pid),
+    tempToken(w.dir),
+    (pid) => process.kill(pid, 'SIGKILL'),
+  )
+}
+
+/**
+ * The test's own kill of one of this launch's processes, such as main, the server, or the terminal host: only while
+ * it runs and is still this launch's, and throws otherwise. Each of them holds the harness folder's name in its
+ * command line: main through its entry (unpackaged) or `HARNESS_FLAG` (packaged), and Electron's helpers, the server
+ * and the terminal host included, through `--user-data-dir`, a folder in it. It reads command lines first: about 1 s
+ * on Windows.
+ */
+export const killOurs = (h: Pick<Harness, 'dir'>, pid: number, signal: NodeJS.Signals = 'SIGKILL'): void => killOwned(pid, tempToken(h.dir), (p) => process.kill(p, signal))
+
+/**
+ * `killOurs` in two steps, for a kill that must come at once after a cue, where a 1 s read would miss it: the check
+ * now (it throws), and later a kill that reads no command line (it throws if the process is gone). Keep the two
+ * close: if the process ends between them and its ID goes to another program at once, the kill reaches that program.
+ */
+export function armKill(h: Pick<Harness, 'dir'>, pid: number, signal: NodeJS.Signals = 'SIGKILL'): () => void {
+  killOwned(pid, tempToken(h.dir), () => {})
+  return () => {
+    if (!alive(pid)) throw new Error(`process ${pid} ended before the test's kill`)
+    process.kill(pid, signal)
   }
 }
 
 export const readText = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '(none)')
 export const desktopLog = (w: LifeWorld) => readText(join(w.dir, 'shell', 'desktop.log'))
 
-// The server, as the page talks to it.
+// The server, as the page talks to it: through the preload's `window.openaflow.request`, which adds the token. The
+// page holds none, and the desktop server answers no read or action without it.
 export const baseUrl = (h: Harness) => `http://127.0.0.1:${h.port}`
-export const getBoard = async (h: Harness) => (await (await fetch(`${baseUrl(h)}/api/board`, { signal: AbortSignal.timeout(5_000) })).json()) as Board
-const pageToken = async (h: Harness) => TOKEN_META.exec(await (await fetch(`${baseUrl(h)}/`)).text())![1]!
+export type PageRequest = { method?: 'GET' | 'POST'; path: string; body?: string }
+type Bridged = { openaflow: { request(req: PageRequest): Promise<{ status: number; body: string }> } }
+export const pageRequest = (page: Page, req: PageRequest) => page.evaluate((r) => (window as unknown as Bridged).openaflow.request(r), req)
+export const getBoard = async (h: Harness) => JSON.parse((await pageRequest(h.page, { path: '/api/board' })).body) as Board
 
 export async function postAction(h: Harness, route: string, body: unknown): Promise<Answer> {
-  const res = await fetch(`${baseUrl(h)}/api/actions/${route}`, {
-    method: 'POST',
-    headers: { Origin: baseUrl(h), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await pageToken(h) },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60_000),
-  })
-  return { status: res.status, body: (await res.json()) as Record<string, unknown> }
+  const res = await pageRequest(h.page, { method: 'POST', path: `/api/actions/${route}`, body: JSON.stringify(body) })
+  return { status: res.status, body: JSON.parse(res.body) as Record<string, unknown> }
 }
 
 export const healthy = async (h: Harness) => {
@@ -293,6 +338,10 @@ export const testHooks = (h: Harness) => ({
   hostPid: () => h.app.evaluate(() => (globalThis as TestHooks).__openaflowTest!.terminals!.hostPid()),
   /** The next quit question's answer; later ones answer `end` again. */
   quitAnswer: (a: 'end' | 'cancel') => h.app.evaluate((_e, a) => (globalThis as TestHooks).__openaflowTest!.quit!.answer(a), a),
+  /** Windows: holds each later session's job assign back `ms`, so only the app job holds its early children. */
+  delayAssigns: (ms: number) => h.app.evaluate((_e, ms) => (globalThis as TestHooks).__openaflowTest!.jobs!.delayAssigns(ms), ms),
+  /** Each URL main sent to the system browser, in order. A test-hooks build records them and opens none. */
+  externalOpens: () => h.app.evaluate(() => (globalThis as TestHooks).__openaflowTest!.external!.opened()),
   /** A quit as the tray's Quit asks for it. */
   quit: () => h.app.evaluate(({ app }) => app.quit()).catch(() => {}),
 })

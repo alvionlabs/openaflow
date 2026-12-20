@@ -1,7 +1,8 @@
 // Asks the server about the tools and holds the setup gate: checking, then setup or board.
 // The check runs only on load, on Recheck, and after a path save.
 
-import { NEED_RELOAD, pageToken, postAction, RESTARTED, UNREACHABLE, type ActionDeps } from '../../actions-client.ts'
+import { NEED_RELOAD, postAction, RESTARTED, UNREACHABLE, type ActionDeps } from '../../actions-client.ts'
+import { apiFetch, type ApiFetch } from '../../api-transport.ts'
 import { noToken, staleToken, type ReloadFlag } from '../../reload-flag.ts'
 import { afterRecheck, afterSave, parseTools, pathBody, setupStep, UNREADABLE, type SetupStep, type ToolName, type ToolsRead } from './setup-view.ts'
 
@@ -30,11 +31,11 @@ async function withLimit<T>(limitMs: number, late: T, work: (signal: AbortSignal
   }
 }
 
-async function askTools(fetchFn: typeof fetch, token: string, signal: AbortSignal, flag: ReloadFlag | undefined): Promise<ToolsRead> {
+async function askTools(send: ApiFetch, signal: AbortSignal, flag: ReloadFlag | undefined): Promise<ToolsRead> {
   let res: Response
   let text: string
   try {
-    res = await fetchFn('/api/tools', { headers: { 'X-OpenAFlow-Token': token }, signal })
+    res = await send('/api/tools', { signal })
     text = await res.text()
   } catch {
     return { ok: false, message: UNREACHABLE }
@@ -56,13 +57,12 @@ async function askTools(fetchFn: typeof fetch, token: string, signal: AbortSigna
 
 /** GET /api/tools with the page token. Every failure comes back as words, never as a throw. */
 export async function readTools(deps: SetupDeps = {}, limitMs = GATE_LIMIT_MS): Promise<ToolsRead> {
-  const token = (deps.token ?? pageToken)()
-  if (!token) {
+  const send = apiFetch(deps)
+  if (!send) {
     noToken(deps.flag)
     return { ok: false, message: NEED_RELOAD }
   }
-  const fetchFn = deps.fetch ?? fetch
-  return withLimit<ToolsRead>(limitMs, { ok: false, message: UNREACHABLE }, (signal) => askTools(fetchFn, token, signal, deps.flag))
+  return withLimit<ToolsRead>(limitMs, { ok: false, message: UNREACHABLE }, (signal) => askTools(send, signal, deps.flag))
 }
 
 export function createSetupGate(deps: SetupDeps = {}) {
@@ -102,10 +102,7 @@ export function createSetupGate(deps: SetupDeps = {}) {
       whileSetup(async (setup) => {
         const late = { ok: false as const, status: 0, message: UNREACHABLE }
         const reply = await withLimit(ACTION_LIMIT_MS, late, (signal) =>
-          postAction<unknown>('tool-path', pathBody(tool, text), {
-            ...deps,
-            fetch: (url, init) => (deps.fetch ?? fetch)(url, { ...init, signal }),
-          }),
+          postAction<unknown>('tool-path', pathBody(tool, text), { ...deps, signal }),
         )
         return afterSave(setup, tool, reply)
       }),

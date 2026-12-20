@@ -33,7 +33,7 @@ The switches are measured with a long title and a long run name. The status, the
 
 ## How it works
 
-On each Board update (server-sent events), `RunsScreen` calls `elsewhere(runs, board, selected, now)` from `packages/web/src/screens/runs/elsewhere.ts`. The picker keeps no state.
+On each Board update (server-sent events), `RunsScreen` calls `elsewhere(runs, board, selected, now)` from `packages/web/src/screens/runs/header/elsewhere.ts`. The picker keeps no state.
 
 1. For every listed run, it reads only `nextSteps(run, repo, now).card`, never `rest`. A run whose repo is missing is skipped.
 2. Rank by tier: `blocked` 4, `merge` 3, `reply` 2, `pending` 1, `nothing` 0.

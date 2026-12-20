@@ -8,7 +8,7 @@ import { startPtyHost, type PtyModule } from '../src/service.ts'
 import type { WindowPort } from '../src/session.ts'
 
 // The real node-pty under Node: its prebuilt binary, a real program, and the real headless terminal. Electron's
-// own proof is packages/desktop/src/real-pty-proof.test.ts.
+// own proof is packages/desktop/test/real/real-pty-proof.test.ts.
 
 const require = createRequire(import.meta.url)
 const WIN = process.platform === 'win32'

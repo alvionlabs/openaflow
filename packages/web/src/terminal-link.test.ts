@@ -1,12 +1,23 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalBridge } from './desktop-bridge.ts'
-import { createTerminalLink, type TerminalHandlers } from './terminal-link.ts'
+import { createTerminalLink, PAGE_BEAT_MS, type TerminalHandlers } from './terminal-link.ts'
 
 class FakePort {
   sent: Record<string, unknown>[] = []
   onmessage: ((e: { data: unknown }) => void) | null = null
+  private closeFns: (() => void)[] = []
   postMessage(m: Record<string, unknown>) {
     this.sent.push(m)
+  }
+  addEventListener(type: string, fn: () => void) {
+    if (type === 'close') this.closeFns.push(fn)
+  }
+  /** The other end went away, as a MessagePort's `close` event says. */
+  close() {
+    for (const fn of this.closeFns) fn()
+  }
+  beats() {
+    return this.sent.filter((m) => m.type === 'beat').length
   }
   /** The host sends a message to the page. */
   hear(m: Record<string, unknown>) {
@@ -250,5 +261,77 @@ describe('connect refused', () => {
     await t.link.open('b', SIZE, h)
     expect(h.log).toEqual([])
     expect(t.ports[0]!.types()).toEqual(['resize', 'attach'])
+  })
+})
+
+describe('page beat', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('beats every PAGE_BEAT_MS while the port is open, with or without an open session', async () => {
+    vi.useFakeTimers()
+    const t = setup()
+    await t.link.open('a', SIZE, handlers())
+    const port = t.ports[0]!
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS - 1)
+    expect(port.beats()).toBe(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(port.sent.at(-1)).toEqual({ type: 'beat' })
+    t.link.close('a')
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS * 2)
+    expect(port.beats()).toBe(3)
+  })
+
+  it('the beat stops when the port closes', async () => {
+    vi.useFakeTimers()
+    const t = setup()
+    await t.link.open('a', SIZE, handlers())
+    const port = t.ports[0]!
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS)
+    expect(port.beats()).toBe(1)
+    port.close()
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS * 3)
+    expect(port.beats()).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a page that gets a new port beats only on the new one', async () => {
+    vi.useFakeTimers()
+    const t = setup()
+    await t.link.open('a', SIZE, handlers())
+    const old = t.ports[0]!
+    const next = new FakePort()
+    t.deliver(next)
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS * 2)
+    expect(old.beats()).toBe(0)
+    expect(next.beats()).toBe(2)
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('after a host restart it beats only on the new port', async () => {
+    vi.useFakeTimers()
+    const t = setup()
+    await t.link.open('a', SIZE, handlers())
+    t.state('restarted')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(t.ports).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS)
+    expect(t.ports[0]!.beats()).toBe(0)
+    expect(t.ports[1]!.beats()).toBe(1)
+    // The old port's close, when it comes late, does not stop the new port's beat.
+    t.ports[0]!.close()
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS)
+    expect(t.ports[1]!.beats()).toBe(2)
+  })
+
+  it('a failed host stops the beat', async () => {
+    vi.useFakeTimers()
+    const t = setup()
+    await t.link.open('a', SIZE, handlers())
+    t.state('failed')
+    await vi.advanceTimersByTimeAsync(PAGE_BEAT_MS * 2)
+    expect(t.ports[0]!.beats()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

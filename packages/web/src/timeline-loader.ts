@@ -21,14 +21,6 @@ export type TimelineState =
 export const timelineUrl = (k: TimelineKey) =>
   `/api/agents/${encodeURIComponent(k.repoId)}/${encodeURIComponent(k.agentId)}/timeline`
 
-/** GET as JSON through the page's own origin; the body only on a 2xx. */
-export const fetchJsonVia =
-  (fetchFn: typeof fetch = fetch): FetchJson =>
-  async (url) => {
-    const res = await fetchFn(url, { cache: 'no-store' })
-    return { status: res.status, body: res.ok ? await res.json() : undefined }
-  }
-
 const sameKey = (a: TimelineKey | undefined, b: TimelineKey | undefined) =>
   a === b ||
   (a !== undefined && b !== undefined && a.repoId === b.repoId && a.agentId === b.agentId && a.lastAt === b.lastAt && a.ended === b.ended)

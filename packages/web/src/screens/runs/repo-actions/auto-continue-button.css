@@ -1,0 +1,39 @@
+/*
+ * Auto-continue, a toggle button as narrow as its label. On: pressed, with a blue tint, a blue-mixed border and a
+ * blue fast-forward icon. Off: a plain button, its pause icon and label muted. The wrapper is as wide as the button,
+ * so a failed save's message wraps under it and never widens the header.
+ */
+.auto-toggle {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min-content;
+}
+
+.auto-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--running) 14%, var(--bg));
+  border-color: color-mix(in srgb, var(--running) 55%, var(--border-strong));
+}
+
+.auto-button[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--running) 20%, var(--bg));
+}
+
+.auto-button[aria-pressed="true"] svg {
+  color: var(--running);
+}
+
+.auto-button[aria-pressed="false"] {
+  color: var(--muted);
+}
+
+.auto-button[aria-pressed="false"]:hover {
+  color: var(--fg);
+}
+
+.auto-continue-error {
+  display: flex;
+  align-items: center;
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}

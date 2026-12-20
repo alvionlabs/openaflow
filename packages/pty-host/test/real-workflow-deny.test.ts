@@ -4,9 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { resolveBin } from '../../server/src/bin-path.ts'
-import { denySettingsFile, sessionCommand } from '../../server/src/session-command.ts'
-import { editDenyRule } from '../../server/src/workflow-flags.ts'
+import { denySettingsFile, editDenyRule, resolveBin, sessionCommand } from '@openaflow/server/testing'
 import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, streamTail, withExtras, type EditTry } from './real-claude-helpers.ts'
 
 // Real `claude` refuses an Edit under the workflow folder in `acceptEdits` mode, for both forms of the deny rule the

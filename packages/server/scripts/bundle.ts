@@ -2,7 +2,7 @@
 
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bundleApp } from '../src/bundle-app.ts'
+import { bundleApp } from './bundle-app.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(pkg, 'dist', 'app')

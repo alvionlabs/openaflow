@@ -692,7 +692,8 @@ describe('buildRepoModel with workflow state folders', () => {
     const repo = buildRepoModel(files)
     expect(repo.plans.map((p) => p.slug)).toEqual(['alpha'])
     expect(repo.queue).toHaveLength(1)
-    expect(Object.keys(repo).sort()).toEqual(['docs', 'plans', 'queue', 'research'])
+    // `stateFiles` lists the plan, sprint, and research files (file-viewer); no workflow field is added.
+    expect(Object.keys(repo).sort()).toEqual(['docs', 'plans', 'queue', 'research', 'stateFiles'])
     expect(keysNamed(repo, NEW_FIELDS)).toEqual([])
     expect(buildRepoModel({ 'pod-docs/README.md': README })).toStrictEqual({ docs: { supported: true, version: 2 }, plans: [], queue: [], research: [] })
     expect(buildRepoModel({})).toStrictEqual({ docs: { supported: false, version: undefined }, plans: [], queue: [] })
@@ -872,5 +873,66 @@ describe('buildRepoModel with workflow state folders', () => {
     const files = { [KEY]: '', ...workflow('c-good', { 'README.md': v(2), 'plans/good.md': plan('Good', []) }) }
     const back = Object.fromEntries(Object.entries(files).map(([k, t]) => [k.replaceAll('/', '\\'), t]))
     expect(buildRepoModel(back)).toEqual(buildRepoModel(files))
+  })
+
+  /** Every state file kind the viewer lists, plus files it leaves out, under one state folder. */
+  const viewable = (prefix: string): RepoFiles => ({
+    [`${prefix}/README.md`]: README,
+    [`${prefix}/handoff-queue.md`]: '',
+    [`${prefix}/decisions.md`]: '',
+    [`${prefix}/plans/alpha.md`]: plan('Alpha', []),
+    [`${prefix}/plans/archive/old.md`]: plan('Old', [], { status: 'archived' }),
+    [`${prefix}/sprints/one.md`]: '',
+    [`${prefix}/sprints/archive/zero.md`]: '',
+    [`${prefix}/reports/alpha.html`]: '',
+    [`${prefix}/design-drafts/alpha-look.html`]: '',
+    [`${prefix}/design-drafts/a.png`]: '',
+    [`${prefix}/research/topic.md`]: '',
+    [`${prefix}/research/topic.html`]: '',
+    // Deeper files and folder keys are not direct files.
+    [`${prefix}/reports/alpha/shot.png`]: '',
+    [`${prefix}/design-drafts/`]: '',
+    [`${prefix}/notes/x.md`]: '',
+  })
+  const listed = (prefix: string) =>
+    ['design-drafts/a.png', 'design-drafts/alpha-look.html', 'plans/alpha.md', 'plans/archive/old.md', 'reports/alpha.html', 'research/topic.html', 'research/topic.md', 'sprints/archive/zero.md', 'sprints/one.md'].map(
+      (rel) => `${prefix}/${rel}`,
+    )
+
+  it('stateFiles', () => {
+    // pod-docs: the direct files of the seven folders, sorted; README, queue, and decisions are left out.
+    expect(buildRepoModel(viewable('pod-docs')).stateFiles).toEqual(listed('pod-docs'))
+    // A `\` key and a `/` key for the same file give one entry.
+    const twice = { ...viewable('pod-docs'), 'pod-docs\\reports\\alpha.html': '' }
+    expect(buildRepoModel(twice).stateFiles).toEqual(listed('pod-docs'))
+
+    // Two workflows: each folder's files, merged and sorted, each once. An unsupported folder and pod-docs give none.
+    const files: RepoFiles = {
+      [KEY]: '',
+      ...workflow('alpha-b', {}),
+      ...workflow('alpha', {}),
+      ...workflow('old', { 'README.md': '# pod docs\n\npod docs: 1\n', 'reports/x.html': '', 'plans/x.md': plan('X', []) }),
+      ...viewable(state('alpha-b')),
+      ...viewable(state('alpha')),
+      ...viewable('pod-docs'),
+    }
+    const repo = buildRepoModel(files)
+    // `alpha-b/` sorts before `alpha/`, though its workflow comes after.
+    const both = [...listed(state('alpha-b')), ...listed(state('alpha'))]
+    expect(repo.stateFiles).toEqual(both)
+    expect(repo.workflows?.map((w) => w.name)).toEqual(['alpha', 'alpha-b', 'old'])
+    // A plan slug taken by an earlier workflow drops its plan, never its files.
+    expect(repo.plans.map((p) => p.slug)).toEqual(['alpha', 'old'])
+  })
+
+  it('stateFiles absent', () => {
+    const none: RepoFiles = { 'pod-docs/README.md': README, 'pod-docs/handoff-queue.md': '', 'pod-docs/decisions.md': '', 'pod-docs/reports/x/a.png': '' }
+    expect(buildRepoModel(none)).not.toHaveProperty('stateFiles')
+    expect(buildRepoModel({ 'pod-docs/reports/x.html': '' })).not.toHaveProperty('stateFiles')
+    expect(buildRepoModel({ [KEY]: '', ...workflow('a', { 'README.md': README }), 'pod-docs/README.md': README, 'pod-docs/reports/x.html': '' })).not.toHaveProperty('stateFiles')
+    // An unsupported workflow lists nothing, even next to a supported one.
+    expect(buildRepoModel({ [KEY]: '', ...workflow('a', { 'README.md': README }), ...workflow('b', { 'README.md': '# pod docs\n\npod docs: 3\n', 'reports/x.html': '' }) })).not.toHaveProperty(
+      'stateFiles',
+    )
   })
 })

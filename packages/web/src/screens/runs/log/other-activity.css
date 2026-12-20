@@ -1,0 +1,46 @@
+/* Other activity: agents tied to no run, kept quiet under the main view. */
+.other {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  min-width: 0;
+}
+
+.other .eyebrow .note {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.other-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.other-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--size-small);
+  color: var(--muted);
+  min-width: 0;
+}
+
+.other-list .mono {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.other-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

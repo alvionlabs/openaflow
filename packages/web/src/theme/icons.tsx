@@ -22,6 +22,9 @@ export type IconName =
   | 'blocked'
   | 'fast-forward'
   | 'pause'
+  | 'document'
+  | 'external'
+  | 'back'
 
 /** Stroked shapes, drawn on a 16 × 16 grid. */
 const STROKED: Record<Exclude<IconName, 'more' | 'dot'>, ReactNode> = {
@@ -50,6 +53,23 @@ const STROKED: Record<Exclude<IconName, 'more' | 'dot'>, ReactNode> = {
   // Auto-continue: on goes on by itself (fast-forward), off waits for you (pause).
   'fast-forward': <path d="M2 3.5l5.5 4.5L2 12.5zM8.5 3.5L14 8l-5.5 4.5z" />,
   pause: <path d="M5.5 3.5v9M10.5 3.5v9" />,
+  // A file to read: a page with a folded corner and two lines (Open report, the file viewer).
+  document: (
+    <>
+      <path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z" />
+      <path d="M6.5 8h4M6.5 10.5h4" />
+    </>
+  ),
+  // Opens outside the app: a box with an arrow out of its top right corner (Open in browser).
+  external: (
+    <>
+      <path d="M12 9v3.5c0 .6-.4 1-1 1H3.5c-.6 0-1-.4-1-1V5c0-.6.4-1 1-1H7" />
+      <path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5" />
+    </>
+  ),
+  // Back to where you came from: the look draft's left chevron, 1 px right of its box centre so its ink sits centred
+  // and a 4 px gap shows about 8 px before a label (the file viewer's back link to its run).
+  back: <path d="M11 3 6 8l5 5" />,
 }
 
 export const ICON_NAMES: readonly IconName[] = [...(Object.keys(STROKED) as IconName[]), 'more', 'dot']

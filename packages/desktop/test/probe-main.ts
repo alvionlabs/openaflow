@@ -3,9 +3,9 @@
 
 import { existsSync, writeFileSync } from 'node:fs'
 import { app } from 'electron'
-import { forkServer } from '../src/host-main.ts'
-import { serverEnv } from '../src/server-launch.ts'
-import { startShell } from '../src/shell-main.ts'
+import { forkServer } from '../src/server/server-host-main.ts'
+import { serverEnv } from '../src/server/server-launch.ts'
+import { startShell } from '../src/app/shell-main.ts'
 
 const env = process.env
 const statusFile = env.OPENAFLOW_PROBE_STATUS!
@@ -15,6 +15,8 @@ const status = {
   mainPid: process.pid,
   servers: [] as number[],
   readyPorts: [] as number[],
+  /** The server's token at each ready, for the test's own requests: the page holds none. A temp file only. */
+  readyTokens: [] as (string | null)[],
   failed: undefined as string | undefined,
   showWindow: 0,
   hashes: [] as (string | null)[],
@@ -46,11 +48,18 @@ if (!shell) {
 } else {
   shell.host.onReady((port) => {
     status.readyPorts.push(port)
+    status.readyTokens.push(shell.host.token() ?? null)
     save()
   })
-  void app.whenReady().then(() => {
+  // Electron changes its CLSID a moment after the start when an earlier run's shortcut holds one, so save each change.
+  const saveClsid = () => {
+    if (app.toastActivatorCLSID === status.clsid) return
     status.clsid = app.toastActivatorCLSID
     save()
+  }
+  void app.whenReady().then(() => {
+    saveClsid()
+    setInterval(saveClsid, 100)
   })
   shell.bus.onShowWindow((hash) => {
     status.showWindow++

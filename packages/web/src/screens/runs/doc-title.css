@@ -1,0 +1,8 @@
+/* A backticked span in a doc title. */
+.doc-code {
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  font: var(--size-small) / 1 var(--mono);
+  overflow-wrap: anywhere;
+}

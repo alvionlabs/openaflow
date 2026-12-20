@@ -4,11 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { resolveBin } from '../../server/src/bin-path.ts'
-import { createClaudeRunner, type StartResult } from '../../server/src/claude-runner.ts'
-import { readHookState } from '../../server/src/hook-state.ts'
-import { resumeCommand, sessionCommand, type SessionCommand } from '../../server/src/session-command.ts'
-import { editDenyRule } from '../../server/src/workflow-flags.ts'
+import { createClaudeRunner, editDenyRule, readHookState, resolveBin, resumeCommand, sessionCommand, type SessionCommand, type StartResult } from '@openaflow/server/testing'
 import { drivePty, gateFor, hookLines, projectRecords, recText, removeTranscripts, type PtyRun, type Rec } from './real-claude-helpers.ts'
 
 // Both Resume orders with real `claude` in a set-up repo with the bundled workflow (`packages/workflow/dist/claude-pod`,

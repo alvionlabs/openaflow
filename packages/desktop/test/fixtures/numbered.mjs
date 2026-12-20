@@ -1,4 +1,4 @@
-// The terminal checks' program (src/real-terminal.test.ts). It prints `line <n>` every 100 ms from 1, and answers
+// The terminal checks' program (test/real/real-terminal.test.ts). It prints `line <n>` every 100 ms from 1, and answers
 // each line it reads with `got:<line>`, which the pty's own echo of the keys never shows. It ends on its own after
 // 5 minutes, or when its input ends, so a session that a host crash leaves behind doesn't run on.
 
