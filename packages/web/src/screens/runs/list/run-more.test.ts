@@ -1,74 +1,67 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Board, BoardRepo, RunSummary } from '@openaflow/model'
-import { RunMoreMenuView } from './RunMoreMenu.tsx'
+import { renderDom } from '../../../../test/dom.ts'
 import { RunsList } from './RunsList.tsx'
 import { moreButtonId } from '../repo-actions/remove-flow.ts'
 import { switchView } from '../repo-actions/resume-flow.ts'
 
-const noop = () => {}
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-
-describe('sidebar run ⋯ menu', () => {
-  const view = (open: boolean) =>
-    renderToStaticMarkup(createElement(RunMoreMenuView, { open, onToggle: noop, onRemove: noop, runName: 'Sparring ladder', triggerId: 'run-more-#/ra/x' }))
-
-  it('is an icon button named for the run, with its own id, that says whether it is open', () => {
-    const closed = view(false)
-    expect(closed).toMatch(/<button[^>]*id="run-more-#\/ra\/x"/)
-    expect(closed).toMatch(/<button[^>]*aria-label="More for Sparring ladder"/)
-    expect(closed).toMatch(/<button[^>]*aria-expanded="false"/)
-    expect(closed).toMatch(/<button[^>]*class="btn icon ghost run-more"/)
-    expect(closed).toMatch(/<svg[^>]*aria-hidden="true"/)
-    expect(text(closed)).not.toContain('⋯')
-    expect(closed).not.toContain('Remove repo')
-  })
-
-  it('opens a group with the same danger Remove repo item as the header menu', () => {
-    const open = view(true)
-    expect(open).toMatch(/aria-expanded="true"/)
-    expect(open).toMatch(/class="menu run-more-panel"[^>]*role="group"/)
-    expect(open).toMatch(/<button type="button" class="mi mi-action mi-danger">Remove repo<\/button>/)
-  })
-})
 
 const repo = (over: Partial<BoardRepo>): BoardRepo =>
   ({ id: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', source: 'registered', claims: [], model: { plans: [], queue: [] }, agents: [], prs: [], ...over }) as BoardRepo
 const run = (repoId: string, name: string, plan: string): RunSummary => ({ repoId, repo: name, plan, title: plan, where: '', state: 'idle' }) as RunSummary
 
-describe('runs list with the ⋯ button', () => {
-  const runs = [run('ra', 'alpha-repo', 'x'), run('rc', 'claimed', 'y')]
+describe('the card menu', () => {
+  const runs = [run('ra', 'alpha-repo', 'x'), run('ra', 'alpha-repo', 'y'), run('rc', 'claimed', 'z')]
   const repos = [repo({}), repo({ id: 'rc', name: 'claimed', path: 'C:/code/claimed', source: 'claim' })]
-  const render = () =>
-    renderToStaticMarkup(
-      createElement(RunsList, {
-        runs,
-        selected: runs[0],
-        repos,
-        removable: (r: RunSummary) => r.repoId === 'ra',
-        onRemove: noop,
-      }),
-    )
+  const show = (onRemove: (r: RunSummary) => void = () => {}) =>
+    renderDom(createElement(RunsList, { runs, selected: runs[0], repos, removable: (r: RunSummary) => r.repoId === 'ra', onRemove }))
 
-  it('puts the ⋯ beside the card link, never inside it', () => {
-    const html = render()
-    const items = html.match(/<li class="run-item">[\s\S]*?<\/li>/g)!
-    expect(items).toHaveLength(2)
-    // The link closes before the button opens: no button nested in the link.
-    expect(items[0]).toMatch(/<div class="run-wrap"><a class="run"[^>]*>(?:(?!<button)[\s\S])*<\/a><div class="run-more-wrap">\s*<button/)
-    expect(items[0]).toContain(`id="${moreButtonId(runs[0]!)}"`)
-    expect(items[0]).toContain('aria-label="More for x (alpha-repo)"')
+  it('a card whose repo can be removed has a ⋯ named for its run, outside the link; other cards have none', () => {
+    const dom = show()
+    const more = dom.getAllByRole('button')
+    expect(more.map((b) => b.getAttribute('aria-label'))).toEqual(['More for x (alpha-repo)', 'More for y (alpha-repo)'])
+    expect(more.map((b) => b.id)).toEqual([moreButtonId(runs[0]!), moreButtonId(runs[1]!)])
+    for (const b of more) {
+      expect(b.closest('a')).toBeNull()
+      expect(b.textContent).toBe('')
+      expect(b.getAttribute('aria-expanded')).toBe('false')
+    }
+    expect([...document.querySelectorAll('li')].map((li) => li.querySelectorAll('button').length)).toEqual([1, 1, 0])
+    expect(dom.queryByRole('menu')).toBeNull()
   })
 
-  it('has no ⋯ for a run whose repo cannot be removed (claim-only or an ambiguous id)', () => {
-    const items = render().match(/<li class="run-item">[\s\S]*?<\/li>/g)!
-    expect(items[1]).not.toContain('run-more')
+  it("its menu has one item, which asks once to remove that run's repo", async () => {
+    const onRemove = vi.fn()
+    const dom = show(onRemove)
+    await dom.user.click(dom.getByRole('button', { name: 'More for y (alpha-repo)' }))
+    await dom.findByRole('menu')
+    expect(dom.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Remove repo'])
+    expect(onRemove).not.toHaveBeenCalled()
+    await dom.user.click(dom.getByRole('menuitem'))
+    expect(onRemove.mock.calls).toEqual([[runs[1]]])
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
   })
 
-  it('ends each card with its link and ⋯: the confirm is the screen modal, never a panel under the card', () => {
-    for (const item of render().match(/<li class="run-item">[\s\S]*?<\/li>/g)!) expect(item).toMatch(/<\/div><\/li>$/)
+  it('works by keys, and Escape closes it with focus on its own ⋯', async () => {
+    const onRemove = vi.fn()
+    const dom = show(onRemove)
+    const more = dom.getByRole('button', { name: 'More for y (alpha-repo)' })
+    more.focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('Remove repo'))
+    await dom.user.keyboard('{Escape}')
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
+    await dom.waitFor(() => expect(document.activeElement).toBe(more))
+    expect(onRemove).not.toHaveBeenCalled()
+    await dom.user.keyboard('{Enter}')
+    await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('Remove repo'))
+    await dom.user.keyboard('{Enter}')
+    expect(onRemove.mock.calls).toEqual([[runs[1]]])
   })
 })
 
@@ -91,7 +84,7 @@ describe('run name in the list', () => {
 
 describe('sidebar card wording', () => {
   it('the list comment says dot then word, as the card shows it', () => {
-    expect(readFileSync(new URL('./RunsList.tsx', import.meta.url), 'utf8')).toMatch(/its state as a dot and a word/)
+    expect(readFileSync(join(import.meta.dirname, 'RunsList.tsx'), 'utf8')).toMatch(/its state as a dot and a word/)
   })
 
   it('leaves a long word with no separator as plain text, for the card to fit whole', () => {
