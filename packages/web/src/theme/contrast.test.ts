@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, valueOf } from './token-values.ts'
 
 // The stock shadcn `neutral` theme, our five status colors, and the old names that the old CSS still reads:
@@ -70,6 +71,19 @@ describe('theme', () => {
     for (const [theme, tokens] of THEMES) {
       const v = (name: string) => valueOf(tokens, name)
       for (const [text, ground] of TEXT) expect(contrast(v(text), v(ground)), `${theme}: ${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})
+
+describe('theme variants', () => {
+  it('the stock Tabs reads its orientation through the theme', () => {
+    const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+    const tabs = readFileSync(new URL('../components/ui/Tabs.tsx', import.meta.url), 'utf8')
+    // shadcn's own CSS maps these short names to Base UI's `data-orientation`; Tailwind alone would read them as
+    // `[data-horizontal]`, which nothing sets, so the stock class strings need them here.
+    for (const way of ['horizontal', 'vertical']) {
+      expect(tabs, way).toMatch(new RegExp(`\\bdata-${way}[:/]`))
+      expect(css, way).toMatch(new RegExp(`@custom-variant data-${way} \\{\\s*&:where\\(\\[data-orientation='${way}'\\]\\)`))
     }
   })
 })
