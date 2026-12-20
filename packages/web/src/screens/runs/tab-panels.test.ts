@@ -3,6 +3,7 @@ import { buildFixPipeline, buildPipeline, buildRepoModel, listRuns, type AgentRu
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
+import { buttonsIn, tabsIn } from '../../../test/markup.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { DESKTOP_TERMINAL, nextSteps, type NextItem } from './flow/next-step.ts'
@@ -81,11 +82,12 @@ describe('tab panels', () => {
 
     // An entry row: one toggle, closed, holding route · date and the body clamped to 2 lines.
     const head = rows.get(answerable.key)!
-    expect(head).toMatch(/<button[^>]*class="wait-toggle"[^>]*aria-expanded="false"/)
-    expect(head).toContain('engineer → human · 2026-10-')
+    const [toggle] = buttonsIn(head)
+    expect(toggle!.attrs['aria-expanded']).toBe('false')
+    expect(toggle!.text).toContain('engineer → human · 2026-10-')
     expect(head).toMatch(/<span class="wait-body clamp">/)
     // The PR's Merge button carries the id MergeConfirm returns focus to, and is closed.
-    expect(rows.get(prItem.key)).toMatch(/<button[^>]*id="merge-pr-78"[^>]*aria-expanded="false"[^>]*>Merge<\/button>/)
+    expect(buttonsIn(rows.get(prItem.key)!).find((b) => b.name === 'Merge')!.attrs).toMatchObject({ id: 'merge-pr-78', 'aria-expanded': 'false' })
     // No form or confirm is open until a press.
     expect(html).not.toContain('answer-form')
     expect(html).not.toContain('merge-confirm')
@@ -293,8 +295,9 @@ describe('terminal tab on the screen', () => {
     return renderToStaticMarkup(createElement(RunsScreen, { board, stream: 'live', runs, selected, view: 'pipeline', slice: undefined, now: NOW, storage: tabStore(tab) }))
   }
   const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-  const tabsOf = (html: string) =>
-    [...html.matchAll(/<button[^>]*class="tab"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => ({ label: text(m[1]!), open: /aria-expanded="true"/.test(m[0]), dot: /class="status s-run[ "]/.test(m[1]!) }))
+  /** Each tab, and whether it shows the dot of a running session. */
+  const tabsOf = (html: string) => tabsIn(html).map((t) => ({ ...t, dot: /\bs-run\b/.test(t.html) }))
+  const TERMINAL = /class="[^"]*\bterminal-panel\b/
 
   it('tab order', () => {
     // In the desktop app, a row with a hosted session lists Terminal after Waiting and Log.
@@ -304,12 +307,12 @@ describe('terminal tab on the screen', () => {
     // Closed until opened; its dot shows while the session runs.
     expect(tabsOf(desk).map((t) => t.open)).toEqual([false, false, false])
     expect(tabsOf(desk).map((t) => t.dot)).toEqual([false, false, true])
-    expect(desk).not.toContain('class="terminal-panel"')
+    expect(desk).not.toMatch(TERMINAL)
 
     // A stored Terminal opens it: the panel holds the terminal.
     const open = inDesktop(() => screen(live, 'terminal'))
     expect(tabsOf(open).map((t) => t.open)).toEqual([false, false, true])
-    expect(open).toMatch(/<div id="tab-terminal" class="tab-slot"><div class="terminal-panel">/)
+    expect(open).toMatch(TERMINAL)
 
     // An ended session: the tab stays, with no dot, and opens on the stop bar.
     const ended = bare({ hosted: [session({ state: 'ended', exitCode: 0, endedAt: NOW - 60_000 })] })
@@ -320,12 +323,12 @@ describe('terminal tab on the screen', () => {
     // No hosted session: no Terminal tab, and a stored Terminal reads closed.
     const none = inDesktop(() => screen(bare(), 'terminal'))
     expect(tabsOf(none).map((t) => t.label)).toEqual(['Waiting 0', 'Log'])
-    expect(none).not.toContain('tab-terminal')
+    expect(none).not.toMatch(TERMINAL)
 
     // The browser build: no Terminal tab, a stored Terminal reads closed, and the session's status shows under the card.
     const web = screen(live, 'terminal')
     expect(tabsOf(web).map((t) => t.label)).toEqual(['Waiting 0', 'Log'])
-    expect(web).not.toContain('tab-terminal')
+    expect(web).not.toMatch(TERMINAL)
     expect(web).toContain('class="term-note"')
     expect(text(web)).toContain('Live')
     // The running card already says to open the desktop app: the note doesn't say it twice.

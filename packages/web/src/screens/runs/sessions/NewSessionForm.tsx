@@ -1,13 +1,17 @@
-// The New session form (sprint terminal-tab N1, draft section 2): "Start with" (the skill listbox), the text field, and
+// The New session form (sprint terminal-tab N1, draft section 2): "Start with" (the skill list), the text field, and
 // New session. The Next step card's start card and the ⋯ menu's modal both draw it. The rules are in
 // new-session-flow.ts; this file only wires them. The workflow's lines (sprint default-workflow §9) read the repo and
 // the Board's bundle from WorkflowContext, which RunsScreen provides.
-import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { CircleAlert } from 'lucide-react'
 import type { BoardRepo, SkillId } from '@openaflow/model'
-import { Listbox } from '../../../components/Listbox.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
 import { ModalAlert } from '../../../components/ModalAlert.tsx'
-import { Icon } from '../../../theme/icons.tsx'
+import { Button } from '../../../components/ui/Button.tsx'
+import { DialogFooter } from '../../../components/ui/Dialog.tsx'
+import { Input } from '../../../components/ui/Input.tsx'
+import { Label } from '../../../components/ui/Label.tsx'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '../../../components/ui/Select.tsx'
 import {
   TEXT_MAX,
   createNewSessionFlow,
@@ -19,6 +23,7 @@ import {
   versionLine,
   workflowNotice,
   type BundledWorkflow,
+  type ListboxItem,
   type NewSessionFlow,
   type NewSessionState,
   type WrapperError,
@@ -51,7 +56,7 @@ export function useNewSession(repo: BoardRepo): [NewSessionState, NewSessionFlow
 export function WrapperErrorBox({ title, wrapper, onOpenSettings, id }: { title: string; wrapper: WrapperError; onOpenSettings(): void; id?: string }) {
   return (
     <div id={id} className="modal-alert wrapper-error" role="alert">
-      <Icon name="alert" />
+      <CircleAlert className="size-4" />
       <div className="wrapper-error-body">
         <p className="modal-alert-text">
           <b>{title}</b>
@@ -59,12 +64,22 @@ export function WrapperErrorBox({ title, wrapper, onOpenSettings, id }: { title:
         <p className="wrapper-error-line">{wrapper.line}</p>
         <code className="mono wrapper-error-code">{wrapper.code}</code>
         <div>
-          <button className="btn" type="button" onClick={onOpenSettings}>
+          <Button variant="outline" onClick={onOpenSettings}>
             Open settings
-          </button>
+          </Button>
         </div>
       </div>
     </div>
+  )
+}
+
+/** A skill's label and its bare command name, in the list and in the closed field. */
+function SkillName({ item }: { item: Extract<ListboxItem, { kind: 'option' }> }) {
+  return (
+    <>
+      <span>{item.label}</span>
+      {item.command && <code className="font-mono text-xs">{item.command}</code>}
+    </>
   )
 }
 
@@ -72,8 +87,8 @@ type Props = {
   repoId: string
   state: NewSessionState
   flow: NewSessionFlow
-  /** Focus the text field on mount (the modal). The card never takes focus by itself. */
-  focusText?: boolean
+  /** The text field, for the modal's first focus. The card never takes focus by itself. */
+  textField?: RefObject<HTMLInputElement | null>
   /** The modal's Cancel, before New session. */
   cancel?: ReactNode
   /**
@@ -88,14 +103,14 @@ type Props = {
  * quiet note, then the actions. Busy: the button reads "Starting…" and every control is off. After a start the
  * text clears.
  */
-export function NewSessionForm({ repoId, state, flow, focusText, cancel, inDialog = false }: Props) {
-  const skillLabel = useId()
+export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialog = false }: Props) {
   const skillId = useId()
   const textId = useId()
   const errorId = useId()
   const [skill, setSkill] = useState<SkillId>('plan')
   const [text, setText] = useState('')
-  const field = useRef<HTMLInputElement>(null)
+  const ownField = useRef<HTMLInputElement>(null)
+  const field = textField ?? ownField
   const busy = isBusy(state)
   const idle = state.kind === 'idle' ? state : undefined
   const posting = state.kind === 'posting' ? state.action : undefined
@@ -106,9 +121,6 @@ export function NewSessionForm({ repoId, state, flow, focusText, cancel, inDialo
   const warning = setupWarning(repo)
   const version = versionLine(repo, workflow)
 
-  useEffect(() => {
-    if (focusText) field.current?.focus()
-  }, [])
   useEffect(() => {
     if (idle?.done) setText('')
   }, [state])
@@ -121,37 +133,62 @@ export function NewSessionForm({ repoId, state, flow, focusText, cancel, inDialo
     if (idle?.focusText) field.current?.focus()
   }, [state])
 
+  const picked = ITEMS.find((i) => i.kind === 'option' && i.value === skill)
+
   const submit = (e: FormEvent) => {
     e.preventDefault()
     flow.start({ repoId, skill, text })
   }
 
+  const start = (
+    <Button type="submit" disabled={busy || idle?.fieldError !== undefined}>
+      {state.kind === 'starting' || state.kind === 'waiting' ? 'Starting…' : 'New session'}
+    </Button>
+  )
+  const versionNote = version && <p className="ns-version">{version}</p>
+
   return (
     <form className="new-session" noValidate aria-busy={busy} onSubmit={submit}>
       <div className="ns-group">
-        <label id={skillLabel} className="ns-label" htmlFor={skillId}>
-          Start with
-        </label>
-        <Listbox
-          id={skillId}
-          labelledBy={skillLabel}
-          items={ITEMS}
+        <Label htmlFor={skillId}>Start with</Label>
+        <Select
           value={skill}
           disabled={busy}
-          onChange={(v) => {
-            setSkill(v as SkillId)
+          onValueChange={(v) => {
+            if (v === null || v === skill) return
+            setSkill(v)
             flow.edit()
           }}
-        />
+        >
+          <SelectTrigger id={skillId} className="w-full max-w-xs">
+            <SelectValue>{picked?.kind === 'option' && <SkillName item={picked} />}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {ITEMS.map((item) =>
+                item.kind === 'divider' ? (
+                  <SelectSeparator key="divider" />
+                ) : (
+                  <SelectItem key={item.value} value={item.value} label={item.label}>
+                    <span className="flex flex-col whitespace-normal">
+                      <span className="flex flex-wrap items-center gap-x-1.5">
+                        <SkillName item={item} />
+                      </span>
+                      {item.line && <span className="text-xs text-muted-foreground">{item.line}</span>}
+                    </span>
+                  </SelectItem>
+                ),
+              )}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
       </div>
       <div className="ns-group">
-        <label className="ns-label" htmlFor={textId}>
-          {textLabel(skill)}
-        </label>
-        <input
+        <Label htmlFor={textId}>{textLabel(skill)}</Label>
+        <Input
           ref={field}
           id={textId}
-          className="input mono ns-text"
+          className="ns-text font-mono"
           type="text"
           autoComplete="off"
           maxLength={TEXT_MAX}
@@ -166,7 +203,7 @@ export function NewSessionForm({ repoId, state, flow, focusText, cancel, inDialo
         />
         {idle?.fieldError && (
           <p id={errorId} className="modal-field-error" role="alert">
-            <Icon name="alert" />
+            <CircleAlert className="size-4" />
             <span>{idle.fieldError}</span>
           </p>
         )}
@@ -187,9 +224,9 @@ export function NewSessionForm({ repoId, state, flow, focusText, cancel, inDialo
       {notice && (
         <div className="ns-workflow">
           <p className="ns-workflow-text">{notice.text}</p>
-          <button className="btn" type="button" disabled={busy} onClick={() => repo && flow.useVersion(repo, workflow)}>
+          <Button variant="outline" disabled={busy} onClick={() => repo && flow.useVersion(repo, workflow)}>
             {posting === 'use' ? 'Updating…' : notice.use}
-          </button>
+          </Button>
         </div>
       )}
       {offer && repo && (
@@ -197,20 +234,27 @@ export function NewSessionForm({ repoId, state, flow, focusText, cancel, inDialo
           <p className="ns-workflow-text">
             Create <code className="mono">.openaflow/</code> in this repo?
           </p>
-          <button className="btn" type="button" disabled={busy} onClick={() => flow.setUp(repo)}>
+          <Button variant="outline" disabled={busy} onClick={() => flow.setUp(repo)}>
             {posting === 'setup' ? 'Setting up…' : 'Set up'}
-          </button>
+          </Button>
           {warning && <p className="ns-workflow-warning">{warning}</p>}
         </div>
       )}
-      {/* On the card the buttons stack on a phone, as every card action does; the modal keeps its row. */}
-      <div className={cancel ? 'ns-actions' : 'ns-actions inplace-actions'}>
-        {cancel}
-        <button className="btn primary" type="submit" disabled={busy || idle?.fieldError !== undefined}>
-          {state.kind === 'starting' || state.kind === 'waiting' ? 'Starting…' : 'New session'}
-        </button>
-      </div>
-      {version && <p className="ns-version">{version}</p>}
+      {/* The dialog's footer closes it at the bottom edge, so the version line sits above it there. */}
+      {inDialog ? (
+        <>
+          {versionNote}
+          <DialogFooter>
+            {cancel}
+            {start}
+          </DialogFooter>
+        </>
+      ) : (
+        <>
+          <div className="ns-actions inplace-actions">{start}</div>
+          {versionNote}
+        </>
+      )}
     </form>
   )
 }

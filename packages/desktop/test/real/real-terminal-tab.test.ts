@@ -158,20 +158,28 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     'the form by keys',
     async () => {
       const { page } = h
-      // Start with: End opens the list on its last option, Plain session; Enter picks it.
-      const box = page.locator('section.next-step form.new-session [role="combobox"]')
+      // Start with: ArrowDown opens the list on the pick, End goes to its last option, Plain session, and Enter picks it.
+      const option = () => page.evaluate(() => (document.activeElement?.getAttribute('role') === 'option' ? document.activeElement.textContent : ''))
+      const box = page.locator('section.next-step form.new-session').getByRole('combobox', { name: 'Start with' })
       await box.focus()
+      await page.keyboard.press('ArrowDown')
+      await until('the open list, on Plan', async () => (await option())?.startsWith('Plan') === true && (await box.getAttribute('aria-expanded')) === 'true', h)
       await page.keyboard.press('End')
-      await until('the open list', async () => (await box.getAttribute('aria-expanded')) === 'true', h)
+      await until('the last option', async () => (await option())?.startsWith('Plain session') === true, h)
       await page.keyboard.press('Enter')
       await until('Plain session picked', async () => (await box.innerText()).includes('Plain session'), h)
-      expect(await box.getAttribute('aria-expanded')).toBe('false')
+      await until('the list closed, with focus back on the field', async () => (await box.getAttribute('aria-expanded')) === 'false' && (await box.evaluate((el) => el === document.activeElement)), h)
       expect(await page.locator('section.next-step form.new-session label', { hasText: 'Message (optional)' }).count()).toBe(1)
-      // Back to Plan for the next test: Home opens on init, the first option; ArrowDown moves to Plan.
-      await page.keyboard.press('Home')
+      // Back to Plan for the next test: the second option from the top.
       await page.keyboard.press('ArrowDown')
+      await until('the open list, on Plain session', async () => (await option())?.startsWith('Plain session') === true, h)
+      await page.keyboard.press('Home')
+      await until('the first option', async () => (await option())?.startsWith('Map the project') === true, h)
+      await page.keyboard.press('ArrowDown')
+      await until('Plan, in the list', async () => (await option())?.startsWith('Plan') === true, h)
       await page.keyboard.press('Enter')
-      await until('Plan picked', async () => (await box.innerText()).includes('Plan'), h)
+      await until('Plan picked', async () => /^Plan\b/.test(await box.innerText()), h)
+      await until('the list closed', async () => (await page.getByRole('listbox').count()) === 0, h)
 
       // ⋯ New session by keys: Enter opens the menu (a group of buttons), Tab reaches New session, Enter opens the modal
       // with focus in the text field.
@@ -182,11 +190,26 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       for (let i = 0; i < 12 && (await focused()) !== 'New session'; i++) await page.keyboard.press('Tab')
       expect(await focused()).toBe('New session')
       await page.keyboard.press('Enter')
-      await until('the modal', () => page.locator('dialog form.new-session').isVisible(), h)
-      await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('dialog form.new-session input.ns-text') === true), h)
-      // Escape closes it, and focus goes back to the ⋯ button.
+      const dialog = page.getByRole('dialog', { name: 'New session in notes-app' })
+      await until('the dialog', () => dialog.isVisible(), h)
+      await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('[role="dialog"] form.new-session input.ns-text') === true), h)
+
+      // Its list opens above the dialog and takes a click: the option is what the pointer hits.
+      const pick = dialog.getByRole('combobox', { name: 'Start with' })
+      await pick.click()
+      const task = page.getByRole('option', { name: /One task/ })
+      await until('the list above the dialog', () => task.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      }), h)
+      await task.click()
+      await until('One task picked', async () => (await pick.innerText()).includes('One task'), h)
+      await until('the list in the dialog closed', async () => (await page.getByRole('listbox').count()) === 0, h)
+      expect(await dialog.isVisible()).toBe(true)
+
+      // Escape closes the dialog, and focus goes back to the ⋯ button.
       await page.keyboard.press('Escape')
-      await until('the modal closed', async () => (await page.locator('dialog[open]').count()) === 0, h)
+      await until('the dialog closed', async () => (await page.getByRole('dialog').count()) === 0, h)
       await until('focus back on ⋯', () => page.evaluate(() => document.activeElement?.id === 'run-menu-trigger'), h)
     },
     RUN_MS,

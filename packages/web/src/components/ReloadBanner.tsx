@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from 'react'
 import { reloadFlag, RELOAD_NOTE, RELOAD_TITLE, type ReloadFlag } from '../reload-flag.ts'
 import { AlertBanner } from './AlertBanner.tsx'
+import { Button } from './ui/Button.tsx'
 
 /** The banner after an API restart: why the actions fail, and the one button that fixes it. */
 export function ReloadBannerView({ onReload }: { onReload: () => void }) {
   return (
     <AlertBanner kind="reload-banner" title={RELOAD_TITLE} note={RELOAD_NOTE}>
-      <button className="btn sm" type="button" onClick={onReload}>
+      <Button variant="outline" size="sm" onClick={onReload}>
         Reload
-      </button>
+      </Button>
     </AlertBanner>
   )
 }

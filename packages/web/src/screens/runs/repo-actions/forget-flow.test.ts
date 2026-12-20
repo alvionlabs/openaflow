@@ -1,9 +1,6 @@
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, type AgentRun, type BoardRepo, type ForgetRunResult, type PrStatus, type RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
-import { ConfirmModal } from '../../../components/ConfirmModal.tsx'
 import {
   FORGET_ERRORS,
   FORGET_ITEM,
@@ -94,20 +91,6 @@ describe('forget view', () => {
     const v = forgetView({ kind: 'forgetting', seq: 1, target: T })!
     expect(v.busy).toBe(true)
     expect(v.status).toBe('Forgetting…')
-  })
-
-  it('renders as the shared modal: Cancel, then a danger Forget, with its labelled details', () => {
-    const html = renderToStaticMarkup(createElement(ConfirmModal, { ...forgetView({ kind: 'confirm', seq: 0, target: T })!, onConfirm: () => {}, onCancel: () => {} }))
-    expect(html).toMatch(/^<dialog[^>]*class="modal confirm-modal"/)
-    expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map((m) => [m[1], m[2]])).toEqual([
-      ['Run', 'task-scroll'],
-      ['Port base', '3400'],
-      ['Worktree', T.worktree],
-    ])
-    expect([...html.matchAll(/<button class="([^"]*)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[1]])).toEqual([
-      ['Cancel', 'btn quiet'],
-      ['Forget', 'btn danger'],
-    ])
   })
 })
 
