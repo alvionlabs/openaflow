@@ -198,10 +198,11 @@ describe('rail', () => {
   it('lists runFiles under the §11 headings in order, each row a link to its viewer hash; the open one is current', () => {
     const v = as(viewerView(board, alpha, key(alpha, 'design-drafts/alpha-look.html'), ok), 'ready')
     expect(v.rail).toEqual([
-      { heading: 'Report', rows: [{ name: 'alpha.html', path: 'reports/alpha.html', href: hashFor(alpha, 'file', 'reports/alpha.html'), current: false }] },
-      { heading: 'Design', rows: [{ name: 'alpha-look.html', path: 'design-drafts/alpha-look.html', href: hashFor(alpha, 'file', 'design-drafts/alpha-look.html'), current: true }] },
-      { heading: 'Research', rows: [{ name: 'alpha.md', path: 'research/alpha.md', href: hashFor(alpha, 'file', 'research/alpha.md'), current: false }] },
+      { kind: 'report', heading: 'Report', rows: [{ name: 'alpha.html', path: 'reports/alpha.html', href: hashFor(alpha, 'file', 'reports/alpha.html'), current: false }] },
+      { kind: 'design', heading: 'Design', rows: [{ name: 'alpha-look.html', path: 'design-drafts/alpha-look.html', href: hashFor(alpha, 'file', 'design-drafts/alpha-look.html'), current: true }] },
+      { kind: 'research', heading: 'Research', rows: [{ name: 'alpha.md', path: 'research/alpha.md', href: hashFor(alpha, 'file', 'research/alpha.md'), current: false }] },
       {
+        kind: 'plan',
         heading: 'Plan',
         rows: [
           { name: 'alpha.md', path: 'plans/alpha.md', href: hashFor(alpha, 'file', 'plans/alpha.md'), current: false },

@@ -1,11 +1,15 @@
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { baseUrl, launchHarness, LAUNCH_MS, sleep, testHooks, type Harness } from '../electron-harness.ts'
+import { baseUrl, getBoard, launchHarness, LAUNCH_MS, pageRequest, removeWithRetry, sleep, testHooks, type Harness } from '../electron-harness.ts'
 
 // The desktop link rules for a framed page (file-viewer §8), in the real app window: a sandboxed frame as the viewer
 // makes it, and main's will-frame-navigate and window-open handlers. A test-hooks build records each external open
 // and opens no browser. The frame's page is its own srcdoc, so the test needs no `/view/` route. Its off-origin link
 // goes to a stub server here, which counts each request: a frame that left its page would ask it.
+// Then the viewer itself, on a temp repo: its file dropdown at the window's smallest size.
 // `pnpm test:electron real-frame-links` runs this after `pnpm build`.
 
 const RUN_MS = 60_000
@@ -27,10 +31,34 @@ async function settle(ok: () => Promise<boolean>, ms: number): Promise<void> {
   while (!(await ok()) && Date.now() < end) await sleep(100)
 }
 
+const LONG = 'demo-a-long-draft-name-that-does-not-fit-in-one-row-of-the-menu-at-the-smallest-window-size-of-the-app-so-it-is-cut.html'
+
+/** A repo with one active plan, `demo`, whose run has a report, two drafts, and its plan doc. */
+function makeRepo(dir: string): string {
+  const repo = join(dir, 'demo-app')
+  const page = (id: string) => `<!doctype html><title>${id}</title><p id="${id}">${id}</p>`
+  const docs: Record<string, string> = {
+    'README.md': '# pod docs\n\npod docs: 2\n',
+    'handoff-queue.md': '# Handoff Queue\n',
+    'plans/demo.md':
+      '# Plan: Demo\n\n_Generated: 2026-12-19 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| core | Core | planned | — |\n',
+    'reports/demo.html': page('report'),
+    'design-drafts/demo-look.html': page('look'),
+    [`design-drafts/${LONG}`]: page('long'),
+  }
+  for (const [file, text] of Object.entries(docs)) {
+    const path = join(repo, 'pod-docs', file)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+  }
+  return repo
+}
+
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform === 'win32' || process.platform === 'linux'))('frame links', () => {
   let h: Harness | undefined
   let stub: Server | undefined
   let stubUrl = ''
+  let repoDir: string | undefined
   const stubHits: string[] = []
 
   beforeAll(async () => {
@@ -45,6 +73,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
   afterAll(async () => {
     await h?.close()
+    if (repoDir !== undefined) await removeWithRetry(repoDir)
     await new Promise<void>((resolve) => (stub ? stub.close(() => resolve()) : resolve()))
   }, 30_000)
 
@@ -126,5 +155,64 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
     // The app's own page is where it was.
     expect(h!.page.url().startsWith(`${origin}/`)).toBe(true)
+  }, RUN_MS * 4)
+
+  test('viewer dropdown', async () => {
+    const { app, page } = h!
+    repoDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-viewer-')))
+    const repo = makeRepo(repoDir)
+    const added = await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
+    expect(added.status).toBe(201)
+    await until('the plan on the Board', async () => (await getBoard(h!)).repos.some((r) => r.model.plans.some((p) => p.slug === 'demo')), RUN_MS)
+    const { id } = (await getBoard(h!)).repos.find((r) => r.model.plans.some((p) => p.slug === 'demo'))!
+    const hash = (file: string) => `#/${encodeURIComponent(id)}/demo/file/${encodeURIComponent(file)}`
+    const framed = (word: string) => page.frameLocator('iframe').locator(`#${word}`).count().then((n) => n === 1, () => false)
+
+    // The window asks for less than its minimum, so it lands on the minimum, as a user's drag does.
+    const [width] = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]!
+      if (win.isMaximized()) win.unmaximize()
+      win.setSize(400, 600)
+      return win.getSize()
+    })
+    expect(width).toBeLessThanOrEqual(800)
+    // A fresh page, without the frames that the test above added.
+    await page.evaluate((to) => void (location.hash = to), hash('reports/demo.html'))
+    await page.reload()
+    await until('the report in the frame', () => framed('report'), RUN_MS)
+    const box = await page.evaluate(() => ({ inner: innerWidth, narrow: matchMedia('(max-width: 820px)').matches }))
+    expect(box.inner).toBeLessThanOrEqual(820)
+    expect(box.narrow).toBe(true)
+    const trigger = page.getByRole('button', { name: 'Files: demo.html' })
+    const menu = page.getByRole('menu')
+    expect(await trigger.isVisible()).toBe(true)
+    expect(await page.getByRole('button', { name: /^Report/ }).count()).toBe(0)
+    const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(await sideways()).toBe(0)
+
+    // A press inside the frame closes the menu.
+    await trigger.click()
+    await menu.waitFor({ state: 'visible', timeout: OPEN_MS })
+    expect(await menu.getByRole('menuitem').count()).toBe(4)
+    expect(await sideways()).toBe(0)
+    const frame = (await page.locator('iframe').boundingBox())!
+    await page.mouse.click(frame.x + frame.width / 2, frame.y + frame.height - 20)
+    await menu.waitFor({ state: 'hidden', timeout: OPEN_MS })
+    expect(await framed('report')).toBe(true)
+
+    // So does the focus going into the frame by itself: the page's window gets a real blur.
+    await trigger.click()
+    await menu.waitFor({ state: 'visible', timeout: OPEN_MS })
+    await page.evaluate(() => document.querySelector('iframe')!.focus())
+    await menu.waitFor({ state: 'hidden', timeout: OPEN_MS })
+
+    // A pick frames the new file, and a long name is cut.
+    await trigger.click()
+    await menu.getByRole('menuitem', { name: LONG }).click()
+    await until('the draft in the frame', () => framed('long'), RUN_MS)
+    await menu.waitFor({ state: 'hidden', timeout: OPEN_MS })
+    expect(await page.evaluate(() => location.hash)).toBe(hash(`design-drafts/${LONG}`))
+    expect(await page.getByRole('button', { name: `Files: ${LONG}` }).isVisible()).toBe(true)
+    expect(await sideways()).toBe(0)
   }, RUN_MS * 4)
 })
