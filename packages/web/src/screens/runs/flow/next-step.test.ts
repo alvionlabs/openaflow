@@ -869,6 +869,11 @@ describe('open report', () => {
     expect(handBackHtml.indexOf('Open report')).toBeLessThan(handBackHtml.indexOf('>Answer<'))
     const mergeHtml = html(chess([manual, withReport], { prs: [gh(80, 'open')] }), merge)
     expect(reportLink(mergeHtml).attrs['href']).toBe(REPORT)
+    // The outline link keeps its own border color (not the base's transparent one) and drops the page's underline.
+    const outline = reportLink(mergeHtml).attrs['class']!.split(/\s+/)
+    expect(outline).toContain('border-border')
+    expect(outline).not.toContain('border-transparent')
+    expect(outline).toContain('no-underline')
     expect(primaryIn(mergeHtml)).toEqual(['Merge'])
     expect(mergeHtml.indexOf('>Merge<')).toBeLessThan(mergeHtml.indexOf('Open report'))
     const replyHtml = html(chess([manual, withReport], { agents: [engineer()] }), reply)

@@ -300,4 +300,15 @@ describe('reply controls', () => {
     await dom.user.click(busy!)
     expect(calls).toHaveLength(1)
   })
+
+  it('Go is a stock button too, and is off while sending', async () => {
+    const calls = pending()
+    const go = replyPanel(run(), BY_SIGNAL['not-started'].repo, NOW)!
+    const dom = renderDom(createElement(ReplyPanel, { view: go, target: go.target }))
+    const send = dom.getByRole('button', { name: 'Go' }) as HTMLButtonElement
+    expect(send.getAttribute('data-slot')).toBe('button')
+    await dom.user.click(send)
+    expect(calls).toHaveLength(1)
+    expect((dom.getByRole('button', { name: /Go|Sending/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

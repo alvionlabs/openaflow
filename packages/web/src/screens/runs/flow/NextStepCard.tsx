@@ -5,6 +5,7 @@ import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
 import { FileText } from 'lucide-react'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
+import { cn } from '../../../components/ui/cn.ts'
 import { AnswerForm } from '../waiting/AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, formView, type AnswerState } from '../waiting/answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
@@ -112,7 +113,8 @@ export function NextStepCard({ repo, run, card }: Props) {
         const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
         if (b.kind === 'report') {
           return (
-            <a key="report" className={buttonVariants(look)} href={b.href}>
+            // cn merges the variant's border color over the base's transparent one, as `Button` does; no-underline drops the page's link underline.
+            <a key="report" className={cn(buttonVariants(look), 'no-underline')} href={b.href}>
               <FileText data-icon="inline-start" />
               Open report
             </a>
