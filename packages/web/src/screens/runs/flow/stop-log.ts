@@ -155,7 +155,8 @@ export function cardPanel(log: StopLog, card: NextItem): ReplyPanelView | undefi
 
 export type Focusable = { focus(): void }
 export type FocusRoot = { querySelector(selector: string): Focusable | null }
-export const FOCUS_PRIMARY = 'button.btn.primary:not(:disabled)'
+/** The card's primary button: ReplyPanel's `PRIMARY_MARK` (`data-primary`), which NextStepCard puts on its own primary too. */
+export const FOCUS_PRIMARY = 'button[data-primary]:not(:disabled)'
 export const FOCUS_TITLE = '.next-title'
 
 /**

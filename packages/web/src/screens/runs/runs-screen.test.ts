@@ -148,6 +148,9 @@ describe('runs screen', () => {
     // (The header's short wave board link says "Wave board"; the old Wave board tab is gone from the tabs.)
     expect(text(html)).not.toMatch(/Waiting on you|Add a repo/)
     expect(tabsIn(html).some((t) => /Wave board/.test(t.label))).toBe(false)
+    // Read from the new markup alone: the old tab and the old primary button read as nothing.
+    expect(tabsIn('<button class="tab" aria-expanded="true">Log</button>')).toEqual([])
+    expect(primaryIn('<button class="btn primary">Merge</button>')).toEqual([])
   })
 
   it('shows the connection status only while lost', () => {
@@ -355,20 +358,16 @@ describe('remembered tab', () => {
   })
 })
 
-describe('reads old and new markup', () => {
+describe('reads the markup', () => {
   const tab = (value: string, ...children: ReactNode[]) => createElement(TabsTrigger, { key: value, value }, ...children)
   const stock = (value: string | null) =>
     renderToStaticMarkup(createElement(Tabs, { value }, createElement(TabsList, { variant: 'line' }, tab('waiting', 'Waiting', createElement('span', { className: 'n' }, 2)), tab('log', 'Log'), tab('terminal', createElement('i', { className: 's-run' }), 'Terminal'))))
-  const old = (open: string) =>
-    ['Waiting<span class="n">2</span>', 'Log', '<i class="s-run"></i>Terminal'].map((l) => `<button class="tab" type="button" aria-expanded="${l.startsWith(open)}">${l}</button>`).join('')
 
   it('tabsIn: the label, whether it is open, and what is in it', () => {
-    for (const html of [stock('log'), old('Log')]) {
-      expect(tabsIn(html).map((t) => [t.label, t.open])).toEqual([['Waiting 2', false], ['Log', true], ['Terminal', false]])
-      expect(tabsIn(html).map((t) => t.html.includes('s-run'))).toEqual([false, false, true])
-    }
+    expect(tabsIn(stock('log')).map((t) => [t.label, t.open])).toEqual([['Waiting 2', false], ['Log', true], ['Terminal', false]])
+    expect(tabsIn(stock('log')).map((t) => t.html.includes('s-run'))).toEqual([false, false, true])
     // With all tabs closed: the stock Tabs takes null.
-    for (const html of [stock(null), old('none')]) expect(tabsIn(html).map((t) => t.open)).toEqual([false, false, false])
+    expect(tabsIn(stock(null)).map((t) => t.open)).toEqual([false, false, false])
     // Any attribute order, and no other button.
     expect(tabsIn('<button aria-selected="true" role="tab">A</button><button aria-expanded="true" class="table">B</button>')).toEqual([{ label: 'A', open: true, html: 'A' }])
   })
@@ -387,7 +386,6 @@ describe('reads old and new markup', () => {
       ),
     )
     expect(primaryIn(now)).toEqual(['Use <1.0> & go', 'Open report', 'Add'])
-    expect(primaryIn('<button type="button" class="btn">Cancel</button><a href="#r" class="btn sm primary lead"><svg></svg>Open report</a><button class="btn primary" disabled="">Go</button>')).toEqual(['Open report', 'Go'])
     expect(primaryIn('<p class="bg-primary">no button</p>')).toEqual([])
   })
 })

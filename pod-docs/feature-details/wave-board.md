@@ -12,7 +12,7 @@ Screen 2, at `#/<repoId>/<plan>/board`, opened from `Open the wave board` in the
 - **Look:** cards are plain, compact `.card`s; state is the dot and word only, never an edge. A card on the critical path gets a `--muted-foreground` frame, the open card a `--fg` frame on `--hover` with all its text in `--foreground`, and focus a `--focus` outline.
 - **Edges:** one per dependency on a slice of this board in an earlier wave, in `--border-strong`. **Critical path:** the longest chain by slice count, in `--fg`; a tie goes to the chain whose slices come first.
 - **Lines** are SVG curves from one card's right edge to the next card's left edge, redrawn on board change, resize, and once fonts load.
-- **Filters:** outlined toggle chips (dot and word); with any on, other cards dim in place, lines stay, and counts never change. The set clears when the shown sprint changes.
+- **Filters:** stock `Toggle`s that keep `chip s-…` for the status dot and word (`.chip::before` in `base.css` draws the dot); with any on, other cards dim in place, lines stay, and counts never change. The set clears when the shown sprint changes.
 - **Keys:** cards are buttons; click, Enter or Space opens the slice; Escape closes it. At narrow widths the board scrolls sideways inside its frame, and the page stays 375 px wide.
 - **Routes:** a hash naming no run → the first run; a code not on the board → the board with no slice; the corrected hash replaces the URL.
 

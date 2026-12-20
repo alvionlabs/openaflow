@@ -49,6 +49,18 @@
   }
 }
 
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
 /* shadcn's own map from the theme's values to Tailwind's names. */
 @theme inline {
   --font-sans: var(--font);

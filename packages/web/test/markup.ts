@@ -1,6 +1,4 @@
 // Reads string renders (`renderToStaticMarkup`) by what a part is, not by its exact class text or attribute order.
-// While sprint shadcn-controls runs, each reader takes the old markup and the new one, so a screen can move to the new
-// parts without breaking another screen's tests. Slice Z1 removes the old half.
 
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'" }
 const decode = (s: string) => s.replace(/&(?:amp|lt|gt|quot|#x27);/g, (e) => ENTITIES[e]!)
@@ -26,18 +24,14 @@ export const buttonsIn = (html: string) => elementsIn(html, 'button').map((b) =>
 
 export type TabMarkup = { label: string; open: boolean; html: string }
 
-/** Each tab in order: its label, whether it is open, and the markup inside it. Old: `.tab` with `aria-expanded`. New: `role="tab"` with `aria-selected`. */
+/** Each tab (`role="tab"`) in order: its label, whether it is open (`aria-selected`), and the markup inside it. */
 export function tabsIn(html: string): TabMarkup[] {
-  return elementsIn(html, 'button').flatMap((b) => {
-    if (b.attrs['role'] === 'tab') return [{ label: b.text, open: b.attrs['aria-selected'] === 'true', html: b.html }]
-    if (classesOf(b).includes('tab')) return [{ label: b.text, open: b.attrs['aria-expanded'] === 'true', html: b.html }]
-    return []
-  })
+  return elementsIn(html, 'button').flatMap((b) => (b.attrs['role'] === 'tab' ? [{ label: b.text, open: b.attrs['aria-selected'] === 'true', html: b.html }] : []))
 }
 
 /**
- * The names of the primary buttons, and links drawn as one, in order. Old: `.btn.primary`. New: the stock Button's default
- * variant, known by its `bg-primary` class; no other variant has that class.
+ * The names of the primary buttons, and links drawn as one, in order: the stock Button's default variant, known by its
+ * `bg-primary` class; no other variant has that class.
  */
 export function primaryIn(html: string): string[] {
   const all = /<(button|a)\b/g
@@ -46,7 +40,7 @@ export function primaryIn(html: string): string[] {
     const e = elementsIn(html.slice(m.index), m[1]!)[0]
     if (!e) continue
     const classes = classesOf(e)
-    if (classes.includes('bg-primary') || (classes.includes('btn') && classes.includes('primary'))) found.push(e.attrs['aria-label'] ?? e.text)
+    if (classes.includes('bg-primary')) found.push(e.attrs['aria-label'] ?? e.text)
   }
   return found
 }

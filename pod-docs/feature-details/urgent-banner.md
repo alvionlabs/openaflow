@@ -89,10 +89,10 @@ flowchart TD
 - Don't reuse `.banner` or `.banners`: those are the error notices.
 - The focus target is a hash, not a flag. Set it only when `opensHere(e)` is true. A boolean set on every click let a Ctrl+click steal focus on the next run change (review round 1).
 - The selected run is matched by `hashFor`, not object identity.
-- The 9 px label-to-arrow gap comes from `.btn.trail`, and every trail button shares it (queue, someday).
+- The label-to-arrow gap comes from the stock `Button`'s `data-icon="inline-end"` spacing, and every trailing-icon button shares it.
 - The tone comes from `.urgent:has(> .status.s-bad)` and its `s-you` and `s-ok` rules, because `runs-screen.test.ts` pins the exact markup `<div class="urgent">`. A new status class gets no tint until it has a rule.
 - Text on the tint is never muted: muted text is about 4.1:1 there in light. No test checks the tint's contrast, so compute it when you change a share of `--tone`.
-- `.btn.quiet` is muted in `base.css`. `.urgent-open.btn.quiet` sets the label back to `--fg`; don't drop it.
+- Open run is a link drawn with `buttonVariants({ variant: 'ghost', size: 'sm' })`. Its `text-foreground` keeps the label out of muted gray; `cn()` merges it with the variant's classes, so keep `cn()` there.
 
 ## History
 

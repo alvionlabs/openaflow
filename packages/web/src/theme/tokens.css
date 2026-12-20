@@ -42,10 +42,10 @@
   --idle: #7d7d7d;
 
   /*
-   * Old names, for the old CSS only. Each goes with the last old rule that reads it. Two are not stock colors: --focus
-   * is the primary color, because the stock ring gray is too faint for the terminal's cursor and for link text, and
-   * the light --danger is darker than --destructive, which is about 3.7:1 on the old menu's red tint.
-   * --faint is for icons and rules, never text. --shadow is the menu's shadow.
+   * Old names, for the old CSS only: the screen layouts, links, and focus rules that plan 2 replaces. Each goes with
+   * the last rule that reads it. --focus is not a stock color: it is the primary color, because the stock ring gray is
+   * too faint for the terminal's cursor (terminal-theme.ts) and for the old link and focus rules (base.css), which all
+   * still read it. --faint is for icons and rules, never text.
    */
   --bg: var(--background);
   --fg: #0a0a0a;
@@ -53,12 +53,7 @@
   --hover: var(--accent);
   --border-strong: #d4d4d4;
   --focus: #171717;
-  --primary-bg: var(--primary);
-  --primary-fg: var(--primary-foreground);
   --faint: #737373;
-  --danger: #b81d25;
-  --danger-fg: #ffffff;
-  --shadow: rgb(0 0 0 / 0.08);
 
   --font: "Geist", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
@@ -114,9 +109,6 @@
     --border-strong: #404040;
     --focus: #e5e5e5;
     --faint: #737373;
-    --danger: #ff6467;
-    --danger-fg: #0a0a0a;
-    --shadow: rgb(0 0 0 / 0.4);
   }
 }
 
@@ -153,7 +145,4 @@
   --border-strong: #404040;
   --focus: #e5e5e5;
   --faint: #737373;
-  --danger: #ff6467;
-  --danger-fg: #0a0a0a;
-  --shadow: rgb(0 0 0 / 0.4);
 }
