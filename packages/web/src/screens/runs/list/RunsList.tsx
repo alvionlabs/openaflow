@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
+import { FastForward } from 'lucide-react'
 import type { BoardRepo, RunSummary } from '@openaflow/model'
 import { hashFor } from '../../../selection.ts'
-import { Icon } from '../../../theme/icons.tsx'
 import { moreButtonId, moreName, repoOfRun } from '../repo-actions/remove-flow.ts'
 import { RunMoreMenu } from './RunMoreMenu.tsx'
 import { runTag } from '../flow/plan-view.ts'
@@ -69,7 +69,7 @@ export function RunsList({ runs, selected, repos, removable, onRemove, auto }: P
                       </b>
                       {isAuto && (
                         <span className="run-auto" role="img" aria-label="Auto-continue on" title="Auto-continue on">
-                          <Icon name="fast-forward" />
+                          <FastForward className="size-4" />
                         </span>
                       )}
                       <span className={`status ${state.cls}`}>{state.label}</span>

@@ -92,25 +92,6 @@
   min-width: 0;
 }
 
-/* Fills the row, the icon and label centred on even sides. */
-.side-foot .add-repo {
-  flex: 1 1 auto;
-  justify-content: center;
-  /* Centred on the ink: the plus has about 2 px of empty space on its left. */
-  padding-left: 15px;
-  padding-right: 17px;
-}
-
-/* Settings: the ghost style; while its page is open it keeps the hover fill (draft §6). */
-.side-foot .settings-open {
-  flex: 1 1 auto;
-}
-
-.side-foot .settings-open[aria-current="page"] {
-  background: var(--hover);
-  color: var(--foreground);
-}
-
 .side {
   min-width: 0;
 }
@@ -150,20 +131,6 @@
   /* Top, so a failed save's message under Auto-continue grows the row down, not the ⋯ with it. */
   align-items: flex-start;
   gap: 8px;
-}
-
-.main > .tabs {
-  margin-top: 40px;
-}
-
-/* The tab labels share the Log blocks' and the Action log's 16 px text inset. */
-.main > .tabs .tab {
-  padding-inline: 16px;
-}
-
-.main > .tabs .tab[aria-expanded="true"]::after {
-  left: 16px;
-  right: 16px;
 }
 
 .back {
@@ -210,10 +177,6 @@
   .main {
     width: calc(100% - 32px);
     padding: 20px 16px 40px;
-  }
-
-  .main > .tabs {
-    margin-top: 32px;
   }
 }
 

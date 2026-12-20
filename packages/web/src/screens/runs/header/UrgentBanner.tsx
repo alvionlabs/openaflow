@@ -1,4 +1,6 @@
-import { Icon } from '../../../theme/icons.tsx'
+import { ArrowRight } from 'lucide-react'
+import { buttonVariants } from '../../../components/ui/Button.tsx'
+import { cn } from '../../../components/ui/cn.ts'
 import type { Elsewhere } from './elsewhere.ts'
 import { opensHere } from './open-focus.ts'
 import { nextStatus } from '../runs-view.ts'
@@ -36,9 +38,9 @@ export function UrgentBanner({ at, onOpen }: Props) {
           <span className="urgent-more">+{at.more} more</span>
         </>
       )}
-      <a className="btn sm quiet trail urgent-open" href={at.href} aria-label={`Open run ${at.name}`} onClick={(e) => opensHere(e) && onOpen?.(at.href)}>
+      <a className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'urgent-open text-foreground no-underline')} href={at.href} aria-label={`Open run ${at.name}`} onClick={(e) => opensHere(e) && onOpen?.(at.href)}>
         Open run
-        <Icon name="arrow-right" />
+        <ArrowRight data-icon="inline-end" />
       </a>
     </div>
   )
