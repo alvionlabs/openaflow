@@ -11,6 +11,8 @@ export const GONE = "This run isn't on the board anymore."
 export const NOT_IN_RUN = "This file isn't in this run."
 export const OPEN_IN_BROWSER = 'Open in browser'
 export const TRY_AGAIN = 'Try again'
+export const FILES = 'Files'
+export const CHOOSE_FILE = 'Choose a file'
 const HEADINGS: Record<RunFileKind, string> = { report: 'Report', design: 'Design', research: 'Research', plan: 'Plan' }
 /** The groups, in the order the list shows them. */
 export const KINDS: readonly RunFileKind[] = ['report', 'design', 'research', 'plan']

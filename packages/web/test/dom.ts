@@ -43,4 +43,7 @@ afterEach(() => {
   cleanup()
   setNarrow(false)
   lists.clear()
+  // A test may store a choice or follow a link; the next one starts clean.
+  window.localStorage.clear()
+  window.location.hash = ''
 })
