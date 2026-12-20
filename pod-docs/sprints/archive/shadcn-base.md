@@ -1,15 +1,13 @@
 # Sprint: shadcn base
 
-_From plan: pod-docs/plans/shadcn-migration.md · Slug: shadcn-base · Status: active · Generated: 2026-12-19_
-
-<!-- autopilot-run: started=2026-12-20T03:55:59Z sprints=0 waves=1 -->
+_From plan: pod-docs/plans/shadcn-migration.md · Slug: shadcn-base · Status: archived · Generated: 2026-12-19_
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | L1 | Look: Tailwind, the neutral theme, the first shadcn components, and the DOM test setup | shadcn-base-L1 | — | pending | — | — |
-| 2 | V1 | Viewer file list: collapsible groups, and a dropdown at 820 px and below | shadcn-base-V1 | — | pending | — | L1 |
+| 1 | L1 | Look: Tailwind, the neutral theme, the first shadcn components, and the DOM test setup | shadcn-base-L1 | [merged](https://github.com/alvionlabs/openaflow/pull/211) | done | medium | — |
+| 2 | V1 | Viewer file list: collapsible groups, and a dropdown at 820 px and below | shadcn-base-V1 | [merged](https://github.com/alvionlabs/openaflow/pull/212) | done | medium | L1 |
 
 ## Shared contract
 
@@ -137,3 +135,18 @@ _From plan: pod-docs/plans/shadcn-migration.md · Slug: shadcn-base · Status: a
 - **Depends on:** L1
 - **One-way door:** none
 - **Model:** top
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date (`pod-staging` has no commits past the plan branch)
+- **Slices shipped:** L1, V1
+- **Queue entries:** resolved 0, deferred 7 — the 2026-12-19 entries with `sprint: shadcn-base` in [handoff-queue.md](../../handoff-queue.md): two old colors that are not stock, the Log tab blocks in light, text on the banner tint and pressed buttons, no test for old gray-on-fill text, the menu focus look, no test for a long viewer list, and an open file out of view in a long list
+- **Slice log:**
+  - `L1: top · medium · test-first partly — the terminal and tray tests were green on the base, proven by red checks · runtime the built app, pnpm dev, and the real Electron app; 130 before-and-after screen pairs · 5 NOTEs · time lost none`
+  - `V1: top · medium · test-first partly — the real-app dropdown test came after the code, proven by red checks · runtime pnpm dev, the built app, and the real Electron app · 3 NOTEs · time lost none`
+  - No wave fix and no stall
+- **For the next sprint:**
+  - After a web-only change, run `pnpm build` before `pnpm test:electron`: the server serves a copy of the page.
+  - Pick one focus look for all menus (queue, V1). `DropdownMenuLinkItem` in `components/ui/DropdownMenu.tsx` shows the ring and the fill.
+  - New `.css` files land in the `old` layer, so style new parts with classes.
+- **Agent context at hand-back:** 1,038,366 (planner 343,249, L1 457,931, V1 237,186) — *each agent's final context size, not tokens billed*

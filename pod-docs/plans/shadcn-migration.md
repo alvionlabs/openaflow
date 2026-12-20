@@ -4,6 +4,8 @@ _Generated: 2026-12-19 · Status: active_
 
 Port base: 3500
 
+<!-- autopilot-run: started=2026-12-20T03:55:59Z sprints=1 waves=2 -->
+
 ## Goal
 Move `packages/web` from hand-built controls and CSS to stock shadcn components on Base UI, styled with Tailwind classes. This is plan 1 of 2. It sets up the base, rebuilds the file viewer's file list, and replaces every shared control on every screen. Plan 2 moves the screen layouts and deletes the rest of the old CSS.
 
@@ -86,7 +88,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| shadcn-base | Set up Tailwind, the theme, and the DOM tests beside the old CSS, and rebuild the viewer's file list as the first user | active | — |
+| shadcn-base | Set up Tailwind, the theme, and the DOM tests beside the old CSS, and rebuild the viewer's file list as the first user | done | — |
 | shadcn-controls | Replace every shared control and icon on every screen, then delete their old CSS and update `DESIGN.md` | planned | shadcn-base |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
