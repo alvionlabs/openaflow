@@ -17,7 +17,6 @@ import {
 import { postAction, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
-import type { ListboxItem } from '../../../components/listbox.ts'
 import { requestTab } from '../../../open-tab.ts'
 import { hashFor } from '../../../selection.ts'
 import { canOpenNewSession } from '../flow/next-step.ts'
@@ -283,6 +282,9 @@ export function createTypedLines(): TypedLines {
 
 /** The page's own lines: the form and the card on the repo row share them. */
 export const TYPED: TypedLines = createTypedLines()
+
+/** One row of the "Start with" list: an option, or the rule before Plain session. */
+export type ListboxItem = { kind: 'option'; value: SkillId; label: string; command?: string; line?: string } | { kind: 'divider' }
 
 /** The "Start with" options: the skills in order, Plain session after a divider. Each shows its bare name, not its command. */
 export function skillItems(): ListboxItem[] {
