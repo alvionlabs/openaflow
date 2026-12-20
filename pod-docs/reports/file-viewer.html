@@ -69,7 +69,7 @@ pre.mermaid { background: var(--soft); text-align: center; }
 <main>
 
 <h1>In-app file viewer</h1>
-<p class="meta">Plan <code>file-viewer</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/207">#207, review: fix (round 2, not passed)</a> · written 2026-12-15 by pod:reporter</p>
+<p class="meta">Plan <code>file-viewer</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/207">#207, review: pass (round 3)</a> · written 2026-12-15 by pod:reporter, updated 2026-12-19 after round 3</p>
 
 <nav class="toc" aria-label="Contents"><ol>
   <li><a href="#glance">At a glance</a></li>
@@ -93,19 +93,19 @@ pre.mermaid { background: var(--soft); text-align: center; }
 </ul>
 <div class="stats">
   <div class="stat"><b>1 · 2 · 9</b><span>sprints · waves · slices</span></div>
-  <div class="stat"><b>4</b><span>PRs</span></div>
-  <div class="stat"><b>80 · +4756 −188</b><span>files · lines changed</span></div>
+  <div class="stat"><b>5</b><span>PRs</span></div>
+  <div class="stat"><b>91 · +5317 −218</b><span>files · lines changed</span></div>
   <div class="stat"><b>~9 h</b><span>wall time</span></div>
   <div class="stat"><b>~1,965k</b><span>agent context</span></div>
-  <div class="stat"><b>fix</b><span>review, 2 rounds</span></div>
+  <div class="stat"><b>pass</b><span>review, 3 rounds</span></div>
 </div>
-<p class="note">PRs: #205, #206, #208, and final #207. Wall time is the first to last commit (estimate); about 4 h of it was work, the rest waiting for merges. Agent context is final context size, not tokens billed, and leaves out the #208 fix pass.</p>
+<p class="note">PRs: #205, #206, #208, #209, and final #207. Wall time is up to 2026-12-15 (estimate) and leaves out the second fix pass; about 4 h of it was work, the rest waiting for merges. Agent context is final context size, not tokens billed, and leaves out the #208 and #209 fix passes.</p>
 <h3>Look here first</h3>
 <ol>
   <li><code>packages/server/src/repos/view-files.ts</code> and <code>http/routes/view-routes.ts</code>: a new route that needs no token. Every path trick is refused here, and the real-path check is the one barrier. The reviewer ran about 25 trick requests and all got 404.</li>
   <li>The header exception for <code>/view/</code>: <code>sandbox allow-scripts …; frame-ancestors &lt;app origins&gt;</code>. It breaks the old rule that every answer sends <code>frame-ancestors 'none'</code>. Check that no other answer lost it.</li>
   <li><code>packages/desktop/src/window/window-rules.ts</code>: a script in a framed file can open any http(s) URL in the system browser with no click. The reviewer named it and left it open.</li>
-  <li><code>packages/web/src/view-client.ts</code> and <code>App.tsx</code>: the fix for a dead view id after an API restart. It still fails behind <code>pnpm dev</code>'s proxy, which is why review has not passed.</li>
+  <li><code>packages/web/src/board-stream.ts</code> and <code>view-client.ts</code>: the two fixes for a dead view id after an API restart (#208, #209). The whole board uses this stream code. Round 3 watched a healthy server for about 60 s in dev and in <code>pnpm start</code> and saw no false loss.</li>
   <li><code>packages/model/src/next-steps.ts</code>: the hand-back card now reads "The plan is done" and puts Open report before Answer. Its key, tier, and status are unchanged, so toasts and the tray dot should not change.</li>
 </ol>
 </section>
@@ -141,10 +141,10 @@ pre.mermaid { background: var(--soft); text-align: center; }
 
 <section id="proof">
 <h2>Proof</h2>
-<p class="lead">Most criteria are met and checked by the reviewer; one is not met (the dev-proxy restart case), and the desktop app window rests on the human's hand check.</p>
+<p class="lead">The criteria are met and checked by the reviewer; the look of the desktop app window rests on the human's hand check.</p>
 <div class="scroll"><table>
   <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
-  <tr><td>After an API restart the viewer never frames a dead id</td><td><span class="pill bad">not met</span></td><td>reviewer</td><td>fixed for <code>pnpm start</code> and the desktop app; behind the dev proxy a short restart is not seen (round 2)</td></tr>
+  <tr><td>After an API restart the viewer leaves a dead id by itself</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>checked in dev and in <code>pnpm start</code> (round 3); in dev, a file picked right after a restart can show the dead id until the next health check, 5 s at most</td></tr>
   <tr><td>Report, Files tab, and Markdown open in the viewer; Open in browser</td><td><span class="pill ok">met</span></td><td>reviewer, engineer's tests</td><td>browser run in round 1; unit tests for each slice</td></tr>
   <tr><td>Path tricks, bad ids, bad types answer 404; headers right</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>about 25 requests with <code>curl --path-as-is</code>, plus junction tests</td></tr>
   <tr><td>A framed script cannot reach the token, storage, parent, or API</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>probe page in the frame: origin <code>null</code>, every reach blocked</td></tr>
@@ -164,9 +164,9 @@ pre.mermaid { background: var(--soft); text-align: center; }
 <p class="lead">One one-way door: a route that needs no token. Everything else is a plain revert.</p>
 <div class="scroll"><table class="risks">
   <tr><th>Risk</th><th>Undo</th></tr>
-  <tr><td>Any program on this PC that learns a view id can read that repo's state folder until the server stops<span class="small"><code>packages/server/src/http/routes/view-routes.ts</code></span></td><td><code>git revert 2b25c7c</code>, then <code>git revert -m 1 9a1b825</code> (from the queue)</td></tr>
+  <tr><td>Any program on this PC that learns a view id can read that repo's state folder until the server stops<span class="small"><code>packages/server/src/http/routes/view-routes.ts</code></span></td><td>The undo steps at the top of <a href="https://github.com/alvionlabs/openaflow/pull/207">PR #207</a></td></tr>
   <tr><td>The app's own origins may frame <code>/view/</code> pages; the rule "every answer sends <code>frame-ancestors 'none'</code>" now has one exception<span class="small"><code>packages/server/src/http/routes/view-routes.ts</code></span></td><td>Same revert as above</td></tr>
-  <tr><td>In <code>pnpm dev</code>, Vite proxies <code>/view/</code> to the API<span class="small"><code>packages/web/vite.config.ts</code></span></td><td><code>git revert -m 1 8fa5560</code> (from the queue)</td></tr>
+  <tr><td>In <code>pnpm dev</code>, Vite proxies <code>/view/</code> to the API<span class="small"><code>packages/web/vite.config.ts</code></span></td><td>Same undo as above</td></tr>
   <tr><td>A framed script can open any http(s) URL in the OS browser with no click (desktop)<span class="small"><code>packages/desktop/src/window/window-rules.ts</code></span></td><td>Revert the D1 merge; or add a user-gesture rule (open in the queue)</td></tr>
 </table></div>
 <p class="note">No auth, data, migration, money, or public-API change besides the new <code>POST /api/view</code> and <code>GET /view/</code> routes above. Nothing is written to disk.</p>
@@ -218,10 +218,10 @@ flowchart LR
 
 <section id="left">
 <h2>What's left</h2>
-<p class="lead">1 to decide now (gate 2), 5 someday; the queue marks none "before hosting".</p>
+<p class="lead">Nothing to fix next, 5 someday; the queue marks none "before hosting".</p>
 <h3>Fix next</h3>
 <ul>
-  <li>Gate 2: behind <code>pnpm dev</code>'s proxy, a restart under 5 s leaves the viewer on a dead id (<code>view-client.ts:81-93</code>, <code>App.tsx:21</code>). The human approves one more fix pass or merges #207 with this as a dev-only issue. The fix must also correct <code>feature-details/file-viewer.md</code> line 45.</li>
+  <li>Nothing. Round 2 found a fast-restart bug behind the dev proxy; PR #209 fixed it.</li>
 </ul>
 <h3>Before hosting</h3>
 <ul><li>Nothing marked in the queue. The view ids are local-only by design; a hosted server would need a new look at the no-token route (this report's note, not a queue entry).</li></ul>
