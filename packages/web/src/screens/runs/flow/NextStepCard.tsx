@@ -3,7 +3,8 @@ import { rowSessions, shownSession, type BoardRepo, type ResumeResult, type RunS
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
-import { Icon } from '../../../theme/icons.tsx'
+import { FileText } from 'lucide-react'
+import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { AnswerForm } from '../waiting/AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, formView, type AnswerState } from '../waiting/answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
@@ -11,15 +12,23 @@ import { cardButtons, cardTerminal, codeParts, type NextItem } from './next-step
 import { NewSessionForm, useNewSession } from '../sessions/NewSessionForm.tsx'
 import { TYPE_UNKNOWN, TYPED } from '../sessions/new-session-flow.ts'
 import { answerNote } from '../waiting/queue-view.ts'
-import { ReplyPanel } from '../waiting/ReplyPanel.tsx'
+import { PRIMARY_MARK, ReplyPanel } from '../waiting/ReplyPanel.tsx'
 import { INITIAL_RESOLVE, createResolveFlow, triageTarget, type ResolveState } from '../waiting/resolve-flow.ts'
 import type { ResumeWord } from '../repo-actions/resume-flow.ts'
-import { EMPTY_LOG, cardPanel, focusAfterMerge, holdEndsIn, logCard, logHoldEnd, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
+import { EMPTY_LOG, FOCUS_PRIMARY, cardPanel, focusAfterMerge, type FocusRoot, holdEndsIn, logCard, logHoldEnd, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
 import { TriageButton, TriageError, TriageLine } from '../waiting/Triage.tsx'
 import { nextStatus } from '../runs-view.ts'
 import './next-step.css'
 
 type Props = { repo: BoardRepo; run: RunSummary; card: NextItem }
+
+/**
+ * The card as `focusAfterMerge` reads it. Its `FOCUS_PRIMARY` names the old `.btn.primary`, which the stock Button
+ * has not, so that one selector finds the marked button instead.
+ */
+export function cardFocusRoot(card: HTMLElement | null): FocusRoot | null {
+  return card && { querySelector: (selector) => card.querySelector<HTMLElement>(selector === FOCUS_PRIMARY ? `button[${PRIMARY_MARK}]:not(:disabled)` : selector) }
+}
 
 /**
  * The Next step card: its label, status, title, detail and one action. Answer and Merge open their
@@ -99,11 +108,12 @@ export function NextStepCard({ repo, run, card }: Props) {
   const acts = buttons.length > 0 && (
     <div className="inplace-actions next-acts">
       {buttons.map((b) => {
-        const cls = `btn${b.small ? ' sm' : ''}${b.primary ? ' primary' : ''}`
+        const mark = b.primary ? { [PRIMARY_MARK]: '' } : {}
+        const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
         if (b.kind === 'report') {
           return (
-            <a key="report" className={`${cls} lead`} href={b.href}>
-              <Icon name="document" />
+            <a key="report" className={buttonVariants(look)} href={b.href}>
+              <FileText data-icon="inline-start" />
               Open report
             </a>
           )
@@ -111,40 +121,40 @@ export function NextStepCard({ repo, run, card }: Props) {
         if (b.kind === 'answer' && a.kind === 'answer') {
           return (
             <Fragment key="answer">
-              <button
+              <Button
                 ref={answerButton}
-                className={cls}
-                type="button"
+                {...look}
+                {...mark}
                 aria-expanded={answerLine === a.line}
                 disabled={saving}
                 onClick={() => answerFlow.open({ repoId: a.repoId, line: a.line, ...(card.entry ? { entry: card.entry.text } : {}) })}
               >
                 Answer
-              </button>
+              </Button>
               {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size={b.small ? 'sm' : 'md'} />}
             </Fragment>
           )
         }
         if (b.kind === 'merge' && a.kind === 'merge') {
           return (
-            <button
+            <Button
               key="merge"
               id={mergeButtonId(a.number)}
-              className={cls}
-              type="button"
+              {...look}
+              {...mark}
               aria-expanded={merge.kind !== 'idle' && merge.target.number === a.number}
               disabled={merge.kind === 'merging'}
               onClick={() => mergeFlow.open({ repoId: a.repoId, number: a.number })}
             >
               Merge
-            </button>
+            </Button>
           )
         }
         if (b.kind === 'open-terminal') {
           return (
-            <button key="terminal" className={cls} type="button" onClick={() => requestTab('terminal')}>
+            <Button key="terminal" {...look} {...mark} onClick={() => requestTab('terminal')}>
               Open terminal
-            </button>
+            </Button>
           )
         }
         return null
@@ -200,7 +210,7 @@ export function NextStepCard({ repo, run, card }: Props) {
       {/* A failed Close or Keep stays under the card, even after the Board moves the card on. */}
       <TriageError state={resolve} flow={resolveFlow} />
       {merge.kind !== 'idle' && (
-        <MergeConfirm state={merge} flow={mergeFlow} label={`PR #${merge.target.number}`} returnFocus={() => focusAfterMerge(cardRef.current, document)} />
+        <MergeConfirm state={merge} flow={mergeFlow} label={`PR #${merge.target.number}`} returnFocus={() => focusAfterMerge(cardFocusRoot(cardRef.current), document)} />
       )}
     </>
   )

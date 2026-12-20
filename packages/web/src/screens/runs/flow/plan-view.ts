@@ -10,7 +10,7 @@ export type Segment = 'done' | 'current' | 'rest'
 /** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; empty for a repo row, whose title is the repo. */
 export type RunHeader = { title: string; meta: string; segments: Segment[]; wave?: string }
 
-/** The SVG mark of each state (names in theme/icons.tsx). */
+/** The SVG mark of each state (Flow.tsx maps each to a Lucide icon). */
 export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
 /** `optional`: a step that only runs if an earlier one fails (Fix pass); the line into it is dashed. */
 export type FlowStep = { key: string; label: string; detail: string; state: StepState; word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }

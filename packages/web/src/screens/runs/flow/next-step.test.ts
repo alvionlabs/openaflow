@@ -5,6 +5,7 @@ import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRu
 import { loadFixture } from '@openaflow/model/testing'
 import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, gateTitle, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
+import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { menuRepo } from '../sessions/new-session-flow.ts'
 import { NextStepCard } from './NextStepCard.tsx'
 
@@ -858,16 +859,23 @@ describe('open report', () => {
     // The card draws that order: the link to the report, with the document icon, then Answer; Merge, then the link;
     // a reply's panel, then the link.
     const html = (repo: BoardRepo, card: NextItem) => renderToStaticMarkup(createElement(NextStepCard, { repo, run: runOf(repo), card }))
-    const link = `<a class="btn sm primary lead" href="${REPORT}"><svg`
+    const reportLink = (page: string) => elementsIn(page, 'a').find((l) => l.text === 'Open report')!
     const handBackHtml = html(chess([manual, withReport, onlyQueue(DONE)]), handBack)
-    expect(handBackHtml).toContain(link)
-    expect(handBackHtml).toMatch(/Open report<\/a><button class="btn sm" type="button" aria-expanded="false">Answer<\/button>/)
-    expect(handBackHtml.match(/<svg[^>]*>(.*?)<\/svg>Open report/)?.[1]).toBe('<path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z"></path><path d="M6.5 8h4M6.5 10.5h4"></path>')
+    // A link, not a button, with the document icon first; it is the one primary part on the hand-back card.
+    expect(reportLink(handBackHtml).attrs['href']).toBe(REPORT)
+    expect(reportLink(handBackHtml).html).toMatch(/^<svg[^>]*data-icon="inline-start"/)
+    expect(primaryIn(handBackHtml)).toEqual(['Open report'])
+    expect(buttonsIn(handBackHtml).map((b) => b.name)).toEqual(['Answer'])
+    expect(handBackHtml.indexOf('Open report')).toBeLessThan(handBackHtml.indexOf('>Answer<'))
     const mergeHtml = html(chess([manual, withReport], { prs: [gh(80, 'open')] }), merge)
-    expect(mergeHtml).toMatch(new RegExp(`>Merge</button><a class="btn sm lead" href="${REPORT.replace(/[/#.]/g, '\\$&')}"><svg`))
+    expect(reportLink(mergeHtml).attrs['href']).toBe(REPORT)
+    expect(primaryIn(mergeHtml)).toEqual(['Merge'])
+    expect(mergeHtml.indexOf('>Merge<')).toBeLessThan(mergeHtml.indexOf('Open report'))
     const replyHtml = html(chess([manual, withReport], { agents: [engineer()] }), reply)
     expect(replyHtml.indexOf('Open report')).toBeGreaterThan(replyHtml.lastIndexOf('reply-panel'))
-    expect(replyHtml).toContain(`<a class="btn sm lead" href="${REPORT}">`)
+    expect(reportLink(replyHtml).attrs['href']).toBe(REPORT)
+    // No card has two primary parts.
+    for (const page of [handBackHtml, mergeHtml, replyHtml]) expect(primaryIn(page).length).toBeLessThanOrEqual(1)
 
     // No report: the buttons are today's, each primary at full size.
     const plain = steps(chess([manual, onlyQueue(DONE, T1_BLOCKED)])).card
