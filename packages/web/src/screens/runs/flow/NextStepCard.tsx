@@ -16,20 +16,12 @@ import { answerNote } from '../waiting/queue-view.ts'
 import { PRIMARY_MARK, ReplyPanel } from '../waiting/ReplyPanel.tsx'
 import { INITIAL_RESOLVE, createResolveFlow, triageTarget, type ResolveState } from '../waiting/resolve-flow.ts'
 import type { ResumeWord } from '../repo-actions/resume-flow.ts'
-import { EMPTY_LOG, FOCUS_PRIMARY, cardPanel, focusAfterMerge, type FocusRoot, holdEndsIn, logCard, logHoldEnd, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
+import { EMPTY_LOG, cardPanel, focusAfterMerge, holdEndsIn, logCard, logHoldEnd, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
 import { TriageButton, TriageError, TriageLine } from '../waiting/Triage.tsx'
 import { nextStatus } from '../runs-view.ts'
 import './next-step.css'
 
 type Props = { repo: BoardRepo; run: RunSummary; card: NextItem }
-
-/**
- * The card as `focusAfterMerge` reads it. Its `FOCUS_PRIMARY` names the old `.btn.primary`, which the stock Button
- * has not, so that one selector finds the marked button instead.
- */
-export function cardFocusRoot(card: HTMLElement | null): FocusRoot | null {
-  return card && { querySelector: (selector) => card.querySelector<HTMLElement>(selector === FOCUS_PRIMARY ? `button[${PRIMARY_MARK}]:not(:disabled)` : selector) }
-}
 
 /**
  * The Next step card: its label, status, title, detail and one action. Answer and Merge open their
@@ -212,7 +204,7 @@ export function NextStepCard({ repo, run, card }: Props) {
       {/* A failed Close or Keep stays under the card, even after the Board moves the card on. */}
       <TriageError state={resolve} flow={resolveFlow} />
       {merge.kind !== 'idle' && (
-        <MergeConfirm state={merge} flow={mergeFlow} label={`PR #${merge.target.number}`} returnFocus={() => focusAfterMerge(cardFocusRoot(cardRef.current), document)} />
+        <MergeConfirm state={merge} flow={mergeFlow} label={`PR #${merge.target.number}`} returnFocus={() => focusAfterMerge(cardRef.current, document)} />
       )}
     </>
   )

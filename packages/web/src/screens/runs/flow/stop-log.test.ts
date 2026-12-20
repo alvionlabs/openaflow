@@ -8,7 +8,7 @@ import type { ActionReply } from '../../../actions-client.ts'
 import { createMergeFlow, type Post } from '../repo-actions/merge-flow.ts'
 import type { NextItem } from './next-step.ts'
 import { NOT_LOGGED, createResumeFlow, startedText } from '../repo-actions/resume-flow.ts'
-import { cardFocusRoot, NextStepCard } from './NextStepCard.tsx'
+import { NextStepCard } from './NextStepCard.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { ReplyPanel } from '../waiting/ReplyPanel.tsx'
 import { EMPTY_LOG, FOCUS_PRIMARY, SEND_HOLD_MS, cardPanel, holdEndsIn, logCard, logHoldEnd, FOCUS_TITLE, focusAfterMerge, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
@@ -314,14 +314,17 @@ describe('stop log', () => {
     const run: RunSummary = { repoId: 'r', repo: 'r', plan: 'alpha', where: '', state: 'needs-you' }
     const dom = renderDom(createElement(NextStepCard, { repo, run, card: mergeCard(78) }))
     const merge = dom.getByRole('button', { name: 'Merge' })
+    const card = dom.container.querySelector('section')
+    // The selector itself finds the stock Button: no map in between.
+    expect(card!.querySelector(FOCUS_PRIMARY)).toBe(merge)
     ;(document.activeElement as HTMLElement | null)?.blur()
     expect(document.activeElement).toBe(document.body)
-    focusAfterMerge(cardFocusRoot(dom.container.querySelector('section')), document)
+    focusAfterMerge(dom.container.querySelector('section'), document)
     expect(document.activeElement).toBe(merge)
     // Turned off, it never takes focus: the title does.
     merge.setAttribute('disabled', '')
     ;(document.activeElement as HTMLElement | null)?.blur()
-    focusAfterMerge(cardFocusRoot(dom.container.querySelector('section')), document)
+    focusAfterMerge(dom.container.querySelector('section'), document)
     expect(document.activeElement).toBe(dom.getByRole('heading', { name: 'Merge PR #78' }))
   })
 
@@ -330,7 +333,7 @@ describe('stop log', () => {
     const run: RunSummary = { repoId: 'r', repo: 'r', plan: 'alpha', where: '', state: 'needs-you' }
     const dom = renderDom(createElement(NextStepCard, { repo, run, card: replyCard('continue') }))
     ;(document.activeElement as HTMLElement | null)?.blur()
-    focusAfterMerge(cardFocusRoot(dom.container.querySelector('section')), document)
+    focusAfterMerge(dom.container.querySelector('section'), document)
     expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Continue' }))
   })
 })
