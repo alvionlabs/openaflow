@@ -766,3 +766,11 @@ Two old color names are not stock, for now:
 - `--danger` in light stays `#b81d25`, not `--destructive`. The stock red is about 3.7:1 on the old menu's red tint.
 
 Consequences: both exceptions go with their old rules. Muted text on a `--muted` or `--accent` fill is about 4.35:1 in light, so text on those fills uses `--foreground`. `contrast.test.ts` keeps the palette and 4.5:1. The tests that read screen CSS are gone, so compare screens by eye after a CSS change.
+
+## 2026-12-20 — shadcn look picks after sprint 1 (human)
+Context: the human looked at sprint `shadcn-base` in the desktop app and took both recommendations (plan `shadcn-migration`).
+Decision:
+- **Log tab blocks in light:** no fill and no border ([choices](design-drafts/shadcn-log-blocks-choices.html), pick a).
+- **Keyboard focus in menus:** only the gray fill, as stock shadcn menus have. No ring on a menu item.
+- **Build for easy rewriting:** "do the way that it's easier to rewrite in plan 2 because if something goes off we will eventually improve it". In sprint `shadcn-controls`, use the stock component as it ships. Do not add custom values or wrappers to make it fit an old layout exactly. A small misfit in an old layout is accepted until plan 2. Broken behavior, unreadable text, or sideways scroll is not.
+Consequences: the viewer's dropdown loses its ring in `shadcn-controls`. Plan 2 fixes the misfits with the layouts.

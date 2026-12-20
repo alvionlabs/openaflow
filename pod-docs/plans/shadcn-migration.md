@@ -4,8 +4,6 @@ _Generated: 2026-12-19 · Status: active_
 
 Port base: 3500
 
-<!-- autopilot-run: started=2026-12-20T03:55:59Z sprints=1 waves=2 -->
-
 ## Goal
 Move `packages/web` from hand-built controls and CSS to stock shadcn components on Base UI, styled with Tailwind classes. This is plan 1 of 2. It sets up the base, rebuilds the file viewer's file list, and replaces every shared control on every screen. Plan 2 moves the screen layouts and deletes the rest of the old CSS.
 
@@ -89,7 +87,7 @@ sequenceDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | shadcn-base | Set up Tailwind, the theme, and the DOM tests beside the old CSS, and rebuild the viewer's file list as the first user | done | — |
-| shadcn-controls | Replace every shared control and icon on every screen, then delete their old CSS and update `DESIGN.md` | planned | shadcn-base |
+| shadcn-controls | Replace every shared control and icon on every screen, then delete their old CSS and update `DESIGN.md` | active | shadcn-base |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
@@ -111,6 +109,8 @@ The human, 2026-12-19: "let's do Nova".
   - 2026-10-28 (look): pure black, the blue focus ring, and "status colors are never text". States stay a dot plus a word in normal text. Destructive text uses shadcn's own color.
   - The `DESIGN.md` rules for button ink balance, icon padding, our button classes, and the red focus ring. shadcn's own styles replace them.
 - **`DESIGN.md` keeps its behavior and layout rules:** one place per error, no early submit, focus on Cancel for a removal, and the centered main column. It gains one rule: use a stock Tailwind class first, and give a reason for a custom value.
+- **Easy to rewrite in plan 2** (human, 2026-12-20): use stock components as they ship, with no custom values to fit an old layout. A small misfit waits for plan 2; broken behavior does not ([decisions.md](../decisions.md#2026-12-20--shadcn-look-picks-after-sprint-1-human)).
+- **Menu focus** (human, 2026-12-20): only the gray fill, with no ring.
 - **Keyboard:** menus and tabs take shadcn's arrow keys. In a menu, Tab no longer moves between items.
 - **Dialogs keep our rules:** Escape and a press outside do nothing while busy, a removal opens with focus on Cancel, and focus returns to the button that opened the dialog.
 - **Viewer groups:** all open at first. The app remembers closed groups per browser, for all runs. The open file's group always starts open.
