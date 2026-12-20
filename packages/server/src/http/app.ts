@@ -1,4 +1,5 @@
 import type { AgentTimeline, Board } from '@openaflow/model'
+import { randomUUID } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
@@ -8,10 +9,18 @@ import { AGENT_ID } from '../board/agent-timeline.ts'
 import { actionGuard, readGuard, requestGuard } from './guard.ts'
 import type { AddRepoError } from '../repos/repos-config.ts'
 import { createToolRoutes, type ToolRoutesDeps } from './routes/tool-routes.ts'
+import { createViewRoutes } from './routes/view-routes.ts'
+import type { ViewLinks } from './view-links.ts'
 
 export const PING_MS = 15_000
 /** The largest request body `/api/actions/*` and `POST /api/repos` take. Every real one is under 1 KB. */
 export const BODY_LIMIT = 64 * 1024
+
+/**
+ * The header of `GET /api/health` that names this server start, so the page can notice a restart that no check saw
+ * fail. Its own random value, never from the token or a view id, and no route takes it: the route needs no token.
+ */
+export const START_HEADER = 'X-OpenAFlow-Start'
 
 /** Where the routes get the Board. The board watcher is one. */
 export type BoardSource = {
@@ -45,6 +54,11 @@ export type AppDeps = {
   screens?: Hono | undefined
   /** `GET /api/settings` (`createSettingsRead`), mounted at /api/settings behind the read guard. With none: 404. */
   settings?: Hono | undefined
+  /**
+   * The view ids (`createViewLinks`), one map per server start, so every app built from it keeps its ids. With it,
+   * `POST /api/view` (behind the action guard) and `GET /view/*` (no token) exist, before the web app. With none: 404.
+   */
+  views?: ViewLinks | undefined
 }
 
 /**
@@ -90,6 +104,8 @@ export function createApp(deps: AppDeps): Hono {
   app.use('/api/actions/*', limit, guard)
   // Adding a repo makes the board read its files and run gh in it, so it's guarded like an action.
   app.use('/api/repos', limit, guard)
+  // A view id lets any program read a state folder until the server stops: only the app's own page may ask for one.
+  app.use('/api/view', limit, guard)
   if (deps.actions) app.route('/api/actions', deps.actions)
   if (deps.tools) {
     app.use('/api/tools', readGuard({ ports: deps.ports, token: deps.token }))
@@ -105,7 +121,10 @@ export function createApp(deps: AppDeps): Hono {
     app.use('/api/settings', readGuard({ ports: deps.ports, token: deps.token }))
     app.route('/api/settings', deps.settings)
   }
-  app.get('/api/health', (c) => c.json({ ok: true }))
+  // One app is built per server start (start-server.ts), so this is one id per start.
+  const startId = randomUUID()
+  // In a header: checks outside the page compare the body exactly.
+  app.get('/api/health', (c) => c.json({ ok: true }, 200, { [START_HEADER]: startId }))
 
   if (deps.guardReads) {
     // The Board and the transcripts tell what the human works on: only the app's own page may read them.
@@ -168,6 +187,8 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ path: result.path, openaflow, podDocs }, 201)
   })
 
+  // Before the web app: every `/view` path is answered here, so none falls through to the page.
+  if (deps.views) app.route('/', createViewRoutes({ board: () => deps.source.board(), links: deps.views, ports: deps.ports }))
   if (deps.web) app.route('/', deps.web)
   // In dev no web app is mounted: an unknown path is JSON, as web-app.ts answers /api/* in production.
   app.notFound((c) => c.json({ error: 'not found' }, 404))

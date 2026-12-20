@@ -15,6 +15,7 @@ import { BarMenu } from './header/BarMenu.tsx'
 import { Flow } from './flow/Flow.tsx'
 import { Chip } from './Chip.tsx'
 import { elsewhere } from './header/elsewhere.ts'
+import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { NextStepCard } from './flow/NextStepCard.tsx'
 import { WorkflowContext } from './sessions/NewSessionForm.tsx'
@@ -48,7 +49,7 @@ import { RunsList } from './list/RunsList.tsx'
 import { SideHandle } from './list/SideHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
-import { readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { hasFilesTab, readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
@@ -91,7 +92,7 @@ function pageStorage(): TabStorage | undefined {
   }
 }
 
-const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', terminal: 'Terminal' }
+const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
 export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
@@ -123,9 +124,10 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // The row's hosted session (the one the Next step card reads), and its Terminal tab: desktop app only.
   const rowSession = repo && selected ? shownSession(rowSessions(repo, selected.plan, now)) : undefined
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
-  const tabs = tabsFor({ terminal })
+  const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
+  const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const shown = shownTab(stored, { view, terminal })
+  const shown = shownTab(stored, { view, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
@@ -414,6 +416,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                         actions={board.actions ?? []}
                       />
                     )}
+                    {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
                     {shown === 'terminal' && rowSession && (
                       <TerminalTab
                         key={runKey}

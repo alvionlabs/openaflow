@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp, type AppDeps, type BoardSource } from './app.ts'
 import { createBoardService } from '../board/board-service.ts'
 import { createSessionToken } from './session-token.ts'
+import { createViewLinks } from './view-links.ts'
 import { createWebApp } from './web-app.ts'
 import type { GhReader } from '../github/gh.ts'
 import { normalizeRepoPath } from '../repos/repo-paths.ts'
@@ -466,6 +467,37 @@ describe('guard on every route', () => {
     expect(await res.json()).toEqual({ ok: true })
   })
 
+  test('the health answer names this server start: the same id for its life, another after a restart', async () => {
+    const id = async (app: Hono) => (await app.request('/api/health', { headers: HOST })).headers.get('x-openaflow-start')
+    const app = fakeApp()
+    const first = await id(app)
+    expect(first).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+    expect(await id(app)).toBe(first)
+    // A restart builds the app again, here with the same token.
+    const next = await id(fakeApp())
+    expect(next).toMatch(/^[0-9a-f-]{36}$/)
+    expect(next).not.toBe(first)
+  })
+
+  test('the start id opens nothing: it is no token and no view id', async () => {
+    const app = createApp({
+      ports: [API, WEB],
+      token: TOKEN,
+      guardReads: true,
+      source: fakeSource().source,
+      addRepo: async () => ({ error: 'not a directory' }),
+      timeline: noTimeline,
+      views: createViewLinks(),
+    })
+    const start = (await app.request('/api/health', { headers: HOST })).headers.get('x-openaflow-start') ?? ''
+    expect(start).not.toBe('')
+    expect((await app.request('/api/board', { headers: { ...HOST, 'x-openaflow-token': TOKEN } })).status).toBe(200)
+    expect((await app.request('/api/board', { headers: { ...HOST, 'x-openaflow-token': start } })).status).toBe(403)
+    for (const id of [start, start.replaceAll('-', '')]) {
+      expect((await app.request(`/view/${id}/plans/x.md`, { headers: HOST })).status).toBe(404)
+    }
+  })
+
   test('unknown route returns 404', async () => {
     const app = fakeApp()
     expect((await app.request('/api/nope', { headers: HOST })).status).toBe(404)
@@ -778,6 +810,33 @@ describe('web seam', () => {
       const page = await app.request('/', { headers: HOST })
       expect(page.status).toBe(200)
       expect(await page.text()).toContain(TOKEN)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('framing stays off elsewhere', () => {
+  test('with the view route mounted, the page and an /api/ 404 still refuse framing in production', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'openaflow-app-frame-')))
+    try {
+      await writeFile(join(root, 'index.html'), '<html><head></head><body>page</body></html>')
+      const web = await createWebApp({ dir: root, token: TOKEN })
+      const app = createApp({
+        ports: [API],
+        token: TOKEN,
+        source: fakeSource().source,
+        addRepo: async () => ({ error: 'not a directory' }),
+        timeline: noTimeline,
+        web,
+        views: createViewLinks(),
+      })
+      for (const path of ['/', '/some/page', '/api/nope', '/viewer']) {
+        const res = await app.request(path, { headers: HOST })
+        expect(res.headers.get('content-security-policy'), path).toBe("frame-ancestors 'none'")
+        expect(res.headers.get('x-frame-options'), path).toBe('DENY')
+      }
+      expect((await app.request('/api/nope', { headers: HOST })).status).toBe(404)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
