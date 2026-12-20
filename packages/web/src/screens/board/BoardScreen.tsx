@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type CSSProperties } from 'react'
 import type { BoardRepo } from '@openaflow/model'
 import { hashFor } from '../../selection.ts'
+import { Toggle } from '../../components/ui/Toggle.tsx'
 import { Chip } from '../runs/Chip.tsx'
 import { DocTitle } from '../runs/DocTitle.tsx'
 import { EngineerView } from '../engineer/EngineerView.tsx'
@@ -94,15 +95,16 @@ export function BoardScreen({ repo, plan, slice, now }: Props) {
           {filterState.ORDER.map((s) => {
             const chip = cardChip(s)
             return (
-              <button
+              <Toggle
                 key={s}
-                type="button"
+                variant="outline"
+                size="sm"
                 className={`chip ${chip.cls} wb-filter`}
-                aria-pressed={filterState.isOn(filters, s)}
-                onClick={() => setPicked(filterState.toggle(filters, s))}
+                pressed={filterState.isOn(filters, s)}
+                onPressedChange={() => setPicked(filterState.toggle(filters, s))}
               >
                 {chip.label} <span className="mono">{board.counts[s]}</span>
-              </button>
+              </Toggle>
             )
           })}
         </div>
