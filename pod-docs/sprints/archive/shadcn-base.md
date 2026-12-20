@@ -144,8 +144,10 @@ _From plan: pod-docs/plans/shadcn-migration.md · Slug: shadcn-base · Status: a
 - **Slice log:**
   - `L1: top · medium · test-first partly — the terminal and tray tests were green on the base, proven by red checks · runtime the built app, pnpm dev, and the real Electron app; 130 before-and-after screen pairs · 5 NOTEs · time lost none`
   - `V1: top · medium · test-first partly — the real-app dropdown test came after the code, proven by red checks · runtime pnpm dev, the built app, and the real Electron app · 3 NOTEs · time lost none`
-  - No wave fix and no stall
+  - Fix after the sprint's first CI run, [PR #214](https://github.com/alvionlabs/openaflow/pull/214): the `viewer dropdown` test reloaded the page with no `claude`, so CI showed the setup check. The test now has a stand-in file. No stall
+- **Sprint CI:** [PR #213](https://github.com/alvionlabs/openaflow/pull/213), a draft now closed — all four jobs pass on Windows and Linux, on `b41cfe90`
 - **For the next sprint:**
+  - A desktop test that loads the page again needs `OPENAFLOW_CLAUDE_BIN` set to a stand-in file. CI has no `claude`, and the app then shows the setup check. To see it here, point that variable at a path that does not exist.
   - After a web-only change, run `pnpm build` before `pnpm test:electron`: the server serves a copy of the page.
   - Pick one focus look for all menus (queue, V1). `DropdownMenuLinkItem` in `components/ui/DropdownMenu.tsx` shows the ring and the fill.
   - New `.css` files land in the `old` layer, so style new parts with classes.
