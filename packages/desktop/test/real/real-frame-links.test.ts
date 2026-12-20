@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -33,6 +33,17 @@ async function settle(ok: () => Promise<boolean>, ms: number): Promise<void> {
 
 const LONG = 'demo-a-long-draft-name-that-does-not-fit-in-one-row-of-the-menu-at-the-smallest-window-size-of-the-app-so-it-is-cut.html'
 
+/**
+ * A file the server's tool finder takes as `claude`; nothing runs it. Without one, a machine with no `claude`, such as
+ * CI, shows the setup check after a page load, not the viewer.
+ */
+function standInClaude(dir: string): string {
+  const file = join(dir, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+  writeFileSync(file, '')
+  chmodSync(file, 0o755)
+  return file
+}
+
 /** A repo with one active plan, `demo`, whose run has a report, two drafts, and its plan doc. */
 function makeRepo(dir: string): string {
   const repo = join(dir, 'demo-app')
@@ -58,7 +69,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
   let h: Harness | undefined
   let stub: Server | undefined
   let stubUrl = ''
-  let repoDir: string | undefined
+  let tempDir: string | undefined
   const stubHits: string[] = []
 
   beforeAll(async () => {
@@ -68,12 +79,13 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     })
     await new Promise<void>((resolve) => stub!.listen(0, '127.0.0.1', resolve))
     stubUrl = `http://127.0.0.1:${(stub.address() as { port: number }).port}`
-    h = await launchHarness()
+    tempDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-viewer-')))
+    h = await launchHarness({ env: { OPENAFLOW_CLAUDE_BIN: standInClaude(tempDir) } })
   }, LAUNCH_MS + 10_000)
 
   afterAll(async () => {
     await h?.close()
-    if (repoDir !== undefined) await removeWithRetry(repoDir)
+    if (tempDir !== undefined) await removeWithRetry(tempDir)
     await new Promise<void>((resolve) => (stub ? stub.close(() => resolve()) : resolve()))
   }, 30_000)
 
@@ -159,8 +171,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
   test('viewer dropdown', async () => {
     const { app, page } = h!
-    repoDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-viewer-')))
-    const repo = makeRepo(repoDir)
+    const repo = makeRepo(tempDir!)
     const added = await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
     expect(added.status).toBe(201)
     await until('the plan on the Board', async () => (await getBoard(h!)).repos.some((r) => r.model.plans.some((p) => p.slug === 'demo')), RUN_MS)
