@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Board } from '@openaflow/model'
 import {
   createBoardStream,
+  FIRST_RETRY_MS,
   healthProbe,
   PROBE_EVERY_MS,
   PROBE_TIMEOUT_MS,
+  type Health,
   type StreamSource,
   type StreamState,
 } from './board-stream.ts'
@@ -198,7 +200,7 @@ describe('notices a dead server behind a proxy that keeps the stream open', () =
       },
       () => {},
       (s) => states.push(s),
-      { probe },
+      { probe: async () => ({ ok: await probe() }) },
     )
 
   it('a failed health probe while connected counts as an error', async () => {
@@ -276,7 +278,7 @@ describe('the health probe gives up on a hung request', () => {
   })
 
   it('a quick answer leaves no timer behind', async () => {
-    expect(await healthProbe((async () => new Response(null, { status: 200 })) as typeof fetch)).toBe(true)
+    expect(await healthProbe((async () => new Response(null, { status: 200 })) as typeof fetch)).toEqual({ ok: true })
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -297,5 +299,170 @@ describe('the health probe gives up on a hung request', () => {
     await vi.advanceTimersByTimeAsync(PROBE_EVERY_MS + PROBE_TIMEOUT_MS)
     expect(states.at(-1)).toBe('lost')
     expect(sources[0]!.closed).toBe(true)
+  })
+})
+
+describe('notices a restart that no check saw fail, by the start id', () => {
+  let sources: FakeSource[]
+  let states: StreamState[]
+  let health: Health
+  let calls: number
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sources = []
+    states = []
+    health = { ok: true, startId: 'a' }
+    calls = 0
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const open = (probe: () => Promise<Health>) =>
+    createBoardStream(
+      () => {
+        const s = new FakeSource()
+        sources.push(s)
+        return s
+      },
+      () => {},
+      (s) => states.push(s),
+      { probe },
+    )
+  const start = () =>
+    open(async () => {
+      calls += 1
+      return health
+    })
+  const sendBoard = async () => {
+    sources.at(-1)!.fire('board', JSON.stringify(board(1)))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const check = () => vi.advanceTimersByTimeAsync(PROBE_EVERY_MS)
+
+  it('a changed id on an open stream reports lost and reconnects, once', async () => {
+    start()
+    await sendBoard()
+    await check()
+    expect(states).toEqual(['connecting', 'live'])
+    health = { ok: true, startId: 'b' }
+    await check()
+    expect(states).toEqual(['connecting', 'live', 'lost'])
+    expect(sources[0]!.closed).toBe(true)
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS)
+    expect(sources).toHaveLength(2)
+    await sendBoard()
+    for (let i = 0; i < 3; i++) await check()
+    expect(states).toEqual(['connecting', 'live', 'lost', 'live'])
+    expect(sources).toHaveLength(2)
+  })
+
+  it('the first id and the same id are no restart', async () => {
+    start()
+    await sendBoard()
+    for (let i = 0; i < 3; i++) await check()
+    expect(calls).toBeGreaterThanOrEqual(3)
+    expect(states).toEqual(['connecting', 'live'])
+    expect(sources).toHaveLength(1)
+  })
+
+  it('a missing id is no restart, and the last known id stays the one to compare with', async () => {
+    health = { ok: true }
+    start()
+    await sendBoard()
+    await check()
+    health = { ok: true, startId: 'a' }
+    await check()
+    health = { ok: true }
+    await check()
+    health = { ok: true, startId: 'a' }
+    await check()
+    expect(states).toEqual(['connecting', 'live'])
+    health = { ok: true }
+    await check()
+    health = { ok: true, startId: 'b' }
+    await check()
+    expect(states).toEqual(['connecting', 'live', 'lost'])
+  })
+
+  it('a restart before the first timed check is noticed: the first board asks for the id at once', async () => {
+    start()
+    await sendBoard()
+    expect(calls).toBe(1)
+    // Later boards ask nothing: the timer does.
+    await sendBoard()
+    expect(calls).toBe(1)
+    health = { ok: true, startId: 'b' }
+    await check()
+    expect(states).toEqual(['connecting', 'live', 'lost'])
+  })
+
+  it('the same on a reconnect: a second restart before its first timed check is noticed', async () => {
+    start()
+    await sendBoard()
+    await check()
+    sources[0]!.fire('error')
+    health = { ok: true, startId: 'b' }
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS)
+    await sendBoard()
+    health = { ok: true, startId: 'c' }
+    await check()
+    expect(states).toEqual(['connecting', 'live', 'lost', 'live', 'lost'])
+  })
+
+  it('a loss the stream saw itself is reported once: the new id after it is no second restart', async () => {
+    start()
+    await sendBoard()
+    await check()
+    sources[0]!.fire('error')
+    health = { ok: true, startId: 'b' }
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS)
+    await sendBoard()
+    for (let i = 0; i < 3; i++) await check()
+    expect(states).toEqual(['connecting', 'live', 'lost', 'live'])
+    expect(sources).toHaveLength(2)
+  })
+
+  it('a changed id before any board also reports lost', async () => {
+    start()
+    await check()
+    health = { ok: true, startId: 'b' }
+    await check()
+    expect(states).toEqual(['connecting', 'lost'])
+  })
+
+  it("a check still open from a closed stream neither blocks nor sets the new stream's id", async () => {
+    const answers: ((h: Health) => void)[] = []
+    open(() => new Promise<Health>((r) => answers.push(r)))
+    await sendBoard()
+    sources[0]!.fire('error')
+    await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS)
+    await sendBoard()
+    expect(answers).toHaveLength(2)
+    answers[1]!({ ok: true, startId: 'b' })
+    await vi.advanceTimersByTimeAsync(0)
+    answers[0]!({ ok: true, startId: 'a' })
+    await check()
+    answers[2]!({ ok: true, startId: 'b' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states).toEqual(['connecting', 'live', 'lost', 'live'])
+  })
+
+  it('a late changed id after stop does nothing', async () => {
+    const answers: ((h: Health) => void)[] = []
+    const stream = open(() => new Promise<Health>((r) => answers.push(r)))
+    await sendBoard()
+    answers[0]!({ ok: true, startId: 'a' })
+    await check()
+    stream.stop()
+    answers[1]!({ ok: true, startId: 'b' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states).toEqual(['connecting', 'live'])
+  })
+
+  it('healthProbe reads the id from the X-OpenAFlow-Start header; with none or an empty one, no id', async () => {
+    const reply = (status: number, headers: Record<string, string>) => (async () => new Response('{"ok":true}', { status, headers })) as typeof fetch
+    expect(await healthProbe(reply(200, { 'X-OpenAFlow-Start': 'a' }))).toEqual({ ok: true, startId: 'a' })
+    expect(await healthProbe(reply(200, {}))).toEqual({ ok: true })
+    expect(await healthProbe(reply(200, { 'X-OpenAFlow-Start': '' }))).toEqual({ ok: true })
+    expect((await healthProbe(reply(500, {}))).ok).toBe(false)
   })
 })

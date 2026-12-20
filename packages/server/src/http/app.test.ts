@@ -467,6 +467,37 @@ describe('guard on every route', () => {
     expect(await res.json()).toEqual({ ok: true })
   })
 
+  test('the health answer names this server start: the same id for its life, another after a restart', async () => {
+    const id = async (app: Hono) => (await app.request('/api/health', { headers: HOST })).headers.get('x-openaflow-start')
+    const app = fakeApp()
+    const first = await id(app)
+    expect(first).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+    expect(await id(app)).toBe(first)
+    // A restart builds the app again, here with the same token.
+    const next = await id(fakeApp())
+    expect(next).toMatch(/^[0-9a-f-]{36}$/)
+    expect(next).not.toBe(first)
+  })
+
+  test('the start id opens nothing: it is no token and no view id', async () => {
+    const app = createApp({
+      ports: [API, WEB],
+      token: TOKEN,
+      guardReads: true,
+      source: fakeSource().source,
+      addRepo: async () => ({ error: 'not a directory' }),
+      timeline: noTimeline,
+      views: createViewLinks(),
+    })
+    const start = (await app.request('/api/health', { headers: HOST })).headers.get('x-openaflow-start') ?? ''
+    expect(start).not.toBe('')
+    expect((await app.request('/api/board', { headers: { ...HOST, 'x-openaflow-token': TOKEN } })).status).toBe(200)
+    expect((await app.request('/api/board', { headers: { ...HOST, 'x-openaflow-token': start } })).status).toBe(403)
+    for (const id of [start, start.replaceAll('-', '')]) {
+      expect((await app.request(`/view/${id}/plans/x.md`, { headers: HOST })).status).toBe(404)
+    }
+  })
+
   test('unknown route returns 404', async () => {
     const app = fakeApp()
     expect((await app.request('/api/nope', { headers: HOST })).status).toBe(404)
