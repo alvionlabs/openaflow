@@ -1,18 +1,17 @@
 # Sprint: shadcn controls
 
-_From plan: pod-docs/plans/shadcn-migration.md · Slug: shadcn-controls · Status: active · Generated: 2026-12-20_
+_From plan: pod-docs/plans/shadcn-migration.md · Slug: shadcn-controls · Status: archived · Generated: 2026-12-20_
 
-<!-- autopilot-run: started=2026-12-20T18:43:53Z sprints=0 waves=1 -->
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |
 |------|-------|-------|--------|----|--------|------------|------------|
-| 1 | K1 | The stock components, the shared dialog, and the New session and Add repo forms | shadcn-controls-K1 | — | pending | — | — |
-| 2 | S1 | Run screen shell: sidebar, run header, both ⋯ menus, theme, and tabs | shadcn-controls-S1 | — | pending | — | K1 |
-| 2 | R1 | Run screen content: flow, Next step card, Waiting, Reply, Merge, and the stop bar | shadcn-controls-R1 | — | pending | — | K1 |
-| 2 | P1 | Other screens: settings, setup, viewer, wave board, and engineer view | shadcn-controls-P1 | — | pending | — | K1 |
-| 3 | Z1 | Delete the old control CSS and icons, and rewrite `DESIGN.md` and the docs | shadcn-controls-Z1 | — | pending | — | S1, R1, P1 |
+| 1 | K1 | The stock components, the shared dialog, and the New session and Add repo forms | shadcn-controls-K1 | [merged](https://github.com/alvionlabs/openaflow/pull/215) | done | medium | — |
+| 2 | S1 | Run screen shell: sidebar, run header, both ⋯ menus, theme, and tabs | shadcn-controls-S1 | [merged](https://github.com/alvionlabs/openaflow/pull/216) | done | medium | K1 |
+| 2 | R1 | Run screen content: flow, Next step card, Waiting, Reply, Merge, and the stop bar | shadcn-controls-R1 | [merged](https://github.com/alvionlabs/openaflow/pull/216) | done | medium | K1 |
+| 2 | P1 | Other screens: settings, setup, viewer, wave board, and engineer view | shadcn-controls-P1 | [merged](https://github.com/alvionlabs/openaflow/pull/216) | done | medium | K1 |
+| 3 | Z1 | Delete the old control CSS and icons, and rewrite `DESIGN.md` and the docs | shadcn-controls-Z1 | [merged](https://github.com/alvionlabs/openaflow/pull/217) | done | medium | S1, R1, P1 |
 
 Wave 2 is cut by screen area, not by control: one screen file uses several controls, so a cut by control would put the same file in many slices. K1 goes first, because all of wave 2 needs its parts.
 
@@ -225,12 +224,15 @@ Wave 2 is cut by screen area, not by control: one screen file uses several contr
   - Delete `theme/icons.tsx`, its test, and its `.ls-lint.yml` entry.
   - In `modal.css`, change `--danger` to `--destructive`. Then delete each old color name that nothing reads, among them `--danger` and `--danger-fg`. `--focus` stays: the terminal's cursor reads it, and so do the old link and focus rules that wait for plan 2. Say so in `tokens.css`.
   - Remove the old half of `test/markup.ts`.
+  - `flow/stop-log.ts` still names `button.btn.primary` in `FOCUS_PRIMARY`, and `NextStepCard.tsx` maps it to buttons with `data-primary` in `cardFocusRoot` (R1). Point `FOCUS_PRIMARY` at the new mark and drop that mapping; `stop-log.test.ts` keeps focus after a merge working.
+  - A link styled with `buttonVariants()` needs `cn()` around it when it adds classes that clash with the variant's own; otherwise both stay and the wrong one can win (R1). Say so in `DESIGN.md`.
+  - `Tabs.tsx` spells its orientation classes as `data-[orientation=horizontal]:`, because the theme lacks shadcn's `data-horizontal` and `data-vertical` variants (K1). Add the two variants to `index.css`, as shadcn's own CSS writes them, and put the stock class strings back.
   - `DESIGN.md`: replace **Buttons with icons** and the button, ring, and danger rules with the new setup: stock class first with a reason for a custom value, Lucide only, the contract's §2 to §6 as short rules, and §7's exception. Keep **Layout**, **Spacing**, and the behavior rules in **Forms and errors**.
   - `decisions.md`: one entry for the tabs choice (§4), the theme as menu radio items (§5), and the contrast exception (§7).
   - Correct `codebase-structure.md` and the feature details that name a removed file, class, or native dialog. Read the merged diffs of K1, S1, R1, and P1 to find them.
 - **Files owned:**
   - `packages/web/src/theme/{base,tokens,index}.css`, `packages/web/src/theme/icons.tsx`, `packages/web/src/theme/{icons,contrast}.test.ts`
-  - `packages/web/src/components/modal.css`, `packages/web/test/markup.ts`, `.ls-lint.yml`
+  - `packages/web/src/components/modal.css`, `packages/web/src/components/ui/Tabs.tsx`, `packages/web/test/markup.ts`, `packages/web/src/screens/runs/flow/{stop-log.ts,stop-log.test.ts,NextStepCard.tsx}`, `.ls-lint.yml`
   - `packages/web/src/screens/runs/{runs-screen,tab-panels}.test.ts`
   - `DESIGN.md`, `pod-docs/decisions.md`, `pod-docs/codebase-structure.md`, `pod-docs/feature-details/{app-shell,runs-and-pipeline,urgent-banner,wave-board,settings,file-viewer,desktop}.md`
 - **Success criteria:**
@@ -244,3 +246,17 @@ Wave 2 is cut by screen area, not by control: one screen file uses several contr
 - **Depends on:** S1, R1, P1
 - **One-way door:** none
 - **Model:** top
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date (`pod-staging` has no commits past the plan branch)
+- **Slices shipped:** K1, S1, R1, P1, Z1
+- **Queue entries:** resolved 0, deferred 6 — the entries with `sprint: shadcn-controls` in [handoff-queue.md](../../handoff-queue.md): stock red on its tint in light, the closed Start with field's keys, the quit cover over a dialog, the setup path field at 375 px, the raw `bad scrollback` words, and the Collapsible triggers with no panel
+- **Slice log:**
+  - `K1: top · medium · test-first partly — only modal.test.ts went red before its code; the rest proven by red checks · runtime pnpm dev with real requests, and the real Electron app · 6 NOTEs · time lost about 10 min (a cached half-written file, a misread red check)`
+  - `S1: top · medium · test-first partly — some behavior already held, so those tests went red only on the new markup · runtime pnpm dev with real keys and clicks, and the real Electron app · 5 NOTEs · time lost about 3 min`
+  - `R1: sonnet · medium · test-first partly — red on the new markup, behavior proven by red checks · runtime pnpm dev with a stub gh · 3 NOTEs, 3 PENDINGs · time lost about 4 min (a hidden Collapsible panel)`
+  - `P1: sonnet · medium · test-first yes · runtime pnpm dev; the orchestrator shot setup, viewer, and engineer view, which the slice could not reach · 6 NOTEs · time lost about 3 min`
+  - `Z1: top · medium · test-first partly — the contrast case removal was not red first · runtime 169 before-and-after screen pairs · 5 NOTEs · time lost about 1.5 h on screenshots and two fixture servers that stopped`
+  - No wave fix and no stall. Wave 2 ran three engineers under a shared lock for heavy commands (`scratchpad/suite.sh`), and no terminal flood was seen.
+- **Agent context at hand-back:** 1,758,523 (planner 298,746, K1 465,607, S1 352,114, R1 288,653, P1 161,308, Z1 300,650, rounded as reported) — *each agent's final context size, not tokens billed*
