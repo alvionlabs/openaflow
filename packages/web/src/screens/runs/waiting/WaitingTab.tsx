@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { BoardRepo, RunSummary } from '@openaflow/model'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
-import { Icon } from '../../../theme/icons.tsx'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Button } from '../../../components/ui/Button.tsx'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import { AnswerForm } from './AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, type AnswerState } from './answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
@@ -53,21 +55,23 @@ function EntryToggle({ row, open, onToggle }: { row: WaitingRow; open: boolean; 
   const more = moreLabel(open, clamped)
   return (
     // The kind's dot and word lead the meta line: `decision · engineer → human · 2026-10-30`.
-    <button className="wait-toggle" type="button" aria-expanded={open} onClick={onToggle}>
-      <span className="wait-meta mono">
-        <KindTag row={row} />
-        {rowMeta(row) && ` · ${rowMeta(row)}`}
-      </span>
-      <span ref={body} className={open ? 'wait-body' : 'wait-body clamp'}>
-        {row.text}
-      </span>
-      {more && (
-        <span className="wait-more">
-          {more}
-          <Icon name="chevron-down" />
+    <Collapsible className="wait-entry" open={open} onOpenChange={onToggle}>
+      <CollapsibleTrigger className="wait-toggle">
+        <span className="wait-meta mono">
+          <KindTag row={row} />
+          {rowMeta(row) && ` · ${rowMeta(row)}`}
         </span>
-      )}
-    </button>
+        <span ref={body} className={open ? 'wait-body' : 'wait-body clamp'}>
+          {row.text}
+        </span>
+        {more && (
+          <span className="wait-more">
+            {more}
+            <ChevronDown className="size-4" />
+          </span>
+        )}
+      </CollapsibleTrigger>
+    </Collapsible>
   )
 }
 
@@ -181,40 +185,40 @@ export function WaitingTab({ repo, run, items }: Props) {
         )}
         {a.kind === 'answer' && answerAt !== item.key && (
           <div className="inplace-actions">
-            <button
+            <Button
               ref={(el) => {
                 if (el) answerButtons.current.set(a.line, el)
                 else answerButtons.current.delete(a.line)
               }}
-              className="btn sm"
-              type="button"
+              variant="outline"
+              size="sm"
               disabled={saving}
               onClick={() => flow.open({ repoId: a.repoId, line: a.line })}
             >
               Answer
-            </button>
+            </Button>
             {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size="sm" />}
           </div>
         )}
         {a.kind === 'merge' && (
           <div className="inplace-actions">
-            <button
+            <Button
               id={mergeButtonId(a.number)}
-              className="btn sm"
-              type="button"
+              variant="outline"
+              size="sm"
               aria-expanded={mergeAt === item.key}
               disabled={merging}
               onClick={() => mergeFlow.open({ repoId: a.repoId, number: a.number })}
             >
               Merge
-            </button>
+            </Button>
           </div>
         )}
         {hosted?.openTerminal && (
           <div className="inplace-actions">
-            <button className="btn sm" type="button" onClick={() => requestTab('terminal')}>
+            <Button variant="outline" size="sm" onClick={() => requestTab('terminal')}>
               Open terminal
-            </button>
+            </Button>
           </div>
         )}
         {hosted?.note && <p className="wait-detail muted">{hosted.note}</p>}
@@ -252,16 +256,25 @@ export function WaitingTab({ repo, run, items }: Props) {
       {kinds.map((g) => {
         const isOpen = groupOpen(g, shownGroups, anchors)
         return (
-          <section key={g.key} className="wait-group" aria-label={g.label}>
+          <Collapsible
+            key={g.key}
+            render={<section />}
+            className="wait-group"
+            aria-label={g.label}
+            open={isOpen}
+            onOpenChange={() => setFlipped((f) => toggleGroup(f, g, groupKeys, anchors))}
+          >
             <h3 className="wait-group-head">
-              <button className="wait-group-toggle" type="button" aria-expanded={isOpen} onClick={() => setFlipped((f) => toggleGroup(f, g, groupKeys, anchors))}>
-                <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} />
+              <CollapsibleTrigger className="wait-group-toggle">
+                {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
                 <span>{g.label}</span>
                 <span className="wait-count mono">{g.items.length}</span>
-              </button>
+              </CollapsibleTrigger>
             </h3>
-            {isOpen && <ul className="wait-list">{g.items.map(row)}</ul>}
-          </section>
+            <CollapsibleContent>
+              <ul className="wait-list">{g.items.map(row)}</ul>
+            </CollapsibleContent>
+          </Collapsible>
         )
       })}
       {answerAt === 'end' && form}

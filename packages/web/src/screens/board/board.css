@@ -24,29 +24,7 @@
   gap: 6px;
 }
 
-/* Filter chips are buttons that keep the chip's dot and word, in an outline. */
-.wb-filter {
-  appearance: none;
-  -webkit-appearance: none;
-  margin: 0;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  cursor: pointer;
-}
-
-.wb-filter:hover {
-  border-color: var(--border-strong);
-  color: var(--fg);
-}
-
-.wb-filter[aria-pressed="true"] {
-  border-color: var(--fg);
-  background: var(--hover);
-  color: var(--fg);
-}
-
+/* The filters are stock Toggles that keep the chip's dot and word. */
 .wb-filter .mono {
   font-weight: 600;
 }

@@ -125,11 +125,14 @@ const token = (page: Page, name: string) => page.evaluate((n) => getComputedStyl
 /** Picks a theme in the ⋯ menu, as a user does, and closes the menu. */
 async function pickTheme(page: Page, label: 'System' | 'Dark' | 'Light'): Promise<void> {
   await page.locator('#run-menu-trigger').click()
-  await page.locator('.seg').getByRole('button', { name: label, exact: true }).click()
-  if ((await page.locator('#run-menu-trigger').getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape')
+  await page.getByRole('menuitemradio', { name: label, exact: true }).click()
+  // The pick shows at once, and the menu stays open until Escape.
+  await page.getByRole('menuitemradio', { name: label, exact: true, checked: true }).waitFor({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
 }
 
-const terminalTab = (page: Page) => page.locator('.main > .tabs button.tab', { hasText: 'Terminal' })
+const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 const count = (text: string, part: string) => text.split(part).length - 1
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (process.platform === 'linux' || WIN))('real terminal tab (unpackaged)', () => {
@@ -181,18 +184,22 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('Plan picked', async () => /^Plan\b/.test(await box.innerText()), h)
       await until('the list closed', async () => (await page.getByRole('listbox').count()) === 0, h)
 
-      // ⋯ New session by keys: Enter opens the menu (a group of buttons), Tab reaches New session, Enter opens the modal
-      // with focus in the text field.
+      // ⋯ New session by keys: Enter opens the menu on its first item, the arrow keys reach New session, and Enter opens
+      // the dialog with focus in the text field.
       await page.locator('#run-menu-trigger').focus()
       await page.keyboard.press('Enter')
-      await until('the menu', async () => (await page.locator('#run-menu-trigger').getAttribute('aria-expanded')) === 'true', h)
       const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')
-      for (let i = 0; i < 12 && (await focused()) !== 'New session'; i++) await page.keyboard.press('Tab')
-      expect(await focused()).toBe('New session')
-      await page.keyboard.press('Enter')
+      for (const name of ['System', 'Dark', 'Light', 'New session']) {
+        await until(`the menu, on ${name}`, async () => (await focused()) === name, h)
+        await page.keyboard.press(name === 'New session' ? 'Enter' : 'ArrowDown')
+      }
       const dialog = page.getByRole('dialog', { name: 'New session in notes-app' })
       await until('the dialog', () => dialog.isVisible(), h)
       await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('[role="dialog"] form.new-session input.ns-text') === true), h)
+      // The menu has left, and it took no focus with it.
+      await until('the menu closed', async () => (await page.getByRole('menu').count()) === 0, h)
+      await sleep(300)
+      expect(await page.evaluate(() => document.activeElement?.matches('input.ns-text') === true)).toBe(true)
 
       // Its list opens above the dialog and takes a click: the option is what the pointer hits.
       const pick = dialog.getByRole('combobox', { name: 'Start with' })
@@ -223,7 +230,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await form.locator('input.ns-text').fill('add a clock')
       await form.getByRole('button', { name: 'New session' }).click()
       // The started session opens the Terminal tab on the repo row.
-      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-expanded')) === 'true', h)
+      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
       await until('the fake claude in xterm', async () => (await screen(page)).includes('ready>'), h)
       const shown = await screen(page)
       expect(shown).toContain('--session-id')
@@ -256,7 +263,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // A reload keeps the tab open and replays the screen once.
       await page.reload()
-      await until('the Terminal tab after the reload', async () => (await terminalTab(page).getAttribute('aria-expanded')) === 'true', h)
+      await until('the Terminal tab after the reload', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
       await until('the replay', async () => (await screen(page)).includes('got:hello'), h)
       await sleep(1_000)
       expect(count(await screen(page), 'got:hello')).toBe(1)
@@ -288,9 +295,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // The tab closed: Open terminal opens it, and focus goes into the new xterm once it is attached.
       await terminalTab(page).click()
-      await until('the Terminal tab, closed', async () => (await terminalTab(page).getAttribute('aria-expanded')) === 'false', h)
+      await until('the Terminal tab, closed', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'false', h)
       await open.click()
-      await until('the Terminal tab, open again', async () => (await terminalTab(page).getAttribute('aria-expanded')) === 'true', h)
+      await until('the Terminal tab, open again', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
       await until('focus in xterm (tab reopened)', () => inTerminal(page), h)
       await until('the replay', async () => (await screen(page)).includes('got:focus1'), h)
       await page.keyboard.type('focus2')
@@ -299,9 +306,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // Pressing the tab itself is not Open terminal: it takes no focus.
       await terminalTab(page).click()
-      await until('the Terminal tab, closed', async () => (await terminalTab(page).getAttribute('aria-expanded')) === 'false', h)
+      await until('the Terminal tab, closed', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'false', h)
       await terminalTab(page).click()
-      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-expanded')) === 'true', h)
+      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
       await until('the replay after the tab press', async () => (await screen(page)).includes('got:focus2'), h)
       await sleep(500)
       expect(await inTerminal(page)).toBe(false)

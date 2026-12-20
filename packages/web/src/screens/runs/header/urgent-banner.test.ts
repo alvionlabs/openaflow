@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { RunSummary } from '@openaflow/model'
+import { primaryIn } from '../../../../test/markup.ts'
 import type { Elsewhere } from './elsewhere.ts'
 import type { OpenClick } from './open-focus.ts'
 import type { NextItem } from '../flow/next-step.ts'
@@ -111,15 +112,14 @@ describe('urgent banner', () => {
     expect(classOf('idle')).toBe('s-idle')
   })
 
-  it('open run is a named quiet text link', () => {
+  it('open run is a named quiet link with a right arrow', () => {
     const a = openOf(html(at()))
     expect(a).toMatch(/href="#\/chess\/sparring-ladder"/)
     expect(a).toMatch(/aria-label="Open run Sparring ladder"/)
-    // A text button: quiet, so no box until hover.
-    expect(a).toMatch(/class="btn sm quiet trail urgent-open"/)
-    expect(a).not.toMatch(/primary/)
-    // The shared arrow-right icon, after the label.
-    expect(a).toMatch(/>Open run<svg[^>]*aria-hidden="true"[^>]*><path d="M3 8h9.5M8 3.5L12.5 8 8 12.5"/)
+    // The item's own action is the page's primary button, not this link.
+    expect(primaryIn(a)).toEqual([])
+    // The arrow comes after the label, and screen readers skip it.
+    expect(a).toMatch(/>Open run<svg[^>]*lucide-arrow-right[^>]*aria-hidden="true"/)
     expect(text(a)).toBe('Open run')
     expect(a).not.toMatch(/[→›»↗+]|&gt;/)
   })

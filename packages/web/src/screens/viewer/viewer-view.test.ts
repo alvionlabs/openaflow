@@ -1,9 +1,10 @@
+// @vitest-environment jsdom
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, hashFor, type Board, type BoardRepo, type RepoFiles, type RunSummary } from '@openaflow/model'
 import { RELOAD } from '../../actions-client.ts'
-import { Icon } from '../../theme/icons.tsx'
+import { renderDom } from '../../../test/dom.ts'
 import { OPEN_FAILED } from '../../view-client.ts'
 import { ViewerScreenView } from './ViewerScreen.tsx'
 import {
@@ -227,22 +228,37 @@ describe('the page', () => {
     expect(frame).toContain('title="a b.html"')
   })
 
-  it('the top bar has the back link to the run and Open in browser, on only once the id is known', () => {
-    const page = html(ready())
-    const back = new RegExp(`<a[^>]*href="${hashFor(alpha)}"[^>]*>(.*?)</a>`).exec(page)
-    expect(back, 'the back link').not.toBeNull()
-    // The back chevron comes before the run's name; the icon is hidden, so the name alone names the link.
-    expect(back![1]).toBe(`${renderToStaticMarkup(createElement(Icon, { name: 'back' }))}Alpha plan`)
-    expect(back![0]).not.toContain('aria-label')
-    expect(text(back![0])).toBe('Alpha plan')
-    const button = /<button[^>]*>.*?Open in browser<\/button>/.exec(page)?.[0] ?? ''
-    expect(button).not.toBe('')
-    expect(button).not.toContain('disabled')
-    expect(button).toContain('<svg')
-    const asking = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'asking' }), 'ready'))
-    expect(/<button[^>]*>.*?Open in browser<\/button>/.exec(asking)?.[0]).toContain('disabled')
-    expect(text(asking)).toContain(LOADING)
-    expect(asking).not.toContain('<iframe')
+  it('top bar', async () => {
+    const view = (v: Viewer, onOpen = () => {}, onRetry = () => {}) => renderDom(createElement(ViewerScreenView, { viewer: v, onRetry, onOpen }))
+    const open = vi.fn()
+    const ready = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), ok), 'ready'), open)
+    // The back control stays a link to the run, named by the run's name alone.
+    const back = ready.getByRole('link', { name: 'Alpha plan' })
+    expect(back.getAttribute('href')).toBe(hashFor(alpha))
+    expect(back.getAttribute('aria-label')).toBeNull()
+    // Lucide icons in the new parts: the chevron before the name, the arrow inside the button.
+    expect(back.querySelector('svg[data-icon="inline-start"]')).not.toBeNull()
+    const button = ready.getByRole('button', { name: 'Open in browser' })
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+    expect(button.getAttribute('data-slot')).toBe('button')
+    expect(button.querySelector('svg[data-icon="inline-start"]')).not.toBeNull()
+    await ready.user.click(button)
+    expect(open).toHaveBeenCalledTimes(1)
+    ready.unmount()
+    // Off until the frame has an address.
+    const asking = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'asking' }), 'ready'))
+    expect((asking.getByRole('button', { name: 'Open in browser' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(asking.getByText(LOADING)).toBeTruthy()
+    expect(asking.container.querySelector('iframe')).toBeNull()
+    asking.unmount()
+    // Try again: for an error a retry can help, never for the Reload words.
+    const retry = vi.fn()
+    const failed = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: OPEN_FAILED }), 'ready'), () => {}, retry)
+    await failed.user.click(failed.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    failed.unmount()
+    const reload = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready'))
+    expect(reload.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('the rail rows are links; only the open file is aria-current="page"', () => {

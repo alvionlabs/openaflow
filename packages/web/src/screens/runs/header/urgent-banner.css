@@ -169,25 +169,6 @@
 }
 
 /*
- * A text button: no box until hover. base.css's .btn.sm.trail pads 12 px on the label and 10 px on the
- * arrow, whose box has about 2.5 px of empty space on the right, so the ink sits balanced.
- * Three classes, so the label stays --fg over base.css's muted .btn.quiet.
- */
-.urgent-open {
-  flex: none;
-}
-
-.urgent-open.btn.quiet {
-  color: var(--fg);
-}
-
-.urgent:has(> .status.s-bad) .urgent-open.btn.quiet:hover,
-.urgent:has(> .status.s-you) .urgent-open.btn.quiet:hover,
-.urgent:has(> .status.s-ok) .urgent-open.btn.quiet:hover {
-  background: color-mix(in srgb, var(--tone) 16%, transparent);
-}
-
-/*
  * With a count, short of room on one line: the repo goes first, and the title keeps most of the text.
  * A banner with no count needs less room, and keeps its one line and repo. Every width here is measured
  * (the numbers are in feature-details/urgent-banner.md); change one only after you measure again.

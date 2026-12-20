@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
 import { buildFixPipeline, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
+import { renderDom } from '../../../test/dom.ts'
 import { buttonsIn, tabsIn } from '../../../test/markup.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
@@ -259,15 +261,14 @@ describe('answer form', () => {
 describe('terminal tab on the screen', () => {
   /** Renders with `window.openaflow.connectTerminals` on the page, as the desktop app's preload puts it. */
   function inDesktop<T>(fn: () => T): T {
-    const g = globalThis as { window?: unknown }
-    const had = 'window' in g
-    const before = g.window
-    g.window = { openaflow: { connectTerminals: () => Promise.resolve() } }
+    const w = window as unknown as { openaflow?: unknown }
+    const before = w.openaflow
+    w.openaflow = { connectTerminals: () => Promise.resolve() }
     try {
       return fn()
     } finally {
-      if (had) g.window = before
-      else delete g.window
+      if (before === undefined) delete w.openaflow
+      else w.openaflow = before
     }
   }
   const session = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -354,5 +355,136 @@ describe('files tab panel', () => {
     const empty = renderToStaticMarkup(createElement(FilesTab, { repo: bare, run: runOf(bare) }))
     expect(empty).toContain('No files yet.')
     expect(empty).not.toContain('files-row')
+  })
+})
+
+// jsdom has no ResizeObserver; the entry toggle measures its text with one.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+/** The page's `request`, each call held until the test answers it. */
+function requests() {
+  const calls: { path: string; body: unknown; answer(status: number, body: object): void }[] = []
+  ;(window as unknown as { openaflow: unknown }).openaflow = {
+    request: ({ path, body }: { path: string; body?: string }) =>
+      new Promise((resolve) => calls.push({ path, body: body && JSON.parse(body), answer: (status, reply) => resolve({ status, body: JSON.stringify(reply) }) })),
+    events: () => () => {},
+  }
+  return calls
+}
+afterEach(() => void delete (window as unknown as { openaflow?: unknown }).openaflow)
+
+const kinded = (line: string, kind: 'decision' | 'someday'): NextItem => ({
+  key: `entry:${line}`,
+  tier: 'pending',
+  status: 'needs-you',
+  title: line,
+  entry: { key: `0:${line}`, line, chip: { cls: 's-you', label: 'PENDING' }, route: 'engineer → human', body: line, text: line, kind, kindLabel: kind, answerable: true },
+  action: { kind: 'answer', repoId: 'chess', line },
+})
+
+describe('waiting rows open and close', () => {
+  const repo = chess([manual])
+  const run = runOf(repo)
+  const tab = (items: NextItem[]) => renderDom(createElement(WaitingTab, { repo, run, items }))
+
+  it('a row toggle and a group heading open and close by click and by Enter; Someday starts closed', async () => {
+    const dom = tab([kinded('Pick the colors.', 'decision'), kinded('Maybe a sound.', 'someday')])
+    // The Decisions group starts open, with its row closed; Someday starts closed.
+    const decisions = dom.getByRole('button', { name: /^Decisions/ })
+    const someday = dom.getByRole('button', { name: /^Someday/ })
+    expect(decisions.getAttribute('data-slot')).toBe('collapsible-trigger')
+    expect(decisions.getAttribute('aria-expanded')).toBe('true')
+    expect(someday.getAttribute('aria-expanded')).toBe('false')
+    expect(dom.queryByText('Maybe a sound.')).toBeNull()
+
+    // A group opens by click and closes by Enter.
+    await dom.user.click(someday)
+    expect(someday.getAttribute('aria-expanded')).toBe('true')
+    expect(dom.getByText('Maybe a sound.')).toBeTruthy()
+    someday.focus()
+    await dom.user.keyboard('{Enter}')
+    expect(someday.getAttribute('aria-expanded')).toBe('false')
+    expect(dom.queryByText('Maybe a sound.')).toBeNull()
+
+    // A row opens by click and closes by Enter.
+    const row = dom.getByText('Pick the colors.').closest('button')!
+    expect(row.getAttribute('data-slot')).toBe('collapsible-trigger')
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    await dom.user.click(row)
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    row.focus()
+    await dom.user.keyboard('{Enter}')
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
+describe('answer form focus', () => {
+  const repo = chess([manual])
+  const run = runOf(repo)
+  const tab = () => renderDom(createElement(WaitingTab, { repo, run, items: [kinded('Pick the colors.', 'decision')] }))
+
+  it('Answer opens the form with focus in the text, Escape closes it with focus back on Answer', async () => {
+    const dom = tab()
+    const answer = dom.getByRole('button', { name: 'Answer' })
+    expect(answer.getAttribute('data-slot')).toBe('button')
+    await dom.user.click(answer)
+    const text = dom.getByRole('textbox', { name: 'Your answer' })
+    expect(text.getAttribute('data-slot')).toBe('textarea')
+    expect(document.activeElement).toBe(text)
+    await dom.user.keyboard('{Escape}')
+    expect(dom.queryByRole('textbox', { name: 'Your answer' })).toBeNull()
+    expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Answer' }))
+  })
+
+  it('while saving, the text is read-only and Save and Cancel are off', async () => {
+    const calls = requests()
+    const dom = tab()
+    await dom.user.click(dom.getByRole('button', { name: 'Answer' }))
+    await dom.user.keyboard('blue')
+    await dom.user.click(dom.getByRole('button', { name: 'Save answer' }))
+    expect(calls).toHaveLength(1)
+    const text = dom.getByRole('textbox', { name: 'Your answer' }) as HTMLTextAreaElement
+    expect(text.getAttribute('data-slot')).toBe('textarea')
+    expect(text.readOnly).toBe(true)
+    expect((dom.getByRole('button', { name: 'Save answer' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((dom.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('merge confirm focus', () => {
+  const repo = chess([manual, t1Pushed], { prs: [gh(78, 'open')] })
+  const run = runOf(repo)
+  const merge: NextItem = { key: 'pr:78', tier: 'merge', status: 'needs-you', goesOn: true, title: 'Merge PR #78', action: { kind: 'merge', repoId: 'chess', number: 78 } }
+  const PREVIEW = { number: 78, url: 'https://github.com/o/r/pull/78', title: 'T1', headSha: 'abcdef0123456', state: 'open', checks: 'pass', mergeable: 'mergeable', mergeState: 'clean' }
+
+  async function opened() {
+    const calls = requests()
+    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [merge] }))
+    const button = dom.getByRole('button', { name: 'Merge' })
+    expect(button.getAttribute('data-slot')).toBe('button')
+    await dom.user.click(button)
+    calls[0]!.answer(200, PREVIEW)
+    const confirm = await dom.findByRole('region', { name: /^Merge / })
+    return { dom, button, confirm }
+  }
+
+  it('Merge opens its confirm with focus inside; Cancel returns focus to that Merge button', async () => {
+    const { dom, button, confirm } = await opened()
+    expect(confirm.contains(document.activeElement)).toBe(true)
+    await dom.user.click(dom.getByRole('button', { name: 'Cancel' }))
+    expect(dom.queryByRole('region', { name: /^Merge / })).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('Escape returns focus to that Merge button', async () => {
+    const { dom, button, confirm } = await opened()
+    expect(confirm.contains(document.activeElement)).toBe(true)
+    await dom.user.keyboard('{Escape}')
+    expect(dom.queryByRole('region', { name: /^Merge / })).toBeNull()
+    expect(document.activeElement).toBe(button)
   })
 })

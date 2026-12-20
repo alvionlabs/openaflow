@@ -3,7 +3,11 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ModalAlert } from '../../components/ModalAlert.tsx'
 import { loginBridge } from '../../desktop-bridge.ts'
-import { Icon } from '../../theme/icons.tsx'
+import { CircleAlert } from 'lucide-react'
+import { Button } from '../../components/ui/Button.tsx'
+import { Input } from '../../components/ui/Input.tsx'
+import { Label } from '../../components/ui/Label.tsx'
+import { Switch } from '../../components/ui/Switch.tsx'
 import { readSettings, resetWrapper, saveSettings } from './settings-client.ts'
 import { canRetry, createSettingsFlow, pageSections, type FieldName, type FieldState, type SettingsFlow, type SettingsState } from './settings-view.ts'
 import '../../components/modal.css'
@@ -31,7 +35,7 @@ const errorId = (name: string) => `settings-${name}-error`
 function InlineError({ name, message }: { name: string; message: string }) {
   return (
     <p id={errorId(name)} className="settings-error" role="alert">
-      <Icon name="alert" />
+      <CircleAlert className="size-4" />
       <span>{message}</span>
     </p>
   )
@@ -42,9 +46,9 @@ export function SettingsPage({ state, flow, onBack }: { state: SettingsState; fl
   return (
     <div className="settings">
       <div className="settings-bar">
-        <button className="btn ghost" type="button" onClick={onBack}>
+        <Button variant="ghost" onClick={onBack}>
           Back
-        </button>
+        </Button>
         <h1 className="settings-title">Settings</h1>
       </div>
       {state.kind === 'loading' && (
@@ -57,9 +61,9 @@ export function SettingsPage({ state, flow, onBack }: { state: SettingsState; fl
           <ModalAlert message={state.message} />
           {canRetry(state) && (
             <div>
-              <button className="btn" type="button" onClick={flow.retry}>
+              <Button variant="outline" onClick={flow.retry}>
                 Try again
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -87,17 +91,16 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
       {shown.general && login && (
         <Section title="General">
           <div className="settings-field">
-            <button
-              className="switch"
-              type="button"
-              role="switch"
-              aria-checked={login.on}
-              aria-describedby={login.error ? `settings-login-line ${errorId('login')}` : 'settings-login-line'}
-              disabled={login.busy}
-              onClick={flow.toggleLogin}
-            >
-              Open at login
-            </button>
+            <div className="settings-row">
+              <Switch
+                id="settings-login"
+                checked={login.on}
+                aria-describedby={login.error ? `settings-login-line ${errorId('login')}` : 'settings-login-line'}
+                disabled={login.busy}
+                onCheckedChange={flow.toggleLogin}
+              />
+              <Label htmlFor="settings-login">Open at login</Label>
+            </div>
             <small id="settings-login-line" className="settings-help">
               Start OpenAFlow in the tray when you sign in.
             </small>
@@ -147,9 +150,9 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
           </div>
           <div className="settings-field">
             <div>
-              <button className="btn" type="button" disabled={!shown.wrapper.reset || state.reset.busy} onClick={flow.resetWrapper}>
+              <Button variant="outline" disabled={!shown.wrapper.reset || state.reset.busy} onClick={flow.resetWrapper}>
                 Reset to default
-              </button>
+              </Button>
               {state.reset.error && <InlineError name="reset" message={state.reset.error} />}
             </div>
           </div>
@@ -171,9 +174,9 @@ export function Field({ name, field, flow, number = false }: { name: FieldName; 
     }
   }
   return (
-    <input
+    <Input
       id={`settings-${name}`}
-      className={number ? 'input mono settings-number' : 'input mono settings-text'}
+      className={number ? 'w-36 font-mono text-sm' : 'font-mono text-sm'}
       type={number ? 'number' : 'text'}
       inputMode={number ? 'numeric' : undefined}
       autoComplete="off"

@@ -140,8 +140,6 @@
 }
 
 .run-body > .run-auto svg {
-  width: 16px;
-  height: 16px;
   color: var(--running);
 }
 

@@ -184,7 +184,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // Answer, through the page's own button and form.
       await h.page.evaluate((id) => (location.hash = `#/${id}/alpha`), repoId)
-      await h.page.locator('.main > .tabs button.tab', { hasText: 'Waiting' }).click()
+      await h.page.getByRole('tab', { name: 'Waiting' }).click()
       const answerButton = h.page.getByRole('button', { name: 'Answer', exact: true }).first()
       await until('the Answer button', () => answerButton.isVisible(), 30_000, h)
       await answerButton.click()

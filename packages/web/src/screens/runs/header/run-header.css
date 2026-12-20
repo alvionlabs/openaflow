@@ -18,12 +18,6 @@
   min-width: 0;
 }
 
-/* A quiet link at the right end of the progress row, with a right arrow. */
-.board-link {
-  margin-left: auto;
-  white-space: nowrap;
-}
-
 /* Phones get the short label (below), so the plan name keeps one line beside the link and the menu. */
 .board-link-short {
   display: none;

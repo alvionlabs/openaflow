@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
 import { createSetupGate } from './setup-client.ts'
 import { SETUP_NOTE, setupRows, type SetupRow, type SetupState, type ToolName } from './setup-view.ts'
+import { Button } from '../../components/ui/Button.tsx'
+import { Input } from '../../components/ui/Input.tsx'
 import { ReloadBanner } from '../../components/ReloadBanner.tsx'
 import type { ReloadFlag } from '../../reload-flag.ts'
 import './setup.css'
@@ -31,9 +33,9 @@ export function SetupScreen({ setup, gate, reloadFlag }: { setup: SetupState; ga
         ))}
       </ul>
       <div className="setup-actions">
-        <button type="button" className="btn" disabled={setup.busy} onClick={() => void gate.recheck()}>
+        <Button variant="outline" disabled={setup.busy} onClick={() => void gate.recheck()}>
           Recheck
-        </button>
+        </Button>
         {setup.recheckError && <p className="setup-error">{setup.recheckError}</p>}
       </div>
       <p className="setup-note">{SETUP_NOTE}</p>
@@ -74,17 +76,16 @@ function PathField({ tool, busy, onSave }: { tool: ToolName; busy: boolean; onSa
   }
   return (
     <form className="setup-field" onSubmit={submit}>
-      <input
-        className="input"
+      <Input
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={`Path to ${tool}`}
         aria-label={`Path to ${tool}`}
         spellCheck={false}
       />
-      <button type="submit" className="btn sm" disabled={busy}>
+      <Button type="submit" variant="outline" size="sm" disabled={busy}>
         Save
-      </button>
+      </Button>
     </form>
   )
 }
