@@ -1,3 +1,4 @@
+import { Button } from '../../../components/ui/Button.tsx'
 import type { WaitingRow } from './queue-view.ts'
 import { busyLabel, type ResolveFlow, type ResolveState, type ResolveTarget } from './resolve-flow.ts'
 
@@ -16,9 +17,9 @@ export function TriageLine({ row }: { row: WaitingRow }) {
 export function TriageButton({ target, state, flow, busy, size }: { target: ResolveTarget; state: ResolveState; flow: ResolveFlow; busy: boolean; size: 'sm' | 'md' }) {
   const label = busyLabel(state, target) ?? (target.kind === 'close' ? 'Close' : 'Keep')
   return (
-    <button className={size === 'sm' ? 'btn sm quiet' : 'btn quiet'} type="button" disabled={busy || state.kind === 'saving'} onClick={() => flow.start(target)}>
+    <Button variant="ghost" size={size === 'sm' ? 'sm' : 'default'} disabled={busy || state.kind === 'saving'} onClick={() => flow.start(target)}>
       {label}
-    </button>
+    </Button>
   )
 }
 
@@ -30,9 +31,9 @@ export function TriageError({ state, flow }: { state: ResolveState; flow: Resolv
       <p className="answer-error" role="alert">
         {state.message}
       </p>
-      <button className="btn sm quiet" type="button" onClick={() => flow.dismiss()}>
+      <Button variant="ghost" size="sm" onClick={() => flow.dismiss()}>
         Dismiss
-      </button>
+      </Button>
     </div>
   )
 }

@@ -5,6 +5,7 @@
 
 import { sessionView, sessionWord, type HostedSession } from '@openaflow/model'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '../../../components/ui/Button.tsx'
 import { ModalAlert } from '../../../components/ModalAlert.tsx'
 import type { WrapperError } from '../sessions/new-session-flow.ts'
 import { WrapperErrorBox } from '../sessions/NewSessionForm.tsx'
@@ -148,13 +149,13 @@ export function StopBarPanel({
           <p className="stop-line muted">{bar.sideload ? withFlag(bar.line) : bar.line}</p>
         </div>
         {bar.resume && (
-          <button className="btn primary" type="button" disabled={off} aria-busy={busy === 'resume'} onClick={onResume}>
+          <Button disabled={off} aria-busy={busy === 'resume'} onClick={onResume}>
             {busy === 'resume' ? 'Resuming…' : 'Resume'}
-          </button>
+          </Button>
         )}
-        <button className="btn" type="button" disabled={off} aria-busy={busy === 'dismiss'} onClick={onDismiss}>
+        <Button variant="outline" disabled={off} aria-busy={busy === 'dismiss'} onClick={onDismiss}>
           Dismiss
-        </button>
+        </Button>
       </div>
       {error && (wrapper && onOpenSettings ? <WrapperErrorBox title={error} wrapper={wrapper} onOpenSettings={onOpenSettings} /> : <ModalAlert message={error} />)}
     </div>

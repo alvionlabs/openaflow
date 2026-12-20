@@ -1,11 +1,19 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Stage } from '@openaflow/model'
-import { Icon } from '../../../theme/icons.tsx'
+import { Ban, Check, ChevronDown, Circle, CircleAlert, type LucideIcon } from 'lucide-react'
+import { Collapsible, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import { backPath, downPath, headPath, stepPath } from '../../board/geometry.ts'
-import { flowColumns, flowEdges, foldLine } from './plan-view.ts'
+import { flowColumns, flowEdges, foldLine, type FlowMark } from './plan-view.ts'
 import './flow.css'
 
 type Props = { stages: Stage[] }
+
+/** A step's mark, as its Lucide icon. The running dot is a filled circle; the marks take their status colors from flow.css. */
+const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle }
+function Mark({ mark }: { mark: FlowMark }) {
+  const Icon = MARK_ICONS[mark]
+  return <Icon className={mark === 'dot' ? 'size-4 fill-current' : 'size-4'} />
+}
 type Line = { key: string; d: string; head: string; walked: boolean; dashed: boolean }
 
 /**
@@ -73,22 +81,23 @@ export function Flow({ stages }: Props) {
   if (columns.length === 0) return null
   const gridStyle = { '--flow-cols': columns.length, '--flow-rows': rows } as CSSProperties
   return (
-    <section className={open ? 'flow-frame open' : 'flow-frame'} aria-label="Run flow">
+    <Collapsible render={<section />} className={open ? 'flow-frame open' : 'flow-frame'} aria-label="Run flow" open={open} onOpenChange={setOpen}>
       {fold && (
-        <button className="flow-fold" data-state={fold.state} type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        <CollapsibleTrigger className="flow-fold" data-state={fold.state} aria-controls={listId}>
           <span className="flow-mark" aria-hidden="true">
-            <Icon name={fold.mark} />
+            <Mark mark={fold.mark} />
           </span>
           <span className="flow-fold-text">
             {`${fold.label} · ${fold.detail}`}
             <span className="sr-only">{` (${fold.word}), all steps`}</span>
           </span>
           <span className="flow-fold-chevron" aria-hidden="true">
-            <Icon name="chevron-down" />
+            <ChevronDown className="size-4" />
           </span>
-        </button>
+        </CollapsibleTrigger>
       )}
       {/* The columns scroll sideways on narrow screens, so their box takes focus for the keyboard. */}
+      {/* Not a CollapsibleContent: the stock panel is `hidden` while closed, and the flow is closed on a desktop, where it shows whole (flow.css folds it on a phone only). */}
       <div className="flow-scroll" id={listId} tabIndex={0}>
         <div className="flow" style={gridStyle} ref={gridRef}>
           <svg className="flow-lines" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
@@ -114,7 +123,7 @@ export function Flow({ stages }: Props) {
                       className={`flow-step ${s.state}${s.highlight ? ' hi' : ''}${s.dim ? ' dim' : ''}`}
                     >
                       <span className="flow-mark" aria-hidden="true">
-                        <Icon name={s.mark} />
+                        <Mark mark={s.mark} />
                       </span>
                       <span className="flow-label">
                         {s.label}
@@ -129,6 +138,6 @@ export function Flow({ stages }: Props) {
           </ol>
         </div>
       </div>
-    </section>
+    </Collapsible>
   )
 }

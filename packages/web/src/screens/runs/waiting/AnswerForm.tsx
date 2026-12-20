@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
+import { Button } from '../../../components/ui/Button.tsx'
+import { Textarea } from '../../../components/ui/Textarea.tsx'
 import { Chip } from '../Chip.tsx'
 import { formView, type AnswerFlow, type AnswerState } from './answer-flow.ts'
 import './answer-form.css'
@@ -31,9 +33,8 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
     <section ref={ref} className="inplace answer-form" aria-label="Answer this entry" tabIndex={-1} onKeyDown={onKey}>
       {entry !== undefined && <p className="answer-entry">{entry}</p>}
       {view.showText && (
-        <textarea
+        <Textarea
           ref={textRef}
-          className="input"
           aria-label="Your answer"
           value={view.text}
           readOnly={!view.canSave}
@@ -62,13 +63,13 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
       <p className="note answer-note">{view.note}</p>
       <div className="inplace-actions">
         {view.showText && (
-          <button className="btn primary" type="button" disabled={!view.canSave} onClick={() => flow.save()}>
+          <Button disabled={!view.canSave} onClick={() => flow.save()}>
             Save answer
-          </button>
+          </Button>
         )}
-        <button className="btn quiet" type="button" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
+        <Button variant="ghost" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
           {view.closeLabel}
-        </button>
+        </Button>
       </div>
     </section>
   )

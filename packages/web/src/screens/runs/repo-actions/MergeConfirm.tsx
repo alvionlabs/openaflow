@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Button } from '../../../components/ui/Button.tsx'
 import { Chip } from '../Chip.tsx'
 import { INITIAL, confirmView, createMergeFlow, type MergeFlow, type MergeState } from './merge-flow.ts'
 import './merge-confirm.css'
@@ -92,23 +93,23 @@ export function MergeConfirm({ state, flow, label, returnFocus }: Props) {
       )}
       <div className="inplace-actions">
         {view.showMerge && (
-          <button className="btn primary" type="button" disabled={!view.canMerge} aria-describedby={view.blockReason ? whyId : undefined} onClick={() => flow.merge()}>
+          <Button disabled={!view.canMerge} aria-describedby={view.blockReason ? whyId : undefined} onClick={() => flow.merge()}>
             Merge (merge commit)
-          </button>
+          </Button>
         )}
         {view.checkAgain && (
-          <button className="btn" type="button" onClick={() => flow.retry()}>
+          <Button variant="outline" onClick={() => flow.retry()}>
             Check again
-          </button>
+          </Button>
         )}
         {view.tryAgain && (
-          <button className="btn" type="button" onClick={() => flow.retry()}>
+          <Button variant="outline" onClick={() => flow.retry()}>
             Try again
-          </button>
+          </Button>
         )}
-        <button className="btn quiet" type="button" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
+        <Button variant="ghost" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
           {view.closeLabel}
-        </button>
+        </Button>
       </div>
     </section>
   )

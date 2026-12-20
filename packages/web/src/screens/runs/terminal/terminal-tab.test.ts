@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { WAITING_AFTER_MS, type HostedSession } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { buttonsIn, primaryIn } from '../../../../test/markup.ts'
 import { DESKTOP_TERMINAL } from '../flow/next-step.ts'
 import { runChip } from '../runs-view.ts'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
@@ -42,9 +43,9 @@ const ENDED_UNTIMED = session({ state: 'ended' })
 const BRIDGE: TerminalBridge = { connect: async () => {}, onHostState: () => () => {} }
 const tab = (s: HostedSession, bridge: TerminalBridge | undefined = undefined) =>
   renderToStaticMarkup(createElement(TerminalTab, { repoId: 'notes', repoPath: '/notes', session: s, now: NOW, bridge }))
-const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''))
+const buttons = (html: string) => buttonsIn(html).map((b) => b.name)
 /** The buttons with `disabled`, in order. */
-const disabled = (html: string) => [...html.matchAll(/<button([^>]*)>/g)].map((m) => /\sdisabled=""/.test(m[1]!))
+const disabled = (html: string) => buttonsIn(html).map((b) => b.attrs['disabled'] !== undefined)
 /** React escapes the apostrophe in text. */
 const text = (s: string) => s.replaceAll("'", '&#x27;')
 
@@ -110,8 +111,7 @@ describe('terminal tab', () => {
       expect(bar).toEqual({ dot: 's-idle', word: today.word, line: `${today.line} ${RESUME_LINE}`, resume: true })
       const html = tab(s, BRIDGE)
       expect(buttons(html)).toEqual(['Resume', 'Dismiss'])
-      expect(html).toMatch(/<button class="btn primary"[^>]*>Resume<\/button>/)
-      expect(html).toMatch(/<button class="btn"[^>]*>Dismiss<\/button>/)
+      expect(primaryIn(html)).toEqual(['Resume'])
       expect(html).toContain('class="status s-idle"')
       expect(html).toContain(text(bar.line))
     }
@@ -370,5 +370,29 @@ describe('other ends unchanged', () => {
     }
     expect(stopBar({ ...ENDED, resume: 'ok' }, NOW, true).resume).toBe(true)
     expect(buttons(tab({ ...ENDED, resume: 'ok' }, BRIDGE))).toEqual(['Resume', 'Dismiss'])
+  })
+})
+
+describe('stop bar buttons', () => {
+  const draw = (resume: boolean, o: { busy?: 'resume' | 'dismiss' } = {}) =>
+    renderToStaticMarkup(createElement(StopBarPanel, { bar: { dot: 's-idle', word: 'Ended · Claude exited', line: 'Gone.', resume }, ...o, onResume: () => {}, onDismiss: () => {} }))
+
+  it('shows Resume only when offered; stock buttons, Resume the primary one', () => {
+    expect(buttons(draw(false))).toEqual(['Dismiss'])
+    expect(buttons(draw(true))).toEqual(['Resume', 'Dismiss'])
+    expect(buttonsIn(draw(true)).every((b) => b.attrs['data-slot'] === 'button')).toBe(true)
+    expect(primaryIn(draw(true))).toEqual(['Resume'])
+    expect(primaryIn(draw(false))).toEqual([])
+  })
+
+  it('while either action runs both buttons are off and the running one says so', () => {
+    expect(disabled(draw(true))).toEqual([false, false])
+    const resuming = draw(true, { busy: 'resume' })
+    expect(buttons(resuming)).toEqual(['Resuming…', 'Dismiss'])
+    expect(disabled(resuming)).toEqual([true, true])
+    expect(buttonsIn(resuming).map((b) => b.attrs['aria-busy'])).toEqual(['true', 'false'])
+    const dismissing = draw(true, { busy: 'dismiss' })
+    expect(disabled(dismissing)).toEqual([true, true])
+    expect(buttonsIn(dismissing).map((b) => b.attrs['aria-busy'])).toEqual(['false', 'true'])
   })
 })

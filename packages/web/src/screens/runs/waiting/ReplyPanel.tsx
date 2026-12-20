@@ -1,6 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { COPIED, COPIED_MS, COPY_FAILED, copyText, type CopyResult } from '../../../copy.ts'
-import { Icon } from '../../../theme/icons.tsx'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
+import { Input } from '../../../components/ui/Input.tsx'
 import { Chip } from '../Chip.tsx'
 import type { ReplyPanelView } from './reply-view.ts'
 import type { ResumeResult } from '@openaflow/model'
@@ -16,6 +19,9 @@ import {
   type RunTarget,
 } from '../repo-actions/resume-flow.ts'
 import './reply-panel.css'
+
+/** Marks a card's primary button, so focus can find it without reading a class (NextStepCard's `cardFocusRoot`). */
+export const PRIMARY_MARK = 'data-primary'
 
 /** A quiet Copy button. `Copied` for COPIED_MS; on a failed copy, the text shown selected to copy by hand. */
 function CopyButton({ text, what }: { text: string; what: string }) {
@@ -33,9 +39,9 @@ function CopyButton({ text, what }: { text: string; what: string }) {
 
   return (
     <span className="reply-copy">
-      <button className="btn quiet" type="button" aria-label={`Copy ${what}`} onClick={() => void copyText(text).then(setResult)}>
+      <Button variant="ghost" aria-label={`Copy ${what}`} onClick={() => void copyText(text).then(setResult)}>
         {result === 'copied' ? COPIED : 'Copy'}
-      </button>
+      </Button>
       {result === 'copied' && (
         <span className="sr-only" role="status">
           {COPIED}
@@ -43,7 +49,7 @@ function CopyButton({ text, what }: { text: string; what: string }) {
       )}
       {result === 'failed' && (
         <span className="reply-failed" role="alert">
-          <input ref={fieldRef} className="input" readOnly value={text} aria-label={what} onFocus={(e) => e.currentTarget.select()} />
+          <Input ref={fieldRef} className="reply-field" readOnly value={text} aria-label={what} onFocus={(e) => e.currentTarget.select()} />
           <span className="note">{COPY_FAILED}</span>
         </span>
       )}
@@ -75,9 +81,9 @@ function ResumeOutcome({ view, flow }: { view: ResumeView; flow: ResumeFlow }) {
           {view.error}
         </p>
       )}
-      <button className="btn quiet" type="button" onClick={() => flow.close()}>
+      <Button variant="ghost" onClick={() => flow.close()}>
         Close
-      </button>
+      </Button>
     </div>
   )
 }
@@ -118,19 +124,16 @@ export function ReplyChat({ view }: { view: ReplyPanelView }) {
 /** `Run it yourself`: a closed disclosure over the chat to paste the reply in. */
 function RunItYourself({ view }: { view: ReplyPanelView }) {
   const [open, setOpen] = useState(false)
-  const id = useId()
   return (
-    <div className="reply-yourself">
-      <button className="btn quiet sm trail" type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
+    <Collapsible className="reply-yourself" open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
         Run it yourself
-        <Icon name={open ? 'chevron-down' : 'chevron-right'} />
-      </button>
-      {open && (
-        <div id={id}>
-          <ReplyChat view={view} />
-        </div>
-      )}
-    </div>
+        {open ? <ChevronDown data-icon="inline-end" /> : <ChevronRight data-icon="inline-end" />}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ReplyChat view={view} />
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -181,9 +184,9 @@ export function ReplyPanel({
               <span className="reply-actions">
                 <CopyButton text={r.word} what={r.word} />
                 {r.send && (
-                  <button className="btn primary" type="button" disabled={resume.busy} onClick={() => flow.press(r.send!)}>
+                  <Button {...{ [PRIMARY_MARK]: '' }} disabled={resume.busy} onClick={() => flow.press(r.send!)}>
                     {sendLabel(resume, r.send)}
-                  </button>
+                  </Button>
                 )}
               </span>
             </div>
