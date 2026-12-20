@@ -46,6 +46,3 @@ ignore:
   - packages/pty-host/test/fixtures/proof-skill
   # Entry file: Vite's index.html loads it by this name. Stays.
   - packages/web/src/main.tsx
-  # Allowed, and they stay: a .tsx module that exports several small components, none of them the main one, is
-  # kebab-case, because no one component name fits the file. Each such module is listed here.
-  - packages/web/src/theme/icons.tsx
