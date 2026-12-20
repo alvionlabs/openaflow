@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>shadcn-migration: how it fits together</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #666; --border: #eaeaea; --surface: #fafafa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #ededed; --muted: #a1a1a1; --border: #262626; --surface: #0a0a0a; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Geist", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { max-width: 80ch; }
+.muted { color: var(--muted); }
+code { font-family: "Geist Mono", monospace; font-size: 13px; }
+.goal { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+.diagram { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); overflow-x: auto; }
+ul { padding-left: 20px; }
+</style></head><body><main>
+<h1>Move the web UI to shadcn: how it fits together</h1>
+<p class="muted">Plan <code>shadcn-migration</code>, 2026-12-19. <a href="../plans/shadcn-migration.md">Plan doc</a>, <a href="shadcn-migration-look.html">look page</a> (A, Nova)</p>
+<div class="goal"><p><b>Goal:</b> Move <code>packages/web</code> from hand-built controls and CSS to stock shadcn components on Base UI, styled with Tailwind classes. This is plan 1 of 2. It sets up the base, rebuilds the file viewer&#x27;s file list, and replaces every shared control on every screen. Plan 2 moves the screen layouts and deletes the rest of the old CSS.</p></div>
+<h2>Parts</h2><table><thead><tr><th>Part</th><th>New or changed</th><th>Where (existing folder or module)</th><th>Does</th></tr></thead><tbody><tr><td>Theme file</td><td>changed</td><td><code>packages/web/src/theme</code></td><td>Holds the stock neutral colors, Geist, and the five status colors. Gives the old token names the new values.</td></tr><tr><td>Tailwind setup</td><td>new</td><td><code>packages/web</code> (Vite config, theme)</td><td>Builds the classes, and puts the old CSS in a layer below them.</td></tr><tr><td>shadcn components</td><td>new</td><td><code>packages/web/src/components/ui</code></td><td>The stock Nova controls on Base UI, kept in our repo.</td></tr><tr><td>Old CSS</td><td>changed</td><td><code>packages/web/src</code></td><td>Keeps the screen layouts until plan 2. Loses its control rules.</td></tr><tr><td>Viewer file list</td><td>changed</td><td><code>packages/web/src/screens/viewer</code></td><td>Collapsible groups, or a dropdown in the narrow view.</td></tr><tr><td>Screens</td><td>changed</td><td><code>packages/web/src/screens</code></td><td>Use the new controls in their present layouts.</td></tr><tr><td>Shared dialogs</td><td>changed</td><td><code>packages/web/src/components</code></td><td>Keep our busy and focus rules on the shadcn dialog.</td></tr><tr><td>DOM test setup</td><td>new</td><td><code>packages/web</code> (Vitest)</td><td>Runs a few tests of real clicks, keys, and focus.</td></tr><tr><td>Token readers</td><td>changed</td><td><code>packages/web/src/theme</code>, <code>packages/desktop/scripts</code></td><td>The terminal&#x27;s colors and the tray icon, which read our token names.</td></tr></tbody></table>
+<h2>How they connect</h2><div class="diagram"><pre class="mermaid">flowchart LR
+  Theme[Theme file] --&gt;|colors and fonts| TW[Tailwind setup]
+  Theme --&gt;|old names, new values| Old[Old CSS]
+  Theme --&gt;|color values| Readers[Token readers]
+  TW --&gt;|classes| UI[shadcn components]
+  UI --&gt;|list and dropdown| Viewer[Viewer file list]
+  UI --&gt;|dialog| Dialogs[Shared dialogs]
+  UI --&gt;|controls| Screens
+  Dialogs --&gt;|confirm and forms| Screens
+  Old --&gt;|layouts until plan 2| Screens
+  Tests[DOM test setup] --&gt;|clicks, keys, focus| Viewer
+  Tests --&gt;|clicks, keys, focus| Dialogs
+</pre></div>
+<h2>Main flow: you switch files in the viewer</h2><div class="diagram"><pre class="mermaid">sequenceDiagram
+  actor You
+  participant List as Viewer file list
+  participant Store as Browser storage
+  participant Screen as Viewer screen
+  List-&gt;&gt;Store: read the closed groups
+  Store--&gt;&gt;List: closed groups
+  You-&gt;&gt;List: close a group
+  List-&gt;&gt;Store: save it as closed
+  You-&gt;&gt;List: pick a file (list or dropdown)
+  List-&gt;&gt;Screen: go to the file&#x27;s address
+  Screen--&gt;&gt;You: the file in the frame
+</pre></div>
+<h2>Data</h2><p>one new value in the browser&#x27;s local storage: the viewer groups you closed. Only the viewer list reads and writes it. No server data changes.</p>
+<h2>Sprints</h2><table><thead><tr><th>Sprint</th><th>Goal</th><th>Status</th><th>Depends on</th></tr></thead><tbody><tr><td>shadcn-base</td><td>Set up Tailwind, the theme, and the DOM tests beside the old CSS, and rebuild the viewer&#x27;s file list as the first user</td><td>planned</td><td>—</td></tr><tr><td>shadcn-controls</td><td>Replace every shared control and icon on every screen, then delete their old CSS and update <code>DESIGN.md</code></td><td>planned</td><td>shadcn-base</td></tr></tbody></table>
+<h2>Not in this plan</h2><ul>
+<li>Screen layouts and the rest of the old CSS. Plan 2 does both.</li>
+<li>The Reply panel's gaps at 375 px. Plan 2 fixes them.</li>
+<li>A <code>lost · retrying</code> state in the viewer.</li></ul>
+</main><script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', fontFamily: 'Geist, system-ui, sans-serif' });
+</script></body></html>
