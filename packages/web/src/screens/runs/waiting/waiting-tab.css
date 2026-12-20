@@ -12,7 +12,7 @@
   grid-column: 1 / -1;
 }
 
-.waiting-tab .wait-row > .wait-toggle,
+.waiting-tab .wait-row > .wait-entry,
 .waiting-tab .wait-row > .wait-head {
   grid-column: 1;
   grid-row: 1;
@@ -74,7 +74,7 @@
 }
 
 @media (max-width: 820px) {
-  .waiting-tab .wait-row > .wait-toggle,
+  .waiting-tab .wait-row > .wait-entry,
   .waiting-tab .wait-row > .wait-head,
   .waiting-tab .wait-row > .wait-hint,
   .waiting-tab .wait-row > .inplace-actions,

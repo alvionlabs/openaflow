@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, type AgentRun, type BoardRepo, type Claim, type PrStatus, type ReplySignal, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NO_SESSION, replyPanel } from './reply-view.ts'
+import { renderDom } from '../../../../test/dom.ts'
+import { buttonsIn } from '../../../../test/markup.ts'
 import { ReplyChat, ReplyPanel } from './ReplyPanel.tsx'
 
 const NOW = Date.UTC(2026, 9, 21, 12)
@@ -171,7 +174,9 @@ const html = (r: BoardRepo) => {
   const view = replyPanel(run(), r, NOW)
   return renderToStaticMarkup(createElement(ReplyPanel, { view, target: view!.target }))
 }
-const SEND_BUTTON = /<button class="btn primary"[^>]*>Continue<\/button>/
+/** The send buttons (Continue or Go) of a render, as the page's own Button parts. */
+const sendsIn = (page: string) => buttonsIn(page).filter((b) => b.name === 'Continue' || b.name === 'Go')
+const SEND_BUTTON = { test: (page: string) => sendsIn(page).some((b) => b.name === 'Continue' && b.attrs['data-slot'] === 'button') }
 
 describe('send buttons need a safe session', () => {
   it('no button without a safe session, Copy either way', () => {
@@ -180,20 +185,20 @@ describe('send buttons need a safe session', () => {
     for (const id of unsafe) {
       const page = html(merged(id))
       expect(page, id).toContain('aria-label="Copy continue"')
-      expect(page, id).not.toMatch(SEND_BUTTON)
+      expect(SEND_BUTTON.test(page), id).toBe(false)
     }
     // No session at all: Copy, no button.
     const lone = repo()
     lone.prs = [{ number: 7, state: 'merged', checks: 'pass', checkedAt: NOW }]
     expect(html(lone)).toContain('aria-label="Copy continue"')
-    expect(html(lone)).not.toMatch(SEND_BUTTON)
+    expect(SEND_BUTTON.test(html(lone))).toBe(false)
   })
 
   it('a safe session shows the button beside Copy', () => {
     for (const id of ['0f6c1e2a-5b7d-4c11-9a3e-2d4f6b8c0e1a', 'a', 'A-1', 'a'.repeat(64), 'x-']) {
       const page = html(merged(id))
       expect(page, id).toContain('aria-label="Copy continue"')
-      expect(page, id).toMatch(SEND_BUTTON)
+      expect(SEND_BUTTON.test(page), id).toBe(true)
     }
   })
 })
@@ -208,7 +213,7 @@ describe('run it yourself', () => {
   it('run it yourself', () => {
     const page = render(merged(ID))
     // The commands sit behind a closed Run it yourself.
-    expect(page).toMatch(/<button[^>]*aria-expanded="false"[^>]*>(<svg[\s\S]*?<\/svg>)?Run it yourself(<svg[\s\S]*?<\/svg>)?<\/button>/)
+    expect(buttonsIn(page).find((b) => b.name === 'Run it yourself')!.attrs['aria-expanded']).toBe('false')
     expect(page).not.toContain(`Session ${ID}`)
     expect(page).not.toContain('aria-label="Copy cd command"')
     expect(page).not.toContain('aria-label="Copy resume command"')
@@ -216,13 +221,13 @@ describe('run it yourself', () => {
     // The rows stay in view: word, why, Copy, and Continue following send.
     expect(page).toContain('PR #7 merged.')
     expect(page).toContain('aria-label="Copy continue"')
-    expect(page).toMatch(SEND_BUTTON)
+    expect(SEND_BUTTON.test(page)).toBe(true)
     const waiting = repo([agent({ session: ID, startedAt: NOW - 50 * MIN, lastAt: NOW - 40 * MIN })])
-    expect(render(waiting)).not.toMatch(SEND_BUTTON) // the PR isn't merged: no send, Copy only
+    expect(SEND_BUTTON.test(render(waiting))).toBe(false) // the PR isn't merged: no send, Copy only
     expect(render(waiting)).toContain('aria-label="Copy continue"')
     // Go follows send too.
     const go = replyPanel(run(), BY_SIGNAL['not-started'].repo, NOW)!
-    expect(renderToStaticMarkup(createElement(ReplyPanel, { view: go, target: go.target }))).toMatch(/<button class="btn primary"[^>]*>Go<\/button>/)
+    expect(sendsIn(renderToStaticMarkup(createElement(ReplyPanel, { view: go, target: go.target }))).map((b) => b.name)).toEqual(['Go'])
 
     // Framed by default: the panel's frame and heading. framed={false} drops both, for use in the card.
     expect(page).toMatch(/<section class="inplace reply-panel"/)
@@ -231,8 +236,8 @@ describe('run it yourself', () => {
     const bare = render(merged(ID), false)
     expect(bare).not.toContain('inplace')
     expect(bare).not.toContain('Reply pod waits for</span>')
-    expect(bare).toMatch(SEND_BUTTON)
-    expect(bare).toMatch(/aria-expanded="false"[^>]*>(<svg[\s\S]*?<\/svg>)?Run it yourself/)
+    expect(SEND_BUTTON.test(bare)).toBe(true)
+    expect(buttonsIn(bare).find((b) => b.name === 'Run it yourself')!.attrs['aria-expanded']).toBe('false')
 
     // What opens: the session line, cd and claude --resume, each with Copy.
     const s = replyPanel(run(), merged(ID), NOW)!
@@ -246,5 +251,53 @@ describe('run it yourself', () => {
     lone.prs = [{ number: 7, state: 'merged', checks: 'pass', checkedAt: NOW }]
     expect(renderToStaticMarkup(createElement(ReplyChat, { view: replyPanel(run(), lone, NOW)! }))).toContain(NO_SESSION)
     expect(render(lone)).not.toContain(NO_SESSION)
+  })
+})
+
+describe('reply controls', () => {
+  const ID = '0f6c1e2a-5b7d-4c11-9a3e-2d4f6b8c0e1a'
+  const view = () => replyPanel(run(), merged(ID), NOW)!
+
+  /** The page's `request`, held open until the test answers it. */
+  function pending() {
+    const calls: { path: string; answer(status: number, body: object): void }[] = []
+    ;(window as unknown as { openaflow: unknown }).openaflow = {
+      request: ({ path }: { path: string }) =>
+        new Promise((resolve) => calls.push({ path, answer: (status, body) => resolve({ status, body: JSON.stringify(body) }) })),
+      events: () => () => {},
+    }
+    return calls
+  }
+
+  it('Run it yourself starts closed and opens by a press', async () => {
+    const dom = renderDom(createElement(ReplyPanel, { view: view(), target: view().target, framed: false }))
+    const toggle = dom.getByRole('button', { name: 'Run it yourself' })
+    // A Collapsible's trigger.
+    expect(toggle.getAttribute('data-slot')).toBe('collapsible-trigger')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(dom.queryByText(/claude --resume/)).toBeNull()
+    await dom.user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(dom.getByText(`claude --resume ${ID}`)).toBeTruthy()
+    // Enter closes it again.
+    toggle.focus()
+    await dom.user.keyboard('{Enter}')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(dom.queryByText(/claude --resume/)).toBeNull()
+  })
+
+  it('Continue and Go are off while sending', async () => {
+    const calls = pending()
+    const dom = renderDom(createElement(ReplyPanel, { view: view(), target: view().target }))
+    const send = dom.getByRole('button', { name: 'Continue' }) as HTMLButtonElement
+    expect(send.disabled).toBe(false)
+    expect(send.getAttribute('data-slot')).toBe('button')
+    await dom.user.click(send)
+    expect(calls.map((c) => c.path)).toHaveLength(1)
+    // The one running send turns the button off, and the press does not send twice.
+    const busy = dom.getAllByRole('button').find((b) => (b as HTMLButtonElement).disabled && b.textContent !== 'Copy')
+    expect(busy).toBeTruthy()
+    await dom.user.click(busy!)
+    expect(calls).toHaveLength(1)
   })
 })
