@@ -1,22 +1,20 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../test/dom.ts'
 import { buttonsIn, primaryIn, tabsIn } from '../../../test/markup.ts'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
-import type { ActionReply } from '../../actions-client.ts'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
-import { AutoContinueButtonView, toggleText } from './repo-actions/AutoContinueButton.tsx'
 import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
-import { createToggleFlow, toggleView, type Post, type ToggleState, type ToggleView } from './repo-actions/resume-flow.ts'
 import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
 import { TYPED } from './sessions/new-session-flow.ts'
@@ -87,11 +85,11 @@ function storage(value: string | null = null): TabStorage {
   }
 }
 
-type Render = { repo: BoardRepo; others?: BoardRepo[]; run?: RunSummary; plan?: string; view?: View; stream?: StreamState; tab?: string | null; agent?: string; auto?: boolean }
+type Render = { repo: BoardRepo; others?: BoardRepo[]; run?: RunSummary; plan?: string; view?: View; stream?: StreamState; tab?: string | null; agent?: string }
 
 /** The screen's markup for a Board of `repo` (then `others`), the run of `repo` picked by plan (or given). */
-function render({ repo, others = [], run, plan = PLAN, view = 'pipeline', stream = 'live', tab = null, agent, auto = false }: Render): { html: string; run: RunSummary } {
-  const board: Board = { ...boardOf(repo, ...others), ...(auto ? { autoContinue: [{ repoId: repo.id, run: run?.plan ?? plan }] } : {}) }
+function render({ repo, others = [], run, plan = PLAN, view = 'pipeline', stream = 'live', tab = null, agent }: Render): { html: string; run: RunSummary } {
+  const board = boardOf(repo, ...others)
   const runs = listRuns(board, NOW)
   const selected = run ?? runs.find((r) => r.repoId === repo.id && r.plan === plan)
   if (!selected) throw new Error(`no run ${plan}`)
@@ -610,7 +608,7 @@ describe('sidebar', () => {
     expect(header).not.toMatch(/run-crumb|eyebrow/)
     expect(text(header)).not.toMatch(/\//)
     // Auto-continue and the menu stay at the right end; the wave board link moved to the progress row.
-    expect(header.indexOf('auto-button')).toBeGreaterThan(header.indexOf('run-sub'))
+    expect(header.indexOf('Auto-continue')).toBeGreaterThan(header.indexOf('run-sub'))
     expect(header.indexOf('Open the wave board')).toBeGreaterThan(header.indexOf('class="run-meta"'))
   })
 
@@ -814,90 +812,159 @@ function partsOf(html: string): { top: string; meta: string } {
   const at = header.indexOf('<div class="run-meta"')
   return { top: at < 0 ? header : header.slice(0, at), meta: at < 0 ? '' : header.slice(at) }
 }
-const FAST_FORWARD = 'M2 3.5l5.5 4.5L2 12.5zM8.5 3.5L14 8l-5.5 4.5z'
-const PAUSE = 'M5.5 3.5v9M10.5 3.5v9'
-/** The Auto-continue button's markup, or undefined. */
-const autoButtonOf = (html: string) => /<button[^>]*class="btn sm lead auto-button"[^>]*>[\s\S]*?<\/button>/.exec(html)?.[0]
+/** The server, at the page's edge: it records each action, and the test answers it. */
+function server() {
+  const meta = document.createElement('meta')
+  meta.setAttribute('name', 'openaflow-token')
+  meta.setAttribute('content', 'k')
+  document.head.append(meta)
+  const sent: { path: string; body: unknown; answer: (status: number, body: object) => void }[] = []
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    new Promise<Response>((resolve) => {
+      sent.push({ path: url, body: JSON.parse(String(init.body)), answer: (status, body) => resolve(new Response(JSON.stringify(body), { status })) })
+    }),
+  )
+  return sent
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  document.querySelector('meta[name="openaflow-token"]')?.remove()
+})
 
-describe('Auto-continue button in the run header', () => {
-  it('on: pressed, with the fast-forward icon, just left of the ⋯ menu', () => {
-    const { top } = partsOf(render({ repo: chess([onlyQueue()]), auto: true }).html)
-    const button = autoButtonOf(top)
-    expect(button, 'the button').toBeDefined()
-    expect(button).toMatch(/aria-pressed="true"/)
-    expect(button).toContain(`d="${FAST_FORWARD}"`)
-    expect(button).not.toContain(`d="${PAUSE}"`)
-    expect(text(button!).trim()).toBe('Auto-continue')
-    expect(top.indexOf('auto-button')).toBeLessThan(top.indexOf('aria-label="Menu"'))
-    // One control: no switch anywhere on the page.
-    expect(top).not.toMatch(/role="switch"/)
+describe('auto-continue button', () => {
+  const FIX: Claim = { portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }
+  const autoOf = (dom: Dom) => dom.getByRole('button', { name: 'Auto-continue' })
+  const pressed = (dom: Dom) => autoOf(dom).getAttribute('aria-pressed')
+  /** The screen on a plan run, with Auto-continue on or off in the Board. */
+  const page = (on: boolean, over: Partial<ScreenProps> = {}) => {
+    const props = propsOf([chess([onlyQueue()])], over)
+    return { ...props, board: { ...props.board!, autoContinue: on ? [{ repoId: 'chess', run: PLAN }] : [] } }
+  }
+
+  it('shows on as pressed and off as not pressed, each with its icon, just left of the ⋯ menu', () => {
+    const dom = renderDom(screenOf(page(true)))
+    const icon = () => autoOf(dom).querySelector('svg')?.getAttribute('class') ?? ''
+    expect(pressed(dom)).toBe('true')
+    expect(icon()).toContain('lucide-fast-forward')
+    dom.rerender(screenOf(page(false)))
+    expect(pressed(dom)).toBe('false')
+    expect(icon()).toContain('lucide-pause')
+    expect(dom.getAllByRole('button', { name: 'Auto-continue' })).toHaveLength(1)
+    expect(dom.queryByRole('switch')).toBeNull()
+    const names = within(dom.container.querySelector<HTMLElement>('.run-top')!).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(names).toEqual(['Auto-continue', 'Menu'])
   })
 
-  it('off: not pressed, with the pause icon', () => {
-    const { top } = partsOf(render({ repo: chess([onlyQueue()]) }).html)
-    const button = autoButtonOf(top)
-    expect(button, 'the button').toBeDefined()
-    expect(button).toMatch(/aria-pressed="false"/)
-    expect(button).toContain(`d="${PAUSE}"`)
-    expect(button).not.toContain(`d="${FAST_FORWARD}"`)
+  it('shows on a fix run and on the wave board, and not on a repo row', () => {
+    const repo = chess([], { claims: [FIX] })
+    const fix = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'fix-scroll')!
+    const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
+    const dom = renderDom(screenOf(propsOf([repo], { selected: fix })))
+    expect(pressed(dom)).toBe('false')
+    dom.rerender(screenOf(page(true, { view: 'board' })))
+    expect(pressed(dom)).toBe('true')
+    dom.rerender(screenOf(page(true, { selected: row })))
+    expect(dom.queryByRole('button', { name: 'Auto-continue' })).toBeNull()
   })
 
-  it('shows on a fix run and on the wave board view, as the ⋯ switch did', () => {
-    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }
-    const fix = autoButtonOf(partsOf(render({ repo: chess([], { claims: [claim] }), plan: 'fix-scroll', auto: true }).html).top)
-    const board = autoButtonOf(partsOf(render({ repo: chess(), view: 'board' }).html).top)
-    expect(fix, 'on the fix run').toBeDefined()
-    expect(board, 'on the wave board').toBeDefined()
-    expect(fix).toMatch(/aria-pressed="true"/)
-    expect(board).toMatch(/aria-pressed="false"/)
+  it.each(['click', '{Enter}', ' '])('while it saves it keeps focus, and a press sends nothing (%s)', async (how) => {
+    const sent = server()
+    const dom = renderDom(screenOf(page(false)))
+    const press = () => (how === 'click' ? dom.user.click(autoOf(dom)) : dom.user.keyboard(how))
+    autoOf(dom).focus()
+    await press()
+    expect(sent.map((s) => [s.path, s.body])).toEqual([['/api/actions/auto-continue', { repoId: 'chess', run: PLAN, on: true }]])
+    // It shows the value asked for. A disabled button would drop the focus to the page.
+    expect(pressed(dom)).toBe('true')
+    expect(autoOf(dom).getAttribute('aria-disabled')).toBe('true')
+    expect(autoOf(dom).hasAttribute('disabled')).toBe(false)
+    await press()
+    expect(sent).toHaveLength(1)
+    expect(pressed(dom)).toBe('true')
+    expect(focused()).toBe(autoOf(dom))
+    // Saved: it stays on, and the next press turns it off.
+    sent[0]!.answer(200, { on: true })
+    await dom.waitFor(() => expect(autoOf(dom).hasAttribute('aria-disabled')).toBe(false))
+    expect(pressed(dom)).toBe('true')
+    expect(focused()).toBe(autoOf(dom))
+    await press()
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'chess', run: PLAN, on: true }, { repoId: 'chess', run: PLAN, on: false }])
   })
 
-  it('a press posts the toggle; a refused post shows its error under the button, and the button stays off', async () => {
-    const posts: { path: string; body: object }[] = []
-    const refuse: Post = async <T,>(path: string, body: object) => {
-      posts.push({ path, body })
-      return { ok: false, status: 409, message: 'not a run' } as ActionReply<T>
+  it('a failed save shows one message, goes back to the value before, and a new press clears it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sent = server()
+    const dom = renderDom(screenOf(page(false)))
+    await dom.user.click(autoOf(dom))
+    expect(dom.queryAllByRole('alert')).toEqual([])
+    sent[0]!.answer(409, { error: 'not a run' })
+    const alert = await dom.findByRole('alert')
+    expect(dom.getAllByRole('alert')).toEqual([alert])
+    expect(alert.textContent).toBe('This run is already gone')
+    expect(dom.getAllByText('This run is already gone')).toHaveLength(1)
+    expect(autoOf(dom).getAttribute('aria-describedby')).toBe(alert.id)
+    expect(pressed(dom)).toBe('false')
+    expect(focused()).toBe(autoOf(dom))
+    await dom.user.click(autoOf(dom))
+    expect(sent).toHaveLength(2)
+    expect(dom.queryAllByRole('alert')).toEqual([])
+  })
+})
+
+describe('focus after a confirm', () => {
+  // Two repos: the open run's, and one whose card holds the ⋯ that opens the confirm.
+  const other = (): BoardRepo => ({ ...chess([onlyQueue(), manual]), id: 'other', name: 'other-web', path: '/o' })
+  const MORE = 'More for Sparring ladder to Liem (other-web)'
+  const headerMore = (dom: Dom) => dom.getByRole('button', { name: 'Menu' })
+  async function confirmFrom(dom: Dom, opener: HTMLElement, item: string, dialog: RegExp) {
+    opener.focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.findByRole('menu')
+    dom.getByRole('menuitem', { name: item }).focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.findByRole('dialog', { name: dialog })
+    // The closing menu leaves the focus to the dialog.
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
+    await dom.waitFor(() => expect(focused()?.textContent).toBe('Cancel'))
+  }
+  const gone = (dom: Dom) => dom.waitFor(() => expect(dom.queryByRole('dialog')).toBeNull())
+  /** Past each return of focus, which runs one tick after the dialog leaves. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+  it.each(['{Enter}', '{Escape}'])('a cancelled removal gives focus back to the card ⋯ that opened it (%s)', async (key) => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()]), other()])))
+    await confirmFrom(dom, dom.getByRole('button', { name: MORE }), 'Remove repo', /Remove other-web/)
+    await dom.user.keyboard(key)
+    await gone(dom)
+    await settled()
+    expect(focused()).toBe(dom.getByRole('button', { name: MORE }))
+  })
+
+  it("goes to the header's ⋯ when that card is gone", async () => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()]), other()])))
+    await confirmFrom(dom, dom.getByRole('button', { name: MORE }), 'Remove repo', /Remove other-web/)
+    dom.rerender(screenOf(propsOf([chess([onlyQueue()])])))
+    expect(dom.queryByRole('button', { name: MORE, hidden: true })).toBeNull()
+    await dom.user.keyboard('{Enter}')
+    await gone(dom)
+    await settled()
+    expect(focused()).toBe(headerMore(dom))
+  })
+
+  it("gives focus back to the header's ⋯ after its own two confirms", async () => {
+    // A leftover one-off run: the only kind of run that Forget takes.
+    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'task-scroll' }
+    const repo = chess([], { claims: [claim] })
+    const run = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'task-scroll')!
+    const dom = renderDom(screenOf(propsOf([repo], { selected: run })))
+    for (const [item, dialog] of [['Remove repo', /Remove chess-web/], ['Forget this run', /Forget/]] as const) {
+      await confirmFrom(dom, headerMore(dom), item, dialog)
+      await dom.user.keyboard('{Enter}')
+      await gone(dom)
+      await settled()
+      expect(focused(), item).toBe(headerMore(dom))
     }
-    let state: ToggleState | undefined
-    const flow = createToggleFlow({ repoId: 'chess', run: PLAN }, (s) => (state = s), refuse)
-    flow.board(false)
-    flow.press()
-    expect(posts).toEqual([{ path: 'auto-continue', body: { repoId: 'chess', run: PLAN, on: true } }])
-    // While it saves, the button shows the value asked for and takes no second press.
-    const saving = renderToStaticMarkup(createElement(AutoContinueButtonView, { view: toggleView(false, state!, toggleText), onPress: () => {} }))
-    expect(saving).toMatch(/aria-pressed="true"/)
-    expect(saving).toMatch(/aria-disabled="true"/)
-    await Promise.resolve()
-    await Promise.resolve()
-    const html = renderToStaticMarkup(createElement(AutoContinueButtonView, { view: toggleView(false, state!, toggleText), onPress: () => {} }))
-    expect(html).toMatch(/aria-pressed="false"/)
-    expect(html).toMatch(/<span id="auto-continue-error" class="auto-continue-error" role="alert">This run is already gone<\/span>/)
-    expect(html).toMatch(/aria-describedby="auto-continue-error"/)
-  })
-
-  it('keeps focus while it saves: aria-disabled, never disabled, and a press does nothing until the save ends', () => {
-    /** The button element the view returns, so the test can press it as a click would. */
-    const buttonOf = (view: ToggleView, onPress: () => void) => {
-      const root = AutoContinueButtonView({ view, onPress }) as ReactElement<{ children: ReactNode }>
-      const kids = ([] as ReactNode[]).concat(root.props.children)
-      return kids.find((k) => isValidElement(k) && k.type === 'button') as ReactElement<{ onClick: () => void }>
-    }
-    let presses = 0
-    const onPress = () => presses++
-    const saving = toggleView(false, { kind: 'saving', seq: 1, on: true }, toggleText)
-    const html = renderToStaticMarkup(createElement(AutoContinueButtonView, { view: saving, onPress }))
-    const button = autoButtonOf(html)
-    // A disabled button drops keyboard focus to <body>; aria-disabled keeps it on the button.
-    expect(button).not.toMatch(/\sdisabled=""/)
-    expect(button).toMatch(/aria-disabled="true"/)
-    buttonOf(saving, onPress).props.onClick()
-    expect(presses, 'a press while saving').toBe(0)
-    // After the save: enabled again, and a press goes through.
-    const saved = toggleView(true, { kind: 'idle', seq: 1 }, toggleText)
-    const after = autoButtonOf(renderToStaticMarkup(createElement(AutoContinueButtonView, { view: saved, onPress })))
-    expect(after).not.toMatch(/aria-disabled|\sdisabled=""/)
-    buttonOf(saved, onPress).props.onClick()
-    expect(presses, 'a press after the save').toBe(1)
   })
 })
 
