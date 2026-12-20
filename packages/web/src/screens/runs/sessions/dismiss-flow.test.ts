@@ -6,6 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { barStatus, createDismissFlow, DISMISS_ERRORS, STILL_RUNNING, type DismissState } from './dismiss-flow.ts'
 import { StopBarPanel } from '../terminal/TerminalTab.tsx'
+import { buttonsIn } from '../../../../test/markup.ts'
 
 const MARKER = '7f3c9a12-0000-4000-8000-000000000001'
 const TARGET = { repoId: 'notes', marker: MARKER }
@@ -70,15 +71,14 @@ describe('dismiss flow', () => {
     kept.flow.dismiss(TARGET)
     // While it is out: Dismiss is off, no alert.
     const out = draw(barStatus({ dismiss: kept.flow.state(), resuming: false, offers: false, last: 'dismiss' }))
-    expect(out).toMatch(/<button class="btn" type="button" disabled=""[^>]*>Dismiss<\/button>/)
+    expect(buttonsIn(out).find((b) => b.name === 'Dismiss')!.attrs['disabled']).toBeDefined()
     expect(out).not.toContain('role="alert"')
     await kept.reply(fail(409, 'session is live'))
     // Refused: the bar stays with Dismiss on, and the alert box sits under it with the words.
     const html = draw(barStatus({ dismiss: kept.flow.state(), resuming: false, offers: false, last: 'dismiss' }))
     expect(html).toContain('class="stop-bar"')
     expect(html).toContain('Ended · Claude exited')
-    expect(html).toMatch(/<button class="btn" type="button"[^>]*>Dismiss<\/button>/)
-    expect(html).not.toMatch(/disabled=""/)
+    expect(buttonsIn(html).map((b) => [b.name, b.attrs['disabled']])).toEqual([['Dismiss', undefined]])
     expect(html).toContain('role="alert"')
     expect(html).toContain(STILL_RUNNING.replaceAll("'", '&#x27;'))
     expect(html.indexOf('class="stop-bar"')).toBeLessThan(html.indexOf('role="alert"'))
