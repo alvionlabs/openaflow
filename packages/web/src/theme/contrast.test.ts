@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, over, valueOf } from './token-values.ts'
+import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, valueOf } from './token-values.ts'
 
 // The stock shadcn `neutral` theme, our five status colors, and the old names that the old CSS still reads:
-// [light, dark]. An old name gets a new value here only until its CSS goes.
+// [light, dark]. Each old name goes with the last rule that reads it.
 const PALETTE: Record<string, [string, string]> = {
   '--background': ['#ffffff', '#0a0a0a'],
   '--foreground': ['#0a0a0a', '#fafafa'],
@@ -35,11 +35,7 @@ const PALETTE: Record<string, [string, string]> = {
   '--hover': ['#f5f5f5', '#262626'],
   '--border-strong': ['#d4d4d4', '#404040'],
   '--focus': ['#171717', '#e5e5e5'],
-  '--primary-bg': ['#171717', '#e5e5e5'],
-  '--primary-fg': ['#fafafa', '#171717'],
   '--faint': ['#737373', '#737373'],
-  '--danger': ['#b81d25', '#ff6467'],
-  '--danger-fg': ['#ffffff', '#0a0a0a'],
 }
 
 const TEXT: [text: string, ground: string][] = [
@@ -48,7 +44,6 @@ const TEXT: [text: string, ground: string][] = [
   ['--primary-foreground', '--primary'],
   ['--destructive', '--background'],
   ['--destructive', '--card'],
-  ['--danger', '--card'],
 ]
 
 describe('theme', () => {
@@ -57,6 +52,11 @@ describe('theme', () => {
       const want = Object.fromEntries(Object.entries(PALETTE).map(([name, pair]) => [name, pair[i]]))
       const got = Object.fromEntries(Object.keys(PALETTE).map((name) => [name, valueOf(tokens, name)]))
       expect(got, theme).toEqual(want)
+    }
+    // Only these colors: an old name goes with the last rule that reads it. Fonts, sizes, and corners are not colors.
+    const notColor = /^(color-scheme|--font|--mono|--size-|--radius)/
+    for (const [theme, tokens] of [['light', ROOT], ['dark pick', DARK_PICK], ['dark system', DARK_SYSTEM]] as const) {
+      expect(Object.keys(tokens).filter((name) => !notColor.test(name)).sort(), theme).toEqual(Object.keys(PALETTE).filter((name) => theme === 'light' || tokens[name] !== undefined).sort())
     }
     expect(DARK_SYSTEM).toEqual(DARK_PICK)
     expect([ROOT['color-scheme'], DARK_PICK['color-scheme']]).toEqual(['light', 'dark'])
@@ -70,8 +70,6 @@ describe('theme', () => {
     for (const [theme, tokens] of THEMES) {
       const v = (name: string) => valueOf(tokens, name)
       for (const [text, ground] of TEXT) expect(contrast(v(text), v(ground)), `${theme}: ${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
-      // Remove repo in the old menu: red text on its own tint, on hover and on press.
-      for (const tint of [0.14, 0.18]) expect(contrast(v('--danger'), over(v('--danger'), tint, v('--card'))), `${theme}: --danger on its ${tint} tint`).toBeGreaterThanOrEqual(4.5)
     }
   })
 })

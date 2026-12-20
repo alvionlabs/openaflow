@@ -86,7 +86,7 @@
 
 /*
  * A field's own error, directly under the field: red text with the alert icon, no box. A status color is
- * never text, so the text is --danger; the icon is --blocked, like the invalid field's border.
+ * never text, so the text is --destructive; the icon is --blocked, like the invalid field's border.
  */
 .modal-field-error {
   display: flex;
@@ -95,7 +95,7 @@
   max-width: 72ch;
   font-size: var(--size-dense);
   line-height: 20px;
-  color: var(--danger);
+  color: var(--destructive);
   overflow-wrap: anywhere;
   min-width: 0;
 }
