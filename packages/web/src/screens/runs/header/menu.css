@@ -34,7 +34,7 @@
 }
 
 .mi-note {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--size-small);
 }
 

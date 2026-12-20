@@ -77,7 +77,7 @@
   gap: 4px 12px;
   margin: 0;
   font-size: var(--size-small);
-  color: var(--muted);
+  color: var(--muted-foreground);
   min-width: 0;
 }
 

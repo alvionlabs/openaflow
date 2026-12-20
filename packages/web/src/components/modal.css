@@ -2,7 +2,7 @@
  * The shared modal (draft pick 6 c): a panel on --surface, centred on a dimmed page. The <dialog> itself is a
  * transparent frame with no padding, so a press on the panel never targets it (backdropClose in modal.ts).
  * It is 560 px wide at most, and on any screen the width less a 16 px page margin a side: 343 px at 375 px.
- * Text is --fg or --muted, but for a field's own error in --danger. Any other error is the alert box: a red border,
+ * Text is --fg or muted, but for a field's own error in --danger. Any other error is the alert box: a red border,
  * a light red tint, and a red icon.
  */
 .modal {
@@ -46,14 +46,14 @@
 
 .modal-detail {
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
   max-width: 72ch;
 }
 
 /*
  * A confirm's facts (draft confirm-details-choices.html, c with b's text): a labelled list under a Details disclosure
  * that opens with the modal. No box. 16 px from the groups around it (the panel's 8 px gap and 8 px more); 8 px from
- * the summary to the list; the actions sit 24 px below it. Labels are --muted, values --fg in --mono; both 13 px on a 20 px line, so each label sits
+ * the summary to the list; the actions sit 24 px below it. Labels are muted, values --fg in --mono; both 13 px on a 20 px line, so each label sits
  * on its value's first line.
  */
 .modal-details {
@@ -68,7 +68,7 @@
 .modal-details summary {
   width: fit-content;
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
   cursor: pointer;
 }
 
@@ -83,7 +83,7 @@
 .modal-details dt {
   font-size: var(--size-small);
   line-height: 20px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .modal-details dd {
@@ -99,7 +99,7 @@
 .modal-note,
 .modal-status {
   font-size: var(--size-dense);
-  color: var(--muted);
+  color: var(--muted-foreground);
   max-width: 72ch;
 }
 
@@ -117,7 +117,7 @@
   padding: 12px 16px;
   border: 1px solid var(--blocked);
   border-radius: var(--radius-md);
-  /* 12% red on the panel: --fg reads 14.3:1 on it in light and 15.0:1 in dark, the red icon 4.2:1 and 5.9:1 (look.test.ts checks the text at 4.5:1). */
+  /* 12% red on the panel: --fg reads about 16:1 on it in light and 15:1 in dark. */
   background: color-mix(in srgb, var(--blocked) 12%, var(--surface));
 }
 
@@ -155,9 +155,8 @@
 }
 
 /*
- * A field's own error, directly under the field: red text with the alert icon, no box. --blocked is never text
- * (tokens.test.ts), so the text is --danger, the same red as --blocked in dark; the icon is --blocked, like the
- * invalid field's border.
+ * A field's own error, directly under the field: red text with the alert icon, no box. A status color is
+ * never text, so the text is --danger; the icon is --blocked, like the invalid field's border.
  */
 .modal-field-error {
   display: flex;

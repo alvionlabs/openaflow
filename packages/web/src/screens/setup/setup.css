@@ -1,7 +1,7 @@
 /*
  * The setup check: a page with no sidebar, shown in place of the board when a tool isn't found
  * (plan windows-app, ## Look). States come from .status in base.css (.s-ok, .s-bad), and controls
- * from .btn and .input. setup-look.test.ts keeps this file on the existing tokens.
+ * from .btn and .input.
  *
  * Markup:
  *   .setup
@@ -34,7 +34,7 @@
 }
 
 .setup-intro {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font: 400 var(--size-dense) / 1.55 var(--font);
 }
 
@@ -67,7 +67,7 @@
 
 .setup-what {
   min-width: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font: 400 var(--size-dense) / 1.55 var(--font);
   overflow-wrap: anywhere;
 }
@@ -119,7 +119,7 @@
 }
 
 .setup-note {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font: 400 var(--size-small) / 1.55 var(--font);
   max-width: 72ch;
 }

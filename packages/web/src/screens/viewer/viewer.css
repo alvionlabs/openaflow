@@ -71,7 +71,7 @@
   margin: 4px 8px;
   font-size: var(--size-micro);
   font-weight: 400;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .viewer-rail ul {

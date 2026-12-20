@@ -60,7 +60,7 @@
   max-width: 72ch;
   font-size: var(--size-dense);
   line-height: 20px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .settings-help code {
@@ -102,7 +102,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--size-small);
   line-height: 20px;
   white-space: pre-wrap;

@@ -1,4 +1,96 @@
-/* The app's look. Import this once, from the entry file. */
+/*
+ * The app's look: Tailwind, our fonts, and the theme. main.tsx imports this first, then base.css.
+ *
+ * Layers, lowest first. `old` is all the CSS from before shadcn (old-css-layer.ts puts it there): above Tailwind's
+ * reset, so it keeps its looks, and below Tailwind's classes, so a class always wins over an old element rule such as
+ * `a` or `h2`. An !important rule goes the other way: one in a lower layer beats one in a higher layer.
+ */
+@layer theme, base, old, components, utilities;
+
+/* Tests hold class names as text, so Tailwind must not read them. */
+@import 'tailwindcss' source('..');
+@source not '../**/*.test.ts';
+@import 'tw-animate-css';
 @import './fonts.css';
 @import './tokens.css';
-@import './base.css';
+
+/* Dark for the Dark pick, and for System (no data-theme) on a dark OS. Never for the Light pick. */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
+/* The state variants that the stock components use, as shadcn/tailwind.css writes them. */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+/* shadcn's own map from the theme's values to Tailwind's names. */
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* shadcn's own base rules. */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}

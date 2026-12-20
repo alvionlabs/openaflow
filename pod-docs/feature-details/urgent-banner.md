@@ -71,7 +71,7 @@ flowchart TD
 - **Tinted by status, with a text button.** The human found the plain box too subtle and the boxed button nested, and picked look B of [draft 2](../design-drafts/next-step-across-runs-look-2.html). Turned down: half the tint (C) and a left edge (D). See [decisions.md](../decisions.md#2026-11-01--urgent-banner-tinted-by-status-human-reversed-no-coloured-fill-or-border-for-the-banner-only).
 - **A stack and a pill for the others.** The human on the muted count: "the plus one is too subtle to notice". The human picked stack A of [draft 3](../design-drafts/next-step-across-runs-look-3.html) and option 4 of [draft 4](../design-drafts/next-step-across-runs-look-4.html). See [decisions.md](../decisions.md#2026-11-01--urgent-banner-stacks-other-items-and-shows-the-count-as-a-pill).
 - **A container query, not a viewport rule.** The column can be narrower than a phone's at a viewport far above 480 px.
-- **Separate switches for a banner with no count.** It keeps today's one line and repo until its title would drop below about 20 characters, because it needs no room for a pill or layers. The trade-off is a second block of the same rules; `urgent-banner.test.ts` keeps the two blocks the same.
+- **Separate switches for a banner with no count.** It keeps today's one line and repo until its title would drop below about 20 characters, because it needs no room for a pill or layers. The trade-off is a second block of the same rules in `urgent-banner.css`: change both.
 - **A link, not a button.** Ctrl+click and middle click open a new tab, and Back works. The trade-off is the focus rule below.
 - Agent defaults, each with its turned-down option, in decisions.md: [repo hidden on phones](../decisions.md#2026-11-01--urgent-banner-hides-the-repo-on-phones-agent-default--override-anytime), [`+N more` counts distinct items](../decisions.md#2026-11-01--urgent-banner-n-more-counts-distinct-items-agent-default--override-anytime), [a selected someday card ranks as pending](../decisions.md#2026-11-01--a-selected-someday-card-still-ranks-as-pending-agent-default--override-anytime), [the title gives way first at 800–1024 px](../decisions.md#2026-11-01--urgent-banner-cuts-the-title-first-on-mid-width-screens-agent-default--override-anytime).
 
@@ -83,7 +83,7 @@ flowchart TD
 - `.urgent-slot` must have no padding, margin, border, gap or min-height, so an empty slot takes no space. It is the `urgent` container with inline size only, so its height stays 0 when empty.
 - The layers use a negative `z-index`, so `.urgent-slot` holds the stacking context (`isolation: isolate`). `.urgent` must never become a stacking context (no `isolation`, `transform`, `opacity`, `filter` or `z-index`): its own layers would then paint over its fill.
 - The layers sit inside `.urgent`, not in a wrapper, so `--tone` reaches them and `<div class="urgent">` stays the root. They copy the card with `inherit`; don't give them their own colours.
-- `.urgent` sets `--tone: var(--muted)` as the default. Without it, a status with no tone leaves the pill's `color-mix` invalid, and the pill has no fill.
+- `.urgent` sets `--tone: var(--muted-foreground)` as the default. Without it, a status with no tone leaves the pill's `color-mix` invalid, and the pill has no fill.
 - Change the 520, 620 or 760 px switch only after you measure again with the worst case: `Needs you`, `+99 more` and a long title and run name. Every rule in the 620 and 760 px blocks must name `.urgent-more`, so a banner with no count ignores them.
 - A change to the stacked rows goes in both the 620 and the 520 px blocks.
 - Don't reuse `.banner` or `.banners`: those are the error notices.
@@ -91,6 +91,7 @@ flowchart TD
 - The selected run is matched by `hashFor`, not object identity.
 - The 9 px label-to-arrow gap comes from `.btn.trail`, and every trail button shares it (queue, someday).
 - The tone comes from `.urgent:has(> .status.s-bad)` and its `s-you` and `s-ok` rules, because `runs-screen.test.ts` pins the exact markup `<div class="urgent">`. A new status class gets no tint until it has a rule.
+- Text on the tint is never muted: muted text is about 4.1:1 there in light. No test checks the tint's contrast, so compute it when you change a share of `--tone`.
 - `.btn.quiet` is muted in `base.css`. `.urgent-open.btn.quiet` sets the label back to `--fg`; don't drop it.
 
 ## History
@@ -100,3 +101,4 @@ flowchart TD
 - 2026-11-01 · fix-urgent-stack · changed: other items stack behind the banner, the count is a pill beside "Open run", and the narrow layout follows the banner's own width (stack A of draft 3, option 4 of draft 4) · [PR #71](https://github.com/iamphduc/pod-board/pull/71)
 - 2026-11-03 · fix-run-state · changed: a pending card raises a banner only when it stops its run (`stopsRun`), of any kind, instead of by the kinds `now`, `decision` and `before`. A selected card pod goes on without ranks 0, so a stop elsewhere still shows. An entry with no plan raises none, unless it is a BLOCKED to you, a halt gate or a hand-back.
 - 2026-11-03 · fix-run-state review round 1 · changed: an entry with no plan no longer heads a plan or fix run's card, so it raises no banner from one; a plan-less gate raises none from a repo row either.
+- 2026-12-19 · shadcn-base L1 · changed: the banner uses the stock shadcn colors, and the run's place is in normal text, not muted, to stay at 4.5:1 on the tint. The tests that read its CSS are gone.

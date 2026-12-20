@@ -58,6 +58,11 @@
   border-color: var(--border-strong);
 }
 
+/* Muted text is too faint on the fill in light. */
+.run:is(:hover, [aria-current="true"]) :is(.status, .chip, .muted) {
+  color: var(--foreground);
+}
+
 .run-body {
   display: grid;
   /* 88 px holds the longest label the sidebar shows: `update pod`, 85 px with its dot. */
