@@ -782,3 +782,10 @@ Consequences: the viewer's dropdown loses its ring in `shadcn-controls`. Plan 2 
   - **Theme:** System, Dark, and Light are radio items in a group labeled "Theme" at the top of the header's ⋯ menu, not a segmented control (`.seg`). A pick applies and saves at once, and the menu stays open.
   - **Red contrast:** stock red text on a stock red tint is about 4:1 in light, under 4.5:1: a destructive button, and a focused destructive menu item. The stock values stay, because the plan takes shadcn's own destructive color. All other text keeps 4.5:1. `DESIGN.md` records this exception.
 - **From:** plan `shadcn-migration`, sprint `shadcn-controls` (contract §4, §5, §7), slice Z1.
+
+## 2026-12-20 — shadcn: banner text and the Start with keys (agent default — override anytime)
+
+- **Value in use:**
+  - **Text on a tint:** in the urgent banner, the run's place is in the normal text color, not gray, because gray on the banner's tint is about 4.05 to 4.18:1 in light. The same goes for the open Settings button, a pressed Auto-continue button, and a pressed ⋯ button.
+  - **Start with field:** the closed field in New session keeps stock shadcn keys. A typed letter changes the pick at once, as a native select does, and the down arrow opens the list. End and Home no longer open it.
+- **From:** plan `shadcn-migration`, slices L1 and K1.

@@ -1,6 +1,6 @@
 # Plan: Move the web UI to shadcn
 
-_Generated: 2026-12-19 · Status: active_
+_Generated: 2026-12-19 · Status: archived_
 
 Port base: 3500
 

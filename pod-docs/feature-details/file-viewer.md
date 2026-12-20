@@ -66,3 +66,4 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - 2026-12-15 · file-viewer plan report: what shipped, proof, and open items · [report](../reports/file-viewer.html), PR #207
 - 2026-12-18 · file-viewer fix 2: a restart that no health check saw fail now counts as a stream loss, by the server's start id. So the viewer leaves the dead view id within 5 s behind the dev proxy.
 - 2026-12-19 · shadcn-base V1: the rail is now a list of groups that open and close, with the closed ones remembered, and a dropdown at 820 px and below. It is the first screen part on the shadcn components.
+- 2026-12-20 · shadcn-migration (sprint shadcn-controls) · the viewer's dropdown lost its focus ring, so every menu shows only the gray fill; the viewer takes the stock Lucide icons · [report](../reports/shadcn-migration.html), PR #218

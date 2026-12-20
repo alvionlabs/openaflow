@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Move the web UI to shadcn</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #171717; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: Geist, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #e5e5e5; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Move the web UI to shadcn, plan 1 of 2</h1>
+<p class="meta">Plan <code>shadcn-migration</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/218">#218</a> (review pass, round 1, no findings) · written 2026-12-20 by pod:reporter</p>
+
+<p><b>In plain words.</b> The app looks calmer and more uniform. Every button, menu, dialog, tab, input, and switch is now the stock shadcn kind, in one gray palette, with Lucide icons. The file viewer's list got groups you can fold, and a dropdown on a narrow window. The screen layouts are the same as before. Plan 2 changes them.</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> Move <code>packages/web</code> from hand-built controls and CSS to stock shadcn components on Base UI with Tailwind classes, and make the viewer's file list quick to use at any width.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>Tailwind 4 and shadcn (Nova style, stock <code>neutral</code> colors, Geist fonts) beside the old CSS, which now sits in one cascade layer.</li>
+  <li>A viewer file list with groups that open and close (remembered per browser), and a dropdown at 820 px and below.</li>
+  <li>One stock component for every shared control on every screen. Lucide replaces our icon set.</li>
+  <li>Dialogs keep our rules: busy blocks closing, a removal focuses Cancel, focus returns on close.</li>
+  <li>Theme choice (System, Dark, Light) as radio items in the ⋯ menu.</li>
+  <li>A smaller test suite with a few real-DOM tests and one contrast test; <code>DESIGN.md</code> rewritten.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>2 · 5 · 7</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>7</b><span>PRs</span></div>
+  <div class="stat"><b>170 · +6,674 −6,898</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~19 h</b><span>wall time</span></div>
+  <div class="stat"><b>~2.8M</b><span>agent context</span></div>
+  <div class="stat"><b>pass</b><span>review, 1 round</span></div>
+</div>
+<p class="note">Wall time is estimated from first to last commit, overnight included. Context is each agent's final size, not tokens billed.</p>
+<p class="note">PRs: #211, #212, #214, #215, #216, #217 merged, plus #218 (final). The closed CI draft #213 is not counted. Lines include docs and tests.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>packages/web/src/components/Modal.tsx</code> and <code>ConfirmModal.tsx</code>: dialogs moved from native to shadcn, so the busy, focus, and "menu opens behind a dialog" rules live in our code now. DOM tests cover them; the real quit cover over a dialog has no test.</li>
+  <li><code>packages/web/src/theme/index.css</code> and <code>old-css-layer.ts</code>: the layer order that lets old CSS and Tailwind coexist. A new CSS file lands in <code>old</code> by default. A wrong order changes every screen.</li>
+  <li><code>packages/web/src/theme/terminal-theme.ts</code> and the tray icon script: they read color names at run time, and a missing name falls back with no error. Open the Terminal tab in the desktop app in both themes.</li>
+  <li>Light theme text contrast: stock red text on its red tint is about 4:1, an accepted exception. Look at Remove and Forget in light.</li>
+  <li><code>packages/web/src/screens/viewer/ViewerFiles.tsx</code>: new list and dropdown. Try a long list: the open file's row can sit out of view (queue entry).</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">One look and one set of controls on every screen; the viewer is the only screen with new behavior.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Viewer file list</td><td>Groups fold; closed groups are remembered; dropdown at 820 px and below</td><td>viewer screenshots below</td></tr>
+  <tr><td>Run screen controls</td><td>Buttons, ⋯ menu, tabs, and cards are stock shadcn, same layout</td><td>run screenshots below</td></tr>
+  <tr><td>Wave board</td><td>Filter, toggles, and icons are stock</td><td>board screenshots below</td></tr>
+  <tr><td>Theme</td><td>System, Dark, Light are radio items in the ⋯ menu</td><td>menu in the feature details</td></tr>
+  <tr><td>Dialogs and forms</td><td>Add repo, New session, Remove, Forget, Answer, and Reply use stock parts</td><td>engineers' before-and-after pairs (not copied here)</td></tr>
+  <tr><td>Settings, setup, engineer view</td><td>Stock inputs, switch, and buttons</td><td>this report did not shoot them</td></tr>
+</table></div>
+<h3>Run screen</h3>
+<div class="shots">
+  <figure><img alt="Run screen with the stock buttons, menu, and cards, light theme, 1200 px" src="shadcn-migration/run-1200.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="Run screen at 375 px" src="shadcn-migration/run-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Viewer</h3>
+<div class="shots">
+  <figure><img alt="Viewer with grouped file list left of the frame, 1200 px" src="shadcn-migration/viewer-1200.jpg"><figcaption>Desktop: group "Plan" with its count</figcaption></figure>
+  <figure><img alt="Viewer at 375 px with the file dropdown above the frame" src="shadcn-migration/viewer-375.jpg"><figcaption>375 px: dropdown</figcaption></figure>
+</div>
+<h3>Wave board</h3>
+<div class="shots">
+  <figure><img alt="Wave board, 1200 px" src="shadcn-migration/board-1200.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="Wave board at 375 px" src="shadcn-migration/board-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<p class="note">Shots: the built app on a fixture world, light theme, taken by this report.</p>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">Most criteria are met, checked by the engineers' tests and runs plus a clean review and CI; one is an accepted exception, and the long-list cases have no automatic test.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Text keeps 4.5:1 in both themes</td><td><span class="pill bad">not met</span></td><td>engineer's tests</td><td>Contrast test passes, but stock red on its tint is about 4:1 in light; accepted and recorded in <code>DESIGN.md</code></td></tr>
+  <tr><td>Long viewer list, quit cover over a dialog, pressed-state text</td><td><span class="pill warn">not checked</span></td><td>nobody (automatic)</td><td>Engineers checked 60 files by hand; no test (queue entries)</td></tr>
+  <tr><td>Viewer groups and 820 px dropdown</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer, this report</td><td>DOM tests, a real-app dropdown test, and the screenshots above</td></tr>
+  <tr><td>Every control from <code>components/ui</code>; <code>icons.tsx</code> gone</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>The file is deleted; 130 and 169 before-and-after screen pairs by two slices</td></tr>
+  <tr><td>Dialog rules; terminal colors; theme with no flash</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td>DOM tests, <code>terminal-theme</code> and theme-boot tests; real Electron app runs by the engineers</td></tr>
+  <tr><td><code>pnpm verify</code>, build, and desktop tests</td><td><span class="pill ok">met</span></td><td>reviewer, CI</td><td>Review pass, round 1; CI green on Windows and Linux</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>This report ran no tests and did not open the desktop app. The Terminal tab and tray icon rest on the engineers' tests and runs.</li>
+  <li>Screens beyond run, viewer, and board (dialogs, settings, setup, engineer view) rest on the engineers' screenshots, which I did not re-read.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">No auth, data, money, or public-API change; the main risks are look regressions and new dependencies.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>New dependencies: Base UI, Tailwind 4, Lucide, class-variance-authority<span class="small"><code>packages/web/package.json</code></span></td><td>Revert PR #218; the licence-notice test already covers the new licences</td></tr>
+  <tr><td>Terminal and tray icon read color names; a missing name falls back silently<span class="small"><code>packages/web/src/theme/terminal-theme.ts</code></span></td><td>Restore the names in <code>tokens.css</code>; the token tests guard them</td></tr>
+  <tr><td>One new browser value: the closed viewer groups<span class="small"><code>openaflow-viewer-closed</code> in <code>group-memory.ts</code></span></td><td>Revert; a leftover value is harmless</td></tr>
+  <tr><td>Earlier look decisions are replaced (2026-10-28 look, button rules)<span class="small"><code>pod-docs/decisions.md</code></span></td><td>Revert the docs and the code together</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The code matches the plan's parts; the theme file split in three and a Vite plugin owns the layer.</p>
+<pre class="mermaid">
+flowchart LR
+  main["main.tsx"] -- "loads" --> index["theme/index.css"]
+  index -- "imports colors" --> tokens["theme/tokens.css"]
+  plugin["old-css-layer.ts"] -- "wraps old CSS in the old layer" --> index
+  ui["components/ui/*"] -- "Tailwind classes" --> index
+  Modal["components/Modal.tsx"] -- "Dialog" --> ui
+  Confirm["components/ConfirmModal.tsx"] -- "Button, DialogFooter" --> ui
+  Viewer["viewer/ViewerFiles.tsx"] -- "Collapsible, Button" --> ui
+  Viewer -- "readClosed, saveGroup" --> memory["viewer/group-memory.ts"]
+  Terminal["theme/terminal-theme.ts"] -- "reads color names" --> tokens
+  tray["desktop/scripts"] -- "needs-you color" --> tokens
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>The theme file is <code>tokens.css</code>, <code>index.css</code>, <code>base.css</code>, and <code>fonts.css</code>, not one file. The layer wrapper is a Vite plugin, <code>old-css-layer.ts</code>.</li>
+  <li>Theme choice is radio items in the ⋯ menu; the plan did not say how it would look.</li>
+  <li>Two old names stay: <code>--focus</code> (the terminal cursor reads it). <code>--danger</code> is gone.</li>
+  <li>Component files are PascalCase in <code>components/ui</code>, as the plan said (repo naming rules).</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human chose the look and the "easy to rewrite" rule; agents recorded defaults for contrast and keys.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td><a href="../decisions.md#2026-12-19--the-web-ui-moves-to-stock-shadcn-nova-style-human">Stock shadcn Nova, stock Tailwind classes</a></td><td>human</td><td>Prefers existing classes to our own tokens</td><td>Keep the current look</td><td>Replaces the 2026-10-28 look and some <code>DESIGN.md</code> rules</td></tr>
+  <tr><td>Two plans: controls now, layouts later</td><td>human</td><td>Code is reviewed once per plan</td><td>One big plan</td><td>New controls sit in old layouts until plan 2</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-20--shadcn-look-picks-after-sprint-1-human">Build for easy rewriting; menus show only the gray fill; no fill on Log blocks in light</a></td><td>human</td><td>"easier to rewrite in plan 2"</td><td>Custom values to fit old layouts</td><td>Small misfits wait for plan 2</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-20--shadcn-controls-tabs-theme-menu-and-red-contrast-agent-default--override-anytime">Stock red stays as a 4:1 exception; theme as menu radio items</a></td><td>agent</td><td>Plan takes shadcn's destructive color</td><td>A darker custom red</td><td>One documented contrast exception in light</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-20--shadcn-banner-text-and-the-start-with-keys-agent-default--override-anytime">Normal text on tints; stock keys on Start with</a></td><td>agent</td><td>Gray on tint was about 4.05:1</td><td>Gray text; old keys</td><td>A letter now changes the pick at once</td></tr>
+  <tr><td>Base UI, not Radix</td><td>agent</td><td>shadcn's default since July 2026; no Radix code to keep</td><td>Radix</td><td>No entry in <code>decisions.md</code>; stated in the plan</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">7 open queue entries: 1 to fix next, 1 before hosting, 5 someday. Plan 2 does the layouts and deletes the rest of the old CSS.</p>
+<h3>Fix next</h3><ul>
+  <li>The open file's row can be out of view in a long viewer list: scroll it into view on open.</li>
+</ul>
+<h3>Before hosting</h3><ul>
+  <li>Setup path field is about 20 px wide at 375 px (plan 2 layout); the desktop window never gets that narrow.</li>
+</ul>
+<h3>Someday</h3><ul>
+  <li>No test guards the gray-on-fill text fixes in old CSS, or a viewer list longer than the window.</li>
+  <li>No test for the quit cover above an open dialog.</li>
+  <li>Settings shows the raw words <code>bad scrollback</code> for an out-of-range value.</li>
+  <li>Flow fold and Waiting toggles use a Collapsible trigger with no panel; plan 2 can give them a fitting layout.</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

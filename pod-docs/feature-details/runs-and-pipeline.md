@@ -217,3 +217,4 @@ flowchart LR
 - 2026-12-13: the shared rules moved from `runs.css` to `shared.css`; no visual change (task runs-shared-css).
 - 2026-12-15 · file-viewer · a Files tab on plan runs, and Open report on the plan-complete card.
 - 2026-12-19 · shadcn-base L1 · changed: the screen uses the stock shadcn colors, and its CSS sits in the layer `old`. Text on a hovered or selected card is full strength, because muted text is too faint on the fill. The tests that read its CSS (`runs-css`, `remove-css`, and `screen-css.ts`) are gone. In light, the card color is white like the page, so the Log blocks and the Action log rows have no visible fill.
+- 2026-12-20 · shadcn-migration (sprint shadcn-controls) · the run screen's buttons, tabs, menus, dialogs, and Answer and Reply forms are stock shadcn components in the same layout; the flow fold and Waiting toggles use the stock Collapsible trigger · [report](../reports/shadcn-migration.html), PR #218
