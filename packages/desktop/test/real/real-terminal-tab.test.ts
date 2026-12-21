@@ -434,6 +434,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         await page.keyboard.press('Escape')
         await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
       } finally {
+        // A failure above can leave the menu open; close it, so the reset's click doesn't close it and hide the error.
+        if ((await page.getByRole('menu').count()) > 0) await page.keyboard.press('Escape')
+        await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
         await pickTheme(page, 'Dark')
       }
     },
