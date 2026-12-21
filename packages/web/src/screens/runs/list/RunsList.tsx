@@ -34,9 +34,11 @@ const breakAfterUnderscores = (text: string) =>
   ))
 
 /**
- * The runs: one card each with the run header's name (then, while auto-continue is on, a fast-forward icon in the
- * card's top-right corner, on the title row), its state as a dot and a word, and its repo as a muted line with the `task` or `fix` tag (`runTag`). Beside each card's link, never inside it, a ⋯ button when its repo can be removed. A
- * hyphen or an underscore is a line break opportunity, so such a word gets its own box to stay whole when it fits.
+ * The runs: one card each. Its title row holds the run header's name, then, while auto-continue is on, a
+ * fast-forward icon, then its state as a dot and a word at the right end, as in the run header. The second line holds
+ * its repo as a muted line with the `task` or `fix` tag (`runTag`). Beside each card's link, never inside it, a ⋯
+ * button at the bottom right when its repo can be removed. A hyphen or an underscore is a line break opportunity, so
+ * such a word gets its own box to stay whole when it fits.
  */
 export function RunsList({ runs, selected, repos, removable, onRemove, auto }: Props) {
   return (
