@@ -231,6 +231,8 @@ function propsOf(repos: BoardRepo[], over: Partial<ScreenProps> = {}): ScreenPro
 }
 const screenOf = (props: ScreenProps) => createElement(RunsScreen, props)
 const focused = () => document.activeElement
+/** Whether `a` comes before `b` in the page. */
+const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 /** The open tab's name without its count, or undefined with all tabs closed. */
 const openTab = (dom: Dom) => dom.queryByRole('tab', { selected: true })?.textContent?.replace(/\s*\d+$/, '')
 const tabNamed = (dom: Dom, name: string) => dom.getByRole('tab', { name: new RegExp(`^${name}`) })
@@ -592,13 +594,24 @@ describe('sidebar', () => {
     expect(sideOf(render({ repo, stream: 'live' }).html)).not.toMatch(/retrying/)
   })
 
-  it('puts the menu at the right end of the run header', () => {
+  it('puts the status and the menu at the right end of the title row', () => {
     const { html } = render({ repo: chess([onlyQueue()]) })
     expect(sideOf(html)).not.toMatch(/aria-label="Menu"/)
-    const header = headerOf(html)
-    expect(header).toMatch(/aria-label="Menu"/)
-    expect(header.indexOf('aria-label="Menu"')).toBeGreaterThan(header.indexOf('class="run-name"'))
     expect(count(html, /aria-label="Menu"/)).toBe(1)
+    const props = propsOf([chess([onlyQueue()])], {})
+    const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: 'blocked' as const } : r))
+    const board = { ...props.board!, autoContinue: [{ repoId: 'chess', run: PLAN }] }
+    const dom = renderDom(screenOf({ ...props, board, runs, selected: runs.find((r) => r.plan === PLAN) }))
+    const title = dom.getByRole('heading', { level: 1, name: 'Sparring ladder to Liem' })
+    const header = title.closest('header')!
+    const meta = within(header).getByText(/^chess-web · Plan/)
+    const status = within(header).getByText('blocked')
+    const menu = within(header).getByRole('button', { name: 'Menu' })
+    // Title, meta, then the status, then ⋯; Auto-continue comes after them all, in the progress row.
+    const order = [title, meta, status, menu, within(header).getByRole('switch', { name: 'Auto-continue' })]
+    for (let i = 1; i < order.length; i++) expect(before(order[i - 1]!, order[i]!), String(i)).toBe(true)
+    expect(within(header).getByRole('group', { name: 'Run progress' }).contains(menu)).toBe(false)
+    expect(within(header).getByRole('group', { name: 'Run progress' }).contains(status)).toBe(false)
   })
 
   it.each([
@@ -644,8 +657,8 @@ describe('sidebar', () => {
     // No slash crumb and no eyebrow above the title.
     expect(header).not.toMatch(/run-crumb|eyebrow/)
     expect(text(header)).not.toMatch(/\//)
-    // Auto-continue and the menu stay at the right end; the wave board link moved to the progress row.
-    expect(header.indexOf('Auto-continue')).toBeGreaterThan(header.indexOf('run-sub'))
+    // Auto-continue and the wave board link sit in the progress row.
+    expect(header.indexOf('Auto-continue')).toBeGreaterThan(header.indexOf('class="run-meta"'))
     expect(header.indexOf('Open the wave board')).toBeGreaterThan(header.indexOf('class="run-meta"'))
   })
 
@@ -783,16 +796,6 @@ describe('sibling keys', () => {
     expect(keyOf('NextStepCard')).toBeDefined()
     expect(keyOf('Flow')).not.toBe(keyOf('NextStepCard'))
   })
-
-  // Found in the browser: with one key, switching runs left the last run's Auto-continue button beside the new
-  // one, and a press on it posted the toggle for the run you had left.
-  it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', () => {
-    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
-    const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key={([^}]+}?)}`).exec(src)?.[1]
-    expect(keyOf('AutoContinueButton')).toBeDefined()
-    expect(keyOf('BarMenu')).toBeDefined()
-    expect(keyOf('AutoContinueButton')).not.toBe(keyOf('BarMenu'))
-  })
 })
 
 describe('urgent banner', () => {
@@ -900,61 +903,75 @@ afterEach(() => {
   document.querySelector('meta[name="openaflow-token"]')?.remove()
 })
 
-describe('auto-continue button', () => {
+describe('auto-continue switch', () => {
   const FIX: Claim = { portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }
-  const autoOf = (dom: Dom) => dom.getByRole('button', { name: 'Auto-continue' })
-  const pressed = (dom: Dom) => autoOf(dom).getAttribute('aria-pressed')
+  const autoOf = (dom: Dom) => dom.getByRole('switch', { name: 'Auto-continue' })
+  const checked = (dom: Dom) => autoOf(dom).getAttribute('aria-checked')
+  /** The header's progress row: the strip, the wave, Auto-continue, and the wave board link. */
+  const progressOf = (dom: Dom) => dom.queryByRole('group', { name: 'Run progress' })
   /** The screen on a plan run, with Auto-continue on or off in the Board. */
   const page = (on: boolean, over: Partial<ScreenProps> = {}) => {
     const props = propsOf([chess([onlyQueue()])], over)
     return { ...props, board: { ...props.board!, autoContinue: on ? [{ repoId: 'chess', run: PLAN }] : [] } }
   }
 
-  it('shows on as pressed and off as not pressed, each with its icon, just left of the ⋯ menu', () => {
+  it('the switch sits in the progress row before the wave board link', () => {
     const dom = renderDom(screenOf(page(true)))
-    const icon = () => autoOf(dom).querySelector('svg')?.getAttribute('class') ?? ''
-    expect(pressed(dom)).toBe('true')
-    expect(icon()).toContain('lucide-fast-forward')
+    const row = progressOf(dom)!
+    expect(row).not.toBeNull()
+    const sw = within(row).getByRole('switch', { name: 'Auto-continue' })
+    const link = within(row).getByRole('link', { name: 'Open the wave board' })
+    expect(before(within(row).getByRole('img', { name: /steps done/ }), sw)).toBe(true)
+    expect(before(sw, link)).toBe(true)
+    expect(checked(dom)).toBe('true')
     dom.rerender(screenOf(page(false)))
-    expect(pressed(dom)).toBe('false')
-    expect(icon()).toContain('lucide-pause')
-    expect(dom.getAllByRole('button', { name: 'Auto-continue' })).toHaveLength(1)
-    expect(dom.queryByRole('switch')).toBeNull()
-    const names = within(dom.container.querySelector<HTMLElement>('.run-top')!).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
-    expect(names).toEqual(['Auto-continue', 'Menu'])
+    expect(checked(dom)).toBe('false')
+    expect(dom.getAllByRole('switch')).toHaveLength(1)
+    // The old pressed button is gone.
+    expect(dom.queryByRole('button', { name: 'Auto-continue' })).toBeNull()
   })
 
   it('shows on a fix run and on the wave board, and not on a repo row', () => {
     const repo = chess([], { claims: [FIX] })
     const fix = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'fix-scroll')!
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
+    // A fix run: no strip and no wave, so the row holds the switch alone.
     const dom = renderDom(screenOf(propsOf([repo], { selected: fix })))
-    expect(pressed(dom)).toBe('false')
+    expect(within(progressOf(dom)!).getByRole('switch', { name: 'Auto-continue' })).toBe(autoOf(dom))
+    expect(within(progressOf(dom)!).queryByRole('img')).toBeNull()
+    expect(checked(dom)).toBe('false')
+    // The wave board view: the switch, and no wave board link.
     dom.rerender(screenOf(page(true, { view: 'board' })))
-    expect(pressed(dom)).toBe('true')
+    expect(within(progressOf(dom)!).getByRole('switch', { name: 'Auto-continue' })).toBe(autoOf(dom))
+    expect(within(progressOf(dom)!).queryByRole('link', { name: 'Open the wave board' })).toBeNull()
+    expect(checked(dom)).toBe('true')
+    // A repo row: no switch, and no empty progress row.
     dom.rerender(screenOf(page(true, { selected: row })))
-    expect(dom.queryByRole('button', { name: 'Auto-continue' })).toBeNull()
+    expect(dom.queryByRole('switch')).toBeNull()
+    expect(progressOf(dom)).toBeNull()
   })
 
-  it.each(['click', '{Enter}', ' '])('while it saves it keeps focus, and a press sends nothing (%s)', async (how) => {
+  it.each(['click', '{Enter}', ' ', 'label'])('the switch by click, keys, and label: one toggle, and none while it saves (%s)', async (how) => {
     const sent = server()
     const dom = renderDom(screenOf(page(false)))
-    const press = () => (how === 'click' ? dom.user.click(autoOf(dom)) : dom.user.keyboard(how))
+    const press = () =>
+      how === 'click' ? dom.user.click(autoOf(dom)) : how === 'label' ? dom.user.click(dom.getByText('Auto-continue')) : dom.user.keyboard(how)
     autoOf(dom).focus()
     await press()
     expect(sent.map((s) => [s.path, s.body])).toEqual([['/api/actions/auto-continue', { repoId: 'chess', run: PLAN, on: true }]])
-    // It shows the value asked for. A disabled button would drop the focus to the page.
-    expect(pressed(dom)).toBe('true')
+    // It shows the value asked for. A disabled switch would drop the focus to the page.
+    expect(checked(dom)).toBe('true')
     expect(autoOf(dom).getAttribute('aria-disabled')).toBe('true')
     expect(autoOf(dom).hasAttribute('disabled')).toBe(false)
+    if (how === 'label') autoOf(dom).focus()
     await press()
     expect(sent).toHaveLength(1)
-    expect(pressed(dom)).toBe('true')
+    expect(checked(dom)).toBe('true')
     expect(focused()).toBe(autoOf(dom))
     // Saved: it stays on, and the next press turns it off.
     sent[0]!.answer(200, { on: true })
     await dom.waitFor(() => expect(autoOf(dom).hasAttribute('aria-disabled')).toBe(false))
-    expect(pressed(dom)).toBe('true')
+    expect(checked(dom)).toBe('true')
     expect(focused()).toBe(autoOf(dom))
     await press()
     expect(sent.map((s) => s.body)).toEqual([{ repoId: 'chess', run: PLAN, on: true }, { repoId: 'chess', run: PLAN, on: false }])
@@ -972,11 +989,35 @@ describe('auto-continue button', () => {
     expect(alert.textContent).toBe('This run is already gone')
     expect(dom.getAllByText('This run is already gone')).toHaveLength(1)
     expect(autoOf(dom).getAttribute('aria-describedby')).toBe(alert.id)
-    expect(pressed(dom)).toBe('false')
+    expect(checked(dom)).toBe('false')
     expect(focused()).toBe(autoOf(dom))
     await dom.user.click(autoOf(dom))
     expect(sent).toHaveLength(2)
     expect(dom.queryAllByRole('alert')).toEqual([])
+  })
+
+  // Found in the browser: with one key, switching runs left the last run's Auto-continue beside the new one, and a
+  // press on it posted the toggle for the run you had left.
+  it('Auto-continue and the ⋯ menu never share a key: after a switch to another run, neither keeps the last state', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const other: BoardRepo = { ...chess([onlyQueue(), manual]), id: 'other', name: 'other-web', path: '/o' }
+    const props = propsOf([chess([onlyQueue()]), other])
+    const there = props.runs.find((r) => r.repoId === 'other' && r.plan === PLAN)!
+    const sent = server()
+    const dom = renderDom(screenOf(props))
+    await dom.user.click(autoOf(dom))
+    sent[0]!.answer(409, { error: 'not a run' })
+    await dom.findByRole('alert')
+    await dom.user.click(dom.getByRole('button', { name: 'Menu' }))
+    await dom.findByRole('menu')
+    dom.rerender(screenOf({ ...props, selected: there }))
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
+    expect(dom.queryAllByRole('alert')).toEqual([])
+    expect(autoOf(dom).hasAttribute('aria-describedby')).toBe(false)
+    expect(dom.getByRole('button', { name: 'Menu' }).getAttribute('aria-expanded')).toBe('false')
+    // A press here posts for this run, not the one left.
+    await dom.user.click(autoOf(dom))
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'chess', run: PLAN, on: true }, { repoId: 'other', run: PLAN, on: true }])
   })
 })
 

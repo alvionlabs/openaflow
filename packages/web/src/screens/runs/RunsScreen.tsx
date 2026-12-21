@@ -287,14 +287,13 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       {...(toRemove ? { remove: { onPick: () => removeFlow.open(toRemove) } } : {})}
     />
   )
-  // The run header's right end: Auto-continue (plan and fix runs) just left of the ⋯ menu. Keyed by run, so a
-  // failed save's message stays with its own run. Its own key: the ⋯ menu beside it is keyed by run too.
-  const headerActions = (
-    <div className="run-actions">
-      {selected?.plan !== undefined && autoSwitch && <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />}
-      {menu}
-    </div>
-  )
+  // Auto-continue (plan and fix runs), in the header's progress row. Keyed by run, so a failed save's message stays
+  // with its own run; its own key, since the ⋯ menu is keyed by run too. Undefined, never false, so a repo row gets
+  // no empty progress row.
+  const auto =
+    selected?.plan !== undefined && autoSwitch ? (
+      <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
+    ) : undefined
 
   const screen = (
     <div className="screen">
@@ -377,7 +376,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} status={status} actions={headerActions} />}
+                {header && <RunHeader header={header} status={status} actions={menu} auto={auto} />}
                 <p className="back">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
@@ -386,7 +385,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} status={status} titleRef={runTitle} actions={headerActions} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <Flow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}

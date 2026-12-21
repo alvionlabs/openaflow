@@ -125,14 +125,6 @@
   max-width: none;
 }
 
-.run-actions {
-  display: flex;
-  flex: none;
-  /* Top, so a failed save's message under Auto-continue grows the row down, not the ⋯ with it. */
-  align-items: flex-start;
-  gap: 8px;
-}
-
 .back {
   margin: 0 0 24px;
   font-size: var(--size-dense);
