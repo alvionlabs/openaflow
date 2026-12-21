@@ -1,4 +1,4 @@
-import { Ellipsis } from 'lucide-react'
+import { Ellipsis, Trash2 } from 'lucide-react'
 import { Button } from '../../../components/ui/Button.tsx'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/ui/DropdownMenu.tsx'
 import { REMOVE_ITEM } from '../repo-actions/remove-flow.ts'
@@ -17,6 +17,7 @@ export function RunMoreMenu({ runName, triggerId, onRemove }: { runName: string;
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem variant="destructive" onClick={onRemove}>
+            <Trash2 />
             {REMOVE_ITEM}
           </DropdownMenuItem>
         </DropdownMenuContent>

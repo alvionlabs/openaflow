@@ -43,7 +43,8 @@
   gap: 24px;
   min-width: 0;
   padding: 20px 16px;
-  background: var(--bg);
+  /* The fill marks the sidebar as one group beside the page (DESIGN.md: fills, not borders, mark a group). */
+  background: var(--surface);
   border-right: 1px solid var(--border);
 }
 
@@ -123,14 +124,6 @@
 /* The wave board takes the whole main width. */
 .main.wide {
   max-width: none;
-}
-
-.run-actions {
-  display: flex;
-  flex: none;
-  /* Top, so a failed save's message under Auto-continue grows the row down, not the ⋯ with it. */
-  align-items: flex-start;
-  gap: 8px;
 }
 
 .back {
