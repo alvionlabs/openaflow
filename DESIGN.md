@@ -21,7 +21,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
 - Pick the button variant by its job:
   - The one main action: `Button` (the default variant). A screen part has one at most.
   - Other actions, and Cancel in a dialog: `variant="outline"`.
-  - Icon-only buttons such as ⋯, and quiet actions in a row: `variant="ghost"`.
+  - Icon-only buttons such as ⋯, Cancel or Close in an in-place panel, and other quiet actions such as Back, Copy, and the triage buttons: `variant="ghost"`.
   - The action of a dialog that removes something: `variant="destructive-solid"` (white text on a solid red).
   - An item that removes something in a menu: `DropdownMenuItem` with `variant="destructive"` (see **Menus**).
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
@@ -53,9 +53,9 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - **The fill:** the sidebar, `.card`, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
   - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
   - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
-- A group on a fill has no border. Keep a border only where a part needs a frame:
+- A group on a fill has no border of its own, as a rule. These parts keep a border:
   - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with no border.
-  - A wave board card is the page color with a border.
+  - The wave board's frame (`.frame`) has the fill and a border. A wave board card in it is the page color with a border.
   - An in-place panel (`.inplace`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`.card.calm`) is transparent, with a dashed outline.
   - A flow step that is live, waits on you, or is blocked keeps its colored border.
