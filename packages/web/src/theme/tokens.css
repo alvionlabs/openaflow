@@ -1,38 +1,51 @@
 /*
- * The theme's values: the stock shadcn `neutral` theme, as the registry ships it, with each color as its #rrggbb equal.
- * Its sidebar and chart colors are left out until a screen uses them. index.css gives these names to Tailwind.
+ * The theme's values: Calm black (plan shadcn-look, ## Look, pick 1 a). shadcn's own names carry our palette, with
+ * each color as a plain #rrggbb. index.css gives these names to Tailwind.
  *
  * Dark is the default: the boot script in index.html sets data-theme="dark" when nothing usable is stored, and nothing
  * for System, which leaves the media query to decide. :root holds the light values, so System on a light OS reads
  * light. Both dark blocks hold the same values.
  *
+ * Fills, not borders, mark a group. Four steps from the page up:
+ *   --background   the page.
+ *   --card         the fill: the sidebar, cards, flow steps, the Next step card, Log blocks, the menu panel, the
+ *                  Select list, and the dialog's details box. --popover and the old --surface are the same value.
+ *   --raised       the raised fill: the selected card, a pressed or open toggle, the theme segment that is on.
+ *                  --secondary and --muted are the same value.
+ *   --accent       the hover, and the menu item that has keyboard focus. The old --hover is the same value.
+ * --ring is the blue focus ring, also the terminal's cursor and the link hover (the old --focus).
+ * --destructive is red text and red tints. --destructive-solid is the solid red button, with white text.
+ *
  * Scripts read some values outside the CSS, so these stay plain #rrggbb: the terminal's --surface, --fg, --focus, and
  * --border-strong (terminal-theme.ts), and the tray dot's dark --needs-you (desktop's make-tray-icons.ts).
- *
- * --muted is a fill. Muted text is --muted-foreground, and on a --muted, --accent, or --hover fill it is too faint in
- * light (about 4.35:1), so text there uses --foreground.
  */
 :root {
   color-scheme: light;
 
   --background: #ffffff;
-  --foreground: #0a0a0a;
-  --card: #ffffff;
-  --card-foreground: #0a0a0a;
-  --popover: #ffffff;
-  --popover-foreground: #0a0a0a;
+  --foreground: #171717;
+  --card: #f5f5f5;
+  --card-foreground: #171717;
+  --popover: #f5f5f5;
+  --popover-foreground: #171717;
   --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #f5f5f5;
+  --primary-foreground: #ffffff;
+  --secondary: #ebebeb;
   --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #737373;
-  --accent: #f5f5f5;
+  --muted: #ebebeb;
+  --muted-foreground: #636363;
+  --accent: #e8e8e8;
   --accent-foreground: #171717;
-  --destructive: #e7000b;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #a1a1a1;
+  /* Not the stock #e7000b: that is about 4.38:1 on the fill, and the menu panel is the fill now. */
+  --destructive: #c10007;
+  --border: #e2e2e2;
+  --input: #e2e2e2;
+  --ring: #0068d6;
+
+  /* Our own names, for Tailwind (index.css): bg-raised, and bg-destructive-solid. */
+  --raised: var(--secondary);
+  /* One red in both themes: white on the dark --destructive is about 2.9:1, on this about 5.2:1. */
+  --destructive-solid: #d0262f;
 
   /* Our own: the status colors. They color dots and marks, never text. */
   --blocked: #d0262f;
@@ -43,16 +56,15 @@
 
   /*
    * Old names, for the old CSS only: the screen layouts, links, and focus rules that plan 2 replaces. Each goes with
-   * the last rule that reads it. --focus is not a stock color: it is the primary color, because the stock ring gray is
-   * too faint for the terminal's cursor (terminal-theme.ts) and for the old link and focus rules (base.css), which all
-   * still read it. --faint is for icons and rules, never text.
+   * the last rule that reads it. Tailwind reads --surface and --hover too (bg-surface, bg-hover). --faint is for icons
+   * and rules, never text.
    */
   --bg: var(--background);
-  --fg: #0a0a0a;
-  --surface: #ffffff;
+  --fg: #171717;
+  --surface: #f5f5f5;
   --hover: var(--accent);
   --border-strong: #d4d4d4;
-  --focus: #171717;
+  --focus: #0068d6;
   --faint: #737373;
 
   --font: "Geist", "Segoe UI", system-ui, sans-serif;
@@ -79,24 +91,24 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --background: #0a0a0a;
-    --foreground: #fafafa;
-    --card: #171717;
-    --card-foreground: #fafafa;
-    --popover: #171717;
-    --popover-foreground: #fafafa;
-    --primary: #e5e5e5;
-    --primary-foreground: #171717;
-    --secondary: #262626;
-    --secondary-foreground: #fafafa;
-    --muted: #262626;
+    --background: #000000;
+    --foreground: #ededed;
+    --card: #0f0f0f;
+    --card-foreground: #ededed;
+    --popover: #0f0f0f;
+    --popover-foreground: #ededed;
+    --primary: #ededed;
+    --primary-foreground: #0a0a0a;
+    --secondary: #1a1a1a;
+    --secondary-foreground: #ededed;
+    --muted: #1a1a1a;
     --muted-foreground: #a1a1a1;
-    --accent: #262626;
-    --accent-foreground: #fafafa;
+    --accent: #202020;
+    --accent-foreground: #ededed;
     --destructive: #ff6467;
-    --border: rgb(255 255 255 / 10%);
-    --input: rgb(255 255 255 / 15%);
-    --ring: #737373;
+    --border: #262626;
+    --input: #262626;
+    --ring: #52a8ff;
 
     --blocked: #ff5f5f;
     --needs-you: #f5a623;
@@ -104,10 +116,10 @@
     --ready: #3ecf72;
     --idle: #8f8f8f;
 
-    --fg: #fafafa;
-    --surface: #171717;
+    --fg: #ededed;
+    --surface: #0f0f0f;
     --border-strong: #404040;
-    --focus: #e5e5e5;
+    --focus: #52a8ff;
     --faint: #737373;
   }
 }
@@ -115,24 +127,24 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #0a0a0a;
-  --foreground: #fafafa;
-  --card: #171717;
-  --card-foreground: #fafafa;
-  --popover: #171717;
-  --popover-foreground: #fafafa;
-  --primary: #e5e5e5;
-  --primary-foreground: #171717;
-  --secondary: #262626;
-  --secondary-foreground: #fafafa;
-  --muted: #262626;
+  --background: #000000;
+  --foreground: #ededed;
+  --card: #0f0f0f;
+  --card-foreground: #ededed;
+  --popover: #0f0f0f;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #ededed;
+  --muted: #1a1a1a;
   --muted-foreground: #a1a1a1;
-  --accent: #262626;
-  --accent-foreground: #fafafa;
+  --accent: #202020;
+  --accent-foreground: #ededed;
   --destructive: #ff6467;
-  --border: rgb(255 255 255 / 10%);
-  --input: rgb(255 255 255 / 15%);
-  --ring: #737373;
+  --border: #262626;
+  --input: #262626;
+  --ring: #52a8ff;
 
   --blocked: #ff5f5f;
   --needs-you: #f5a623;
@@ -140,9 +152,9 @@
   --ready: #3ecf72;
   --idle: #8f8f8f;
 
-  --fg: #fafafa;
-  --surface: #171717;
+  --fg: #ededed;
+  --surface: #0f0f0f;
   --border-strong: #404040;
-  --focus: #e5e5e5;
+  --focus: #52a8ff;
   --faint: #737373;
 }

@@ -61,7 +61,7 @@
   }
 }
 
-/* shadcn's own map from the theme's values to Tailwind's names. */
+/* shadcn's own map from the theme's values to Tailwind's names, and our own four. */
 @theme inline {
   --font-sans: var(--font);
   --font-mono: var(--mono);
@@ -83,6 +83,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* Our own: the fill, the raised fill, the hover, and the solid red button (tokens.css). */
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-destructive-solid: var(--destructive-solid);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);

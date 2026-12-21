@@ -332,20 +332,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         return out
       })
       // The old rules give a link --fg and an h2 22 px.
-      expect(seen).toEqual({ link: 'rgb(23, 23, 23)', small: '14px', plain: '22px' })
+      expect(seen).toEqual({ link: 'rgb(10, 10, 10)', small: '14px', plain: '22px' })
     },
     RUN_MS,
   )
 
   test(
-    'a muted fill is the stock fill, and muted text the stock text',
+    'a raised fill and muted text follow the theme',
     async () => {
       const { page } = h
       const drawn = () =>
         page.evaluate(() => {
           const el = document.createElement('div')
           el.setAttribute('aria-expanded', 'true')
-          el.className = 'aria-expanded:bg-muted text-muted-foreground'
+          el.className = 'aria-expanded:bg-raised text-muted-foreground'
           document.body.append(el)
           const { backgroundColor, color } = getComputedStyle(el)
           el.remove()
@@ -353,9 +353,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         })
       try {
         await pickTheme(page, 'Dark')
-        expect(await drawn()).toEqual({ fill: 'rgb(38, 38, 38)', text: 'rgb(161, 161, 161)' })
+        expect(await drawn()).toEqual({ fill: 'rgb(26, 26, 26)', text: 'rgb(161, 161, 161)' })
         await pickTheme(page, 'Light')
-        expect(await drawn()).toEqual({ fill: 'rgb(245, 245, 245)', text: 'rgb(115, 115, 115)' })
+        expect(await drawn()).toEqual({ fill: 'rgb(235, 235, 235)', text: 'rgb(99, 99, 99)' })
       } finally {
         await pickTheme(page, 'Dark')
       }
@@ -419,10 +419,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       try {
         await pickTheme(page, 'Dark')
         await until('the Dark terminal', async () => JSON.stringify(await drawn()) === JSON.stringify(await wanted()), h)
-        expect(await drawn()).toEqual({ background: 'rgb(23, 23, 23)', text: 'rgb(250, 250, 250)' })
+        expect(await drawn()).toEqual({ background: 'rgb(15, 15, 15)', text: 'rgb(237, 237, 237)' })
         await pickTheme(page, 'Light')
         await until('the Light terminal', async () => JSON.stringify(await drawn()) === JSON.stringify(await wanted()), h)
-        expect(await drawn()).toEqual({ background: 'rgb(255, 255, 255)', text: 'rgb(10, 10, 10)' })
+        expect(await drawn()).toEqual({ background: 'rgb(245, 245, 245)', text: 'rgb(23, 23, 23)' })
       } finally {
         await pickTheme(page, 'Dark')
       }
