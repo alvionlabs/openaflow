@@ -176,22 +176,31 @@ a:hover {
   }
 }
 
-/* Cards: plain. No coloured edge and no colour fill; the status dot carries the state. */
+/*
+ * Cards: the gray fill marks the group, so no border shows (plan shadcn-look). No coloured edge; the status dot carries
+ * the state. The border stays, transparent, so a card that sets a border color keeps its size.
+ */
 .card {
   display: grid;
   gap: 8px;
   padding: 20px 24px;
   background: var(--surface);
   color: var(--fg);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
   min-width: 0;
 }
 
-/* Nothing to do: a quiet dashed outline. */
+/* Nothing to do: no fill, and a quiet dashed outline. */
 .card.calm {
   background: transparent;
   border-style: dashed;
+  border-color: var(--border);
+}
+
+/* A wave board card is the page color, with no fill to mark it, so it keeps its border. board.css's own colors win. */
+.card.wb-card {
+  border-color: var(--border);
 }
 
 /* The wave board still puts .k-run, .k-ok, .k-you and .k-bad on its cards; they draw nothing. */
