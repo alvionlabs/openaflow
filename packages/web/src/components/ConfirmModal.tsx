@@ -60,10 +60,10 @@ export function ConfirmModal({ heading, detail, details, notes, confirmLabel, bu
       {error && <DialogAlert message={error} />}
       <DialogFooter>
         {/* The safe button takes the first focus, and focus again after a refusal, so Enter deletes nothing and keeps the Details list open. */}
-        <Button ref={cancel} variant="ghost" disabled={busy} onClick={onCancel}>
+        <Button ref={cancel} variant="outline" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="destructive" disabled={busy} onClick={onConfirm}>
+        <Button variant="destructive-solid" disabled={busy} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </DialogFooter>
