@@ -1019,6 +1019,26 @@ describe('auto-continue switch', () => {
     await dom.user.click(autoOf(dom))
     expect(sent.map((s) => s.body)).toEqual([{ repoId: 'chess', run: PLAN, on: true }, { repoId: 'other', run: PLAN, on: true }])
   })
+  it('a save still in flight when the run changes stays with its own run', async () => {
+    const other: BoardRepo = { ...chess([onlyQueue(), manual]), id: 'other', name: 'other-web', path: '/o' }
+    const props = propsOf([chess([onlyQueue()]), other])
+    const there = props.runs.find((r) => r.repoId === 'other' && r.plan === PLAN)!
+    const sent = server()
+    const dom = renderDom(screenOf(props))
+    await dom.user.click(autoOf(dom))
+    expect(autoOf(dom).getAttribute('aria-disabled')).toBe('true')
+    dom.rerender(screenOf({ ...props, selected: there }))
+    // The new run's switch is its own: not saving, and off as its Board says.
+    expect(autoOf(dom).hasAttribute('aria-disabled')).toBe(false)
+    expect(checked(dom)).toBe('false')
+    // The last run's answer comes late: nothing changes here.
+    sent[0]!.answer(200, { on: true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(checked(dom)).toBe('false')
+    expect(dom.queryAllByRole('alert')).toEqual([])
+    await dom.user.click(autoOf(dom))
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'chess', run: PLAN, on: true }, { repoId: 'other', run: PLAN, on: true }])
+  })
 })
 
 describe('focus after a confirm', () => {
