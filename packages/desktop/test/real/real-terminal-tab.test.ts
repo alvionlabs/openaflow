@@ -338,14 +338,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
   )
 
   test(
-    'a muted fill is the stock fill, and muted text the stock text',
+    'a raised fill and muted text follow the theme',
     async () => {
       const { page } = h
       const drawn = () =>
         page.evaluate(() => {
           const el = document.createElement('div')
           el.setAttribute('aria-expanded', 'true')
-          el.className = 'aria-expanded:bg-muted text-muted-foreground'
+          el.className = 'aria-expanded:bg-raised text-muted-foreground'
           document.body.append(el)
           const { backgroundColor, color } = getComputedStyle(el)
           el.remove()
