@@ -601,6 +601,43 @@ describe('sidebar', () => {
     expect(count(html, /aria-label="Menu"/)).toBe(1)
   })
 
+  it.each([
+    ['blocked', 'blocked'],
+    ['needs-you', 'needs you'],
+    ['running', 'running'],
+    ['idle', 'idle'],
+    ['error', 'error'],
+    ['unsupported', 'update pod'],
+  ] as const)('header status matches the card (%s)', (state, word) => {
+    const at = (s: RunSummary['state'], over: Partial<RunSummary> = {}) => {
+      const props = propsOf([chess([onlyQueue()])])
+      const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: s, ...over } : r))
+      return { ...props, runs, selected: runs.find((r) => r.plan === PLAN) }
+    }
+    const shown = (dom: Dom, w: string) => {
+      const header = dom.getByRole('heading', { level: 1 }).closest('header')!
+      const card = dom.getByRole('link', { current: true })
+      expect(within(header).getAllByText(w)).toHaveLength(1)
+      expect(within(card).getAllByText(w)).toHaveLength(1)
+      expect(card.getAttribute('aria-label')).toBe(`Sparring ladder to Liem ${w} chess-web`)
+    }
+    const dom = renderDom(screenOf(at(state)))
+    shown(dom, word)
+    // The run's state changes: both change with it.
+    const next = state === 'running' ? 'idle' : 'running'
+    dom.rerender(screenOf(at(next)))
+    shown(dom, next)
+    expect(within(dom.getByRole('heading', { level: 1 }).closest('header')!).queryByText(word)).toBeNull()
+  })
+
+  it('an unsupported run shows the fix its card names, in the header too', () => {
+    const props = propsOf([chess([onlyQueue()])])
+    const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: 'unsupported' as const, unsupported: 'newer-state' as const } : r))
+    const dom = renderDom(screenOf({ ...props, runs, selected: runs.find((r) => r.plan === PLAN) }))
+    expect(within(dom.getByRole('heading', { level: 1 }).closest('header')!).getAllByText('update app')).toHaveLength(1)
+    expect(within(dom.getByRole('link', { current: true })).getAllByText('update app')).toHaveLength(1)
+  })
+
   it('heads the run with a plain title and one muted meta line, no crumb', () => {
     const header = headerOf(render({ repo: chess([onlyQueue()]) }).html)
     expect(header).toMatch(/<h1 class="run-name" tabindex="-1">Sparring ladder to Liem<\/h1><p class="run-sub muted">chess-web · Plan · started 2 days ago<\/p>/)

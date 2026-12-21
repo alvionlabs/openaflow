@@ -3,15 +3,28 @@ import { ArrowRight } from 'lucide-react'
 import { buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import type { RunHeader as Header } from '../flow/plan-view.ts'
+import type { Chip } from '../runs-view.ts'
 import './run-header.css'
 
 /**
- * The run's header: the run's title and its muted meta line, and `actions` (Auto-continue and the ⋯ menu) at the
- * right end; then the progress row: the strip (one segment per flow step), `Wave N of M`, and, at its right end,
+ * The run's header: the run's title and its muted meta line, then at the right end the run's `status` (the same dot
+ * and word as its sidebar card, `runChip`) and `actions` (the ⋯ menu); then the progress row: the strip (one segment per flow step), `Wave N of M`, and, at its right end,
  * `Open the wave board` when `boardHref` is given. The title takes focus from script only (`titleRef`), after the
  * urgent banner opens this run.
  */
-export function RunHeader({ header, actions, boardHref, titleRef }: { header: Header; actions?: ReactNode; boardHref?: string; titleRef?: Ref<HTMLHeadingElement> }) {
+export function RunHeader({
+  header,
+  status,
+  actions,
+  boardHref,
+  titleRef,
+}: {
+  header: Header
+  status?: Chip | undefined
+  actions?: ReactNode
+  boardHref?: string
+  titleRef?: Ref<HTMLHeadingElement>
+}) {
   const done = header.segments.filter((s) => s === 'done').length
   const total = header.segments.length
   return (
@@ -23,6 +36,7 @@ export function RunHeader({ header, actions, boardHref, titleRef }: { header: He
           </h1>
           {header.meta && <p className="run-sub muted">{header.meta}</p>}
         </div>
+        {status && <span className={`status run-status ${status.cls}`}>{status.label}</span>}
         {actions}
       </div>
       {(total > 0 || header.wave !== undefined || boardHref !== undefined) && (

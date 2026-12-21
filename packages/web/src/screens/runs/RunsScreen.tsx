@@ -58,7 +58,7 @@ import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, tabPress } from './runs-view.ts'
+import { banners, connectionStatus, runChip, tabPress } from './runs-view.ts'
 import './shared.css'
 import './runs.css'
 import type { ReloadFlag } from '../../reload-flag.ts'
@@ -135,6 +135,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const notices = banners(board, stream)
   const lost = connectionStatus(stream)
   const autoSwitch = switchView(selected, board)
+  // The header's status: the same word and class as the selected run's card.
+  const status = selected ? runChip(selected.state, selected.unsupported) : undefined
   const runKey = selected ? hashFor(selected) : 'none'
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
@@ -375,7 +377,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} actions={headerActions} />}
+                {header && <RunHeader header={header} status={status} actions={headerActions} />}
                 <p className="back">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
@@ -384,7 +386,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} titleRef={runTitle} actions={headerActions} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} status={status} titleRef={runTitle} actions={headerActions} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <Flow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
