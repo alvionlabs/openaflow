@@ -34,7 +34,7 @@ export function NewSessionDialog({ repo, onClose }: { repo: BoardRepo; onClose: 
         textField={textField}
         inDialog
         cancel={
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
         }

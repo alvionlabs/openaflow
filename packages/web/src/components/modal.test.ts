@@ -241,3 +241,24 @@ describe('shared parts', () => {
     expect(renderToStaticMarkup(createElement(StopList, { items: [] }))).toBe('')
   })
 })
+
+describe('Cancel first, the action last', () => {
+  it('a confirm\'s footer holds Cancel first and the action last, and Enter on the first focus picks Cancel', async () => {
+    const onConfirm = vi.fn()
+    const onCancel = vi.fn()
+    const dom = renderDom(confirm({ onConfirm, onCancel }))
+    const box = await dom.findByRole('dialog')
+    const footer = box.querySelector('[data-slot="dialog-footer"]')!
+    expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Remove'])
+    await dom.waitFor(() => expect(focused()).toBe(dom.getByRole('button', { name: 'Cancel' })))
+    await dom.user.keyboard('{Enter}')
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('the footer has no Close button of its own, and the dialog has no X', async () => {
+    const dom = renderDom(confirm())
+    await dom.findByRole('dialog')
+    expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Remove'])
+  })
+})

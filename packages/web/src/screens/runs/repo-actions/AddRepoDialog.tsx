@@ -97,7 +97,7 @@ export function AddRepoForm({ state, flow }: FormProps) {
       </div>
       {state.error && !pathError && <DialogAlert id={errorId} message={state.error} />}
       <DialogFooter>
-        <Button variant="ghost" disabled={state.busy} onClick={flow.cancel}>
+        <Button variant="outline" disabled={state.busy} onClick={flow.cancel}>
           Cancel
         </Button>
         <Button ref={add} disabled={!canAdd(state)} onClick={() => void flow.add()}>
@@ -149,7 +149,7 @@ export function AddRepoConfirm({ state, flow }: ConfirmProps) {
       {state.warn && <p className="text-muted-foreground">{PODDOCS_WARNING}</p>}
       {state.error && <DialogAlert message={state.error} />}
       <DialogFooter>
-        <Button variant="ghost" disabled={state.busy} onClick={flow.notNow}>
+        <Button variant="outline" disabled={state.busy} onClick={flow.notNow}>
           Not now
         </Button>
         <Button ref={create} disabled={state.busy} onClick={() => void flow.create()}>
