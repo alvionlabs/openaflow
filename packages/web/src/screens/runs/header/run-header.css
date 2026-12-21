@@ -5,7 +5,7 @@
   min-width: 0;
 }
 
-/* The title and its meta line on the left, Auto-continue and the ⋯ menu at the right end. */
+/* The title and its meta line on the left, the status and the ⋯ menu at the right end. */
 .run-top {
   display: flex;
   align-items: flex-start;
@@ -15,7 +15,19 @@
 }
 
 .run-title {
+  flex: 1;
   min-width: 0;
+}
+
+/*
+ * The run's status: its own fixed-width column, dot first, as on the sidebar cards (runs-list.css), so the dot sits
+ * on a rail and a long word never wraps. 88 px holds the longest word, `update pod`. It centres on the title's
+ * first line (24 px at 1.25), level with the ⋯ beside it.
+ */
+.run-status {
+  flex: none;
+  width: 88px;
+  min-height: 32px;
 }
 
 /* Phones get the short label (below), so the plan name keeps one line beside the link and the menu. */
@@ -38,22 +50,44 @@
 }
 
 /* The progress strip: done steps white, the current one dimmed, the rest grey. */
+/*
+ * Top-aligned, each part 28 px tall (the small wave board link's height), so the parts centre on one line, and a
+ * failed save's message under Auto-continue grows the row down without moving the strip or the wave.
+ */
 .run-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px 16px;
   margin-top: 12px;
 }
 
 .run-wave {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   font-size: var(--size-small);
+}
+
+/*
+ * The row's right end: Auto-continue, then the wave board link. Alone in the row (a fix run), it still sits at the
+ * right. Top-aligned, so a failed save's message under the switch leaves the link in place.
+ */
+.run-meta-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  margin-left: auto;
 }
 
 .strip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
   gap: 4px;
+  min-height: 28px;
 }
 
 .strip i {
