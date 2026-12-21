@@ -43,7 +43,8 @@
   gap: 24px;
   min-width: 0;
   padding: 20px 16px;
-  background: var(--bg);
+  /* The fill marks the sidebar as one group beside the page (DESIGN.md: fills, not borders, mark a group). */
+  background: var(--surface);
   border-right: 1px solid var(--border);
 }
 
