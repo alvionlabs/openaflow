@@ -55,6 +55,30 @@ describe('menu contents', () => {
     expect(dom.getByRole('group', { name: 'Theme' })).toBeTruthy()
   })
 
+  it('icons on the segments and the actions', async () => {
+    onDesktop()
+    const dom = await open({ portBase: 3400, newSession: repo(), forget: noop, remove: noop })
+    // Each one: a single icon, then its word.
+    for (const [role, name] of [
+      ['menuitemradio', 'System'],
+      ['menuitemradio', 'Dark'],
+      ['menuitemradio', 'Light'],
+      ['menuitem', 'New session'],
+      ['menuitem', 'Forget this run'],
+      ['menuitem', 'Remove repo'],
+    ] as const) {
+      const item = dom.getByRole(role, { name })
+      expect(item.querySelectorAll('svg').length, name).toBe(1)
+      expect(item.firstElementChild?.tagName.toLowerCase(), name).toBe('svg')
+      expect(item.textContent, name).toBe(name)
+    }
+    // Ports: no icon, and the number is its own part at the right end.
+    const ports = dom.getByText('Ports', { exact: false })
+    expect(ports.textContent).toBe('Ports 3400')
+    expect(ports.querySelector('svg')).toBeNull()
+    expect(ports.lastElementChild?.textContent).toBe('3400')
+  })
+
   it('shows each part only when its rule allows it', async () => {
     const THEME = ['Theme', 'System', 'Dark', 'Light']
     const shown = async (props: Props) => {
@@ -94,7 +118,8 @@ describe('theme', () => {
   const root = document.documentElement
   const checked = (dom: Dom) => dom.getAllByRole('menuitemradio', { checked: true }).map((el) => el.textContent)
 
-  it('checks the stored theme, and Dark when nothing usable is stored', async () => {
+  it('a pick saves, sets data-theme at once, and leaves the menu open', async () => {
+    // The stored theme is checked, and Dark when nothing usable is stored.
     for (const [stored, name] of [['light', 'Light'], ['system', 'System'], ['dark', 'Dark'], ['bogus', 'Dark'], [null, 'Dark']] as const) {
       if (stored === null) localStorage.removeItem(THEME_KEY)
       else localStorage.setItem(THEME_KEY, stored)
@@ -102,28 +127,49 @@ describe('theme', () => {
       expect(checked(dom), `stored: ${stored}`).toEqual([name])
       dom.unmount()
     }
-  })
-
-  it('a pick saves, sets data-theme at once, and leaves the menu open', async () => {
+    localStorage.removeItem(THEME_KEY)
     const dom = await open()
+    const stillOpen = async () => {
+      await new Promise((r) => setTimeout(r, 50))
+      expect(trigger(dom).getAttribute('aria-expanded')).toBe('true')
+    }
+    // By click.
     await dom.user.click(dom.getByRole('menuitemradio', { name: 'Light' }))
     expect(checked(dom)).toEqual(['Light'])
     expect(root.getAttribute('data-theme')).toBe('light')
     expect(localStorage.getItem(THEME_KEY)).toBe('light')
-    expect(trigger(dom).getAttribute('aria-expanded')).toBe('true')
-    // By key too. System takes data-theme off, so the OS decides.
+    await stillOpen()
+    // By Enter. System takes data-theme off, so the OS decides.
     dom.getByRole('menuitemradio', { name: 'System' }).focus()
     await dom.user.keyboard('{Enter}')
     expect(checked(dom)).toEqual(['System'])
     expect(root.hasAttribute('data-theme')).toBe(false)
     expect(localStorage.getItem(THEME_KEY)).toBe('system')
-    expect(trigger(dom).getAttribute('aria-expanded')).toBe('true')
+    await stillOpen()
+    // By Space.
+    dom.getByRole('menuitemradio', { name: 'Dark' }).focus()
+    await dom.user.keyboard(' ')
+    expect(checked(dom)).toEqual(['Dark'])
+    expect(root.getAttribute('data-theme')).toBe('dark')
+    expect(localStorage.getItem(THEME_KEY)).toBe('dark')
+    await stillOpen()
+    // A pick of the checked segment changes nothing: no save, and the page keeps its theme.
+    const save = vi.spyOn(Storage.prototype, 'setItem')
+    root.setAttribute('data-theme', 'marker')
+    await dom.user.click(dom.getByRole('menuitemradio', { name: 'Dark' }))
+    dom.getByRole('menuitemradio', { name: 'Dark' }).focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.user.keyboard(' ')
+    expect(save).not.toHaveBeenCalled()
+    expect(root.getAttribute('data-theme')).toBe('marker')
+    expect(checked(dom)).toEqual(['Dark'])
+    await stillOpen()
     // Opened again, it shows the pick.
     await dom.user.keyboard('{Escape}')
     await closed(dom)
     await dom.user.click(trigger(dom))
     await dom.findByRole('menu')
-    expect(checked(dom)).toEqual(['System'])
+    expect(checked(dom)).toEqual(['Dark'])
   })
 
   it('a storage that throws still applies the pick', async () => {
@@ -141,6 +187,7 @@ describe('theme', () => {
 })
 
 describe('keys and picks', () => {
+  const root = document.documentElement
   it('arrow keys move through the items, wrap, and skip Ports', async () => {
     onDesktop()
     const dom = renderDom(createElement(BarMenu, { portBase: 3400, newSession: repo(), forget: noop, remove: noop }))
@@ -156,6 +203,18 @@ describe('keys and picks', () => {
       await dom.user.keyboard('{ArrowUp}')
       await onItem(dom, name)
     }
+    // Left and Right, on a segment and on an action: the menu stays open, and the theme stays.
+    for (const at of ['Light', 'System', 'New session']) {
+      dom.getByRole('menuitem' + (at === 'New session' ? '' : 'radio'), { name: at }).focus()
+      for (const key of ['{ArrowLeft}', '{ArrowRight}', '{ArrowRight}', '{ArrowLeft}']) {
+        await dom.user.keyboard(key)
+        await new Promise((r) => setTimeout(r, 20))
+        expect(dom.queryByRole('menu'), `${key} on ${at}`).not.toBeNull()
+      }
+    }
+    expect(dom.getAllByRole('menuitemradio', { checked: true }).map((el) => el.textContent)).toEqual(['Dark'])
+    expect(root.hasAttribute('data-theme')).toBe(false)
+    expect(localStorage.getItem(THEME_KEY)).toBeNull()
   })
 
   it('Escape closes the menu, with focus on ⋯ and nothing picked', async () => {
@@ -165,6 +224,8 @@ describe('keys and picks', () => {
     await closed(dom)
     await dom.waitFor(() => expect(focused()).toBe(trigger(dom)))
     expect(onPick).not.toHaveBeenCalled()
+    expect(root.hasAttribute('data-theme')).toBe(false)
+    expect(localStorage.getItem(THEME_KEY)).toBeNull()
   })
 
   it.each(['Remove repo', 'Forget this run'])('%s closes the menu and asks once, by click and by key', async (name) => {
