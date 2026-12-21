@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Fine-tune the shadcn look</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to pod-docs/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #0068d6; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: Geist, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #52a8ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Fine-tune the shadcn look</h1>
+<p class="meta">Plan <code>shadcn-look</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/222">#222</a> (review: fix, still failing after round 2) · written 2026-12-21 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> restyle the shadcn parts from plan <code>shadcn-migration</code> so groups stand apart by fill, the palette is stronger, and keyboard focus is easy to see.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>The Calm black palette in Dark and Light, with fills (not borders) marking each group.</li>
+  <li>A 2 px blue focus ring with a gap on every control.</li>
+  <li>A filled ⋯ menu with a three-segment theme switch, <code>Ports</code>, and icons.</li>
+  <li>A wider calm dialog with a solid dim, a filled details box, and a solid red removal button.</li>
+  <li>The run status at the right of the title row, and Auto-continue as a switch in the progress row.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>1 · 3 · 5</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>5</b><span>PRs</span></div>
+  <div class="stat"><b>59 · +1593 −339</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~2.2 h</b><span>wall time</span></div>
+  <div class="stat"><b>~1,280k</b><span>agent context</span></div>
+  <div class="stat"><b>fix</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">PRs: #219, #220, #221, #222, #223. Wall time is the first to last commit time. Agent context is final context size, not tokens billed.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>packages/web/src/theme/tokens.css</code>: the whole palette. Dark fills (<code>#0f0f0f</code> on <code>#000000</code>) were judged by eye only; two reds are agent defaults (light text <code>#c10007</code>, solid button <code>#d0262f</code>).</li>
+  <li><code>packages/web/src/screens/runs/header/ThemeControl.tsx</code> and <code>components/ui/DropdownMenu.tsx</code>: the theme switch lives inside a menu. Left and Right do nothing, and the focus ring on a segment shows only on <code>:focus-visible:not(:hover)</code>, so a known gap remains.</li>
+  <li><code>packages/web/src/screens/runs/repo-actions/AutoContinueButton.tsx</code> and <code>header/RunHeader.tsx</code>: Auto-continue changed from a header button to a switch with save, error, and run-change rules. This is the one behavior move.</li>
+  <li><code>pod-docs/feature-details/runs-and-pipeline.md</code> (the <code>Add repo</code> line): the orchestrator fixed this stale line after round 2, and no reviewer re-checked it.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">A calmer, clearer app: you see each group, the keyboard's place, and the run status at a glance.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Palette and fills</td><td>Sidebar, flow steps, Next step card, Log blocks, and menu take a fill</td><td>screenshot 1</td></tr>
+  <tr><td>Focus ring</td><td>2 px blue ring with a gap on every control, keyboard only</td><td>screenshot 1 (⋯ at 375 px)</td></tr>
+  <tr><td>⋯ menu</td><td>Filled panel; System, Dark, Light segments; icons; red actions</td><td>screenshot 2</td></tr>
+  <tr><td>Dialog</td><td>Wide panel, solid dim, filled Details box, outline Cancel, solid red Remove</td><td>screenshot 3</td></tr>
+  <tr><td>Status and Auto-continue</td><td>Status at the right of the title row; Auto-continue switch in the progress row</td><td>screenshot 1</td></tr>
+</table></div>
+<div class="shots">
+  <figure><img alt="Run screen in Dark: filled sidebar, flow steps, status at the right of the title row, Auto-continue switch" src="shadcn-look/desktop.jpg"><figcaption>1. Run screen, Dark, desktop</figcaption></figure>
+  <figure><img alt="Run screen in Dark at 375 px, with the blue ring on the menu button" src="shadcn-look/375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<div class="shots">
+  <figure><img alt="The open menu with the theme segments and a red Remove repo item" src="shadcn-look/menu.jpg"><figcaption>2. The ⋯ menu, Dark</figcaption></figure>
+</div>
+<div class="shots">
+  <figure><img alt="The Remove repo dialog with a filled Details box, outline Cancel, and solid red Remove" src="shadcn-look/dialog.jpg"><figcaption>3. Remove repo dialog, Dark</figcaption></figure>
+  <figure><img alt="The same dialog at 375 px" src="shadcn-look/dialog-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<p class="note">Shots are Dark only, from the plan head against the mock repo (no agents, no PRs).</p>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">The code passes its checks, but the review still fails on a doc line, and one Electron test file fails as it does on <code>pod-staging</code>.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Final review passes</td><td><span class="pill bad">not met</span></td><td>reviewer</td><td>Round 2 found a stale <code>Add repo</code> line; fixed after, not re-checked</td></tr>
+  <tr><td>All of <code>pnpm test:electron</code> passes</td><td><span class="pill bad">not met</span></td><td>engineer's tests</td><td>12 of 13 files; <code>real-toast</code> fails the same on <code>pod-staging</code></td></tr>
+  <tr><td>Dialogs in Light, resize drag, 375 px fold line</td><td><span class="pill warn">not checked</span></td><td>nobody (by the reviewer)</td><td>Reviewer drove Dark only; engineers report both themes</td></tr>
+  <tr><td>Every group has a fill that differs from the page</td><td><span class="pill ok">met</span></td><td>reviewer, this report</td><td>Reviewer read Dark and Light colors; screenshot 1. Run cards and the calm Next step card are exceptions (see decisions)</td></tr>
+  <tr><td>Menu, dialog, status, and switch behavior</td><td><span class="pill ok">met</span></td><td>engineer's tests, reviewer</td><td>DOM tests for keys, Escape, saves, and focus; reviewer drove the menu and dialogs</td></tr>
+  <tr><td>Contrast 4.5:1 text, 3:1 ring; <code>pnpm verify</code>; CI</td><td><span class="pill ok">met</span></td><td>engineer's tests</td><td><code>contrast.test.ts</code>; CI <code>pod-ci</code> on Ubuntu and Windows</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>Light theme, hover states, and keyboard focus: I only saw Dark and one focus ring. This leaves the Light look and the key paths to the reviewer's and engineers' notes.</li>
+  <li>I did not run the test suites or CI. Their results come from the PR and the sprint summary.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">No auth, data, migration, money, or public-API change; all changes are CSS, components, and docs, and all are two-way.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>Dark fills may sit too close to the black page<span class="small"><code>packages/web/src/theme/tokens.css</code></span></td><td>Raise a fill one step in <code>tokens.css</code> and <code>contrast.test.ts</code></td></tr>
+  <tr><td>The terminal and the tray icon read colors by name<span class="small"><code>terminal-theme.ts</code>, <code>packages/desktop/scripts/make-tray-icons.ts</code></span></td><td>Revert <code>tokens.css</code>; keep the names plain hex</td></tr>
+  <tr><td>Auto-continue moved from the top row to a switch<span class="small"><code>AutoContinueButton.tsx</code></span></td><td>Revert PR #220; the routes did not change</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The theme tokens feed the shared controls; the menu, dialog, and run screen build on those controls.</p>
+<pre class="mermaid">
+flowchart LR
+  T["tokens.css"] -- "palette, focus, fills" --> I["index.css (Tailwind map)"]
+  I -- "bg-surface, bg-raised, bg-hover" --> UI["components/ui (Button, Switch, Dialog, DropdownMenu)"]
+  T -. "reads --surface, --fg, --focus" .-> TT["terminal-theme.ts"]
+  UI -- "DropdownMenu" --> BM["BarMenu.tsx"]
+  BM -- "ThemeControl" --> TC["ThemeControl.tsx"]
+  UI -- "Dialog" --> M["Modal.tsx, ConfirmModal.tsx"]
+  UI -- "Switch, Label" --> AC["AutoContinueButton.tsx"]
+  UI -- "buttonVariants" --> RH["RunHeader.tsx"]
+  RS["RunsScreen.tsx"] -- "header, menu, switch" --> RH
+  RS -- "AutoContinueButton" --> AC
+  RL["RunsList.tsx"] -- "RunMoreMenu" --> RM["RunMoreMenu.tsx"]
+  RM -- "DropdownMenu" --> UI
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>Sidebar cards are the page color with a border on the filled sidebar, not filled: the picked drawing wins over the plan's Verification wording.</li>
+  <li>The calm Next step card (for example <code>Nothing to do</code>) has no fill, only its dashed outline.</li>
+  <li>Light <code>--destructive</code> is <code>#c10007</code>, not the stock red, and the solid removal button is <code>#d0262f</code> in both themes: contrast.</li>
+  <li>The terminal reads the tokens at run time by name; it does not import <code>tokens.css</code> (dashed edge).</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The human picked the look; agents filled six gaps with defaults that wait for the human's review.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults">Calm black palette, blue ring, segmented theme switch, Auto-continue switch (picks 1 a to 6 b)</a></td><td>human</td><td>The stock gray, menu, dialog, and focus looked weak</td><td>Stock shadcn neutral</td><td>Replaces part of the 2026-12-19 and 12-20 stock-first entries</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults">Light red text <code>#c10007</code>; solid red button <code>#d0262f</code></a></td><td>agent</td><td>Stock red is 4.38:1 on the light fill; white on dark red is 2.9:1</td><td>Stock red</td><td>All text pairs reach 4.5:1</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--shadcn-look-menu-keys-focus-ring-card-fills-and-hover-agent-default--override-anytime">Sidebar cards stay the page color with a border</a></td><td>agent</td><td>The picked drawing shows it</td><td>Filled cards with no border</td><td>Differs from the plan's Verification wording</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--shadcn-look-menu-keys-focus-ring-card-fills-and-hover-agent-default--override-anytime">Theme switch: Up and Down only; ring inside the focused segment</a></td><td>agent</td><td>The sprint says so; focus gray and raised fill look alike</td><td>Left and Right move too</td><td>Known ring gap while the pointer rests on a segment</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--shadcn-look-menu-keys-focus-ring-card-fills-and-hover-agent-default--override-anytime">Status stays on the card's title row down to 257 px</a></td><td>agent</td><td>Keeps the status on one rail</td><td>Stack under the name at 260 px</td><td>A long name wraps to 2 or 3 lines at the default width</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--shadcn-look-menu-keys-focus-ring-card-fills-and-hover-agent-default--override-anytime">Calm Next step card has no fill; Select trigger keeps stock hover</a></td><td>agent</td><td>Sprint scope kept them</td><td>Fill the card; full <code>bg-hover</code> on Select</td><td>Select hover is hard to see in Dark</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">2 to fix next, none before hosting, 3 someday; 12 queue entries from this plan wait on the human.</p>
+<h3>Fix next</h3>
+<ul>
+  <li>Get a re-check of the corrected <code>Add repo</code> line in <code>runs-and-pipeline.md</code>.</li>
+  <li>Decide the open defaults above (red values, card fills, card width, Select hover, Left and Right keys) in <code>pod-docs/handoff-queue.md</code>.</li>
+</ul>
+<h3>Before hosting</h3>
+<ul><li>Nothing from this plan.</li></ul>
+<h3>Someday</h3>
+<ul>
+  <li><code>button.test.ts</code> compares class strings to prove the solid red variant exists.</li>
+  <li>The theme segment ring does not show when the pointer rests on it and keys then move focus there.</li>
+  <li><code>real-toast</code> fails one test on <code>pod-staging</code> too: <code>pod-docs/known-issues/toast-click-activation.md</code>.</li>
+</ul>
+</section>
+
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

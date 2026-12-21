@@ -806,3 +806,15 @@ Agent defaults (override anytime):
 - **Light `--destructive` is `#c10007`, not the stock `#e7000b`.** The stock red is about 4.38:1 on the light fill, and the menu panel is that fill now. With `#c10007`, red text reaches 4.5:1 on every ground and on the menu's red focus tint.
 - **The solid removal button is `#d0262f` with white text in both themes (about 5.2:1).** White on the dark stock red `#ff6467` is about 2.9:1.
 Consequences: `contrast.test.ts` checks every text pair at 4.5:1 and the ring at 3:1 in both themes. `DESIGN.md` gets the rules in slice Z1. The screens follow in slices M1, D1, and R1.
+
+## 2026-12-21 — shadcn look: menu keys, focus ring, card fills, and hover (agent default — override anytime)
+Context: plan `shadcn-look` built its picks with these choices, which the human did not make. Each one is the value in use. The plan ended with them open.
+Decision:
+- **Theme switch keys:** Up and Down move between the three segments. Left and Right do nothing. Option: Left and Right also move across the segments.
+- **Theme switch focus:** the segment that has keyboard focus shows the blue 2 px ring, drawn inside it. The focus gray and the raised fill of the pick are almost the same color. The other menu items keep only the gray fill. The ring shows only on `:focus-visible:not(:hover)`.
+- **Sidebar cards:** the cards are the page color with a border, on the filled sidebar, as the picked drawing shows. The selected card is raised. Option: filled cards with no border.
+- **Card width:** the status stays on the card's title row down to a 257 px sidebar. At the default 260 px, a long name wraps to 2 or 3 lines. Option: stack the status under the name at the default width.
+- **Calm Next step card:** a card such as `Nothing to do` has no fill, only its dashed outline. A card that needs you is filled. Option: the calm card takes the fill too.
+- **Select hover:** the Select trigger keeps the stock dark hover (about `#131313`), which is hard to see on the black page. Option: the full `bg-hover` fill, as the buttons, toggles, and tabs have.
+Consequences: `DESIGN.md` describes these as built. Changing one is a small CSS or key change in `components/ui` or `screens/runs`.
+

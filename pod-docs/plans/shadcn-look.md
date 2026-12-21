@@ -1,6 +1,6 @@
 # Plan: Fine-tune the shadcn look
 
-_Generated: 2026-12-21 · Status: active_
+_Generated: 2026-12-21 · Status: archived_
 
 Port base: 3000
 
@@ -80,7 +80,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| shadcn-look | Set the palette, fills, and focus, then restyle the menu and the dialog and move the status and Auto-continue | active | — |
+| shadcn-look | Set the palette, fills, and focus, then restyle the menu and the dialog and move the status and Auto-continue | done | — |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
