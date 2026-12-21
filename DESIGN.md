@@ -13,20 +13,64 @@ Read this before any UI change. It holds all design rules.
 
 ## Components
 
-Plan `shadcn-migration`. The human's rule ([decision](pod-docs/decisions.md#2026-12-20--shadcn-look-picks-after-sprint-1-human)): use each component as it ships, so plan 2 can rewrite it easily.
+Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` puts our theme on top of it ([decision](pod-docs/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
 
 - Every control is a stock shadcn component (Nova style, on Base UI) from `packages/web/src/components/ui`. Never draw a control in CSS.
-- Use the stock props, variants, and Tailwind classes first. A custom value needs a comment with the reason. Add no wrapper to make a component fit an old layout. A small misfit waits for plan 2. Broken behavior, unreadable text, and sideways scroll do not.
+- Our theme sets the colors, the fills, the focus ring, the menu, and the dialog. The rules below say how.
+- For everything else, use the stock props, variants, and Tailwind classes first. A custom value needs a comment with the reason. Add no wrapper to make a component fit an old layout. A small misfit waits for plan 2. Broken behavior, unreadable text, and sideways scroll do not.
 - Pick the button variant by its job:
   - The one main action: `Button` (the default variant). A screen part has one at most.
-  - Other actions: `variant="outline"`.
-  - The lesser choice, such as Cancel, and icon-only buttons such as ⋯: `variant="ghost"`.
-  - An action that takes something away: `variant="destructive"`.
+  - Other actions, and Cancel in a dialog: `variant="outline"`.
+  - Icon-only buttons such as ⋯, and quiet actions in a row: `variant="ghost"`.
+  - The action of a dialog that removes something: `variant="destructive-solid"` (white text on a solid red).
+  - An item that removes something in a menu: `DropdownMenuItem` with `variant="destructive"` (see **Menus**).
+  - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
   - Smaller: the same variant with `size="sm"`. Icon only: `size="icon"` or `size="icon-sm"`, with an `aria-label`.
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
-- Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A button that stays pressed, such as Auto-continue or a filter, is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
-- A toggle that changes how a run behaves is a pressed button where you watch the run, not a switch hidden in a menu.
+- Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
+- A setting that changes how a run behaves is a `Switch` with its `Label` where you watch the run, never hidden in a menu. See **Auto-continue**.
+
+### Theme
+
+Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's own names. The values are in `packages/web/src/theme/tokens.css`, and `contrast.test.ts` pins them.
+
+| Role | Names | Light | Dark |
+|------|-------|-------|------|
+| Page | `--background`, `--bg` | `#ffffff` | `#000000` |
+| Fill | `--card`, `--popover`, `--surface` | `#f5f5f5` | `#0f0f0f` |
+| Raised fill | `--raised`, `--secondary`, `--muted` | `#ebebeb` | `#1a1a1a` |
+| Hover | `--accent`, `--hover` | `#e8e8e8` | `#202020` |
+| Border | `--border`, `--input` | `#e2e2e2` | `#262626` |
+| Text | `--foreground`, `--fg`, each `*-foreground` of a fill | `#171717` | `#ededed` |
+| Muted text | `--muted-foreground` | `#636363` | `#a1a1a1` |
+| Primary button | `--primary` / `--primary-foreground` | `#171717` / `#ffffff` | `#ededed` / `#0a0a0a` |
+| Focus ring | `--ring`, `--focus` | `#0068d6` | `#52a8ff` |
+| Red text | `--destructive` | `#c10007` | `#ff6467` |
+| Solid red button | `--destructive-solid` | `#d0262f` | `#d0262f` |
+
+- **Fills, not borders, mark a group.** Four steps go up from the page: the page, the fill, the raised fill, and the hover.
+  - **The fill:** the sidebar, `.card`, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
+  - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
+  - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
+- A group on a fill has no border. Keep a border only where a part needs a frame:
+  - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with no border.
+  - A wave board card is the page color with a border.
+  - An in-place panel (`.inplace`) keeps its border, because it can open inside a card of the same fill.
+  - The Nothing to do card (`.card.calm`) is transparent, with a dashed outline.
+  - A flow step that is live, waits on you, or is blocked keeps its colored border.
+- Tailwind classes for our names: `bg-surface`, `bg-raised`, `bg-hover`, and `bg-destructive-solid`.
+- The five status colors (`--blocked`, `--needs-you`, `--running`, `--ready`, `--idle`) color dots and marks, never text. Red text is `--destructive`.
+- When a `Switch` is on, it fills with `--ring`, the blue. This applies to every switch.
+- Scripts read some values outside the CSS: `--surface`, `--fg`, `--focus`, and `--border-strong` (the terminal), and the dark `--needs-you` (the tray icon). Keep each one a plain `#rrggbb`, and keep the shape of the `[data-theme="dark"] {` block. Both dark blocks hold the same values.
+
+### Focus
+
+- Every button, field, tab, toggle, switch, select trigger, link, and card shows a 2 px ring in `--ring` with a 2 px gap, on `:focus-visible` only. A mouse click shows no ring.
+- In `components/ui`, the ring is `focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring`. Never use the stock `ring-3 ring-ring/50` halo. The old CSS reads `--focus`, which is the same blue.
+- A field with `aria-invalid` keeps the stock red border and red ring.
+- A menu item that has keyboard focus shows only the hover fill, with no ring. The ⋯ button shows the ring.
+- The theme segment that has keyboard focus is the one menu item with a ring: the blue 2 px ring, drawn inside the segment (`-outline-offset-2`, on `:focus-visible:not(:hover)`). The hover fill and the raised fill of the pick look almost the same, so a fill alone could not show the focus.
 
 ### Icons
 
@@ -40,16 +84,54 @@ Plan `shadcn-migration`. The human's rule ([decision](pod-docs/decisions.md#2026
 - A press on a closed tab opens it. A press on the open tab closes it, also with Enter and Space. Arrow keys only move focus. With all tabs closed, the Tab key still reaches the tab bar.
 - A tab has `role="tab"` and `aria-selected`. Tests find tabs by role and name.
 
+### Status
+
+- A run's status is its dot and its word. It sits at the right end of the title row, in each sidebar card and in the run header. The header and the cards put it on one right-hand rail, so the dots line up.
+- The run header's title row holds the title and the meta line, then the status, then ⋯. The header shows the same word as the selected run's card (`runChip`).
+- A sidebar card's title row holds the name, then the fast-forward icon while Auto-continue is on, then the status. The second line holds the repo and the tag. The card's ⋯ sits at the bottom right, on the second line.
+- Below a 257 px sidebar, the card stacks: the status line goes under the name.
+
+### Auto-continue
+
+- Auto-continue is a small `Switch` with its `Label`, `Auto-continue`. It sits in the run header's progress row (`role="group"`, named "Run progress"), just before the wave board link, or at the row's right end when there is no link.
+- It has the role `switch` and the name `Auto-continue`, and it is checked while Auto-continue is on. A click, Space, Enter, or a press on the label each toggle it once.
+- Where it shows:
+  - A plan run: the progress row holds the strip, the wave, the switch, and the wave board link.
+  - A fix run or a task run: the progress row shows for the switch alone.
+  - The wave board view: the switch shows, with no wave board link.
+  - A repo row with no plan: no switch, and no progress row when the row has nothing else.
+- While it saves, the switch is `aria-disabled`, not `disabled`, so it keeps keyboard focus. It looks faded and ignores presses.
+- A failed save shows one message (`role="alert"`), and the switch goes back to its value before. The next press clears the message.
+- While it is on, the sidebar card shows the blue fast-forward icon on its title row.
+
 ### Menus
 
-- Menus are the stock `DropdownMenu`. Arrow keys move, Enter picks, and Escape closes the menu and returns focus to its button.
-- Keyboard focus on a menu item shows only the gray fill, with no ring.
-- A choice among a few values, such as the theme, is a radio group in the menu. A pick applies at once, and the menu stays open. Every other item closes the menu.
+- Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The sidebar card's menu keeps the stock width. The viewer's menu uses the same panel.
+- The header's ⋯ menu, from top to bottom. The rules for when each part shows do not change.
+  1. The theme switch: System (`Monitor`), Dark (`Moon`), and Light (`Sun`), as three segments in one row.
+  2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
+  3. New session (`Terminal`), in the desktop app.
+  4. A separator.
+  5. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
+- The sidebar card's menu has one item: Remove repo (`Trash2`), as `variant="destructive"`.
 - An item that removes something uses `variant="destructive"` and comes last, after a separator.
+- **The theme switch:**
+  - Each segment is a `DropdownMenuRadioItem` in a `DropdownMenuRadioGroup`. It keeps the role `menuitemradio`, its name (`System`, `Dark`, or `Light`), and its checked state. The group's name stays `Theme`, with its label `sr-only`.
+  - The row sits on a page-colored track with a border. The segment that is on has the raised fill, with no check mark. The others use muted text.
+- **Keys:**
+  - Up and Down move through every item in order, the three segments too, and skip `Ports`. They wrap.
+  - Left and Right never close the menu and never pick.
+  - Enter, Space, or a click on a segment applies and saves the theme at once, and the menu stays open. A pick of the segment that is already on changes nothing.
+  - Escape closes the menu and returns focus to ⋯.
+  - Every other item closes the menu when you pick it.
 
 ### Dialogs
 
 - Every dialog is `Modal` (`components/Modal.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
+- **Panel:** the page color (`bg-background`) with a 1 px border and `shadow-lg`. It is `sm:max-w-lg` wide, with the stock `max-w-[calc(100%-2rem)]` below that. Nothing scrolls sideways at 375 px.
+- **Behind the panel:** a solid `bg-black/50` dim, with no blur. On the black page in dark the dim shows little, so the panel's border sets it apart.
+- **Details:** the facts (`.modal-details`) sit in a box with the fill (`--surface`) and no border.
+- **Footer:** no band and no top border. The buttons sit at the bottom right: Cancel first, as `variant="outline"`, and the action last, as `Button`. A removal (Remove repo, Forget this run) uses `variant="destructive-solid"`. On a phone the buttons stack, with the action on top.
 - Escape or a press outside closes the dialog. While it is busy, neither does.
 - On close, focus goes back to the control that opened the dialog. If something else already took focus, it stays there.
 - A dialog taller than the window scrolls inside itself.
@@ -57,8 +139,16 @@ Plan `shadcn-migration`. The human's rule ([decision](pod-docs/decisions.md#2026
 
 ### Contrast
 
-- All text keeps 4.5:1 or more on its background, in both themes. Gray text on a gray fill uses `text-foreground`, not the muted gray.
-- **Exception:** stock red text on a stock red tint is about 4:1 in light: a destructive button, and a focused destructive menu item. The stock values stay, because the plan takes shadcn's own destructive color ([decision](pod-docs/decisions.md#2026-12-20--shadcn-controls-tabs-theme-menu-and-red-contrast-agent-default--override-anytime)).
+- All text reaches 4.5:1 on its ground, in both themes. This includes red text on the menu's red focus tint.
+- `contrast.test.ts` checks these pairs with the WCAG math in `token-values.ts`:
+  - `--foreground` and `--muted-foreground` on `--background`, `--card`, `--popover`, `--muted`, and `--accent`.
+  - `--primary-foreground` on `--primary`.
+  - `--destructive` on `--background`, `--card`, `--popover`, and `--accent`, and on the focused red menu item: 10% `--destructive` over `--popover` in light, 20% in dark.
+  - White on `--destructive-solid`.
+  - `--focus` on `--background` and `--card` (the link hover).
+- The focus ring (`--ring`) reaches 3:1 on `--background` and `--card`.
+- Light red text is `#c10007`, not the stock `#e7000b`: the stock red is about 4.38:1 on the light fill. The solid red button is `#d0262f` with white text in both themes (about 5.2:1), because white on the dark stock red is about 2.9:1. Both are agent defaults ([decision](pod-docs/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
+- Before you add a color or raise a fill, add its pairs to `contrast.test.ts`. The test does not see colors that the old CSS mixes itself: check those in the page.
 
 ### Accepted misfits until plan 2
 
