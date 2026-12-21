@@ -32,7 +32,7 @@ const flowWith = (o: { hiddenStart?: boolean } = {}) => {
 describe('windowOptions', () => {
   test('window options with the preload', () => {
     const o = windowOptions({ width: 1280, height: 800 }, PRELOAD)
-    expect(o).toMatchObject({ width: 1280, height: 800, minWidth: 800, minHeight: 600, show: false, backgroundColor: '#0a0a0a' })
+    expect(o).toMatchObject({ width: 1280, height: 800, minWidth: 800, minHeight: 600, show: false, backgroundColor: '#000000' })
     // The page stays isolated and sandboxed. The preload is its one bridge, and it gives the page no Node.
     expect(o.webPreferences).toEqual({ contextIsolation: true, nodeIntegration: false, sandbox: true, preload: PRELOAD })
     // The normal Windows frame: nothing here changes it.
