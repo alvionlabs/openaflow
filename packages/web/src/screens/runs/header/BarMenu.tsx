@@ -26,9 +26,10 @@ export const MENU_TRIGGER_ID = 'run-menu-trigger'
 
 /**
  * The run header's ⋯ menu: the theme switch, the run's port base, New session (desktop app only), Forget this run, and
- * Remove repo. Auto-continue is not here. The screen keys the menu by run, so a new run gets a
- * closed menu. `newSession`: the selected run's repo, which the New session modal starts in; the modal gets each Board's
- * copy of it, to see the new session's marker. An item that opens a dialog gives it the focus.
+ * Remove repo. Auto-continue is not here: it is a switch in the run header's progress row. The screen keys the menu by
+ * run, so a new run gets a closed menu. `newSession`: the selected run's repo, which the New session modal starts in;
+ * the modal gets each Board's copy of it, to see the new session's marker. An item that opens a dialog gives it the
+ * focus.
  */
 export function BarMenu({ portBase, newSession, forget, remove }: { portBase?: number; newSession?: BoardRepo | undefined; forget?: MenuAction; remove?: MenuAction }) {
   const [starting, setStarting] = useState(false)
