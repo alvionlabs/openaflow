@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, type Board, type BoardRepo, type HostedSession, type NewSessionResult } from '@openaflow/model'
 import { RELOAD, RESTARTED, NEED_RELOAD, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import {
@@ -23,6 +24,8 @@ import {
 } from './new-session-flow.ts'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { renderDom } from '../../../../test/dom.ts'
+import { buttonsIn, primaryIn } from '../../../../test/markup.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import { NewSessionForm, WorkflowContext } from './NewSessionForm.tsx'
 
@@ -68,6 +71,9 @@ function setup() {
   return { flow, post, moves, states, typed, reply }
 }
 const input = (over: Partial<NewSessionInput> = {}): NewSessionInput => ({ repoId: 'notes', skill: 'plan', text: 'add tags to notes', ...over })
+
+// `setup` turns fake timers on.
+afterEach(() => void vi.useRealTimers())
 
 describe('new session flow', () => {
   it('start', async () => {
@@ -256,7 +262,7 @@ describe('new session flow', () => {
     }
   })
 
-  it('bare skill names', () => {
+  it('bare skill names', async () => {
     // init first, the pod skills, then Plain session after a divider; each shows its bare name, never /pod:.
     const items = skillItems()
     expect(items.map((i) => (i.kind === 'divider' ? '—' : i.value))).toEqual(['init', 'plan', 'ship', 'task', 'research', 'idea', '—', 'plain'])
@@ -265,12 +271,53 @@ describe('new session flow', () => {
     expect(items[1]).toEqual({ kind: 'option', value: 'plan', label: 'Plan', command: 'plan', line: 'Interview, then write a plan.' })
     expect(items.at(-1)).toEqual({ kind: 'option', value: 'plain', label: 'Plain session', line: 'Claude with no prompt.' })
     expect(JSON.stringify(items)).not.toContain('/pod:')
-    // The form draws the bare name of its default pick, plan.
-    const t = setup()
-    const html = renderToStaticMarkup(createElement(NewSessionForm, { repoId: 'notes', state: t.flow.state(), flow: t.flow }))
-    expect(html).toContain('<code class="listbox-command">plan</code>')
-    expect(html).not.toContain('/pod:')
-    vi.useRealTimers()
+    // The form shows the pick's label and bare name; its default pick is plan.
+    const flow = createNewSessionFlow(() => {}, { post: (() => new Promise(() => {})) as never })
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: flow.state(), flow }))
+    const start = dom.getByRole('combobox', { name: 'Start with' })
+    const pick = () => [...start.querySelectorAll('[data-slot="select-value"] > *')].map((e) => e.textContent)
+    expect(pick()).toEqual(['Plan', 'plan'])
+    expect(dom.getByLabelText('What to build')).toBeTruthy()
+
+    // The list: each option's label, bare name, and line, with the rule before Plain session.
+    await dom.user.click(start)
+    const list = await dom.findByRole('listbox')
+    const rows = [...list.querySelectorAll('[data-slot="select-item"], [data-slot="select-separator"]')]
+    expect(rows.map((r) => r.getAttribute('data-slot'))).toEqual([...Array(6).fill('select-item'), 'select-separator', 'select-item'])
+    expect(rows[0]!.textContent).toBe('Map the projectinitMap the codebase and write the smoke recipe.')
+    expect(rows.at(-1)!.textContent).toBe('Plain sessionClaude with no prompt.')
+    expect(document.body.textContent).not.toContain('/pod:')
+
+    // A pick changes the field, and the text field's label with it.
+    await dom.user.click(dom.getByRole('option', { name: /Claude with no prompt/ }))
+    await dom.waitFor(() => expect(pick()).toEqual(['Plain session']))
+    expect(dom.getByLabelText('Message (optional)')).toBeTruthy()
+    expect(dom.queryByLabelText('What to build')).toBeNull()
+    await dom.user.type(dom.getByLabelText('Message (optional)'), 'hi')
+    expect((dom.getByLabelText('Message (optional)') as HTMLInputElement).value).toBe('hi')
+  })
+
+  it('a pick clears a field error, and New session sends the picked skill', async () => {
+    const t = { start: vi.fn(), edit: vi.fn(), openSettings: vi.fn() }
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: { kind: 'idle' }, flow: t as never }))
+    await dom.user.click(dom.getByRole('combobox', { name: 'Start with' }))
+    // The same pick again is no change.
+    await dom.user.click(await dom.findByRole('option', { name: /Interview, then write a plan/ }))
+    expect(t.edit).not.toHaveBeenCalled()
+    await dom.waitFor(() => expect(dom.queryByRole('listbox')).toBeNull())
+    await dom.user.click(dom.getByRole('combobox', { name: 'Start with' }))
+    await dom.user.click(await dom.findByRole('option', { name: /One change, one engineer/ }))
+    expect(t.edit).toHaveBeenCalledTimes(1)
+    await dom.user.type(dom.getByLabelText('What to build'), 'add a clock{Enter}')
+    expect(t.start.mock.calls).toEqual([[{ repoId: 'notes', skill: 'task', text: 'add a clock' }]])
+  })
+
+  it('while a start is out, every control is off and the text is read-only', async () => {
+    const state: NewSessionState = { kind: 'starting', input: { repoId: 'notes', skill: 'plan', text: 'x' } }
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state, flow: {} as never }))
+    expect((dom.getByRole('combobox', { name: 'Start with' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((dom.getByRole('button', { name: 'Starting…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((dom.getByLabelText('What to build') as HTMLInputElement).readOnly).toBe(true)
   })
 
   it('version line', () => {
@@ -312,9 +359,11 @@ describe('new session flow', () => {
     // The form draws the line and Use above the button, and New session stays on: the notice never blocks a start.
     const html = formHtml(SET_UP('0.0.1'))
     expect(html).toContain('This repo uses claude-pod 0.0.1; the app has 0.11.10')
-    expect(html).toMatch(/<button class="btn" type="button">Use 0.11.10<\/button>/)
+    expect(buttonsIn(html).map((b) => b.name)).toContain('Use 0.11.10')
     expect(html.indexOf('Use 0.11.10')).toBeLessThan(html.indexOf('New session</button>'))
-    expect(html).toMatch(/<button class="btn primary" type="submit">New session<\/button>/)
+    expect(buttonsIn(html).find((b) => b.name === 'New session')!.attrs).toMatchObject({ type: 'submit' })
+    expect(buttonsIn(html).some((b) => 'disabled' in b.attrs)).toBe(false)
+    expect(primaryIn(html)).toEqual(['New session'])
     expect(formHtml(SET_UP('0.11.10'))).not.toContain('Use 0.11.10')
   })
 
@@ -414,8 +463,10 @@ describe('new session flow', () => {
     for (const r of [LEGACY(), NO_DOCS()]) {
       const html = formHtml(r)
       expect(html).toContain('Create <code class="mono">.openaflow/</code> in this repo?')
-      expect(html).toMatch(/<button class="btn" type="button">Set up<\/button>/)
-      expect(html).toMatch(/<button class="btn primary" type="submit">New session<\/button>/)
+      expect(buttonsIn(html).map((b) => b.name)).toContain('Set up')
+      expect(buttonsIn(html).find((b) => b.name === 'New session')!.attrs).toMatchObject({ type: 'submit' })
+      expect(buttonsIn(html).some((b) => 'disabled' in b.attrs)).toBe(false)
+      expect(primaryIn(html)).toEqual(['New session'])
       expect(html).not.toContain('Workflow:')
     }
     expect(formHtml(SET_UP())).not.toContain('Set up</button>')

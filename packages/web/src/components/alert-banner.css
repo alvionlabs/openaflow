@@ -42,13 +42,8 @@
 }
 
 .alert-banner-note {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--size-dense);
-}
-
-/* The banner's one action, such as Reload: it keeps its size while the words wrap. */
-.alert-banner > .btn {
-  flex: none;
 }
 
 /*

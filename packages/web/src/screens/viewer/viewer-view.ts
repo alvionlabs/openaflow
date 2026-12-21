@@ -11,8 +11,11 @@ export const GONE = "This run isn't on the board anymore."
 export const NOT_IN_RUN = "This file isn't in this run."
 export const OPEN_IN_BROWSER = 'Open in browser'
 export const TRY_AGAIN = 'Try again'
+export const FILES = 'Files'
+export const CHOOSE_FILE = 'Choose a file'
 const HEADINGS: Record<RunFileKind, string> = { report: 'Report', design: 'Design', research: 'Research', plan: 'Plan' }
-const KINDS: readonly RunFileKind[] = ['report', 'design', 'research', 'plan']
+/** The groups, in the order the list shows them. */
+export const KINDS: readonly RunFileKind[] = ['report', 'design', 'research', 'plan']
 
 /** The frame's sandbox: its scripts run, but in an opaque origin, so they can't reach the page or the API (§4). */
 export const FRAME_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
@@ -39,7 +42,7 @@ export const linkState = (link: ViewLink): LinkState =>
 export type ViewerKey = { repoId: string; plan: string | undefined; file: string }
 export type Back = { href: string; label: string }
 export type RailRow = { name: string; path: string; href: string; current: boolean }
-export type RailGroup = { heading: string; rows: RailRow[] }
+export type RailGroup = { kind: RunFileKind; heading: string; rows: RailRow[] }
 /** `retry`: Try again can help. A stale token can't be fixed by a retry; the Reload banner says what to do. */
 export type ViewError = { message: string; retry: boolean }
 
@@ -84,6 +87,7 @@ export function viewerView(board: Board | undefined, run: RunSummary | undefined
   const plan = run.fix === undefined && run.plan !== undefined ? repo?.model.plans.find((p) => p.slug === run.plan) : undefined
   const files = repo && plan ? runFiles(repo.model, plan) : []
   const rail = KINDS.map((kind) => ({
+    kind,
     heading: HEADINGS[kind],
     rows: files
       .filter((f) => f.kind === kind)

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmModal } from '../../components/ConfirmModal.tsx'
+import { Button } from '../../components/ui/Button.tsx'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
-import { Icon } from '../../theme/icons.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
@@ -319,21 +321,22 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             auto={(r) => switchView(r, board)?.on === true}
           />
           <div className="side-foot">
-            <button ref={repoButton} className="btn lead add-repo" type="button" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Icon name="plus" />
+            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+              <Plus data-icon="inline-start" />
               Add repo
-            </button>
-            <button
+            </Button>
+            {/* While its page is open it keeps the hover fill. */}
+            <Button
               ref={settingsButton}
-              className="btn ghost settings-open"
-              type="button"
+              variant="ghost"
+              className="flex-auto aria-[current=page]:bg-muted"
               aria-current={settings ? 'page' : undefined}
               onClick={() => {
                 if (!settings) go(SETTINGS_HASH)
               }}
             >
               Settings
-            </button>
+            </Button>
           </div>
         </aside>
         <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
@@ -386,52 +389,53 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 <Flow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
-                <div className="tabs" role="group" aria-label="More about this run">
-                  {tabs.map((t) => (
-                    <button
-                      key={t}
-                      className="tab"
-                      type="button"
-                      aria-expanded={shown === t}
-                      aria-controls={shown === t ? `tab-${t}` : undefined}
-                      onClick={() => press(t)}
-                    >
-                      {t === 'terminal' && dot && <span className={`status ${dot} tab-dot`} aria-hidden="true" />}
-                      {TAB_LABELS[t]}
-                      {t === 'waiting' && <span className="n">{steps?.rest.length ?? 0}</span>}
-                    </button>
-                  ))}
-                </div>
-                {shown && (
-                  <div id={`tab-${shown}`} className="tab-slot">
-                    {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
-                    {shown === 'log' && (
-                      <LogTab
-                        repo={repo}
-                        run={selected}
-                        {...(pipeline ? { pipeline } : {})}
-                        {...(fixPipeline ? { fixPipeline } : {})}
-                        {...(view === 'agent' && agent !== undefined ? { agent } : {})}
-                        now={now}
-                        actions={board.actions ?? []}
-                      />
-                    )}
-                    {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
-                    {shown === 'terminal' && rowSession && (
-                      <TerminalTab
-                        key={runKey}
-                        repoId={repo.id}
-                        repoPath={repo.path}
-                        session={rowSession}
-                        now={now}
-                        bridge={bridge}
-                        onDismissed={dismissedOn(runKey)}
-                        focus={focusAsk === runKey}
-                        onFocusDone={focusDone}
-                      />
-                    )}
-                  </div>
-                )}
+                {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
+                <Tabs value={shown ?? null} className="mt-10">
+                  <TabsList variant="line" aria-label="More about this run">
+                    {tabs.map((t) => (
+                      <TabsTrigger key={t} value={t} onClick={() => press(t)}>
+                        {t === 'terminal' && dot && <span className={`status ${dot}`} aria-hidden="true" />}
+                        {TAB_LABELS[t]}
+                        {t === 'waiting' && (
+                          <>
+                            {' '}
+                            <span className="font-mono text-xs">{steps?.rest.length ?? 0}</span>
+                          </>
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                  {shown && (
+                    <TabsContent value={shown}>
+                      {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
+                      {shown === 'log' && (
+                        <LogTab
+                          repo={repo}
+                          run={selected}
+                          {...(pipeline ? { pipeline } : {})}
+                          {...(fixPipeline ? { fixPipeline } : {})}
+                          {...(view === 'agent' && agent !== undefined ? { agent } : {})}
+                          now={now}
+                          actions={board.actions ?? []}
+                        />
+                      )}
+                      {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
+                      {shown === 'terminal' && rowSession && (
+                        <TerminalTab
+                          key={runKey}
+                          repoId={repo.id}
+                          repoPath={repo.path}
+                          session={rowSession}
+                          now={now}
+                          bridge={bridge}
+                          onDismissed={dismissedOn(runKey)}
+                          focus={focusAsk === runKey}
+                          onFocusDone={focusDone}
+                        />
+                      )}
+                    </TabsContent>
+                  )}
+                </Tabs>
               </>
             )}
           </main>

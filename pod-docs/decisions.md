@@ -169,6 +169,8 @@ Decision: keep `you merge` on the final PR. It is right at gate 2 (review still 
 Consequences: in that window, Merge on the board races autopilot to the same merge. Revisit if pod writes the marker in the plan doc.
 
 ## 2026-10-28 — states are dots plus words; the ink tokens go
+_Replaced in part on 2026-12-19: the palette is stock shadcn `neutral`, and `tokens.test.ts` is gone. See the 2026-12-19 entry below._
+
 Context: the calm-dashboard plan's Look (draft `pod-docs/design-drafts/calm-dashboard-look-3.html`) replaces the board-read look: black and white, Geist fonts, no colored card edges or fills, dark first (sprint calm-screen, slice L1).
 Decision: every state is a dot in its status color plus a word in `--fg` or `--muted`; status colors and `--faint` are never a text color (`tokens.test.ts` checks every CSS file under `packages/web/src`). This makes the 2026-10-19 "light chip text: darker ink tokens" decision obsolete. Nothing stored for the theme reads as Dark.
 Consequences: an error or a merge reason is plain text with a colored dot before it. The `--*-ink` and `--*-soft` tokens, and the other board-read names, are gone; screens use only the new tokens.
@@ -753,3 +755,37 @@ Consequences: use the same look for glossary boxes in later feature docs.
 - **Value in use:** the page forgets its view ids when the Board stream is lost and when it returns, so a short blip while the server stays up reloads the open frame, and the reader loses the scroll position. Dropping only on return would let a file picked in the gap (up to 30 s) frame a dead id after a restart.
 - **From:** plan `file-viewer`, review fix PR #208.
 
+## 2026-12-19 — the web UI moves to stock shadcn, Nova style (human)
+Context: plan `shadcn-migration`. The human wants shadcn components, and stock Tailwind classes before our own tokens.
+Decision: `packages/web` uses Tailwind 4 and shadcn's Nova components on Base UI, with the stock `neutral` colors and corners. This entry replaces:
+- **The 2026-10-28 look.** The dark page is `#0a0a0a`, not pure black. The focus ring is no longer blue. "Status colors are never text" is no longer an absolute rule: destructive text uses shadcn's own color. States stay a dot plus a word in normal text.
+- **The `DESIGN.md` rules for button ink balance, icon padding, our button classes, and the red focus ring.** shadcn's own styles replace them in new parts. Old screens keep those rules until sprint `shadcn-controls`, which also updates `DESIGN.md`.
+
+Two old color names are not stock, for now:
+- `--focus` is the primary color (`#171717` light, `#e5e5e5` dark), not the stock ring gray. That gray is too faint for the terminal's cursor and for link text.
+- `--danger` in light stays `#b81d25`, not `--destructive`. The stock red is about 3.7:1 on the old menu's red tint.
+
+Consequences: both exceptions go with their old rules. Muted text on a `--muted` or `--accent` fill is about 4.35:1 in light, so text on those fills uses `--foreground`. `contrast.test.ts` keeps the palette and 4.5:1. The tests that read screen CSS are gone, so compare screens by eye after a CSS change.
+
+## 2026-12-20 — shadcn look picks after sprint 1 (human)
+Context: the human looked at sprint `shadcn-base` in the desktop app and took both recommendations (plan `shadcn-migration`).
+Decision:
+- **Log tab blocks in light:** no fill and no border ([choices](design-drafts/shadcn-log-blocks-choices.html), pick a).
+- **Keyboard focus in menus:** only the gray fill, as stock shadcn menus have. No ring on a menu item.
+- **Build for easy rewriting:** "do the way that it's easier to rewrite in plan 2 because if something goes off we will eventually improve it". In sprint `shadcn-controls`, use the stock component as it ships. Do not add custom values or wrappers to make it fit an old layout exactly. A small misfit in an old layout is accepted until plan 2. Broken behavior, unreadable text, or sideways scroll is not.
+Consequences: the viewer's dropdown loses its ring in `shadcn-controls`. Plan 2 fixes the misfits with the layouts.
+
+## 2026-12-20 — shadcn controls: tabs, theme menu, and red contrast (agent default — override anytime)
+
+- **Value in use:**
+  - **Tabs:** the stock `Tabs` with the stock `line` variant. `value={null}` means no tab is open, so all tabs can close, and the stock arrow keys move focus. A press on the open tab closes it, also with Enter and Space. Tabs now carry `role="tab"` and `aria-selected`, not `aria-expanded`.
+  - **Theme:** System, Dark, and Light are radio items in a group labeled "Theme" at the top of the header's ⋯ menu, not a segmented control (`.seg`). A pick applies and saves at once, and the menu stays open.
+  - **Red contrast:** stock red text on a stock red tint is about 4:1 in light, under 4.5:1: a destructive button, and a focused destructive menu item. The stock values stay, because the plan takes shadcn's own destructive color. All other text keeps 4.5:1. `DESIGN.md` records this exception.
+- **From:** plan `shadcn-migration`, sprint `shadcn-controls` (contract §4, §5, §7), slice Z1.
+
+## 2026-12-20 — shadcn: banner text and the Start with keys (agent default — override anytime)
+
+- **Value in use:**
+  - **Text on a tint:** in the urgent banner, the run's place is in the normal text color, not gray, because gray on the banner's tint is about 4.05 to 4.18:1 in light. The same goes for the open Settings button, a pressed Auto-continue button, and a pressed ⋯ button.
+  - **Start with field:** the closed field in New session keeps stock shadcn keys. A typed letter changes the pick at once, as a native select does, and the down arrow opens the list. End and Home no longer open it.
+- **From:** plan `shadcn-migration`, slices L1 and K1.

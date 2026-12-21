@@ -1,52 +1,13 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { TERMINAL_FONT_SIZE, readTerminalLook, terminalLook, watchTerminalLook, type StyleSource } from './terminal-theme.ts'
+import { THEMES, contrast, over, valueOf, type Tokens } from './token-values.ts'
 
 // The terminal's look comes from the page's tokens (plan terminal-host, ## Look; sprint terminal-tab §8).
 
-const here = dirname(fileURLToPath(import.meta.url))
-const tokensCss = readFileSync(join(here, 'tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const [light, dark] = THEMES.map(([, tokens]) => tokens) as [Tokens, Tokens]
 
-/** Custom properties of the first `{ … }` block after `selector`. */
-function tokensAfter(selector: string): Record<string, string> {
-  const at = tokensCss.indexOf(selector)
-  if (at < 0) throw new Error(`selector not found: ${selector}`)
-  const open = tokensCss.indexOf('{', at)
-  const body = tokensCss.slice(open + 1, tokensCss.indexOf('}', open))
-  return Object.fromEntries([...body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)].map((m) => [m[1]!, m[2]!.trim()]))
-}
-
-const light = tokensAfter(':root {')
-const dark = { ...light, ...tokensAfter(':root[data-theme="dark"]') }
-const THEMES = [['light', light], ['dark', dark]] as const
-
-/** A computed style as the browser gives it: custom properties keep the space after the colon. */
-const styleOf = (tokens: Record<string, string>): StyleSource => ({ getPropertyValue: (name) => (name in tokens ? ` ${tokens[name]}` : '') })
-
-// ---- colour math (WCAG 2.x) ----
-function rgb(value: string): [number, number, number] {
-  const hex = /^#([0-9a-f]{6})$/i.exec(value)
-  if (!hex) throw new Error(`not a colour this test reads: ${value}`)
-  return [0, 2, 4].map((i) => parseInt(hex[1]!.slice(i, i + 2), 16)) as [number, number, number]
-}
-function luminance(value: string): number {
-  const [r, g, b] = rgb(value).map((v) => {
-    const s = v / 255
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-  }) as [number, number, number]
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-function contrast(a: string, b: string): number {
-  const [x, y] = [luminance(a), luminance(b)]
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
-}
-/** `a` at `alpha` over `b`, as hex. */
-function over(a: string, alpha: number, b: string): string {
-  const [x, y] = [rgb(a), rgb(b)]
-  return '#' + x.map((v, i) => Math.round(v * alpha + y[i]! * (1 - alpha)).toString(16).padStart(2, '0')).join('')
-}
+/** A computed style as the browser gives it: `var()` followed, and the space after the colon kept. */
+const styleOf = (tokens: Tokens): StyleSource => ({ getPropertyValue: (name) => (name in tokens ? ` ${valueOf(tokens, name)}` : '') })
 
 // The page's own window fits both, so a screen passes `window` with no cast.
 const windowFits: typeof window extends Parameters<typeof watchTerminalLook>[0] & Parameters<typeof readTerminalLook>[0] ? true : false = true

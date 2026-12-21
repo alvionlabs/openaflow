@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs'
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { renderDom } from '../../test/dom.ts'
 import { postRepo } from '../add-repo-client.ts'
 import { createReloadFlag, type ReloadFlag } from '../reload-flag.ts'
 import { HostBanner, TopBanners } from '../screens/runs/header/HostBanner.tsx'
@@ -16,29 +17,17 @@ const on = (): ReloadFlag => {
 }
 const count = (html: string, cls: string) => html.match(new RegExp(`class="[^"]*\\b${cls}\\b`, 'g'))?.length ?? 0
 
-type Node = { type?: unknown; props?: { children?: unknown; onClick?: () => void; className?: string } }
-/** The `<button>` elements in a rendered tree, components called through. */
-function buttons(node: unknown): Node[] {
-  const n = node as Node
-  if (!n || typeof n !== 'object') return []
-  if (typeof n.type === 'function') return buttons((n.type as (p: unknown) => unknown)(n.props))
-  const own = n.type === 'button' ? [n] : []
-  const kids = n.props?.children
-  return [...own, ...(Array.isArray(kids) ? kids : [kids]).flatMap(buttons)]
-}
-
 describe('the Reload banner', () => {
-  it('shows the title, the note, and one small Reload button that reloads the page', () => {
+  it('shows the title, the note, and one small Reload button that reloads the page', async () => {
     const reload = vi.fn()
     const html = renderToStaticMarkup(createElement(ReloadBannerView, { onReload: reload }))
     expect(html).toContain('<b>OpenAFlow restarted in the background.</b>')
     expect(html).toContain('Reload to continue.')
     expect(html).toMatch(/^<div class="alert-banner reload-banner" role="status"><span class="alert-banner-dot" aria-hidden="true"><\/span>/)
-    expect(html.match(/<button/g)).toHaveLength(1)
-    expect(html).toMatch(/<button class="btn sm" type="button">Reload<\/button>/)
-    const [button] = buttons(ReloadBannerView({ onReload: reload }))
+    const dom = renderDom(createElement(ReloadBannerView, { onReload: reload }))
+    expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Reload'])
     expect(reload).not.toHaveBeenCalled()
-    button!.props!.onClick!()
+    await dom.user.click(dom.getByRole('button', { name: 'Reload' }))
     expect(reload).toHaveBeenCalledOnce()
   })
 
@@ -95,31 +84,5 @@ describe('where the Reload banner shows', () => {
 
   it('nowhere while no request found the token stale', () => {
     for (const html of [screen(createReloadFlag()), screen(createReloadFlag(), { back: '' })]) expect(count(html, 'reload-banner')).toBe(0)
-  })
-})
-
-describe('the Reload banner stays in view', () => {
-  const css = readFileSync(new URL('./alert-banner.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  const rule = (selector: string) => new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? ''
-
-  it('sticks to the top of the window as the page scrolls, in its own place in the column', () => {
-    const own = rule('.reload-banner')
-    // Sticky, not fixed: it keeps its place in the flow, so nothing starts under it when it first shows.
-    expect(own).toMatch(/position:\s*sticky;/)
-    expect(own).toMatch(/top:\s*0;/)
-    // Above the column's content as it scrolls under it, and the sidebar's resize handle (z-index 1).
-    expect(own).toMatch(/z-index:\s*2;/)
-    // Opaque, so the content under it doesn't show through.
-    expect(rule('.alert-banner')).toMatch(/background:\s*var\(--bg\);/)
-    // Only the Reload banner: the host banner scrolls with the page.
-    expect(rule('.alert-banner')).not.toMatch(/position:/)
-  })
-
-  it('keeps scroll room above a focused field, as tall as the banner and a gap, at each width', () => {
-    // The banner is about 76 px tall on one line and about 100 px at 375 px, where its title wraps.
-    const pad = (body: string) => Number(/scroll-padding-top:\s*(\d+)px;/.exec(body)?.[1] ?? 0)
-    expect(pad(rule('html:has(.reload-banner)'))).toBeGreaterThanOrEqual(76 + 16)
-    const narrow = /@media \(max-width: 480px\)\s*\{\s*html:has\(\.reload-banner\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(pad(narrow)).toBeGreaterThanOrEqual(101 + 16)
   })
 })

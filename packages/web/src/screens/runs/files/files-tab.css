@@ -17,7 +17,7 @@
   margin: 0 0 4px;
   font-size: var(--size-small);
   font-weight: 400;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .files-list {
@@ -53,6 +53,6 @@
 
 .files-path {
   font: var(--size-small) / 1.4 var(--mono);
-  color: var(--muted);
+  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }

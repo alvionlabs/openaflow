@@ -1,5 +1,7 @@
 import type { ReactNode, Ref } from 'react'
-import { Icon } from '../../../theme/icons.tsx'
+import { ArrowRight } from 'lucide-react'
+import { buttonVariants } from '../../../components/ui/Button.tsx'
+import { cn } from '../../../components/ui/cn.ts'
 import type { RunHeader as Header } from '../flow/plan-view.ts'
 import './run-header.css'
 
@@ -34,10 +36,10 @@ export function RunHeader({ header, actions, boardHref, titleRef }: { header: He
           )}
           {header.wave !== undefined && <span className="mono muted run-wave">{header.wave}</span>}
           {boardHref !== undefined && (
-            <a className="btn sm trail quiet board-link" href={boardHref} aria-label="Open the wave board">
+            <a className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto text-foreground no-underline')} href={boardHref} aria-label="Open the wave board">
               <span className="board-link-long">Open the wave board</span>
               <span className="board-link-short">Wave board</span>
-              <Icon name="arrow-right" />
+              <ArrowRight data-icon="inline-end" />
             </a>
           )}
         </div>

@@ -1,21 +1,24 @@
+// @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
-import type { ActionReply } from '../../actions-client.ts'
+import { renderDom, type Dom } from '../../../test/dom.ts'
+import { buttonsIn, elementsIn, primaryIn, tabsIn } from '../../../test/markup.ts'
+import { Button, buttonVariants } from '../../components/ui/Button.tsx'
+import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
-import { AutoContinueButtonView, toggleText } from './repo-actions/AutoContinueButton.tsx'
 import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
-import { createToggleFlow, toggleView, type Post, type ToggleState, type ToggleView } from './repo-actions/resume-flow.ts'
 import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
 import { TYPED } from './sessions/new-session-flow.ts'
 import type { TabStorage } from './tab-memory.ts'
-import { screenCss } from './screen-css.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -82,11 +85,11 @@ function storage(value: string | null = null): TabStorage {
   }
 }
 
-type Render = { repo: BoardRepo; others?: BoardRepo[]; run?: RunSummary; plan?: string; view?: View; stream?: StreamState; tab?: string | null; agent?: string; auto?: boolean }
+type Render = { repo: BoardRepo; others?: BoardRepo[]; run?: RunSummary; plan?: string; view?: View; stream?: StreamState; tab?: string | null; agent?: string }
 
 /** The screen's markup for a Board of `repo` (then `others`), the run of `repo` picked by plan (or given). */
-function render({ repo, others = [], run, plan = PLAN, view = 'pipeline', stream = 'live', tab = null, agent, auto = false }: Render): { html: string; run: RunSummary } {
-  const board: Board = { ...boardOf(repo, ...others), ...(auto ? { autoContinue: [{ repoId: repo.id, run: run?.plan ?? plan }] } : {}) }
+function render({ repo, others = [], run, plan = PLAN, view = 'pipeline', stream = 'live', tab = null, agent }: Render): { html: string; run: RunSummary } {
+  const board = boardOf(repo, ...others)
   const runs = listRuns(board, NOW)
   const selected = run ?? runs.find((r) => r.repoId === repo.id && r.plan === plan)
   if (!selected) throw new Error(`no run ${plan}`)
@@ -103,22 +106,26 @@ function cardOf(html: string): string {
   return m![0]
 }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
-const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.source, 'g'))].length
-/** Each tab button's label and its aria-expanded. */
-function tabsOf(html: string): { label: string; expanded: string }[] {
-  return [...html.matchAll(/<button[^>]*class="tab"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => ({
-    label: text(m[1]!).replace(/\s+/g, ' ').trim(),
-    expanded: /aria-expanded="(true|false)"/.exec(m[0])?.[1] ?? '',
-  }))
+
+/** Renders with `window.openaflow` on the page, as the desktop app's preload puts it. */
+function onPage<T>(openaflow: object, fn: () => T): T {
+  const page = window as { openaflow?: unknown }
+  page.openaflow = openaflow
+  try {
+    return fn()
+  } finally {
+    delete page.openaflow
+  }
 }
+const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.source, 'g'))].length
 
 describe('runs screen', () => {
   it('card then closed tabs', () => {
     const { html } = render({ repo: chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }) })
     const card = cardOf(html)
     // The card: Merge as its one primary button, the only primary button on the page.
-    expect(count(html, /class="btn primary[^"]*"/)).toBe(1)
-    expect(card).toMatch(/<button[^>]*class="btn primary"[^>]*>Merge<\/button>/)
+    expect(primaryIn(html)).toEqual(['Merge'])
+    expect(primaryIn(card)).toEqual(['Merge'])
     expect(card).toMatch(/id="merge-pr-78"/)
     expect(text(card)).toMatch(/Merge PR #78/)
     expect(text(card)).toMatch(/Needs you/)
@@ -129,18 +136,21 @@ describe('runs screen', () => {
     expect(headerOf(html)).toMatch(/class="strip" role="img" aria-label="\d+ of \d+ steps done"/)
     expect(text(headerOf(html))).toMatch(/Wave 3 of 3/)
     // Tabs follow the card, all closed, with no panel. The flow replaced the Plan tab.
-    expect(html.indexOf('class="tabs"')).toBeGreaterThan(html.indexOf('next-step'))
-    const tabs = tabsOf(html)
+    expect(html.indexOf('role="tablist"')).toBeGreaterThan(html.indexOf('next-step'))
+    const tabs = tabsIn(html)
     expect(tabs.map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
-    expect(tabs.every((t) => t.expanded === 'false')).toBe(true)
-    expect(html).not.toMatch(/tab-panel/)
+    expect(tabs.every((t) => !t.open)).toBe(true)
+    expect(html).not.toMatch(/role="tabpanel"/)
     // No `live` chip anywhere, and no top bar.
     expect(text(html)).not.toMatch(/\blive\b/i)
     expect(html).not.toMatch(/class="bar"/)
     // The old views are gone.
     // (The header's short wave board link says "Wave board"; the old Wave board tab is gone from the tabs.)
     expect(text(html)).not.toMatch(/Waiting on you|Add a repo/)
-    expect(tabsOf(html).some((t) => /Wave board/.test(t.label))).toBe(false)
+    expect(tabsIn(html).some((t) => /Wave board/.test(t.label))).toBe(false)
+    // Read from the new markup alone: the old tab and the old primary button read as nothing.
+    expect(tabsIn('<button class="tab" aria-expanded="true">Log</button>')).toEqual([])
+    expect(primaryIn('<button class="btn primary">Merge</button>')).toEqual([])
   })
 
   it('shows the connection status only while lost', () => {
@@ -152,11 +162,11 @@ describe('runs screen', () => {
   it('blocked first, rest counted', () => {
     const { html } = render({ repo: chess([onlyQueue(HALT), t1Pushed], { prs: [gh(78, 'open')] }) })
     const card = cardOf(html)
-    expect(card).toMatch(/<button[^>]*class="btn primary"[^>]*>Answer<\/button>/)
+    expect(primaryIn(card)).toEqual(['Answer'])
     expect(card).not.toMatch(/>Merge</)
     expect(text(card)).toMatch(/Blocked/)
     // The PR is the one other item.
-    expect(tabsOf(html)[0]!.label).toBe('Waiting 1')
+    expect(tabsIn(html)[0]!.label).toBe('Waiting 1')
   })
 
   it('nothing to do', () => {
@@ -165,22 +175,22 @@ describe('runs screen', () => {
     expect(card).toMatch(/^<section class="card calm next-step"/)
     expect(text(card)).toMatch(/Nothing to do/)
     expect(card).not.toMatch(/<button/)
-    expect(tabsOf(html)[0]!.label).toBe('Waiting 0')
+    expect(tabsIn(html)[0]!.label).toBe('Waiting 0')
   })
 
   it('remembered tab', () => {
     // A `plan` stored before the Plan tab went away opens nothing.
     const plan = render({ repo: chess([onlyQueue()]), tab: 'plan' })
-    expect(tabsOf(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
-    expect(tabsOf(plan.html).every((t) => t.expanded === 'false')).toBe(true)
-    expect(plan.html).not.toMatch(/tab-slot|tab-panel/)
+    expect(tabsIn(plan.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
+    expect(tabsIn(plan.html).every((t) => !t.open)).toBe(true)
+    expect(plan.html).not.toMatch(/role="tabpanel"/)
     // A stored waiting tab opens the Waiting panel.
     expect(render({ repo: chess([onlyQueue()]), tab: 'waiting' }).html).toMatch(/waiting-tab/)
 
     // A plan-less row: the same two tabs, no flow, and the stored plan shows nothing.
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     const bare = render({ repo: chess(), run: row, tab: 'plan' })
-    expect(tabsOf(bare.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+    expect(tabsIn(bare.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
     expect(bare.html).not.toMatch(/tab-panel/)
     expect(bare.html).not.toMatch(/aria-label="Run flow"/)
 
@@ -188,18 +198,18 @@ describe('runs screen', () => {
     const name = 'fix-scroll'
     const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
     const fix = render({ repo: chess([], { claims: [claim] }), plan: name, view: 'agent', agent: 'f1', tab: 'plan' })
-    expect(tabsOf(fix.html).find((t) => t.label === 'Log')?.expanded).toBe('true')
+    expect(tabsIn(fix.html).find((t) => t.label === 'Log')?.open).toBe(true)
     expect(fix.html).toMatch(/log-tab/)
-    expect(tabsOf(fix.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
+    expect(tabsIn(fix.html).map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log'])
 
     // A stored Files tab opens the Files panel on a plan run: the plan doc is always a file. On a plan-less
     // row or a one-off run it reads closed.
     const files = render({ repo: chess([onlyQueue()]), tab: 'files' })
-    expect(tabsOf(files.html).find((t) => t.label === 'Files')?.expanded).toBe('true')
-    expect(files.html).toMatch(/id="tab-files"[^>]*><div class="tab-panel files-tab">/)
+    expect(tabsIn(files.html).find((t) => t.label === 'Files')?.open).toBe(true)
+    expect(count(files.html, /class="[^"]*\bfiles-tab\b/)).toBe(1)
     expect(files.html).toMatch(/<a class="files-row" href="#\/chess\/sparring-ladder\/file\/plans%2Fsparring-ladder\.md">/)
-    expect(render({ repo: chess(), run: row, tab: 'files' }).html).not.toMatch(/tab-files|files-tab/)
-    expect(tabsOf(render({ repo: chess([], { claims: [claim] }), plan: name, tab: 'files' }).html).some((t) => t.label === 'Files')).toBe(false)
+    expect(render({ repo: chess(), run: row, tab: 'files' }).html).not.toMatch(/files-tab/)
+    expect(tabsIn(render({ repo: chess([], { claims: [claim] }), plan: name, tab: 'files' }).html).some((t) => t.label === 'Files')).toBe(false)
   })
 
   it('wave board view', () => {
@@ -208,8 +218,175 @@ describe('runs screen', () => {
     expect(html).toMatch(new RegExp(`<a[^>]*href="${hashFor(run).replace(/[/#]/g, (c) => `\\${c}`)}"[^>]*>Back to the run</a>`))
     expect(html).toMatch(/run-header/)
     expect(html).not.toMatch(/next-step/)
-    expect(html).not.toMatch(/class="tabs"/)
-    expect(html).not.toMatch(/tab-panel/)
+    expect(html).not.toMatch(/role="tab/)
+  })
+})
+
+type ScreenProps = Parameters<typeof RunsScreen>[0]
+/** The screen's props for a Board of `repos`, on the plan run of the first one unless `selected` is given. */
+function propsOf(repos: BoardRepo[], over: Partial<ScreenProps> = {}): ScreenProps {
+  const board = boardOf(...repos)
+  const runs = listRuns(board, NOW)
+  return { board, stream: 'live', runs, selected: runs.find((r) => r.plan === PLAN), view: 'pipeline', slice: undefined, now: NOW, storage: storage(), ...over }
+}
+const screenOf = (props: ScreenProps) => createElement(RunsScreen, props)
+const focused = () => document.activeElement
+/** The open tab's name without its count, or undefined with all tabs closed. */
+const openTab = (dom: Dom) => dom.queryByRole('tab', { selected: true })?.textContent?.replace(/\s*\d+$/, '')
+const tabNamed = (dom: Dom, name: string) => dom.getByRole('tab', { name: new RegExp(`^${name}`) })
+
+describe('tabs open and close', () => {
+  const page = (over: Partial<ScreenProps> = {}) => propsOf([chess([onlyQueue()])], over)
+
+  it('a press opens a closed tab and closes the open one, by click', async () => {
+    const store = storage()
+    const dom = renderDom(screenOf(page({ storage: store })))
+    expect(openTab(dom)).toBeUndefined()
+    expect(dom.queryByRole('tabpanel')).toBeNull()
+    await dom.user.click(tabNamed(dom, 'Log'))
+    expect(openTab(dom)).toBe('Log')
+    expect(dom.getAllByRole('tabpanel')).toEqual([dom.getByRole('tabpanel', { name: 'Log' })])
+    expect(store.getItem('')).toBe('log')
+    // Another tab takes its place: one tab is open at most.
+    await dom.user.click(tabNamed(dom, 'Files'))
+    expect(openTab(dom)).toBe('Files')
+    expect(dom.getAllByRole('tabpanel')).toEqual([dom.getByRole('tabpanel', { name: 'Files' })])
+    // The open tab, pressed once, closes, and stays closed.
+    await dom.user.click(tabNamed(dom, 'Files'))
+    expect(openTab(dom)).toBeUndefined()
+    expect(dom.queryByRole('tabpanel')).toBeNull()
+    expect(store.getItem('')).toBeNull()
+  })
+
+  it.each(['{Enter}', ' '])('the key "%s" presses a tab, and its focus stays', async (key) => {
+    const dom = renderDom(screenOf(page()))
+    tabNamed(dom, 'Log').focus()
+    for (const open of ['Log', undefined, 'Log']) {
+      await dom.user.keyboard(key)
+      expect(openTab(dom)).toBe(open)
+      expect(focused()).toBe(tabNamed(dom, 'Log'))
+    }
+  })
+
+  it('arrow keys move focus, wrap, and open nothing', async () => {
+    const dom = renderDom(screenOf(page({ storage: storage('log') })))
+    tabNamed(dom, 'Log').focus()
+    for (const name of ['Files', 'Waiting', 'Log', 'Files']) {
+      await dom.user.keyboard('{ArrowRight}')
+      await dom.waitFor(() => expect(focused()).toBe(tabNamed(dom, name)))
+      expect(openTab(dom)).toBe('Log')
+    }
+    await dom.user.keyboard('{ArrowLeft}')
+    await dom.waitFor(() => expect(focused()).toBe(tabNamed(dom, 'Log')))
+    expect(openTab(dom)).toBe('Log')
+  })
+
+  it('with all tabs closed, the Tab key reaches the bar, also after the tab that had focus is gone', async () => {
+    const props = page()
+    const dom = renderDom(screenOf(props))
+    const stops = () => dom.getAllByRole('tab').filter((t) => t.tabIndex === 0)
+    // From the control just before the bar, Tab lands on a tab.
+    const reach = async () => {
+      ;(focused() as HTMLElement | null)?.blur()
+      for (let i = 0; i < 40; i++) {
+        await dom.user.tab()
+        if (focused()?.getAttribute('role') === 'tab') return true
+      }
+      return false
+    }
+    expect(openTab(dom)).toBeUndefined()
+    expect(await reach()).toBe(true)
+    // Files holds the stop; the repo's own row has no Files tab.
+    await dom.user.click(tabNamed(dom, 'Files'))
+    await dom.user.click(tabNamed(dom, 'Files'))
+    const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
+    dom.rerender(screenOf({ ...props, selected: row }))
+    expect(dom.getAllByRole('tab')).toHaveLength(2)
+    expect(openTab(dom)).toBeUndefined()
+    await dom.waitFor(() => expect(stops()).toHaveLength(1))
+    expect(await reach()).toBe(true)
+  })
+
+  it('is a named tab bar whose open tab names its panel', async () => {
+    const dom = renderDom(screenOf(page({ storage: storage('waiting') })))
+    expect(dom.getByRole('tablist', { name: 'More about this run' })).toBeTruthy()
+    expect(dom.getAllByRole('tab').map((t) => t.hasAttribute('aria-expanded'))).toEqual([false, false, false])
+    const panel = dom.getByRole('tabpanel', { name: 'Waiting 0' })
+    await dom.waitFor(() => expect(tabNamed(dom, 'Waiting').getAttribute('aria-controls')).toBe(panel.id))
+  })
+})
+
+describe('remembered tab', () => {
+  const name = 'fix-scroll'
+  const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
+
+  it('the stored tab opens after a new mount', async () => {
+    const store = storage()
+    const props = propsOf([chess([onlyQueue()])], { storage: store })
+    const first = renderDom(screenOf(props))
+    await first.user.click(tabNamed(first, 'Files'))
+    first.unmount()
+    const second = renderDom(screenOf(props))
+    expect(openTab(second)).toBe('Files')
+    // Closed, it stays closed.
+    await second.user.click(tabNamed(second, 'Files'))
+    second.unmount()
+    expect(openTab(renderDom(screenOf(props)))).toBeUndefined()
+  })
+
+  it('a storage that refuses still opens the tab', async () => {
+    const refuse = () => {
+      throw new Error('blocked')
+    }
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()])], { storage: { getItem: refuse, setItem: refuse, removeItem: refuse } })))
+    await dom.user.click(tabNamed(dom, 'Log'))
+    expect(openTab(dom)).toBe('Log')
+  })
+
+  it('the agent view always shows Log, and a press there leaves it', async () => {
+    for (const tab of [null, 'waiting', 'log']) {
+      const repo = chess([], { claims: [claim] })
+      const run = listRuns(boardOf(repo), NOW).find((r) => r.plan === name)!
+      const dom = renderDom(screenOf(propsOf([repo], { selected: run, view: 'agent', agent: 'f1', storage: storage(tab) })))
+      expect(openTab(dom), `stored: ${tab}`).toBe('Log')
+      expect(dom.getByRole('tabpanel', { name: 'Log' })).toBeTruthy()
+      await dom.user.click(tabNamed(dom, 'Waiting'))
+      expect(window.location.hash).toBe(hashFor(run))
+      dom.unmount()
+      window.location.hash = ''
+    }
+  })
+})
+
+describe('reads the markup', () => {
+  const tab = (value: string, ...children: ReactNode[]) => createElement(TabsTrigger, { key: value, value }, ...children)
+  const stock = (value: string | null) =>
+    renderToStaticMarkup(createElement(Tabs, { value }, createElement(TabsList, { variant: 'line' }, tab('waiting', 'Waiting', createElement('span', { className: 'n' }, 2)), tab('log', 'Log'), tab('terminal', createElement('i', { className: 's-run' }), 'Terminal'))))
+
+  it('tabsIn: the label, whether it is open, and what is in it', () => {
+    expect(tabsIn(stock('log')).map((t) => [t.label, t.open])).toEqual([['Waiting 2', false], ['Log', true], ['Terminal', false]])
+    expect(tabsIn(stock('log')).map((t) => t.html.includes('s-run'))).toEqual([false, false, true])
+    // With all tabs closed: the stock Tabs takes null.
+    expect(tabsIn(stock(null)).map((t) => t.open)).toEqual([false, false, false])
+    // Any attribute order, and no other button.
+    expect(tabsIn('<button aria-selected="true" role="tab">A</button><button aria-expanded="true" class="table">B</button>')).toEqual([{ label: 'A', open: true, html: 'A' }])
+  })
+
+  it('primaryIn: the primary buttons and links, by name', () => {
+    const now = renderToStaticMarkup(
+      createElement(
+        'div',
+        {},
+        createElement(Button, { variant: 'outline' }, 'Cancel'),
+        createElement(Button, { size: 'sm' }, 'Use <1.0> & go'),
+        ...(['ghost', 'destructive', 'secondary', 'link'] as const).map((variant) => createElement(Button, { key: variant, variant }, variant)),
+        createElement('a', { className: buttonVariants({ size: 'sm' }), href: '#r' }, 'Open report'),
+        createElement('a', { className: buttonVariants({ variant: 'outline' }), href: '#r' }, 'Other'),
+        createElement(Button, { 'aria-label': 'Add' }, '+'),
+      ),
+    )
+    expect(primaryIn(now)).toEqual(['Use <1.0> & go', 'Open report', 'Add'])
+    expect(primaryIn('<p class="bg-primary">no button</p>')).toEqual([])
   })
 })
 
@@ -264,8 +441,10 @@ describe('run flow', () => {
     expect(count(flow.markup, /<button/)).toBe(1)
     expect(count(html, /id="merge-pr-78"/)).toBe(1)
     // The fold line for phones: the current step, with its mark, closed at start.
-    expect(flow.markup).toMatch(/<button[^>]*class="flow-fold"[^>]*aria-expanded="false"[^>]*>[\s\S]*?<svg[\s\S]*?Wave 3 · PR #78 · you merge[\s\S]*?<\/button>/)
-    expect(flow.markup).not.toMatch(/class="flow-frame open"/)
+    const [fold] = buttonsIn(flow.markup)
+    expect(fold!.text).toContain('Wave 3 · PR #78 · you merge')
+    expect(fold!.html).toContain('<svg')
+    expect(fold!.attrs['aria-expanded']).toBe('false')
     // The wave board link sits in the header's progress row (see its own tests); not in the flow.
     expect(flow.markup).not.toMatch(/Open the wave board/)
     expect(partsOf(html).meta).toContain(`href="${hashFor(run, 'board')}"`)
@@ -318,7 +497,7 @@ describe('run flow', () => {
     expect(flow.markup).not.toMatch(/Open the wave board/)
     expect(headerOf(html)).not.toMatch(/Open the wave board/)
     // A fix run folds too: its first waiting step.
-    expect(flow.markup).toMatch(/class="flow-fold"[\s\S]*?Engineer · not started/)
+    expect(buttonsIn(flow.markup)[0]!.text).toContain('Engineer · not started')
     expect(html.indexOf('aria-label="Run flow"')).toBeLessThan(html.indexOf('next-step'))
   })
 
@@ -348,7 +527,8 @@ function sideOf(html: string): string {
 const headerOf = (html: string) => /<header class="run-header"[\s\S]*?<\/header>/.exec(html)?.[0] ?? ''
 
 describe('sidebar', () => {
-  const ADD = /<button[^>]*class="btn lead add-repo"[^>]*>[\s\S]*?<svg[\s\S]*?<\/svg>Add repo<\/button>/
+  /** Add repo in a piece of markup: its place, or -1. */
+  const addAt = (html: string) => html.search(/>Add repo<\/button>/)
 
   it('runs top to bottom: title, runs head, runs list, Add repo', () => {
     const { html } = render({ repo: chess([onlyQueue()]) })
@@ -360,11 +540,12 @@ describe('sidebar', () => {
     expect(text(side)).not.toMatch(/active/)
     expect(at('runs-head')).toBeGreaterThan(at('OpenAFlow'))
     expect(at('class="run-list"')).toBeGreaterThan(at('runs-head'))
-    expect(side).toMatch(ADD)
-    expect(side.search(ADD)).toBeGreaterThan(at('class="run-list"'))
+    expect(addAt(side)).toBeGreaterThan(at('class="run-list"'))
     // The button opens a dialog, and nothing is open at start.
-    expect(side).toMatch(/aria-haspopup="dialog"/)
-    expect(html).not.toMatch(/<dialog/)
+    const add = buttonsIn(side).find((b) => b.name === 'Add repo')!
+    expect(add.attrs['aria-haspopup']).toBe('dialog')
+    expect(add.html).toMatch(/lucide-plus/)
+    expect(html).not.toMatch(/role="dialog"/)
   })
 
   it('names each card as its run header does, with the repo as a muted line; no sprint or wave', () => {
@@ -427,7 +608,7 @@ describe('sidebar', () => {
     expect(header).not.toMatch(/run-crumb|eyebrow/)
     expect(text(header)).not.toMatch(/\//)
     // Auto-continue and the menu stay at the right end; the wave board link moved to the progress row.
-    expect(header.indexOf('auto-button')).toBeGreaterThan(header.indexOf('run-sub'))
+    expect(header.indexOf('Auto-continue')).toBeGreaterThan(header.indexOf('run-sub'))
     expect(header.indexOf('Open the wave board')).toBeGreaterThan(header.indexOf('class="run-meta"'))
   })
 
@@ -453,7 +634,7 @@ describe('sidebar', () => {
     expect(text(html)).toMatch(/No repos yet/)
     expect(text(html)).toMatch(/Add repo/)
     expect(text(html)).not.toMatch(/in the bar/)
-    expect(sideOf(html)).toMatch(ADD)
+    expect(addAt(sideOf(html))).toBeGreaterThan(-1)
     // The app ships claude-pod, so no screen names pod's install steps.
     expect(text(html)).not.toContain('/plugin marketplace add')
     expect(text(html)).not.toContain('/plugin install pod@pod')
@@ -475,6 +656,37 @@ describe('sidebar', () => {
     // A 10-day window: that start is at the edge, so it reads as a date.
     const day = new Date(NOW - 10 * D)
     expect(headerWith(10)).toContain(`started ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getMonth()]} ${day.getDate()}`)
+  })
+})
+
+describe('sidebar buttons', () => {
+  it('Add repo opens its dialog, and Escape gives focus back to it', async () => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()])])))
+    const add = dom.getByRole('button', { name: 'Add repo' })
+    await dom.user.click(add)
+    await dom.findByRole('dialog')
+    await dom.user.keyboard('{Escape}')
+    await dom.waitFor(() => expect(dom.queryByRole('dialog')).toBeNull())
+    await dom.waitFor(() => expect(focused()).toBe(add))
+  })
+
+  it('Settings goes to the settings page once; Back gives focus back to it', async () => {
+    // The settings page reads its values from the server, which takes its time here.
+    server()
+    const navigate = vi.fn()
+    const props = propsOf([chess([onlyQueue()])], { navigate })
+    const dom = renderDom(screenOf(props))
+    const settings = () => dom.getByRole('button', { name: 'Settings' })
+    await dom.user.click(settings())
+    expect(navigate.mock.calls).toEqual([['#settings']])
+    // On the page already: a press goes nowhere.
+    dom.rerender(screenOf({ ...props, selected: undefined, settings: { back: '#/chess/sparring-ladder' } }))
+    expect(settings().getAttribute('aria-current')).toBe('page')
+    await dom.user.click(settings())
+    expect(navigate).toHaveBeenCalledTimes(1)
+    await dom.user.click(dom.getByRole('button', { name: 'Back' }))
+    expect(navigate.mock.calls.at(-1)).toEqual(['#/chess/sparring-ladder'])
+    await dom.waitFor(() => expect(focused()).toBe(settings()))
   })
 })
 
@@ -527,9 +739,8 @@ describe('sidebar resize handle', () => {
 
 describe('sibling keys', () => {
   // React keeps a stale child when two siblings share a key: switching runs left the last run's flow on screen.
-  it('the flow and the Next step card never share a key', async () => {
-    const { readFileSync } = await import('node:fs')
-    const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
+  it('the flow and the Next step card never share a key', () => {
+    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     const keyOf = (tag: string) => new RegExp(`<${tag} key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('Flow')).toBeDefined()
     expect(keyOf('NextStepCard')).toBeDefined()
@@ -538,9 +749,8 @@ describe('sibling keys', () => {
 
   // Found in the browser: with one key, switching runs left the last run's Auto-continue button beside the new
   // one, and a press on it posted the toggle for the run you had left.
-  it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', async () => {
-    const { readFileSync } = await import('node:fs')
-    const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
+  it('Auto-continue and the ⋯ menu, siblings in the header, never share a key', () => {
+    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     const keyOf = (tag: string) => new RegExp(`<${tag}\\s+key={([^}]+}?)}`).exec(src)?.[1]
     expect(keyOf('AutoContinueButton')).toBeDefined()
     expect(keyOf('BarMenu')).toBeDefined()
@@ -573,7 +783,7 @@ describe('urgent banner', () => {
     expect(slot).toMatch(/aria-label="Open run Sparring ladder to Liem"/)
     // X's own card is still the decision, with the page's one primary button.
     expect(text(cardOf(html))).toMatch(/pick the port/)
-    expect(count(html, /class="btn primary[^"]*"/)).toBe(1)
+    expect(primaryIn(html)).toHaveLength(1)
   })
 
   it('no banner when nothing outranks', () => {
@@ -616,11 +826,10 @@ describe('one remove modal', () => {
   })
 
   it('leaves no in-place remove panel: one ConfirmModal on the screen, no panel slot under a card', () => {
-    const src = readFileSync(new URL('./RunsScreen.tsx', import.meta.url), 'utf8')
+    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     expect(count(src, /<ConfirmModal\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
-    expect(existsSync(new URL('./RemoveConfirm.tsx', import.meta.url))).toBe(false)
-    expect(screenCss()).not.toMatch(/remove-confirm|remove-path|remove-body/)
+    expect(existsSync(join(import.meta.dirname, 'RemoveConfirm.tsx'))).toBe(false)
     const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))
     expect(list).not.toContain('PANEL')
     // Nothing is open at start.
@@ -634,90 +843,159 @@ function partsOf(html: string): { top: string; meta: string } {
   const at = header.indexOf('<div class="run-meta"')
   return { top: at < 0 ? header : header.slice(0, at), meta: at < 0 ? '' : header.slice(at) }
 }
-const FAST_FORWARD = 'M2 3.5l5.5 4.5L2 12.5zM8.5 3.5L14 8l-5.5 4.5z'
-const PAUSE = 'M5.5 3.5v9M10.5 3.5v9'
-/** The Auto-continue button's markup, or undefined. */
-const autoButtonOf = (html: string) => /<button[^>]*class="btn sm lead auto-button"[^>]*>[\s\S]*?<\/button>/.exec(html)?.[0]
+/** The server, at the page's edge: it records each action, and the test answers it. */
+function server() {
+  const meta = document.createElement('meta')
+  meta.setAttribute('name', 'openaflow-token')
+  meta.setAttribute('content', 'k')
+  document.head.append(meta)
+  const sent: { path: string; body: unknown; answer: (status: number, body: object) => void }[] = []
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    new Promise<Response>((resolve) => {
+      sent.push({ path: url, body: JSON.parse(String(init.body)), answer: (status, body) => resolve(new Response(JSON.stringify(body), { status })) })
+    }),
+  )
+  return sent
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  document.querySelector('meta[name="openaflow-token"]')?.remove()
+})
 
-describe('Auto-continue button in the run header', () => {
-  it('on: pressed, with the fast-forward icon, just left of the ⋯ menu', () => {
-    const { top } = partsOf(render({ repo: chess([onlyQueue()]), auto: true }).html)
-    const button = autoButtonOf(top)
-    expect(button, 'the button').toBeDefined()
-    expect(button).toMatch(/aria-pressed="true"/)
-    expect(button).toContain(`d="${FAST_FORWARD}"`)
-    expect(button).not.toContain(`d="${PAUSE}"`)
-    expect(text(button!).trim()).toBe('Auto-continue')
-    expect(top.indexOf('auto-button')).toBeLessThan(top.indexOf('aria-label="Menu"'))
-    // One control: no switch anywhere on the page.
-    expect(top).not.toMatch(/role="switch"/)
+describe('auto-continue button', () => {
+  const FIX: Claim = { portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }
+  const autoOf = (dom: Dom) => dom.getByRole('button', { name: 'Auto-continue' })
+  const pressed = (dom: Dom) => autoOf(dom).getAttribute('aria-pressed')
+  /** The screen on a plan run, with Auto-continue on or off in the Board. */
+  const page = (on: boolean, over: Partial<ScreenProps> = {}) => {
+    const props = propsOf([chess([onlyQueue()])], over)
+    return { ...props, board: { ...props.board!, autoContinue: on ? [{ repoId: 'chess', run: PLAN }] : [] } }
+  }
+
+  it('shows on as pressed and off as not pressed, each with its icon, just left of the ⋯ menu', () => {
+    const dom = renderDom(screenOf(page(true)))
+    const icon = () => autoOf(dom).querySelector('svg')?.getAttribute('class') ?? ''
+    expect(pressed(dom)).toBe('true')
+    expect(icon()).toContain('lucide-fast-forward')
+    dom.rerender(screenOf(page(false)))
+    expect(pressed(dom)).toBe('false')
+    expect(icon()).toContain('lucide-pause')
+    expect(dom.getAllByRole('button', { name: 'Auto-continue' })).toHaveLength(1)
+    expect(dom.queryByRole('switch')).toBeNull()
+    const names = within(dom.container.querySelector<HTMLElement>('.run-top')!).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(names).toEqual(['Auto-continue', 'Menu'])
   })
 
-  it('off: not pressed, with the pause icon', () => {
-    const { top } = partsOf(render({ repo: chess([onlyQueue()]) }).html)
-    const button = autoButtonOf(top)
-    expect(button, 'the button').toBeDefined()
-    expect(button).toMatch(/aria-pressed="false"/)
-    expect(button).toContain(`d="${PAUSE}"`)
-    expect(button).not.toContain(`d="${FAST_FORWARD}"`)
+  it('shows on a fix run and on the wave board, and not on a repo row', () => {
+    const repo = chess([], { claims: [FIX] })
+    const fix = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'fix-scroll')!
+    const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
+    const dom = renderDom(screenOf(propsOf([repo], { selected: fix })))
+    expect(pressed(dom)).toBe('false')
+    dom.rerender(screenOf(page(true, { view: 'board' })))
+    expect(pressed(dom)).toBe('true')
+    dom.rerender(screenOf(page(true, { selected: row })))
+    expect(dom.queryByRole('button', { name: 'Auto-continue' })).toBeNull()
   })
 
-  it('shows on a fix run and on the wave board view, as the ⋯ switch did', () => {
-    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }
-    const fix = autoButtonOf(partsOf(render({ repo: chess([], { claims: [claim] }), plan: 'fix-scroll', auto: true }).html).top)
-    const board = autoButtonOf(partsOf(render({ repo: chess(), view: 'board' }).html).top)
-    expect(fix, 'on the fix run').toBeDefined()
-    expect(board, 'on the wave board').toBeDefined()
-    expect(fix).toMatch(/aria-pressed="true"/)
-    expect(board).toMatch(/aria-pressed="false"/)
+  it.each(['click', '{Enter}', ' '])('while it saves it keeps focus, and a press sends nothing (%s)', async (how) => {
+    const sent = server()
+    const dom = renderDom(screenOf(page(false)))
+    const press = () => (how === 'click' ? dom.user.click(autoOf(dom)) : dom.user.keyboard(how))
+    autoOf(dom).focus()
+    await press()
+    expect(sent.map((s) => [s.path, s.body])).toEqual([['/api/actions/auto-continue', { repoId: 'chess', run: PLAN, on: true }]])
+    // It shows the value asked for. A disabled button would drop the focus to the page.
+    expect(pressed(dom)).toBe('true')
+    expect(autoOf(dom).getAttribute('aria-disabled')).toBe('true')
+    expect(autoOf(dom).hasAttribute('disabled')).toBe(false)
+    await press()
+    expect(sent).toHaveLength(1)
+    expect(pressed(dom)).toBe('true')
+    expect(focused()).toBe(autoOf(dom))
+    // Saved: it stays on, and the next press turns it off.
+    sent[0]!.answer(200, { on: true })
+    await dom.waitFor(() => expect(autoOf(dom).hasAttribute('aria-disabled')).toBe(false))
+    expect(pressed(dom)).toBe('true')
+    expect(focused()).toBe(autoOf(dom))
+    await press()
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'chess', run: PLAN, on: true }, { repoId: 'chess', run: PLAN, on: false }])
   })
 
-  it('a press posts the toggle; a refused post shows its error under the button, and the button stays off', async () => {
-    const posts: { path: string; body: object }[] = []
-    const refuse: Post = async <T,>(path: string, body: object) => {
-      posts.push({ path, body })
-      return { ok: false, status: 409, message: 'not a run' } as ActionReply<T>
+  it('a failed save shows one message, goes back to the value before, and a new press clears it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sent = server()
+    const dom = renderDom(screenOf(page(false)))
+    await dom.user.click(autoOf(dom))
+    expect(dom.queryAllByRole('alert')).toEqual([])
+    sent[0]!.answer(409, { error: 'not a run' })
+    const alert = await dom.findByRole('alert')
+    expect(dom.getAllByRole('alert')).toEqual([alert])
+    expect(alert.textContent).toBe('This run is already gone')
+    expect(dom.getAllByText('This run is already gone')).toHaveLength(1)
+    expect(autoOf(dom).getAttribute('aria-describedby')).toBe(alert.id)
+    expect(pressed(dom)).toBe('false')
+    expect(focused()).toBe(autoOf(dom))
+    await dom.user.click(autoOf(dom))
+    expect(sent).toHaveLength(2)
+    expect(dom.queryAllByRole('alert')).toEqual([])
+  })
+})
+
+describe('focus after a confirm', () => {
+  // Two repos: the open run's, and one whose card holds the ⋯ that opens the confirm.
+  const other = (): BoardRepo => ({ ...chess([onlyQueue(), manual]), id: 'other', name: 'other-web', path: '/o' })
+  const MORE = 'More for Sparring ladder to Liem (other-web)'
+  const headerMore = (dom: Dom) => dom.getByRole('button', { name: 'Menu' })
+  async function confirmFrom(dom: Dom, opener: HTMLElement, item: string, dialog: RegExp) {
+    opener.focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.findByRole('menu')
+    dom.getByRole('menuitem', { name: item }).focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.findByRole('dialog', { name: dialog })
+    // The closing menu leaves the focus to the dialog.
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
+    await dom.waitFor(() => expect(focused()?.textContent).toBe('Cancel'))
+  }
+  const gone = (dom: Dom) => dom.waitFor(() => expect(dom.queryByRole('dialog')).toBeNull())
+  /** Past each return of focus, which runs one tick after the dialog leaves. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+  it.each(['{Enter}', '{Escape}'])('a cancelled removal gives focus back to the card ⋯ that opened it (%s)', async (key) => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()]), other()])))
+    await confirmFrom(dom, dom.getByRole('button', { name: MORE }), 'Remove repo', /Remove other-web/)
+    await dom.user.keyboard(key)
+    await gone(dom)
+    await settled()
+    expect(focused()).toBe(dom.getByRole('button', { name: MORE }))
+  })
+
+  it("goes to the header's ⋯ when that card is gone", async () => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()]), other()])))
+    await confirmFrom(dom, dom.getByRole('button', { name: MORE }), 'Remove repo', /Remove other-web/)
+    dom.rerender(screenOf(propsOf([chess([onlyQueue()])])))
+    expect(dom.queryByRole('button', { name: MORE, hidden: true })).toBeNull()
+    await dom.user.keyboard('{Enter}')
+    await gone(dom)
+    await settled()
+    expect(focused()).toBe(headerMore(dom))
+  })
+
+  it("gives focus back to the header's ⋯ after its own two confirms", async () => {
+    // A leftover one-off run: the only kind of run that Forget takes.
+    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'task-scroll' }
+    const repo = chess([], { claims: [claim] })
+    const run = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'task-scroll')!
+    const dom = renderDom(screenOf(propsOf([repo], { selected: run })))
+    for (const [item, dialog] of [['Remove repo', /Remove chess-web/], ['Forget this run', /Forget/]] as const) {
+      await confirmFrom(dom, headerMore(dom), item, dialog)
+      await dom.user.keyboard('{Enter}')
+      await gone(dom)
+      await settled()
+      expect(focused(), item).toBe(headerMore(dom))
     }
-    let state: ToggleState | undefined
-    const flow = createToggleFlow({ repoId: 'chess', run: PLAN }, (s) => (state = s), refuse)
-    flow.board(false)
-    flow.press()
-    expect(posts).toEqual([{ path: 'auto-continue', body: { repoId: 'chess', run: PLAN, on: true } }])
-    // While it saves, the button shows the value asked for and takes no second press.
-    const saving = renderToStaticMarkup(createElement(AutoContinueButtonView, { view: toggleView(false, state!, toggleText), onPress: () => {} }))
-    expect(saving).toMatch(/aria-pressed="true"/)
-    expect(saving).toMatch(/aria-disabled="true"/)
-    await Promise.resolve()
-    await Promise.resolve()
-    const html = renderToStaticMarkup(createElement(AutoContinueButtonView, { view: toggleView(false, state!, toggleText), onPress: () => {} }))
-    expect(html).toMatch(/aria-pressed="false"/)
-    expect(html).toMatch(/<span id="auto-continue-error" class="auto-continue-error" role="alert">This run is already gone<\/span>/)
-    expect(html).toMatch(/aria-describedby="auto-continue-error"/)
-  })
-
-  it('keeps focus while it saves: aria-disabled, never disabled, and a press does nothing until the save ends', () => {
-    /** The button element the view returns, so the test can press it as a click would. */
-    const buttonOf = (view: ToggleView, onPress: () => void) => {
-      const root = AutoContinueButtonView({ view, onPress }) as ReactElement<{ children: ReactNode }>
-      const kids = ([] as ReactNode[]).concat(root.props.children)
-      return kids.find((k) => isValidElement(k) && k.type === 'button') as ReactElement<{ onClick: () => void }>
-    }
-    let presses = 0
-    const onPress = () => presses++
-    const saving = toggleView(false, { kind: 'saving', seq: 1, on: true }, toggleText)
-    const html = renderToStaticMarkup(createElement(AutoContinueButtonView, { view: saving, onPress }))
-    const button = autoButtonOf(html)
-    // A disabled button drops keyboard focus to <body>; aria-disabled keeps it on the button.
-    expect(button).not.toMatch(/\sdisabled=""/)
-    expect(button).toMatch(/aria-disabled="true"/)
-    buttonOf(saving, onPress).props.onClick()
-    expect(presses, 'a press while saving').toBe(0)
-    // After the save: enabled again, and a press goes through.
-    const saved = toggleView(true, { kind: 'idle', seq: 1 }, toggleText)
-    const after = autoButtonOf(renderToStaticMarkup(createElement(AutoContinueButtonView, { view: saved, onPress })))
-    expect(after).not.toMatch(/aria-disabled|\sdisabled=""/)
-    buttonOf(saved, onPress).props.onClick()
-    expect(presses, 'a press after the save').toBe(1)
   })
 })
 
@@ -726,14 +1004,14 @@ describe('Open the wave board in the progress row', () => {
     const { html, run } = render({ repo: chess([onlyQueue()]) })
     const { top, meta } = partsOf(html)
     expect(top).not.toMatch(/wave board/i)
-    const link = /<a[^>]*class="btn sm trail quiet board-link"[^>]*>[\s\S]*?<\/a>/.exec(meta)?.[0]
-    expect(link, 'the link in the progress row').toBeDefined()
-    expect(link).toContain(`href="${hashFor(run, 'board')}"`)
-    expect(link).toMatch(/aria-label="Open the wave board"/)
-    // Full label on desktop, short on phones, then a right arrow.
-    expect(link).toMatch(/<span class="board-link-long">Open the wave board<\/span><span class="board-link-short">Wave board<\/span><svg/)
-    expect(link).toContain('d="M3 8h9.5M8 3.5L12.5 8 8 12.5"')
-    expect(meta.indexOf('run-wave')).toBeLessThan(meta.indexOf('board-link'))
+    const [link, ...more] = elementsIn(meta, 'a')
+    expect(more).toEqual([])
+    expect(link!.attrs['href']).toBe(hashFor(run, 'board'))
+    expect(link!.attrs['aria-label']).toBe('Open the wave board')
+    // Full label on desktop, short on phones, then a right arrow. Quiet: never the page's primary button.
+    expect(link!.html).toMatch(/Open the wave board<\/span><span[^>]*>Wave board<\/span><svg[^>]*lucide-arrow-right/)
+    expect(primaryIn(meta)).toEqual([])
+    expect(meta.indexOf('run-wave')).toBeLessThan(meta.indexOf('<a '))
   })
 
   it('a fix run and the wave board view have none', () => {
@@ -746,19 +1024,7 @@ describe('Open the wave board in the progress row', () => {
 // Hosted sessions (terminal-tab N1): what the card draws in the desktop app (a terminal bridge on the page) and in the
 // browser build (none).
 describe('hosted cards', () => {
-  /** Renders with `window.openaflow.connectTerminals` on the page, as the desktop app's preload puts it. */
-  function inDesktop<T>(fn: () => T): T {
-    const g = globalThis as { window?: unknown }
-    const had = 'window' in g
-    const before = g.window
-    g.window = { openaflow: { connectTerminals: () => Promise.resolve() } }
-    try {
-      return fn()
-    } finally {
-      if (had) g.window = before
-      else delete g.window
-    }
-  }
+  const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve() }, fn)
   const session = (over: Partial<HostedSession> = {}): HostedSession => ({
     marker: '7f3c9a12-0000-4000-8000-00000000abcd',
     sessionId: 'sess-x',
@@ -774,7 +1040,6 @@ describe('hosted cards', () => {
   const files = { 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/handoff-queue.md': '' }
   const bare = (extra: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
   const rowOf = (repo: BoardRepo) => listRuns(boardOf(repo), NOW).find((r) => r.plan === undefined)!
-  const primaries = (html: string) => [...html.matchAll(/<button[^>]*class="btn primary"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])
 
   it('the start card: the form in the desktop app, the desktop note in the browser', () => {
     const repo = bare()
@@ -788,7 +1053,7 @@ describe('hosted cards', () => {
     expect(text(desk)).toMatch(/What to build/)
     expect(desk).toMatch(/maxLength="2000"/)
     expect(desk).not.toMatch(/autofocus/i)
-    expect(primaries(desk)).toEqual(['New session'])
+    expect(primaryIn(desk)).toEqual(['New session'])
 
     const web = cardOf(render({ repo, run: rowOf(repo) }).html)
     expect(text(web)).toMatch(/Open the desktop app to start a session\./)
@@ -801,7 +1066,7 @@ describe('hosted cards', () => {
     expect(text(desk)).toMatch(/Claude waits for you in the terminal/)
     expect(text(desk)).toMatch(/It may ask you to trust this folder or to sign in\. The app never answers for you\./)
     expect(text(desk)).toMatch(/Needs you/)
-    expect(primaries(desk)).toEqual(['Open terminal'])
+    expect(primaryIn(desk)).toEqual(['Open terminal'])
 
     const web = cardOf(render({ repo, run: rowOf(repo) }).html)
     expect(text(web)).toMatch(/Open the desktop app to use the terminal\./)
@@ -818,7 +1083,7 @@ describe('hosted cards', () => {
       expect(desk).toContain('<code class="mono">/pod:plan</code>')
       expect(text(desk)).toMatch(/Running/)
       expect(text(desk)).not.toMatch(/Nothing to do|No active plan/)
-      expect(primaries(desk)).toEqual(['Open terminal'])
+      expect(primaryIn(desk)).toEqual(['Open terminal'])
 
       const web = cardOf(render({ repo, run: rowOf(repo) }).html)
       expect(text(web)).toContain('A session runs in this repo&#x27;s terminal')
@@ -831,14 +1096,14 @@ describe('hosted cards', () => {
     const eng = { id: 'e1', session: 'sess-1', type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 3_600_000, lastAt: NOW - 2_400_000 }
     const outside = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [eng] })
     // Outside the app: today's Continue.
-    expect(primaries(cardOf(inDesktop(() => render({ repo: outside }).html)))).toEqual(['Continue'])
+    expect(primaryIn(cardOf(inDesktop(() => render({ repo: outside }).html)))).toEqual(['Continue'])
 
     const hosted = { ...outside, hosted: [session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'] })] }
     const desk = cardOf(inDesktop(() => render({ repo: hosted }).html))
     expect(text(desk)).toMatch(/Send continue/)
     expect(text(desk).replace(/\s+/g, ' ')).toMatch(/Open the terminal and type continue \./)
     expect(desk).toContain('<code class="mono">continue</code>')
-    expect(primaries(desk)).toEqual(['Open terminal'])
+    expect(primaryIn(desk)).toEqual(['Open terminal'])
     expect(text(desk)).not.toMatch(/\bCopy\b|Run it yourself|Continue\b/)
 
     const web = cardOf(render({ repo: hosted }).html)
@@ -863,21 +1128,7 @@ describe('hosted cards', () => {
 
 // Settings (settings §8): the sidebar foot's button, and the page in the main column on #settings.
 describe('sidebar settings button', () => {
-  const SETTINGS = /<button[^>]*class="btn ghost settings-open"[^>]*>Settings<\/button>/
-  const ADD = /<button[^>]*class="btn lead add-repo"[^>]*>[\s\S]*?Add repo<\/button>/
-  /** Renders with the desktop preload's calls on the page, as the desktop app has them. */
-  function inDesktop<T>(fn: () => T): T {
-    const g = globalThis as { window?: unknown }
-    const had = 'window' in g
-    const before = g.window
-    g.window = { openaflow: { connectTerminals: () => Promise.resolve(), openAtLogin: async () => false, setOpenAtLogin: async (on: boolean) => on } }
-    try {
-      return fn()
-    } finally {
-      if (had) g.window = before
-      else delete g.window
-    }
-  }
+  const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve(), openAtLogin: async () => false, setOpenAtLogin: async (on: boolean) => on }, fn)
   const screen = (over: Partial<Parameters<typeof RunsScreen>[0]> = {}) => {
     const board = boardOf(chess([onlyQueue()]))
     const runs = listRuns(board, NOW)
@@ -889,24 +1140,24 @@ describe('sidebar settings button', () => {
   it('the sidebar foot holds Settings after Add repo, in both builds', () => {
     for (const html of [screen(), inDesktop(() => screen())]) {
       const foot = /<div class="side-foot">[\s\S]*?<\/div>/.exec(sideOf(html))?.[0] ?? ''
-      expect(foot).toMatch(ADD)
-      expect(foot).toMatch(SETTINGS)
-      expect(foot.search(SETTINGS)).toBeGreaterThan(foot.search(ADD))
+      expect(buttonsIn(foot).map((b) => b.name)).toEqual(['Add repo', 'Settings'])
       // Not open: no current page, and the run screen in the main column.
-      expect(foot.match(SETTINGS)![0]).not.toMatch(/aria-current/)
+      expect(foot).not.toMatch(/aria-current/)
       expect(html).not.toMatch(/class="settings"/)
     }
   })
 
   it('on #settings the main column is the settings page, beside the sidebar, with no run selected', () => {
     for (const html of [screen({ selected: undefined, settings: { back: '#/chess/sparring-ladder' } }), inDesktop(() => screen({ selected: undefined, settings: { back: '' } }))]) {
-      expect(sideOf(html)).toMatch(/<button[^>]*class="btn ghost settings-open"[^>]*aria-current="page"[^>]*>Settings<\/button>/)
+      expect(buttonsIn(sideOf(html)).find((b) => b.name === 'Settings')!.attrs['aria-current']).toBe('page')
       expect(sideOf(html)).not.toMatch(/aria-current="true"/)
       const main = /<main class="main settings-main">[\s\S]*<\/main>/.exec(html)?.[0] ?? ''
-      expect(main).toMatch(/<button class="btn ghost" type="button">Back<\/button><h1 class="settings-title">Settings<\/h1>/)
+      // Back, then the title.
+      expect(buttonsIn(main)[0]!.name).toBe('Back')
+      expect(main.indexOf('>Back<')).toBeLessThan(main.search(/<h1[^>]*>Settings<\/h1>/))
       expect(main).toMatch(/Loading settings…/)
       // No run, no "No repos yet", no tabs.
-      expect(main).not.toMatch(/No repos yet|run-header|class="tabs"/)
+      expect(main).not.toMatch(/No repos yet|run-header|role="tab/)
     }
     // Before the first Board too: the page needs none.
     const early = screen({ board: undefined, runs: [], selected: undefined, settings: { back: '' } })

@@ -56,15 +56,15 @@ async function workflowDir(h: Harness): Promise<string> {
 
 /** What xterm draws, as text with its rows run together. */
 const screen = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.term:not(.saved) .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
-const terminalTab = (page: Page) => page.locator('.main > .tabs button.tab', { hasText: 'Terminal' })
+const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 
 /** The repo's page with its Terminal tab open. A restart is a new origin, so the stored open tab is gone. */
 async function openTerminalTab(h: Harness, w: LifeWorld, repoId: string): Promise<void> {
   await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
   await h.page.evaluate((id) => (location.hash = `#/${id}`), repoId)
   await lifeUntil('the Terminal tab', async () => (await terminalTab(h.page).count()) === 1, 30_000, w)
-  if ((await terminalTab(h.page).getAttribute('aria-expanded')) !== 'true') await terminalTab(h.page).click()
-  await lifeUntil('the Terminal tab, open', async () => (await terminalTab(h.page).getAttribute('aria-expanded')) === 'true', 15_000, w)
+  if ((await terminalTab(h.page).getAttribute('aria-selected')) !== 'true') await terminalTab(h.page).click()
+  await lifeUntil('the Terminal tab, open', async () => (await terminalTab(h.page).getAttribute('aria-selected')) === 'true', 15_000, w)
 }
 
 /** Runs `check` on a new world, and always ends the fake's processes and the folders. */

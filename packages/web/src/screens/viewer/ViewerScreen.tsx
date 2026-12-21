@@ -1,12 +1,13 @@
-// The viewer screen (file-viewer, look pick 2 a): a top bar with the back link and Open in browser, a 200 px rail
-// of the run's files, and the open file in a sandboxed frame, full window with no sidebar. The page never reads the
-// frame, so a navigation inside it changes neither the hash nor the rail.
+// The viewer screen (file-viewer, look pick 2 a): a top bar with the back link and Open in browser, the run's
+// files (ViewerFiles), and the open file in a sandboxed frame, full window with no sidebar. The page never reads the
+// frame, so a navigation inside it changes neither the hash nor the list.
 
 import { useEffect, useState } from 'react'
 import type { Board, RunSummary } from '@openaflow/model'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
-import { Icon } from '../../theme/icons.tsx'
+import { ChevronLeft, ExternalLink } from 'lucide-react'
+import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { viewLink } from '../../view-client.ts'
 import { TopBanners } from '../runs/header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from '../runs/header/host-banner.ts'
@@ -24,34 +25,12 @@ import {
   TRY_AGAIN,
   viewerView,
   type LinkAnswer,
-  type RailGroup,
   type Viewer,
 } from './viewer-view.ts'
+import { ViewerFiles } from './ViewerFiles.tsx'
 import './viewer.css'
 
 type ViewProps = { viewer: Viewer; onRetry: () => void; onOpen: () => void }
-
-function Rail({ rail }: { rail: RailGroup[] }) {
-  if (rail.length === 0) return null
-  return (
-    <nav className="viewer-rail" aria-label="Files">
-      {rail.map((g) => (
-        <section key={g.heading} className="viewer-group">
-          <h2 className="viewer-heading">{g.heading}</h2>
-          <ul>
-            {g.rows.map((r) => (
-              <li key={r.path}>
-                <a href={r.href} title={r.path} {...(r.current ? { 'aria-current': 'page' as const } : {})}>
-                  {r.name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </nav>
-  )
-}
 
 /** The screen from its view-model alone, so tests render it. */
 export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
@@ -60,19 +39,19 @@ export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
   return (
     <>
       <header className="viewer-bar">
-        <a className="btn sm ghost lead viewer-back" href={viewer.back.href}>
-          <Icon name="back" />
+        <a className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'viewer-back' })} href={viewer.back.href}>
+          <ChevronLeft data-icon="inline-start" />
           {viewer.back.label}
         </a>
         {ready && (
-          <button type="button" className="btn sm lead" disabled={ready.frame === undefined} onClick={onOpen}>
-            <Icon name="external" />
+          <Button variant="outline" size="sm" className="viewer-open" disabled={ready.frame === undefined} onClick={onOpen}>
+            <ExternalLink data-icon="inline-start" />
             {OPEN_IN_BROWSER}
-          </button>
+          </Button>
         )}
       </header>
       <div className="viewer-body">
-        {viewer.kind !== 'gone' && <Rail rail={viewer.rail} />}
+        {viewer.kind !== 'gone' && <ViewerFiles rail={viewer.rail} />}
         <div className="viewer-main">
           {viewer.kind === 'gone' ? (
             <p className="viewer-note">{GONE}</p>
@@ -84,9 +63,9 @@ export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
             <div className="viewer-note">
               <p>{viewer.error.message}</p>
               {viewer.error.retry && (
-                <button type="button" className="btn sm" onClick={onRetry}>
+                <Button variant="outline" size="sm" onClick={onRetry}>
                   {TRY_AGAIN}
-                </button>
+                </Button>
               )}
             </div>
           ) : (

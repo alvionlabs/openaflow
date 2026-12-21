@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Icon } from '../../../theme/icons.tsx'
+import { FastForward, Pause } from 'lucide-react'
+import { Toggle } from '../../../components/ui/Toggle.tsx'
 import { FORGET_ERRORS } from './forget-flow.ts'
 import { refusalText, warnUnknown } from './remove-flow.ts'
-import { TOGGLE_INITIAL, createToggleFlow, toggleView, type RunTarget, type ToggleState, type ToggleView } from './resume-flow.ts'
+import { TOGGLE_INITIAL, createToggleFlow, toggleView, type RunTarget, type ToggleState } from './resume-flow.ts'
 import './auto-continue-button.css'
 
 const ERROR_ID = 'auto-continue-error'
@@ -17,27 +18,28 @@ export const toggleText = (word: string): string => refusalText(TOGGLE_ERRORS, w
 /** For the try-again text only: the raw word and status go to the console. */
 export const warnToggle = (reply: { status: number; message: string }): void => warnUnknown('auto-continue', TOGGLE_ERRORS, reply)
 
-/**
- * The Auto-continue toggle button: pressed (a blue tint and a fast-forward icon) when on, plain with a muted pause
- * icon when off. While it saves it looks disabled and ignores presses, but it is `aria-disabled`, not `disabled`, so
- * keyboard focus stays on it. A failed save's message shows under it.
- */
-export function AutoContinueButtonView({ view, onPress }: { view: ToggleView; onPress: () => void }) {
+/** The run header's Auto-continue toggle: one press posts the opposite of what it shows (`createToggleFlow`). */
+export function AutoContinueButton({ target, on }: { target: RunTarget; on: boolean }) {
+  const [state, setState] = useState<ToggleState>(TOGGLE_INITIAL)
+  const flow = useMemo(() => createToggleFlow(target, setState, undefined, { onRefused: warnToggle }), [target.repoId, target.run])
+  useEffect(() => flow.board(on), [flow, on])
+  const view = toggleView(on, state, toggleText)
+  const Icon = view.on ? FastForward : Pause
   return (
     <span className="auto-toggle">
-      <button
-        className="btn sm lead auto-button"
-        type="button"
-        aria-pressed={view.on}
+      {/* While it saves it is aria-disabled, not disabled: a disabled button loses keyboard focus. The flow ignores the press. */}
+      <Toggle
+        variant="outline"
+        size="sm"
+        className="aria-disabled:opacity-50"
+        pressed={view.on}
+        onPressedChange={() => flow.press()}
         aria-disabled={view.disabled || undefined}
         aria-describedby={view.error ? ERROR_ID : undefined}
-        onClick={() => {
-          if (!view.disabled) onPress()
-        }}
       >
-        <Icon name={view.on ? 'fast-forward' : 'pause'} />
+        <Icon data-icon="inline-start" />
         Auto-continue
-      </button>
+      </Toggle>
       {view.error && (
         <span id={ERROR_ID} className="auto-continue-error" role="alert">
           {view.error}
@@ -45,12 +47,4 @@ export function AutoContinueButtonView({ view, onPress }: { view: ToggleView; on
       )}
     </span>
   )
-}
-
-/** The run header's Auto-continue button: one press posts the opposite of what it shows (`createToggleFlow`). */
-export function AutoContinueButton({ target, on }: { target: RunTarget; on: boolean }) {
-  const [state, setState] = useState<ToggleState>(TOGGLE_INITIAL)
-  const flow = useMemo(() => createToggleFlow(target, setState, undefined, { onRefused: warnToggle }), [target.repoId, target.run])
-  useEffect(() => flow.board(on), [flow, on])
-  return <AutoContinueButtonView view={toggleView(on, state, toggleText)} onPress={() => flow.press()} />
 }

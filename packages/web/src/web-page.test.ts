@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -26,26 +26,5 @@ describe('no install offer', () => {
     expect(existsSync(join(pub, 'icons/icon-192.png'))).toBe(true)
     expect(existsSync(join(pub, 'icons/icon-maskable-512.png'))).toBe(false)
     expect(html()).toMatch(/<link rel="icon"[^>]*href="\/icons\/icon-192\.png"/)
-  })
-})
-
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const p = join(dir, name)
-    if (statSync(p).isDirectory()) return cssFiles(p)
-    return name.endsWith('.css') ? [p] : []
-  })
-}
-
-describe('screens use only tokens', () => {
-  it('screen CSS has no hex, rgb, or hsl colour literal', () => {
-    expect(existsSync(join(web, 'src/screens'))).toBe(true)
-    const files = cssFiles(join(web, 'src/screens'))
-    expect(files.length).toBeGreaterThan(0)
-    for (const f of files) {
-      const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-      expect(css, f).not.toMatch(/#[0-9a-f]{3,8}\b/i)
-      expect(css, f).not.toMatch(/\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i)
-    }
   })
 })

@@ -22,7 +22,7 @@
 .urgent {
   position: relative;
   /* A status with no tone of its own: the layers keep the plain box, and the pill still gets a fill. */
-  --tone: var(--muted);
+  --tone: var(--muted-foreground);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -96,7 +96,7 @@
 
 /*
  * The status word takes the tone, with just enough --fg to reach 4.5:1 on the tint in both themes.
- * Each status has its own share: urgent-banner.test.ts computes the ratios from tokens.css.
+ * Each status has its own share. The lowest ratio is about 4.8:1 (needs you, light).
  * More classes than base.css's .status.s-bad { color: var(--fg) }, so these win.
  */
 .urgent:has(> .status.s-bad) > .status {
@@ -135,8 +135,10 @@
   white-space: nowrap;
 }
 
+/* Not muted: muted text is too faint on the banner's tint in light. */
 .urgent-where {
   flex: none;
+  color: var(--foreground);
   font-size: var(--size-small);
   white-space: nowrap;
 }
@@ -146,7 +148,7 @@
   font-family: var(--mono);
 }
 
-/* The count, at the right end beside the button. urgent-banner.test.ts computes its contrast from tokens.css. */
+/* The count, at the right end beside the button. */
 .urgent-more {
   display: inline-flex;
   align-items: center;
@@ -164,25 +166,6 @@
   max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/*
- * A text button: no box until hover. base.css's .btn.sm.trail pads 12 px on the label and 10 px on the
- * arrow, whose box has about 2.5 px of empty space on the right, so the ink sits balanced.
- * Three classes, so the label stays --fg over base.css's muted .btn.quiet.
- */
-.urgent-open {
-  flex: none;
-}
-
-.urgent-open.btn.quiet {
-  color: var(--fg);
-}
-
-.urgent:has(> .status.s-bad) .urgent-open.btn.quiet:hover,
-.urgent:has(> .status.s-you) .urgent-open.btn.quiet:hover,
-.urgent:has(> .status.s-ok) .urgent-open.btn.quiet:hover {
-  background: color-mix(in srgb, var(--tone) 16%, transparent);
 }
 
 /*
@@ -239,7 +222,7 @@
   }
 }
 
-/* Narrow, with no count: the same rows, with the repo hidden. urgent-banner.test.ts keeps the two blocks the same. */
+/* Narrow, with no count: the same rows, with the repo hidden. Keep the two blocks the same. */
 @container urgent (max-width: 520px) {
   .urgent {
     display: grid;

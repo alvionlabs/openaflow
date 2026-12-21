@@ -1,7 +1,8 @@
 /*
- * Base styles and the shared classes every screen uses (the plan's ## Look and
- * pod-docs/design-drafts/calm-dashboard-look-3.html). Screen layouts live with
- * their screens. Colours come from tokens.css only.
+ * The old base styles and shared classes, from before shadcn: the page, text, links, status, cards, and the in-place
+ * panel. Plan 2 replaces them. Every control is a stock component in components/ui, so no control rule is left here.
+ * They sit in the layer `old` (index.css), so a Tailwind class wins over them. Screen layouts live with their screens.
+ * Colours come from tokens.css only.
  */
 
 *,
@@ -71,14 +72,14 @@ a:hover {
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .eyebrow {
   font: 500 var(--size-micro) / 1 var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .mono {
@@ -95,7 +96,7 @@ a:hover {
 
 /*
  * Status: a dot and a word, never colour alone. The word stays in --fg or
- * --muted; only the dot takes the status colour. .chip keeps its markup
+ * muted; only the dot takes the status colour. .chip keeps its markup
  * (<span class="chip s-…">) and looks the same.
  */
 .chip,
@@ -105,7 +106,7 @@ a:hover {
   gap: 8px;
   font: 500 var(--size-small) / 1.2 var(--font);
   white-space: nowrap;
-  color: var(--muted);
+  color: var(--muted-foreground);
   background: transparent;
   --dot: var(--idle);
 }
@@ -196,363 +197,6 @@ a:hover {
 /* The wave board still puts .k-run, .k-ok, .k-you and .k-bad on its cards; they draw nothing. */
 
 /*
- * Buttons: 40 px tall with 20 px sides, or .sm at 32 px with 12 px sides;
- * labels 14 px / 500 at both sizes. .lead (icon before the label) and .trail
- * (icon after) cut the icon side to 16 px (10 px small) so the label looks
- * centred. .icon is square and icon only, and needs an aria-label.
- */
-.btn {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 0;
-  height: 40px;
-  padding: 0 20px;
-  font: 500 var(--size-dense) / 1 var(--font);
-  white-space: nowrap;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--fg);
-  cursor: pointer;
-  text-decoration: none;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    opacity 0.15s ease;
-}
-
-.btn:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-
-.btn:active {
-  background: var(--border);
-}
-
-.btn svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-.btn.sm {
-  height: 32px;
-  padding: 0 12px;
-  gap: 6px;
-}
-
-.btn.lead {
-  padding-left: 16px;
-  gap: 6px;
-}
-
-.btn.trail {
-  padding-right: 16px;
-  gap: 6px;
-}
-
-/* Beside a 14 px / 500 label, the icon's line matches the label's stem. */
-.btn.lead svg,
-.btn.trail svg {
-  stroke-width: 1.75;
-}
-
-.btn.sm.lead {
-  padding-left: 10px;
-}
-
-.btn.sm.trail {
-  padding-right: 10px;
-}
-
-.btn.icon {
-  width: 40px;
-  padding: 0;
-}
-
-.btn.sm.icon {
-  width: 32px;
-  padding: 0;
-}
-
-/* Primary: the one main action. Black on white in light, white on black in dark, in every state. */
-.btn.primary,
-.btn.primary:hover,
-.btn.primary:active {
-  background: var(--primary-bg);
-  border-color: var(--primary-bg);
-  color: var(--primary-fg);
-}
-
-.btn.primary:hover {
-  opacity: 0.88;
-}
-
-.btn.primary:active {
-  opacity: 0.76;
-}
-
-.btn:disabled,
-.btn[aria-disabled="true"] {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-/* Danger: an action that takes something away (Remove repo). The blocked red, in every state. */
-.btn.danger,
-.btn.danger:hover,
-.btn.danger:active {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--danger-fg);
-}
-
-.btn.danger:hover {
-  opacity: 0.88;
-}
-
-.btn.danger:active {
-  opacity: 0.76;
-}
-
-/*
- * Ghost icon button (the ⋯ buttons): no fill or outline at rest; a see-through fill on hover, keyboard
- * focus, and while its menu is open, so it reads as its own target on a card that is hovered too.
- */
-.btn.ghost {
-  background: transparent;
-  border-color: transparent;
-  color: var(--muted);
-}
-
-.btn.ghost:hover,
-.btn.ghost:focus-visible,
-.btn.ghost[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
-  border-color: transparent;
-  color: var(--fg);
-}
-
-.btn.ghost:active {
-  background: color-mix(in srgb, var(--fg) 16%, transparent);
-}
-
-/* Quiet button (the draft's ghost): no fill or frame until hovered, for the lesser choice (Cancel). */
-.btn.quiet {
-  background: transparent;
-  border-color: transparent;
-  color: var(--muted);
-}
-
-.btn.quiet:hover {
-  background: var(--hover);
-  border-color: transparent;
-  color: var(--fg);
-}
-
-.input {
-  appearance: none;
-  -webkit-appearance: none;
-  margin: 0;
-  min-width: 0;
-  height: 40px;
-  font: 400 var(--size-dense) / 1.3 var(--font);
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--fg);
-}
-
-.input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-.input:hover {
-  border-color: var(--muted);
-}
-
-.input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  border-color: var(--fg);
-}
-
-.input[aria-invalid="true"] {
-  border-color: var(--blocked);
-}
-
-/* An invalid field shows one red signal: its focus ring is the border's red, not the blue ring. */
-.input[aria-invalid="true"]:focus-visible {
-  outline: 2px solid var(--blocked);
-  border-color: var(--blocked);
-}
-
-/* Multi-line input: <textarea class="input">. Grows downward only. */
-textarea.input {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 72px;
-  padding: 8px 12px;
-  font: 400 var(--size-dense) / 1.45 var(--font);
-  resize: vertical;
-}
-
-/*
- * Switch: <button class="switch" role="switch" aria-checked="false">label</button>.
- * The track (::before) and knob (::after) are drawn; the label is the button's
- * text. On moves the knob right and fills the track, so state shows in form.
- */
-.switch {
-  appearance: none;
-  -webkit-appearance: none;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--fg);
-  font: 400 var(--size-dense) / 1.2 var(--font);
-  cursor: pointer;
-}
-
-.switch::before {
-  content: "";
-  flex: none;
-  width: 32px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--border-strong);
-  transition: background-color 0.15s ease;
-}
-
-.switch::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  margin-top: -6px;
-  border-radius: 50%;
-  background: var(--bg);
-  transition: transform 0.15s ease;
-}
-
-.switch[aria-checked="true"]::before {
-  background: var(--fg);
-}
-
-.switch[aria-checked="true"]::after {
-  background: var(--bg);
-  transform: translateX(14px);
-}
-
-.switch:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-/* Tabs: <button class="tab" aria-expanded>; .n is the count. The open tab is underlined. */
-.tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.tab {
-  appearance: none;
-  -webkit-appearance: none;
-  position: relative;
-  margin: 0;
-  padding: 12px;
-  border: 0;
-  background: none;
-  font: 500 var(--size-dense) / 1 var(--font);
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.tab:hover {
-  color: var(--fg);
-}
-
-.tab[aria-expanded="true"] {
-  color: var(--fg);
-}
-
-.tab[aria-expanded="true"]::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -1px;
-  height: 2px;
-  background: var(--fg);
-}
-
-.tab .n {
-  margin-left: 8px;
-  font: 400 var(--size-micro) / 1 var(--mono);
-  color: var(--muted);
-}
-
-/* Menu: the only element with a shadow. */
-.menu {
-  min-width: 248px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: var(--size-dense);
-  box-shadow: 0 12px 32px var(--shadow);
-}
-
-/* Segmented choice: buttons with aria-pressed. */
-.seg {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.seg > button {
-  appearance: none;
-  -webkit-appearance: none;
-  flex: 1;
-  margin: 0;
-  height: auto;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  font: 500 var(--size-micro) / 1.3 var(--font);
-  cursor: pointer;
-}
-
-.seg > button:hover {
-  color: var(--fg);
-}
-
-.seg > button[aria-pressed="true"] {
-  background: var(--hover);
-  color: var(--fg);
-}
-
-/*
  * In-place panel: opens under the step or entry it acts on, never as a modal.
  * Put the buttons in .inplace-actions; they stack on a phone.
  */
@@ -574,18 +218,8 @@ textarea.input {
   gap: 8px;
 }
 
-/* Phone: every control is a 44 px touch target, and icon buttons are 44 × 44. */
+/* Phone: an in-place panel's buttons stack. */
 @media (max-width: 480px) {
-  .btn,
-  .input,
-  .switch {
-    min-height: 44px;
-  }
-
-  .btn.icon {
-    min-width: 44px;
-  }
-
   .inplace-actions {
     flex-direction: column;
     align-items: stretch;

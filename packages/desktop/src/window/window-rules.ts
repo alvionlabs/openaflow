@@ -7,8 +7,8 @@ export const DEFAULT_WIDTH = 1280
 export const DEFAULT_HEIGHT = 800
 export const MIN_WIDTH = 800
 export const MIN_HEIGHT = 600
-/** The dark `--bg`, so no white shows before the page paints. */
-const BACKGROUND = '#000000'
+/** The dark `--background`, so no other color shows before the page paints. */
+const BACKGROUND = '#0a0a0a'
 
 export type WindowBounds = { x?: number; y?: number; width: number; height: number }
 

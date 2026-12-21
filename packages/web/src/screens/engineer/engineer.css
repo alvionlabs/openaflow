@@ -53,7 +53,7 @@
 }
 
 .ev-details dt {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .ev-details dd {
@@ -83,7 +83,7 @@
   align-items: center;
   gap: 8px;
   font-size: var(--size-small);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .ev-scroll {
@@ -102,7 +102,7 @@
   display: grid;
   gap: 2px;
   font: var(--size-micro) / 1.6 var(--mono);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* Time in its own column, so a long summary wraps under itself. */
