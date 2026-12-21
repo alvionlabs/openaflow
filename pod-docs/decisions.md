@@ -789,3 +789,20 @@ Consequences: the viewer's dropdown loses its ring in `shadcn-controls`. Plan 2 
   - **Text on a tint:** in the urgent banner, the run's place is in the normal text color, not gray, because gray on the banner's tint is about 4.05 to 4.18:1 in light. The same goes for the open Settings button, a pressed Auto-continue button, and a pressed ⋯ button.
   - **Start with field:** the closed field in New session keeps stock shadcn keys. A typed letter changes the pick at once, as a native select does, and the down arrow opens the list. End and Home no longer open it.
 - **From:** plan `shadcn-migration`, slices L1 and K1.
+
+## 2026-12-21 — shadcn look: Calm black, the blue ring, and the Auto-continue switch (human, with two agent defaults)
+Context: plan `shadcn-look`. The human rejected stock gray, the menu, the dialog, the weak focus, and the lost gray fills, and picked from [the drafts](design-drafts/shadcn-look-choices.html) on 2026-12-21: 1 a, 2 a, 3 a, 4 a, 5 a, and 6 b. Sprint `shadcn-look` holds the values (contract §2 to §8).
+Decision: the stock shadcn components stay, and so do the stock corners and sizes. Our theme sits on top of them:
+- **Palette (1 a, Calm black):** the page is `#000000` in dark and `#ffffff` in light. Fills, not borders, mark a group: the fill (`--card`, `--surface`), the raised fill (`--raised`), and the hover (`--accent`, `--hover`) are three gray steps up from the page. The sidebar, cards, flow steps, the Next step card, the Log blocks, and the menu panel take the fill. `.card` keeps its fill and loses its border.
+- **Focus (2 a):** a 2 px ring in blue (`--ring`, `--focus`: `#0068d6` light, `#52a8ff` dark) with a 2 px gap, on `:focus-visible` only. A menu item keeps only the gray fill, with no ring.
+- **Theme switch (3 a):** System, Dark, and Light as three segments in one row at the top of the ⋯ menu, not three radio rows.
+- **Controls:** a new `destructive-solid` button for a removal, a blue switch when on, and the hover at full strength in both themes.
+- **Auto-continue (6 b):** a switch with its label in the progress row, before the wave board link. The card's fast-forward icon stays on the title row.
+This entry replaces:
+- **From the 2026-12-19 entry:** the `neutral` colors, the dark page `#0a0a0a`, the gray focus ring, and the `--focus` and `--danger` exceptions. The stock components, the corners, and "states are a dot plus a word" stay.
+- **From the 2026-12-20 entries:** "Log tab blocks in light: no fill" (the Log blocks are filled in both themes), the theme as radio items, and the red-contrast exception. Menu items keep only the gray fill on focus, and "build for easy rewriting" stays, except for colors, fills, focus, the menu, and the dialog.
+- **From the 2026-11-14 Auto-continue entry, the header half:** the toggle button left of the ⋯ becomes the switch in the progress row. The card's icon stays.
+Agent defaults (override anytime):
+- **Light `--destructive` is `#c10007`, not the stock `#e7000b`.** The stock red is about 4.38:1 on the light fill, and the menu panel is that fill now. With `#c10007`, red text reaches 4.5:1 on every ground and on the menu's red focus tint.
+- **The solid removal button is `#d0262f` with white text in both themes (about 5.2:1).** White on the dark stock red `#ff6467` is about 2.9:1.
+Consequences: `contrast.test.ts` checks every text pair at 4.5:1 and the ring at 3:1 in both themes. `DESIGN.md` gets the rules in slice Z1. The screens follow in slices M1, D1, and R1.
