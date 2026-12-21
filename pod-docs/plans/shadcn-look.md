@@ -4,6 +4,9 @@ _Generated: 2026-12-21 · Status: active_
 
 Port base: 3000
 
+<!-- autopilot-run: started=2026-12-21T18:10:23Z sprints=1 waves=3 -->
+
+
 ## Goal
 Restyle the shadcn components that plan `shadcn-migration` put in place, so the app has clear groups again, a stronger palette, and a focus mark you can see. The components stay; only how they look changes, plus where two controls sit: the run status and Auto-continue.
 
@@ -77,7 +80,7 @@ sequenceDiagram
 
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
-| shadcn-look | Set the palette, fills, and focus, then restyle the menu and the dialog and move the status and Auto-continue | planned | — |
+| shadcn-look | Set the palette, fills, and focus, then restyle the menu and the dialog and move the status and Auto-continue | active | — |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
