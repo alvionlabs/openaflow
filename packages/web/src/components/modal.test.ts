@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { renderDom, type Dom } from '../../test/dom.ts'
 import { ConfirmModal, type ConfirmModalProps } from './ConfirmModal.tsx'
+import { DialogAlert } from './DialogAlert.tsx'
 import { Modal, type ModalProps } from './Modal.tsx'
 import { returnFocus } from './modal.ts'
 import { ModalAlert } from './ModalAlert.tsx'
@@ -115,7 +116,7 @@ describe('focus on Cancel', () => {
     const box = await dom.findByRole('dialog', { name: 'Remove chess-web?', description: 'The board stops watching this folder. No files change.' })
     await dom.waitFor(() => expect(focused()).toBe(dom.getByRole('button', { name: 'Cancel' })))
     expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Remove'])
-    expect(box.querySelector('details')!.open).toBe(true)
+    expect(box.querySelector<HTMLDetailsElement>('[data-slot="modal-details"]')?.open).toBe(true)
     expect([...box.querySelectorAll('dt, dd')].map((e) => e.textContent)).toEqual(['Folder', 'E:\\code\\chess-web'])
     expect(dom.getByText('Its 1 run leaves the sidebar.')).toBeTruthy()
     // The live region is there before any status, so a screen reader hears the first one.
@@ -202,19 +203,21 @@ describe('focus returns', () => {
 
 describe('shared parts', () => {
   it('modal alert: a box with role="alert", the alert icon, and the message', () => {
-    const html = renderToStaticMarkup(createElement(ModalAlert, { message: 'Already registered.', id: 'err-1' }))
-    const box = /^<div([^>]*)>/.exec(html)?.[1] ?? ''
-    expect(box).toMatch(/class="modal-alert"/)
-    expect(box).toMatch(/role="alert"/)
-    expect(box).toMatch(/id="err-1"/)
+    const dom = renderDom(createElement(ModalAlert, { message: 'Already registered.', id: 'err-1' }))
+    const box = dom.getByRole('alert')
+    expect([box.id, box.dataset['slot'], box.textContent]).toEqual(['err-1', 'modal-alert', 'Already registered.'])
     // The shared alert icon (a ring with !), hidden from assistive tech, before the message.
-    const icon = html.indexOf('<svg')
-    expect(icon).toBeGreaterThan(0)
-    expect(html.slice(icon)).toMatch(/^<svg[^>]*aria-hidden="true"/)
-    expect(html).toMatch(/<p class="modal-alert-text">Already registered\.<\/p>/)
-    expect(html.indexOf('Already registered.')).toBeGreaterThan(icon)
-    // No id given, no id attribute.
-    expect(renderToStaticMarkup(createElement(ModalAlert, { message: 'x' }))).not.toContain('id=')
+    expect([...box.children].map((c) => [c.tagName.toLowerCase(), c.getAttribute('aria-hidden')])).toEqual([['svg', 'true'], ['p', null]])
+    // No id given, no id attribute; and the caller may place it.
+    dom.rerender(createElement(ModalAlert, { message: 'x', className: 'mt-0' }))
+    expect(box.hasAttribute('id')).toBe(false)
+    expect([box.classList.contains('mt-0'), box.classList.contains('mt-1')]).toEqual([true, false])
+  })
+
+  it('a dialog alert passes its id and its place on', () => {
+    const dom = renderDom(createElement(DialogAlert, { message: 'No.', id: 'err-2', className: 'mt-0' }))
+    const box = dom.getByRole('alert')
+    expect([box.id, box.classList.contains('mt-0'), box.classList.contains('mt-1')]).toEqual(['err-2', true, false])
   })
 
   it('stop list items', () => {
@@ -223,16 +226,20 @@ describe('shared parts', () => {
       { key: 's', label: 'Sent continue', time: '12:05', state: 'done', note: 'pod goes on with wave 2.' },
       { key: 'c', label: 'pod runs', time: '12:05', state: 'current' },
     ]
-    const html = renderToStaticMarkup(createElement(StopList, { items }))
-    expect(html).toMatch(/^<ol[^>]*aria-label="What happened"/)
-    const lis = [...html.matchAll(/<li([^>]*)>(.*?)<\/li>/g)].map((m) => ({ attrs: m[1]!, text: m[2]!.replace(/<[^>]+>/g, '') }))
-    expect(lis).toHaveLength(3)
-    expect(lis[0]).toEqual({ attrs: expect.stringMatching(/\bdone\b/), text: 'Merged PR #12 · 12:03' })
-    expect(lis[1]!.text).toBe('Sent continue · 12:05pod goes on with wave 2.')
-    expect(html).toMatch(/<li[^>]*>Sent continue.*<p class="[^"]*\bstop-note\b[^"]*">pod goes on with wave 2\.<\/p><\/li>/)
+    const dom = renderDom(createElement(StopList, { items }))
+    const list = dom.getByRole('list', { name: 'What happened' })
+    // The Next step card places the list by this name.
+    expect([list.tagName, list.classList.contains('stop-list')]).toEqual(['OL', true])
     // The current item shows "— now", never its time.
-    expect(lis[2]).toEqual({ attrs: expect.stringMatching(/\bcurrent\b/), text: 'pod runs — now' })
-    expect(lis[2]!.attrs).toMatch(/aria-current="step"/)
+    expect(dom.getAllByRole('listitem').map((li) => [li.dataset['state'], li.getAttribute('aria-current'), li.textContent])).toEqual([
+      ['done', null, 'Merged PR #12 · 12:03'],
+      ['done', null, 'Sent continue · 12:05pod goes on with wave 2.'],
+      ['current', 'step', 'pod runs — now'],
+    ])
+    expect(dom.getByText('pod goes on with wave 2.').tagName).toBe('P')
+    // A done item has a ring in the ready color; the current one a filled needs-you dot.
+    const dots = dom.getAllByRole('listitem').map((li) => [...li.classList].filter((c) => /^before:(border|bg)-[a-z]/.test(c)))
+    expect(dots).toEqual([['before:border-ready', 'before:bg-background'], ['before:border-ready', 'before:bg-background'], ['before:border-needs-you', 'before:bg-needs-you']])
     // Only done items, with no current one, is still a list.
     const noCurrent = renderToStaticMarkup(createElement(StopList, { items: items.slice(0, 1) }))
     expect(noCurrent).not.toContain('— now')

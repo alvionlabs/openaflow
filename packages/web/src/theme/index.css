@@ -145,4 +145,12 @@
     background-color: var(--background);
     color: var(--foreground);
   }
+
+  /*
+   * While the Reload banner shows, a field that takes focus (Tab, Shift+Tab) scrolls clear of it. The room is the
+   * banner's height with its title on two lines (about 100 px) and a gap: the title wraps in a narrow main column.
+   */
+  html:has([data-slot='alert-banner'][data-kind='reload-banner']) {
+    scroll-padding-top: 124px;
+  }
 }
