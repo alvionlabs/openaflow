@@ -78,8 +78,13 @@ describe('the Reload banner', () => {
   })
 
   it('the setup check spaces its own parts, so the banner adds no margin there', () => {
-    const dom = renderDom(createElement(HostBanner))
-    expect([...dom.getByRole('status').classList].filter((c) => /(^|:)mb-/.test(c))).toEqual(['mb-6', 'in-[.setup]:mb-0'])
+    const margins = (el: Element) => [...el.classList].filter((c) => /(^|:)mb-/.test(c))
+    const gate = { save: async () => {}, recheck: async () => {} }
+    const setup = renderDom(createElement(SetupScreen, { setup: { tools: [], busy: false, rowErrors: {} }, gate, reloadFlag: on() }))
+    expect(margins(setup.getByRole('status'))).toEqual(['mb-0'])
+    setup.unmount()
+    // Elsewhere the banner keeps its room below, with no `className`.
+    expect(margins(renderDom(createElement(ReloadBanner, { flag: on() })).getByRole('status'))).toEqual(['mb-6'])
   })
 })
 

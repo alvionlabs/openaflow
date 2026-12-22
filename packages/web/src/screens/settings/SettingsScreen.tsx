@@ -1,16 +1,15 @@
 // The settings page (settings §8, draft §6): it takes the main column beside the sidebar, with Back. Each change
-// saves at once. The rules are in settings-view.ts; this file only wires them. Styles are in settings.css.
+// saves at once. The rules are in settings-view.ts; this file only wires them.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { FieldError } from '../../components/FieldError.tsx'
 import { ModalAlert } from '../../components/ModalAlert.tsx'
 import { loginBridge } from '../../desktop-bridge.ts'
-import { CircleAlert } from 'lucide-react'
 import { Button } from '../../components/ui/Button.tsx'
 import { Input } from '../../components/ui/Input.tsx'
 import { Label } from '../../components/ui/Label.tsx'
 import { Switch } from '../../components/ui/Switch.tsx'
 import { readSettings, resetWrapper, saveSettings } from './settings-client.ts'
 import { canRetry, createSettingsFlow, pageSections, type FieldName, type FieldState, type SettingsFlow, type SettingsState } from './settings-view.ts'
-import './settings.css'
 
 type Ready = Extract<SettingsState, { kind: 'ready' }>
 type Handlers = Pick<SettingsFlow, 'retry' | 'type' | 'commit' | 'escape' | 'toggleLogin' | 'resetWrapper'>
@@ -30,33 +29,30 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
 const errorId = (name: string) => `settings-${name}-error`
 
-/** A field's or an action's own error, directly under it: red text with the alert icon, no box (DESIGN.md). */
-function InlineError({ name, message }: { name: string; message: string }) {
-  return (
-    <p id={errorId(name)} className="settings-error" role="alert">
-      <CircleAlert className="size-4" />
-      <span>{message}</span>
-    </p>
-  )
-}
+/** A label, its control, an error, and help, 8 px apart (DESIGN.md, Forms and errors). */
+const fieldClass = 'grid min-w-0 justify-items-start gap-2'
+const labelClass = 'text-sm font-medium'
+const helpClass = 'max-w-[72ch] text-sm text-muted-foreground'
+const codeClass = 'font-mono text-[0.8125rem] text-foreground'
+const noteClass = 'max-w-[72ch] text-sm wrap-anywhere text-muted-foreground'
 
 /** Back, the title, then the sections the view has. */
 export function SettingsPage({ state, flow, onBack }: { state: SettingsState; flow: Handlers; onBack: () => void }) {
   return (
-    <div className="settings">
-      <div className="settings-bar">
+    <div className="grid min-w-0 gap-6">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
         <Button variant="ghost" onClick={onBack}>
           Back
         </Button>
-        <h1 className="settings-title">Settings</h1>
+        <h1 className="text-lg leading-tight font-medium tracking-normal">Settings</h1>
       </div>
       {state.kind === 'loading' && (
-        <p className="muted" role="status">
+        <p className="text-muted-foreground" role="status">
           Loading settings…
         </p>
       )}
       {state.kind === 'failed' && (
-        <div className="settings-failed">
+        <div className="grid gap-4">
           <ModalAlert message={state.message} />
           {canRetry(state) && (
             <div>
@@ -74,8 +70,8 @@ export function SettingsPage({ state, flow, onBack }: { state: SettingsState; fl
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="settings-section" aria-label={title}>
-      <h2 className="settings-head">{title}</h2>
+    <section className="grid min-w-0 gap-4" aria-label={title}>
+      <h2 className="border-b pb-2 text-lg leading-tight font-medium tracking-normal">{title}</h2>
       {children}
     </section>
   )
@@ -89,8 +85,8 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
     <>
       {shown.general && login && (
         <Section title="General">
-          <div className="settings-field">
-            <div className="settings-row">
+          <div className={fieldClass}>
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
               <Switch
                 id="settings-login"
                 checked={login.on}
@@ -100,59 +96,78 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
               />
               <Label htmlFor="settings-login">Open at login</Label>
             </div>
-            <small id="settings-login-line" className="settings-help">
+            <small id="settings-login-line" className={helpClass}>
               Start OpenAFlow in the tray when you sign in.
             </small>
-            {login.error && <InlineError name="login" message={login.error} />}
+            {login.error && <FieldError id={errorId('login')}>{login.error}</FieldError>}
           </div>
         </Section>
       )}
       <Section title="Terminals">
-        <div className="settings-field">
-          <label className="settings-label" htmlFor="settings-scrollback">
+        <div className={fieldClass}>
+          <label className={labelClass} htmlFor="settings-scrollback">
             Scrollback
           </label>
-          <div className="settings-row">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Field name="scrollback" field={state.fields.scrollback} flow={flow} number />
-            <span className="muted settings-unit">lines per terminal</span>
+            <span className="text-sm text-muted-foreground">lines per terminal</span>
           </div>
-          {state.fields.scrollback.error && <InlineError name="scrollback" message={state.fields.scrollback.error} />}
-          <small className="settings-help">Kept for the screen you see after a reopen and next to Resume. Applies to new sessions.</small>
+          {state.fields.scrollback.error && <FieldError id={errorId('scrollback')}>{state.fields.scrollback.error}</FieldError>}
+          <small className={helpClass}>Kept for the screen you see after a reopen and next to Resume. Applies to new sessions.</small>
         </div>
       </Section>
       {wrapper && shown.wrapper && (
         <Section title="Run wrapper">
-          <div className="settings-field">
-            <label className="settings-label" htmlFor="settings-runWrapper">
+          <div className={fieldClass}>
+            <label className={labelClass} htmlFor="settings-runWrapper">
               Wrapper command
             </label>
             <Field name="runWrapper" field={state.fields.runWrapper} flow={flow} />
-            {state.fields.runWrapper.error && <InlineError name="runWrapper" message={state.fields.runWrapper.error} />}
-            <small className="settings-help">
-              Runs before <code>claude</code>, with no shell. Placeholders: <code>{'{runId}'}</code>, <code>{'{unit}'}</code>. Leave it empty for no wrapper.
+            {state.fields.runWrapper.error && <FieldError id={errorId('runWrapper')}>{state.fields.runWrapper.error}</FieldError>}
+            <small className={helpClass}>
+              Runs before <code className={codeClass}>claude</code>, with no shell. Placeholders: <code className={codeClass}>{'{runId}'}</code>,{' '}
+              <code className={codeClass}>{'{unit}'}</code>. Leave it empty for no wrapper.
             </small>
           </div>
-          <div className="settings-field">
-            <label className="settings-label" htmlFor="settings-stopCommand">
+          <div className={fieldClass}>
+            <label className={labelClass} htmlFor="settings-stopCommand">
               Stop command
             </label>
             <Field name="stopCommand" field={state.fields.stopCommand} flow={flow} />
-            {state.fields.stopCommand.error && <InlineError name="stopCommand" message={state.fields.stopCommand.error} />}
+            {state.fields.stopCommand.error && <FieldError id={errorId('stopCommand')}>{state.fields.stopCommand.error}</FieldError>}
           </div>
-          <div className="settings-field">
-            <span className="settings-label" id="settings-preview-label">
+          <div className={fieldClass}>
+            <span className={labelClass} id="settings-preview-label">
               Full command for a new session
             </span>
-            <div className="settings-preview mono">{wrapper.preview}</div>
-            {shown.wrapper.fallback !== undefined && <p className="settings-note muted">{shown.wrapper.fallback}</p>}
-            {shown.wrapper.stopNote !== undefined && <p className="settings-note muted">{shown.wrapper.stopNote}</p>}
+            {/* The command as the server gives it, wrapped anywhere so a long path never overflows. */}
+            <div
+              className="min-w-0 justify-self-stretch rounded-sm border bg-card px-3 py-2 font-mono text-[0.8125rem] leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground tabular-nums"
+              data-slot="settings-preview"
+            >
+              {wrapper.preview}
+            </div>
+            {shown.wrapper.fallback !== undefined && (
+              <p className={noteClass} data-slot="settings-note">
+                {shown.wrapper.fallback}
+              </p>
+            )}
+            {shown.wrapper.stopNote !== undefined && (
+              <p className={noteClass} data-slot="settings-note">
+                {shown.wrapper.stopNote}
+              </p>
+            )}
           </div>
-          <div className="settings-field">
+          <div className={fieldClass}>
             <div>
               <Button variant="outline" disabled={!shown.wrapper.reset || state.reset.busy} onClick={flow.resetWrapper}>
                 Reset to default
               </Button>
-              {state.reset.error && <InlineError name="reset" message={state.reset.error} />}
+              {state.reset.error && (
+                <FieldError id={errorId('reset')} className="mt-2">
+                  {state.reset.error}
+                </FieldError>
+              )}
             </div>
           </div>
         </Section>
