@@ -379,7 +379,7 @@ describe('add repo dialog', () => {
       const { dom, field } = await draw({ kind: 'form', path: '/nope', busy: false, canChoose: true, error: message, pathError: true })
       const errors = dom.getAllByRole('alert')
       expect(errors.map((e) => e.textContent)).toEqual([message])
-      expect(errors[0]!.dataset['slot']).not.toBe('modal-alert')
+      expect(errors[0]!.dataset['slot']).toBe('modal-field-error')
       expect(field.getAttribute('aria-invalid')).toBe('true')
       expect(field.getAttribute('aria-describedby')).toBe(errors[0]!.id)
       // Under the field, in its group.
@@ -812,6 +812,10 @@ describe('buttons and first focus', () => {
     await dom.user.type(field, '/home/me/repo{Enter}')
     t.posts[0]!.resolve({ status: 201, openaflow: false, podDocs: true })
     await dom.findByRole('dialog', { name: 'Create .openaflow/ in this repo?' })
+    // The facts, open in the shared Details box.
+    const facts = document.querySelector<HTMLDetailsElement>('[data-slot="modal-details"]')
+    expect(facts?.open).toBe(true)
+    expect([...facts!.querySelectorAll('dt, dd')].map((e) => e.textContent)).toEqual(['Folder', '/home/me/repo', 'Creates', '.openaflow/workflows/claude-pod/'])
     expect(footer()).toEqual(['Not now', 'Create'])
     await dom.waitFor(() => expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Create' })))
   })
