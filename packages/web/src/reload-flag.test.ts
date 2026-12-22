@@ -111,6 +111,6 @@ describe('the reload flag', () => {
     expect(renderToStaticMarkup(createElement(ReloadBanner))).toBe('')
     await postAction('merge', {}, { fetch: fetchOf(() => json(403, { error: 'bad token' })), token: () => TOKEN })
     expect(reloadFlag.get()).toBe(true)
-    expect(renderToStaticMarkup(createElement(ReloadBanner))).toContain('class="alert-banner reload-banner"')
+    expect(renderToStaticMarkup(createElement(ReloadBanner))).toMatch(/^<div[^>]* data-kind="reload-banner"/)
   })
 })

@@ -22,6 +22,7 @@ One line per issue file in this folder.
 - [real-stops-send-no-toast](real-stops-send-no-toast.md) — Some real stops send no desktop toast · Applies to: —
 - [resume-past-gate-flips-run-state](resume-past-gate-flips-run-state.md) — A resume past an unanswered gate flips the run's state · Applies to: —
 - [sent-answer-stop-stays-hidden](sent-answer-stop-stays-hidden.md) — A sent answer that comes back as a stop shows no toast or dot · Applies to: —
+- [server-tests-fail-on-busy-machine](server-tests-fail-on-busy-machine.md) — A few tests can time out on a busy machine · Applies to: —
 - [temp-paths-resolve-differently](temp-paths-resolve-differently.md) — Temp folder paths resolve differently on macOS and Windows CI · Applies to: —
 - [toast-click-activation](toast-click-activation.md) — The real toast-click test fails when a dev `Electron.lnk` is left over · Applies to: —
 - [update-check-fails-before-first-release](update-check-fails-before-first-release.md) — The update check fails until a release exists · Applies to: —

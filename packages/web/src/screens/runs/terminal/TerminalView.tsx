@@ -3,6 +3,8 @@
 // xterm loads in the effect, so the server render and the tests never load it.
 
 import '@xterm/xterm/css/xterm.css'
+import '../../../theme/plain/terminal.css'
+import { cva } from 'class-variance-authority'
 import { useEffect, useRef, useState } from 'react'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { createTerminalLink, type TerminalLink } from '../../../terminal-link.ts'
@@ -25,6 +27,18 @@ function linkFor(bridge: TerminalBridge): TerminalLink {
 const sizeOf = (cols: number, rows: number) => ({
   cols: Number.isFinite(cols) && cols >= 2 ? Math.min(cols, 500) : 120,
   rows: Number.isFinite(rows) && rows >= 1 ? Math.min(rows, 200) : 30,
+})
+
+// The box has an explicit height, so the fit addon reads a real size. The faded and saved ones are shorter than the
+// live one in a narrow column too, so only the live one has a narrow height.
+const boxVariants = cva('min-w-0 overflow-hidden rounded-md border bg-card px-4 py-3', {
+  variants: {
+    screen: {
+      live: 'flex h-[clamp(280px,60vh,640px)] @max-sm/main:h-[clamp(220px,50vh,480px)]',
+      faded: 'flex h-[clamp(180px,40vh,480px)] opacity-45',
+      saved: 'block h-[clamp(180px,40vh,480px)] opacity-45',
+    },
+  },
 })
 
 type Props = {
@@ -167,14 +181,14 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
   return (
     <>
       {under.line !== undefined && (
-        <p className="term-lost muted" role="status">
+        <p className="text-sm text-muted-foreground" role="status">
           {under.line}
         </p>
       )}
       {under.show === 'saved' && <SavedScreen text={saved ?? ''} />}
       {/* xterm opens in the inner box: fit measures its element whole, so the padding stays on the outer one. */}
-      <div className={ended ? 'term faded' : 'term'} hidden={hidden} aria-hidden={ended ? true : undefined}>
-        <div ref={box} className="term-fit" />
+      <div className={boxVariants({ screen: ended ? 'faded' : 'live' })} data-slot="term" data-faded={ended ? '' : undefined} hidden={hidden} aria-hidden={ended ? true : undefined}>
+        <div ref={box} className="min-h-0 min-w-0 flex-1" />
       </div>
     </>
   )
@@ -188,8 +202,8 @@ export function SavedScreen({ text }: { text: string }) {
     if (el) el.scrollTop = el.scrollHeight
   }, [text])
   return (
-    <div className="term faded saved" aria-hidden="true">
-      <pre ref={pre} className="term-saved">
+    <div className={boxVariants({ screen: 'saved' })} data-slot="term" data-faded="" data-saved="" aria-hidden="true">
+      <pre ref={pre} className="h-full overflow-auto font-mono text-[0.8125rem] leading-[1.2] wrap-anywhere whitespace-pre-wrap text-foreground">
         {text}
       </pre>
     </div>

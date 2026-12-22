@@ -25,7 +25,7 @@ import {
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderDom } from '../../../../test/dom.ts'
-import { buttonsIn, primaryIn } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, primaryIn } from '../../../../test/markup.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import { NewSessionForm, WorkflowContext } from './NewSessionForm.tsx'
 
@@ -237,11 +237,20 @@ describe('new session flow', () => {
     expect(t.moves).toEqual(['go #settings'])
     // The form draws the title, the line, the code as code, and the action; the failed state is not busy.
     const html = renderToStaticMarkup(createElement(NewSessionForm, { repoId: 'notes', state: t.flow.state(), flow: t.flow }))
-    expect(html).toContain("The session didn&#x27;t start")
-    expect(html).toContain('Your run wrapper failed:')
-    expect(html).toContain('<code class="mono wrapper-error-code">exit 3: bad option</code>')
-    expect(html).toContain('Open settings')
-    expect(html).toContain('role="alert"')
+    // One alert, the shared box, with the whole error in it. The text field points at it.
+    const alert = partIn(html, 'modal-alert')
+    expect(html.match(/role="alert"/g)).toHaveLength(1)
+    expect(alert.attrs['role']).toBe('alert')
+    expect(alert.text).toBe("The session didn't start Your run wrapper failed: exit 3: bad option Open settings")
+    expect(elementsIn(alert.html, 'code').map((c) => c.text)).toEqual(['exit 3: bad option'])
+    expect(buttonsIn(alert.html).map((b) => b.name)).toEqual(['Open settings'])
+    expect(alert.attrs['id']).toBe(elementsIn(html, 'input').find((e) => e.attrs['type'] === 'text')!.attrs['aria-describedby'])
+    // Open settings goes there, and starts no session.
+    const press = { start: vi.fn(), edit: vi.fn(), openSettings: vi.fn() }
+    vi.useRealTimers()
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: t.flow.state(), flow: press as never }))
+    await dom.user.click(dom.getByRole('button', { name: 'Open settings' }))
+    expect([press.openSettings.mock.calls.length, press.start.mock.calls.length]).toEqual([1, 0])
 
     // The stop command has its own line; a reason with a colon and spaces stays whole.
     const stop = setup()
@@ -295,6 +304,16 @@ describe('new session flow', () => {
     expect(dom.queryByLabelText('What to build')).toBeNull()
     await dom.user.type(dom.getByLabelText('Message (optional)'), 'hi')
     expect((dom.getByLabelText('Message (optional)') as HTMLInputElement).value).toBe('hi')
+  })
+
+  it('a refused text shows its error under the field only', () => {
+    const state: NewSessionState = { kind: 'idle', fieldError: BAD_TEXT }
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state, flow: {} as never }))
+    const field = dom.getByLabelText('What to build')
+    const error = dom.getByRole('alert')
+    expect([error.dataset['slot'], error.textContent, field.getAttribute('aria-describedby')]).toEqual(['modal-field-error', BAD_TEXT, error.id])
+    expect(field.parentElement!.contains(error)).toBe(true)
+    expect(document.activeElement).toBe(field)
   })
 
   it('a pick clears a field error, and New session sends the picked skill', async () => {
@@ -443,11 +462,10 @@ describe('new session flow', () => {
     expect(setupWarning(undefined)).toBeUndefined()
     // The form: the muted line inside the offer, after Set up; none for a repo with no docs.
     const legacy = formHtml(LEGACY())
-    expect(legacy).toContain(`<p class="ns-workflow-warning">${PODDOCS_WARNING}</p>`)
+    expect(elementsIn(legacy, 'p').filter((p) => p.text === PODDOCS_WARNING)).toHaveLength(1)
     expect(legacy.indexOf(PODDOCS_WARNING)).toBeGreaterThan(legacy.indexOf('Set up</button>'))
-    expect(legacy.indexOf(PODDOCS_WARNING)).toBeLessThan(legacy.indexOf('ns-actions'))
+    expect(legacy.indexOf(PODDOCS_WARNING)).toBeLessThan(legacy.search(/New session<\/button>/))
     expect(formHtml(NO_DOCS())).not.toContain(PODDOCS_WARNING)
-    expect(formHtml(NO_DOCS())).not.toContain('ns-workflow-warning')
   })
 
   it('setup offer', async () => {
@@ -462,7 +480,8 @@ describe('new session flow', () => {
     // The form: the line (.openaflow/ in mono) and Set up, and New session stays on.
     for (const r of [LEGACY(), NO_DOCS()]) {
       const html = formHtml(r)
-      expect(html).toContain('Create <code class="mono">.openaflow/</code> in this repo?')
+      expect(elementsIn(html, 'p').map((p) => p.text)).toContain('Create .openaflow/ in this repo?')
+      expect(elementsIn(html, 'code').map((c) => c.text)).toContain('.openaflow/')
       expect(buttonsIn(html).map((b) => b.name)).toContain('Set up')
       expect(buttonsIn(html).find((b) => b.name === 'New session')!.attrs).toMatchObject({ type: 'submit' })
       expect(buttonsIn(html).some((b) => 'disabled' in b.attrs)).toBe(false)
@@ -569,6 +588,7 @@ describe('the card form keeps its own buttons', () => {
     const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: { kind: 'idle' }, flow: t as never }))
     expect(document.querySelector('[data-slot="dialog-footer"]')).toBeNull()
     expect(dom.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    expect([...document.querySelectorAll('[data-slot="inplace-actions"] button')].map((b) => b.textContent)).toEqual(['New session'])
     await dom.user.type(dom.getByLabelText('What to build'), 'add a clock')
     await dom.user.click(dom.getByRole('button', { name: 'New session' }))
     expect(t.start.mock.calls).toEqual([[{ repoId: 'notes', skill: 'plan', text: 'add a clock' }]])

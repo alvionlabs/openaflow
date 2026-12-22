@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
+import { DotLine } from '../../../components/DotLine.tsx'
+import { Inplace } from '../../../components/Inplace.tsx'
+import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Textarea } from '../../../components/ui/Textarea.tsx'
-import { Chip } from '../Chip.tsx'
 import { formView, type AnswerFlow, type AnswerState } from './answer-flow.ts'
-import './answer-form.css'
 
 /**
  * The form under its entry: the text, Save answer, and Cancel, with the note on when pod reads it.
@@ -30,8 +32,16 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
   if (!view) return null
   const onKey = (e: KeyboardEvent) => flow.key(e.key)
   return (
-    <section ref={ref} className="inplace answer-form" aria-label="Answer this entry" tabIndex={-1} onKeyDown={onKey}>
-      {entry !== undefined && <p className="answer-entry">{entry}</p>}
+    <Inplace
+      ref={ref}
+      data-slot="answer-form"
+      // Under the Next step card, the form keeps 16 px from it; in a row, the row's own gap does.
+      className="[[data-slot=next-step]+&]:mt-4"
+      aria-label="Answer this entry"
+      tabIndex={-1}
+      onKeyDown={onKey}
+    >
+      {entry !== undefined && <p className="max-w-[72ch] text-sm/normal wrap-anywhere text-muted-foreground">{entry}</p>}
       {view.showText && (
         <Textarea
           ref={textRef}
@@ -44,24 +54,18 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
         />
       )}
       {view.status && (
-        <p className="muted answer-status" role="status">
+        <p className="text-[0.8125rem] wrap-anywhere text-muted-foreground" role="status">
           {view.status}
         </p>
       )}
-      {view.result && (
-        <div className="answer-result" role="status">
-          <Chip chip={view.result.chip} />
-          <span>{view.result.words}</span>
-          {view.result.note && <span className="note">{view.result.note}</span>}
-        </div>
-      )}
+      {view.result && <ResultLine result={view.result} />}
       {view.error && (
-        <p id={errorId} className="answer-error" role="alert">
+        <DotLine tone="blocked" id={errorId} role="alert">
           {view.error}
-        </p>
+        </DotLine>
       )}
-      <p className="note answer-note">{view.note}</p>
-      <div className="inplace-actions">
+      <p className="text-[0.8125rem] wrap-anywhere text-muted-foreground">{view.note}</p>
+      <InplaceActions>
         {view.showText && (
           <Button disabled={!view.canSave} onClick={() => flow.save()}>
             Save answer
@@ -70,7 +74,7 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
         <Button variant="ghost" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
           {view.closeLabel}
         </Button>
-      </div>
-    </section>
+      </InplaceActions>
+    </Inplace>
   )
 }

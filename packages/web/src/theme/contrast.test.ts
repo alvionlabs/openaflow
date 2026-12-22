@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, over, valueOf } from './token-values.ts'
 
-// The Calm black palette (plan shadcn-look, sprint shadcn-look §2), our five status colors, and the old names that
-// the old CSS still reads: [light, dark]. Each old name goes with the last rule that reads it.
+// The Calm black palette (plan shadcn-look, sprint shadcn-look §2), our own line color, and our five status colors:
+// [light, dark].
 const PALETTE: Record<string, [string, string]> = {
   '--background': ['#ffffff', '#000000'],
   '--foreground': ['#171717', '#ededed'],
@@ -24,21 +24,13 @@ const PALETTE: Record<string, [string, string]> = {
   '--border': ['#e2e2e2', '#262626'],
   '--input': ['#e2e2e2', '#262626'],
   '--ring': ['#0068d6', '#52a8ff'],
-  '--raised': ['#ebebeb', '#1a1a1a'],
+  '--line': ['#d4d4d4', '#404040'],
 
   '--blocked': ['#d0262f', '#ff5f5f'],
   '--needs-you': ['#b25d00', '#f5a623'],
   '--running': ['#0068d6', '#52a8ff'],
   '--ready': ['#1a8a45', '#3ecf72'],
   '--idle': ['#7d7d7d', '#8f8f8f'],
-
-  '--bg': ['#ffffff', '#000000'],
-  '--fg': ['#171717', '#ededed'],
-  '--surface': ['#f5f5f5', '#0f0f0f'],
-  '--hover': ['#e8e8e8', '#202020'],
-  '--border-strong': ['#d4d4d4', '#404040'],
-  '--focus': ['#0068d6', '#52a8ff'],
-  '--faint': ['#737373', '#737373'],
 }
 
 const GROUNDS = ['--background', '--card', '--popover', '--muted', '--accent']
@@ -51,8 +43,9 @@ const TEXT = (theme: 'light' | 'dark', v: (name: string) => string): [text: stri
   ['--primary-foreground', '--primary'],
   ...['--background', '--card', '--popover', '--accent'].map((g): [string, string] => ['--destructive', g]),
   ['#ffffff', '--destructive-solid'],
-  ['--focus', '--background'],
-  ['--focus', '--card'],
+  // A link's hover color, on the page and on the fill.
+  ['--ring', '--background'],
+  ['--ring', '--card'],
   ['--destructive', over(v('--destructive'), theme === 'light' ? 0.1 : 0.2, v('--popover'))],
 ]
 
@@ -63,8 +56,8 @@ describe('theme', () => {
       const got = Object.fromEntries(Object.keys(PALETTE).map((name) => [name, tokens[name] === undefined ? undefined : valueOf(tokens, name)]))
       expect(got, theme).toEqual(want)
     }
-    // Only these colors: an old name goes with the last rule that reads it. Fonts, sizes, and corners are not colors.
-    const notColor = /^(color-scheme|--font|--mono|--size-|--radius)/
+    // Only these colors. The fonts and the corner size are not colors.
+    const notColor = /^(color-scheme|--font|--mono|--radius)$/
     for (const [theme, tokens] of [['light', ROOT], ['dark pick', DARK_PICK], ['dark system', DARK_SYSTEM]] as const) {
       expect(Object.keys(tokens).filter((name) => !notColor.test(name)).sort(), theme).toEqual(Object.keys(PALETTE).filter((name) => theme === 'light' || tokens[name] !== undefined).sort())
     }
@@ -72,8 +65,16 @@ describe('theme', () => {
     expect([ROOT['color-scheme'], DARK_PICK['color-scheme']]).toEqual(['light', 'dark'])
     // Scripts read these outside the CSS, so each is a plain hex value where it is written.
     for (const tokens of [ROOT, DARK_PICK]) {
-      for (const name of ['--needs-you', '--surface', '--fg', '--focus', '--border-strong']) expect(tokens[name], name).toMatch(/^#[0-9a-f]{6}$/)
+      for (const name of ['--needs-you', '--card', '--foreground', '--ring', '--line']) expect(tokens[name], name).toMatch(/^#[0-9a-f]{6}$/)
     }
+  })
+
+  it('has a reader for each name', () => {
+    // A name that nothing reads goes. index.css reads most of them for Tailwind; terminal-theme.ts reads by name.
+    const readers = ['./index.css', './terminal-theme.ts'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join()
+    const names = Object.keys(ROOT).filter((name) => name.startsWith('--'))
+    expect(names.length).toBeGreaterThan(20)
+    expect(names.filter((name) => !readers.includes(`var(${name})`) && !readers.includes(`'${name}'`))).toEqual([])
   })
 
   it('text contrast', () => {

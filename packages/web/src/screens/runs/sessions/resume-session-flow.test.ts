@@ -7,6 +7,7 @@ import { createResumeFlow, RESUME_FAILED, RESUME_WAIT_MS, resumeBusy, resumeErro
 import { RESUME_BLOCKED, stopBar } from '../terminal/terminal-tab.ts'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { elementsIn } from '../../../../test/markup.ts'
 import { StopBarPanel } from '../terminal/TerminalTab.tsx'
 
 const OLD = '7f3c9a12-0000-4000-8000-000000000001'
@@ -210,8 +211,8 @@ describe('resume flow', () => {
       createElement(StopBarPanel, { bar, error: "The session didn't resume", wrapper: { line: 'Your stop command failed:', code: 'exit 2: no' }, onResume: () => {}, onDismiss: () => {}, onOpenSettings: () => {} }),
     )
     expect(html).toContain('Your stop command failed:')
-    expect(html).toContain('<code class="mono wrapper-error-code">exit 2: no</code>')
+    expect(elementsIn(html, 'code').map((c) => c.text)).toEqual(['exit 2: no'])
     expect(html).toContain('Open settings')
-    expect(html.indexOf('stop-bar')).toBeLessThan(html.indexOf('Open settings'))
+    expect(html.indexOf('data-slot="stop-bar"')).toBeLessThan(html.indexOf('Open settings'))
   })
 })

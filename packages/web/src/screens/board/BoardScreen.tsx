@@ -1,16 +1,33 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { BoardRepo } from '@openaflow/model'
+import { cva } from 'class-variance-authority'
 import { hashFor } from '../../selection.ts'
+import { Eyebrow } from '../../components/Eyebrow.tsx'
+import { Status } from '../../components/Status.tsx'
+import { cn } from '../../components/ui/cn.ts'
 import { Toggle } from '../../components/ui/Toggle.tsx'
 import { Chip } from '../runs/Chip.tsx'
 import { DocTitle } from '../runs/DocTitle.tsx'
 import { EngineerView } from '../engineer/EngineerView.tsx'
-import { buildWaveBoard, CARD_EDGE, cardChip, engineerFor, filterState, type Card, type FilterState } from './board-view.ts'
+import { buildWaveBoard, cardChip, engineerFor, filterState, type FilterState } from './board-view.ts'
 import { edgePath } from './geometry.ts'
-import './board.css'
+import '../../theme/plain/connectors.css'
 
 type Props = { repo: BoardRepo; plan: string; slice?: string; now: number }
 type Line = { key: string; d: string; critical: boolean }
+
+// One edge only, so the open card's border and fill win over the critical path's, and hover shows on a plain card alone.
+// Muted text is too faint on the open card's fill in light, so its status takes the text color.
+const cardVariants = cva('grid min-w-0 cursor-pointer gap-1.5 rounded-md border px-2.5 py-2.25 text-foreground motion-safe:transition-opacity', {
+  variants: {
+    edge: {
+      open: 'border-foreground bg-hover **:data-[slot=status]:text-foreground',
+      critical: 'border-muted-foreground bg-background',
+      plain: 'bg-background hover:border-line',
+    },
+    dim: { true: 'opacity-35' },
+  },
+})
 
 export function BoardScreen({ repo, plan, slice, now }: Props) {
   const board = useMemo(() => buildWaveBoard(repo, plan, now), [repo, plan, now])
@@ -66,7 +83,7 @@ export function BoardScreen({ repo, plan, slice, now }: Props) {
   if (!board) return null
   if (board.columns.length === 0) {
     return (
-      <p className="muted board-empty">{board.sprint === undefined ? 'No sprint with a doc yet.' : `Sprint ${board.sprint} isn't drafted yet.`}</p>
+      <p className="py-3 text-muted-foreground">{board.sprint === undefined ? 'No sprint with a doc yet.' : `Sprint ${board.sprint} isn't drafted yet.`}</p>
     )
   }
 
@@ -82,16 +99,11 @@ export function BoardScreen({ repo, plan, slice, now }: Props) {
   const onBoardKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && slice !== undefined) window.location.hash = hashFor({ repoId: repo.id, plan }, 'board')
   }
-  const cardClass = (c: Card) =>
-    ['card', 'wb-card', CARD_EDGE[c.state], c.critical && 'crit', filterState.isDimmed(filters, c) && 'dim', c.code === slice && 'on']
-      .filter(Boolean)
-      .join(' ')
-
   return (
-    <section className="wave-board" aria-label="Wave board" onKeyDown={onBoardKey}>
-      <div className="wb-head">
-        <span className="eyebrow">{board.caption}</span>
-        <div className="wb-filters" role="group" aria-label="Filter cards by state">
+    <section className="grid min-w-0 gap-3" aria-label="Wave board" onKeyDown={onBoardKey}>
+      <div className="grid gap-2.5">
+        <Eyebrow>{board.caption}</Eyebrow>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter cards by state">
           {filterState.ORDER.map((s) => {
             const chip = cardChip(s)
             return (
@@ -99,54 +111,63 @@ export function BoardScreen({ repo, plan, slice, now }: Props) {
                 key={s}
                 variant="outline"
                 size="sm"
-                className={`chip ${chip.cls} wb-filter`}
                 pressed={filterState.isOn(filters, s)}
                 onPressedChange={() => setPicked(filterState.toggle(filters, s))}
               >
-                {chip.label} <span className="mono">{board.counts[s]}</span>
+                {/* Its word sets its own color, so the Toggle's hover reaches it by name. */}
+                <Status tone={chip.cls} className="gap-1 group-hover/toggle:text-foreground">
+                  {chip.label} <span className="font-mono font-semibold tabular-nums">{board.counts[s]}</span>
+                </Status>
               </Toggle>
             )
           })}
         </div>
       </div>
-      <div className="frame wb-frame" role="region" aria-label="Waves" tabIndex={0}>
-        <div className="wb-board" ref={frameRef} style={{ '--wb-cols': board.columns.length } as CSSProperties}>
-          <svg className="wb-lines" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
+      <div className="min-w-0 overflow-x-auto rounded-lg border bg-card p-3" role="region" aria-label="Waves" tabIndex={0}>
+        {/* Each column is 220 px at least. The board is never narrower than its columns, so the lines reach the last one. */}
+        <div className="relative grid min-w-min auto-cols-[minmax(13.75rem,1fr)] grid-flow-col gap-10 px-1 pt-1.5 pb-2.5" ref={frameRef}>
+          <svg data-slot="board-lines" className="pointer-events-none absolute inset-0 z-0 overflow-visible" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
             {lines.map((l) => (
-              <path key={l.key} d={l.d} className={l.critical ? 'crit' : undefined} />
+              <path key={l.key} d={l.d} data-critical={l.critical ? '' : undefined} />
             ))}
           </svg>
           {board.columns.map((col) => (
-            <div key={col.wave} className="wb-col">
-              <h3>
+            <div key={col.wave} className="relative z-1 grid min-w-0 content-start gap-2.5">
+              <h3 className="flex justify-between gap-2 font-mono text-[0.8125rem] leading-tight font-semibold tracking-normal text-muted-foreground">
                 <span>Wave {col.wave}</span>
                 <span>{col.status}</span>
               </h3>
-              {col.cards.map((c) => (
-                <div
-                  key={c.code}
-                  ref={(el) => {
-                    if (el) cardRefs.current.set(c.code, el)
-                    else cardRefs.current.delete(c.code)
-                  }}
-                  className={cardClass(c)}
-                  role="button"
-                  tabIndex={0}
-                  aria-current={c.code === slice ? 'true' : undefined}
-                  aria-label={`${c.code}: ${c.title}, ${cardChip(c.state).label}${c.critical ? ', on the critical path' : ''}`}
-                  onClick={() => open(c.code)}
-                  onKeyDown={(e) => onCardKey(e, c.code)}
-                >
-                  <div className="top">
-                    <span className="code">{c.code}</span>
-                    <Chip chip={cardChip(c.state)} />
+              {col.cards.map((c) => {
+                const isOpen = c.code === slice
+                const dim = filterState.isDimmed(filters, c)
+                return (
+                  <div
+                    key={c.code}
+                    ref={(el) => {
+                      if (el) cardRefs.current.set(c.code, el)
+                      else cardRefs.current.delete(c.code)
+                    }}
+                    className={cardVariants({ edge: isOpen ? 'open' : c.critical ? 'critical' : 'plain', dim })}
+                    role="button"
+                    tabIndex={0}
+                    data-critical={c.critical ? '' : undefined}
+                    data-dim={dim ? '' : undefined}
+                    aria-current={isOpen ? 'true' : undefined}
+                    aria-label={`${c.code}: ${c.title}, ${cardChip(c.state).label}${c.critical ? ', on the critical path' : ''}`}
+                    onClick={() => open(c.code)}
+                    onKeyDown={(e) => onCardKey(e, c.code)}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[0.8125rem] leading-none font-medium">{c.code}</span>
+                      <Chip chip={cardChip(c.state)} />
+                    </div>
+                    <span className="text-sm leading-snug wrap-anywhere">
+                      <DocTitle text={c.title} />
+                    </span>
+                    {c.meta !== '' && <span className={cn('font-mono text-xs wrap-anywhere text-muted-foreground', isOpen && 'text-foreground')}>{c.meta}</span>}
                   </div>
-                  <span className="name">
-                    <DocTitle text={c.title} />
-                  </span>
-                  {c.meta !== '' && <span className="meta">{c.meta}</span>}
-                </div>
-              ))}
+                )
+              })}
             </div>
           ))}
         </div>

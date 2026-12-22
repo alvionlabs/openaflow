@@ -95,7 +95,7 @@ function DropdownMenuItem({
 }
 
 /**
- * An item that is a link: the stock item's classes, with no underline from the old `a` rule. Focus shows only the gray
+ * An item that is a link: the stock item's classes, with no underline from the base `a` rule. Focus shows only the gray
  * fill, as on the other items. A pick closes the menu, as on the other items; Base UI's own link item stays open.
  */
 function DropdownMenuLinkItem({
@@ -227,7 +227,7 @@ function DropdownMenuRadioItem({
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
       className={cn(
-        "relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none data-checked:bg-raised data-checked:text-foreground focus:bg-accent data-checked:focus:bg-raised focus:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&:focus-visible:not(:hover)]:outline-solid focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-checked:bg-raised data-checked:text-foreground data-checked:focus:bg-raised data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&:focus-visible:not(:hover)]:outline-solid",
         className
       )}
       {...props}

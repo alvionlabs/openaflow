@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { within } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo } from '@openaflow/model'
@@ -252,7 +253,7 @@ describe('keys and picks', () => {
     await dom.user.keyboard('{Enter}')
     const dialog = await dom.findByRole('dialog', { name: 'New session in notes' })
     await closed(dom)
-    const field = dialog.querySelector('input.ns-text')
+    const field = within(dialog).getByRole('textbox')
     await dom.waitFor(() => expect(focused()).toBe(field))
     // The closing menu doesn't take the focus back later.
     await new Promise((r) => setTimeout(r, 50))

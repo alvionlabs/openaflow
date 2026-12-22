@@ -826,3 +826,70 @@ Decision: c. A flow step and a `.card` (the Next step card, a wave board card) k
 Also (human, 2026-12-21: "make sure that you check every other card"): the selected sidebar card, the Log blocks, the Other activity rows, the engineer view's timeline, and the dialog's details box get the same thin border.
 Consequences: this replaces "fills, not borders" for every box, in the 2026-12-21 Calm black entry.
 
+## 2026-12-21 — Tailwind class lint: under Oxlint, with a small wrapper plugin
+Context: plan `shadcn-layouts` lints Tailwind classes with `eslint-plugin-better-tailwindcss`. It said to try Oxlint's JS plugin support first, and to add ESLint only if the plugin did not load or missed a check.
+Decision: Oxlint stays the only linter. It loads the plugin, and all four checks work: unknown, conflicting, duplicate, and order. `pnpm lint` takes about 4 seconds.
+- **The wrapper:** `packages/web/class-lint-plugin.mjs` is the plugin with one change: the unknown-class rule also knows each class that a CSS file under `packages/web/src` styles. `.oxlintrc.json` is plain JSON and can't read files, so the wrapper reads them, on each run. A deleted CSS file ends its names with no config edit.
+- **The list:** `packages/web/old-class-names.json` holds the old names that no CSS file styles. It empties as the screens move.
+Consequences:
+- **Risk:** JS plugins are alpha in Oxlint, so an Oxlint update can break them. `test/class-lint.test.ts` runs the real config on planted faults and fails if a check stops. If an update breaks them for good, the fallback is ESLint with only this plugin.
+- "Oxlint, no ESLint" stays as it was.
+
+## 2026-12-21 — run screen layouts: named containers and their sizes (human, with agent defaults)
+Context: plan `shadcn-layouts` moves each screen's layout to Tailwind classes. The human picked named containers over viewport breakpoints, on stock Tailwind sizes, and small visual fixes, with each visible change on [one page](design-drafts/shadcn-layouts-changes.html). Sprint `layouts-run-screen` moved the run screen and the shared parts.
+Decision: three named containers. `@container/app` is the page. `@container/main` is the run screen's `<main>`. `@container/card` is a sidebar card's link. No viewport width query is in the run screen.
+
+| What changes on the narrow side | Size | Was |
+|---------------------------------|------|-----|
+| The sidebar goes on top, with no resize handle | `@3xl/app`, 768 px | an 820 px window |
+| Less padding around the sidebar and `<main>` | `@md/app`, 448 px | a 480 px window |
+| The Waiting actions go under the text | `@lg/main`, 512 px | an 820 px window |
+| The Log rows and the stop bar stack | `@lg/main`, 512 px | a 560 px window |
+| The flow folds, the buttons take the full width, and the terminal is shorter | `@sm/main`, 384 px | a 480 px window (the terminal: 560 px) |
+| The urgent banner stacks, with no count | `@xl/main`, 576 px | 520 px of banner |
+| The urgent banner stacks, with a count | `@2xl/main`, 672 px | 620 px of banner |
+| The urgent banner hides the repo name, with a count | `@3xl/main`, 768 px | 760 px of banner |
+| A sidebar card stacks | our own `@card-row/card`, 190 px | 190 px |
+
+Consequences:
+- An element can't query itself, so the padding of `<main>` reads `app`. A dialog renders outside both containers.
+- At the app's 800 px minimum window the sidebar is always beside the main column. With the default sidebar the column has about 444 px of content, so the Log and the Waiting actions stack there, and the flow does not fold. With a sidebar wider than about 320 px the flow folds too.
+- CSS that a class can't express stays in `theme/plain/`: the flow's lines and the terminal. `css-files.test.ts` keeps it so.
+- The other screens keep their viewport rules until sprint `layouts-other-screens`.
+
+## 2026-12-21 — run screen layouts: values the plan left open (agent default — override anytime)
+Context: sprint `layouts-run-screen` needed these values, and the human did not pick them. Each one is the value in use. All but the first and the arrow gap show on [the change page](design-drafts/shadcn-layouts-changes.html).
+Decision:
+- **`line` is the new name of `--border-strong`** (agent default), with the same values: `#d4d4d4` light, `#404040` dark. The plan deletes the old name and names no successor.
+- **An open Waiting row shows its whole text in the stock panel** (agent default), with **Show less** on the row's first line. A closed row keeps its two-line preview inside its button.
+- **The flow folds under 384 px of main column** (agent default), not by the window's width.
+- **The flow can stay folded up to about 399 px in one case** (agent default). When the fold itself removes the page's scroll bar, the flow gains 15 px. It would open, bring the bar back, and fold again without end. So after such a fold it opens only when the bar fits too.
+- **The scroll room under the Reload banner is 124 px at every width** (agent default), because its title wraps at 800 px. It was 92 px above a 480 px window.
+- **The run title is 20 px under 384 px of main column** (agent default). It was 22 px, and Tailwind has no 22 px size.
+- **The arrow on Open run and Open the wave board keeps its 6.33 px gap** (agent default), measured from the label to the drawn arrow. The plan asked for 6 to 8 px, so nothing changed. To the edge of the icon's own box the gap is 4 px.
+Consequences: each one is a small change in classes, in `tokens.css` and `index.css`, or in `Flow.tsx`.
+
+## 2026-12-22 — the other screens on classes, and the end of the old layer (human, with agent defaults)
+Context: plan `shadcn-layouts`, sprint `layouts-other-screens`. It moved the wave board, the engineer view, the viewer, settings, and the setup check to Tailwind classes, and then deleted the old CSS. The plan (human) set the goal: no per-screen CSS, one name per color, and named containers. The values marked below are agent defaults: nobody picked them, and each one is easy to change.
+Decision:
+
+| What changes on the narrow side | Size | Was |
+|---------------------------------|------|-----|
+| The engineer view's two columns stack (agent default) | `@2xl/main`, 672 px | an 820 px window |
+| The viewer's file list becomes a dropdown, and the page scrolls down (agent default) | `@3xl/app`, 768 px | an 820 px window |
+
+- **The viewer shows its list down to a 768 px page** (agent default). So the app's 800 px minimum window shows the list, where it had the dropdown. This follows the plan's **Look**: the minimum window always shows the desktop layout.
+- **The engineer view stacks under 672 px of main column** (agent default). At 1280 and 800 px it keeps its form. With the default sidebar, a window from about 820 to 1,040 px now stacks.
+- **The setup check's title is 20 px** (agent default). It was 22 px, and Tailwind has no stock 22 px size.
+- **The `old` layer is gone.** The layers are `theme`, `base`, `plain`, `components`, and `utilities`. `theme/base.css` is gone, and its element rules (page, headings, links, focus ring, and reduced motion) are in `@layer base` in `theme/index.css`.
+- **A stray CSS file lands in `plain`** (agent default). `packages/web/plain-css-layer.ts` puts every CSS file under `src/` there, except the three theme files, so a stray file never beats a class. `css-files.test.ts` fails on it too.
+- **The old names are gone.** The plan named eight colors: `--bg`, `--fg`, `--surface`, `--raised`, `--hover`, `--focus`, `--faint`, and `--border-strong`. The `--size-*` names and `--radius-pill` went too (agent default), because nothing read them any more. Use Tailwind's text sizes and `rounded-full`.
+- **The class lint has no wrapper and no list.** Oxlint loads `eslint-plugin-better-tailwindcss` by its package name. A class that only a CSS file styles is now unknown.
+
+This entry replaces:
+- **From the 2026-12-21 entry on the class lint:** the wrapper `class-lint-plugin.mjs` and the list `old-class-names.json`. Oxlint as the only linter stays, and so do the alpha risk and the ESLint fallback.
+- **From the 2026-12-21 entry on named containers:** the last consequence, that the other screens keep their viewport rules. The three containers and their sizes stay.
+- **From the 2026-12-21 Calm black entry:** the old names `--surface`, `--raised`, `--hover`, and `--focus`. The values stay, on shadcn's names.
+Consequences:
+- No viewport width query is left outside the stock parts in `components/ui`, and `css-files.test.ts` keeps it so.
+- Each visible change is on [the change page](design-drafts/shadcn-layouts-changes.html). The rules for new UI are in `DESIGN.md`, **Tailwind**.

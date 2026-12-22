@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>shadcn-layouts: how it fits together</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #666; --border: #eaeaea; --surface: #fafafa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #ededed; --muted: #a1a1a1; --border: #262626; --surface: #0a0a0a; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Geist", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { max-width: 80ch; }
+.muted { color: var(--muted); }
+code { font-family: "Geist Mono", monospace; font-size: 13px; }
+.goal { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+.diagram { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); overflow-x: auto; }
+ul { padding-left: 20px; }
+</style></head><body><main>
+<h1>Move the screen layouts to Tailwind</h1>
+<p class="muted">Plan <code>shadcn-layouts</code> (shadcn plan 2) · 2 sprints · merge target <code>pod-staging</code></p>
+<div class="goal"><b>Goal.</b> Move every screen's layout from 37 hand-written CSS files (about 3,900 lines) to Tailwind classes, on named containers (<code>app</code>, <code>main</code>, <code>card</code>) instead of viewport breakpoints. Then delete the old CSS, the <code>old</code> layer, and the old token names. A lint checks Tailwind class strings. Every visible change goes on one before-and-after page for your approval.</div>
+<h2>Parts</h2>
+<table><tr><th>Part</th><th>New or changed</th><th>Where</th><th>Does</th></tr><tr><td>Theme</td><td>changed</td><td><code>packages/web/src/theme</code></td><td>Tailwind names for every color, the named container sizes, the layer order, and the small plain-CSS files. Ends with no old names and no <code>old</code> layer.</td></tr><tr><td>Class lint</td><td>new</td><td>repo root lint config, <code>pnpm lint</code></td><td>Lints Tailwind class strings in <code>.tsx</code> files: unknown, conflicting, duplicate, and order.</td></tr><tr><td>Shared parts</td><td>changed</td><td><code>packages/web/src/components</code></td><td>The modal, alert banner, stop list, and any repeated pattern as a small component or <code>cva</code> variant set.</td></tr><tr><td>Run screen</td><td>changed</td><td><code>packages/web/src/screens/runs</code></td><td>Sidebar, header, banners, flow, Next step card, tabs, Waiting and Reply, Log, Files, and terminal, on classes and named containers.</td></tr><tr><td>Other screens</td><td>changed</td><td><code>packages/web/src/screens/{board,engineer,viewer,settings,setup}</code></td><td>The same move for each screen.</td></tr><tr><td>Token readers</td><td>changed</td><td><code>packages/web/src/theme</code>, <code>packages/desktop/scripts</code></td><td>The terminal and the tray icon read shadcn's color names.</td></tr><tr><td>Change record</td><td>new</td><td><code>pod-docs/design-drafts</code></td><td>The before-and-after page of every visible change, for the human's approval.</td></tr><tr><td>Design rules</td><td>changed</td><td><code>DESIGN.md</code>, <code>pod-docs</code></td><td>The Tailwind rules, and the decisions.</td></tr></table>
+<h2>How they connect</h2>
+<pre class="mermaid">flowchart LR
+  Theme -->|color names, container sizes| Shared[Shared parts]
+  Theme -->|color names, container sizes| Run[Run screen]
+  Theme -->|color names, container sizes| Other[Other screens]
+  Theme -->|shadcn color names| Readers[Token readers]
+  Shared -->|components, variants| Run
+  Shared -->|components, variants| Other
+  Lint[Class lint] -.->|checks classes| Run
+  Lint -.->|checks classes| Other
+  Lint -.->|checks classes| Shared
+  Run -->|screenshots before and after| Record[Change record]
+  Other -->|screenshots before and after| Record
+  Rules[Design rules] -.->|describe| Theme
+</pre>
+<h2>Main flow: an engineer moves one screen</h2>
+<pre class="mermaid">sequenceDiagram
+  actor Eng as Engineer
+  participant Screen as Screen CSS file
+  participant TSX as Screen components
+  participant Lint as Class lint
+  participant Record as Change record
+  Eng->>Screen: screenshot the screen, Light and Dark, 1280 and 800 px
+  Eng->>TSX: write the layout as classes on named containers
+  Eng->>Screen: delete the CSS file
+  Eng->>Lint: pnpm lint
+  Lint-->>Eng: no unknown, conflicting, or unordered classes
+  Eng->>Record: screenshot again, then add each visible change as a pair
+</pre>
+<h2>Sprints</h2>
+<table><tr><th>Sprint</th><th>Goal</th></tr>
+<tr><td><code>layouts-run-screen</code></td><td>Set up the class lint, the Tailwind color names, and the named containers, then move the run screen and its shared parts.</td></tr>
+<tr><td><code>layouts-other-screens</code></td><td>Move the wave board, engineer view, viewer, settings, and setup; delete the old CSS, the <code>old</code> layer, and the old token names; write the rules.</td></tr></table>
+<p class="muted">Data: none new. Research: <code>pod-docs/research/tailwind-with-css.html</code>.</p>
+</main><script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', fontFamily: 'Geist, system-ui, sans-serif' });
+</script></body></html>

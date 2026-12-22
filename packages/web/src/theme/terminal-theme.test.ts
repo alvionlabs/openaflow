@@ -7,7 +7,15 @@ import { THEMES, contrast, over, valueOf, type Tokens } from './token-values.ts'
 const [light, dark] = THEMES.map(([, tokens]) => tokens) as [Tokens, Tokens]
 
 /** A computed style as the browser gives it: `var()` followed, and the space after the colon kept. */
-const styleOf = (tokens: Tokens): StyleSource => ({ getPropertyValue: (name) => (name in tokens ? ` ${valueOf(tokens, name)}` : '') })
+const styleOf = (tokens: Tokens): StyleSource => ({
+  getPropertyValue: (name) => (name in tokens ? ` ${valueOf(tokens, name)}` : ''),
+})
+
+/** The terminal's colors in each theme, as the person sees them. */
+const COLORS = {
+  light: { background: '#f5f5f5', foreground: '#171717', cursor: '#0068d6', cursorAccent: '#f5f5f5', selectionBackground: '#d4d4d4', selectionForeground: '#171717' },
+  dark: { background: '#0f0f0f', foreground: '#ededed', cursor: '#52a8ff', cursorAccent: '#0f0f0f', selectionBackground: '#404040', selectionForeground: '#ededed' },
+}
 
 // The page's own window fits both, so a screen passes `window` with no cast.
 const windowFits: typeof window extends Parameters<typeof watchTerminalLook>[0] & Parameters<typeof readTerminalLook>[0] ? true : false = true
@@ -18,14 +26,7 @@ describe('terminal theme', () => {
     expect(TERMINAL_FONT_SIZE).toBe(13)
     for (const [name, t] of THEMES) {
       const look = terminalLook(styleOf(t))
-      expect(look.theme, name).toEqual({
-        background: t['--surface'],
-        foreground: t['--fg'],
-        cursor: t['--focus'],
-        cursorAccent: t['--surface'],
-        selectionBackground: t['--border-strong'],
-        selectionForeground: t['--fg'],
-      })
+      expect(look.theme, name).toEqual(COLORS[name])
       expect(look.fontFamily, name).toBe(t['--mono'])
       expect(look.fontSize, name).toBe(13)
       // ANSI colours stay xterm's own.
@@ -36,7 +37,7 @@ describe('terminal theme', () => {
   })
 
   it('a token the page lacks leaves xterm its default, and the font a generic mono', () => {
-    const look = terminalLook(styleOf({ '--fg': '#123456' }))
+    const look = terminalLook(styleOf({ '--foreground': '#123456' }))
     expect(look.theme).toEqual({ foreground: '#123456', selectionForeground: '#123456' })
     expect(look.fontFamily).toBe('monospace')
     expect(look.fontSize).toBe(13)
@@ -52,7 +53,7 @@ describe('terminal theme', () => {
         return styleOf(dark)
       },
     }
-    expect(readTerminalLook(win).theme.background).toBe(dark['--surface'])
+    expect(readTerminalLook(win).theme.background).toBe(dark['--card'])
     expect(seen).toEqual([root])
   })
 
@@ -93,7 +94,7 @@ describe('terminal theme', () => {
     mutate!()
     tokens = dark
     for (const fn of mediaListeners) fn()
-    expect(looks).toEqual([light['--surface'], dark['--surface']])
+    expect(looks).toEqual([light['--card'], dark['--card']])
 
     stop()
     expect(disconnected).toBe(1)

@@ -40,6 +40,10 @@ describe('one Reload', () => {
     const reload = vi.fn()
     const dom = renderDom(createElement(DialogAlert, { message: RELOAD, flag: on(), reload }))
     expect(dom.getByRole('alert').textContent).toContain('Reload, then try again')
+    // The icon and the words center on the button beside them.
+    expect(dom.getByRole('button', { name: 'Reload' }).parentElement).toBe(dom.getByRole('alert'))
+    expect(dom.getByRole('alert').classList.contains('has-[>button]:items-center')).toBe(true)
+    expect(dom.getByRole('alert').querySelector('svg')?.classList.contains('group-has-[>button]/alert-box:mt-0')).toBe(true)
     expect(reload).not.toHaveBeenCalled()
     await dom.user.click(dom.getByRole('button', { name: 'Reload' }))
     expect(reload).toHaveBeenCalledOnce()
