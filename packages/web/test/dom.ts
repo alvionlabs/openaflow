@@ -6,29 +6,16 @@ import userEvent, { type UserEvent } from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { afterEach } from 'vitest'
 
-const NARROW = '(max-width: 820px)'
-let narrow = false
-const lists = new Set<EventTarget & { media: string; matches: boolean }>()
-
-/** The page's `matchMedia`, which jsdom lacks. Only the narrow query can match. */
+/** The page's `matchMedia`, which jsdom lacks. No query matches, and none changes. */
 window.matchMedia = (media) => {
   const list = Object.assign(new EventTarget(), {
     media,
+    matches: false,
     onchange: null,
     addListener: (fn: EventListener | null) => list.addEventListener('change', fn),
     removeListener: (fn: EventListener | null) => list.removeEventListener('change', fn),
   })
-  Object.defineProperty(list, 'matches', { get: () => media === NARROW && narrow })
-  const full = list as typeof list & { matches: boolean }
-  lists.add(full)
-  return full as unknown as MediaQueryList
-}
-
-/** Makes the page 820 px or less, or wider, and tells the page when that is a change. */
-export function setNarrow(on: boolean): void {
-  if (on === narrow) return
-  narrow = on
-  for (const list of lists) if (list.media === NARROW) list.dispatchEvent(Object.assign(new Event('change'), { media: NARROW, matches: on }))
+  return list as unknown as MediaQueryList
 }
 
 export type Dom = RenderResult & { user: UserEvent; waitFor: typeof waitFor }
@@ -41,8 +28,6 @@ export function renderDom(element: ReactElement): Dom {
 // Vitest's globals are off, so Testing Library can't register its own cleanup.
 afterEach(() => {
   cleanup()
-  setNarrow(false)
-  lists.clear()
   // A test may store a choice or follow a link; the next one starts clean.
   window.localStorage.clear()
   window.location.hash = ''
