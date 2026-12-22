@@ -3,6 +3,7 @@ import { buildRepoModel, listRuns, type BoardRepo, type RunSummary } from '@open
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
+import { elementsIn } from '../../../../test/markup.ts'
 import { FilesTab } from './FilesTab.tsx'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder, with its plan and sprint docs.
@@ -27,14 +28,18 @@ describe('files tab panel', () => {
   it('lists links under headings, or says there are no files', () => {
     const repo = chess([(f) => void (f['pod-docs/reports/sparring-ladder.html'] = '<p>done</p>')])
     const html = renderToStaticMarkup(createElement(FilesTab, { repo, run: runOf(repo) }))
-    expect(html).toMatch(/<h3 class="files-head" id="([^"]+)">Report<\/h3>/)
-    expect(html).toContain('<a class="files-row" href="#/chess/sparring-ladder/file/reports%2Fsparring-ladder.html"><span class="files-name">sparring-ladder.html</span><span class="files-path">pod-docs/reports/sparring-ladder.html</span></a>')
+    // Each group is named by its heading.
+    const report = elementsIn(html, 'section')[0]!
+    const [head] = elementsIn(report.html, 'h3')
+    expect(head!.text).toBe('Report')
+    expect(report.attrs['aria-labelledby']).toBe(head!.attrs['id'])
+    expect(elementsIn(report.html, 'a').map((a) => [a.attrs['href'], a.text])).toEqual([['#/chess/sparring-ladder/file/reports%2Fsparring-ladder.html', 'sparring-ladder.html pod-docs/reports/sparring-ladder.html']])
     expect(html).not.toContain('No files yet.')
 
     // A plan with no files listed (the server sent no `stateFiles`) says so.
     const bare = chess([], { model: { ...chess().model, stateFiles: [] } })
     const empty = renderToStaticMarkup(createElement(FilesTab, { repo: bare, run: runOf(bare) }))
     expect(empty).toContain('No files yet.')
-    expect(empty).not.toContain('files-row')
+    expect(elementsIn(empty, 'a')).toEqual([])
   })
 })

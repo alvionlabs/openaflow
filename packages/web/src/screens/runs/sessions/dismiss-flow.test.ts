@@ -6,7 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { barStatus, createDismissFlow, DISMISS_ERRORS, STILL_RUNNING, type DismissState } from './dismiss-flow.ts'
 import { StopBarPanel } from '../terminal/TerminalTab.tsx'
-import { buttonsIn } from '../../../../test/markup.ts'
+import { buttonsIn, partIn, statusesIn } from '../../../../test/markup.ts'
 
 const MARKER = '7f3c9a12-0000-4000-8000-000000000001'
 const TARGET = { repoId: 'notes', marker: MARKER }
@@ -76,12 +76,11 @@ describe('dismiss flow', () => {
     await kept.reply(fail(409, 'session is live'))
     // Refused: the bar stays with Dismiss on, and the alert box sits under it with the words.
     const html = draw(barStatus({ dismiss: kept.flow.state(), resuming: false, offers: false, last: 'dismiss' }))
-    expect(html).toContain('class="stop-bar"')
-    expect(html).toContain('Ended · Claude exited')
+    expect(statusesIn(partIn(html, 'stop-bar').html)).toEqual([{ word: 'Ended · Claude exited', tone: 's-idle' }])
     expect(buttonsIn(html).map((b) => [b.name, b.attrs['disabled']])).toEqual([['Dismiss', undefined]])
     expect(html).toContain('role="alert"')
     expect(html).toContain(STILL_RUNNING.replaceAll("'", '&#x27;'))
-    expect(html.indexOf('class="stop-bar"')).toBeLessThan(html.indexOf('role="alert"'))
+    expect(html.indexOf('data-slot="stop-bar"')).toBeLessThan(html.indexOf('role="alert"'))
     expect(kept.done).toEqual([])
 
     // One box: the error of the button pressed last. A Resume pressed after shows its own (or none).

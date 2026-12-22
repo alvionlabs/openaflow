@@ -15,7 +15,7 @@ type Props = { repo: BoardRepo; run: RunSummary; pipeline?: Pipeline; fixPipelin
 /** The Log tab: the slice log for a plan, or the agent log and the open engineer for a fix run; then Other activity and the Action log. */
 export function LogTab({ repo, run, pipeline, fixPipeline, agent, now, actions }: Props) {
   return (
-    <div className="tab-panel log-tab">
+    <div className="tab-panel">
       {fixPipeline ? <FixLog repo={repo} run={run} pipeline={fixPipeline} agent={agent} now={now} /> : pipeline && <PlanLog repo={repo} run={run} pipeline={pipeline} />}
       <OtherActivity list={otherActivity(repo, now)} />
       <ActionLog entries={actions} now={now} />

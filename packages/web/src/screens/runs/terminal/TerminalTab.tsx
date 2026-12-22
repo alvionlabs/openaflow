@@ -12,6 +12,7 @@ import { WrapperErrorBox } from '../sessions/NewSessionForm.tsx'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { barStatus, createDismissFlow, type DismissState } from '../sessions/dismiss-flow.ts'
 import { createResumeFlow, resumeBusy, resumeError, resumeWrapper, type ResumeState, type ResumeTarget } from '../sessions/resume-session-flow.ts'
+import type { ChipClass } from '../runs-view.ts'
 import { browserView, canAttach, SIDELOAD_FLAG, terminalBody, type StopBar } from './terminal-tab.ts'
 import { TerminalView } from './TerminalView.tsx'
 import './terminal.css'
@@ -35,7 +36,8 @@ type Props = {
 export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismissed, focus = false, onFocusDone }: Props) {
   const body = terminalBody(session, now, bridge !== undefined)
   const ended = body.kind === 'stopped'
-  const view = sessionView(session, now)
+  // The live session's dot, under its terminal.
+  const tone: ChipClass = sessionView(session, now) === 'waiting' ? 's-you' : 's-run'
   // Resume lives here, not in the bar: the bar leaves once the new session shows, and the tab then focuses it.
   const [resume, setResume] = useState<ResumeState>({ kind: 'idle' })
   const [own, setOwn] = useState<string | undefined>(undefined)
@@ -48,7 +50,7 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismisse
     if (focus) onFocusDone?.()
   }, [focus, onFocusDone])
   return (
-    <div className="terminal-panel">
+    <div className="terminal-panel" data-slot="terminal-panel">
       {body.kind === 'stopped' && (
         <StopBarView
           // Not the view's key: two siblings with one key leave the old bar on the page when Resume moves to a new marker.
@@ -65,8 +67,10 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismisse
       )}
       <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session, now)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} onFocusDone={focusDone} />
       {!ended && (
-        <p className="term-foot">
-          <span className={`status ${view === 'waiting' ? 's-you' : 's-run'}`}>{sessionWord(session, now)}</span>
+        <p className="term-foot" data-slot="term-foot">
+          <span className={`status ${tone}`} data-slot="status" data-tone={tone}>
+            {sessionWord(session, now)}
+          </span>
           <span aria-hidden="true">·</span>
           <span className="term-where">
             <code className="mono">claude</code> in <code className="mono">{repoPath}</code>
@@ -143,9 +147,11 @@ export function StopBarPanel({
   const off = busy !== undefined
   return (
     <div className="stop-wrap">
-      <div className="stop-bar">
+      <div className="stop-bar" data-slot="stop-bar">
         <div className="stop-text">
-          <span className={`status ${bar.dot}`}>{bar.word}</span>
+          <span className={`status ${bar.dot}`} data-slot="status" data-tone={bar.dot}>
+            {bar.word}
+          </span>
           <p className="stop-line muted">{bar.sideload ? withFlag(bar.line) : bar.line}</p>
         </div>
         {bar.resume && (
@@ -182,7 +188,9 @@ export function TerminalNote({ session, now, note = true }: { session: HostedSes
   const v = browserView(session, now)
   return (
     <div className="term-note" role="status">
-      <span className={`status ${v.dot}`}>{v.word}</span>
+      <span className={`status ${v.dot}`} data-slot="status" data-tone={v.dot}>
+        {v.word}
+      </span>
       <p className="muted">{v.line}</p>
       {note && <p className="muted">{v.note}</p>}
     </div>

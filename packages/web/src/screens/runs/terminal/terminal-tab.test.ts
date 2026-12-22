@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { WAITING_AFTER_MS, type HostedSession } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { buttonsIn, primaryIn } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn } from '../../../../test/markup.ts'
 import { DESKTOP_TERMINAL } from '../flow/next-step.ts'
 import { runChip } from '../runs-view.ts'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
@@ -87,19 +87,21 @@ describe('terminal tab', () => {
       const html = tab(s)
       expect(buttons(html)).toEqual(['Dismiss'])
       expect(html).not.toContain('Resume')
-      expect(html).toContain('class="stop-bar"')
-      expect(html).toContain('class="status s-idle"')
-      expect(html).toContain(stopBar(s, NOW, false).word)
-      expect(html).toContain(stopBar(s, NOW, false).line)
-      expect(html).toMatch(/class="term[^"]*\bfaded\b/)
+      const bar = partIn(html, 'stop-bar')
+      expect(statusesIn(bar.html)).toEqual([{ word: stopBar(s, NOW, false).word, tone: 's-idle' }])
+      expect(bar.text).toContain(stopBar(s, NOW, false).line)
+      expect(partIn(html, 'term').attrs).toMatchObject({ 'data-faded': '', 'aria-hidden': 'true' })
+      expect(partsIn(html, 'term-foot')).toEqual([])
     }
     // A live session draws the terminal: no stop bar, no button, input on.
-    for (const s of [LIVE, WAITING]) {
+    for (const [s, status] of [[LIVE, { word: 'Live', tone: 's-run' }], [WAITING, { word: 'Waiting for you', tone: 's-you' }]] as const) {
       const html = tab(s)
-      expect(html).not.toContain('stop-bar')
+      expect(partsIn(html, 'stop-bar')).toEqual([])
       expect(buttons(html)).toEqual([])
-      expect(html).toMatch(/class="term"/)
-      expect(html).not.toContain('faded')
+      const term = partIn(html, 'term').attrs
+      for (const mark of ['data-faded', 'data-saved', 'aria-hidden']) expect(term).not.toHaveProperty(mark)
+      // Under it: the session's word.
+      expect(statusesIn(partIn(html, 'term-foot').html)).toEqual([status])
     }
     // With no link (it can't connect), a live session says the terminal is not available only once the link says so.
     expect(tab(LIVE)).not.toContain(UNAVAILABLE)
@@ -112,7 +114,7 @@ describe('terminal tab', () => {
       const html = tab(s, BRIDGE)
       expect(buttons(html)).toEqual(['Resume', 'Dismiss'])
       expect(primaryIn(html)).toEqual(['Resume'])
-      expect(html).toContain('class="status s-idle"')
+      expect(statusesIn(partIn(html, 'stop-bar').html)).toEqual([{ word: today.word, tone: 's-idle' }])
       expect(html).toContain(text(bar.line))
     }
     expect(RESUME_LINE).toBe('Resume starts the same Claude session again.')
@@ -125,8 +127,7 @@ describe('terminal tab', () => {
         expect(stopBar(s, NOW, true)).toEqual({ dot: 's-bad', word: CANT_RESUME, line: RESUME_BLOCKED[reason], resume: false })
         const html = tab(s, BRIDGE)
         expect(buttons(html)).toEqual(['Dismiss'])
-        expect(html).toContain('class="status s-bad"')
-        expect(html).toContain(text("Can't resume"))
+        expect(statusesIn(html)).toEqual([{ word: "Can't resume", tone: 's-bad' }])
         expect(html).toContain(RESUME_BLOCKED[reason])
         expect(html).not.toContain(stopBar({ ...s, resume: undefined }, NOW, true).word)
       }
@@ -198,8 +199,7 @@ describe('terminal tab', () => {
     for (const s of [LIVE, ENDED, APP_CLOSED]) {
       const html = renderToStaticMarkup(createElement(TerminalNote, { session: s, now: NOW }))
       const v = browserView(s, NOW)
-      expect(html).toContain(`class="status ${v.dot}"`)
-      expect(html).toContain(v.word)
+      expect(statusesIn(html)).toEqual([{ word: v.word, tone: v.dot }])
       expect(html).toContain(v.line)
       expect(html).toContain(DESKTOP_TERMINAL)
       expect(html).not.toContain('<button')
@@ -244,9 +244,8 @@ describe('terminal tab', () => {
 
     // Drawn: the text as text (never HTML), faded, hidden from screen readers like the faded terminal.
     const html = renderToStaticMarkup(createElement(SavedScreen, { text: 'line 1\n<b>2</b> & more' }))
-    expect(html).toMatch(/class="term faded saved"/)
-    expect(html).toContain('aria-hidden="true"')
-    expect(html).toContain('<pre class="term-saved">line 1\n&lt;b&gt;2&lt;/b&gt; &amp; more</pre>')
+    expect(partIn(html, 'term').attrs).toMatchObject({ 'data-faded': '', 'data-saved': '', 'aria-hidden': 'true' })
+    expect(elementsIn(html, 'pre').map((e) => e.html)).toEqual(['line 1\n&lt;b&gt;2&lt;/b&gt; &amp; more'])
   })
 
   it('host paths', async () => {
@@ -350,7 +349,7 @@ describe('sideload stop line', () => {
     expect(bar.resume).toBe(false)
     const html = tab(BLOCKED, BRIDGE)
     expect(buttons(html)).toEqual(['Dismiss'])
-    expect(html).toMatch(/<code class="stop-code">disableSideloadFlags<\/code>/)
+    expect(elementsIn(html, 'code').map((c) => c.text)).toEqual(['disableSideloadFlags'])
     expect(html.replace(/<[^>]+>/g, '')).toContain(text(LINE))
     expect(html).not.toContain(RESUME_LINE)
     // Even with a resume reason, the sideload line wins and no Resume shows.
