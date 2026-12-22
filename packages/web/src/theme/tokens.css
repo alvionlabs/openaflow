@@ -10,14 +10,16 @@
  *   --background   the page.
  *   --card         the fill: the sidebar, cards, flow steps, the Next step card, Log blocks, the menu panel, the
  *                  Select list, and the dialog's details box. --popover and the old --surface are the same value.
- *   --raised       the raised fill: the selected card, a pressed or open toggle, the theme segment that is on.
- *                  --secondary and --muted are the same value.
- *   --accent       the hover, and the menu item that has keyboard focus. The old --hover is the same value.
+ *   --secondary    the raised fill: the selected card, a pressed or open toggle, the theme segment that is on.
+ *                  --muted and the old --raised are the same value. The class is bg-raised.
+ *   --accent       the hover, and the menu item that has keyboard focus. The old --hover is the same value. The class
+ *                  is bg-hover.
+ * --border is the thin border of a box. --line is stronger: the flow's lines, and the terminal's selection.
  * --ring is the blue focus ring, also the terminal's cursor and the link hover (the old --focus).
  * --destructive is red text and red tints. --destructive-solid is the solid red button, with white text.
  *
- * Scripts read some values outside the CSS, so these stay plain #rrggbb: the terminal's --surface, --fg, --focus, and
- * --border-strong (terminal-theme.ts), and the tray dot's dark --needs-you (desktop's make-tray-icons.ts).
+ * Scripts read some values outside the CSS, so these stay plain #rrggbb: the terminal's --card, --foreground, --ring,
+ * and --line (terminal-theme.ts), and the tray dot's dark --needs-you (desktop's make-tray-icons.ts).
  */
 :root {
   color-scheme: light;
@@ -42,8 +44,8 @@
   --input: #e2e2e2;
   --ring: #0068d6;
 
-  /* Our own names, for Tailwind (index.css): bg-raised, and bg-destructive-solid. */
-  --raised: var(--secondary);
+  /* Our own: a line that must stand out more than a border (border-line). */
+  --line: #d4d4d4;
   /* One red in both themes: white on the dark --destructive is about 2.9:1, on this about 5.2:1. */
   --destructive-solid: #d0262f;
 
@@ -56,12 +58,13 @@
 
   /*
    * Old names, for the old CSS only: the screen layouts, links, and focus rules that plan 2 replaces. Each goes with
-   * the last rule that reads it. Tailwind reads --surface and --hover too (bg-surface, bg-hover). --faint is for icons
-   * and rules, never text.
+   * the last rule that reads it. New code reads --card, --foreground, --ring, --line, and Tailwind's names in
+   * index.css. --faint is for icons and rules, never text.
    */
   --bg: var(--background);
   --fg: #171717;
   --surface: #f5f5f5;
+  --raised: var(--secondary);
   --hover: var(--accent);
   --border-strong: #d4d4d4;
   --focus: #0068d6;
@@ -110,6 +113,8 @@
     --input: #262626;
     --ring: #52a8ff;
 
+    --line: #404040;
+
     --blocked: #ff5f5f;
     --needs-you: #f5a623;
     --running: #52a8ff;
@@ -145,6 +150,8 @@
   --border: #262626;
   --input: #262626;
   --ring: #52a8ff;
+
+  --line: #404040;
 
   --blocked: #ff5f5f;
   --needs-you: #f5a623;
