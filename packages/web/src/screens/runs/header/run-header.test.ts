@@ -1,13 +1,17 @@
+// @vitest-environment jsdom
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderDom } from '../../../../test/dom.ts'
 import { elementsIn, partIn, partsIn } from '../../../../test/markup.ts'
 import type { RunHeader as Header, Segment } from '../flow/plan-view.ts'
+import { AutoContinueButton } from '../repo-actions/AutoContinueButton.tsx'
 import { RunHeader } from './RunHeader.tsx'
 
 const header = (segments: Segment[] = [], over: Partial<Header> = {}): Header => ({ title: 'Sparring ladder', meta: 'chess-web · Plan', segments, ...over })
 const html = (props: Parameters<typeof RunHeader>[0]) => renderToStaticMarkup(createElement(RunHeader, props))
 
+afterEach(() => vi.unstubAllGlobals())
 
 describe('run header', () => {
   it('the link keeps its name', () => {
@@ -39,4 +43,19 @@ describe('run header', () => {
     expect(html({ header: header() })).not.toMatch(/Run progress/)
   })
 
+  it('a failed Auto-continue save shows its reason, tied to the switch', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'boom' }), { status: 500 }))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const auto = createElement(AutoContinueButton, { target: { repoId: 'chess', run: 'sparring-ladder' }, on: false })
+    const dom = renderDom(createElement(RunHeader, { header: header(), auto }))
+    expect(dom.queryByRole('alert')).toBeNull()
+    const toggle = dom.getByRole('switch', { name: 'Auto-continue' })
+    await dom.user.click(toggle)
+    const alert = await dom.findByRole('alert')
+    expect(alert.textContent).toBeTruthy()
+    // A reason line: a dot in the blocked color, then the words.
+    expect(alert.dataset['slot']).toBe('dot-line')
+    expect(alert.dataset['tone']).toBe('blocked')
+    expect(toggle.getAttribute('aria-describedby')).toBe(alert.id)
+  })
 })
