@@ -823,5 +823,6 @@ Consequences: `DESIGN.md` describes these as built. Changing one is a small CSS 
 ## 2026-12-21 — flow steps and cards get a thin border (human)
 Context: plan `shadcn-look`. In the app, the human found that the fill alone (`#f5f5f5` on white, `#0f0f0f` on black) did not separate the flow steps and the Next step card from the page. Options drawn in [flow-step-separation-choices.html](design-drafts/flow-step-separation-choices.html): a fill only, b a stronger fill, c the fill and a thin border.
 Decision: c. A flow step and a `.card` (the Next step card, a wave board card) keep the fill and get a 1 px `--border` border (`#e2e2e2` light, `#262626` dark). A live, you, or blocked step has its border in its status color. The calm card keeps its dashed outline.
-Consequences: this replaces "fills, not borders" for these parts only, in the 2026-12-21 Calm black entry. Other groups on a fill still have no border.
+Also (human, 2026-12-21: "make sure that you check every other card"): the selected sidebar card, the Log blocks, the Other activity rows, the engineer view's timeline, and the dialog's details box get the same thin border.
+Consequences: this replaces "fills, not borders" for every box, in the 2026-12-21 Calm black entry.
 

@@ -59,7 +59,8 @@
 
 .run[aria-current="true"] {
   background: var(--raised);
-  border-color: transparent;
+  /* The raised fill marks the pick; the border keeps its edge on the sidebar fill (human, 2026-12-21). */
+  border-color: var(--border);
 }
 
 /* Muted text is too faint on the fill in light. */

@@ -53,8 +53,8 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - **The fill:** the sidebar, `.card`, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
   - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
   - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
-- A flow step and a `.card` (the Next step card, a wave board card) have the fill and a thin `--border` border. The fill alone was too faint on the page (human, 2026-12-21). Other groups on a fill have no border of their own, as a rule. These parts also keep a border:
-  - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with no border.
+- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, a `.card` (the Next step card, a wave board card), a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
+  - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with the same border.
   - The wave board's frame (`.frame`) has the fill and a border. A wave board card in it is the page color with a border.
   - An in-place panel (`.inplace`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`.card.calm`) is transparent, with a dashed outline.
@@ -130,7 +130,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - Every dialog is `Modal` (`components/Modal.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
 - **Panel:** the page color (`bg-background`) with a 1 px border and `shadow-lg`. It is `sm:max-w-lg` wide, with the stock `max-w-[calc(100%-2rem)]` below that. Nothing scrolls sideways at 375 px.
 - **Behind the panel:** a solid `bg-black/50` dim, with no blur. On the black page in dark the dim shows little, so the panel's border sets it apart.
-- **Details:** the facts (`.modal-details`) sit in a box with the fill (`--surface`) and no border.
+- **Details:** the facts (`.modal-details`) sit in a box with the fill (`--surface`) and a thin `--border` border.
 - **Footer:** no band and no top border. The buttons sit at the bottom right: Cancel first, as `variant="outline"`, and the action last, as `Button`. A removal (Remove repo, Forget this run) uses `variant="destructive-solid"`. On a phone the buttons stack, with the action on top.
 - Escape or a press outside closes the dialog. While it is busy, neither does.
 - On close, focus goes back to the control that opened the dialog. If something else already took focus, it stays there.
