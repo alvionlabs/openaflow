@@ -1,28 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, valueOf } from './token-values.ts'
+import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, over, valueOf } from './token-values.ts'
 
-// The stock shadcn `neutral` theme, our five status colors, and the old names that the old CSS still reads:
-// [light, dark]. Each old name goes with the last rule that reads it.
+// The Calm black palette (plan shadcn-look, sprint shadcn-look §2), our five status colors, and the old names that
+// the old CSS still reads: [light, dark]. Each old name goes with the last rule that reads it.
 const PALETTE: Record<string, [string, string]> = {
-  '--background': ['#ffffff', '#0a0a0a'],
-  '--foreground': ['#0a0a0a', '#fafafa'],
-  '--card': ['#ffffff', '#171717'],
-  '--card-foreground': ['#0a0a0a', '#fafafa'],
-  '--popover': ['#ffffff', '#171717'],
-  '--popover-foreground': ['#0a0a0a', '#fafafa'],
-  '--primary': ['#171717', '#e5e5e5'],
-  '--primary-foreground': ['#fafafa', '#171717'],
-  '--secondary': ['#f5f5f5', '#262626'],
-  '--secondary-foreground': ['#171717', '#fafafa'],
-  '--muted': ['#f5f5f5', '#262626'],
-  '--muted-foreground': ['#737373', '#a1a1a1'],
-  '--accent': ['#f5f5f5', '#262626'],
-  '--accent-foreground': ['#171717', '#fafafa'],
-  '--destructive': ['#e7000b', '#ff6467'],
-  '--border': ['#e5e5e5', 'rgb(255 255 255 / 10%)'],
-  '--input': ['#e5e5e5', 'rgb(255 255 255 / 15%)'],
-  '--ring': ['#a1a1a1', '#737373'],
+  '--background': ['#ffffff', '#000000'],
+  '--foreground': ['#171717', '#ededed'],
+  '--card': ['#f5f5f5', '#0f0f0f'],
+  '--card-foreground': ['#171717', '#ededed'],
+  '--popover': ['#f5f5f5', '#0f0f0f'],
+  '--popover-foreground': ['#171717', '#ededed'],
+  '--primary': ['#171717', '#ededed'],
+  '--primary-foreground': ['#ffffff', '#0a0a0a'],
+  '--secondary': ['#ebebeb', '#1a1a1a'],
+  '--secondary-foreground': ['#171717', '#ededed'],
+  '--muted': ['#ebebeb', '#1a1a1a'],
+  '--muted-foreground': ['#636363', '#a1a1a1'],
+  '--accent': ['#e8e8e8', '#202020'],
+  '--accent-foreground': ['#171717', '#ededed'],
+  '--destructive': ['#c10007', '#ff6467'],
+  '--destructive-solid': ['#d0262f', '#d0262f'],
+  '--border': ['#e2e2e2', '#262626'],
+  '--input': ['#e2e2e2', '#262626'],
+  '--ring': ['#0068d6', '#52a8ff'],
+  '--raised': ['#ebebeb', '#1a1a1a'],
 
   '--blocked': ['#d0262f', '#ff5f5f'],
   '--needs-you': ['#b25d00', '#f5a623'],
@@ -30,28 +32,35 @@ const PALETTE: Record<string, [string, string]> = {
   '--ready': ['#1a8a45', '#3ecf72'],
   '--idle': ['#7d7d7d', '#8f8f8f'],
 
-  '--bg': ['#ffffff', '#0a0a0a'],
-  '--fg': ['#0a0a0a', '#fafafa'],
-  '--surface': ['#ffffff', '#171717'],
-  '--hover': ['#f5f5f5', '#262626'],
+  '--bg': ['#ffffff', '#000000'],
+  '--fg': ['#171717', '#ededed'],
+  '--surface': ['#f5f5f5', '#0f0f0f'],
+  '--hover': ['#e8e8e8', '#202020'],
   '--border-strong': ['#d4d4d4', '#404040'],
-  '--focus': ['#171717', '#e5e5e5'],
+  '--focus': ['#0068d6', '#52a8ff'],
   '--faint': ['#737373', '#737373'],
 }
 
-const TEXT: [text: string, ground: string][] = [
-  ...['--background', '--card', '--popover', '--muted', '--accent'].map((g): [string, string] => ['--foreground', g]),
-  ...['--background', '--card', '--popover'].map((g): [string, string] => ['--muted-foreground', g]),
+const GROUNDS = ['--background', '--card', '--popover', '--muted', '--accent']
+
+// [text, ground]: a token name, or a plain #rrggbb. The focused red menu item's ground is the red tint on the menu
+// panel: 10% in light, 20% in dark (DropdownMenu.tsx).
+const TEXT = (theme: 'light' | 'dark', v: (name: string) => string): [text: string, ground: string][] => [
+  ...GROUNDS.map((g): [string, string] => ['--foreground', g]),
+  ...GROUNDS.map((g): [string, string] => ['--muted-foreground', g]),
   ['--primary-foreground', '--primary'],
-  ['--destructive', '--background'],
-  ['--destructive', '--card'],
+  ...['--background', '--card', '--popover', '--accent'].map((g): [string, string] => ['--destructive', g]),
+  ['#ffffff', '--destructive-solid'],
+  ['--focus', '--background'],
+  ['--focus', '--card'],
+  ['--destructive', over(v('--destructive'), theme === 'light' ? 0.1 : 0.2, v('--popover'))],
 ]
 
 describe('theme', () => {
   it('palette', () => {
     for (const [i, [theme, tokens]] of THEMES.entries()) {
       const want = Object.fromEntries(Object.entries(PALETTE).map(([name, pair]) => [name, pair[i]]))
-      const got = Object.fromEntries(Object.keys(PALETTE).map((name) => [name, valueOf(tokens, name)]))
+      const got = Object.fromEntries(Object.keys(PALETTE).map((name) => [name, tokens[name] === undefined ? undefined : valueOf(tokens, name)]))
       expect(got, theme).toEqual(want)
     }
     // Only these colors: an old name goes with the last rule that reads it. Fonts, sizes, and corners are not colors.
@@ -69,8 +78,17 @@ describe('theme', () => {
 
   it('text contrast', () => {
     for (const [theme, tokens] of THEMES) {
-      const v = (name: string) => valueOf(tokens, name)
-      for (const [text, ground] of TEXT) expect(contrast(v(text), v(ground)), `${theme}: ${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+      const v = (name: string) => (name.startsWith('#') ? name : valueOf(tokens, name))
+      for (const [text, ground] of TEXT(theme, v)) expect(contrast(v(text), v(ground)), `${theme}: ${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('focus ring stands out', () => {
+    // A ring is not text: WCAG asks 3:1 against what it sits on, the page or a fill.
+    for (const [theme, tokens] of THEMES) {
+      for (const ground of ['--background', '--card']) {
+        expect(contrast(valueOf(tokens, '--ring'), valueOf(tokens, ground)), `${theme}: --ring on ${ground}`).toBeGreaterThanOrEqual(3)
+      }
     }
   })
 })

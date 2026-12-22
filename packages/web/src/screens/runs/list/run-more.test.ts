@@ -54,6 +54,10 @@ describe('the card menu', () => {
     more.focus()
     await dom.user.keyboard('{Enter}')
     await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('Remove repo'))
+    // Remove repo, with its icon before the word.
+    const item = dom.getByRole('menuitem', { name: 'Remove repo' })
+    expect(item.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+    expect(item.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
     await dom.user.keyboard('{Escape}')
     await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
     await dom.waitFor(() => expect(document.activeElement).toBe(more))
@@ -129,6 +133,13 @@ describe("the card link's accessible name", () => {
 
   it('holds name, status, then repo as plain text, with no space after an underscore', () => {
     expect(link({ title: 'Three sprints in flight', repo: 'pod_trial_mock', state: 'blocked' })).toContain('aria-label="Three sprints in flight blocked pod_trial_mock"')
+    // In the markup, the status comes right after the name, on the title row, and the repo line after it.
+    const r = { ...run('ra', 'alpha-repo', 'x'), title: 'Three sprints in flight', repo: 'pod_trial_mock', state: 'blocked' } as RunSummary
+    const dom = renderDom(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
+    const name = dom.getByText('Three sprints in flight')
+    const status = dom.getByText('blocked')
+    expect(name.nextElementSibling).toBe(status)
+    expect(status.nextElementSibling?.textContent).toBe('pod_trial_mock')
   })
 
   it('keeps an underscored name whole, and leaves out a repo line the card does not have', () => {

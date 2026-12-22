@@ -5,11 +5,16 @@
 
 /*
  * A confirm's facts (draft confirm-details-choices.html, c with b's text): a labelled list under a Details disclosure
- * that opens with the modal. No box. 8 px from the summary to the list. Labels are muted, values --fg in
+ * that opens with the modal, in a filled box. 8 px from the summary to the list. Labels are muted, values --fg in
  * --mono; both 13 px on a 20 px line, so each label sits on its value's first line.
  */
 .modal-details {
   min-width: 0;
+  padding: 12px 16px;
+  /* The fill and a thin border mark the box (human, 2026-12-21, pick 1 c). */
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
 
 .modal-details summary {

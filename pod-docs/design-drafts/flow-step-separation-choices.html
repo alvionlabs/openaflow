@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flow step separation — choices</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url("../../packages/web/public/fonts/geist-400.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url("../../packages/web/public/fonts/geist-500.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url("../../packages/web/public/fonts/geist-600.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url("../../packages/web/public/fonts/geist-mono-400.woff2") format("woff2"); }
+
+:root { color-scheme: light dark; --pg: #fafafa; --ink: #171717; --mut: #636363; --line: #e2e2e2; }
+@media (prefers-color-scheme: dark) { :root { --pg: #111; --ink: #ededed; --mut: #a1a1a1; --line: #262626; } }
+body { margin: 0; padding: 32px; background: var(--pg); color: var(--ink); font: 14px/1.5 "Geist", "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 22px; margin: 0 0 6px; }
+h2 { font-size: 17px; margin: 32px 0 4px; }
+p.lead, p.what { color: var(--mut); margin: 0 0 16px; max-width: 760px; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.opt > header { margin-bottom: 8px; }
+.opt > header b { font-size: 15px; }
+.opt > header .cap { display: block; color: var(--mut); font-size: 13px; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); margin-left: 6px; vertical-align: 2px; }
+.tag.rec { background: #0068d6; color: #fff; border-color: #0068d6; }
+.why { margin-top: 14px; color: var(--mut); }
+.reply { margin-top: 32px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; font-family: "Geist Mono", monospace; display: inline-block; }
+
+/* The product's theme, per frame. */
+.frame { border-radius: 10px; padding: 18px; margin-bottom: 10px; border: 1px solid var(--line); }
+.light { --bg: #ffffff; --fg: #171717; --muted: #636363; --surface: #f5f5f5; --raised: #ebebeb; --border: #e2e2e2; --bstrong: #d4d4d4; --faint: #737373; --blocked: #c10007; --ready: #16a34a; }
+.dark  { --bg: #000000; --fg: #ededed; --muted: #a1a1a1; --surface: #0f0f0f; --raised: #1a1a1a; --border: #262626; --bstrong: #404040; --faint: #737373; --blocked: #ff6467; --ready: #4ade80; }
+.frame.light, .frame.dark { background: var(--bg); color: var(--fg); }
+.flabel { font-size: 11px; color: var(--muted); margin-bottom: 10px; font-family: "Geist Mono", monospace; letter-spacing: .04em; }
+
+.flow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+.colh { font-family: "Geist Mono", monospace; font-size: 11px; letter-spacing: .08em; color: var(--muted); margin-bottom: 8px; }
+.step { display: grid; grid-template-columns: 16px 1fr; gap: 2px 8px; padding: 12px 14px; border-radius: 8px; border: 1px solid transparent; min-height: 56px; box-sizing: border-box; }
+.step .t { font-size: 13px; }
+.step .d { grid-column: 2; font-family: "Geist Mono", monospace; font-size: 11px; color: var(--muted); }
+.mark { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--faint); margin-top: 3px; }
+.mark.ok { border: none; color: var(--ready); font-size: 13px; line-height: 12px; margin-top: 2px; }
+.mark.no { border-color: var(--blocked); }
+.arrow { height: 22px; display: flex; justify-content: center; }
+.arrow::before { content: ""; width: 1px; background: var(--fg); }
+.next { margin-top: 18px; padding: 16px 18px; border-radius: 10px; border: 1px solid transparent; }
+.next .k { font-family: "Geist Mono", monospace; font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+.next .h { font-weight: 600; font-size: 15px; margin: 6px 0 4px; }
+.next .s { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.btn { display: inline-block; background: var(--fg); color: var(--bg); font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 6px; }
+
+/* The three options. Only the fill and border of .step and .next differ. */
+.a .step, .a .next { background: var(--surface); }
+.b .step, .b .next { background: var(--raised); }
+.c .step, .c .next { background: var(--surface); border-color: var(--border); }
+.step.blocked { border-color: var(--blocked) !important; }
+</style>
+</head>
+<body>
+<h1>Flow step separation</h1>
+<p class="lead">The flow steps and the Next step card don't stand apart enough from the page. Pick how they get more contrast. The groups still get their fill, as you asked on 2026-12-20. The values are the app's own tokens.</p>
+
+<h2>1. How the flow steps and the Next step card stand apart</h2>
+<p class="what">This decides the fill and the border of every flow step and of the Next step card, in both themes. A blocked, live, or "you" step keeps its colored border in every option.</p>
+
+<div class="cols">
+  <!-- Each option repeats the same content; only the class on .frame differs. -->
+  <section class="opt">
+    <header><b>a · Fill only</b><span class="tag">now</span><span class="cap">#f5f5f5 / #0f0f0f, no border</span></header>
+    <div class="frame light a"><div class="flabel">LIGHT</div>
+      <div class="flow">
+        <div><div class="colh">THINK</div><div class="step"><span class="mark"></span><span class="t">Research</span><span class="d">no research</span></div><div class="arrow"></div><div class="step"><span class="mark ok">✓</span><span class="t">Plan interview</span><span class="d">grilled (fast)</span></div></div>
+        <div><div class="colh">SPRINT 2 OF 3</div><div class="step"><span class="mark ok">✓</span><span class="t">Wave 2</span><span class="d">1 slice</span></div><div class="arrow"></div><div class="step blocked"><span class="mark no"></span><span class="t">Wave 3</span><span class="d">1 slice</span></div></div>
+      </div>
+      <div class="next"><div class="k">NEXT STEP</div><div class="h">Autopilot stopped</div><div class="s">The run is stopped until you answer.</div><span class="btn">Answer</span></div>
+    </div>
+    <div class="frame dark a"><div class="flabel">DARK</div>
+      <div class="flow">
+        <div><div class="colh">THINK</div><div class="step"><span class="mark"></span><span class="t">Research</span><span class="d">no research</span></div><div class="arrow"></div><div class="step"><span class="mark ok">✓</span><span class="t">Plan interview</span><span class="d">grilled (fast)</span></div></div>
+        <div><div class="colh">SPRINT 2 OF 3</div><div class="step"><span class="mark ok">✓</span><span class="t">Wave 2</span><span class="d">1 slice</span></div><div class="arrow"></div><div class="step blocked"><span class="mark no"></span><span class="t">Wave 3</span><span class="d">1 slice</span></div></div>
+      </div>
+      <div class="next"><div class="k">NEXT STEP</div><div class="h">Autopilot stopped</div><div class="s">The run is stopped until you answer.</div><span class="btn">Answer</span></div>
+    </div>
+  </section>
+
+  <section class="opt">
+    <header><b>b · Stronger fill</b><span class="cap">the raised step: #ebebeb / #1a1a1a, no border</span></header>
+    <div class="frame light b"><div class="flabel">LIGHT</div>
+      <div class="flow">
+        <div><div class="colh">THINK</div><div class="step"><span class="mark"></span><span class="t">Research</span><span class="d">no research</span></div><div class="arrow"></div><div class="step"><span class="mark ok">✓</span><span class="t">Plan interview</span><span class="d">grilled (fast)</span></div></div>
+        <div><div class="colh">SPRINT 2 OF 3</div><div class="step"><span class="mark ok">✓</span><span class="t">Wave 2</span><span class="d">1 slice</span></div><div class="arrow"></div><div class="step blocked"><span class="mark no"></span><span class="t">Wave 3</span><span class="d">1 slice</span></div></div>
+      </div>
+      <div class="next"><div class="k">NEXT STEP</div><div class="h">Autopilot stopped</div><div class="s">The run is stopped until you answer.</div><span class="btn">Answer</span></div>
+    </div>
+    <div class="frame dark b"><div class="flabel">DARK</div>
+      <div class="flow">
+        <div><div class="colh">THINK</div><div class="step"><span class="mark"></span><span class="t">Research</span><span class="d">no research</span></div><div class="arrow"></div><div class="step"><span class="mark ok">✓</span><span class="t">Plan interview</span><span class="d">grilled (fast)</span></div></div>
+        <div><div class="colh">SPRINT 2 OF 3</div><div class="step"><span class="mark ok">✓</span><span class="t">Wave 2</span><span class="d">1 slice</span></div><div class="arrow"></div><div class="step blocked"><span class="mark no"></span><span class="t">Wave 3</span><span class="d">1 slice</span></div></div>
+      </div>
+      <div class="next"><div class="k">NEXT STEP</div><div class="h">Autopilot stopped</div><div class="s">The run is stopped until you answer.</div><span class="btn">Answer</span></div>
+    </div>
+  </section>
+
+  <section class="opt">
+    <header><b>c · Fill and a border</b><span class="tag rec">recommended</span><span class="cap">#f5f5f5 + #e2e2e2 border / #0f0f0f + #262626 border</span></header>
+    <div class="frame light c"><div class="flabel">LIGHT</div>
+      <div class="flow">
+        <div><div class="colh">THINK</div><div class="step"><span class="mark"></span><span class="t">Research</span><span class="d">no research</span></div><div class="arrow"></div><div class="step"><span class="mark ok">✓</span><span class="t">Plan interview</span><span class="d">grilled (fast)</span></div></div>
+        <div><div class="colh">SPRINT 2 OF 3</div><div class="step"><span class="mark ok">✓</span><span class="t">Wave 2</span><span class="d">1 slice</span></div><div class="arrow"></div><div class="step blocked"><span class="mark no"></span><span class="t">Wave 3</span><span class="d">1 slice</span></div></div>
+      </div>
+      <div class="next"><div class="k">NEXT STEP</div><div class="h">Autopilot stopped</div><div class="s">The run is stopped until you answer.</div><span class="btn">Answer</span></div>
+    </div>
+    <div class="frame dark c"><div class="flabel">DARK</div>
+      <div class="flow">
+        <div><div class="colh">THINK</div><div class="step"><span class="mark"></span><span class="t">Research</span><span class="d">no research</span></div><div class="arrow"></div><div class="step"><span class="mark ok">✓</span><span class="t">Plan interview</span><span class="d">grilled (fast)</span></div></div>
+        <div><div class="colh">SPRINT 2 OF 3</div><div class="step"><span class="mark ok">✓</span><span class="t">Wave 2</span><span class="d">1 slice</span></div><div class="arrow"></div><div class="step blocked"><span class="mark no"></span><span class="t">Wave 3</span><span class="d">1 slice</span></div></div>
+      </div>
+      <div class="next"><div class="k">NEXT STEP</div><div class="h">Autopilot stopped</div><div class="s">The run is stopped until you answer.</div><span class="btn">Answer</span></div>
+    </div>
+  </section>
+</div>
+<p class="why">Why c: the border draws the edge in both themes, and it keeps the fill you asked for. A stronger fill (b) still blurs on the black page in dark, and it uses the gray that marks the selected card.</p>
+
+<div class="reply">Reply: 1 c</div>
+</body>
+</html>

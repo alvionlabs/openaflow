@@ -109,6 +109,7 @@
   /* Room for the title and two detail lines: padding 24 + border 2 + title 20 + gap 4, then 2 lines of 1.4 × 12 px. */
   min-height: calc(50px + 2.8 * var(--size-micro));
   padding: 12px 16px;
+  /* The fill and a thin border mark the step (human, 2026-12-21, pick 1 c); a state (live, you, blocked) colors the border below. */
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);

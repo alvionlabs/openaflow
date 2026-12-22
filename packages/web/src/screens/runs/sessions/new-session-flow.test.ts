@@ -562,3 +562,24 @@ const NO_DOCS = () => withFiles({})
 function formHtml(r: BoardRepo, bundle: Board['workflow'] | null = BUNDLE, flow = createNewSessionFlow(() => {}, { post: (() => new Promise(() => {})) as never })): string {
   return renderToStaticMarkup(createElement(WorkflowContext.Provider, { value: { repos: [r], ...(bundle ? { workflow: bundle } : {}) } }, createElement(NewSessionForm, { repoId: r.id, state: flow.state(), flow })))
 }
+
+describe('the card form keeps its own buttons', () => {
+  it('shows no dialog footer, and Start still submits once', async () => {
+    const t = { start: vi.fn(), edit: vi.fn(), openSettings: vi.fn() }
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: { kind: 'idle' }, flow: t as never }))
+    expect(document.querySelector('[data-slot="dialog-footer"]')).toBeNull()
+    expect(dom.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    await dom.user.type(dom.getByLabelText('What to build'), 'add a clock')
+    await dom.user.click(dom.getByRole('button', { name: 'New session' }))
+    expect(t.start.mock.calls).toEqual([[{ repoId: 'notes', skill: 'plan', text: 'add a clock' }]])
+  })
+
+  it('in the dialog, the footer holds Cancel before New session', async () => {
+    const t = { start: vi.fn(), edit: vi.fn(), openSettings: vi.fn() }
+    const cancel = createElement('button', { type: 'button' }, 'Cancel')
+    const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: { kind: 'idle' }, flow: t as never, inDialog: true, cancel }))
+    const footer = document.querySelector('[data-slot="dialog-footer"]')!
+    expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'New session'])
+    expect(dom.getByLabelText('What to build')).toBeTruthy()
+  })
+})

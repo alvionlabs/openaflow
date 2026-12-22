@@ -24,9 +24,12 @@
 }
 
 /*
- * Each run is its own card, as in the sidebar before plan calm-dashboard. It holds the name, the status, and the
- * repo line (the muted repo, the fix tag, and the ⋯). Every status sits in one fixed-width column, dot first, so
- * the dots share one x. The ⋯'s place is always kept, so nothing jumps when it appears.
+ * Each run is its own card, as in the sidebar before plan calm-dashboard. Its title row holds the name, the
+ * fast-forward icon while auto-continue is on, and the status at the right end; the second line holds the repo line
+ * (the muted repo, the task or fix tag, and the ⋯). Every status sits in one fixed-width column, dot first, so the
+ * dots share one x, as the run header's does. The ⋯'s place is always kept, so nothing jumps when it appears.
+ *
+ * A card is the page color with a border, on the sidebar's fill; the selected card is raised, with no border.
  *
  * The card is a named container (run-card): the sidebar is resizable while the viewport stays put, so the
  * stacked layout below follows the card, not a media query. The ⋯ and its fixed menu sit outside the container.
@@ -42,6 +45,7 @@
   padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  background: var(--bg);
   color: var(--fg);
   font-size: var(--size-dense);
   text-decoration: none;
@@ -54,8 +58,9 @@
 }
 
 .run[aria-current="true"] {
-  background: var(--hover);
-  border-color: var(--border-strong);
+  background: var(--raised);
+  /* The raised fill marks the pick; the border keeps its edge on the sidebar fill (human, 2026-12-21). */
+  border-color: var(--border);
 }
 
 /* Muted text is too faint on the fill in light. */
@@ -144,13 +149,13 @@
 }
 
 /*
- * Stacked by default: name at full width, status, then the repo line. At 256 px of content or less (a card of
- * 290 px, a sidebar of 323 px, so the default 260 px too) a two-column name is under 156 px, and a long word such
- * as `open_aflow_long_repo` would break. Above that, a word with a hyphen or an underscore breaks only there. A
- * single token over 157 px with no separator may still break mid-word just above the threshold; that limit is
- * accepted. Stacked, only a word wider than the whole line may break.
+ * The status stays on the title row down to 190 px of content: a card of 224 px, a sidebar of 257 px, so the
+ * default 260 px too, where the name keeps about 94 px (66 px beside the icon). A word with an underscore or a
+ * hyphen breaks there, and a long word with neither may break mid-word: that limit is accepted for the status on
+ * the title row. Narrower than that, the name would get under 90 px, so the card stacks: name at full width, the
+ * status, then the repo line, and only a word wider than the whole line may break.
  */
-@container run-card (max-width: 256px) {
+@container run-card (max-width: 189px) {
   .run-body {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 4px;

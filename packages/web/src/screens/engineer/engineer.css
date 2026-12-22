@@ -87,6 +87,8 @@
 }
 
 .ev-scroll {
+  /* The fill and a thin border mark the box (human, 2026-12-21, pick 1 c). */
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column-reverse;
   max-height: 22rem;

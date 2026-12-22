@@ -13,7 +13,7 @@
 /* Slice log */
 
 /*
- * One faint block per sprint (the Action log row's fill, 8 px corners, no border), 16 px apart. Padding is
+ * One faint block per sprint (the fill, a thin border, and 8 px corners), 16 px apart. Padding is
  * 12 px by 16 px: wider than tall, since the lines carry vertical air; its 16 px text inset matches the
  * tabs and the Action log. Inside: the sprint's name and state, then its waves, 8 px apart, each a
  * `Wave N` row and its slices: 20 px lines with 2 px a side (rows about 24 px, a wave 4 px above its first
@@ -23,6 +23,8 @@
 .log-group {
   min-width: 560px;
   padding: 12px 16px;
+  /* The fill and a thin border mark the box (human, 2026-12-21, pick 1 c). */
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }

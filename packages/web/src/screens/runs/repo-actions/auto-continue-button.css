@@ -1,12 +1,21 @@
 /*
- * Auto-continue's wrapper is as wide as the button, so a failed save's message wraps under it and never widens the
- * header.
+ * Auto-continue: the switch and its label on one line, as tall as the wave board link beside it (a small button,
+ * 28 px), so the two centre on one line. A failed save's message goes under them; the wrapper is as wide as the
+ * switch and label, so the message wraps there and never widens the row.
  */
 .auto-toggle {
   display: inline-flex;
   flex-direction: column;
   gap: 4px;
   width: min-content;
+}
+
+.auto-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  white-space: nowrap;
 }
 
 .auto-continue-error {
