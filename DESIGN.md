@@ -6,11 +6,69 @@ Read this before any UI change. It holds all design rules.
 
 - Center the main content column in the space beside the sidebar: give it a max-width and `margin-inline: auto`, so the empty space splits evenly on both sides. Never let a capped column hug the left edge with a large empty area on the right.
 - Pick the cap by content type: screen 1 uses one shared column as wide as the run flow (about 1120 px max), with text inside cards capped near 72ch; the wave board may use the full width.
-- When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns. The other screens still have viewport rules until the next sprint of plan `shadcn-layouts`.
+- When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
 - Sidebar run items are separate cards with a small gap, not one bordered box with divider rows.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
-- The run screen's layout follows named containers, not the viewport, because the sidebar resizes while the window doesn't: `@container/app` is the page, `@container/main` is the main column, and `@container/card` is a sidebar card's link. Take a stock Tailwind size first ([sizes](pod-docs/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults)).
 - Under 384 px of main column (`@sm/main`), the flow folds to one line that names the current step.
+- Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
+- When the viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
+- Every width rule follows a named container, never the window. See **Tailwind**.
+
+## Tailwind
+
+Every screen is Tailwind classes in its markup. No screen has a CSS file of its own.
+
+### Classes
+
+- Write the layout as classes on the element. Take a stock size first. A value of your own, such as `max-w-[72ch]`, needs a reason. 13 px text is `text-[0.8125rem]`, because Tailwind has no stock 13 px size.
+- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `Inplace`, and `ModalAlert`.
+- Never use `@apply`. It hides the styles in a CSS file again.
+- Write each class name whole, in a `.tsx` file. Tailwind reads the source as text, so it can't see a name built from parts, such as `bg-${state}`. Map each state to a whole class string.
+- Name a constant that holds classes `*Class`. The lint finds it by that name.
+- Join classes with `cn()`. When two classes clash, the last one wins. Without `cn()`, the wrong one can win.
+- Give each heading its own size with a class. The base rules set none.
+- Tests find a part by its role, its name, or its words, else by `data-slot`. Never find a part by its class.
+
+### Named containers
+
+A layout follows a named container, not the window, because the sidebar resizes while the window doesn't.
+
+| Container | What it is | Sizes in use |
+|-----------|------------|--------------|
+| `@container/app` | The page | 768 px (`@3xl/app`): the sidebar goes on top, and the viewer shows its dropdown. 448 px (`@md/app`): less padding |
+| `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`), 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
+| `@container/card` | A sidebar card's link | 190 px (`@card-row/card`): the status goes under the name |
+
+- Take a stock Tailwind size first. Add a `--container-*` size in `theme/index.css` only where no stock size works, and name it for its use. `card-row` is the only one.
+- Never use a viewport width query: no `sm:`, `md:`, or `max-lg:` class, no `@media` on a width, and no `matchMedia` on a width. Only the classes of the stock parts in `components/ui` keep theirs. `prefers-color-scheme`, `prefers-reduced-motion`, and `hover` queries are fine.
+- An element can't query itself. So the padding of the main column reads `app`, not `main`.
+- Put a container on a block that stretches, or give it a width. A container that takes its width from its content collapses to 0.
+- A dialog renders outside `app` and `main`, so it can't use them.
+- When code needs the same switch as the classes, measure the same container with a `ResizeObserver` (`Flow.tsx`, `ViewerScreen.tsx`). Keep the number beside the classes.
+
+The reason for each size is in `decisions.md`: [the run screen](pod-docs/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults) and [the other screens](pod-docs/decisions.md#2026-12-22--the-other-screens-on-classes-and-the-end-of-the-old-layer-human-with-agent-defaults).
+
+### Plain CSS
+
+Plain CSS is only for what a class can't express. This is the whole list:
+
+- `theme/index.css`: the theme's names, the layers, the element rules (page, headings, links, focus ring, reduced motion), and the keyframes.
+- `theme/tokens.css` and `theme/fonts.css`: the values and the fonts.
+- `theme/plain/connectors.css`: the lines of the flow and of the wave board.
+- `theme/plain/terminal.css`: xterm's own elements.
+
+Rules for these files:
+
+- A plain rule finds its part by `data-slot`, and its colors come from `var(--token)`.
+- Import a `theme/plain/` file from the component that needs it, never from `index.css`. An `@import` there gets no layer, so the file would beat every class.
+- The layers, lowest first, are `theme`, `base`, `plain`, `components`, and `utilities`. So a class always beats plain CSS and an element rule.
+- A new CSS file anywhere fails `css-files.test.ts`. If you need one, change that test and this list together.
+
+### What the checks catch
+
+- `pnpm lint` fails on a class that Tailwind doesn't know, on two classes that conflict, on a duplicate, and on a wrong order. A class that only a CSS file styles counts as unknown. `pnpm exec oxlint --fix` puts classes in order.
+- The lint does not see classes in an array that you join by hand, or a conflict between two strings of one `cn()` call. Check those by eye.
+- `css-files.test.ts` fails on a new CSS file, `@apply`, a viewport width query, and an old color name.
 
 ## Components
 
@@ -38,16 +96,16 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 | Role | Names | Light | Dark |
 |------|-------|-------|------|
-| Page | `--background`, `--bg` | `#ffffff` | `#000000` |
-| Fill | `--card`, `--popover`, `--surface` | `#f5f5f5` | `#0f0f0f` |
-| Raised fill | `--raised`, `--secondary`, `--muted` | `#ebebeb` | `#1a1a1a` |
-| Hover | `--accent`, `--hover` | `#e8e8e8` | `#202020` |
+| Page | `--background` | `#ffffff` | `#000000` |
+| Fill | `--card`, `--popover` | `#f5f5f5` | `#0f0f0f` |
+| Raised fill (`bg-raised`) | `--secondary`, `--muted` | `#ebebeb` | `#1a1a1a` |
+| Hover (`bg-hover`) | `--accent` | `#e8e8e8` | `#202020` |
 | Border | `--border`, `--input` | `#e2e2e2` | `#262626` |
-| Strong line | `--line`, `--border-strong` | `#d4d4d4` | `#404040` |
-| Text | `--foreground`, `--fg`, each `*-foreground` of a fill | `#171717` | `#ededed` |
+| Strong line | `--line` | `#d4d4d4` | `#404040` |
+| Text | `--foreground`, each `*-foreground` of a fill | `#171717` | `#ededed` |
 | Muted text | `--muted-foreground` | `#636363` | `#a1a1a1` |
 | Primary button | `--primary` / `--primary-foreground` | `#171717` / `#ffffff` | `#ededed` / `#0a0a0a` |
-| Focus ring | `--ring`, `--focus` | `#0068d6` | `#52a8ff` |
+| Focus ring, and the link hover | `--ring` | `#0068d6` | `#52a8ff` |
 | Red text | `--destructive` | `#c10007` | `#ff6467` |
 | Solid red button | `--destructive-solid` | `#d0262f` | `#d0262f` |
 
@@ -55,14 +113,14 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - **The fill:** the sidebar, the `Card` component, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
   - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
   - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
-- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card (`.card`), a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
+- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
   - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with the same border.
-  - The wave board's frame (`.frame`) has the fill and a border. A wave board card in it is the page color with a border.
+  - The wave board's frame has the fill and a border. A wave board card in it is the page color with a border. The open card has the hover fill and a border in the text color.
   - An in-place panel (`Inplace`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`Card` with `calm`) is transparent, with a dashed outline.
   - A flow step that is live, waits on you, or is blocked has its border in its status color.
 - Tailwind names for our own colors: `raised`, `hover`, `line`, `faint`, `destructive-solid`, and the five status names `blocked`, `needs-you`, `running`, `ready`, and `idle` (`bg-raised`, `border-line`, and so on).
-- New code uses only shadcn's names and those. `--bg`, `--fg`, `--surface`, `--raised`, `--hover`, `--focus`, `--faint`, and `--border-strong` are old names: only the CSS of the screens that have not moved reads them. The class `bg-surface` is old too: use `bg-card`.
+- Use only shadcn's names and those. One color has one name. The names from before shadcn are gone, and `css-files.test.ts` fails on them.
 - The five status colors (`--blocked`, `--needs-you`, `--running`, `--ready`, `--idle`) color dots and marks, never text. Red text is `--destructive`.
 - When a `Switch` is on, it fills with `--ring`, the blue. This applies to every switch.
 - Scripts read some values outside the CSS: `--card`, `--foreground`, `--ring`, and `--line` (the terminal), and the dark `--needs-you` (the tray icon). Keep each one a plain `#rrggbb`, and keep the shape of the `[data-theme="dark"] {` block. Both dark blocks hold the same values.
@@ -70,7 +128,8 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 ### Focus
 
 - Every button, field, tab, toggle, switch, select trigger, link, and card shows a 2 px ring in `--ring` with a 2 px gap, on `:focus-visible` only. A mouse click shows no ring.
-- In `components/ui`, the ring is `focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring`. Never use the stock `ring-3 ring-ring/50` halo. The old CSS reads `--focus`, which is the same blue.
+- In `components/ui`, the ring is `focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring`. Never use the stock `ring-3 ring-ring/50` halo.
+- Everywhere else, such as a link or a wave board card, the ring comes from the `:focus-visible` rule in `theme/index.css`. Add no ring class there.
 - A field with `aria-invalid` keeps the stock red border and red ring.
 - A menu item that has keyboard focus shows only the hover fill, with no ring. The ⋯ button shows the ring.
 - The theme segment that has keyboard focus is the one menu item with a ring: the blue 2 px ring, drawn inside the segment (`-outline-offset-2`, on `:focus-visible:not(:hover)`). The hover fill and the raised fill of the pick look almost the same, so a fill alone could not show the focus.
@@ -148,10 +207,10 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - `--primary-foreground` on `--primary`.
   - `--destructive` on `--background`, `--card`, `--popover`, and `--accent`, and on the focused red menu item: 10% `--destructive` over `--popover` in light, 20% in dark.
   - White on `--destructive-solid`.
-  - `--focus` on `--background` and `--card` (the link hover).
+  - `--ring` on `--background` and `--card` (the link hover).
 - The focus ring (`--ring`) reaches 3:1 on `--background` and `--card`.
 - Light red text is `#c10007`, not the stock `#e7000b`: the stock red is about 4.38:1 on the light fill. The solid red button is `#d0262f` with white text in both themes (about 5.2:1), because white on the dark stock red is about 2.9:1. Both are agent defaults ([decision](pod-docs/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
-- Before you add a color or raise a fill, add its pairs to `contrast.test.ts`. The test does not see colors that the old CSS mixes itself: check those in the page.
+- Before you add a color or raise a fill, add its pairs to `contrast.test.ts`. The test does not see a color that a class mixes, such as the tint of the urgent banner: check it in the page.
 
 ### Accepted misfits
 
