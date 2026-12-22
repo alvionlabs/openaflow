@@ -157,7 +157,8 @@ export type Focusable = { focus(): void }
 export type FocusRoot = { querySelector(selector: string): Focusable | null }
 /** The card's primary button: ReplyPanel's `PRIMARY_MARK` (`data-primary`), which NextStepCard puts on its own primary too. */
 export const FOCUS_PRIMARY = 'button[data-primary]:not(:disabled)'
-export const FOCUS_TITLE = '.next-title'
+/** The card's title, by its hook. */
+export const FOCUS_TITLE = '[data-slot="next-title"]'
 
 /**
  * After the merge panel closes: the card's primary button (Continue, once the Board moved on), else its title. Only

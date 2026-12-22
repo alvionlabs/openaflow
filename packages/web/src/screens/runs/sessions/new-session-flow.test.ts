@@ -25,7 +25,7 @@ import {
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderDom } from '../../../../test/dom.ts'
-import { buttonsIn, primaryIn } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import { NewSessionForm, WorkflowContext } from './NewSessionForm.tsx'
 
@@ -239,7 +239,8 @@ describe('new session flow', () => {
     const html = renderToStaticMarkup(createElement(NewSessionForm, { repoId: 'notes', state: t.flow.state(), flow: t.flow }))
     expect(html).toContain("The session didn&#x27;t start")
     expect(html).toContain('Your run wrapper failed:')
-    expect(html).toContain('<code class="mono wrapper-error-code">exit 3: bad option</code>')
+    const alert = elementsIn(html, 'div').find((e) => e.attrs['role'] === 'alert')!
+    expect(elementsIn(alert.html, 'code').map((c) => c.text)).toEqual(['exit 3: bad option'])
     expect(html).toContain('Open settings')
     expect(html).toContain('role="alert"')
 
@@ -443,11 +444,10 @@ describe('new session flow', () => {
     expect(setupWarning(undefined)).toBeUndefined()
     // The form: the muted line inside the offer, after Set up; none for a repo with no docs.
     const legacy = formHtml(LEGACY())
-    expect(legacy).toContain(`<p class="ns-workflow-warning">${PODDOCS_WARNING}</p>`)
+    expect(elementsIn(legacy, 'p').filter((p) => p.text === PODDOCS_WARNING)).toHaveLength(1)
     expect(legacy.indexOf(PODDOCS_WARNING)).toBeGreaterThan(legacy.indexOf('Set up</button>'))
-    expect(legacy.indexOf(PODDOCS_WARNING)).toBeLessThan(legacy.indexOf('ns-actions'))
+    expect(legacy.indexOf(PODDOCS_WARNING)).toBeLessThan(legacy.search(/New session<\/button>/))
     expect(formHtml(NO_DOCS())).not.toContain(PODDOCS_WARNING)
-    expect(formHtml(NO_DOCS())).not.toContain('ns-workflow-warning')
   })
 
   it('setup offer', async () => {
@@ -462,7 +462,8 @@ describe('new session flow', () => {
     // The form: the line (.openaflow/ in mono) and Set up, and New session stays on.
     for (const r of [LEGACY(), NO_DOCS()]) {
       const html = formHtml(r)
-      expect(html).toContain('Create <code class="mono">.openaflow/</code> in this repo?')
+      expect(elementsIn(html, 'p').map((p) => p.text)).toContain('Create .openaflow/ in this repo?')
+      expect(elementsIn(html, 'code').map((c) => c.text)).toContain('.openaflow/')
       expect(buttonsIn(html).map((b) => b.name)).toContain('Set up')
       expect(buttonsIn(html).find((b) => b.name === 'New session')!.attrs).toMatchObject({ type: 'submit' })
       expect(buttonsIn(html).some((b) => 'disabled' in b.attrs)).toBe(false)

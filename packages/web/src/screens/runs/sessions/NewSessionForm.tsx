@@ -55,7 +55,7 @@ export function useNewSession(repo: BoardRepo): [NewSessionState, NewSessionFlow
  */
 export function WrapperErrorBox({ title, wrapper, onOpenSettings, id }: { title: string; wrapper: WrapperError; onOpenSettings(): void; id?: string }) {
   return (
-    <div id={id} className="modal-alert wrapper-error" role="alert">
+    <div id={id} className="modal-alert" role="alert">
       <CircleAlert className="size-4" />
       <div className="wrapper-error-body">
         <p className="modal-alert-text">
@@ -188,7 +188,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
         <Input
           ref={field}
           id={textId}
-          className="ns-text font-mono"
+          className="font-mono"
           type="text"
           autoComplete="off"
           maxLength={TEXT_MAX}

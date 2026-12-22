@@ -167,7 +167,7 @@ describe('sections per build and platform', () => {
     failedLoad.resolve({ ok: false, message: "Couldn't load settings. Please try again" })
     await vi.waitFor(() => expect(flow.state().kind).toBe('failed'))
     const page = html(flow.state())
-    expect(page).toMatch(/class="modal-alert" role="alert"[\s\S]*Couldn&#x27;t load settings. Please try again/)
+    expect(page).toMatch(/<div[^>]*role="alert"[\s\S]*Couldn&#x27;t load settings. Please try again/)
     expect(page).toMatch(/<button[^>]*>Try again<\/button>/)
     load.mockImplementation(async () => ({ ok: true, view: LINUX }))
     flow.retry()
@@ -197,7 +197,7 @@ describe('sections per build and platform', () => {
     await vi.waitFor(() => expect(flow.state().kind).toBe('failed'))
     const page = html(flow.state())
     expect(text(page)).toContain('Reload, then try again')
-    expect(page).toMatch(/class="modal-alert" role="alert"/)
+    expect(page).toMatch(/<div[^>]*data-slot="modal-alert"/)
     // Back is the page's only button: no Reload, and no Try again, which would send the same stale token.
     expect(page.match(/<button/g)).toHaveLength(1)
     expect(page).toMatch(/<button[^>]*>Back<\/button>/)

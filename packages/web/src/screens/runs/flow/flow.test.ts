@@ -1,0 +1,351 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildFlow, buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { loadFixture } from '@openaflow/model/testing'
+import { renderDom } from '../../../../test/dom.ts'
+import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
+import { hashFor, type View } from '../../../selection.ts'
+import { RunsScreen } from '../RunsScreen.tsx'
+import { TYPED } from '../sessions/new-session-flow.ts'
+import { Flow } from './Flow.tsx'
+import { flowColumns, flowEdges } from './plan-view.ts'
+
+// chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
+const NOW = Date.UTC(2026, 9, 20, 12)
+const PLAN = 'sparring-ladder'
+const QUEUE = 'pod-docs/handoff-queue.md'
+const LADDER = 'pod-docs/sprints/ladder.md'
+
+type Files = Record<string, string>
+type Edit = (files: Files) => void
+
+const entry = (type: string, route: string, fields: string, body: string) => `- \`[2026-10-19 · ${type} · ${route}${fields ? ` · ${fields}` : ''}]\` ${body} **Resolution:** pending`
+
+const onlyQueue = (...lines: string[]): Edit => (f) => {
+  f[QUEUE] = ['# Handoff Queue', '', ...lines, ''].join('\n')
+}
+const manual: Edit = (f) => {
+  for (const doc of ['pod-docs/plans/sparring-ladder.md', LADDER]) f[doc] = f[doc]!.replace(/^<!-- autopilot-run.*-->\r?\n/m, '')
+}
+const t1Pushed: Edit = (f) => {
+  f[LADDER] = f[LADDER]!.replace('| ladder-T1 | — | pending | — |', '| ladder-T1 | #78 | pushed | medium |')
+}
+/** Three sprints: `warmup` done (two merged waves), `ladder` current as in the fixture, `rematch` named but not drafted. */
+const threeSprints: Edit = (f) => {
+  const plan = 'pod-docs/plans/sparring-ladder.md'
+  f[plan] = f[plan]!.replace(/^(\| ladder \|.*\| active \| )— \|$/m, (_row, head: string) =>
+    ['| warmup | Warm up | done | — |', `${head}warmup |`, '| rematch | Rematch | planned | ladder |'].join('\n'),
+  )
+  f['pod-docs/sprints/warmup.md'] = [
+    '# Sprint: Warm up',
+    '',
+    '_From plan: pod-docs/plans/sparring-ladder.md · Slug: warmup · Status: done · Generated: 2026-10-17_',
+    '',
+    '## Status board',
+    '',
+    '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |',
+    '|------|-------|-------|--------|----|--------|------------|------------|',
+    '| 1 | A1 | First | warmup-A1 | #70 | merged | high | — |',
+    '| 2 | B1 | Second | warmup-B1 | #71 | merged | high | A1 |',
+    '',
+  ].join('\n')
+}
+const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = {}): PrStatus => ({ number, state, checks: 'pass', checkedAt: NOW, ...over })
+
+function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
+  const files = loadFixture('chess-web')
+  for (const e of edits) e(files)
+  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+}
+/** T1's engineer at work, so wave 3 runs. */
+const T1_WORKS = { id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: false, sprint: 'ladder', slice: 'T1', startedAt: NOW - 10 * 60_000, lastAt: NOW - 60_000 }
+const boardOf = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos, actions: [] })
+
+type Render = { repo: BoardRepo; run?: RunSummary; plan?: string; view?: View }
+
+/** The screen's markup for a Board of `repo`, its run picked by plan (or given), with all tabs closed. */
+function render({ repo, run, plan = PLAN, view = 'pipeline' }: Render): { html: string; run: RunSummary } {
+  const board = boardOf(repo)
+  const runs = listRuns(board, NOW)
+  const selected = run ?? runs.find((r) => r.plan === plan)
+  if (!selected) throw new Error(`no run ${plan}`)
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+  return { html: renderToStaticMarkup(createElement(RunsScreen, { board, stream: 'live', runs, selected, view, slice: undefined, now: NOW, storage })), run: selected }
+}
+
+/** The Next step card. */
+const cardOf = (html: string): Part => partIn(html, 'next-step')
+const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
+
+/** Renders with `window.openaflow` on the page, as the desktop app's preload puts it. */
+function onPage<T>(openaflow: object, fn: () => T): T {
+  const page = window as { openaflow?: unknown }
+  page.openaflow = openaflow
+  try {
+    return fn()
+  } finally {
+    delete page.openaflow
+  }
+}
+const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.source, 'g'))].length
+
+const headerOf = (html: string): string => elementsIn(html, 'header')[0]?.html ?? ''
+
+/** The flow: its columns' captions, and each step card with the state its data attributes give. */
+function flowOf(html: string) {
+  const flow = elementsIn(html, 'section').find((e) => e.attrs['aria-label'] === 'Run flow')
+  if (!flow) throw new Error('no flow')
+  const cards = partsIn(flow.html, 'flow-step').map((e) => ({
+    state: e.attrs['data-state'],
+    highlight: 'data-highlight' in e.attrs,
+    dim: 'data-dim' in e.attrs,
+    markup: e.html,
+    text: e.text,
+  }))
+  return { markup: flow.html, captions: elementsIn(flow.html, 'h2').map((e) => e.text), grid: partIn(flow.html, 'flow-grid').attrs['style'], cards }
+}
+type Step = ReturnType<typeof flowOf>['cards'][number]
+const lookOf = (step: Step) => ({ state: step.state, highlight: step.highlight, dim: step.dim })
+
+afterEach(() => void vi.restoreAllMocks())
+
+describe('run flow', () => {
+  it('shows the plan as columns of step cards with arrows between them', () => {
+    // /pod:code run, T1 pushed and PR #78 open: wave 3 is handed back to you.
+    const { html, run } = render({ repo: chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }) })
+    const flow = flowOf(html)
+    expect(flow.captions).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
+    // No arrow icons: an SVG layer draws the path between the cards (filled in from the page's layout).
+    expect(partIn(flow.markup, 'flow-lines')).toMatchObject({ tag: 'svg', attrs: { 'aria-hidden': 'true' } })
+    // A grid: one row of headings, then row i holds every column's i-th card (3 at most here: the sprint's waves).
+    expect(flow.grid).toBe('--flow-cols:5;--flow-rows:3')
+    const labels = ['Research', 'Plan interview', 'Look picked', 'Replied go', 'Wave 1', 'Wave 2', 'Wave 3', 'Final review', 'Fix pass', 'Final PR']
+    expect(flow.cards).toHaveLength(labels.length)
+    flow.cards.forEach((c, i) => expect(c.text.startsWith(labels[i]!), c.text).toBe(true))
+    // Each card: its label, its muted detail line, an SVG mark, and its state word for screen readers.
+    expect(flow.cards[6]!.text).toBe('Wave 3 (needs you) PR #78 · you merge')
+    for (const c of flow.cards) {
+      expect(elementsIn(c.markup, 'svg'), c.text).toHaveLength(1)
+      expect(c.text).toMatch(/ \([a-z ]+\) ./)
+    }
+    expect(text(flow.markup)).not.toMatch(/[✓●○→•]/)
+    // The step that needs you has the highlighted border; waiting ones are dim; done ones neither.
+    expect(lookOf(flow.cards[6]!)).toEqual({ state: 'you', highlight: true, dim: false })
+    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: true })
+    // Plan interview is done: neither. Research (no report in the fixture) is skipped: dim.
+    expect(lookOf(flow.cards[1]!)).toEqual({ state: 'done', highlight: false, dim: false })
+    expect(lookOf(flow.cards[0]!)).toEqual({ state: 'skipped', highlight: false, dim: true })
+    // With T1's engineer at work, wave 3 is live: highlighted.
+    const busy = flowOf(render({ repo: chess([onlyQueue(), manual], { agents: [T1_WORKS] }) }).html)
+    expect(lookOf(busy.cards.find((c) => c.text.startsWith('Wave 3'))!)).toEqual({ state: 'live', highlight: true, dim: false })
+    // No Merge in the flow: the Next step card holds the one Merge for this PR.
+    expect(flow.markup).not.toMatch(/>Merge<|merge-pr-/)
+    expect(count(flow.markup, /<button/)).toBe(1)
+    expect(count(html, /id="merge-pr-78"/)).toBe(1)
+    // The fold line for phones: the current step, with its mark, closed at start.
+    const [fold] = buttonsIn(flow.markup)
+    expect(fold!.text).toContain('Wave 3 · PR #78 · you merge')
+    expect(fold!.html).toContain('<svg')
+    expect(fold!.attrs['aria-expanded']).toBe('false')
+    // The wave board link sits in the header's progress row (see its own tests); not in the flow.
+    expect(flow.markup).not.toMatch(/Open the wave board/)
+    expect(headerOf(html)).toContain(`href="${hashFor(run, 'board')}"`)
+  })
+
+  it('several sprints stack in one Sprint column: five columns whatever the sprint count', () => {
+    const flow = flowOf(render({ repo: chess([onlyQueue(), threeSprints]) }).html)
+    expect(flow.captions).toEqual(['Think', 'You', 'Sprint 2 of 3', 'Check', 'Ship'])
+    // The Sprint column is the tallest: warmup, three waves, rematch.
+    expect(flow.grid).toBe('--flow-cols:5;--flow-rows:5')
+    const labels = ['Research', 'Plan interview', 'Look picked', 'warmup', 'Wave 1', 'Wave 2', 'Wave 3', 'rematch', 'Final review', 'Fix pass', 'Final PR']
+    expect(flow.cards).toHaveLength(labels.length)
+    flow.cards.forEach((c, i) => expect(c.text.startsWith(labels[i]!), c.text).toBe(true))
+    // The finished sprint folds to one done card; the future one is one dim waiting card.
+    expect(lookOf(flow.cards[3]!)).toEqual({ state: 'done', highlight: false, dim: false })
+    expect(flow.cards[3]!.text).toMatch(/2 waves/)
+    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: true })
+  })
+
+  it('an autopilot run has no Go card; its wave runs (highlighted) only while its own engineer works', () => {
+    const flow = flowOf(render({ repo: chess([onlyQueue()]) }).html)
+    expect(flow.captions).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
+    expect(flow.cards.some((c) => c.text.startsWith('Replied go'))).toBe(false)
+    // Nothing runs and nothing asks: the wave in progress waits, dim.
+    const idle = flow.cards.find((c) => c.text.startsWith('Wave 3'))!
+    expect(lookOf(idle)).toEqual({ state: 'wait', highlight: false, dim: true })
+    expect(idle.text).toMatch(/waiting/)
+    // Autopilot merging T1's pushed PR #78: the run is running, so is the wave (highlighted), with no engineer.
+    const pod = { id: 'e', session: 's', type: 'pod:engineer', tokens: 0, ended: true, plan: 'sparring-ladder', lastAt: NOW - 10 * 60_000 }
+    const merging = flowOf(render({ repo: chess([onlyQueue(), t1Pushed], { agents: [pod] }) }).html).cards.find((c) => c.text.startsWith('Wave 3'))!
+    expect(lookOf(merging)).toEqual({ state: 'live', highlight: true, dim: false })
+    expect(merging.text).toMatch(/running/)
+    // T1's engineer at work: running, highlighted.
+    const busy = flowOf(render({ repo: chess([onlyQueue()], { agents: [T1_WORKS] }) }).html).cards.find((c) => c.text.startsWith('Wave 3'))!
+    expect(lookOf(busy)).toEqual({ state: 'live', highlight: true, dim: false })
+    expect(busy.text).toMatch(/running/)
+  })
+
+  it('the lines say which steps you walked and which are only a detour', async () => {
+    // jsdom lays nothing out: every box is 100 by 40, so each edge gets its two paths.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40))
+    // Flow's columns: a done step, then a waiting one, then the fix pass that runs only when the review fails.
+    const stages = buildFlow(chess([onlyQueue(), manual]), PLAN, NOW)!
+    const edges = flowEdges(flowColumns(stages))
+    const { container } = renderDom(createElement(Flow, { stages }))
+    const paths = [...container.querySelectorAll('[data-slot="flow-lines"] path')]
+    expect(paths).toHaveLength(2 * edges.length)
+    const having = (mark: string) => paths.filter((p) => p.hasAttribute(mark)).length
+    // A walked line marks its head too; a dashed one is dashed on the line only.
+    expect(edges.some((e) => e.walked) && edges.some((e) => !e.walked) && edges.some((e) => e.dashed)).toBe(true)
+    expect(having('data-walked')).toBe(2 * edges.filter((e) => e.walked).length)
+    expect(having('data-dashed')).toBe(edges.filter((e) => e.dashed).length)
+    // Walked lines come last, so they sit on top.
+    expect(paths.at(-1)!.hasAttribute('data-walked')).toBe(true)
+    expect(paths[0]!.hasAttribute('data-walked')).toBe(false)
+  })
+
+  it('a fix run shows Build, Review and Ship, with no wave board link', () => {
+    const name = 'fix-scroll'
+    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
+    const { html } = render({ repo: chess([], { claims: [claim] }), plan: name })
+    const flow = flowOf(html)
+    expect(flow.captions).toEqual(['Build', 'Review', 'Ship'])
+    expect(flow.grid).toBe('--flow-cols:3;--flow-rows:2')
+    expect(flow.markup).not.toMatch(/Open the wave board/)
+    expect(headerOf(html)).not.toMatch(/Open the wave board/)
+    // A fix run folds too: its first waiting step.
+    expect(buttonsIn(flow.markup)[0]!.text).toContain('Engineer · not started')
+    expect(html.indexOf('aria-label="Run flow"')).toBeLessThan(html.indexOf('data-slot="next-step"'))
+  })
+
+  it('stays off the wave board view', () => {
+    const { html } = render({ repo: chess(), view: 'board' })
+    expect(html).not.toMatch(/aria-label="Run flow"/)
+    // The board view has Back to the run, not a link to itself.
+    expect(headerOf(html)).not.toMatch(/Open the wave board/)
+  })
+
+  it('an autopilot gate halt reads as a plain sentence with its PR as a link', () => {
+    const url = 'https://github.com/o/r/pull/9'
+    const halt = entry('BLOCKED', 'orchestrator → human', `plan: ${PLAN}`, `gate 3 auto-merge-fail: wave PR ${url} has no passing CI`)
+    const { html } = render({ repo: chess([onlyQueue(halt)]) })
+    const card = cardOf(html)
+    const title = partIn(card.html, 'next-title')
+    expect([title.tag, title.text]).toEqual(['h2', "Autopilot stopped: wave PR #9 couldn't merge"])
+    expect(elementsIn(title.html, 'a').map((a) => [a.text, a.attrs['href']])).toEqual([['PR #9', url]])
+    expect(card.text).not.toMatch(/auto-merge-fail/)
+  })
+})
+
+// Hosted sessions (terminal-tab N1): what the card draws in the desktop app (a terminal bridge on the page) and in the
+// browser build (none).
+describe('hosted cards', () => {
+  const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve() }, fn)
+  const session = (over: Partial<HostedSession> = {}): HostedSession => ({
+    marker: '7f3c9a12-0000-4000-8000-00000000abcd',
+    sessionId: 'sess-x',
+    liveSession: 'sess-x',
+    sessions: ['sess-x'],
+    skill: 'plan',
+    startedAt: NOW - 120_000,
+    state: 'live',
+    hooked: true,
+    prompted: true,
+    ...over,
+  })
+  const files = { 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/handoff-queue.md': '' }
+  const bare = (extra: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
+  const rowOf = (repo: BoardRepo) => listRuns(boardOf(repo), NOW).find((r) => r.plan === undefined)!
+
+  it('the start card: the form in the desktop app, the desktop note in the browser', () => {
+    const repo = bare()
+    const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
+    expect(desk.attrs).not.toHaveProperty('data-calm')
+    expect(desk.text).toMatch(/No active plan/)
+    expect(desk.text).toMatch(/Pick what to start, then describe it\./)
+    expect(elementsIn(desk.html, 'form')).toHaveLength(1)
+    expect(desk.html).toMatch(/role="combobox"/)
+    expect(desk.text).toMatch(/Start with/)
+    expect(desk.text).toMatch(/What to build/)
+    expect(desk.html).toMatch(/maxLength="2000"/)
+    expect(desk.html).not.toMatch(/autofocus/i)
+    expect(primaryIn(desk.html)).toEqual(['New session'])
+
+    const web = cardOf(render({ repo, run: rowOf(repo) }).html)
+    expect(web.text).toMatch(/Open the desktop app to start a session\./)
+    expect(web.html).not.toMatch(/<form|<button/)
+  })
+
+  it('an entry card shows its status, then its kind, each as a dot and word', () => {
+    const decision = entry('PENDING', 'engineer → human', `plan: ${PLAN}`, 'decision: pick the port. Value in use: 3000.')
+    const card = cardOf(render({ repo: chess([onlyQueue(decision), manual]) }).html)
+    expect(statusesIn(card.html)).toEqual([{ word: 'Idle', tone: 's-idle' }, { word: 'decision', tone: 's-run' }])
+  })
+
+  it('the waiting card: Open terminal in the desktop app, the desktop note in the browser', () => {
+    const repo = bare({ hosted: [session({ hooked: false, prompted: false })] })
+    const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
+    expect(desk.text).toMatch(/Claude waits for you in the terminal/)
+    expect(desk.text).toMatch(/It may ask you to trust this folder or to sign in\. The app never answers for you\./)
+    expect(desk.text).toMatch(/Needs you/)
+    expect(primaryIn(desk.html)).toEqual(['Open terminal'])
+
+    const web = cardOf(render({ repo, run: rowOf(repo) }).html)
+    expect(web.text).toMatch(/Open the desktop app to use the terminal\./)
+    expect(web.html).not.toMatch(/<button/)
+  })
+
+  it('the running card: Open terminal in the desktop app, the desktop note in the browser', () => {
+    for (const state of ['starting', 'live'] as const) {
+      const repo = bare({ hosted: [session({ state, prompted: false })] })
+      const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
+      expect(desk.attrs, state).not.toHaveProperty('data-calm')
+      expect(desk.text).toContain("A session runs in this repo's terminal")
+      expect(desk.text).toMatch(/It started with \/pod:plan \./)
+      expect(elementsIn(desk.html, 'code').map((c) => c.text)).toEqual(['/pod:plan'])
+      expect(desk.text).toMatch(/Running/)
+      expect(desk.text).not.toMatch(/Nothing to do|No active plan/)
+      expect(primaryIn(desk.html)).toEqual(['Open terminal'])
+
+      const web = cardOf(render({ repo, run: rowOf(repo) }).html)
+      expect(web.text).toContain("A session runs in this repo's terminal")
+      expect(web.text).toMatch(/Open the desktop app to use the terminal\./)
+      expect(web.html).not.toMatch(/<button/)
+    }
+  })
+
+  it("a hosted run's reply: the word in code and Open terminal, no Continue, Copy or Run it yourself", () => {
+    const eng = { id: 'e1', session: 'sess-1', type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 3_600_000, lastAt: NOW - 2_400_000 }
+    const outside = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [eng] })
+    // Outside the app: today's Continue.
+    expect(primaryIn(cardOf(inDesktop(() => render({ repo: outside }).html)).html)).toEqual(['Continue'])
+
+    const hosted = { ...outside, hosted: [session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'] })] }
+    const desk = cardOf(inDesktop(() => render({ repo: hosted }).html))
+    expect(desk.text).toMatch(/Send continue/)
+    expect(desk.text).toMatch(/Open the terminal and type continue \./)
+    expect(elementsIn(desk.html, 'code').map((c) => c.text)).toEqual(['continue'])
+    expect(primaryIn(desk.html)).toEqual(['Open terminal'])
+    expect(desk.text).not.toMatch(/\bCopy\b|Run it yourself|Continue\b/)
+
+    const web = cardOf(render({ repo: hosted }).html)
+    expect(web.text).toMatch(/Open the desktop app to use the terminal\./)
+    expect(web.html).not.toMatch(/<button/)
+  })
+
+  it('the line to type yourself, whole in one code span, until prompted', () => {
+    const marker = '7f3c9a12-0000-4000-8000-0000000000ty'
+    TYPED.remember(marker, '/pod:task fix `npm ci`')
+    const repo = bare({ hosted: [session({ marker, prompted: false, typeYourself: true })] })
+    const card = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
+    expect(card.text).toContain('Type /pod:task fix `npm ci` in the terminal.')
+    expect(elementsIn(card.html, 'code').map((c) => c.text)).toEqual(['/pod:task fix `npm ci`'])
+    // The running card says nothing it started with: the line isn't typed yet.
+    expect(card.text).not.toMatch(/It started with/)
+    // Prompted: gone.
+    const done = bare({ hosted: [session({ marker, prompted: true })] })
+    expect(cardOf(inDesktop(() => render({ repo: done, run: rowOf(done) }).html)).text).not.toMatch(/in the terminal\./)
+  })
+})
