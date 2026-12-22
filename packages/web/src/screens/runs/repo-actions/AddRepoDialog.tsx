@@ -2,20 +2,21 @@
 // desktop app. The rules are in add-repo-flow.ts; this file only wires them. The opener (screen 1's sidebar)
 // puts focus back on its button after `onClose`, so `onClose` runs only once the modal has left the page and the
 // page is no longer inert.
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import { CircleAlert, Folder } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Folder } from 'lucide-react'
 import { postAction } from '../../../actions-client.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import { postRepo } from '../../../add-repo-client.ts'
 import { Modal } from '../../../components/Modal.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
+import { Facts } from '../../../components/Facts.tsx'
+import { FieldError } from '../../../components/FieldError.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { DialogFooter } from '../../../components/ui/Dialog.tsx'
 import { Input } from '../../../components/ui/Input.tsx'
 import { Label } from '../../../components/ui/Label.tsx'
 import { folderBridge } from '../../../desktop-bridge.ts'
 import { canAdd, createAddRepoFlow, pathHint, type AddRepoFlow, type AddRepoState } from './add-repo-flow.ts'
-import './add-repo-dialog.css'
 
 /** `repoPaths` is kept for the opener; the modal doesn't use it. */
 type Props = { repoPaths: string[]; onClose: () => void }
@@ -42,7 +43,7 @@ type FormProps = { state: Extract<AddRepoState, { kind: 'form' }>; flow: AddRepo
 /**
  * The modal, top to bottom: the heading; the field group (the label, a row with the path field and Browse…
  * (desktop only), and a path error inline under the row); a system error in the shared alert box; then Cancel and
- * Add. A path error marks the field invalid and turns Add off (`canAdd`). The field's row is in add-repo-dialog.css.
+ * Add. A path error marks the field invalid and turns Add off (`canAdd`).
  */
 export function AddRepoForm({ state, flow }: FormProps) {
   const fieldId = useId()
@@ -59,9 +60,10 @@ export function AddRepoForm({ state, flow }: FormProps) {
 
   return (
     <Modal title="Add repo" busy={state.busy} onClose={flow.cancel}>
-      <div className="add-repo-field">
+      <div className="grid min-w-0 gap-2">
         <Label htmlFor={fieldId}>The repo folder's full path</Label>
-        <div className="add-repo-row">
+        {/* The field takes the rest of the row. Under 160 px of field, Browse… wraps below. */}
+        <div className="flex min-w-0 flex-wrap gap-2">
           <Input
             ref={field}
             id={fieldId}
@@ -88,12 +90,7 @@ export function AddRepoForm({ state, flow }: FormProps) {
             </Button>
           )}
         </div>
-        {pathError && (
-          <p id={errorId} className="modal-field-error" role="alert">
-            <CircleAlert className="size-4" />
-            <span>{state.error}</span>
-          </p>
-        )}
+        {pathError && <FieldError id={errorId}>{state.error}</FieldError>}
       </div>
       {state.error && !pathError && <DialogAlert id={errorId} message={state.error} />}
       <DialogFooter>
@@ -135,17 +132,7 @@ export function AddRepoConfirm({ state, flow }: ConfirmProps) {
       onClose={flow.cancel}
       initialFocus={create}
     >
-      <details className="modal-details" open>
-        <summary>Details</summary>
-        <dl>
-          {facts.map((f) => (
-            <Fragment key={f.label}>
-              <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      </details>
+      <Facts facts={facts} />
       {state.warn && <p className="text-muted-foreground">{PODDOCS_WARNING}</p>}
       {state.error && <DialogAlert message={state.error} />}
       <DialogFooter>

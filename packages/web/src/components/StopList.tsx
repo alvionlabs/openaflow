@@ -1,6 +1,8 @@
 // The "what happened" list: what you did on this stop, with a thin left rule and one dot per item. A done item has a
 // --ready ring and its time; the current one a filled --needs-you dot and "— now". The words carry the state, not the dot.
+import type { ComponentProps } from 'react'
 import { cva } from 'class-variance-authority'
+import { cn } from './ui/cn.ts'
 
 export type StopItem = { key: string; label: string; time: string; state: 'done' | 'current'; note?: string }
 
@@ -17,11 +19,13 @@ const itemVariants = cva(
   }
 )
 
-export function StopList({ items }: { items: StopItem[] }) {
+export type StopListProps = Omit<ComponentProps<'ol'>, 'children'> & { items: StopItem[] }
+
+/** The caller gives its place: the margin and the width. */
+export function StopList({ items, className, ...props }: StopListProps) {
   if (items.length === 0) return null
   return (
-    // The class `stop-list` only places the list in the Next step card (next-step.css), so no margin or width goes here.
-    <ol data-slot="stop-list" className="stop-list border-l border-line pl-1" aria-label="What happened">
+    <ol data-slot="stop-list" className={cn('border-l border-line pl-1', className)} aria-label="What happened" {...props}>
       {items.map((item) => (
         <li key={item.key} data-slot="stop-item" data-state={item.state} className={itemVariants({ state: item.state })} aria-current={item.state === 'current' ? 'step' : undefined}>
           {item.label}
