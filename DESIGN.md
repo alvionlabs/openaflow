@@ -53,12 +53,12 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - **The fill:** the sidebar, `.card`, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
   - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
   - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
-- A group on a fill has no border of its own, as a rule. These parts keep a border:
+- A flow step and a `.card` (the Next step card, a wave board card) have the fill and a thin `--border` border. The fill alone was too faint on the page (human, 2026-12-21). Other groups on a fill have no border of their own, as a rule. These parts also keep a border:
   - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with no border.
   - The wave board's frame (`.frame`) has the fill and a border. A wave board card in it is the page color with a border.
   - An in-place panel (`.inplace`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`.card.calm`) is transparent, with a dashed outline.
-  - A flow step that is live, waits on you, or is blocked keeps its colored border.
+  - A flow step that is live, waits on you, or is blocked has its border in its status color.
 - Tailwind classes for our names: `bg-surface`, `bg-raised`, `bg-hover`, and `bg-destructive-solid`.
 - The five status colors (`--blocked`, `--needs-you`, `--running`, `--ready`, `--idle`) color dots and marks, never text. Red text is `--destructive`.
 - When a `Switch` is on, it fills with `--ring`, the blue. This applies to every switch.
