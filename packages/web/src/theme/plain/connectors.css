@@ -17,3 +17,18 @@
 [data-slot="flow-lines"] path[data-dashed] {
   stroke-dasharray: 4 4;
 }
+
+/*
+ * The wave board's dependency lines (screens/board/BoardScreen.tsx draws the paths): quiet lines, and the critical path
+ * stronger, in the text color.
+ */
+[data-slot="board-lines"] path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.6;
+}
+
+[data-slot="board-lines"] path[data-critical] {
+  stroke: var(--foreground);
+  stroke-width: 2.4;
+}

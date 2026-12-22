@@ -25,6 +25,8 @@ const sprint = [
   '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |',
   '|------|-------|-------|--------|----|--------|------------|------------|',
   '| 1 | T1 | Clock | first-T1 | — | pending | — | — |',
+  '| 1 | T2 | Sound | first-T2 | — | pending | — | — |',
+  '| 2 | T3 | Hands | first-T3 | — | pending | — | T1 |',
   '',
 ].join('\n')
 
@@ -340,6 +342,48 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     expect(muted).not.toBe(text)
     await card.click()
     await lifeUntil('the status in the text color', async () => (await colors())[1] === text, 5_000, w)
+  })
+
+  test("a card's border: open first, then the critical path, then hover", async () => {
+    await open()
+    await h.page.evaluate(() => (location.hash = `${location.hash}/board`))
+    const card = (code: string) => main().getByRole('button', { name: new RegExp(`^${code}:`) })
+    await lifeUntil('the wave board', () => card('T1').isVisible(), 15_000, w)
+    const [foreground, muted, line, border, hover] = await h.page.evaluate(() =>
+      ['--foreground', '--muted-foreground', '--line', '--border', '--accent'].map((name) => {
+        const probe = document.createElement('i')
+        probe.style.color = `var(${name})`
+        document.body.append(probe)
+        const color = getComputedStyle(probe).color
+        probe.remove()
+        return color
+      }),
+    )
+    const edge = (code: string) => card(code).evaluate((e) => getComputedStyle(e).borderTopColor)
+    // T1 and T3 are the longest chain; T2 stands alone.
+    expect([await edge('T1'), await edge('T2'), await edge('T3')]).toEqual([muted, border, muted])
+    await card('T2').hover()
+    expect(await edge('T2')).toBe(line)
+    await card('T1').hover()
+    expect(await edge('T1')).toBe(muted)
+    // Open, under the pointer: its border and its fill stay, and every word has the text color.
+    await card('T1').click()
+    await lifeUntil('the open card', async () => (await card('T1').getAttribute('aria-current')) === 'true', 5_000, w)
+    expect(await card('T1').evaluate((e) => [getComputedStyle(e).borderTopColor, getComputedStyle(e).backgroundColor])).toEqual([foreground, hover])
+    // T3 has a second muted line, what it needs.
+    await card('T3').click()
+    await lifeUntil('the next open card', async () => (await card('T3').getAttribute('aria-current')) === 'true', 5_000, w)
+    expect(await card('T3').getByText('needs T1').evaluate((e) => getComputedStyle(e).color)).toBe(foreground)
+    expect(await edge('T1')).toBe(muted)
+    // Left out by a filter, the open card dims too; a card the filter keeps does not.
+    const fade = (code: string) => card(code).evaluate((e) => getComputedStyle(e).opacity)
+    expect(await fade('T3')).toBe('1')
+    await main().getByRole('button', { name: /^merged/ }).click()
+    await lifeUntil('the dimmed open card', async () => (await fade('T3')) === '0.35', 5_000, w)
+    expect(await edge('T3')).toBe(foreground)
+    // The pointer is on that filter, so its word has the text color; the others keep theirs.
+    const word = (name: RegExp) => status(main().getByRole('button', { name })).evaluate((e) => getComputedStyle(e).color)
+    expect([await word(/^merged \d/), await word(/^waiting \d/)]).toEqual([foreground, muted])
   })
 
   test('a long list scrolls inside the sidebar, and Add repo stays in view', async () => {
