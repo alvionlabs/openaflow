@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { nextBoundaryState, RENDER_FAILED, type BoundaryState } from './error-boundary.ts'
-import { Chip } from './screens/runs/Chip.tsx'
+import { Main, Notice } from './screens/runs/RunsScreen.tsx'
 
 type Props = { resetKey: unknown; children: ReactNode }
 
@@ -23,12 +23,11 @@ export class ErrorBoundary extends Component<Props, BoundaryState> {
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children
     return (
-      <main className="main">
-        <p className="banner" data-tone={RENDER_FAILED.chip.cls} role="alert">
-          <Chip chip={RENDER_FAILED.chip} />
-          <span>{RENDER_FAILED.text}</span>
-        </p>
-      </main>
+      <div className="@container/app">
+        <Main size="run">
+          <Notice notice={RENDER_FAILED} role="alert" />
+        </Main>
+      </div>
     )
   }
 }

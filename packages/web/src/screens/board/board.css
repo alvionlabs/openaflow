@@ -138,9 +138,9 @@
   overflow-wrap: anywhere;
 }
 
-/* Muted text is too faint on the open card's fill in light. */
-.wb-card.on :is(.status, .chip, .meta) {
-  color: var(--foreground);
+/* Muted text is too faint on the open card's fill in light. The status is a component whose classes win over this file, so the color itself changes. */
+.wb-card.on {
+  --muted-foreground: var(--foreground);
 }
 
 .board-empty {
