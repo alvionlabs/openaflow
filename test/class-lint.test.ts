@@ -7,12 +7,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { oxlintBin } from './oxlint-bans.ts'
 
 // The Tailwind class rules of .oxlintrc.json, run on planted files in a temp copy of what the lint reads: the lint
-// configs, .gitignore (Oxlint skips node_modules by it), the wrapper plugin, the name list, and the web package's CSS. Links stand in for node_modules, so the real
-// Oxlint and the real plugin run with the real config.
+// configs, .gitignore (Oxlint skips node_modules by it), and the web package's CSS. Links stand in for node_modules, so
+// the real Oxlint and the real plugin run with the real config.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const WEB = 'packages/web'
-const LIST = `${WEB}/old-class-names.json`
 
 const UNKNOWN = 'better-tailwindcss(no-unknown-classes)'
 const CONFLICT = 'better-tailwindcss(no-conflicting-classes)'
@@ -31,7 +30,7 @@ const put = (file: string, text: string) => {
 
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'class-lint-')))
-  for (const file of ['package.json', '.oxlintrc.json', '.ls-lint.yml', '.gitignore', `${WEB}/package.json`, `${WEB}/class-lint-plugin.mjs`, LIST]) {
+  for (const file of ['package.json', '.oxlintrc.json', '.ls-lint.yml', '.gitignore', `${WEB}/package.json`]) {
     cpSync(join(ROOT, file), join(dir, file))
   }
   for (const file of readdirSync(join(ROOT, WEB, 'src'), { recursive: true, encoding: 'utf8' })) {
@@ -107,29 +106,15 @@ describe('the class rules of pnpm lint', () => {
     expect(lint()).toEqual(expected)
   })
 
-  test('old names last as long as their CSS', () => {
-    put(LIST, JSON.stringify(['listed-name']))
-    put(`${WEB}/src/screens/planted-old.css`, `/* .in-comment { } */\n@import './in-import.css';\n.plain-name,\n:is(.is-name):not(.not-name) > a { background: url(./in-url.woff2); content: '.in-string'; margin: .5rem }\n@layer old.in-layer { .nested-name { color: red; &.amp-name { color: blue } } }\n`)
-    for (const name of ['plain-name', 'is-name', 'not-name', 'nested-name', 'amp-name']) plant(`Css-${name}`, paragraph(name))
-    for (const name of ['in-comment', 'in-import', 'in-url', 'woff2', 'in-string', 'in-layer', 'plain-nam', 'plain-name-2']) plant(`No-${name}`, paragraph(name))
-    plant('Listed', paragraph('listed-name'))
-    plant('Both', paragraph('plain-name listed-name flxe'))
-    const never = Object.fromEntries(['in-comment', 'in-import', 'in-url', 'woff2', 'in-string', 'in-layer', 'plain-nam', 'plain-name-2'].map((n) => [`No-${n}.tsx`, [UNKNOWN]]))
-    expect(lint()).toEqual({ ...never, 'Both.tsx': [UNKNOWN] })
-
-    rmSync(join(dir, WEB, 'src/screens/planted-old.css'))
-    const gone = Object.fromEntries(['plain-name', 'is-name', 'not-name', 'nested-name', 'amp-name'].map((n) => [`Css-${n}.tsx`, [UNKNOWN]]))
-    expect(lint()).toEqual({ ...never, ...gone, 'Both.tsx': [UNKNOWN] })
-  })
-
-  test('a name list that is missing or is no list of names fails the lint', () => {
+  test('a class from a CSS file is unknown', () => {
+    // Plain CSS finds a part by its data-slot, so a class in the markup is always one of Tailwind's.
+    put(`${WEB}/src/theme/plain/planted.css`, '.plain-name { color: red }\n@layer plain { .in-layer { color: red } }\n')
+    put(`${WEB}/src/screens/planted.css`, '.stray-name { color: red }\n')
+    // `xterm` stands in our own terminal.css, `chip` was a class of the old CSS.
+    const names = ['plain-name', 'in-layer', 'stray-name', 'xterm', 'chip']
+    for (const name of names) plant(`Css-${name}`, paragraph(name))
     plant('Clean', paragraph('flex'))
-    for (const text of ['{', '{"a": 1}', '[1]']) {
-      put(LIST, text)
-      expect(() => lint(), text).toThrow(/old-class-names\.json/)
-    }
-    rmSync(join(dir, LIST))
-    expect(() => lint()).toThrow(/old-class-names\.json/)
+    expect(lint()).toEqual(Object.fromEntries(names.map((name) => [`Css-${name}.tsx`, [UNKNOWN]])))
   })
 
   test('pnpm lint runs the class rules', () => {
