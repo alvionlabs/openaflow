@@ -70,6 +70,8 @@ describe('tab panels', () => {
     expect(sprint!.status).toEqual([{ word: 'waiting', tone: 's-idle' }])
     // One row group per wave: a `Wave N` header with its status, then its slices.
     expect(sprint!.groups.map((g) => [g.head, g.status.map((s) => s.word), g.rows.length])).toEqual(pipeline.log.map((g) => [`Wave ${g.wave}`, [g.status], g.rows.length]))
+    // Each wave's header heads its row group, so a screen reader names the group by it.
+    expect(elementsIn(plan, 'th').map((th) => th.attrs['scope'])).toEqual(pipeline.log.map(() => 'rowgroup'))
     const rowOf = (html: string, code: string) => blocksIn(html).flatMap((b) => b.groups.flatMap((g) => g.rows)).find((r) => r.title.startsWith(`${code} · `))!
     // Confidence is a quiet tag after the title and model; the status column holds no confidence.
     expect(rowOf(plan, 'L1')).toMatchObject({ title: expect.stringMatching(/ · opus medium confidence$/), tags: ['medium confidence'], rail: '', status: [] })
@@ -133,6 +135,32 @@ describe('tab panels', () => {
     expect(idle.run.state).toBe('idle')
     expect(chipOf(idle.html)).toEqual(['s-idle', 'waiting'])
     expect(waveOf(idle.html, 3)).toEqual(['s-idle', 'waiting'])
+  })
+
+  it("the open agent's row", () => {
+    const eng = (id: string, branch: string, startedAt: number): AgentRun => ({ id, session: 's', type: 'pod:engineer', tokens: 0, ended: true, branch, startedAt, lastAt: startedAt + MIN })
+    const repo: BoardRepo = {
+      id: 'web',
+      name: 'web',
+      path: '/r/web',
+      source: 'claim',
+      model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' }),
+      agents: [eng('e1', 'fix-scroll', NOW - 20 * MIN), eng('e2', 'fix-scroll', NOW - 10 * MIN)],
+      prs: [],
+      claims: [{ portBase: 3100, repoPath: '/r/web', plan: 'fix-scroll' }],
+    }
+    const run = runOf(repo, 'fix-scroll')
+    const fixPipeline = buildFixPipeline(repo, 'fix-scroll', NOW)!
+    const rows = (agent?: string) => {
+      const html = renderToStaticMarkup(createElement(LogTab, { repo, run, fixPipeline, agent, now: NOW, actions: [] }))
+      const table = elementsIn(html, 'table')[0]!
+      return elementsIn(table.html, 'tr').map((tr) => [elementsIn(tr.html, 'a')[0]?.attrs['href']?.split('/').at(-1), tr.attrs['aria-current']])
+    }
+    expect(rows('e2')).toEqual([['e1', undefined], ['e2', 'true']])
+    expect(rows('e1')).toEqual([['e1', 'true'], ['e2', undefined]])
+    expect(rows()).toEqual([['e1', undefined], ['e2', undefined]])
+    // An agent this run doesn't have marks no row.
+    expect(rows('gone')).toEqual([['e1', undefined], ['e2', undefined]])
   })
 
   it('log sections', () => {
