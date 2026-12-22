@@ -228,7 +228,7 @@ describe('run flow', () => {
   })
 
   it('an autopilot gate halt reads as a plain sentence with its PR as a link', () => {
-    const url = 'https://github.com/iamphduc/pod-trial/pull/9'
+    const url = 'https://github.com/o/r/pull/9'
     const halt = entry('BLOCKED', 'orchestrator → human', `plan: ${PLAN}`, `gate 3 auto-merge-fail: wave PR ${url} has no passing CI`)
     const { html } = render({ repo: chess([onlyQueue(halt)]) })
     const card = cardOf(html)
