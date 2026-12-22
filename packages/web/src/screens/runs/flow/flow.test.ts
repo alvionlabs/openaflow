@@ -455,6 +455,12 @@ describe('hosted cards', () => {
     const decision = entry('PENDING', 'engineer → human', `plan: ${PLAN}`, 'decision: pick the port. Value in use: 3000.')
     const card = cardOf(render({ repo: chess([onlyQueue(decision), manual]) }).html)
     expect(statusesIn(card.html)).toEqual([{ word: 'Idle', tone: 's-idle' }, { word: 'decision', tone: 's-run' }])
+    // A kind is no live state, so its blue dot never breathes; a running card's status does.
+    const breathes = (html: string) => partsIn(html, 'status').map((e) => /animate-breathe/.test(e.attrs['class'] ?? ''))
+    expect(breathes(card.html)).toEqual([false, false])
+    const live = cardOf(inDesktop(() => render({ repo: bare({ hosted: [session()] }), run: rowOf(bare({ hosted: [session()] })) }).html))
+    expect(statusesIn(live.html)).toEqual([{ word: 'Running', tone: 's-run' }])
+    expect(breathes(live.html)).toEqual([true])
   })
 
   it('the waiting card: Open terminal in the desktop app, the desktop note in the browser', () => {
