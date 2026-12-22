@@ -826,3 +826,11 @@ Decision: c. A flow step and a `.card` (the Next step card, a wave board card) k
 Also (human, 2026-12-21: "make sure that you check every other card"): the selected sidebar card, the Log blocks, the Other activity rows, the engineer view's timeline, and the dialog's details box get the same thin border.
 Consequences: this replaces "fills, not borders" for every box, in the 2026-12-21 Calm black entry.
 
+## 2026-12-21 — Tailwind class lint: under Oxlint, with a small wrapper plugin
+Context: plan `shadcn-layouts` lints Tailwind classes with `eslint-plugin-better-tailwindcss`. It said to try Oxlint's JS plugin support first, and to add ESLint only if the plugin did not load or missed a check.
+Decision: Oxlint stays the only linter. It loads the plugin, and all four checks work: unknown, conflicting, duplicate, and order. `pnpm lint` takes about 4 seconds.
+- **The wrapper:** `packages/web/class-lint-plugin.mjs` is the plugin with one change: the unknown-class rule also knows each class that a CSS file under `packages/web/src` styles. `.oxlintrc.json` is plain JSON and can't read files, so the wrapper reads them, on each run. A deleted CSS file ends its names with no config edit.
+- **The list:** `packages/web/old-class-names.json` holds the old names that no CSS file styles. It empties as the screens move.
+Consequences:
+- **Risk:** JS plugins are alpha in Oxlint, so an Oxlint update can break them. `test/class-lint.test.ts` runs the real config on planted faults and fails if a check stops. If an update breaks them for good, the fallback is ESLint with only this plugin.
+- "Oxlint, no ESLint" stays as it was.
