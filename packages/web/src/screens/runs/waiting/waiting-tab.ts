@@ -111,12 +111,12 @@ export const SHOW_MORE = 'Show more'
 export const SHOW_LESS = 'Show less'
 
 /**
- * The words under an entry's body: `Show more` while it is cut to two lines, `Show less` while open.
+ * The words in an entry's trigger: `Show more` while its body is cut to two lines, `Show less` while open.
  * `clamped` is wouldClamp: whether the body is over two lines; a body that fits gets neither.
  */
 export const moreLabel = (open: boolean, clamped: boolean): string | undefined => (!clamped ? undefined : open ? SHOW_LESS : SHOW_MORE)
 
-/** Lines a closed body shows: `.wait-body.clamp` in tabs.css. */
+/** Lines a closed body shows: `line-clamp-2` in WaitingTab.tsx. */
 export const CLAMP_LINES = 2
 
 /**

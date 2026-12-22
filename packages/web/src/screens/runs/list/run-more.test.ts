@@ -75,15 +75,15 @@ describe('run name in the list', () => {
   const nameOf = (title: string) => {
     const r = { ...run('ra', 'alpha-repo', 'x'), title }
     const html = renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
-    return /<b>([\s\S]*?)<\/b>/.exec(html)![1]
+    return elementsIn(html, 'b')[0]!.html
   }
 
   it('keeps a hyphenated word whole, since a hyphen is a line break opportunity', () => {
-    const wordsOf = (title: string) => partsIn(nameOf(title)!, 'run-word').map((w) => w.text)
+    const wordsOf = (title: string) => partsIn(nameOf(title), 'run-word').map((w) => w.text)
     expect(wordsOf('claim-only run')).toEqual(['claim-only'])
     expect(wordsOf('a fix-sprint-column b-c')).toEqual(['fix-sprint-column', 'b-c'])
     // The name still reads as before.
-    expect(nameOf('a fix-sprint-column b-c')!.replace(/<[^>]*>/g, '')).toBe('a fix-sprint-column b-c')
+    expect(nameOf('a fix-sprint-column b-c').replace(/<[^>]*>/g, '')).toBe('a fix-sprint-column b-c')
   })
 
   it('leaves a name with no hyphen as plain text', () => {
@@ -100,7 +100,7 @@ describe('sidebar card wording', () => {
     for (const title of ['authentication', 'skyscraperviewpanel']) {
       const r = { ...run('ra', 'alpha-repo', 'x'), title }
       const html = renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
-      expect(html).toContain(`<b>${title}</b>`)
+      expect(elementsIn(html, 'b')[0]!.html).toBe(title)
     }
   })
 })

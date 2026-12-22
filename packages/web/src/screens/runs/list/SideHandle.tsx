@@ -1,6 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, dragWidth, keyWidth } from './sidebar-width.ts'
-import './side-handle.css'
 
 type Props = {
   width: number
@@ -13,6 +12,10 @@ type Props = {
 /**
  * The drag handle on the sidebar's right edge: a vertical separator. Drag it, press Left or Right, or
  * Home or a double-click to reset. The width rules are in sidebar-width.ts; this only wires the events.
+ *
+ * An 8 px strip over the sidebar's right border, in the sidebar's own cell, so it stays in view as the page scrolls.
+ * Its 2 px line shows on hover, on focus, and during a drag. The handle captures the pointer, so a drag keeps the
+ * handle's cursor and selects no text anywhere on the page. Where the sidebar stacks, there is no edge to drag.
  */
 export function SideHandle({ width, onResize, onCommit }: Props) {
   const drag = useRef<{ left: number; width: number } | undefined>(undefined)
@@ -21,14 +24,13 @@ export function SideHandle({ width, onResize, onCommit }: Props) {
     const d = drag.current
     if (!d) return
     drag.current = undefined
-    delete document.documentElement.dataset.resizing
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     onCommit(d.width)
   }
 
   return (
     <div
-      className="side-handle"
+      className="sticky top-0 z-1 col-start-1 row-start-1 -mr-1 h-dvh w-2 cursor-col-resize touch-none justify-self-end select-none after:absolute after:inset-y-0 after:left-0.75 after:w-0.5 after:transition-colors after:content-[''] hover:after:bg-ring focus-visible:outline-offset-0 focus-visible:after:bg-ring active:after:bg-ring @max-3xl/app:hidden"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize the sidebar"
@@ -43,7 +45,6 @@ export function SideHandle({ width, onResize, onCommit }: Props) {
         e.currentTarget.setPointerCapture(e.pointerId)
         const left = e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0
         drag.current = { left, width }
-        document.documentElement.dataset.resizing = ''
       }}
       onPointerMove={(e) => {
         const d = drag.current

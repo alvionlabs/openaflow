@@ -228,8 +228,8 @@ describe('shared parts', () => {
     ]
     const dom = renderDom(createElement(StopList, { items }))
     const list = dom.getByRole('list', { name: 'What happened' })
-    // The Next step card places the list by this name.
-    expect([list.tagName, list.classList.contains('stop-list')]).toEqual(['OL', true])
+    // Tests and plain CSS find the list by this hook; the caller places it with a class.
+    expect([list.tagName, list.dataset['slot']]).toEqual(['OL', 'stop-list'])
     // The current item shows "— now", never its time.
     expect(dom.getAllByRole('listitem').map((li) => [li.dataset['state'], li.getAttribute('aria-current'), li.textContent])).toEqual([
       ['done', null, 'Merged PR #12 · 12:03'],

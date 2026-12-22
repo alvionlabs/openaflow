@@ -10,7 +10,6 @@ import { Label } from '../../components/ui/Label.tsx'
 import { Switch } from '../../components/ui/Switch.tsx'
 import { readSettings, resetWrapper, saveSettings } from './settings-client.ts'
 import { canRetry, createSettingsFlow, pageSections, type FieldName, type FieldState, type SettingsFlow, type SettingsState } from './settings-view.ts'
-import '../../components/modal.css'
 import './settings.css'
 
 type Ready = Extract<SettingsState, { kind: 'ready' }>

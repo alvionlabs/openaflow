@@ -3,9 +3,11 @@
 // new-session-flow.ts; this file only wires them. The workflow's lines (sprint default-workflow §9) read the repo and
 // the Board's bundle from WorkflowContext, which RunsScreen provides.
 import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
-import { CircleAlert } from 'lucide-react'
 import type { BoardRepo, SkillId } from '@openaflow/model'
+import { AlertBox } from '../../../components/AlertBox.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
+import { FieldError } from '../../../components/FieldError.tsx'
+import { InplaceActions } from '../../../components/InplaceActions.tsx'
 import { ModalAlert } from '../../../components/ModalAlert.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { DialogFooter } from '../../../components/ui/Dialog.tsx'
@@ -28,8 +30,6 @@ import {
   type NewSessionState,
   type WrapperError,
 } from './new-session-flow.ts'
-import '../../../components/modal.css'
-import './new-session.css'
 
 const ITEMS = skillItems()
 
@@ -55,21 +55,18 @@ export function useNewSession(repo: BoardRepo): [NewSessionState, NewSessionFlow
  */
 export function WrapperErrorBox({ title, wrapper, onOpenSettings, id }: { title: string; wrapper: WrapperError; onOpenSettings(): void; id?: string }) {
   return (
-    <div id={id} className="modal-alert" role="alert">
-      <CircleAlert className="size-4" />
-      <div className="wrapper-error-body">
-        <p className="modal-alert-text">
-          <b>{title}</b>
-        </p>
-        <p className="wrapper-error-line">{wrapper.line}</p>
-        <code className="mono wrapper-error-code">{wrapper.code}</code>
+    <AlertBox id={id}>
+      <div className="grid min-w-0 gap-2 text-sm">
+        <p className="font-bold wrap-anywhere text-foreground">{title}</p>
+        <p className="text-muted-foreground">{wrapper.line}</p>
+        <code className="min-w-0 font-mono text-[0.8125rem] wrap-anywhere whitespace-pre-wrap text-muted-foreground">{wrapper.code}</code>
         <div>
           <Button variant="outline" onClick={onOpenSettings}>
             Open settings
           </Button>
         </div>
       </div>
-    </div>
+    </AlertBox>
   )
 }
 
@@ -145,11 +142,11 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
       {state.kind === 'starting' || state.kind === 'waiting' ? 'Starting…' : 'New session'}
     </Button>
   )
-  const versionNote = version && <p className="ns-version">{version}</p>
+  const versionNote = version && <p className="min-w-0 text-[0.8125rem] wrap-anywhere text-muted-foreground">{version}</p>
 
   return (
-    <form className="new-session" noValidate aria-busy={busy} onSubmit={submit}>
-      <div className="ns-group">
+    <form className="grid max-w-[72ch] min-w-0 gap-4" noValidate aria-busy={busy} onSubmit={submit}>
+      <div className="grid min-w-0 gap-2">
         <Label htmlFor={skillId}>Start with</Label>
         <Select
           value={skill}
@@ -183,7 +180,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
           </SelectContent>
         </Select>
       </div>
-      <div className="ns-group">
+      <div className="grid min-w-0 gap-2">
         <Label htmlFor={textId}>{textLabel(skill)}</Label>
         <Input
           ref={field}
@@ -201,12 +198,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
             flow.edit()
           }}
         />
-        {idle?.fieldError && (
-          <p id={errorId} className="modal-field-error" role="alert">
-            <CircleAlert className="size-4" />
-            <span>{idle.fieldError}</span>
-          </p>
-        )}
+        {idle?.fieldError && <FieldError id={errorId}>{idle.fieldError}</FieldError>}
       </div>
       {idle?.error &&
         (idle.wrapper ? (
@@ -218,26 +210,27 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
             <ModalAlert id={errorId} message={idle.error} />
           )
         ))}
-      <p className="note ns-note" role="status">
+      {/* The live region stays in the page for its first status; while empty it leaves the grid, so it adds no gap. */}
+      <p className="text-[0.8125rem] text-muted-foreground empty:absolute" role="status">
         {idle?.note ?? ''}
       </p>
       {notice && (
-        <div className="ns-workflow">
-          <p className="ns-workflow-text">{notice.text}</p>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{notice.text}</p>
           <Button variant="outline" disabled={busy} onClick={() => repo && flow.useVersion(repo, workflow)}>
             {posting === 'use' ? 'Updating…' : notice.use}
           </Button>
         </div>
       )}
       {offer && repo && (
-        <div className="ns-workflow">
-          <p className="ns-workflow-text">
-            Create <code className="mono">.openaflow/</code> in this repo?
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 text-sm wrap-anywhere text-muted-foreground">
+            Create <code className="font-mono text-[0.8125rem]">.openaflow/</code> in this repo?
           </p>
           <Button variant="outline" disabled={busy} onClick={() => flow.setUp(repo)}>
             {posting === 'setup' ? 'Setting up…' : 'Set up'}
           </Button>
-          {warning && <p className="ns-workflow-warning">{warning}</p>}
+          {warning && <p className="min-w-0 basis-full text-sm wrap-anywhere text-muted-foreground">{warning}</p>}
         </div>
       )}
       {/* The dialog's footer closes it at the bottom edge, so the version line sits above it there. */}
@@ -251,7 +244,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
         </>
       ) : (
         <>
-          <div className="ns-actions inplace-actions">{start}</div>
+          <InplaceActions className="mt-2 @max-sm/main:mt-0">{start}</InplaceActions>
           {versionNote}
         </>
       )}

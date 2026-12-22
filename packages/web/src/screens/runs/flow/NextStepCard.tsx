@@ -1,5 +1,9 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { rowSessions, shownSession, type BoardRepo, type ResumeResult, type RunSummary } from '@openaflow/model'
+import { Card } from '../../../components/Card.tsx'
+import { Eyebrow } from '../../../components/Eyebrow.tsx'
+import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { Status } from '../../../components/Status.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
@@ -19,9 +23,11 @@ import type { ResumeWord } from '../repo-actions/resume-flow.ts'
 import { EMPTY_LOG, cardPanel, focusAfterMerge, holdEndsIn, logCard, logHoldEnd, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
 import { TriageButton, TriageError, TriageLine } from '../waiting/Triage.tsx'
 import { nextStatus } from '../runs-view.ts'
-import './next-step.css'
 
 type Props = { repo: BoardRepo; run: RunSummary; card: NextItem }
+
+/** The muted lines under the title. */
+const detailClass = 'mt-2 max-w-[72ch] text-sm leading-normal wrap-anywhere text-muted-foreground'
 
 /**
  * The Next step card: its label, status, title, detail and one action. Answer and Merge open their
@@ -99,7 +105,7 @@ export function NextStepCard({ repo, run, card }: Props) {
   // A reply's own buttons are its panel's rows: Open report follows the panel.
   const actsAfterPanel = a.kind === 'reply' && !hostedReply
   const acts = buttons.length > 0 && (
-    <div className="inplace-actions next-acts">
+    <InplaceActions className="mt-6 @max-sm/main:mt-4">
       {buttons.map((b) => {
         const mark = b.primary ? { [PRIMARY_MARK]: '' } : {}
         const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
@@ -153,52 +159,58 @@ export function NextStepCard({ repo, run, card }: Props) {
         }
         return null
       })}
-    </div>
+    </InplaceActions>
   )
   return (
     <>
-      <section ref={cardRef} className={calm ? 'card calm next-step' : 'card next-step'} data-slot="next-step" data-calm={calm ? '' : undefined} aria-labelledby={titleId}>
-        <div className="next-top">
-          <span className="eyebrow">Next step</span>
-          <span className={`status ${status.cls}`} data-slot="status" data-tone={status.cls}>{status.label}</span>
+      <Card ref={cardRef} calm={calm} className="gap-0 @max-sm/main:px-5 @max-sm/main:py-4" data-slot="next-step" aria-labelledby={titleId}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 @max-sm/main:mb-2">
+          <Eyebrow>Next step</Eyebrow>
+          <Status tone={status.cls}>{status.label}</Status>
         </div>
-        {/* A queue entry's kind, as a dot and word like the Waiting rows. */}
+        {/* A queue entry's kind, as a dot and word like the Waiting rows. A kind is no live state, so its dot is still. */}
         {card.kind && (
-          <p className="next-kind mono">
-            <span className={`status ${card.kind.cls} wait-kind`} data-slot="status" data-tone={card.kind.cls}>{card.kind.label}</span>
+          <p className="mb-2 text-xs leading-normal">
+            <Status tone={card.kind.cls} still className="font-mono text-xs">
+              {card.kind.label}
+            </Status>
           </p>
         )}
         {/* tabIndex: focus lands here after a merge when the card has no primary button. */}
-        <h2 id={titleId} className="next-title" data-slot="next-title" tabIndex={-1}>
+        <h2 id={titleId} className="max-w-[72ch] text-xl leading-tight font-semibold wrap-anywhere" data-slot="next-title" tabIndex={-1}>
           <CardTitle title={card.title} link={card.titleLink} />
         </h2>
         {detail && (
-          <p className="next-detail">
+          <p className={detailClass}>
             <CodeText text={detail} />
           </p>
         )}
         {typeLine && (
-          <p className="next-detail">
+          <p className={detailClass}>
             {typeLine.line === undefined ? (
               TYPE_UNKNOWN
             ) : (
               <>
-                Type <code className="mono">{typeLine.line}</code> in the terminal.
+                Type <code className="font-mono">{typeLine.line}</code> in the terminal.
               </>
             )}
           </p>
         )}
         {a.kind === 'answer' && card.entry && <TriageLine row={card.entry} />}
-        <StopList items={stops.items} />
-        {term.form && <NewSessionForm repoId={repo.id} state={session} flow={sessionFlow} />}
+        <StopList items={stops.items} className="mt-4 max-w-[72ch] @max-sm/main:mt-3" />
+        {term.form && (
+          <div className="mt-6 @max-sm/main:mt-4">
+            <NewSessionForm repoId={repo.id} state={session} flow={sessionFlow} />
+          </div>
+        )}
         {!actsAfterPanel && acts}
-        {term.note && <p className="next-detail">{term.note}</p>}
+        {term.note && <p className={detailClass}>{term.note}</p>}
         {/* A hosted reply draws no reply rows: you type the word in the terminal. The slot stays for a last result. */}
         {run.plan !== undefined && (
           <ReplyPanel key="reply-panel" view={hostedReply ? undefined : cardPanel(log, card)} target={{ repoId: repo.id, run: run.plan }} framed={false} onSent={onSent} />
         )}
         {actsAfterPanel && acts}
-      </section>
+      </Card>
       {/* The form quotes the entry it opened for, never the card's current one: the Board can move the card on. */}
       {answer.kind !== 'idle' && <AnswerForm state={answer} flow={answerFlow} note={answerNote(run)} {...(quote === undefined ? {} : { entry: quote })} />}
       {/* A failed Close or Keep stays under the card, even after the Board moves the card on. */}
@@ -216,7 +228,7 @@ function CodeText({ text }: { text: string }) {
     <>
       {codeParts(text).map((p, i) =>
         p.code ? (
-          <code key={i} className="mono">
+          <code key={i} className="font-mono">
             {p.text}
           </code>
         ) : (

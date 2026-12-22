@@ -221,6 +221,16 @@ describe('stop log', () => {
     expect(waiting).toContain('PR #78 merged.')
   })
 
+  it('the card gives the list its place', () => {
+    const items = stopView(logMerged(EMPTY_LOG, 78, AT_1203), replyCard('continue')).items
+    const dom = renderDom(createElement(StopList, { items }))
+    const classes = () => dom.getByRole('list', { name: 'What happened' }).className.split(' ')
+    const own = classes()
+    // The list's own classes stay, and the card's come after them.
+    dom.rerender(createElement(StopList, { items, className: 'mt-4 max-w-prose' }))
+    expect(classes()).toEqual([...own, 'mt-4', 'max-w-prose'])
+  })
+
   it('a started send hides its button until the run moves on', () => {
     const card = replyCard('continue')
     const from = { state: 'needs-you', card } as const
