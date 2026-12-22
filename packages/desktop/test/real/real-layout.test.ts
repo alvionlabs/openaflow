@@ -405,6 +405,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     expect(card.x - box.x).toBeGreaterThanOrEqual(4)
   })
 
+  // The last two tests set the page's own size, and the window's size has no effect after that.
   test('the main column: 1120 px, the whole width on the wave board, 720 px for settings', async () => {
     await open()
     await h.page.setViewportSize({ width: 1700, height: 900 })
@@ -426,6 +427,46 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       await lifeUntil('the settings page', () => main().getByRole('heading', { level: 1, name: 'Settings' }).isVisible(), 30_000, w)
       expect((await content()).width).toBe(720)
       await h.page.evaluate((to) => (location.hash = to), hash)
+    } finally {
+      await h.page.setViewportSize({ width: 1184, height: 720 })
+    }
+  })
+
+  test('the engineer view stacks in a narrow main column', async () => {
+    // How wide the main column's content is: its container, `@container/main`.
+    const column = () => main().evaluate((e) => e.clientWidth - 2 * parseFloat(getComputedStyle(e).paddingLeft))
+    /** The page in this window width; `at` moves the window until the main column is that wide. */
+    const sized = async (width: number, at?: number) => {
+      await h.page.setViewportSize({ width, height: 800 })
+      for (let i = 0, next = width; at !== undefined && i < 5; i++) {
+        const now = await column()
+        if (now === at) return
+        next += at - now
+        await h.page.setViewportSize({ width: next, height: 800 })
+      }
+      if (at !== undefined) expect(await column()).toBe(at)
+    }
+    const sides = () => main().getByRole('region', { name: 'Engineer for T1' }).locator('[data-slot="ev-side"]')
+    const shape = async () => {
+      const [a, b] = [await boxOf(sides().nth(0)), await boxOf(sides().nth(1))]
+      expect((await page()).sideways).toBe(0)
+      if (b.x >= a.x + a.width && b.y === a.y) return 'two columns'
+      return b.x === a.x && b.y >= a.y + a.height ? 'stacked' : `neither: ${JSON.stringify([a, b])}`
+    }
+    try {
+      for (const sidebar of [undefined, 400]) {
+        await open(sidebar)
+        await h.page.evaluate(() => (location.hash = `${location.hash}/board/T1`))
+        await lifeUntil('the engineer view', async () => (await sides().count()) === 2, 15_000, w)
+        await sized(1280)
+        expect(await shape(), `1280 px, sidebar ${sidebar}`).toBe('two columns')
+        await sized(800)
+        expect(await shape(), `800 px, sidebar ${sidebar}`).toBe('stacked')
+        await sized(1100, 672)
+        expect(await shape(), `a column of 672 px, sidebar ${sidebar}`).toBe('two columns')
+        await sized(1100, 671)
+        expect(await shape(), `a column of 671 px, sidebar ${sidebar}`).toBe('stacked')
+      }
     } finally {
       await h.page.setViewportSize({ width: 1184, height: 720 })
     }
