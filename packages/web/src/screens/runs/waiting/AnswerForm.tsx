@@ -2,23 +2,10 @@ import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
 import { DotLine } from '../../../components/DotLine.tsx'
 import { Inplace } from '../../../components/Inplace.tsx'
 import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
-import { cn } from '../../../components/ui/cn.ts'
 import { Textarea } from '../../../components/ui/Textarea.tsx'
-import { Chip } from '../Chip.tsx'
-import type { Chip as ChipView } from '../runs-view.ts'
 import { formView, type AnswerFlow, type AnswerState } from './answer-flow.ts'
-
-/** What a press came to: its status, its words, and a quiet note. The answer form, the merge confirm, and the reply panel share it. */
-export function ResultLine({ result, className }: { result: { chip: ChipView; words: string; note?: string | undefined }; className?: string }) {
-  return (
-    <div className={cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] wrap-anywhere', className)} role="status">
-      <Chip chip={result.chip} />
-      <span>{result.words}</span>
-      {result.note && <span className="text-muted-foreground">{result.note}</span>}
-    </div>
-  )
-}
 
 /**
  * The form under its entry: the text, Save answer, and Cancel, with the note on when pod reads it.
