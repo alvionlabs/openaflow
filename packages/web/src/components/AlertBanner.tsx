@@ -12,13 +12,14 @@ const kindClass = { 'host-banner': '', 'reload-banner': 'sticky top-0 z-2' }
  * The banner at the top of the main column: a red-bordered box with the dot, a bold title, a muted note, and an
  * optional action after them. `kind` names the banner for the page and its tests.
  */
-export function AlertBanner({ kind, title, note, children }: { kind: keyof typeof kindClass; title: string; note: string; children?: ReactNode }) {
+type Props = { kind: keyof typeof kindClass; title: string; note: string; className?: string | undefined; children?: ReactNode }
+
+export function AlertBanner({ kind, title, note, className, children }: Props) {
   return (
     <div
       data-slot="alert-banner"
       data-kind={kind}
-      // The setup check's own grid gap spaces its parts. Until that screen moves to classes, the banner leaves its margin out there.
-      className={cn('mb-6 flex items-center gap-3 rounded-md border border-blocked bg-background px-4 py-3 text-foreground in-[.setup]:mb-0', kindClass[kind])}
+      className={cn('mb-6 flex items-center gap-3 rounded-md border border-blocked bg-background px-4 py-3 text-foreground', kindClass[kind], className)}
       role="status"
     >
       <span className="size-2 shrink-0 rounded-full bg-blocked" aria-hidden="true" />
