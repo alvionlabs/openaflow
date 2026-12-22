@@ -1,6 +1,6 @@
 # Plan: Move the screen layouts to Tailwind (shadcn plan 2)
 
-_Generated: 2026-12-21 · Status: active_
+_Generated: 2026-12-21 · Status: archived_
 
 Port base: 3000
 
