@@ -4,7 +4,7 @@ _Generated: 2026-12-21 · Status: active_
 
 Port base: 3000
 
-<!-- autopilot-run: started=2026-12-22T03:42:43Z sprints=1 waves=4 -->
+<!-- autopilot-run: started=2026-12-22T03:42:43Z sprints=2 waves=7 -->
 
 ## Goal
 Move every screen's layout from the 37 hand-written CSS files (about 3,900 lines) to Tailwind classes, on named containers instead of viewport breakpoints. Then delete the old CSS, the `old` layer, and the old token names. Tailwind class strings are linted from now on.
@@ -96,7 +96,7 @@ sequenceDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | layouts-run-screen | Set up the class lint, the Tailwind color names, and the named containers, then move the run screen and its shared parts to classes | done | — |
-| layouts-other-screens | Move the wave board, engineer view, viewer, settings, and setup, then delete the old CSS, the `old` layer, and the old token names, and write the rules | planned | layouts-run-screen |
+| layouts-other-screens | Move the wave board, engineer view, viewer, settings, and setup, then delete the old CSS, the `old` layer, and the old token names, and write the rules | done | layouts-run-screen |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
