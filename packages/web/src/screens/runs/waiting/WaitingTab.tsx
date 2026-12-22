@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BoardRepo, RunSummary } from '@openaflow/model'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { cn } from '../../../components/ui/cn.ts'
+import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { Status } from '../../../components/Status.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import { AnswerForm } from './AnswerForm.tsx'
@@ -30,48 +33,78 @@ import {
   wouldClamp,
   type ReplySeen,
 } from './waiting-tab.ts'
-import '../tabs.css'
-import './waiting-tab.css'
+
+/** A row of the tab. Its line spans the column; its text sits 16 px in, as the tab labels and the group headings do. */
+const rowClass = 'grid min-w-0 gap-3 border-b p-4 text-sm last:border-b-0'
+const detailClass = 'max-w-[72ch] wrap-anywhere text-muted-foreground'
 
 type Props = { repo: BoardRepo; run: RunSummary; items: NextItem[] }
 
+/** Whether a text is, or while open would be, cut: its full height against two lines. `ref` goes on the element that shows it. */
+function useClamped(text: string): [clamped: boolean, ref: (el: HTMLElement | null) => (() => void) | undefined] {
+  const [clamped, setClamped] = useState(false)
+  // Measured on each element that takes the ref, on a new text, and again on each resize.
+  const ref = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el) return
+      const measure = () => setClamped(wouldClamp(el.scrollHeight, parseFloat(getComputedStyle(el).lineHeight)))
+      measure()
+      const watch = new ResizeObserver(measure)
+      watch.observe(el)
+      return () => watch.disconnect()
+    },
+    [text],
+  )
+  return [clamped, ref]
+}
+
 /**
- * An entry as one toggle: the meta line, the body (cut to two lines until opened), and `Show more` or
- * `Show less` under it when the body is long. One button, so text and words open the same way.
+ * An entry's text behind one trigger. Closed, the trigger holds the meta line, the text cut to two lines, and `Show more`
+ * when it is cut. Open, it holds the meta line and `Show less`, and the panel holds the whole text: the text shows once.
  */
 function EntryToggle({ row, open, onToggle }: { row: WaitingRow; open: boolean; onToggle: () => void }) {
-  const body = useRef<HTMLSpanElement>(null)
-  // Measured open or closed, and again on each resize: the full text height against two lines.
-  const [clamped, setClamped] = useState(false)
-  useLayoutEffect(() => {
-    const el = body.current
-    if (!el) return
-    const measure = () => setClamped(wouldClamp(el.scrollHeight, parseFloat(getComputedStyle(el).lineHeight)))
-    measure()
-    const watch = new ResizeObserver(measure)
-    watch.observe(el)
-    return () => watch.disconnect()
-  }, [open, row.text])
+  const [clamped, textRef] = useClamped(row.text)
   const more = moreLabel(open, clamped)
   return (
-    // The kind's dot and word lead the meta line: `decision · engineer → human · 2026-10-30`.
-    <Collapsible className="wait-entry" open={open} onOpenChange={onToggle}>
-      <CollapsibleTrigger className="wait-toggle">
-        <span className="wait-meta mono">
-          <KindTag row={row} />
-          {rowMeta(row) && ` · ${rowMeta(row)}`}
+    <Collapsible className="grid min-w-0 gap-1" open={open} onOpenChange={onToggle}>
+      <CollapsibleTrigger className="group/entry grid w-full min-w-0 cursor-pointer gap-1 rounded-sm text-left">
+        {/* The kind's dot and word lead the meta line: `decision · engineer → human · 2026-10-30`. */}
+        <span className="flex flex-wrap items-center gap-x-3 font-mono text-xs/normal wrap-anywhere text-muted-foreground">
+          <span>
+            <KindTag row={row} />
+            {rowMeta(row) && ` · ${rowMeta(row)}`}
+          </span>
+          {/* No higher than the meta line, so the text stays in its place as the row opens. */}
+          {open && more && <MoreWord word={more} className="leading-none" />}
         </span>
-        <span ref={body} className={open ? 'wait-body' : 'wait-body clamp'} data-slot="wait-body" data-clamp={open ? undefined : ''}>
-          {row.text}
-        </span>
-        {more && (
-          <span className="wait-more">
-            {more}
-            <ChevronDown className="size-4" />
+        {!open && (
+          <span ref={textRef} className="line-clamp-2 max-w-[72ch] leading-normal wrap-anywhere" data-slot="wait-body" data-clamp="">
+            {row.text}
           </span>
         )}
+        {!open && more && <MoreWord word={more} />}
       </CollapsibleTrigger>
+      <CollapsibleContent>
+        <p ref={textRef} className="max-w-[72ch] leading-normal wrap-anywhere" data-slot="wait-body">
+          {row.text}
+        </p>
+      </CollapsibleContent>
     </Collapsible>
+  )
+}
+
+/** `Show more` or `Show less`, with its chevron: part of the entry's trigger, so one control. */
+function MoreWord({ word, className }: { word: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 justify-self-start font-sans text-sm font-medium text-muted-foreground group-hover/entry:text-foreground @max-sm/main:min-h-11',
+        className,
+      )}
+    >
+      {word}
+      <ChevronDown className="size-4 shrink-0 group-aria-expanded/entry:rotate-180" />
+    </span>
   )
 }
 
@@ -81,7 +114,7 @@ function CodeText({ text }: { text: string }) {
     <>
       {codeParts(text).map((p, i) =>
         p.code ? (
-          <code key={i} className="mono">
+          <code key={i} className="font-mono">
             {p.text}
           </code>
         ) : (
@@ -94,16 +127,17 @@ function CodeText({ text }: { text: string }) {
 
 function KindTag({ row }: { row: WaitingRow }) {
   const k = kindChip(row)
+  // `still`: a kind is not a live state, so the blue dot of a decision doesn't breathe.
   return (
-    <span className={`status ${k.cls} wait-kind`} data-slot="status" data-tone={k.cls}>
+    <Status tone={k.cls} still className="font-mono text-xs">
       {k.label}
-    </span>
+    </Status>
   )
 }
 
 /**
  * The Waiting tab: everything else that waits on you, each row with its one action at its right end (under
- * it on narrow screens). The urgent rows first, then the pending entries grouped by kind, Someday closed.
+ * it in a narrow column). The urgent rows first, then the pending entries grouped by kind, Someday closed.
  */
 export function WaitingTab({ repo, run, items }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
@@ -168,64 +202,69 @@ export function WaitingTab({ repo, run, items }: Props) {
     // A hosted reply or a waiting card: Open terminal (the desktop note in the browser), never Copy or Run it yourself.
     const hosted = hostedRow(item, terminals)
     return (
-      <li key={item.key} className="wait-row" data-slot="wait-row">
-        {e ? (
-          <EntryToggle row={e} open={isOpen} onToggle={() => setOpen((o) => toggleOpen(o, item.key, keys))} />
-        ) : (
-          <div className="wait-head">
-            <span className="wait-title">{item.title}</span>
-            {(hosted?.detail ?? item.detail) && (
-              <span className="wait-detail muted">
-                <CodeText text={(hosted?.detail ?? item.detail)!} />
-              </span>
+      <li key={item.key} className={rowClass} data-slot="wait-row">
+        {/* The entry and its action: side by side with the action centered, or the action under it in a narrow column. */}
+        <div className="grid min-w-0 gap-x-4 gap-y-3 @lg/main:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid min-w-0 content-start gap-3">
+            {e ? (
+              <EntryToggle row={e} open={isOpen} onToggle={() => setOpen((o) => toggleOpen(o, item.key, keys))} />
+            ) : (
+              <div className="grid min-w-0 gap-1">
+                <span className="max-w-[72ch] font-medium wrap-anywhere">{item.title}</span>
+                {(hosted?.detail ?? item.detail) && (
+                  <span className={detailClass}>
+                    <CodeText text={(hosted?.detail ?? item.detail)!} />
+                  </span>
+                )}
+              </div>
             )}
+            {e && <TriageLine row={e} />}
           </div>
-        )}
-        {e && <TriageLine row={e} />}
+          {a.kind === 'answer' && answerAt !== item.key && (
+            <InplaceActions className="self-center">
+              <Button
+                ref={(el) => {
+                  if (el) answerButtons.current.set(a.line, el)
+                  else answerButtons.current.delete(a.line)
+                }}
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={() => flow.open({ repoId: a.repoId, line: a.line })}
+              >
+                Answer
+              </Button>
+              {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size="sm" />}
+            </InplaceActions>
+          )}
+          {a.kind === 'merge' && (
+            <InplaceActions className="self-center">
+              <Button
+                id={mergeButtonId(a.number)}
+                variant="outline"
+                size="sm"
+                aria-expanded={mergeAt === item.key}
+                disabled={merging}
+                onClick={() => mergeFlow.open({ repoId: a.repoId, number: a.number })}
+              >
+                Merge
+              </Button>
+            </InplaceActions>
+          )}
+          {hosted?.openTerminal && (
+            <InplaceActions className="self-center">
+              <Button variant="outline" size="sm" onClick={() => requestTab('terminal')}>
+                Open terminal
+              </Button>
+            </InplaceActions>
+          )}
+        </div>
         {e?.yourAnswer && (
-          <p className="wait-answer">
-            <span>{e.yourAnswer}</span> <span className="note">{e.waiting}</span>
+          <p className="max-w-[72ch] wrap-anywhere">
+            <span>{e.yourAnswer}</span> <span className="text-[0.8125rem] text-muted-foreground">{e.waiting}</span>
           </p>
         )}
-        {a.kind === 'answer' && answerAt !== item.key && (
-          <div className="inplace-actions">
-            <Button
-              ref={(el) => {
-                if (el) answerButtons.current.set(a.line, el)
-                else answerButtons.current.delete(a.line)
-              }}
-              variant="outline"
-              size="sm"
-              disabled={saving}
-              onClick={() => flow.open({ repoId: a.repoId, line: a.line })}
-            >
-              Answer
-            </Button>
-            {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size="sm" />}
-          </div>
-        )}
-        {a.kind === 'merge' && (
-          <div className="inplace-actions">
-            <Button
-              id={mergeButtonId(a.number)}
-              variant="outline"
-              size="sm"
-              aria-expanded={mergeAt === item.key}
-              disabled={merging}
-              onClick={() => mergeFlow.open({ repoId: a.repoId, number: a.number })}
-            >
-              Merge
-            </Button>
-          </div>
-        )}
-        {hosted?.openTerminal && (
-          <div className="inplace-actions">
-            <Button variant="outline" size="sm" onClick={() => requestTab('terminal')}>
-              Open terminal
-            </Button>
-          </div>
-        )}
-        {hosted?.note && <p className="wait-detail muted">{hosted.note}</p>}
+        {hosted?.note && <p className={detailClass}>{hosted.note}</p>}
         {a.kind === 'reply' && !hosted && <ReplyPanel key="reply-panel" view={a.panel} target={a.panel.target} framed={false} />}
         {answerAt === item.key && form}
         {mergeAt === item.key && confirm}
@@ -238,19 +277,15 @@ export function WaitingTab({ repo, run, items }: Props) {
   const kinds = groups.filter((g) => g.label !== undefined)
 
   return (
-    <div className="tab-panel waiting-tab">
-      {items.length === 0 && <p className="muted tab-empty">{NOTHING_ELSE}</p>}
+    <div className="grid min-w-0 gap-6 pt-4">
+      {items.length === 0 && <p className="px-4 text-sm text-muted-foreground">{NOTHING_ELSE}</p>}
       {(top || ghost) && (
-        <ul className="wait-list">
+        <ul className="min-w-0">
           {[
             ...(top?.items ?? []).map(row),
-            // One array with the rows: the ghost keeps the reply row's key and slot, so React keeps its panel and the result in it.
+            // One array with the rows: the ghost keeps the reply row's key, so React keeps its panel and the result in it.
             ghost && (
-              <li key={ghost.key} className="wait-row ghost" data-slot="wait-row">
-                {null}
-                {null}
-                {null}
-                {null}
+              <li key={ghost.key} className={cn(rowClass, 'empty:hidden')} data-slot="wait-row">
                 <ReplyPanel key="reply-panel" view={undefined} target={ghost.target} framed={false} />
               </li>
             ),
@@ -259,24 +294,26 @@ export function WaitingTab({ repo, run, items }: Props) {
       )}
       {kinds.map((g) => {
         const isOpen = groupOpen(g, shownGroups, anchors)
+        const Chevron = isOpen ? ChevronDown : ChevronRight
         return (
           <Collapsible
             key={g.key}
             render={<section />}
-            className="wait-group"
+            className="grid min-w-0"
             aria-label={g.label}
             open={isOpen}
             onOpenChange={() => setFlipped((f) => toggleGroup(f, g, groupKeys, anchors))}
           >
-            <h3 className="wait-group-head">
-              <CollapsibleTrigger className="wait-group-toggle">
-                {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            <h3 className="flex px-4 text-[0.8125rem] leading-tight font-medium tracking-normal">
+              {/* -ms-1: the chevron's ink starts about 4 px into its box, so it lines up with the rows' text. */}
+              <CollapsibleTrigger className="group/heading -ms-1 inline-flex cursor-pointer items-center gap-1 rounded-sm py-1 pe-1 @max-sm/main:min-h-11">
+                <Chevron className="size-4 shrink-0 text-muted-foreground group-hover/heading:text-foreground" />
                 <span>{g.label}</span>
-                <span className="wait-count mono">{g.items.length}</span>
+                <span className="ms-1 font-mono text-xs font-normal text-muted-foreground">{g.items.length}</span>
               </CollapsibleTrigger>
             </h3>
             <CollapsibleContent>
-              <ul className="wait-list">{g.items.map(row)}</ul>
+              <ul className="min-w-0">{g.items.map(row)}</ul>
             </CollapsibleContent>
           </Collapsible>
         )

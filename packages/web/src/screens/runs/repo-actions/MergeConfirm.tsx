@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { DotLine } from '../../../components/DotLine.tsx'
+import { Eyebrow } from '../../../components/Eyebrow.tsx'
+import { Inplace } from '../../../components/Inplace.tsx'
+import { InplaceActions } from '../../../components/InplaceActions.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Chip } from '../Chip.tsx'
+import { ResultLine } from '../waiting/AnswerForm.tsx'
 import { INITIAL, confirmView, createMergeFlow, type MergeFlow, type MergeState } from './merge-flow.ts'
-import './merge-confirm.css'
 
 /**
  * One merge flow, owned by the pipeline that shows the Merge buttons. With `onMerged` (the Next step card), the panel
@@ -54,44 +58,46 @@ export function MergeConfirm({ state, flow, label, returnFocus }: Props) {
   const onKey = (e: KeyboardEvent) => flow.key(e.key)
   const whyId = `merge-why-${number}`
   return (
-    <section ref={ref} className="inplace merge-confirm" aria-label={`Merge ${view.heading}`} tabIndex={-1} onKeyDown={onKey}>
-      <div className="merge-head">
-        <span className="eyebrow">{label}</span>
+    <Inplace
+      ref={ref}
+      data-slot="merge-confirm"
+      // 8 px more than the row's own gap; right under the Next step card, 16 px.
+      className="mt-2 [[data-slot=next-step]+&]:mt-4"
+      aria-label={`Merge ${view.heading}`}
+      tabIndex={-1}
+      onKeyDown={onKey}
+    >
+      <div className="grid max-w-[72ch] min-w-0 gap-1 wrap-anywhere">
+        <Eyebrow>{label}</Eyebrow>
         <span>
           <b>{view.heading}</b>
-          {view.title && <span className="merge-title"> {view.title}</span>}
+          {view.title && <span> {view.title}</span>}
         </span>
       </div>
       {view.checks && (
-        <div className="merge-facts">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] wrap-anywhere">
           <Chip chip={view.checks} />
           <span>{view.mergeability}</span>
-          <span className="mono note">head {view.sha}</span>
+          <span className="font-mono text-muted-foreground">head {view.sha}</span>
         </div>
       )}
       {view.blockReason && (
-        <p id={whyId} className="merge-why">
+        <DotLine tone="needs-you" id={whyId} className="max-w-[72ch]">
           {view.blockReason}
-        </p>
+        </DotLine>
       )}
       {view.status && (
-        <p className="muted merge-status" role="status">
+        <p className="max-w-[72ch] text-[0.8125rem] wrap-anywhere text-muted-foreground" role="status">
           {view.status}
         </p>
       )}
-      {view.result && (
-        <div className="merge-result" role="status">
-          <Chip chip={view.result.chip} />
-          <span>{view.result.words}</span>
-          {view.result.note && <span className="note">{view.result.note}</span>}
-        </div>
-      )}
+      {view.result && <ResultLine result={view.result} className="max-w-[72ch]" />}
       {view.error && (
-        <p className="merge-error" role="alert">
+        <DotLine tone="blocked" role="alert" className="max-w-[72ch]">
           {view.error}
-        </p>
+        </DotLine>
       )}
-      <div className="inplace-actions">
+      <InplaceActions>
         {view.showMerge && (
           <Button disabled={!view.canMerge} aria-describedby={view.blockReason ? whyId : undefined} onClick={() => flow.merge()}>
             Merge (merge commit)
@@ -110,7 +116,7 @@ export function MergeConfirm({ state, flow, label, returnFocus }: Props) {
         <Button variant="ghost" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
           {view.closeLabel}
         </Button>
-      </div>
-    </section>
+      </InplaceActions>
+    </Inplace>
   )
 }
