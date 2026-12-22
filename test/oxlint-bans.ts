@@ -118,7 +118,7 @@ export function expectedBans(config: Config, file: string): Ban[] {
   return [...walk(config, file).bans.values()].map((b) => b.ban)
 }
 
-/** The config with this rule's parts alone. The temp copy can't load a JS plugin such as the Tailwind class lint, by its path. */
+/** The config with this rule's parts alone. The temp copy has no node_modules, so it can't load a JS plugin such as the Tailwind class lint. */
 const bansOnly = ({ ignorePatterns, rules, overrides }: Config): Config => {
   const pick = (from: Config['rules']) => (from && RULE in from ? { [RULE]: from[RULE] } : {})
   return { ignorePatterns, rules: pick(rules), overrides: (overrides ?? []).map((o) => ({ files: o.files, rules: pick(o.rules) })) }

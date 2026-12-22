@@ -1,24 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { layerOf, oldCssLayer } from '../old-css-layer.ts'
+import { layerOf, plainCssLayer } from '../plain-css-layer.ts'
 
 // Vite's IDs use forward slashes on every OS, and a pnpm package resolves to its folder in the store.
 const src = fileURLToPath(new URL('.', import.meta.url)).replaceAll('\\', '/')
 const store = `${src.replace(/packages\/web\/src\/$/, '')}node_modules/.pnpm`
 
-const OLD = [
-  `${src}theme/base.css`,
-  `${src}components/modal.css`,
-  `${src}screens/runs/shared.css`,
-  `${src}screens/runs/terminal/terminal.css`,
-  // Only the folder theme/plain/ counts, not the word.
-  `${src}theme/plain.css`,
-  `${src}screens/plain/list.css`,
-]
 const PLAIN = [
   `${src}theme/plain/connectors.css`,
   `${store}/@xterm+xterm@6.0.0/node_modules/@xterm/xterm/css/xterm.css`,
+  // A stray file, anywhere under src/: with no layer it would beat every class. css-files.test.ts fails on it too.
+  `${src}theme/plain.css`,
+  `${src}theme/base.css`,
+  `${src}components/modal.css`,
+  `${src}screens/runs/tokens.css`,
 ]
 const NO_LAYER = [
   `${src}theme/tokens.css`,
@@ -37,7 +33,7 @@ const NO_LAYER = [
 
 describe('CSS layers', () => {
   it('which files are layered', () => {
-    const cases = [...OLD.map((id) => [id, 'old'] as const), ...PLAIN.map((id) => [id, 'plain'] as const), ...NO_LAYER.map((id) => [id, undefined] as const)]
+    const cases = [...PLAIN.map((id) => [id, 'plain'] as const), ...NO_LAYER.map((id) => [id, undefined] as const)]
     for (const [id, layer] of cases) {
       expect(layerOf(id), id).toBe(layer)
       // A Windows path as Node writes it.
@@ -48,11 +44,11 @@ describe('CSS layers', () => {
   })
 
   it('wraps a file in its layer, on the same lines, and leaves any other file alone', () => {
-    const { transform } = oldCssLayer()
+    const { transform } = plainCssLayer()
     const css = '/* a */\na {\n  color: red;\n}\n'
-    for (const [id, layer] of [[OLD[1]!, 'old'], [PLAIN[0]!, 'plain'], [PLAIN[1]!, 'plain']] as const) {
+    for (const id of PLAIN) {
       const out = transform(css, id)?.code ?? ''
-      expect(out, id).toMatch(new RegExp(`^@layer ${layer} \\{`))
+      expect(out, id).toMatch(/^@layer plain \{/)
       expect(out.trimEnd().endsWith('}'), id).toBe(true)
       expect(out, id).toContain(css)
       expect(out.split('\n').indexOf('  color: red;'), id).toBe(css.split('\n').indexOf('  color: red;'))
@@ -60,9 +56,9 @@ describe('CSS layers', () => {
     expect(transform(css, `${src}theme/tokens.css`)).toBeNull()
   })
 
-  it('the theme orders the layers: plain above old, and both below the classes', () => {
+  it('the theme orders the layers: plain above the element rules, and below the classes', () => {
     // A layer that this line does not name would land above every class.
     const css = readFileSync(new URL('./theme/index.css', import.meta.url), 'utf8')
-    expect(/^@layer ([\w, ]+);/m.exec(css)?.[1]).toBe('theme, base, old, plain, components, utilities')
+    expect(/^@layer ([\w, ]+);/m.exec(css)?.[1]).toBe('theme, base, plain, components, utilities')
   })
 })

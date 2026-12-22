@@ -27,11 +27,11 @@
     }
   },
   "overrides": [
-    // Tailwind classes. The plugin is packages/web/class-lint-plugin.mjs, which also knows the old CSS's class names.
-    // No line wrapping rule.
+    // Tailwind classes. A class that only a CSS file styles is unknown: plain CSS finds a part by its data-slot. No line
+    // wrapping rule.
     {
       "files": ["packages/web/src/**/*.tsx"],
-      "jsPlugins": ["./packages/web/class-lint-plugin.mjs"],
+      "jsPlugins": ["eslint-plugin-better-tailwindcss"],
       "rules": {
         "better-tailwindcss/no-unknown-classes": "error",
         "better-tailwindcss/no-conflicting-classes": "error",

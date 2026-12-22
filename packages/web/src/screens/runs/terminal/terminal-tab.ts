@@ -154,6 +154,6 @@ export const DEFAULT_SCROLLBACK = 5_000
 
 /** The xterm options for one session's view: the page's look, 4.5:1 for every colour, and the session's own scrollback. */
 export function terminalOptions(o: { look: TerminalLook; scrollback: number | undefined; ended: boolean }): ITerminalOptions {
-  // 4.5:1 for every colour: xterm's own ANSI green is about 2.5:1 on the light --surface.
+  // 4.5:1 for every colour: xterm's own ANSI green is about 2.5:1 on the light --card.
   return { ...o.look, minimumContrastRatio: 4.5, cursorBlink: true, disableStdin: o.ended, scrollback: o.scrollback ?? DEFAULT_SCROLLBACK }
 }
