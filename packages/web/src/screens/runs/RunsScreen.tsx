@@ -296,8 +296,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     ) : undefined
 
   const screen = (
-    <div className="screen">
-      <div className="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
+    <div className="screen @container/app">
+      <div className="screen-body" data-slot="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
         <aside className="side" id="side">
           <div className="side-head">
             <span className="logo">
@@ -305,7 +305,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               OpenAFlow
             </span>
             {lost && (
-              <span className={`status ${lost.cls}`} role="status">
+              <span className={`status ${lost.cls}`} data-slot="status" data-tone={lost.cls} role="status">
                 {lost.label}
               </span>
             )}
@@ -342,12 +342,12 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         </aside>
         <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <main className="main settings-main">
+          <main className="main settings-main @container/main">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
           </main>
         ) : (
-          <main className={view === 'board' ? 'main wide' : 'main'}>
+          <main className={view === 'board' ? 'main wide @container/main' : 'main @container/main'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             {urgentSlot && (
               <div className="urgent-slot" role="status">
@@ -395,7 +395,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   <TabsList variant="line" aria-label="More about this run">
                     {tabs.map((t) => (
                       <TabsTrigger key={t} value={t} onClick={() => press(t)}>
-                        {t === 'terminal' && dot && <span className={`status ${dot}`} aria-hidden="true" />}
+                        {t === 'terminal' && dot && <span className={`status ${dot}`} data-slot="status" data-tone={dot} aria-hidden="true" />}
                         {TAB_LABELS[t]}
                         {t === 'waiting' && (
                           <>

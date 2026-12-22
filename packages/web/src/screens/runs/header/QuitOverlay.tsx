@@ -8,7 +8,9 @@ export function QuitOverlay({ count }: { count: number }) {
   return (
     <div className="quit-overlay">
       <p className="quit-overlay-line" role={view.role}>
-        <span className="status s-run">{view.text}</span>
+        <span className="status s-run" data-slot="status" data-tone="s-run">
+          {view.text}
+        </span>
       </p>
     </div>
   )

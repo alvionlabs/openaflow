@@ -141,12 +141,17 @@ const bridgeCall = (page: Page, on?: boolean) =>
     return on === undefined ? b.openAtLogin() : b.setOpenAtLogin(on)
   }, on)
 
+/** The main column while it shows the settings page: the one whose title is Settings. */
+const settingsMain = (page: Page) => page.getByRole('main').filter({ has: page.getByRole('heading', { level: 1, name: 'Settings', exact: true }) })
+/** The run's title, in the main column. */
+const runTitle = (page: Page) => page.getByRole('main').getByRole('heading', { level: 1, name: 'life-repo' })
+
 /** The settings page, open beside the sidebar. */
 async function openSettings(h: Harness, w: LifeWorld): Promise<void> {
   await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
   await h.page.evaluate(() => (location.hash = '#settings'))
   // GET /api/settings waits for the scope probe's first answer, up to about 6 s after the start.
-  await lifeUntil('the settings page, loaded', () => h.page.locator('main.settings-main section[aria-label="Terminals"]').isVisible(), 30_000, w)
+  await lifeUntil('the settings page, loaded', () => settingsMain(h.page).getByRole('region', { name: 'Terminals' }).isVisible(), 30_000, w)
 }
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINUX || WIN))('real settings (unpackaged)', () => {
@@ -250,17 +255,17 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const page = h.page
         await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
         await page.evaluate((id) => (location.hash = `#/${id}`), repoId)
-        const form = page.locator('section.next-step form.new-session')
+        const form = page.locator('[data-slot="next-step"] form')
         await lifeUntil('the New session form', () => form.isVisible(), 30_000, w)
-        await form.locator('input.ns-text').fill('add a clock')
+        await form.getByRole('textbox').fill('add a clock')
         await form.getByRole('button', { name: 'New session' }).click()
-        const box = form.locator('.wrapper-error')
+        const box = form.getByRole('alert')
         await lifeUntil('the wrapper error', () => box.isVisible(), 30_000, w)
-        expect(await box.locator('.modal-alert-text').innerText()).toBe("The session didn't start")
-        expect(await box.locator('.wrapper-error-line').innerText()).toBe('Your run wrapper failed:')
-        expect(await box.locator('.wrapper-error-code').innerText()).toBe('exit 3: bad option')
+        expect(await box.getByText("The session didn't start", { exact: true }).count()).toBe(1)
+        expect(await box.getByText('Your run wrapper failed:', { exact: true }).count()).toBe(1)
+        expect(await box.locator('code').innerText()).toBe('exit 3: bad option')
         await box.getByRole('button', { name: 'Open settings' }).click()
-        await lifeUntil('the settings page', () => page.locator('main.settings-main section[aria-label="Run wrapper"]').isVisible(), 30_000, w)
+        await lifeUntil('the settings page', () => settingsMain(page).getByRole('region', { name: 'Run wrapper' }).isVisible(), 30_000, w)
         expect(await page.evaluate(() => location.hash)).toBe('#settings')
         expect(await page.locator('#settings-runWrapper').inputValue()).toBe(bad)
         expect(lifeStarts(w)).toEqual([])
@@ -303,9 +308,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
       withApp(w, async (h) => {
         await ready(h, w)
         await openSettings(h, w)
-        const main = h.page.locator('main.settings-main')
-        expect(await main.locator('section[aria-label="Run wrapper"]').count()).toBe(0)
-        expect(await main.locator('section[aria-label="General"]').count()).toBe(1)
+        const main = settingsMain(h.page)
+        expect(await main.getByRole('region', { name: 'Run wrapper' }).count()).toBe(0)
+        expect(await main.getByRole('region', { name: 'General' }).count()).toBe(1)
         expect(await main.locator('#settings-runWrapper').count()).toBe(0)
         // The switch is found by its role and name, and it is the stock Switch.
         const toggle = h.page.getByRole('switch', { name: 'Open at login' })
@@ -339,18 +344,18 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const page = h.page
         await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
         await page.evaluate((id) => (location.hash = `#/${id}`), repoId)
-        await lifeUntil('the run', () => page.locator('main h1.run-name').isVisible(), 30_000, w)
+        await lifeUntil('the run', () => runTitle(page).isVisible(), 30_000, w)
 
         // As the tray's Settings does (window-main.ts `setHash`): main sets the hash on the window's page.
         await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(`location.hash = ${JSON.stringify('#settings')}`))
-        await lifeUntil('the settings page', () => page.locator('main.settings-main h1.settings-title').isVisible(), 30_000, w)
-        expect(await page.locator('aside.side').isVisible()).toBe(true)
-        expect(await page.locator('h1.run-name').count()).toBe(0)
+        await lifeUntil('the settings page', () => settingsMain(page).isVisible(), 30_000, w)
+        expect(await page.getByRole('complementary').isVisible()).toBe(true)
+        expect(await runTitle(page).count()).toBe(0)
 
-        await page.locator('main.settings-main').getByRole('button', { name: 'Back' }).click()
-        await lifeUntil('the run again', () => page.locator('main h1.run-name').isVisible(), 15_000, w)
+        await settingsMain(page).getByRole('button', { name: 'Back' }).click()
+        await lifeUntil('the run again', () => runTitle(page).isVisible(), 15_000, w)
         expect(await page.evaluate(() => location.hash)).toBe(`#/${repoId}`)
-        expect(await page.locator('main.settings-main').count()).toBe(0)
+        expect(await settingsMain(page).count()).toBe(0)
       }),
     )
   }, RUN_MS)

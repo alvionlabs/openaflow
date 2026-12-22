@@ -173,7 +173,7 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
       )}
       {under.show === 'saved' && <SavedScreen text={saved ?? ''} />}
       {/* xterm opens in the inner box: fit measures its element whole, so the padding stays on the outer one. */}
-      <div className={ended ? 'term faded' : 'term'} hidden={hidden} aria-hidden={ended ? true : undefined}>
+      <div className={ended ? 'term faded' : 'term'} data-slot="term" data-faded={ended ? '' : undefined} hidden={hidden} aria-hidden={ended ? true : undefined}>
         <div ref={box} className="term-fit" />
       </div>
     </>
@@ -188,7 +188,7 @@ export function SavedScreen({ text }: { text: string }) {
     if (el) el.scrollTop = el.scrollHeight
   }, [text])
   return (
-    <div className="term faded saved" aria-hidden="true">
+    <div className="term faded saved" data-slot="term" data-faded="" data-saved="" aria-hidden="true">
       <pre ref={pre} className="term-saved">
         {text}
       </pre>

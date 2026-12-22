@@ -39,7 +39,11 @@ export function RunHeader({
           </h1>
           {header.meta && <p className="run-sub muted">{header.meta}</p>}
         </div>
-        {status && <span className={`status run-status ${status.cls}`}>{status.label}</span>}
+        {status && (
+          <span className={`status run-status ${status.cls}`} data-slot="status" data-tone={status.cls}>
+            {status.label}
+          </span>
+        )}
         {actions}
       </div>
       {(total > 0 || header.wave !== undefined || auto !== undefined || boardHref !== undefined) && (

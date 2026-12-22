@@ -6,7 +6,7 @@ import { ACTION_LOG_CAP, NO_ACTIONS, actionLogRows } from './action-log-view.ts'
 export function ActionLog({ entries, now }: { entries: ActionEntry[] | undefined; now: number }) {
   const rows = actionLogRows(entries, now)
   return (
-    <section className="other action-log" aria-label="Action log">
+    <section className="other" aria-label="Action log">
       <span className="eyebrow">
         Action log <span className="note">· newest {ACTION_LOG_CAP}</span>
       </span>

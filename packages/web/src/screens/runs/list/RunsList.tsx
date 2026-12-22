@@ -57,7 +57,7 @@ export function RunsList({ runs, selected, repos, removable, onRemove, auto }: P
             const label = [card.name, state.label, isAuto ? 'auto-continue on' : undefined, card.repo, tag].filter((part) => part !== undefined).join(' ')
             return (
               // Two repos can share an id (and so a hash); the repo name keeps the keys apart.
-              <li key={`${href}|${r.repo}`} className="run-item">
+              <li key={`${href}|${r.repo}`}>
                 <div className="run-wrap">
                   <a className="run" href={href} aria-current={r === selected ? 'true' : undefined} aria-label={label}>
                     <span className="run-body">
@@ -65,7 +65,13 @@ export function RunsList({ runs, selected, repos, removable, onRemove, auto }: P
                         {card.name.split(' ').map((word, i) => (
                           <Fragment key={i}>
                             {i > 0 && ' '}
-                            {/[-_]/.test(word) ? <span className="run-word">{breakAfterUnderscores(word)}</span> : word}
+                            {/[-_]/.test(word) ? (
+                              <span className="run-word" data-slot="run-word">
+                                {breakAfterUnderscores(word)}
+                              </span>
+                            ) : (
+                              word
+                            )}
                           </Fragment>
                         ))}
                       </b>
@@ -74,10 +80,20 @@ export function RunsList({ runs, selected, repos, removable, onRemove, auto }: P
                           <FastForward className="size-4" />
                         </span>
                       )}
-                      <span className={`status ${state.cls}`}>{state.label}</span>
-                      <span className="run-line">
-                        {card.repo !== undefined && <span className="run-repo muted">{breakAfterUnderscores(card.repo)}</span>}
-                        {tag && <span className="chip tag">{tag}</span>}
+                      <span className={`status ${state.cls}`} data-slot="status" data-tone={state.cls}>
+                        {state.label}
+                      </span>
+                      <span className="run-line" data-slot="run-line">
+                        {card.repo !== undefined && (
+                          <span className="run-repo muted" data-slot="run-repo">
+                            {breakAfterUnderscores(card.repo)}
+                          </span>
+                        )}
+                        {tag && (
+                          <span className="chip tag" data-slot="tag">
+                            {tag}
+                          </span>
+                        )}
                       </span>
                     </span>
                   </a>
