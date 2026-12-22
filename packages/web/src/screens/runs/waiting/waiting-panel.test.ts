@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildRepoModel, listRuns, type BoardRepo, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -187,7 +187,7 @@ describe('waiting rows open and close', () => {
   const run = runOf(repo)
   const tab = (items: NextItem[]) => renderDom(createElement(WaitingTab, { repo, run, items }))
 
-  it('a row toggle and a group heading open and close by click and by Enter; Someday starts closed', async () => {
+  it('a group heading opens and closes by click and by Enter; Someday starts closed', async () => {
     const dom = tab([kinded('Pick the colors.', 'decision'), kinded('Maybe a sound.', 'someday')])
     // The Decisions group starts open, with its row closed; Someday starts closed.
     const decisions = dom.getByRole('button', { name: /^Decisions/ })
@@ -205,20 +205,156 @@ describe('waiting rows open and close', () => {
     await dom.user.keyboard('{Enter}')
     expect(someday.getAttribute('aria-expanded')).toBe('false')
     expect(dom.queryByText('Maybe a sound.')).toBeNull()
+  })
 
-    // A row opens by click and closes by Enter.
-    const row = dom.getByText('Pick the colors.').closest('button')!
+  it('a row opens its text in the stock panel', async () => {
+    const dom = tab([kinded('Pick the colors.', 'decision')])
+    const row = dom.getByRole('button', { name: /engineer → human/ })
+    const text = () => dom.container.textContent!.split('Pick the colors.').length - 1
+    const panel = () => partsIn(dom.container.innerHTML, 'collapsible-content').find((p) => p.text === 'Pick the colors.')
+    const closed = () => {
+      expect(row.getAttribute('aria-expanded')).toBe('false')
+      // Closed, the trigger holds the text, cut to two lines, and no panel holds it.
+      expect(partIn(row.innerHTML, 'wait-body').attrs).toHaveProperty('data-clamp')
+      expect(row.textContent).toContain('Pick the colors.')
+      expect(panel()).toBeUndefined()
+      expect(text()).toBe(1)
+    }
+    const open = () => {
+      expect(row.getAttribute('aria-expanded')).toBe('true')
+      // Open, the panel holds the whole text, and the trigger keeps only the meta line.
+      expect(panel()).toBeDefined()
+      expect(partIn(panel()!.html, 'wait-body').attrs).not.toHaveProperty('data-clamp')
+      expect(row.textContent).toContain('decision · engineer → human')
+      expect(row.textContent).not.toContain('Pick the colors.')
+      expect(text()).toBe(1)
+    }
     expect(row.getAttribute('data-slot')).toBe('collapsible-trigger')
-    expect(row.getAttribute('aria-expanded')).toBe('false')
-    // Closed, its text is cut; open, it is whole.
-    const cut = () => partIn(row.innerHTML, 'wait-body').attrs['data-clamp'] !== undefined
-    expect(cut()).toBe(true)
+    closed()
+    // The press lands on the text, which leaves the trigger as it opens: focus stays on the trigger.
+    await dom.user.click(dom.getByText('Pick the colors.'))
+    open()
+    expect(document.activeElement).toBe(row)
     await dom.user.click(row)
-    expect(row.getAttribute('aria-expanded')).toBe('true')
-    expect(cut()).toBe(false)
-    row.focus()
-    await dom.user.keyboard('{Enter}')
+    closed()
+    for (const key of ['{Enter}', ' ']) {
+      await dom.user.keyboard(key)
+      open()
+      expect(document.activeElement).toBe(row)
+      await dom.user.keyboard(key)
+      closed()
+      expect(document.activeElement).toBe(row)
+    }
+  })
+
+  it("a row's action stays outside its panel and its trigger, open or closed", async () => {
+    const dom = tab([kinded('Pick the colors.', 'decision')])
+    const row = dom.getByRole('button', { name: /engineer → human/ })
+    const outside = (el: HTMLElement) => el.closest('[data-slot=collapsible]') === dom.getByRole('region', { name: 'Decisions' })
+    expect(outside(dom.getByRole('button', { name: 'Answer' }))).toBe(true)
+    await dom.user.click(row)
+    expect(outside(dom.getByRole('button', { name: 'Answer' }))).toBe(true)
+    // The form, too: it stays with its text while the row closes and opens.
+    await dom.user.click(dom.getByRole('button', { name: 'Answer' }))
+    await dom.user.keyboard('blue')
+    expect(outside(dom.getByRole('textbox', { name: 'Your answer' }))).toBe(true)
+    await dom.user.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect((dom.getByRole('textbox', { name: 'Your answer' }) as HTMLTextAreaElement).value).toBe('blue')
+  })
+
+  it('a group with the open form ignores a press on its heading', async () => {
+    const dom = tab([kinded('Maybe a sound.', 'someday')])
+    const someday = dom.getByRole('button', { name: /^Someday/ })
+    await dom.user.click(someday)
+    await dom.user.click(dom.getByRole('button', { name: 'Answer' }))
+    await dom.user.click(someday)
+    expect(someday.getAttribute('aria-expanded')).toBe('true')
+    expect(dom.getByRole('textbox', { name: 'Your answer' })).toBeTruthy()
+  })
+
+  it('the dot of a kind never breathes: a decision is no running work', () => {
+    const html = renderToStaticMarkup(createElement(WaitingTab, { repo, run, items: [kinded('Pick the colors.', 'decision')] }))
+    expect(statusesIn(html)).toEqual([{ word: 'decision', tone: 's-run' }])
+    expect(html).not.toContain('animate-breathe')
+  })
+})
+
+describe('open rows across Board updates', () => {
+  const repo = chess([manual])
+  const run = runOf(repo)
+  // A new Board sends new objects for the same entries.
+  const board = (...lines: string[]) => createElement(WaitingTab, { repo, run, items: lines.map((l) => kinded(l, 'decision')) })
+  const state = (dom: ReturnType<typeof renderDom>) =>
+    dom.getAllByRole('button', { name: /engineer → human/ }).map((b) => b.getAttribute('aria-expanded'))
+
+  it('stays open while its entry stays, and is closed when the entry leaves and comes back', async () => {
+    const dom = renderDom(board('One.', 'Two.'))
+    await dom.user.click(dom.getByText('Two.'))
+    expect(state(dom)).toEqual(['false', 'true'])
+    dom.rerender(board('One.', 'Two.'))
+    expect(state(dom)).toEqual(['false', 'true'])
+    expect(dom.getByText('Two.').closest('button')).toBeNull()
+    // Another entry leaves or joins above it: the open row is still that entry's.
+    dom.rerender(board('Zero.', 'Two.'))
+    expect(state(dom)).toEqual(['false', 'true'])
+
+    dom.rerender(board('Zero.'))
+    dom.rerender(board('Zero.', 'Two.'))
+    expect(state(dom)).toEqual(['false', 'false'])
+    expect(dom.getByText('Two.').closest('button')).not.toBeNull()
+  })
+})
+
+describe('Show more and Show less in a row', () => {
+  const repo = chess([manual])
+  const run = runOf(repo)
+  // jsdom lays nothing out: each text says its own height, at 20 px a line.
+  const heights: Record<string, number> = { 'Two lines.': 40, 'Three lines.': 60 }
+  const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')!
+  let sheet: HTMLStyleElement
+  beforeEach(() => {
+    Object.defineProperty(Element.prototype, 'scrollHeight', {
+      configurable: true,
+      get(this: Element) {
+        return heights[this.textContent ?? ''] ?? 0
+      },
+    })
+    sheet = document.head.appendChild(document.createElement('style'))
+    sheet.textContent = '[data-slot=wait-body] { line-height: 20px }'
+  })
+  afterEach(() => {
+    Object.defineProperty(Element.prototype, 'scrollHeight', real)
+    sheet.remove()
+  })
+
+  it('Show more is in the trigger of a cut text, and Show less while it is open', async () => {
+    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [kinded('Two lines.', 'decision'), kinded('Three lines.', 'decision')] }))
+    const [short, long] = dom.getAllByRole('button', { name: /engineer → human/ })
+    expect(short!.textContent).not.toContain('Show')
+    expect(long!.textContent).toMatch(/Show more$/)
+    await dom.user.click(short!)
+    await dom.user.click(long!)
+    // A text that fits gets neither word, open or closed.
+    expect(short!.getAttribute('aria-expanded')).toBe('true')
+    expect(short!.textContent).not.toContain('Show')
+    expect(long!.textContent).toMatch(/Show less$/)
+    expect(long!.textContent).not.toContain('Three lines.')
+    expect(long!.textContent).not.toContain('Show more')
+    await dom.user.click(long!)
+    expect(long!.textContent).toMatch(/Show more$/)
+  })
+
+  it('a text that changes under the same key is measured again', () => {
+    const item = (text: string): NextItem => {
+      const i = kinded('x', 'decision')
+      return { ...i, entry: { ...i.entry!, text } }
+    }
+    const tab = (text: string) => createElement(WaitingTab, { repo, run, items: [item(text)] })
+    const dom = renderDom(tab('Three lines.'))
+    expect(dom.getByText('Show more')).toBeTruthy()
+    dom.rerender(tab('Two lines.'))
+    expect(dom.queryByText('Show more')).toBeNull()
   })
 })
 
@@ -298,6 +434,17 @@ describe('a failure shows its dot and its reason', () => {
   const PREVIEW = { number: 78, url: 'https://github.com/o/r/pull/78', title: 'T1', headSha: 'abcdef0123456', state: 'open', checks: 'pass', mergeable: 'mergeable', mergeState: 'clean' }
   const tab = (item: NextItem) => renderDom(createElement(WaitingTab, { repo, run, items: [item] }))
   const lineOf = (dom: ReturnType<typeof renderDom>, tone: string) => partsIn(dom.container.innerHTML, 'dot-line').filter((l) => l.attrs['data-tone'] === tone).map((l) => l.text)
+
+  it('a refused Keep: the reason under the row, until Dismiss', async () => {
+    const calls = requests()
+    const dom = tab(answerable)
+    await dom.user.click(dom.getByRole('button', { name: 'Keep' }))
+    calls[0]!.answer(200, { outcome: 'failed', message: "Couldn't write the queue.", logged: true })
+    expect((await dom.findByRole('alert')).textContent).toBe("Couldn't write the queue.")
+    expect(lineOf(dom, 'blocked')).toEqual(["Couldn't write the queue."])
+    await dom.user.click(dom.getByRole('button', { name: 'Dismiss' }))
+    expect(dom.queryByRole('alert')).toBeNull()
+  })
 
   it('a refused answer: the reason describes the text box', async () => {
     const calls = requests()
