@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { DotLine } from '../../../components/DotLine.tsx'
 import { Label } from '../../../components/ui/Label.tsx'
 import { Switch } from '../../../components/ui/Switch.tsx'
 import { FORGET_ERRORS } from './forget-flow.ts'
 import { refusalText, warnUnknown } from './remove-flow.ts'
 import { TOGGLE_INITIAL, createToggleFlow, toggleView, type RunTarget, type ToggleState } from './resume-flow.ts'
-import './auto-continue-button.css'
 
 const ERROR_ID = 'auto-continue-error'
 const SWITCH_ID = 'auto-continue-switch'
@@ -29,8 +29,10 @@ export function AutoContinueButton({ target, on }: { target: RunTarget; on: bool
   useEffect(() => flow.board(on), [flow, on])
   const view = toggleView(on, state, toggleText)
   return (
-    <span className="auto-toggle">
-      <span className="auto-toggle-row">
+    // As wide as the switch and its label, so a failed save's reason wraps under them and never widens the row.
+    <span className="inline-flex w-min flex-col gap-1">
+      {/* As tall as the small wave board link beside it, so the two center on one line. */}
+      <span className="flex min-h-7 items-center gap-2 whitespace-nowrap">
         {/*
          * While it saves it is aria-disabled, not disabled: a disabled switch loses keyboard focus. It stays
          * controlled, so a press there changes nothing on screen, and the flow ignores it. The faded look is ours:
@@ -50,9 +52,9 @@ export function AutoContinueButton({ target, on }: { target: RunTarget; on: bool
         </Label>
       </span>
       {view.error && (
-        <span id={ERROR_ID} className="auto-continue-error" role="alert">
+        <DotLine tone="blocked" id={ERROR_ID} className="flex items-center" role="alert">
           {view.error}
-        </span>
+        </DotLine>
       )}
     </span>
   )
