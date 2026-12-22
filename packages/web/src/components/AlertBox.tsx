@@ -14,6 +14,8 @@ export function AlertBox({ className, children, ...props }: ComponentProps<'div'
       className={cn(
         // 12% red on the fill: --foreground reads about 16:1 on it in light and 15:1 in dark.
         'group/alert-box mt-1 flex max-w-[72ch] items-start gap-2 rounded-md border border-blocked bg-[color-mix(in_srgb,var(--blocked)_12%,var(--card))] px-4 py-3',
+        // A form spaces its own parts.
+        'in-[form]:mt-0',
         // A button beside the words: the icon and the words center on it, so the box doesn't read top-heavy.
         'has-[>button]:items-center',
         className

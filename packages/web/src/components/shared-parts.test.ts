@@ -94,6 +94,8 @@ describe('parts pass what they are given', () => {
     const e = dom.getByRole('alert')
     expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['box', 'modal-alert', 'No program.Open settings'])
     expect([...e.children].map((c) => c.tagName.toLowerCase())).toEqual(['svg', 'p', 'button'])
+    // Its small margin goes in a form, whose own gap spaces its parts.
+    expect(classes(e).filter((c) => /(^|:)mt-/.test(c))).toEqual(['mt-1', 'in-[form]:mt-0'])
   })
 
   it('a card passes its ref, its name, and its own hook, and marks a calm one', () => {

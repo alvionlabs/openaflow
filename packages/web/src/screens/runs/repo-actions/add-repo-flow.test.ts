@@ -379,12 +379,12 @@ describe('add repo dialog', () => {
       const { dom, field } = await draw({ kind: 'form', path: '/nope', busy: false, canChoose: true, error: message, pathError: true })
       const errors = dom.getAllByRole('alert')
       expect(errors.map((e) => e.textContent)).toEqual([message])
-      expect(errors[0]!.classList.contains('modal-alert')).toBe(false)
+      expect(errors[0]!.dataset['slot']).not.toBe('modal-alert')
       expect(field.getAttribute('aria-invalid')).toBe('true')
       expect(field.getAttribute('aria-describedby')).toBe(errors[0]!.id)
       // Under the field, in its group.
       expect(field.compareDocumentPosition(errors[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(field.closest('.add-repo-field')!.contains(errors[0]!)).toBe(true)
+      expect(dom.getByText("The repo folder's full path").parentElement!.contains(errors[0]!)).toBe(true)
       expect(off(dom)).toEqual(['Add'])
     })
   }
@@ -394,7 +394,7 @@ describe('add repo dialog', () => {
       const { dom, field } = await draw({ kind: 'form', path: '/home/me/repo', busy: false, canChoose: true, error: message })
       const errors = dom.getAllByRole('alert')
       expect(errors.map((e) => e.textContent)).toEqual([message])
-      expect(errors[0]!.classList.contains('modal-alert')).toBe(true)
+      expect(errors[0]!.dataset['slot']).toBe('modal-alert')
       expect(field.hasAttribute('aria-invalid')).toBe(false)
       expect(field.getAttribute('aria-describedby')).toBe(errors[0]!.id)
       expect(off(dom)).toEqual([])
