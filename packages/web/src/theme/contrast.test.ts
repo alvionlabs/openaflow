@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { DARK_PICK, DARK_SYSTEM, ROOT, THEMES, contrast, over, valueOf } from './token-values.ts'
 
-// The Calm black palette (plan shadcn-look, sprint shadcn-look §2), our five status colors, and the old names that
-// the old CSS still reads: [light, dark]. Each old name goes with the last rule that reads it.
+// The Calm black palette (plan shadcn-look, sprint shadcn-look §2), our own line color, our five status colors, and the
+// old names that the old CSS still reads: [light, dark]. Each old name goes with the last rule that reads it.
 const PALETTE: Record<string, [string, string]> = {
   '--background': ['#ffffff', '#000000'],
   '--foreground': ['#171717', '#ededed'],
@@ -24,7 +24,7 @@ const PALETTE: Record<string, [string, string]> = {
   '--border': ['#e2e2e2', '#262626'],
   '--input': ['#e2e2e2', '#262626'],
   '--ring': ['#0068d6', '#52a8ff'],
-  '--raised': ['#ebebeb', '#1a1a1a'],
+  '--line': ['#d4d4d4', '#404040'],
 
   '--blocked': ['#d0262f', '#ff5f5f'],
   '--needs-you': ['#b25d00', '#f5a623'],
@@ -33,6 +33,7 @@ const PALETTE: Record<string, [string, string]> = {
   '--idle': ['#7d7d7d', '#8f8f8f'],
 
   '--bg': ['#ffffff', '#000000'],
+  '--raised': ['#ebebeb', '#1a1a1a'],
   '--fg': ['#171717', '#ededed'],
   '--surface': ['#f5f5f5', '#0f0f0f'],
   '--hover': ['#e8e8e8', '#202020'],
@@ -72,7 +73,7 @@ describe('theme', () => {
     expect([ROOT['color-scheme'], DARK_PICK['color-scheme']]).toEqual(['light', 'dark'])
     // Scripts read these outside the CSS, so each is a plain hex value where it is written.
     for (const tokens of [ROOT, DARK_PICK]) {
-      for (const name of ['--needs-you', '--surface', '--fg', '--focus', '--border-strong']) expect(tokens[name], name).toMatch(/^#[0-9a-f]{6}$/)
+      for (const name of ['--needs-you', '--card', '--foreground', '--ring', '--line']) expect(tokens[name], name).toMatch(/^#[0-9a-f]{6}$/)
     }
   })
 
