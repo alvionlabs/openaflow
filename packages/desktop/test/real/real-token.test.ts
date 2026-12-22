@@ -178,9 +178,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // The live board: a new plan on disk reaches the page through the preload's event stream.
       await h.page.evaluate((id) => (location.hash = `#/${id}/alpha`), repoId)
-      await until('the run in the page', () => h.page.locator('main h1.run-name').isVisible(), 30_000, h)
+      await until('the run in the page', () => h.page.getByRole('main').getByRole('heading', { level: 1, name: 'Alpha token check' }).isVisible(), 30_000, h)
       writeFileSync(join(w.repo, 'pod-docs', 'plans', 'beta.md'), PLAN.replace('Alpha token check', 'Beta live marker'))
-      await until('the new plan in the page', async () => (await h.page.locator('aside.side').innerText()).includes('Beta live marker'), 30_000, h)
+      await until('the new plan in the page', async () => (await h.page.getByRole('complementary').innerText()).includes('Beta live marker'), 30_000, h)
 
       // Answer, through the page's own button and form.
       await h.page.evaluate((id) => (location.hash = `#/${id}/alpha`), repoId)

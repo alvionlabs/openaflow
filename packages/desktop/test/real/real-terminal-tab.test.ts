@@ -54,7 +54,7 @@ const desktopLog = (h: Harness) => {
  */
 const screen = (page: Page) =>
   page.evaluate(() => {
-    const rows = [...document.querySelectorAll('.term .xterm-rows > div')].map((r) => r.textContent ?? '')
+    const rows = [...document.querySelectorAll('[data-slot="term"] .xterm-rows > div')].map((r) => r.textContent ?? '')
     const full = Math.max(0, ...rows.map((r) => r.length))
     return rows.map((r) => (r.length === full ? r : r.trimEnd())).join('')
   })
@@ -76,8 +76,8 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, h: Harn
 /** How far xterm's screen stays inside the terminal box's content area (inside its padding), right and bottom. */
 const fitGap = (page: Page) =>
   page.evaluate(() => {
-    const box = document.querySelector('.term')
-    const screen = document.querySelector('.term .xterm-screen')
+    const box = document.querySelector('[data-slot="term"]')
+    const screen = document.querySelector('[data-slot="term"] .xterm-screen')
     if (!box || !screen) return undefined
     const b = box.getBoundingClientRect()
     const s = screen.getBoundingClientRect()
@@ -88,7 +88,7 @@ const fitGap = (page: Page) =>
   })
 
 /** Keyboard focus is in the live xterm's input (its helper textarea). */
-const inTerminal = (page: Page) => page.evaluate(() => document.activeElement?.matches('.term:not(.faded) textarea.xterm-helper-textarea') === true)
+const inTerminal = (page: Page) => page.evaluate(() => document.activeElement?.matches('[data-slot="term"]:not([data-faded]) textarea.xterm-helper-textarea') === true)
 
 /**
  * Claude's transcript of the repo's hosted session, as `claude` would write it, so the server's resume check (session-life
@@ -132,6 +132,8 @@ async function pickTheme(page: Page, label: 'System' | 'Dark' | 'Light'): Promis
   await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
 }
 
+/** The New session form on the Next step card. */
+const cardForm = (page: Page) => page.locator('[data-slot="next-step"] form')
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 const count = (text: string, part: string) => text.split(part).length - 1
 
@@ -149,7 +151,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     // Add the repo through the API, as the page does: the preload adds the token.
     const added = await pageRequest(h.page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
     expect(added.status).toBe(201)
-    await until('the repo row with the New session form', () => h.page.locator('section.next-step form.new-session').isVisible(), h)
+    await until('the repo row with the New session form', () => cardForm(h.page).isVisible(), h)
   }, RUN_MS)
 
   afterAll(async () => {
@@ -163,7 +165,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const { page } = h
       // Start with: ArrowDown opens the list on the pick, End goes to its last option, Plain session, and Enter picks it.
       const option = () => page.evaluate(() => (document.activeElement?.getAttribute('role') === 'option' ? document.activeElement.textContent : ''))
-      const box = page.locator('section.next-step form.new-session').getByRole('combobox', { name: 'Start with' })
+      const box = cardForm(page).getByRole('combobox', { name: 'Start with' })
       await box.focus()
       await page.keyboard.press('ArrowDown')
       await until('the open list, on Plan', async () => (await option())?.startsWith('Plan') === true && (await box.getAttribute('aria-expanded')) === 'true', h)
@@ -172,7 +174,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.keyboard.press('Enter')
       await until('Plain session picked', async () => (await box.innerText()).includes('Plain session'), h)
       await until('the list closed, with focus back on the field', async () => (await box.getAttribute('aria-expanded')) === 'false' && (await box.evaluate((el) => el === document.activeElement)), h)
-      expect(await page.locator('section.next-step form.new-session label', { hasText: 'Message (optional)' }).count()).toBe(1)
+      expect(await cardForm(page).locator('label', { hasText: 'Message (optional)' }).count()).toBe(1)
       // Back to Plan for the next test: the second option from the top.
       await page.keyboard.press('ArrowDown')
       await until('the open list, on Plain session', async () => (await option())?.startsWith('Plain session') === true, h)
@@ -195,11 +197,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       }
       const dialog = page.getByRole('dialog', { name: 'New session in notes-app' })
       await until('the dialog', () => dialog.isVisible(), h)
-      await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('[role="dialog"] form.new-session input.ns-text') === true), h)
+      await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('[role="dialog"] form input[type="text"]') === true), h)
       // The menu has left, and it took no focus with it.
       await until('the menu closed', async () => (await page.getByRole('menu').count()) === 0, h)
       await sleep(300)
-      expect(await page.evaluate(() => document.activeElement?.matches('input.ns-text') === true)).toBe(true)
+      expect(await page.evaluate(() => document.activeElement?.matches('[role="dialog"] form input[type="text"]') === true)).toBe(true)
 
       // Its list opens above the dialog and takes a click: the option is what the pointer hits.
       const pick = dialog.getByRole('combobox', { name: 'Start with' })
@@ -226,8 +228,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     'the tab shows a live session',
     async () => {
       const { page } = h
-      const form = page.locator('section.next-step form.new-session')
-      await form.locator('input.ns-text').fill('add a clock')
+      const form = cardForm(page)
+      await form.getByRole('textbox').fill('add a clock')
       await form.getByRole('button', { name: 'New session' }).click()
       // The started session opens the Terminal tab on the repo row.
       await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
@@ -250,9 +252,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       }
       await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1280, 900))
       // The tab's run dot while it runs.
-      expect(await terminalTab(page).locator('.status.s-run').count()).toBe(1)
+      expect(await terminalTab(page).locator('[data-slot="status"][data-tone="s-run"]').count()).toBe(1)
       // The Board reads it live, then hooked.
-      await until('Live under the terminal', async () => (await page.locator('.term-foot').innerText()).includes('Live'), h)
+      await until('Live under the terminal', async () => (await page.locator('[data-slot="term-foot"]').innerText()).includes('Live'), h)
 
       // The move to the tab after the start puts focus in xterm: typed text goes to the session with no click, and its
       // answer shows in xterm.
@@ -271,7 +273,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // A page load with the stored tab open takes no focus.
       expect(await inTerminal(page)).toBe(false)
       // Input still reaches it after the reload.
-      await page.locator('.term').click()
+      await page.locator('[data-slot="term"]').click()
       await page.keyboard.type('again')
       await page.keyboard.press('Enter')
       await until('the echo after the reload', async () => (await screen(page)).includes('got:again'), h)
@@ -283,9 +285,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     'Open terminal focuses the terminal',
     async () => {
       const { page } = h
-      const open = page.locator('section.next-step').getByRole('button', { name: 'Open terminal' })
+      const open = page.locator('[data-slot="next-step"]').getByRole('button', { name: 'Open terminal' })
       // The tab already open: focus elsewhere, then Open terminal moves it into xterm, and keys reach the session.
-      await page.locator('h1.run-name').focus()
+      await page.getByRole('heading', { level: 1 }).focus()
       expect(await inTerminal(page)).toBe(false)
       await open.click()
       await until('focus in xterm (tab open)', () => inTerminal(page), h)
@@ -325,13 +327,13 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const seen = await page.evaluate(() => {
         const box = document.createElement('div')
         box.innerHTML = '<a href="#x" class="text-primary-foreground">a</a><h2 class="text-sm">b</h2><h2>c</h2>'
-        document.querySelector('.main')!.append(box)
+        document.querySelector('main')!.append(box)
         const [link, small, plain] = [...box.children].map((el) => getComputedStyle(el))
         const out = { link: link!.color, small: small!.fontSize, plain: plain!.fontSize }
         box.remove()
         return out
       })
-      // The old rules give a link --fg and an h2 22 px.
+      // The old rules give a link the text color and an h2 22 px.
       expect(seen).toEqual({ link: 'rgb(10, 10, 10)', small: '14px', plain: '22px' })
     },
     RUN_MS,
@@ -408,13 +410,13 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // xterm draws its background on the box around its screen, and its text color on the rows.
       const drawn = () =>
         page.evaluate(() => {
-          const rows = document.querySelector('.term .xterm-rows')!
+          const rows = document.querySelector('[data-slot="term"] .xterm-rows')!
           const ground = rows.closest('.xterm-scrollable-element')!
           return { background: getComputedStyle(ground).backgroundColor, text: getComputedStyle(rows).color }
         })
       const wanted = async () => ({
-        background: await computed(page, 'backgroundColor', await token(page, '--surface')),
-        text: await computed(page, 'color', await token(page, '--fg')),
+        background: await computed(page, 'backgroundColor', await token(page, '--card')),
+        text: await computed(page, 'color', await token(page, '--foreground')),
       })
       // Picks in the theme switch while the menu stays open: the terminal follows each one at once.
       const segment = (label: string, checked?: boolean) => page.getByRole('menuitemradio', { name: label, exact: true, checked })
@@ -449,20 +451,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const { page } = h
       // The session's transcript, as real `claude` leaves one: so the stop bar never reads Can't resume.
       await writeTranscript(h, repo)
-      await page.locator('.term').click()
+      await page.locator('[data-slot="term"]').click()
       await page.keyboard.type('bye')
       await page.keyboard.press('Enter')
       // The fake ends with code 0: the stop bar, its word, and no dot on the tab.
-      const bar = page.locator('.stop-bar')
+      const bar = page.locator('[data-slot="stop-bar"]')
       await until('the stop bar', () => bar.isVisible(), h)
-      expect(await bar.locator('.status').innerText()).toBe('Ended · Claude exited')
-      expect(await bar.locator('.status.s-idle').count()).toBe(1)
+      expect(await bar.locator('[data-slot="status"]').innerText()).toBe('Ended · Claude exited')
+      expect(await bar.locator('[data-slot="status"][data-tone="s-idle"]').count()).toBe(1)
       expect(await bar.innerText()).toMatch(/The terminal ended at \d\d:\d\d\./)
       // Before the server checks Resume (session-life S3), Dismiss only; after it, Resume then Dismiss. Never Can't resume.
       // Wait out a Board rebuild, so a late resume check would show.
       await sleep(1_500)
-      expect(await bar.locator('.status').innerText()).toBe('Ended · Claude exited')
-      expect(await page.locator('.terminal-panel').innerText()).not.toContain("Can't resume")
+      expect(await bar.locator('[data-slot="status"]').innerText()).toBe('Ended · Claude exited')
+      expect(await page.locator('[data-slot="terminal-panel"]').innerText()).not.toContain("Can't resume")
       expect([['Dismiss'], ['Resume', 'Dismiss']]).toContainEqual(await bar.getByRole('button').allInnerTexts())
 
       // With Resume (after session-life S3): the same Claude session starts again in a new terminal, the bar leaves,
@@ -470,7 +472,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       if ((await bar.getByRole('button', { name: 'Resume' }).count()) === 1) {
         await bar.getByRole('button', { name: 'Resume' }).click()
         await until('the resumed fake in xterm', async () => (await screen(page)).includes('"--resume"'), h)
-        await until('the stop bar gone', async () => (await page.locator('.stop-bar').count()) === 0, h)
+        await until('the stop bar gone', async () => (await page.locator('[data-slot="stop-bar"]').count()) === 0, h)
         await until('focus in xterm after Resume', () => inTerminal(page), h)
         await page.keyboard.type('resumed')
         await page.keyboard.press('Enter')
@@ -478,20 +480,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         await page.keyboard.type('bye')
         await page.keyboard.press('Enter')
         await until('the stop bar again', async () => (await bar.count()) === 1 && (await bar.isVisible()), h)
-        expect(await bar.locator('.status').innerText()).toBe('Ended · Claude exited')
+        expect(await bar.locator('[data-slot="status"]').innerText()).toBe('Ended · Claude exited')
       }
-      expect(await terminalTab(page).locator('.status').count()).toBe(0)
+      expect(await terminalTab(page).locator('[data-slot="status"]').count()).toBe(0)
       // The last screen stays under the bar, faded, while the host holds it.
       await until('the faded last screen', async () => /got:(again|resumed)/.test(await screen(page)), h)
-      expect(await page.locator('.term.faded').isVisible()).toBe(true)
+      expect(await page.locator('[data-slot="term"][data-faded]').isVisible()).toBe(true)
 
       await bar.getByRole('button', { name: 'Dismiss' }).click()
       await until('the Terminal tab gone', async () => (await terminalTab(page).count()) === 0, h)
-      expect(await page.locator('.stop-bar').count()).toBe(0)
+      expect(await page.locator('[data-slot="stop-bar"]').count()).toBe(0)
       // Focus goes to the run title, not to the page body.
-      expect(await page.evaluate(() => document.activeElement?.classList.contains('run-name') === true)).toBe(true)
+      expect(await page.evaluate(() => document.activeElement?.matches('main h1') === true)).toBe(true)
       // The repo row offers New session again.
-      await until('the New session form again', () => page.locator('section.next-step form.new-session').isVisible(), h)
+      await until('the New session form again', () => cardForm(page).isVisible(), h)
     },
     RUN_MS,
   )
