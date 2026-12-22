@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { inOldLayer, oldCssLayer } from '../old-css-layer.ts'
+import { layerOf, oldCssLayer } from '../old-css-layer.ts'
 
 // Vite's IDs use forward slashes on every OS, and a pnpm package resolves to its folder in the store.
 const src = fileURLToPath(new URL('.', import.meta.url)).replaceAll('\\', '/')
@@ -11,9 +12,15 @@ const OLD = [
   `${src}components/modal.css`,
   `${src}screens/runs/shared.css`,
   `${src}screens/runs/terminal/terminal.css`,
+  // Only the folder theme/plain/ counts, not the word.
+  `${src}theme/plain.css`,
+  `${src}screens/plain/list.css`,
+]
+const PLAIN = [
+  `${src}theme/plain/connectors.css`,
   `${store}/@xterm+xterm@6.0.0/node_modules/@xterm/xterm/css/xterm.css`,
 ]
-const NOT_OLD = [
+const NO_LAYER = [
   `${src}theme/tokens.css`,
   `${src}theme/fonts.css`,
   `${src}theme/index.css`,
@@ -24,26 +31,38 @@ const NOT_OLD = [
   `${src}components/modal.css.ts`,
   `${src}components/modal.css?raw`,
   `${src}components/modal.css?url`,
+  `${src}theme/plain/connectors.css?raw`,
+  `${src}theme/plain/connectors.css?url`,
 ]
 
-describe('old CSS layer', () => {
+describe('CSS layers', () => {
   it('which files are layered', () => {
-    for (const id of OLD) expect(inOldLayer(id), id).toBe(true)
-    for (const id of NOT_OLD) expect(inOldLayer(id), id).toBe(false)
-    // The dev server's own queries, and a Windows path as Node writes it.
-    expect(inOldLayer(`${src}components/modal.css?t=1766000000000`)).toBe(true)
-    expect(inOldLayer(`${src}components/modal.css?direct`)).toBe(true)
-    expect(inOldLayer('E:\\openaflow\\packages\\web\\src\\components\\modal.css')).toBe(true)
+    const cases = [...OLD.map((id) => [id, 'old'] as const), ...PLAIN.map((id) => [id, 'plain'] as const), ...NO_LAYER.map((id) => [id, undefined] as const)]
+    for (const [id, layer] of cases) {
+      expect(layerOf(id), id).toBe(layer)
+      // A Windows path as Node writes it.
+      expect(layerOf(id.replaceAll('/', '\\')), id).toBe(layer)
+      // The dev server's own queries.
+      if (!id.includes('?')) for (const query of ['?t=1766000000000', '?direct']) expect(layerOf(id + query), id + query).toBe(layer)
+    }
   })
 
-  it('wraps an old file in the layer, on the same lines, and leaves any other file alone', () => {
+  it('wraps a file in its layer, on the same lines, and leaves any other file alone', () => {
     const { transform } = oldCssLayer()
     const css = '/* a */\na {\n  color: red;\n}\n'
-    const out = transform(css, `${src}components/modal.css`)?.code ?? ''
-    expect(out).toMatch(/^@layer old \{/)
-    expect(out.trimEnd().endsWith('}')).toBe(true)
-    expect(out).toContain(css)
-    expect(out.split('\n').indexOf('  color: red;')).toBe(css.split('\n').indexOf('  color: red;'))
+    for (const [id, layer] of [[OLD[1]!, 'old'], [PLAIN[0]!, 'plain'], [PLAIN[1]!, 'plain']] as const) {
+      const out = transform(css, id)?.code ?? ''
+      expect(out, id).toMatch(new RegExp(`^@layer ${layer} \\{`))
+      expect(out.trimEnd().endsWith('}'), id).toBe(true)
+      expect(out, id).toContain(css)
+      expect(out.split('\n').indexOf('  color: red;'), id).toBe(css.split('\n').indexOf('  color: red;'))
+    }
     expect(transform(css, `${src}theme/tokens.css`)).toBeNull()
+  })
+
+  it('the theme orders the layers: plain above old, and both below the classes', () => {
+    // A layer that this line does not name would land above every class.
+    const css = readFileSync(new URL('./theme/index.css', import.meta.url), 'utf8')
+    expect(/^@layer ([\w, ]+);/m.exec(css)?.[1]).toBe('theme, base, old, plain, components, utilities')
   })
 })
