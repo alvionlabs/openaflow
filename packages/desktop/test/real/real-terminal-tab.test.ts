@@ -421,21 +421,24 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
   // No screen uses the new components yet, so these three draw elements with classes that Button.tsx holds.
   test(
-    'classes beat the old rules',
+    'classes beat the element rules',
     async () => {
       const { page } = h
       await pickTheme(page, 'Dark')
       const seen = await page.evaluate(() => {
         const box = document.createElement('div')
-        box.innerHTML = '<a href="#x" class="text-primary-foreground">a</a><h2 class="text-sm">b</h2><h2>c</h2>'
+        box.innerHTML = '<a href="#x" class="text-primary-foreground">a</a><a href="#x">b</a><h2 class="text-sm font-normal">c</h2><h2>d</h2>'
         document.querySelector('main')!.append(box)
-        const [link, small, plain] = [...box.children].map((el) => getComputedStyle(el))
-        const out = { link: link!.color, small: small!.fontSize, plain: plain!.fontSize }
+        const [link, plainLink, heading, plainHeading] = [...box.children].map((el) => {
+          const { color, fontSize, fontWeight } = getComputedStyle(el)
+          return { color, fontSize, fontWeight }
+        })
         box.remove()
-        return out
+        return { link: link!.color, plainLink: plainLink!.color, heading: [heading!.fontSize, heading!.fontWeight], plainHeading: [plainHeading!.fontSize, plainHeading!.fontWeight] }
       })
-      // The old rules give a link the text color and an h2 22 px.
-      expect(seen).toEqual({ link: 'rgb(10, 10, 10)', small: '14px', plain: '22px' })
+      // Each class changes what an element rule sets: a link's text color, and a heading's weight. The rules give a
+      // heading no size, so a plain one has the page's 16 px.
+      expect(seen).toEqual({ link: 'rgb(10, 10, 10)', plainLink: 'rgb(237, 237, 237)', heading: ['14px', '400'], plainHeading: ['16px', '600'] })
     },
     RUN_MS,
   )
