@@ -1,15 +1,14 @@
 /*
  * The app's look: Tailwind, our fonts, and the theme. main.tsx imports it.
  *
- * Layers, lowest first. plain-css-layer.ts puts each file in its layer.
- *   old     all the CSS from before shadcn: above Tailwind's reset, so it keeps its looks.
- *   plain   the CSS that stays, for what a class can't express: the files in theme/plain/, and xterm's own.
- * Both are below Tailwind's classes, so a class always wins over an old element rule such as `a` or `h2`. An !important
- * rule goes the other way: one in a lower layer beats one in a higher layer.
+ * Layers, lowest first. `plain` is the CSS that stays, for what a class can't express: the files in theme/plain/, and
+ * xterm's own. plain-css-layer.ts puts each in the layer. It is above the element rules in `base`, and below Tailwind's
+ * classes, so a class always wins. An !important rule goes the other way: one in a lower layer beats one in a higher
+ * layer.
  *
  * Import a file in theme/plain/ from the component that needs it, never from here: an @import here gets no layer.
  */
-@layer theme, base, old, plain, components, utilities;
+@layer theme, base, plain, components, utilities;
 
 /* Tests hold class names as text, so Tailwind must not read them. */
 @import 'tailwindcss' source('..');
