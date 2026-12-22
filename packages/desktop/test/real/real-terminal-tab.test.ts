@@ -339,6 +339,48 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     RUN_MS,
   )
 
+  // A size container can hold its fixed and sticky children to its own box. jsdom has no layout, so this is checked here.
+  test(
+    'the app and main containers keep a fixed cover on the window and a sticky banner in view',
+    async () => {
+      const { page } = h
+      const seen = await page.evaluate(async () => {
+        const main = document.querySelector('main')!
+        const containerNamed = (name: string) => {
+          let el: Element | null = main
+          while (el && getComputedStyle(el).containerName !== name) el = el.parentElement
+          return el
+        }
+        const app = containerNamed('app')
+        const size = (el: Element | null) => (el ? getComputedStyle(el).containerType : 'none')
+        const cover = document.createElement('div')
+        cover.style.cssText = 'position: fixed; inset: 0; z-index: 100'
+        const banner = document.createElement('div')
+        banner.style.cssText = 'position: sticky; top: 0; height: 40px'
+        const tall = document.createElement('div')
+        tall.style.height = '3000px'
+        ;(app ?? document.body).append(cover)
+        main.prepend(banner)
+        main.append(tall)
+        window.scrollTo(0, 500)
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        const c = cover.getBoundingClientRect()
+        const out = {
+          app: size(app),
+          main: size(containerNamed('main')),
+          scrolled: window.scrollY,
+          covers: c.x === 0 && c.y === 0 && c.width === document.documentElement.clientWidth && c.height === document.documentElement.clientHeight,
+          bannerTop: banner.getBoundingClientRect().y,
+        }
+        for (const el of [cover, banner, tall]) el.remove()
+        window.scrollTo(0, 0)
+        return out
+      })
+      expect(seen).toEqual({ app: 'inline-size', main: 'inline-size', scrolled: 500, covers: true, bannerTop: 0 })
+    },
+    RUN_MS,
+  )
+
   test(
     'a raised fill and muted text follow the theme',
     async () => {

@@ -296,7 +296,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     ) : undefined
 
   const screen = (
-    <div className="screen">
+    <div className="screen @container/app">
       <div className="screen-body" data-slot="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
         <aside className="side" id="side">
           <div className="side-head">
@@ -342,12 +342,12 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         </aside>
         <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <main className="main settings-main">
+          <main className="main settings-main @container/main">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
           </main>
         ) : (
-          <main className={view === 'board' ? 'main wide' : 'main'}>
+          <main className={view === 'board' ? 'main wide @container/main' : 'main @container/main'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             {urgentSlot && (
               <div className="urgent-slot" role="status">
