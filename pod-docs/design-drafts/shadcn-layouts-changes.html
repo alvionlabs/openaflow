@@ -29,8 +29,8 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--li
 </head>
 <body>
 <h1>Screen layouts on Tailwind: each visible change</h1>
-<p class="lead">Plan <code>shadcn-layouts</code> moves each screen from its own CSS file to Tailwind classes. This page shows each difference that you can see, with the picture before at the left and after at the right. All data is sample data. So far it covers the run screen, with 14 pairs. The other screens keep their own CSS for now, and the next sprint adds their changes.</p>
-<p><a href="#window">Window and sidebar</a> · <a href="#header">Run header</a> · <a href="#banner">Urgent banner</a> · <a href="#flow">Flow</a> · <a href="#next-step">Next step card and New session</a> · <a href="#waiting">Waiting tab</a> · <a href="#log">Log and Terminal tabs</a> · <a href="#shared">Shared parts</a></p>
+<p class="lead">Plan <code>shadcn-layouts</code> moved every screen from its own CSS file to Tailwind classes. This page shows each difference that you can see, with the picture before at the left and after at the right. All data is sample data. It has 21 pairs, by screen: the run screen first, then the wave board, the engineer view, the viewer, settings, and the setup check. A change that is too small for a picture is in a list under <b>No picture</b>.</p>
+<p><a href="#window">Window and sidebar</a> · <a href="#header">Run header</a> · <a href="#banner">Urgent banner</a> · <a href="#flow">Flow</a> · <a href="#next-step">Next step card and New session</a> · <a href="#waiting">Waiting tab</a> · <a href="#log">Log and Terminal tabs</a> · <a href="#board">Wave board</a> · <a href="#engineer">Engineer view</a> · <a href="#viewer">Viewer</a> · <a href="#settings">Settings</a> · <a href="#setup">Setup check</a> · <a href="#shared">Shared parts</a></p>
 
 <section id="window">
 <h2>Window and sidebar</h2>
@@ -208,8 +208,105 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--li
 <li>In a column from 512 to 559 px, the Log no longer scrolls sideways in its frame.</li>
 <li>A title with no space now wraps and no longer runs into the status column.</li>
 <li>A Log row with a confidence tag is 1 px taller.</li>
+<li>In the Files tab, a group heading is 1 px shorter.</li>
 <li>The stop bar of an ended terminal can be 1 px taller.</li>
 </ul>
+</section>
+
+<section id="board">
+<h2>Wave board</h2>
+<article id="d1-board">
+<h3>The filters are 1 to 4 px wider, and the cards 1 to 2 px taller</h3>
+<p>The word in a filter is 13 px, was 12.8 px. The minutes on the cards differ only because the pictures were taken at different times.</p>
+<p class="why"><b>Why:</b> the filters use the shared status part, and the cards use stock line heights.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/D1/board-before.png" width="940" height="378" alt="Before: the wave board with an open card"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/D1/board-after.png" width="940" height="378" alt="After: the wave board with an open card"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>When the board scrolls sideways, its last column keeps 4 px more room at the end.</li>
+</ul>
+</section>
+
+<section id="engineer">
+<h2>Engineer view</h2>
+<article id="d1-engineer-1000">
+<h3>The two columns stack sooner</h3>
+<p>They stack when the main column is under 672 px wide, as in this 1,000 px window with the default sidebar. Before, they stacked in a window of 820 px or less. With the default sidebar, a window from about 820 to 1,040 px now stacks. At 1280 px and at 800 px, the form is as before.</p>
+<p class="why"><b>Why:</b> the view now follows the room that it has, not the window.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/D1/engineer-1000-before.png" width="660" height="531" alt="Before: the engineer view in a 1,000 px window"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/D1/engineer-1000-after.png" width="660" height="816" alt="After: the engineer view in a 1,000 px window"></figure>
+</div>
+</article>
+<article id="d1-engineer">
+<h3>Each line is about 1 px shorter or taller</h3>
+<p>The details have 20 px lines, were about 21 px. The timeline's rows have 20 px lines, were 19 px. A result's dot is 8 px, was 7 px.</p>
+<p class="why"><b>Why:</b> stock line heights, and the shared status part.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/D1/engineer-before.png" width="940" height="420" alt="Before: the engineer view at 1280 px"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/D1/engineer-after.png" width="940" height="420" alt="After: the engineer view at 1280 px"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>The letters of the title are slightly closer.</li>
+</ul>
+</section>
+
+<section id="viewer">
+<h2>Viewer</h2>
+<article id="v1-width-800">
+<h3>At 800 px, the file list shows beside the file</h3>
+<p>The dropdown takes the place of the list only when the page is under 768 px wide. Before, it did in a window of 820 px or less.</p>
+<p class="why"><b>Why:</b> the app's window is at least 800 px wide, so it now always shows the desktop layout.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/V1/width-800-before.png" width="800" height="340" alt="Before: the viewer in an 800 px window"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/V1/width-800-after.png" width="800" height="340" alt="After: the viewer in an 800 px window"></figure>
+</div>
+</article>
+<article id="v1-long-name">
+<h3>A long run name is cut, and Open in browser stays in view</h3>
+<p>The name ends in “…”. Before, it pushed <b>Open in browser</b> out of the window, and the page scrolled sideways.</p>
+<p class="why"><b>Why:</b> this fixes a fault. The page must never scroll sideways.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/V1/long-name-before.png" width="800" height="160" alt="Before: the viewer of a run with a long name"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/V1/long-name-after.png" width="800" height="160" alt="After: the viewer of a run with a long name"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>While the Reload banner shows, the run's name in the top bar sits up to 1 px lower.</li>
+<li>In a browser window that you make wider, the list comes back at 768 px plus the width of the page's scroll bar. The app's window is never that narrow.</li>
+</ul>
+</section>
+
+<section id="settings">
+<h2>Settings</h2>
+<article id="c1-settings">
+<h3>Lines sit up to 1 px lower or 4 px higher</h3>
+<p>Nothing else changes.</p>
+<p class="why"><b>Why:</b> the page uses stock line heights.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/C1/settings-before.png" width="816" height="750" alt="Before: the settings page"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/C1/settings-after.png" width="816" height="750" alt="After: the settings page"></figure>
+</div>
+</article>
+</section>
+
+<section id="setup">
+<h2>Setup check</h2>
+<article id="c1-setup-check">
+<h3>The title is 20 px, and the lines sit closer</h3>
+<p>The title was 22 px.</p>
+<p class="why"><b>Why:</b> Tailwind has no 22 px size, and the text uses stock line heights.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/C1/setup-check-before.png" width="880" height="405" alt="Before: the setup check with a found, a missing, and a bad path row"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/C1/setup-check-after.png" width="880" height="405" alt="After: the setup check with a found, a missing, and a bad path row"></figure>
+</div>
+</article>
 </section>
 
 <section id="shared">
