@@ -10,6 +10,7 @@ import { terminalBridge } from '../../desktop-bridge.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 import { ChevronLeft, ExternalLink } from 'lucide-react'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
+import { cn } from '../../components/ui/cn.ts'
 import { viewLink } from '../../view-client.ts'
 import { TopBanners } from '../runs/header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from '../runs/header/host-banner.ts'
@@ -84,9 +85,10 @@ function ViewerParts({ viewer, narrow, onRetry, onOpen }: PartsProps) {
   return (
     <>
       <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <a className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'no-underline' })} href={viewer.back.href}>
-          <ChevronLeft data-icon="inline-start" />
-          {viewer.back.label}
+        {/* The run's name may be long, so it gives way to the button. */}
+        <a className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 shrink no-underline')} href={viewer.back.href}>
+          <ChevronLeft data-icon="inline-start" className="size-4" />
+          <span className="truncate">{viewer.back.label}</span>
         </a>
         {ready && (
           <Button variant="outline" size="sm" disabled={ready.frame === undefined} onClick={onOpen}>

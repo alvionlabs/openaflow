@@ -35,6 +35,8 @@ async function settle(ok: () => Promise<boolean>, ms: number): Promise<void> {
 
 const LONG = 'demo-a-long-draft-name-that-does-not-fit-in-one-row-of-the-menu-at-the-smallest-window-size-of-the-app-so-it-is-cut.html'
 
+/** The run's name: longer than the top bar of any window here. */
+const LONG_NAME = `Demo ${'with a very long name '.repeat(20)}end`
 
 /**
  * A file the server's tool finder takes as `claude`; nothing runs it. Without one, a machine with no `claude`, such as
@@ -58,7 +60,7 @@ function makeRepo(dir: string): string {
     'README.md': '# pod docs\n\npod docs: 2\n',
     'handoff-queue.md': '# Handoff Queue\n',
     'plans/demo.md':
-      `# Plan: Demo\n\n_Generated: 2026-12-19 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| core | Core | planned | — |\n`,
+      `# Plan: ${LONG_NAME}\n\n_Generated: 2026-12-19 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| core | Core | planned | — |\n`,
     'reports/demo.html': page('report'),
     'design-drafts/demo-look.html': page('look'),
     [`design-drafts/${LONG}`]: page('long'),
@@ -218,6 +220,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     return hash
   }
 
+  /** A long run name is cut inside the top bar, and Open in browser keeps its place and size. */
+  async function expectTopBarFits(width: number): Promise<void> {
+    const back = await boxOf(h!.page.getByRole('link', { name: LONG_NAME }))
+    const button = h!.page.getByRole('button', { name: 'Open in browser' })
+    const open = await boxOf(button)
+    expect(back.x + back.width).toBeLessThan(open.x)
+    expect(open.x + open.width).toBeLessThanOrEqual(width)
+    expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
+
   test('the minimum window shows the file list', async () => {
     // The window asks for less than its minimum, so it lands on the minimum, as a user's drag does.
     const [width] = await resize(400, 400)
@@ -237,6 +249,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     // The list is taller than the window. It scrolls by itself, and the page scrolls neither way.
     expect(await h!.page.getByRole('navigation', { name: 'Files' }).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
     expect([size.sideways, size.down]).toEqual([0, 0])
+    await expectTopBarFits(size.width)
   }, RUN_MS * 4)
 
   test('the files change form once around 768 px', async () => {
@@ -303,6 +316,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       expect(await list().count()).toBe(0)
       const sideways = async () => (await pageSize()).sideways
       expect(await sideways()).toBe(0)
+      await expectTopBarFits(size.width)
 
       // A press inside the frame closes the menu.
       await trigger.click()
