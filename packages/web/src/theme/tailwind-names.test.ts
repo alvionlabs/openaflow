@@ -70,6 +70,8 @@ describe('tailwind names', () => {
   })
 
   it('base rules', () => {
+    // The compiled CSS is the same with @apply, so this reads the source, without its comments.
+    expect(readFileSync(join(here, 'index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('@apply')
     // Tailwind adds the plain --ring for a browser with no color-mix().
     const half = 'outline-color: color-mix(in oklab, var(--ring) 50%, transparent);'
     expect(body('  *')).toBe(`border-color: var(--border); outline-color: var(--ring); @supports (color: color-mix(in lab, red, red)) { ${half} }`)
