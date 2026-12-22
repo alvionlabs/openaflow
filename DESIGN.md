@@ -6,10 +6,11 @@ Read this before any UI change. It holds all design rules.
 
 - Center the main content column in the space beside the sidebar: give it a max-width and `margin-inline: auto`, so the empty space splits evenly on both sides. Never let a capped column hug the left edge with a large empty area on the right.
 - Pick the cap by content type: screen 1 uses one shared column as wide as the run flow (about 1120 px max), with text inside cards capped near 72ch; the wave board may use the full width.
-- On narrow screens (≤ 820 px), the sidebar stacks above the main column instead of squeezing beside it.
+- When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns. The other screens still have viewport rules until the next sprint of plan `shadcn-layouts`.
 - Sidebar run items are separate cards with a small gap, not one bordered box with divider rows.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
-- Sidebar cards change layout through a named container query (`run-card`), not a media query, because the sidebar resizes while the viewport doesn't.
+- The run screen's layout follows named containers, not the viewport, because the sidebar resizes while the window doesn't: `@container/app` is the page, `@container/main` is the main column, and `@container/card` is a sidebar card's link. Take a stock Tailwind size first ([sizes](pod-docs/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults)).
+- Under 384 px of main column (`@sm/main`), the flow folds to one line that names the current step.
 
 ## Components
 
@@ -17,7 +18,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
 
 - Every control is a stock shadcn component (Nova style, on Base UI) from `packages/web/src/components/ui`. Never draw a control in CSS.
 - Our theme sets the colors, the fills, the focus ring, the menu, and the dialog. The rules below say how.
-- For everything else, use the stock props, variants, and Tailwind classes first. A custom value needs a comment with the reason. Add no wrapper to make a component fit an old layout. A small misfit waits for plan 2. Broken behavior, unreadable text, and sideways scroll do not.
+- For everything else, use the stock props, variants, and Tailwind classes first. A custom value needs a comment with the reason. Add no wrapper to make a component fit an old layout. A small misfit may stay: list it under **Accepted misfits**. Broken behavior, unreadable text, and sideways scroll do not.
 - Pick the button variant by its job:
   - The one main action: `Button` (the default variant). A screen part has one at most.
   - Other actions, and Cancel in a dialog: `variant="outline"`.
@@ -42,6 +43,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 | Raised fill | `--raised`, `--secondary`, `--muted` | `#ebebeb` | `#1a1a1a` |
 | Hover | `--accent`, `--hover` | `#e8e8e8` | `#202020` |
 | Border | `--border`, `--input` | `#e2e2e2` | `#262626` |
+| Strong line | `--line`, `--border-strong` | `#d4d4d4` | `#404040` |
 | Text | `--foreground`, `--fg`, each `*-foreground` of a fill | `#171717` | `#ededed` |
 | Muted text | `--muted-foreground` | `#636363` | `#a1a1a1` |
 | Primary button | `--primary` / `--primary-foreground` | `#171717` / `#ffffff` | `#ededed` / `#0a0a0a` |
@@ -50,19 +52,20 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 | Solid red button | `--destructive-solid` | `#d0262f` | `#d0262f` |
 
 - **Fills, not borders, mark a group.** Four steps go up from the page: the page, the fill, the raised fill, and the hover.
-  - **The fill:** the sidebar, `.card`, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
+  - **The fill:** the sidebar, the `Card` component, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
   - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
   - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
-- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, a `.card` (the Next step card, a wave board card), a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
+- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card (`.card`), a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
   - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with the same border.
   - The wave board's frame (`.frame`) has the fill and a border. A wave board card in it is the page color with a border.
-  - An in-place panel (`.inplace`) keeps its border, because it can open inside a card of the same fill.
-  - The Nothing to do card (`.card.calm`) is transparent, with a dashed outline.
+  - An in-place panel (`Inplace`) keeps its border, because it can open inside a card of the same fill.
+  - The Nothing to do card (`Card` with `calm`) is transparent, with a dashed outline.
   - A flow step that is live, waits on you, or is blocked has its border in its status color.
-- Tailwind classes for our names: `bg-surface`, `bg-raised`, `bg-hover`, and `bg-destructive-solid`.
+- Tailwind names for our own colors: `raised`, `hover`, `line`, `faint`, `destructive-solid`, and the five status names `blocked`, `needs-you`, `running`, `ready`, and `idle` (`bg-raised`, `border-line`, and so on).
+- New code uses only shadcn's names and those. `--bg`, `--fg`, `--surface`, `--raised`, `--hover`, `--focus`, `--faint`, and `--border-strong` are old names: only the CSS of the screens that have not moved reads them. The class `bg-surface` is old too: use `bg-card`.
 - The five status colors (`--blocked`, `--needs-you`, `--running`, `--ready`, `--idle`) color dots and marks, never text. Red text is `--destructive`.
 - When a `Switch` is on, it fills with `--ring`, the blue. This applies to every switch.
-- Scripts read some values outside the CSS: `--surface`, `--fg`, `--focus`, and `--border-strong` (the terminal), and the dark `--needs-you` (the tray icon). Keep each one a plain `#rrggbb`, and keep the shape of the `[data-theme="dark"] {` block. Both dark blocks hold the same values.
+- Scripts read some values outside the CSS: `--card`, `--foreground`, `--ring`, and `--line` (the terminal), and the dark `--needs-you` (the tray icon). Keep each one a plain `#rrggbb`, and keep the shape of the `[data-theme="dark"] {` block. Both dark blocks hold the same values.
 
 ### Focus
 
@@ -130,7 +133,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - Every dialog is `Modal` (`components/Modal.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
 - **Panel:** the page color (`bg-background`) with a 1 px border and `shadow-lg`. It is `sm:max-w-lg` wide, with the stock `max-w-[calc(100%-2rem)]` below that. Nothing scrolls sideways at 375 px.
 - **Behind the panel:** a solid `bg-black/50` dim, with no blur. On the black page in dark the dim shows little, so the panel's border sets it apart.
-- **Details:** the facts (`.modal-details`) sit in a box with the fill (`--surface`) and a thin `--border` border.
+- **Details:** the facts (the `Facts` component) sit in a box with the fill (`--card`) and a thin `--border` border.
 - **Footer:** no band and no top border. The buttons sit at the bottom right: Cancel first, as `variant="outline"`, and the action last, as `Button`. A removal (Remove repo, Forget this run) uses `variant="destructive-solid"`. On a phone the buttons stack, with the action on top.
 - Escape or a press outside closes the dialog. While it is busy, neither does.
 - On close, focus goes back to the control that opened the dialog. If something else already took focus, it stays there.
@@ -150,9 +153,9 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - Light red text is `#c10007`, not the stock `#e7000b`: the stock red is about 4.38:1 on the light fill. The solid red button is `#d0262f` with white text in both themes (about 5.2:1), because white on the dark stock red is about 2.9:1. Both are agent defaults ([decision](pod-docs/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
 - Before you add a color or raise a fill, add its pairs to `contrast.test.ts`. The test does not see colors that the old CSS mixes itself: check those in the page.
 
-### Accepted misfits until plan 2
+### Accepted misfits
 
-- The phone header's buttons are 32 px, not 44 px.
+- The run header's buttons are 32 px in a narrow main column too, not 44 px.
 - The tab bar has no line across its full width.
 - The urgent banner's Open run shows a gray fill on hover.
 
@@ -170,13 +173,13 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 Decided on 2026-11-13 in the Add repo modal ([choices](pod-docs/design-drafts/add-repo-error-choices.html)).
 
 - Show each error in one place only. Never show the same error on the field and in a box.
-- An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (`.modal-field-error`). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.
-- Use the alert box (`.modal-alert`: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
+- An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (the `FieldError` component). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.
+- Use the alert box (`ModalAlert`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
 - Keep the submit button off only while the same input would fail again, such as a path that is already added. After an error where a retry can work, keep it on.
 - Open a form with its field first. A picker button fills the field; it never submits by itself.
 - Put a picker button, such as **Browse…**, on the same row as its field, at the right. On a narrow screen it may wrap under the field.
 - In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group.
-- Show facts in a dialog as a labelled list (muted label, mono value in `--fg`) under an open Details disclosure, never as unlabelled lines.
+- Show facts in a dialog as a labelled list (muted label, mono value in `--foreground`) under an open Details disclosure (`Facts`), never as unlabelled lines.
 - A dialog that removes something opens with focus on Cancel.
 - After a failed delete, focus returns to Cancel.
 - Keep error text short and warm: a few plain words, no period at the end, and what you can do next ('Something went wrong. Please try again'). Put the exact cause in the console.

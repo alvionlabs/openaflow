@@ -3,9 +3,9 @@ import { DotLine } from '../../../components/DotLine.tsx'
 import { Eyebrow } from '../../../components/Eyebrow.tsx'
 import { Inplace } from '../../../components/Inplace.tsx'
 import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Chip } from '../Chip.tsx'
-import { ResultLine } from '../waiting/AnswerForm.tsx'
 import { INITIAL, confirmView, createMergeFlow, type MergeFlow, type MergeState } from './merge-flow.ts'
 
 /**

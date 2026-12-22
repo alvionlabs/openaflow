@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Screen layouts on Tailwind: each visible change</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url("../../packages/web/public/fonts/geist-400.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url("../../packages/web/public/fonts/geist-600.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url("../../packages/web/public/fonts/geist-mono-400.woff2") format("woff2"); }
+:root { color-scheme: light dark; --page: #ffffff; --text: #171717; --muted: #636363; --line: #e2e2e2; }
+@media (prefers-color-scheme: dark) { :root { --page: #111111; --text: #ededed; --muted: #a1a1a1; --line: #333333; } }
+body { max-width: 1240px; margin: 0 auto; padding: 32px; background: var(--page); color: var(--text); font: 15px/1.5 "Geist", "Segoe UI", system-ui, sans-serif; }
+h1 { margin: 0 0 8px; font-size: 24px; }
+h2 { margin: 48px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 20px; }
+h3 { margin: 24px 0 4px; font-size: 16px; }
+p, li { max-width: 76ch; }
+p { margin: 0 0 4px; }
+ul { margin: 4px 0 0; padding-left: 20px; }
+a { color: inherit; }
+code { font: 0.9em "Geist Mono", monospace; }
+.why, .lead { color: var(--muted); }
+.lead { margin-bottom: 12px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 24px; margin-top: 12px; }
+figure { margin: 0; }
+figcaption { margin-bottom: 4px; color: var(--muted); font-size: 13px; }
+img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<h1>Screen layouts on Tailwind: each visible change</h1>
+<p class="lead">Plan <code>shadcn-layouts</code> moves each screen from its own CSS file to Tailwind classes. This page shows each difference that you can see, with the picture before at the left and after at the right. All data is sample data. So far it covers the run screen, with 14 pairs. The other screens keep their own CSS for now, and the next sprint adds their changes.</p>
+<p><a href="#window">Window and sidebar</a> · <a href="#header">Run header</a> · <a href="#banner">Urgent banner</a> · <a href="#flow">Flow</a> · <a href="#next-step">Next step card and New session</a> · <a href="#waiting">Waiting tab</a> · <a href="#log">Log and Terminal tabs</a> · <a href="#shared">Shared parts</a></p>
+
+<section id="window">
+<h2>Window and sidebar</h2>
+<article id="s1-width-800">
+<h3>The sidebar stays beside the main column at 800 px</h3>
+<p>The sidebar goes on top only when the page is under 768 px wide. Before, it went on top in a window of 820 px or less.</p>
+<p class="why"><b>Why:</b> the app's window is at least 800 px wide, so it now always shows the desktop layout. The plan named this change in advance.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/S1/width-800-before.png" width="800" height="900" alt="Before: the run screen in an 800 px window"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/S1/width-800-after.png" width="800" height="900" alt="After: the run screen in an 800 px window"></figure>
+</div>
+</article>
+<article id="s1-sidebar">
+<h3>The run cards are 2 to 5 px shorter, and the title is 1 px larger</h3>
+<p>A name on a run card has 20 px lines, was 21.7 px. The <code>OpenAFlow</code> title is 16 px, was 15 px.</p>
+<p class="why"><b>Why:</b> both now use stock Tailwind text sizes.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/S1/sidebar-before.png" width="260" height="540" alt="Before: the sidebar with four run cards"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/S1/sidebar-after.png" width="260" height="540" alt="After: the sidebar with four run cards"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>At 800 px, the main column is now about 444 px wide, was 760 px. So the urgent banner stacks there, the flow and the wave board show fewer columns before they scroll, and the engineer view and settings wrap sooner.</li>
+<li>On the wave board page, <b>Back to the run</b> has a 20 px line, was 21.7 px. The board starts about 2 px higher.</li>
+<li>The letters of <b>No repos yet</b> are 0.1 px closer.</li>
+<li>While the Reload banner shows, a field that takes focus keeps 124 px of room above it, was 92 px in a window over 480 px. The banner's title wraps at 800 px, and 92 px did not clear it.</li>
+</ul>
+</section>
+
+<section id="header">
+<h2>Run header</h2>
+<article id="h1-header-390">
+<h3>Narrow: the title is 20 px</h3>
+<p>When the main column is under 384 px wide, the title is 20 px, was 22 px.</p>
+<p class="why"><b>Why:</b> Tailwind has no 22 px size.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/H1/header-390-before.png" width="390" height="165" alt="Before: the run header, 390 px wide"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/H1/header-390-after.png" width="390" height="165" alt="After: the run header, 390 px wide"></figure>
+</div>
+</article>
+<article id="h1-header-460">
+<h3>Medium: the full link label and the 24 px title</h3>
+<p>From 384 px of main column, the link reads <b>Open the wave board</b> and the title is 24 px. Before, a window of 480 px or less had the short label and the 22 px title.</p>
+<p class="why"><b>Why:</b> the header now follows the main column, not the window.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/H1/header-460-before.png" width="460" height="160" alt="Before: the run header, 460 px wide"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/H1/header-460-after.png" width="460" height="160" alt="After: the run header, 460 px wide"></figure>
+</div>
+</article>
+</section>
+
+<section id="banner">
+<h2>Urgent banner</h2>
+<article id="h1-banner-with-count">
+<h3>With a count, it stacks a little sooner</h3>
+<p>It stacks when the main column is under 672 px, was 620 px. It hides the repo name under 768 px, was 760 px.</p>
+<p class="why"><b>Why:</b> both are stock Tailwind sizes, and the line keeps more room.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/H1/banner-with-count-before.png" width="700" height="98" alt="Before: the urgent banner with a count, in a 660 px column"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/H1/banner-with-count-after.png" width="700" height="182" alt="After: the urgent banner with a count, in a 660 px column"></figure>
+</div>
+</article>
+<article id="h1-banner-no-count">
+<h3>With no count, it stacks a little sooner</h3>
+<p>It stacks when the main column is under 576 px, was 520 px.</p>
+<p class="why"><b>Why:</b> 576 px is a stock Tailwind size.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/H1/banner-no-count-before.png" width="600" height="78" alt="Before: the urgent banner with no count, in a 560 px column"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/H1/banner-no-count-after.png" width="600" height="146" alt="After: the urgent banner with no count, in a 560 px column"></figure>
+</div>
+</article>
+</section>
+
+<section id="flow">
+<h2>Flow</h2>
+<article id="n1-narrow-flow">
+<h3>In a narrow column, the flow folds to one line</h3>
+<p>When the main column is under 384 px wide, the flow is one line that names the current step. A press opens it. Before, it folded only in a window of 480 px or less.</p>
+<p class="why"><b>Why:</b> a wide sidebar in a small window left a strip that cut off most of the steps. At 800 px, a sidebar wider than about 320 px now folds the flow.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/N1/narrow-flow-before.png" width="354" height="365" alt="Before: the flow in a 354 px column"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/N1/narrow-flow-after.png" width="354" height="45" alt="After: the flow in a 354 px column"></figure>
+</div>
+</article>
+<article id="n1-flow">
+<h3>A step with three lines of detail is 2 px shorter</h3>
+<p>It is 98 px high, was 100 px. The column headings' letters sit slightly closer.</p>
+<p class="why"><b>Why:</b> the detail uses the stock 12 px text size, with its 16 px line.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/N1/flow-before.png" width="924" height="364" alt="Before: the flow at 1280 px"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/N1/flow-after.png" width="924" height="363" alt="After: the flow at 1280 px"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>When the fold itself removes the page's scroll bar, the flow stays folded up to about 399 px. Without this, it would open and fold in a loop.</li>
+</ul>
+</section>
+
+<section id="next-step">
+<h2>Next step card and New session</h2>
+<article id="n1-narrow-card">
+<h3>In a narrow column, the button takes the full width</h3>
+<p>This starts under 384 px of main column, with less padding in the card. Before, it started in a window of 480 px or less.</p>
+<p class="why"><b>Why:</b> the card now follows the main column, not the window.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/N1/narrow-card-before.png" width="354" height="186" alt="Before: the Next step card in a 354 px column"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/N1/narrow-card-after.png" width="354" height="162" alt="After: the Next step card in a 354 px column"></figure>
+</div>
+</article>
+<article id="n1-narrow-form">
+<h3>In a narrow column, New session takes the full width</h3>
+<p>This starts at the same 384 px.</p>
+<p class="why"><b>Why:</b> the form follows the card.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/N1/narrow-form-before.png" width="354" height="469" alt="Before: the New session form in a 354 px column"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/N1/narrow-form-after.png" width="354" height="433" alt="After: the New session form in a 354 px column"></figure>
+</div>
+</article>
+<article id="n1-card">
+<h3>The card is 2 px shorter</h3>
+<p>The title's line is 25 px high, was 26 px. The muted lines are 21 px, were 21.7 px.</p>
+<p class="why"><b>Why:</b> both use stock line heights.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/N1/card-before.png" width="924" height="187" alt="Before: the Next step card at 1280 px"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/N1/card-after.png" width="924" height="185" alt="After: the Next step card at 1280 px"></figure>
+</div>
+</article>
+<article id="n1-wrapper-error">
+<h3>The run wrapper's error is 4 px shorter</h3>
+<p>The box is 141 px high, was 145 px.</p>
+<p class="why"><b>Why:</b> its lines use stock line heights.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/N1/wrapper-error-before.png" width="764" height="145" alt="Before: the error box of the New session form"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/N1/wrapper-error-after.png" width="764" height="141" alt="After: the error box of the New session form"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>The lines of the "what happened" list are 1.5 times the text size, were 1.55.</li>
+</ul>
+</section>
+
+<section id="waiting">
+<h2>Waiting tab</h2>
+<article id="q1-open-row">
+<h3>An open row has Show less on its first line</h3>
+<p><b>Show less</b> was under the text. A closed row looks as before.</p>
+<p class="why"><b>Why:</b> the open text is now in the stock panel, outside the button, so you can select it. The text stays in its place as the row opens.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/Q1/open-row-before.png" width="924" height="190" alt="Before: an open row of the Waiting tab"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/Q1/open-row-after.png" width="924" height="168" alt="After: an open row of the Waiting tab"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>Rows in the Waiting tab, the Reply panel, the Answer form, and the Merge confirm are 1 or 2 px shorter or taller, from stock line heights.</li>
+</ul>
+</section>
+
+<section id="log">
+<h2>Log and Terminal tabs</h2>
+<article id="g1-log-800">
+<h3>At 800 px, each slice of the Log is one line with its status after the title</h3>
+<p>This applies when the main column is under 512 px wide. At 800 px with the default sidebar, the column is about 444 px. Before, it applied only in a window of 560 px or less.</p>
+<p class="why"><b>Why:</b> the sidebar is now beside the main column at 800 px, so the status column has no room.</p>
+<div class="pair">
+<figure><figcaption>Before</figcaption><img src="shadcn-layouts-changes/G1/log-800-before.png" width="760" height="358" alt="Before: the Log in an 800 px window"></figure>
+<figure><figcaption>After</figcaption><img src="shadcn-layouts-changes/G1/log-800-after.png" width="444" height="405" alt="After: the Log in an 800 px window"></figure>
+</div>
+</article>
+<h3>No picture</h3>
+<ul>
+<li>In a column from 512 to 559 px, the Log no longer scrolls sideways in its frame.</li>
+<li>A title with no space now wraps and no longer runs into the status column.</li>
+<li>A Log row with a confidence tag is 1 px taller.</li>
+<li>The stop bar of an ended terminal can be 1 px taller.</li>
+</ul>
+</section>
+
+<section id="shared">
+<h2>Shared parts</h2>
+<h3>No picture</h3>
+<ul>
+<li>A status word and a kind tag have a line height of 1.25, was 1.2. The difference is at most 1 px.</li>
+<li>The small labels in capitals, such as <code>NEXT STEP</code>, have a letter spacing of 0.05 em, was 0.06 em.</li>
+</ul>
+</section>
+</body>
+</html>

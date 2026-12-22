@@ -5,7 +5,6 @@ import { buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import type { RunHeader as Header, Segment } from '../flow/plan-view.ts'
 import type { Chip } from '../runs-view.ts'
-import './run-header.css'
 
 /** A step's mark: done steps in the text color, the current one dimmed, the rest grey. */
 const segmentClass: Record<Segment, string> = { done: 'bg-foreground', current: 'bg-foreground opacity-45', rest: 'bg-line' }
