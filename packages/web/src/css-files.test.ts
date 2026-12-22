@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 // The screens are Tailwind classes in their markup. Plain CSS stays only for what a class can't express, and it sits in
-// theme/plain/ (see old-css-layer.ts for its layer).
+// theme/plain/ (see plain-css-layer.ts for its layer).
 
 const SRC = fileURLToPath(new URL('.', import.meta.url))
 

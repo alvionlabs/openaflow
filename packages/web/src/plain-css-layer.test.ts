@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { layerOf, oldCssLayer } from '../old-css-layer.ts'
+import { layerOf, plainCssLayer } from '../plain-css-layer.ts'
 
 // Vite's IDs use forward slashes on every OS, and a pnpm package resolves to its folder in the store.
 const src = fileURLToPath(new URL('.', import.meta.url)).replaceAll('\\', '/')
@@ -48,7 +48,7 @@ describe('CSS layers', () => {
   })
 
   it('wraps a file in its layer, on the same lines, and leaves any other file alone', () => {
-    const { transform } = oldCssLayer()
+    const { transform } = plainCssLayer()
     const css = '/* a */\na {\n  color: red;\n}\n'
     for (const [id, layer] of [[OLD[1]!, 'old'], [PLAIN[0]!, 'plain'], [PLAIN[1]!, 'plain']] as const) {
       const out = transform(css, id)?.code ?? ''

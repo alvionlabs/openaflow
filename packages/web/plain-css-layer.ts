@@ -24,9 +24,9 @@ export function layerOf(id: string): 'old' | 'plain' | undefined {
 }
 
 /** `pre`, so it runs before Vite turns the CSS into a module. The wrapper adds no line, so line numbers stay. */
-export function oldCssLayer() {
+export function plainCssLayer() {
   return {
-    name: 'old-css-layer',
+    name: 'plain-css-layer',
     enforce: 'pre',
     transform: (code: string, id: string) => {
       const layer = layerOf(id)
