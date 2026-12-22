@@ -98,8 +98,6 @@
   --color-running: var(--running);
   --color-ready: var(--ready);
   --color-idle: var(--idle);
-  /* An old name: use bg-card in new code. */
-  --color-surface: var(--surface);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);

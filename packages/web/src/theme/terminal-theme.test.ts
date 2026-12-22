@@ -6,12 +6,9 @@ import { THEMES, contrast, over, valueOf, type Tokens } from './token-values.ts'
 
 const [light, dark] = THEMES.map(([, tokens]) => tokens) as [Tokens, Tokens]
 
-/** The names that go with the old CSS. The terminal must work without them. */
-const OLD_NAMES = ['--bg', '--fg', '--surface', '--raised', '--hover', '--focus', '--faint', '--border-strong']
-
-/** A computed style as the browser gives it, with no old name: `var()` followed, and the space after the colon kept. */
+/** A computed style as the browser gives it: `var()` followed, and the space after the colon kept. */
 const styleOf = (tokens: Tokens): StyleSource => ({
-  getPropertyValue: (name) => (name in tokens && !OLD_NAMES.includes(name) ? ` ${valueOf(tokens, name)}` : ''),
+  getPropertyValue: (name) => (name in tokens ? ` ${valueOf(tokens, name)}` : ''),
 })
 
 /** The terminal's colors in each theme, as the person sees them. */

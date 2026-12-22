@@ -8,7 +8,7 @@ import type { ITheme } from '@xterm/xterm'
 export type StyleSource = { getPropertyValue(name: string): string }
 export type TerminalLook = { theme: ITheme; fontFamily: string; fontSize: number }
 
-/** --size-small, the size of all mono text, in px: xterm takes a number. */
+/** The size of the app's small mono text, text-[0.8125rem], in px: xterm takes a number. */
 export const TERMINAL_FONT_SIZE = 13
 
 /** Each xterm colour and the token it takes. */

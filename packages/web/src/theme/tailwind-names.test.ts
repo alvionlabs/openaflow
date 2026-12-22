@@ -69,12 +69,12 @@ const lastInBase = (head: string): string | undefined =>
 
 beforeAll(async () => {
   const theme = await compile(readFileSync(join(here, 'index.css'), 'utf8'), { base: here, loadStylesheet })
-  css = theme.build([...COLORS.map(([name]) => name), '@card-row/card:flex-row', 'animate-breathe'])
+  css = theme.build([...COLORS.map(([name]) => name), '@card-row/card:flex-row', 'animate-breathe', 'rounded-[min(var(--radius-md),12px)]'])
 })
 
 describe('tailwind names', () => {
   it('our color names', () => {
-    // A whole match: an old name in a value, such as var(--raised), fails here.
+    // A whole match, so a class that reads another name fails here.
     expect(COLORS.map(([name]) => [name, body(`.${name}`)])).toEqual(COLORS.map(([name, declaration]) => [name, `${declaration};`]))
     for (const [i, [theme, tokens]] of THEMES.entries()) {
       for (const [name, declaration, ...values] of COLORS) {
@@ -89,6 +89,11 @@ describe('tailwind names', () => {
     expect(body('@container card (width >= 11.875rem)')).toBe('.\\@card-row\\/card\\:flex-row { flex-direction: row; }')
     expect(body('.animate-breathe')).toBe('animation: breathe 2s ease-in-out infinite;')
     expect(body('@keyframes breathe')).toBe('0%, 100% { opacity: 1; } 50% { opacity: 0.45; }')
+  })
+
+  it('corner sizes', () => {
+    // The stock Button and Toggle read --radius-md by name, so Tailwind must write it to the page.
+    expect(css).toContain('--radius-md: calc(var(--radius) * 0.8);')
   })
 
   it('base rules', () => {
