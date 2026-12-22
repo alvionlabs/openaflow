@@ -68,4 +68,12 @@ describe('tailwind names', () => {
     expect(body('.animate-breathe')).toBe('animation: breathe 2s ease-in-out infinite;')
     expect(body('@keyframes breathe')).toBe('0%, 100% { opacity: 1; } 50% { opacity: 0.45; }')
   })
+
+  it('base rules', () => {
+    // Tailwind adds the plain --ring for a browser with no color-mix().
+    const half = 'outline-color: color-mix(in oklab, var(--ring) 50%, transparent);'
+    expect(body('  *')).toBe(`border-color: var(--border); outline-color: var(--ring); @supports (color: color-mix(in lab, red, red)) { ${half} }`)
+    expect(body('  html')).toBe('font-family: var(--font);')
+    expect(body('  body')).toBe('background-color: var(--background); color: var(--foreground);')
+  })
 })
