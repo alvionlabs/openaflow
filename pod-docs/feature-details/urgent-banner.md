@@ -103,3 +103,4 @@ flowchart TD
 - 2026-11-03 · fix-run-state review round 1 · changed: an entry with no plan no longer heads a plan or fix run's card, so it raises no banner from one; a plan-less gate raises none from a repo row either.
 - 2026-12-19 · shadcn-base L1 · changed: the banner uses the stock shadcn colors, and the run's place is in normal text, not muted, to stay at 4.5:1 on the tint. The tests that read its CSS are gone.
 - 2026-12-21 · shadcn-layouts (sprint layouts-run-screen) · changed: the banner is Tailwind classes, and `urgent-banner.css` is gone. The width switches are 576 px with no count (was 520), 672 px with a count (was 620), and 768 px for the repo name with a count (was 760).
+- 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · the old color names and the layer `old` are gone. The banner looks and works the same.
