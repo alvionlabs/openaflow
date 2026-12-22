@@ -6,7 +6,6 @@ import { cn } from '../../../components/ui/cn.ts'
 import type { Elsewhere } from './elsewhere.ts'
 import { opensHere } from './open-focus.ts'
 import { nextStatus } from '../runs-view.ts'
-import './urgent-banner.css'
 
 // The look of the item's status: a 10 % tint on the page and a 50 % border, for blocked, needs you, and ready only.
 // Narrow is the base: stacked, with the text on its own rows. One line starts at 576 px of main column with no count,

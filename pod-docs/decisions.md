@@ -834,3 +834,37 @@ Decision: Oxlint stays the only linter. It loads the plugin, and all four checks
 Consequences:
 - **Risk:** JS plugins are alpha in Oxlint, so an Oxlint update can break them. `test/class-lint.test.ts` runs the real config on planted faults and fails if a check stops. If an update breaks them for good, the fallback is ESLint with only this plugin.
 - "Oxlint, no ESLint" stays as it was.
+
+## 2026-12-21 — run screen layouts: named containers and their sizes (human, with agent defaults)
+Context: plan `shadcn-layouts` moves each screen's layout to Tailwind classes. The human picked named containers over viewport breakpoints, on stock Tailwind sizes, and small visual fixes, with each visible change on [one page](design-drafts/shadcn-layouts-changes.html). Sprint `layouts-run-screen` moved the run screen and the shared parts.
+Decision: three named containers. `@container/app` is the page. `@container/main` is the run screen's `<main>`. `@container/card` is a sidebar card's link. No viewport width query is in the run screen.
+
+| What changes on the narrow side | Size | Was |
+|---------------------------------|------|-----|
+| The sidebar goes on top, with no resize handle | `@3xl/app`, 768 px | an 820 px window |
+| Less padding around the sidebar and `<main>` | `@md/app`, 448 px | a 480 px window |
+| The Waiting actions go under the text | `@lg/main`, 512 px | an 820 px window |
+| The Log rows and the stop bar stack | `@lg/main`, 512 px | a 560 px window |
+| The flow folds, the buttons take the full width, and the terminal is shorter | `@sm/main`, 384 px | a 480 px window (the terminal: 560 px) |
+| The urgent banner stacks, with no count | `@xl/main`, 576 px | 520 px of banner |
+| The urgent banner stacks, with a count | `@2xl/main`, 672 px | 620 px of banner |
+| The urgent banner hides the repo name, with a count | `@3xl/main`, 768 px | 760 px of banner |
+| A sidebar card stacks | our own `@card-row/card`, 190 px | 190 px |
+
+Consequences:
+- An element can't query itself, so the padding of `<main>` reads `app`. A dialog renders outside both containers.
+- At the app's 800 px minimum window the sidebar is always beside the main column. With the default sidebar the column has about 444 px of content, so the Log and the Waiting actions stack there, and the flow does not fold. With a sidebar wider than about 320 px the flow folds too.
+- CSS that a class can't express stays in `theme/plain/`: the flow's lines and the terminal. `css-files.test.ts` keeps it so.
+- The other screens keep their viewport rules until sprint `layouts-other-screens`.
+
+## 2026-12-21 — run screen layouts: values the plan left open (agent default — override anytime)
+Context: sprint `layouts-run-screen` needed these values, and the human did not pick them. Each one is the value in use. All but the first and the arrow gap show on [the change page](design-drafts/shadcn-layouts-changes.html).
+Decision:
+- **`line` is the new name of `--border-strong`** (agent default), with the same values: `#d4d4d4` light, `#404040` dark. The plan deletes the old name and names no successor.
+- **An open Waiting row shows its whole text in the stock panel** (agent default), with **Show less** on the row's first line. A closed row keeps its two-line preview inside its button.
+- **The flow folds under 384 px of main column** (agent default), not by the window's width.
+- **The flow can stay folded up to about 399 px in one case** (agent default). When the fold itself removes the page's scroll bar, the flow gains 15 px. It would open, bring the bar back, and fold again without end. So after such a fold it opens only when the bar fits too.
+- **The scroll room under the Reload banner is 124 px at every width** (agent default), because its title wraps at 800 px. It was 92 px above a 480 px window.
+- **The run title is 20 px under 384 px of main column** (agent default). It was 22 px, and Tailwind has no 22 px size.
+- **The arrow on Open run and Open the wave board keeps its 6.33 px gap** (agent default), measured from the label to the drawn arrow. The plan asked for 6 to 8 px, so nothing changed. To the edge of the icon's own box the gap is 4 px.
+Consequences: each one is a small change in classes, in `tokens.css` and `index.css`, or in `Flow.tsx`.
