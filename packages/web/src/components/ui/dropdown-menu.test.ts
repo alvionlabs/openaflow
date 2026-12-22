@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { renderDom, setNarrow } from '../../../test/dom.ts'
+import { renderDom } from '../../../test/dom.ts'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -120,27 +120,8 @@ describe('dropdown menu', () => {
 })
 
 describe('the DOM test setup', () => {
-  it('setNarrow answers the 820 px query and fires its change, once per change', () => {
-    const list = window.matchMedia('(max-width: 820px)')
-    const other = window.matchMedia('(prefers-color-scheme: dark)')
-    const seen: boolean[] = []
-    const onChange = (e: MediaQueryListEvent) => seen.push(e.matches)
-    list.addEventListener('change', onChange)
-    other.addEventListener('change', onChange)
-    expect(list.matches).toBe(false)
-    setNarrow(true)
-    setNarrow(true)
-    expect(list.matches).toBe(true)
-    expect(other.matches).toBe(false)
-    setNarrow(false)
-    expect(seen).toEqual([true, false])
-    list.removeEventListener('change', onChange)
-    setNarrow(true)
-    expect(seen).toEqual([true, false])
-  })
-
-  it('starts wide again, with the last test taken off the page', () => {
-    expect(window.matchMedia('(max-width: 820px)').matches).toBe(false)
+  it('no media query matches, and the last test is off the page', () => {
+    for (const media of ['(prefers-color-scheme: dark)', '(prefers-reduced-motion: reduce)']) expect(window.matchMedia(media)).toMatchObject({ media, matches: false })
     expect(document.body.childElementCount).toBe(0)
   })
 })

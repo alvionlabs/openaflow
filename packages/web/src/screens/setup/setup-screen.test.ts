@@ -54,8 +54,41 @@ describe('path and recheck', () => {
   })
 
   it('a row error and a recheck error show as text', () => {
-    const { getByText } = screen(state({ rowErrors: { gh: "That isn't gh" }, recheckError: 'Check failed' }))
-    expect(getByText("That isn't gh")).toBeTruthy()
-    expect(getByText('Check failed')).toBeTruthy()
+    const { getAllByRole, getAllByText, getByRole, queryAllByRole, container } = screen(state({ rowErrors: { gh: "That isn't gh" }, recheckError: 'Check failed' }))
+    const rows = getAllByRole('listitem')
+    // Each once: the row's error in its own row, and the Recheck error beside Recheck.
+    expect(getAllByText("That isn't gh")).toHaveLength(1)
+    expect(getAllByText('Check failed')).toHaveLength(1)
+    const lines = [...container.querySelectorAll('[data-slot="dot-line"]')]
+    expect(lines.map((l) => [l.textContent, l.getAttribute('data-tone')])).toEqual([
+      ["That isn't gh", 'blocked'],
+      ['Check failed', 'blocked'],
+    ])
+    expect(rows[1]!.contains(lines[0]!)).toBe(true)
+    expect(lines[1]!.parentElement).toBe(getByRole('button', { name: 'Recheck' }).parentElement)
+    expect(queryAllByRole('alert')).toHaveLength(0)
+  })
+})
+
+describe('rows', () => {
+  it('each row shows its state', () => {
+    const { getAllByRole } = screen(state())
+    const rows = getAllByRole('listitem').map((row) => {
+      const status = row.querySelector('[data-slot="status"]')
+      return [status?.textContent, status?.getAttribute('data-tone'), row.querySelector('input')?.getAttribute('aria-label') ?? null]
+    })
+    // Only a tool with a field has a path field.
+    expect(rows).toEqual([
+      ['found', 's-ok', null],
+      ['missing', 's-bad', 'Path to gh'],
+      ['bad path', 's-bad', 'Path to claude'],
+    ])
+  })
+
+  it('a found tool\'s path takes the field\'s room too', () => {
+    const { getByText } = screen(state())
+    const spans = (el: Element) => [...el.classList].filter((c) => c.startsWith('col-'))
+    expect(spans(getByText('C:\\Git\\cmd\\git.exe').parentElement!)).toEqual(['col-[3/-1]'])
+    expect(spans(getByText(/then press Recheck/).parentElement!)).toEqual([])
   })
 })

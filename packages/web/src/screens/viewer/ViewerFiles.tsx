@@ -1,6 +1,6 @@
-// The run's files in the viewer: a list of groups beside the frame, or, at 820 px and below, a dropdown above it.
+// The run's files in the viewer: a list of groups beside the frame, or, on a narrow page, a dropdown above it.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
 import type { RunFileKind } from '@openaflow/model'
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { Button } from '../../components/ui/Button.tsx'
@@ -15,23 +15,6 @@ import {
 } from '../../components/ui/DropdownMenu.tsx'
 import { readClosed, saveGroup, type GroupStorage } from './group-memory.ts'
 import { CHOOSE_FILE, FILES, type RailGroup } from './viewer-view.ts'
-
-/** The same width as the media query in viewer.css. */
-const NARROW = '(max-width: 820px)'
-
-function onNarrowChange(changed: () => void): () => void {
-  const query = window.matchMedia(NARROW)
-  query.addEventListener('change', changed)
-  return () => query.removeEventListener('change', changed)
-}
-
-/** Whether the page is narrow now. A string render has no window and reads as wide. */
-const useNarrow = () =>
-  useSyncExternalStore(
-    onNarrowChange,
-    () => window.matchMedia(NARROW).matches,
-    () => false,
-  )
 
 /** The page's local storage, or nothing where there is none or it throws. */
 function pageStorage(): GroupStorage | undefined {
@@ -120,14 +103,13 @@ function FileDropdown({ rail, name }: { rail: RailGroup[]; name: string }) {
   )
 }
 
-/** The files of one run. A run with none shows nothing. */
-export function ViewerFiles({ rail }: { rail: RailGroup[] }) {
-  const narrow = useNarrow()
+/** The files of one run, in the form that `ViewerScreen` measured. A run with none shows nothing. */
+export function ViewerFiles({ rail, narrow }: { rail: RailGroup[]; narrow: boolean }) {
   const group = rail.find((g) => g.rows.some((r) => r.current))
   const file = group?.rows.find((r) => r.current)
 
   // What the page shows, which may differ from what is stored: the open file's group opens without a save. It lives
-  // here, above both forms, so a resize keeps it.
+  // here, above both forms, so a change of form keeps it.
   const [closed, setClosed] = useState<Closed>(() => readClosed(pageStorage()))
   const [shown, setShown] = useState<string>()
   if (file?.href !== shown) {
