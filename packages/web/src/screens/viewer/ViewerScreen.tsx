@@ -86,7 +86,7 @@ function ViewerParts({ viewer, narrow, onRetry, onOpen }: PartsProps) {
     <>
       <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
         {/* The run's name may be long, so it gives way to the button. */}
-        <a className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 shrink no-underline')} href={viewer.back.href}>
+        <a className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 shrink rounded-lg no-underline')} href={viewer.back.href}>
           <ChevronLeft data-icon="inline-start" className="size-4" />
           <span className="truncate">{viewer.back.label}</span>
         </a>
