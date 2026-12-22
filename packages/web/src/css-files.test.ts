@@ -31,7 +31,7 @@ describe('where CSS files may be', () => {
 
 describe('no old color name', () => {
   // Built from parts, so this file does not hold them. `hover`, `raised`, and `faint` live on as Tailwind names (bg-hover).
-  const OLD = [...['bg', 'fg', 'surface', 'raised', 'hover', 'focus', 'faint', 'border-strong'], 'color-surface'].map((name) => `-${'-'}${name}`)
+  const OLD = ['bg', 'fg', 'surface', 'raised', 'hover', 'focus', 'faint', 'border-strong', 'color-surface'].map((name) => `-${'-'}${name}`)
   const oldNames = (text: string) => OLD.filter((name) => new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(text))
 
   it('sees each name, and no longer name that starts or ends with one', () => {
