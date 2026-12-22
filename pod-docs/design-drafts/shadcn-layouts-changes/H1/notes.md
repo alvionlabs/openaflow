@@ -1,0 +1,10 @@
+# H1: run header, urgent banner, quit overlay, and Auto-continue
+
+Widths below are the width of the `<main>` content box, not of the window. At 1280 px, the header and the banner look as before.
+
+- **Header, medium-narrow** (`header-460-*.png`, 428 px): the long link label and the 24 px title now show from 384 px. Before, the short label showed up to a 480 px window.
+- **Header, narrow** (`header-390-*.png`, 358 px): the title is 20 px, was 22 px. Tailwind has no 22 px size.
+
+No picture for these:
+
+- The status word's line height is 1.25, was 1.2 (the shared `Status` part). The difference is 1 px.
