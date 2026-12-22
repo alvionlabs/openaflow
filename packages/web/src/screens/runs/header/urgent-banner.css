@@ -1,9 +1,0 @@
-/*
- * Only the banner's status slot (RunsScreen.tsx) reads this now. The banner is classes in UrgentBanner.tsx.
- * Delete this file when the slot has no `urgent-slot` class.
- */
-
-/* A grid item of .main: a long title must not widen the column. */
-.urgent-slot {
-  min-width: 0;
-}
