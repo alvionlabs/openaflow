@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { act } from '@testing-library/react'
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunFileKind } from '@openaflow/model'
-import { renderDom, setNarrow, type Dom } from '../../../test/dom.ts'
+import { renderDom, type Dom } from '../../../test/dom.ts'
 import { CLOSED_KEY } from './group-memory.ts'
 import { ViewerFiles } from './ViewerFiles.tsx'
 import type { RailGroup } from './viewer-view.ts'
@@ -24,7 +23,8 @@ const rail = (open: string | undefined, run = 'alpha'): RailGroup[] =>
     heading,
     rows: paths.map((path) => ({ name: nameOf(path), path, href: hrefOf(path, run), current: path === open })),
   }))
-const files = (open: string | undefined, run?: string) => createElement(ViewerFiles, { rail: rail(open, run) })
+const files = (open: string | undefined, run?: string) => createElement(ViewerFiles, { rail: rail(open, run), narrow: false })
+const narrowFiles = (open: string | undefined) => createElement(ViewerFiles, { rail: rail(open), narrow: true })
 
 const heading = (dom: Dom, name: string) => dom.getByRole('button', { name: new RegExp(`^${name}`) })
 const isOpen = (dom: Dom, name: string) => heading(dom, name).getAttribute('aria-expanded') === 'true'
@@ -154,55 +154,46 @@ describe('narrow and wide', () => {
     expect([list(), dropdown()]).toEqual([6, 0])
     await dom.user.click(heading(dom, 'Design'))
     expect(list()).toBe(4)
-    act(() => setNarrow(true))
+    dom.rerender(narrowFiles('reports/alpha.html'))
     expect([list(), dropdown()]).toEqual([0, 1])
     expect(dom.queryByRole('button', { name: /^Report/ })).toBeNull()
     // The change to wide takes an open menu away with its trigger, and it does not come back by itself.
     await openMenu(dom)
-    act(() => setNarrow(false))
+    dom.rerender(files('reports/alpha.html'))
     expect([list(), dropdown()]).toEqual([4, 0])
+    expect(openGroups(dom)).toEqual(['Report', 'Research', 'Plan'])
     expect(dom.queryByRole('menu')).toBeNull()
-    act(() => setNarrow(true))
+    dom.rerender(narrowFiles('reports/alpha.html'))
     expect([list(), dropdown()]).toEqual([0, 1])
     expect(dom.queryByRole('menu')).toBeNull()
   })
 
-  it('starts narrow on a narrow page', () => {
-    setNarrow(true)
-    const dom = renderDom(files('reports/alpha.html'))
+  it('starts narrow', () => {
+    const dom = renderDom(narrowFiles('reports/alpha.html'))
     expect(dom.queryAllByRole('link')).toEqual([])
     expect(trigger(dom)).toBeTruthy()
-  })
-
-  it('a string render reads as wide', () => {
-    setNarrow(true)
-    const html = renderToStaticMarkup(files('reports/alpha.html'))
-    expect(html).toContain(`href="${hrefOf('research/alpha.md')}"`)
-    expect(html).not.toContain('aria-haspopup')
   })
 })
 
 describe('the dropdown', () => {
   it("the dropdown's name", () => {
-    setNarrow(true)
-    const dom = renderDom(files('design-drafts/alpha-look.html'))
+    const dom = renderDom(narrowFiles('design-drafts/alpha-look.html'))
     expect(trigger(dom).textContent).toBe('alpha-look.html')
     expect(dom.getByRole('button', { name: 'Files: alpha-look.html' })).toBe(trigger(dom))
-    dom.rerender(files(undefined))
+    dom.rerender(narrowFiles(undefined))
     expect(trigger(dom).textContent).toBe('Choose a file')
     expect(dom.getByRole('button', { name: 'Files: Choose a file' })).toBe(trigger(dom))
     // A run with no files has neither, narrow or wide.
-    dom.rerender(createElement(ViewerFiles, { rail: [] }))
+    dom.rerender(createElement(ViewerFiles, { rail: [], narrow: true }))
     expect(dom.container.innerHTML).toBe('')
-    act(() => setNarrow(false))
+    dom.rerender(createElement(ViewerFiles, { rail: [], narrow: false }))
     expect(dom.container.innerHTML).toBe('')
   })
 
   it('picking a file', async () => {
-    setNarrow(true)
     store('design', 'plan')
     window.location.hash = hrefOf('reports/alpha.html')
-    const dom = renderDom(files('reports/alpha.html'))
+    const dom = renderDom(narrowFiles('reports/alpha.html'))
     let menu = await openMenu(dom)
     expect([...menu.querySelectorAll('[role="group"]')].map((g) => document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent)).toEqual(ALL)
     const items = () => dom.getAllByRole('menuitem')
@@ -216,7 +207,7 @@ describe('the dropdown', () => {
     await dom.waitFor(() => expect(document.activeElement).toBe(trigger(dom)))
 
     // By keys: Enter opens the menu on its first file, the arrow moves, and Enter picks.
-    dom.rerender(files('design-drafts/alpha-menu.html'))
+    dom.rerender(narrowFiles('design-drafts/alpha-menu.html'))
     await dom.user.keyboard('{Enter}')
     menu = await dom.findByRole('menu')
     await dom.waitFor(() => expect(document.activeElement).toBe(items()[0]))
@@ -227,7 +218,7 @@ describe('the dropdown', () => {
     await gone(dom)
 
     // The open file: the menu closes, and the address, its history, and the stored groups stay.
-    dom.rerender(files('design-drafts/alpha-look.html'))
+    dom.rerender(narrowFiles('design-drafts/alpha-look.html'))
     await openMenu(dom)
     const steps = window.history.length
     await dom.user.click(dom.getByRole('menuitem', { name: 'alpha-look.html' }))
@@ -238,8 +229,7 @@ describe('the dropdown', () => {
   })
 
   it('closing the menu', async () => {
-    setNarrow(true)
-    const dom = renderDom(files('reports/alpha.html'))
+    const dom = renderDom(narrowFiles('reports/alpha.html'))
     await openMenu(dom)
     await dom.user.keyboard('{Escape}')
     await gone(dom)
