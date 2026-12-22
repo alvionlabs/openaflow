@@ -226,16 +226,20 @@ describe('shared parts', () => {
       { key: 's', label: 'Sent continue', time: '12:05', state: 'done', note: 'pod goes on with wave 2.' },
       { key: 'c', label: 'pod runs', time: '12:05', state: 'current' },
     ]
-    const html = renderToStaticMarkup(createElement(StopList, { items }))
-    expect(html).toMatch(/^<ol[^>]*aria-label="What happened"/)
-    const lis = [...html.matchAll(/<li([^>]*)>(.*?)<\/li>/g)].map((m) => ({ attrs: m[1]!, text: m[2]!.replace(/<[^>]+>/g, '') }))
-    expect(lis).toHaveLength(3)
-    expect(lis[0]).toEqual({ attrs: expect.stringMatching(/\bdone\b/), text: 'Merged PR #12 · 12:03' })
-    expect(lis[1]!.text).toBe('Sent continue · 12:05pod goes on with wave 2.')
-    expect(html).toMatch(/<li[^>]*>Sent continue.*<p class="[^"]*\bstop-note\b[^"]*">pod goes on with wave 2\.<\/p><\/li>/)
+    const dom = renderDom(createElement(StopList, { items }))
+    const list = dom.getByRole('list', { name: 'What happened' })
+    // The Next step card places the list by this name.
+    expect([list.tagName, list.classList.contains('stop-list')]).toEqual(['OL', true])
     // The current item shows "— now", never its time.
-    expect(lis[2]).toEqual({ attrs: expect.stringMatching(/\bcurrent\b/), text: 'pod runs — now' })
-    expect(lis[2]!.attrs).toMatch(/aria-current="step"/)
+    expect(dom.getAllByRole('listitem').map((li) => [li.dataset['state'], li.getAttribute('aria-current'), li.textContent])).toEqual([
+      ['done', null, 'Merged PR #12 · 12:03'],
+      ['done', null, 'Sent continue · 12:05pod goes on with wave 2.'],
+      ['current', 'step', 'pod runs — now'],
+    ])
+    expect(dom.getByText('pod goes on with wave 2.').tagName).toBe('P')
+    // A done item has a ring in the ready color; the current one a filled needs-you dot.
+    const dots = dom.getAllByRole('listitem').map((li) => [...li.classList].filter((c) => /^before:(border|bg)-[a-z]/.test(c)))
+    expect(dots).toEqual([['before:border-ready', 'before:bg-background'], ['before:border-ready', 'before:bg-background'], ['before:border-needs-you', 'before:bg-needs-you']])
     // Only done items, with no current one, is still a list.
     const noCurrent = renderToStaticMarkup(createElement(StopList, { items: items.slice(0, 1) }))
     expect(noCurrent).not.toContain('— now')
