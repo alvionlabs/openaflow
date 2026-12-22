@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
 import { renderDom } from '../../../../test/dom.ts'
-import { buttonsIn } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, partsIn, statusesIn } from '../../../../test/markup.ts'
 import { nextSteps, type NextItem } from '../flow/next-step.ts'
 import { AnswerForm } from './AnswerForm.tsx'
 import { WaitingTab } from './WaitingTab.tsx'
@@ -45,11 +45,11 @@ const runOf = (repo: BoardRepo, plan: string | undefined = PLAN): RunSummary => 
   return r
 }
 
-/** The markup of each `<li>` at the top of the list, by its item key. */
+/** The markup of each row, by its item key. */
 function rowsOf(html: string, items: NextItem[]): Map<string, string> {
-  const parts = html.split(/<li class="wait-row/).slice(1)
-  expect(parts).toHaveLength(items.length)
-  return new Map(items.map((it, i) => [it.key, parts[i]!]))
+  const rows = partsIn(html, 'wait-row')
+  expect(rows).toHaveLength(items.length)
+  return new Map(items.map((it, i) => [it.key, rows[i]!.html]))
 }
 const ANSWER = />Answer<\/button>/
 const MERGE = />Merge<\/button>/
@@ -79,17 +79,18 @@ describe('tab panels', () => {
     expect(rows.get(info.key)).toContain('Your answer: 50')
     expect(rows.get(info.key)!.match(/<button/g)).toHaveLength(1)
 
-    // An entry row: one toggle, closed, holding route · date and the body clamped to 2 lines.
+    // An entry row: one toggle, closed, holding the kind, route · date, and the body clamped to 2 lines.
     const head = rows.get(answerable.key)!
     const [toggle] = buttonsIn(head)
     expect(toggle!.attrs['aria-expanded']).toBe('false')
     expect(toggle!.text).toContain('engineer → human · 2026-10-')
-    expect(head).toMatch(/<span class="wait-body clamp">/)
+    expect(partIn(toggle!.html, 'wait-body').attrs).toHaveProperty('data-clamp')
+    expect(statusesIn(toggle!.html)).toEqual([{ word: answerable.entry!.kindLabel, tone: 's-idle' }])
     // The PR's Merge button carries the id MergeConfirm returns focus to, and is closed.
     expect(buttonsIn(rows.get(prItem.key)!).find((b) => b.name === 'Merge')!.attrs).toMatchObject({ id: 'merge-pr-78', 'aria-expanded': 'false' })
     // No form or confirm is open until a press.
-    expect(html).not.toContain('answer-form')
-    expect(html).not.toContain('merge-confirm')
+    expect(html).not.toContain('aria-label="Answer this entry"')
+    expect(elementsIn(html, 'section').filter((e) => e.attrs['aria-label']?.startsWith('Merge '))).toEqual([])
     expect(html).not.toContain('Nothing else waits on you.')
 
     // Nothing waiting: the empty note, and no list.
@@ -107,7 +108,7 @@ describe('tab panels', () => {
     const html = renderToStaticMarkup(createElement(WaitingTab, { repo, run, items: [reply] }))
     expect(html).toContain('aria-label="Copy continue"')
     expect(html).not.toContain('Reply pod waits for</span>')
-    expect(html).not.toMatch(/class="inplace reply-panel"/)
+    expect(partIn(html, 'reply-panel').attrs).not.toHaveProperty('data-framed')
   })
 })
 
@@ -117,10 +118,10 @@ describe('answer form', () => {
     const flow = { open() {}, type() {}, save() {}, cancel() {}, key() {} } as unknown as Parameters<typeof AnswerForm>[0]['flow']
     const body = 'gate 3 auto-merge-fail: wave PR https://github.com/o/r/pull/9 has no passing CI and the whole story'
     const html = renderToStaticMarkup(createElement(AnswerForm, { state, flow, note: 'n', entry: body }))
-    expect(html).toMatch(/<p class="answer-entry">gate 3 auto-merge-fail: wave PR https:\/\/github.com\/o\/r\/pull\/9 has no passing CI and the whole story<\/p>/)
-    expect(html.indexOf('answer-entry')).toBeLessThan(html.indexOf('<textarea'))
+    expect(elementsIn(html, 'p')[0]!.text).toBe(body)
+    expect(html.indexOf(body)).toBeLessThan(html.indexOf('<textarea'))
     // Without it, no entry line.
-    expect(renderToStaticMarkup(createElement(AnswerForm, { state, flow, note: 'n' }))).not.toMatch(/answer-entry/)
+    expect(elementsIn(renderToStaticMarkup(createElement(AnswerForm, { state, flow, note: 'n' })), 'p').map((p) => p.text)).toEqual(['n'])
   })
 })
 

@@ -61,7 +61,7 @@ function EntryToggle({ row, open, onToggle }: { row: WaitingRow; open: boolean; 
           <KindTag row={row} />
           {rowMeta(row) && ` · ${rowMeta(row)}`}
         </span>
-        <span ref={body} className={open ? 'wait-body' : 'wait-body clamp'}>
+        <span ref={body} className={open ? 'wait-body' : 'wait-body clamp'} data-slot="wait-body" data-clamp={open ? undefined : ''}>
           {row.text}
         </span>
         {more && (
@@ -94,7 +94,11 @@ function CodeText({ text }: { text: string }) {
 
 function KindTag({ row }: { row: WaitingRow }) {
   const k = kindChip(row)
-  return <span className={`status ${k.cls} wait-kind`}>{k.label}</span>
+  return (
+    <span className={`status ${k.cls} wait-kind`} data-slot="status" data-tone={k.cls}>
+      {k.label}
+    </span>
+  )
 }
 
 /**
@@ -164,7 +168,7 @@ export function WaitingTab({ repo, run, items }: Props) {
     // A hosted reply or a waiting card: Open terminal (the desktop note in the browser), never Copy or Run it yourself.
     const hosted = hostedRow(item, terminals)
     return (
-      <li key={item.key} className={`wait-row t-${item.tier}`}>
+      <li key={item.key} className="wait-row" data-slot="wait-row">
         {e ? (
           <EntryToggle row={e} open={isOpen} onToggle={() => setOpen((o) => toggleOpen(o, item.key, keys))} />
         ) : (
@@ -242,7 +246,7 @@ export function WaitingTab({ repo, run, items }: Props) {
             ...(top?.items ?? []).map(row),
             // One array with the rows: the ghost keeps the reply row's key and slot, so React keeps its panel and the result in it.
             ghost && (
-              <li key={ghost.key} className="wait-row ghost">
+              <li key={ghost.key} className="wait-row ghost" data-slot="wait-row">
                 {null}
                 {null}
                 {null}

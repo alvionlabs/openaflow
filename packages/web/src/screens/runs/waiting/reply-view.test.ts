@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NO_SESSION, replyPanel } from './reply-view.ts'
 import { renderDom } from '../../../../test/dom.ts'
-import { buttonsIn } from '../../../../test/markup.ts'
+import { buttonsIn, partIn, partsIn } from '../../../../test/markup.ts'
 import { ReplyChat, ReplyPanel } from './ReplyPanel.tsx'
 
 const NOW = Date.UTC(2026, 9, 21, 12)
@@ -59,17 +59,17 @@ describe('reply panel', () => {
       expect(withResume).toContain(unsafe)
       expect(withResume).toContain('claude --resume s1')
       // One row per command that exists: the resume line only.
-      expect(withResume.match(/class="reply-cmd"/g)).toHaveLength(1)
+      expect(partsIn(withResume, 'reply-cmd').map((r) => r.text)).toEqual(['claude --resume s1 Copy'])
       // Neither command: no row at all, only the session line and the folder.
       const bare = renderToStaticMarkup(createElement(ReplyChat, { view: panel('odd id') }))
-      expect(bare).not.toContain('class="reply-cmd"')
+      expect(partsIn(bare, 'reply-cmd')).toEqual([])
       expect(bare).toContain(unsafe)
     })
 
     it('a safe path keeps its cd row and shows no extra folder line', () => {
       const chat = renderToStaticMarkup(createElement(ReplyChat, { view: replyPanel(run(), repo([agent({ session: 's1', lastAt: NOW - 40 * MIN })]), NOW)! }))
       expect(chat).toContain('aria-label="Copy cd command"')
-      expect(chat).not.toContain('reply-folder')
+      expect(chat).not.toContain('Open this folder yourself')
     })
   })
 })
@@ -230,11 +230,11 @@ describe('run it yourself', () => {
     expect(sendsIn(renderToStaticMarkup(createElement(ReplyPanel, { view: go, target: go.target }))).map((b) => b.name)).toEqual(['Go'])
 
     // Framed by default: the panel's frame and heading. framed={false} drops both, for use in the card.
-    expect(page).toMatch(/<section class="inplace reply-panel"/)
+    expect(partIn(page, 'reply-panel').attrs).toHaveProperty('data-framed')
     expect(page).toContain('Reply pod waits for</span>')
     expect(render(merged(ID), true)).toBe(page)
     const bare = render(merged(ID), false)
-    expect(bare).not.toContain('inplace')
+    expect(partIn(bare, 'reply-panel').attrs).not.toHaveProperty('data-framed')
     expect(bare).not.toContain('Reply pod waits for</span>')
     expect(SEND_BUTTON.test(bare)).toBe(true)
     expect(buttonsIn(bare).find((b) => b.name === 'Run it yourself')!.attrs['aria-expanded']).toBe('false')

@@ -102,7 +102,7 @@ export function ReplyChat({ view }: { view: ReplyPanelView }) {
         {s.time && <span> · {s.time}</span>}
       </p>
       {s.cd ? (
-        <div className="reply-cmd">
+        <div className="reply-cmd" data-slot="reply-cmd">
           <code className="mono">{s.cd}</code>
           <CopyButton text={s.cd} what="cd command" />
         </div>
@@ -112,7 +112,7 @@ export function ReplyChat({ view }: { view: ReplyPanelView }) {
         </p>
       )}
       {s.resume && (
-        <div className="reply-cmd">
+        <div className="reply-cmd" data-slot="reply-cmd">
           <code className="mono">{s.resume}</code>
           <CopyButton text={s.resume} what="resume command" />
         </div>
@@ -170,10 +170,17 @@ export function ReplyPanel({
   const resume = resumeView(state, view?.session?.resume)
   const outcome = <ResumeOutcome view={resume} flow={flow} />
   const cls = framed ? 'inplace reply-panel' : 'reply-panel bare'
-  if (!view) return resume.word ? <section className={cls} aria-label="Reply pod waits for">{outcome}</section> : null
+  const hook = { 'data-slot': 'reply-panel', 'data-framed': framed ? '' : undefined }
+  if (!view) {
+    return resume.word ? (
+      <section className={cls} {...hook} aria-label="Reply pod waits for">
+        {outcome}
+      </section>
+    ) : null
+  }
   const shownUnderRow = view.rows.some((r) => r.send !== undefined && r.send === resume.word)
   return (
-    <section className={cls} aria-label="Reply pod waits for">
+    <section className={cls} {...hook} aria-label="Reply pod waits for">
       {framed && <span className="eyebrow">Reply pod waits for</span>}
       <ul className="reply-list">
         {view.rows.map((r) => (
