@@ -118,11 +118,17 @@ export function expectedBans(config: Config, file: string): Ban[] {
   return [...walk(config, file).bans.values()].map((b) => b.ban)
 }
 
+/** The config with this rule's parts alone. The temp copy can't load a JS plugin such as the Tailwind class lint, by its path. */
+const bansOnly = ({ ignorePatterns, rules, overrides }: Config): Config => {
+  const pick = (from: Config['rules']) => (from && RULE in from ? { [RULE]: from[RULE] } : {})
+  return { ignorePatterns, rules: pick(rules), overrides: (overrides ?? []).map((o) => ({ files: o.files, rules: pick(o.rules) })) }
+}
+
 /** Lint the planted files once; give the 1-based lines where the rule fired, per file. */
 function lint(config: Config, planted: Map<string, string>, root: string): Map<string, Set<number>> {
   const dir = mkdtempSync(join(tmpdir(), 'oxlint-bans-'))
   try {
-    writeFileSync(join(dir, '.oxlintrc.json'), JSON.stringify(config))
+    writeFileSync(join(dir, '.oxlintrc.json'), JSON.stringify(bansOnly(config)))
     for (const [file, source] of planted) {
       mkdirSync(dirname(join(dir, file)), { recursive: true })
       writeFileSync(join(dir, file), source)

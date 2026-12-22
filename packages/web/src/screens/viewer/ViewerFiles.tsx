@@ -58,7 +58,7 @@ function FileList({ rail, closed, onToggle }: ListProps) {
       {rail.map((g) => (
         <Collapsible key={g.kind} open={!closed.has(g.kind)} onOpenChange={(open) => onToggle(g.kind, open)}>
           <h2 className="text-xs font-medium tracking-normal">
-            <CollapsibleTrigger className="group/heading relative flex h-7 w-full items-center gap-1 rounded-md px-1 text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <CollapsibleTrigger className="group/heading relative flex h-7 w-full items-center gap-1 rounded-md px-1 text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid">
               <ChevronRightIcon aria-hidden className="size-4 shrink-0 group-aria-expanded/heading:rotate-90" />
               {g.heading}
               <span className="ml-auto pr-1 tabular-nums">{g.rows.length}</span>
@@ -72,7 +72,7 @@ function FileList({ rail, closed, onToggle }: ListProps) {
                     href={r.href}
                     title={r.path}
                     aria-current={r.current ? 'page' : undefined}
-                    className="relative block truncate rounded-md py-1 pr-2 pl-6 text-sm text-foreground no-underline outline-none hover:bg-accent focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:font-medium"
+                    className="relative block truncate rounded-md py-1 pr-2 pl-6 text-sm text-foreground no-underline outline-none hover:bg-accent focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid aria-[current=page]:bg-accent aria-[current=page]:font-medium"
                   >
                     {r.name}
                   </a>
