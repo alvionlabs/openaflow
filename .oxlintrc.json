@@ -11,7 +11,35 @@
     // `const { a: _, ...rest } = x` drops `a` on purpose; the rest object is the point.
     "no-unused-vars": ["warn", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }]
   },
+  // For the Tailwind class rules below. The entry file gives Tailwind's own classes and our theme's.
+  "settings": {
+    "better-tailwindcss": {
+      "cwd": "packages/web",
+      "entryPoint": "src/theme/index.css",
+      // By default the plugin reads className, cn(), cva(), and constants named className or classes. Add the variant
+      // functions' className, and constants with other class names. A `name` must match the whole name.
+      "selectors": {
+        "extends": [
+          { "kind": "callee", "name": "^.*Variants$", "match": [{ "type": "objectValues", "path": "^class(Name)?$" }] },
+          { "kind": "variable", "name": "^(cls|.*Class(es)?)$", "match": [{ "type": "strings" }] }
+        ]
+      }
+    }
+  },
   "overrides": [
+    // Tailwind classes. The plugin is packages/web/class-lint-plugin.mjs, which also knows the old CSS's class names.
+    // No line wrapping rule.
+    {
+      "files": ["packages/web/src/**/*.tsx"],
+      "jsPlugins": ["./packages/web/class-lint-plugin.mjs"],
+      "rules": {
+        "better-tailwindcss/no-unknown-classes": "error",
+        "better-tailwindcss/no-conflicting-classes": "error",
+        "better-tailwindcss/no-duplicate-classes": "error",
+        "better-tailwindcss/enforce-consistent-class-order": "error"
+      }
+    },
+
     // A later override that sets the same rule replaces it, so the -view override must stay last and repeat every ban.
     // test/oxlint-bans.test.ts fails on a reorder or a ban that is not repeated.
 
