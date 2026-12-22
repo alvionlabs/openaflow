@@ -157,19 +157,19 @@ export function NextStepCard({ repo, run, card }: Props) {
   )
   return (
     <>
-      <section ref={cardRef} className={calm ? 'card calm next-step' : 'card next-step'} aria-labelledby={titleId}>
+      <section ref={cardRef} className={calm ? 'card calm next-step' : 'card next-step'} data-slot="next-step" data-calm={calm ? '' : undefined} aria-labelledby={titleId}>
         <div className="next-top">
           <span className="eyebrow">Next step</span>
-          <span className={`status ${status.cls}`}>{status.label}</span>
+          <span className={`status ${status.cls}`} data-slot="status" data-tone={status.cls}>{status.label}</span>
         </div>
         {/* A queue entry's kind, as a dot and word like the Waiting rows. */}
         {card.kind && (
           <p className="next-kind mono">
-            <span className={`status ${card.kind.cls} wait-kind`}>{card.kind.label}</span>
+            <span className={`status ${card.kind.cls} wait-kind`} data-slot="status" data-tone={card.kind.cls}>{card.kind.label}</span>
           </p>
         )}
         {/* tabIndex: focus lands here after a merge when the card has no primary button. */}
-        <h2 id={titleId} className="next-title" tabIndex={-1}>
+        <h2 id={titleId} className="next-title" data-slot="next-title" tabIndex={-1}>
           <CardTitle title={card.title} link={card.titleLink} />
         </h2>
         {detail && (
@@ -178,7 +178,7 @@ export function NextStepCard({ repo, run, card }: Props) {
           </p>
         )}
         {typeLine && (
-          <p className="next-detail next-type">
+          <p className="next-detail">
             {typeLine.line === undefined ? (
               TYPE_UNKNOWN
             ) : (
@@ -192,7 +192,7 @@ export function NextStepCard({ repo, run, card }: Props) {
         <StopList items={stops.items} />
         {term.form && <NewSessionForm repoId={repo.id} state={session} flow={sessionFlow} />}
         {!actsAfterPanel && acts}
-        {term.note && <p className="next-detail next-desktop">{term.note}</p>}
+        {term.note && <p className="next-detail">{term.note}</p>}
         {/* A hosted reply draws no reply rows: you type the word in the terminal. The slot stays for a last result. */}
         {run.plan !== undefined && (
           <ReplyPanel key="reply-panel" view={hostedReply ? undefined : cardPanel(log, card)} target={{ repoId: repo.id, run: run.plan }} framed={false} onSent={onSent} />

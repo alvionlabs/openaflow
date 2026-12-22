@@ -99,12 +99,17 @@ export function Flow({ stages }: Props) {
       {/* The columns scroll sideways on narrow screens, so their box takes focus for the keyboard. */}
       {/* Not a CollapsibleContent: the stock panel is `hidden` while closed, and the flow is closed on a desktop, where it shows whole (flow.css folds it on a phone only). */}
       <div className="flow-scroll" id={listId} tabIndex={0}>
-        <div className="flow" style={gridStyle} ref={gridRef}>
-          <svg className="flow-lines" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
+        <div className="flow" data-slot="flow-grid" style={gridStyle} ref={gridRef}>
+          <svg className="flow-lines" data-slot="flow-lines" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
             {lines.map((l) => (
               <g key={l.key}>
-                <path d={l.d} className={[l.walked ? 'walked' : '', l.dashed ? 'dashed' : ''].join(' ').trim() || undefined} />
-                <path d={l.head} className={l.walked ? 'walked' : undefined} />
+                <path
+                  d={l.d}
+                  data-walked={l.walked ? '' : undefined}
+                  data-dashed={l.dashed ? '' : undefined}
+                  className={[l.walked ? 'walked' : '', l.dashed ? 'dashed' : ''].join(' ').trim() || undefined}
+                />
+                <path d={l.head} data-walked={l.walked ? '' : undefined} className={l.walked ? 'walked' : undefined} />
               </g>
             ))}
           </svg>
@@ -120,6 +125,10 @@ export function Flow({ stages }: Props) {
                         if (el) cardRefs.current.set(s.key, el)
                         else cardRefs.current.delete(s.key)
                       }}
+                      data-slot="flow-step"
+                      data-state={s.state}
+                      data-highlight={s.highlight ? '' : undefined}
+                      data-dim={s.dim ? '' : undefined}
                       className={`flow-step ${s.state}${s.highlight ? ' hi' : ''}${s.dim ? ' dim' : ''}`}
                     >
                       <span className="flow-mark" aria-hidden="true">
