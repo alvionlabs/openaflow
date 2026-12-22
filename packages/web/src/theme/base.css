@@ -186,7 +186,8 @@ a:hover {
   padding: 20px 24px;
   background: var(--surface);
   color: var(--fg);
-  border: 1px solid transparent;
+  /* The fill and a thin border mark the group: the fill alone was too faint on the page (human, 2026-12-21, pick 1 c). */
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   min-width: 0;
 }
@@ -198,10 +199,6 @@ a:hover {
   border-color: var(--border);
 }
 
-/* A wave board card is the page color, with no fill to mark it, so it keeps its border. board.css's own colors win. */
-.card.wb-card {
-  border-color: var(--border);
-}
 
 /* The wave board still puts .k-run, .k-ok, .k-you and .k-bad on its cards; they draw nothing. */
 

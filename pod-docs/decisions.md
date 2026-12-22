@@ -805,6 +805,7 @@ This entry replaces:
 Agent defaults (override anytime):
 - **Light `--destructive` is `#c10007`, not the stock `#e7000b`.** The stock red is about 4.38:1 on the light fill, and the menu panel is that fill now. With `#c10007`, red text reaches 4.5:1 on every ground and on the menu's red focus tint.
 - **The solid removal button is `#d0262f` with white text in both themes (about 5.2:1).** White on the dark stock red `#ff6467` is about 2.9:1.
+Accepted: the human took these agent defaults on 2026-12-21, after seeing them in the app.
 Consequences: `contrast.test.ts` checks every text pair at 4.5:1 and the ring at 3:1 in both themes. `DESIGN.md` gets the rules in slice Z1. The screens follow in slices M1, D1, and R1.
 
 ## 2026-12-21 — shadcn look: menu keys, focus ring, card fills, and hover (agent default — override anytime)
@@ -816,5 +817,11 @@ Decision:
 - **Card width:** the status stays on the card's title row down to a 257 px sidebar. At the default 260 px, a long name wraps to 2 or 3 lines. Option: stack the status under the name at the default width.
 - **Calm Next step card:** a card such as `Nothing to do` has no fill, only its dashed outline. A card that needs you is filled. Option: the calm card takes the fill too.
 - **Select hover:** the Select trigger keeps the stock dark hover (about `#131313`), which is hard to see on the black page. Option: the full `bg-hover` fill, as the buttons, toggles, and tabs have.
+Accepted: the human took these agent defaults on 2026-12-21, after seeing them in the app.
 Consequences: `DESIGN.md` describes these as built. Changing one is a small CSS or key change in `components/ui` or `screens/runs`.
+
+## 2026-12-21 — flow steps and cards get a thin border (human)
+Context: plan `shadcn-look`. In the app, the human found that the fill alone (`#f5f5f5` on white, `#0f0f0f` on black) did not separate the flow steps and the Next step card from the page. Options drawn in [flow-step-separation-choices.html](design-drafts/flow-step-separation-choices.html): a fill only, b a stronger fill, c the fill and a thin border.
+Decision: c. A flow step and a `.card` (the Next step card, a wave board card) keep the fill and get a 1 px `--border` border (`#e2e2e2` light, `#262626` dark). A live, you, or blocked step has its border in its status color. The calm card keeps its dashed outline.
+Consequences: this replaces "fills, not borders" for these parts only, in the 2026-12-21 Calm black entry. Other groups on a fill still have no border.
 
