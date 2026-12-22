@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import { act } from '@testing-library/react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, hashFor, type Board, type BoardRepo, type RepoFiles, type RunSummary } from '@openaflow/model'
 import { RELOAD } from '../../actions-client.ts'
-import { renderDom } from '../../../test/dom.ts'
+import { renderDom, type Dom } from '../../../test/dom.ts'
 import { OPEN_FAILED } from '../../view-client.ts'
 import { ViewerScreenView } from './ViewerScreen.tsx'
 import {
@@ -104,6 +105,57 @@ function as<K extends Viewer['kind']>(v: Viewer, kind: K): Extract<Viewer, { kin
 
 const html = (v: Viewer) => renderToStaticMarkup(createElement(ViewerScreenView, { viewer: v, onRetry: () => {}, onOpen: () => {} }))
 const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim()
+
+/**
+ * A page that measures: the screen is `px` wide until `to` changes it. jsdom lays nothing out, so the width of every box
+ * is given here.
+ */
+function measuredPage(px: number) {
+  let width = px
+  const watching = new Map<object, { tell: ResizeObserverCallback; on: Set<Element> }>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(tell: ResizeObserverCallback) {
+        watching.set(this, { tell, on: new Set() })
+      }
+      observe(el: Element) {
+        watching.get(this)!.on.add(el)
+      }
+      disconnect() {
+        watching.delete(this)
+      }
+    },
+  )
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, width, 40))
+  return {
+    /** How many elements are watched. */
+    watched: () => [...watching.values()].reduce((n, w) => n + w.on.size, 0),
+    /** A resize: every observer still watching hears the new width. */
+    to(next: number) {
+      width = next
+      act(() => {
+        for (const [o, w] of watching) {
+          const entries = [...w.on].map((target) => ({ target, contentRect: new DOMRect(0, 0, width, 40) }) as unknown as ResizeObserverEntry)
+          w.tell(entries, o as ResizeObserver)
+        }
+      })
+    },
+  }
+}
+
+/** Which form the files take: the list has a button for each group, and the dropdown has one button, `Files: <name>`. */
+function formOf(dom: Dom): 'list' | 'dropdown' {
+  const list = dom.queryAllByRole('button', { name: /^Report/ }).length
+  const dropdown = dom.queryAllByRole('button', { name: /^Files/ }).length
+  expect(list + dropdown).toBe(1)
+  return list === 1 ? 'list' : 'dropdown'
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('states', () => {
   it('loading: no Board yet', () => {
@@ -228,6 +280,82 @@ describe('the page', () => {
     expect(frame).toContain('title="a b.html"')
   })
 
+  const dom = (viewer: Viewer) => renderDom(createElement(ViewerScreenView, { viewer, onRetry: () => {}, onOpen: () => {} }))
+
+  it('the width picks the form', () => {
+    // A string render measures nothing.
+    const page = html(ready())
+    expect(page).toContain(`href="${hashFor(alpha, 'file', 'research/alpha.md')}"`)
+    expect(page).not.toContain('aria-haspopup')
+    // No ResizeObserver, so no measure, also on a page that lays out narrow.
+    measuredPage(500)
+    vi.stubGlobal('ResizeObserver', undefined)
+    const none = dom(ready())
+    expect(formOf(none)).toBe('list')
+    none.unmount()
+    // From the first paint, and with a width of 0 (not laid out yet) as no measure.
+    for (const [px, form] of [[768, 'list'], [767, 'dropdown'], [767.5, 'dropdown'], [0, 'list'], [1280, 'list']] as const) {
+      const size = measuredPage(px)
+      const view = dom(ready())
+      expect(formOf(view), `${px} px`).toBe(form)
+      size.to(px)
+      expect(formOf(view), `${px} px, told`).toBe(form)
+      view.unmount()
+      expect(size.watched()).toBe(0)
+    }
+    // It follows a resize both ways, again and again. A page that goes away for a moment keeps its form.
+    const size = measuredPage(1280)
+    const view = dom(ready())
+    for (const [px, form] of [[767, 'dropdown'], [0, 'dropdown'], [768, 'list'], [0, 'list'], [767, 'dropdown'], [768, 'list']] as const) {
+      size.to(px)
+      expect(formOf(view), `to ${px} px`).toBe(form)
+    }
+  })
+
+  it('the width still picks the form after the loading line', () => {
+    const size = measuredPage(767)
+    const props = { onRetry: () => {}, onOpen: () => {} }
+    const view = renderDom(createElement(ViewerScreenView, { ...props, viewer: { kind: 'loading' } }))
+    expect(view.getByText(LOADING)).toBeTruthy()
+    view.rerender(createElement(ViewerScreenView, { ...props, viewer: ready() }))
+    expect(formOf(view)).toBe('dropdown')
+    size.to(768)
+    expect(formOf(view)).toBe('list')
+  })
+
+  it('a width change keeps the frame', () => {
+    const size = measuredPage(1280)
+    const view = dom(ready())
+    const frame = view.getByTitle('alpha.html')
+    expect(frame.tagName).toBe('IFRAME')
+    // A frame that leaves the page, even to come back at once, loads its file again.
+    const watch = new MutationObserver(() => {})
+    watch.observe(view.container, { childList: true, subtree: true })
+    for (const [px, form] of [[700, 'dropdown'], [1280, 'list'], [767, 'dropdown'], [768, 'list']] as const) {
+      size.to(px)
+      expect(formOf(view)).toBe(form)
+      expect(view.getByTitle('alpha.html')).toBe(frame)
+      const moved = watch.takeRecords().flatMap((r) => [...r.removedNodes, ...r.addedNodes])
+      expect(moved.length).toBeGreaterThan(0)
+      expect(moved.some((n) => n.contains(frame))).toBe(false)
+    }
+    watch.disconnect()
+  })
+
+  it('a width change keeps the group of the open file closed', async () => {
+    // Only this group is not read back from storage as closed: it opens by itself on a fresh start.
+    const size = measuredPage(1280)
+    const view = dom(ready())
+    const report = () => view.getByRole('button', { name: /^Report/ }).getAttribute('aria-expanded')
+    expect(report()).toBe('true')
+    await view.user.click(view.getByRole('button', { name: /^Report/ }))
+    expect(report()).toBe('false')
+    size.to(700)
+    expect(formOf(view)).toBe('dropdown')
+    size.to(1280)
+    expect(report()).toBe('false')
+  })
+
   it('top bar', async () => {
     const view = (v: Viewer, onOpen = () => {}, onRetry = () => {}) => renderDom(createElement(ViewerScreenView, { viewer: v, onRetry, onOpen }))
     const open = vi.fn()
@@ -258,6 +386,7 @@ describe('the page', () => {
     expect(retry).toHaveBeenCalledTimes(1)
     failed.unmount()
     const reload = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready'))
+    expect(reload.getByText(RELOAD)).toBeTruthy()
     expect(reload.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
