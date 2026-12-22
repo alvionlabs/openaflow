@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
@@ -131,6 +131,57 @@ async function pickTheme(page: Page, label: 'System' | 'Dark' | 'Light'): Promis
   await page.keyboard.press('Escape')
   await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
 }
+
+/** The terminal box against what xterm draws in it: the content area, xterm's element, its screen, and one row. */
+const boxFit = (page: Page) =>
+  page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>('[data-slot="term"]')
+    const xterm = box?.querySelector('.xterm')
+    const screen = box?.querySelector('.xterm-screen')
+    const rows = box?.querySelectorAll('.xterm-rows > div')
+    if (!box || !xterm || !screen || !rows?.length) return undefined
+    const cs = getComputedStyle(box)
+    const width = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const height = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+    const s = screen.getBoundingClientRect()
+    return {
+      box: box.getBoundingClientRect().height,
+      window: { width: window.innerWidth, height: window.innerHeight },
+      // What is left of the content area beside and under xterm's screen.
+      right: width - s.width,
+      bottom: height - s.height,
+      xterm: height - xterm.getBoundingClientRect().height,
+      row: rows[0]!.getBoundingClientRect().height,
+      rows: rows.length,
+      width: s.width,
+    }
+  })
+
+/** A fit leaves under one row below the screen, and under one cell and the scrollbar (30 px) beside it. */
+const fits = (f: NonNullable<Awaited<ReturnType<typeof boxFit>>>) => f.right >= -0.5 && f.right < 30 && f.bottom >= -0.5 && f.bottom < f.row && Math.abs(f.xterm) < 1
+
+/** xterm draws the cursor of an unfocused terminal as an outline, and a selection as boxes behind the text. */
+const cursorAndSelection = (page: Page) =>
+  page.evaluate(() => {
+    const cursor = document.querySelector('[data-slot="term"] .xterm-rows .xterm-cursor')
+    const selected = document.querySelector('[data-slot="term"] .xterm-selection > div')
+    return { cursor: cursor ? getComputedStyle(cursor).outlineColor : 'none', selection: selected ? getComputedStyle(selected).backgroundColor : 'none' }
+  })
+
+/** Gives `main` a content width, which is what its container queries read; `undefined` gives its own width back. */
+const column = (page: Page, width: number | undefined) =>
+  page.evaluate((w) => {
+    const main = document.querySelector('main')!
+    main.style.maxWidth = w === null ? '' : 'none'
+    main.style.width = w === null ? '' : `${w}px`
+    if (w === null) return
+    // Whatever `box-sizing` says about the padding, correct to the content width asked for.
+    const cs = getComputedStyle(main)
+    const content = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    main.style.width = `${w + (w - content)}px`
+  }, width ?? null)
+
+const heightOf = (page: Page, selector: string) => page.locator(selector).evaluate((el) => el.getBoundingClientRect().height)
 
 /** The New session form on the Next step card. */
 const cardForm = (page: Page) => page.locator('[data-slot="next-step"] form')
@@ -277,6 +328,56 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.keyboard.type('again')
       await page.keyboard.press('Enter')
       await until('the echo after the reload', async () => (await screen(page)).includes('got:again'), h)
+    },
+    RUN_MS,
+  )
+
+  test(
+    'the terminal fits its box',
+    async () => {
+      const { page } = h
+      // The harness sets a viewport, which a window resize doesn't change: resize the viewport.
+      const size = (width: number, height: number) => page.setViewportSize({ width, height })
+      // The box is 60% of the window's height, from 280 to 640 px.
+      const fitted = async (width: number, what: string) => {
+        await until(what, async () => {
+          const f = await boxFit(page)
+          return f !== undefined && f.window.width === width && fits(f) && Math.abs(f.box - Math.min(640, Math.max(280, f.window.height * 0.6))) < 1
+        }, h)
+        return (await boxFit(page))!
+      }
+      try {
+        await size(1280, 900)
+        const large = await fitted(1280, 'a fit at 1280 by 900')
+        await size(800, 600)
+        const small = await fitted(800, 'a fit at 800 by 600')
+        expect(small.rows).toBeLessThan(large.rows)
+        expect(small.width).toBeLessThan(large.width)
+      } finally {
+        await size(1280, 900)
+      }
+      await fitted(1280, 'a fit back at 1280 by 900')
+      // The box's own fill shows: xterm's scroll area takes no color.
+      expect(await page.locator('[data-slot="term"] .xterm-viewport').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+      // In a column under 384 px the live box is shorter: half the window's height in place of 60%.
+      try {
+        for (const [width, height] of [[383, 450], [384, 540]] as const) {
+          await column(page, width)
+          await until(`a box ${height} px high in a ${width} px column`, async () => Math.abs((await heightOf(page, '[data-slot="term"]')) - height) < 1, h)
+          await until(`a fit in a ${width} px column`, async () => fits((await boxFit(page))!), h)
+        }
+      } finally {
+        await column(page, undefined)
+      }
+      // A hidden terminal takes no space, whatever its display class says.
+      const hidden = await page.evaluate(() => {
+        const box = document.querySelector<HTMLElement>('[data-slot="term"]')!
+        box.hidden = true
+        const out = [getComputedStyle(box).display, box.getBoundingClientRect().height]
+        box.hidden = false
+        return out
+      })
+      expect(hidden).toEqual(['none', 0])
     },
     RUN_MS,
   )
@@ -462,6 +563,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       })
       // Picks in the theme switch while the menu stays open: the terminal follows each one at once.
       const segment = (label: string, checked?: boolean) => page.getByRole('menuitemradio', { name: label, exact: true, checked })
+      // A selected word, so xterm draws its selection. The open menu takes focus, so the cursor is the outline.
+      const word = await page.evaluate(() => {
+        const row = [...document.querySelectorAll('[data-slot="term"] .xterm-rows > div')].find((r) => r.textContent?.startsWith('got:'))!
+        const b = row.getBoundingClientRect()
+        return { x: b.x + 12, y: b.y + b.height / 2 }
+      })
+      await page.mouse.dblclick(word.x, word.y)
+      const marks = async () => ({ cursor: await computed(page, 'color', await token(page, '--ring')), selection: await computed(page, 'backgroundColor', await token(page, '--line')) })
       try {
         await pickTheme(page, 'Dark')
         await page.locator('#run-menu-trigger').click()
@@ -469,11 +578,13 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         await segment('Light', true).waitFor({ timeout: 10_000 })
         await until('the Light terminal', async () => JSON.stringify(await drawn()) === JSON.stringify(await wanted()), h)
         expect(await drawn()).toEqual({ background: 'rgb(245, 245, 245)', text: 'rgb(23, 23, 23)' })
+        expect(await cursorAndSelection(page)).toEqual(await marks())
         expect(await page.getByRole('menu').isVisible()).toBe(true)
         await segment('Dark').click()
         await segment('Dark', true).waitFor({ timeout: 10_000 })
         await until('the Dark terminal', async () => JSON.stringify(await drawn()) === JSON.stringify(await wanted()), h)
         expect(await drawn()).toEqual({ background: 'rgb(15, 15, 15)', text: 'rgb(237, 237, 237)' })
+        expect(await cursorAndSelection(page)).toEqual(await marks())
         expect(await page.getByRole('menu').isVisible()).toBe(true)
         await page.keyboard.press('Escape')
         await page.getByRole('menu').waitFor({ state: 'detached', timeout: 10_000 })
@@ -509,6 +620,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect(await page.locator('[data-slot="terminal-panel"]').innerText()).not.toContain("Can't resume")
       expect([['Dismiss'], ['Resume', 'Dismiss']]).toContainEqual(await bar.getByRole('button').allInnerTexts())
 
+      // Under 512 px the stop bar's buttons wrap under its text. The faded screen is 40% of the window's height in
+      // every column.
+      const under = () =>
+        bar.evaluate((el) => el.querySelector('button')!.getBoundingClientRect().top >= el.querySelector('p')!.getBoundingClientRect().bottom)
+      try {
+        for (const [width, stacked] of [[383, true], [511, true], [512, false]] as const) {
+          await column(page, width)
+          await until(`the stop bar in a ${width} px column`, async () => (await under()) === stacked, h)
+          expect(Math.abs((await heightOf(page, '[data-slot="term"]')) - (await page.evaluate(() => window.innerHeight)) * 0.4), `the faded box at ${width} px`).toBeLessThan(1)
+        }
+      } finally {
+        await column(page, undefined)
+      }
+
       // With Resume (after session-life S3): the same Claude session starts again in a new terminal, the bar leaves,
       // and focus goes into the new terminal. Then it ends again, for Dismiss below.
       if ((await bar.getByRole('button', { name: 'Resume' }).count()) === 1) {
@@ -536,6 +661,56 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect(await page.evaluate(() => document.activeElement?.matches('main h1') === true)).toBe(true)
       // The repo row offers New session again.
       await until('the New session form again', () => cardForm(page).isVisible(), h)
+    },
+    RUN_MS,
+  )
+
+  // jsdom has no layout, so the Log's two layouts are checked here. Last: it adds a second repo, with a plan.
+  test(
+    'the log keeps its status rail, and stacks in a narrow column',
+    async () => {
+      const { page } = h
+      const plan = join(dir, 'chess-web')
+      cpSync(join(DESKTOP, '..', 'model', 'fixtures', 'chess-web'), plan, { recursive: true })
+      const added = await pageRequest(h.page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: plan }) })
+      expect(added.status).toBe(201)
+      let id: string | undefined
+      await until('the plan repo on the Board', async () => !!(id = (await getBoard(h)).repos.find((r) => r.name === 'chess-web')?.id), h)
+      await page.evaluate((hash) => void (location.hash = hash), `#/${id}/sparring-ladder`)
+      await page.getByRole('tab', { name: 'Log' }).click()
+      const log = page.getByRole('region', { name: 'Slice log' })
+      await log.waitFor({ timeout: 30_000 })
+      // Where each row's last cell starts, how the first slice row draws, and whether anything runs over.
+      const drawn = () =>
+        log.evaluate((el) => {
+          const rows = [...el.querySelectorAll('tr')]
+          const slice = rows.find((r) => r.querySelector('td + td'))!
+          const text = slice.querySelector('td')!
+          return {
+            rail: [...new Set(rows.map((r) => Math.round(r.lastElementChild!.getBoundingClientRect().x)))],
+            row: getComputedStyle(slice).display,
+            last: Math.round(slice.lastElementChild!.getBoundingClientRect().width),
+            over: el.scrollWidth - el.clientWidth + (text.scrollWidth - text.clientWidth),
+          }
+        })
+      try {
+        await column(page, 800)
+        const before = await drawn()
+        expect(before.rail).toHaveLength(1)
+        // The status rail: 192 px, so 176 px of status after its 16 px of padding.
+        expect(before).toMatchObject({ row: 'table-row', last: 192, over: 0 })
+        // A title with no space, far longer than the column: it wraps, and the rail stays.
+        await log.evaluate((el) => el.querySelector('tr:has(td + td) td')!.append('x'.repeat(400)))
+        expect(await drawn()).toEqual(before)
+
+        for (const [width, row] of [[512, 'table-row'], [511, 'block'], [383, 'block']] as const) {
+          await column(page, width)
+          await until(`${row} rows in a ${width} px column`, async () => (await drawn()).row === row, h)
+          expect((await drawn()).over, `nothing runs over at ${width} px`).toBe(0)
+        }
+      } finally {
+        await column(page, undefined)
+      }
     },
     RUN_MS,
   )

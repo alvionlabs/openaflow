@@ -1,0 +1,10 @@
+/* xterm's own elements, which take no class of ours. The box around them is styled in TerminalView.tsx. */
+
+[data-slot='term'] .xterm {
+  height: 100%;
+}
+
+/* xterm's own scroll area takes the theme's background; keep it off the box's rounded corners. */
+[data-slot='term'] .xterm-viewport {
+  background-color: transparent !important;
+}
