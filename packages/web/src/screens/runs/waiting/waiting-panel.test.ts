@@ -121,6 +121,24 @@ describe('a reply row that left the Board', () => {
     dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
     expect(partsIn(dom.container.innerHTML, 'wait-row').map((r) => r.html)).toEqual([''])
   })
+
+  it('keeps the reason of a failed send', async () => {
+    const calls = requests()
+    const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
+    const run = runOf(repo)
+    const found = nextSteps(run, repo, NOW)!.rest.find((i) => i.tier === 'reply')!
+    if (found.action.kind !== 'reply') throw new Error('no reply')
+    const panel = found.action.panel
+    const reply: NextItem = { ...found, action: { kind: 'reply', panel: { ...panel, rows: panel.rows.map((r) => ({ ...r, send: 'continue' as const })) } } }
+    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [reply] }))
+    await dom.user.click(dom.getByRole('button', { name: 'Continue' }))
+    calls[0]!.answer(409, { error: 'session is busy' })
+    const reason = (await dom.findByRole('alert')).textContent
+    dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
+    expect(dom.getByRole('alert').textContent).toBe(reason)
+    await dom.user.click(dom.getByRole('button', { name: 'Close' }))
+    expect(dom.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('answer form', () => {
@@ -268,5 +286,67 @@ describe('merge confirm focus', () => {
     await dom.user.keyboard('{Escape}')
     expect(dom.queryByRole('region', { name: /^Merge / })).toBeNull()
     expect(document.activeElement).toBe(button)
+  })
+})
+
+describe('a failure shows its dot and its reason', () => {
+  const repo = chess([manual])
+  const run = runOf(repo)
+  const LINE = 'Pick the colors.'
+  const answerable: NextItem = { ...kinded(LINE, 'decision'), entry: { ...kinded(LINE, 'decision').entry!, keep: 'blue' } }
+  const merge: NextItem = { key: 'pr:78', tier: 'merge', status: 'needs-you', goesOn: true, title: 'Merge PR #78', action: { kind: 'merge', repoId: 'chess', number: 78 } }
+  const PREVIEW = { number: 78, url: 'https://github.com/o/r/pull/78', title: 'T1', headSha: 'abcdef0123456', state: 'open', checks: 'pass', mergeable: 'mergeable', mergeState: 'clean' }
+  const tab = (item: NextItem) => renderDom(createElement(WaitingTab, { repo, run, items: [item] }))
+  const lineOf = (dom: ReturnType<typeof renderDom>, tone: string) => partsIn(dom.container.innerHTML, 'dot-line').filter((l) => l.attrs['data-tone'] === tone).map((l) => l.text)
+
+  it('a refused answer: the reason describes the text box', async () => {
+    const calls = requests()
+    const dom = tab(answerable)
+    await dom.user.click(dom.getByRole('button', { name: 'Answer' }))
+    await dom.user.keyboard('blue')
+    await dom.user.click(dom.getByRole('button', { name: 'Save answer' }))
+    calls[0]!.answer(404, { error: 'not waiting on you' })
+    const alert = await dom.findByRole('alert')
+    expect(lineOf(dom, 'blocked')).toEqual([alert.textContent])
+    expect(dom.getByRole('textbox', { name: 'Your answer' }).getAttribute('aria-describedby')).toBe(alert.id)
+  })
+
+  it('a failed answer: its status and words, with your text kept', async () => {
+    const calls = requests()
+    const dom = tab(answerable)
+    await dom.user.click(dom.getByRole('button', { name: 'Answer' }))
+    await dom.user.keyboard('blue')
+    await dom.user.click(dom.getByRole('button', { name: 'Save answer' }))
+    calls[0]!.answer(200, { outcome: 'failed', message: "Couldn't write the queue.", logged: false })
+    const words = await dom.findByText("Couldn't write the queue.")
+    expect(statusesIn(words.closest('[role=status]')!.innerHTML)).toEqual([{ word: 'failed', tone: 's-bad' }])
+    expect(dom.getByText('Not saved to the action log.')).toBeTruthy()
+    expect((dom.getByRole('textbox', { name: 'Your answer' }) as HTMLTextAreaElement).value).toBe('blue')
+  })
+
+  it('a merge that is blocked, fails, or has no answer', async () => {
+    const calls = requests()
+    const dom = tab(merge)
+    await dom.user.click(dom.getByRole('button', { name: 'Merge' }))
+    // No answer: the error, and Try again.
+    calls[0]!.answer(502, { error: 'gh failed' })
+    const alert = await dom.findByRole('alert')
+    expect(lineOf(dom, 'blocked')).toEqual([alert.textContent])
+    // Blocked: the reason in the needs-you tone describes the button, which is off.
+    await dom.user.click(dom.getByRole('button', { name: 'Try again' }))
+    calls[1]!.answer(200, { ...PREVIEW, mergeable: 'conflicting' })
+    const off = (await dom.findByRole('button', { name: 'Merge (merge commit)' })) as HTMLButtonElement
+    expect(off.disabled).toBe(true)
+    const [why] = lineOf(dom, 'needs-you')
+    expect(why).toMatch(/conflicts/)
+    expect(document.getElementById(off.getAttribute('aria-describedby')!)!.textContent).toBe(why)
+    await dom.user.click(dom.getByRole('button', { name: 'Cancel' }))
+    // Failed: its status and gh's words.
+    await dom.user.click(dom.getByRole('button', { name: 'Merge' }))
+    calls[2]!.answer(200, PREVIEW)
+    await dom.user.click(await dom.findByRole('button', { name: 'Merge (merge commit)' }))
+    calls[3]!.answer(200, { outcome: 'failed', number: 78, message: 'The base branch policy prohibits the merge.', logged: true })
+    const words = await dom.findByText('The base branch policy prohibits the merge.')
+    expect(statusesIn(words.closest('[role=status]')!.innerHTML)).toEqual([{ word: 'failed', tone: 's-bad' }])
   })
 })
