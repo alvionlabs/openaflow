@@ -75,12 +75,14 @@ describe('the class rules of pnpm lint', () => {
     Object.values(FAULTS).forEach((classes, i) => plant(`Bad${i}`, paragraph(classes)))
     plant('Choice', `export const P = ({ on }: { on: boolean }) => <p className={on ? 'flxe' : \`flex \${on} flxe2\`} />\n`)
     for (const name of ['cls', 'rowClass', 'className']) plant(`Constant-${name}`, `export const ${name} = 'flxe'\n`)
+    plant('Constant-map', `export const toneClass = { run: 'flex', bad: 'flxe' }\n`)
     plant('Clean', paragraph(`flex ${themeColor()} p-2 hover:underline`))
     plant('Empty', paragraph(''))
     expect(lint()).toEqual({
       ...Object.fromEntries(Object.keys(FAULTS).map((code, i) => [`Bad${i}.tsx`, [code]])),
       'Choice.tsx': [UNKNOWN],
       ...Object.fromEntries(['cls', 'rowClass', 'className'].map((name) => [`Constant-${name}.tsx`, [UNKNOWN]])),
+      'Constant-map.tsx': [UNKNOWN],
     })
   })
 

@@ -21,7 +21,7 @@
       "selectors": {
         "extends": [
           { "kind": "callee", "name": "^.*Variants$", "match": [{ "type": "objectValues", "path": "^class(Name)?$" }] },
-          { "kind": "variable", "name": "^(cls|.*Class(es)?)$", "match": [{ "type": "strings" }] }
+          { "kind": "variable", "name": "^(cls|.*Class(es)?)$", "match": [{ "type": "strings" }, { "type": "objectValues" }] }
         ]
       }
     }

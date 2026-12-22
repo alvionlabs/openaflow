@@ -131,7 +131,7 @@ In dev, the browser loads the web app from the Vite dev server, which proxies `/
 | Full names in folders, in general | Written only: ls-lint can't tell a short name from a full one. |
 | What `-flow`, `-store`, and `-routes` files hold | Written only. |
 | Oxlint's default correctness rules | Oxlint |
-| Tailwind classes in `packages/web/src/**/*.tsx`: no unknown class, no two conflicting classes, no duplicate, and the plugin's class order. It reads `className`, `cn()`, `cva()`, the `className` given to a `*Variants()` function, and a string constant named `cls`, `className`, `*Class`, or `*Classes`. A class that a CSS file under `packages/web/src` styles is known, and so is a name in `packages/web/old-class-names.json` | Oxlint, with `eslint-plugin-better-tailwindcss` as a JS plugin through `packages/web/class-lint-plugin.mjs`. `test/class-lint.test.ts` runs the real config on planted faults |
+| Tailwind classes in `packages/web/src/**/*.tsx`: no unknown class, no two conflicting classes, no duplicate, and the plugin's class order. It reads `className`, `cn()`, `cva()`, the `className` given to a `*Variants()` function, and a constant named `cls`, `className`, `*Class`, or `*Classes` (a string, or an object of strings). A class that a CSS file under `packages/web/src` styles is known, and so is a name in `packages/web/old-class-names.json` | Oxlint, with `eslint-plugin-better-tailwindcss` as a JS plugin through `packages/web/class-lint-plugin.mjs`. `test/class-lint.test.ts` runs the real config on planted faults |
 
 How the tools work, for the next change to the configs:
 
