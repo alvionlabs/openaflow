@@ -45,6 +45,28 @@ function body(head: string): string {
   return ''
 }
 
+/** Each block at the top level of `text`: what stands before its braces, and what is between them, in single spaces. */
+function blocks(text: string): [head: string, inside: string][] {
+  const tidy = (part: string) => part.replace(/\s+/g, ' ').trim()
+  const found: [string, string][] = []
+  let [depth, start, open] = [0, 0, 0]
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{' && depth++ === 0) open = i
+    else if (text[i] === '}' && --depth === 0) {
+      found.push([tidy(text.slice(start, open)), tidy(text.slice(open + 1, i))])
+      start = i + 1
+    } else if (text[i] === ';' && depth === 0) start = i + 1
+  }
+  return found
+}
+
+/** What the last rule for `head` in the layer `base` says. The rules before it are Tailwind's own reset. */
+const lastInBase = (head: string): string | undefined =>
+  blocks(css.replace(/\/\*[\s\S]*?\*\//g, ''))
+    .filter(([layer]) => layer === '@layer base')
+    .flatMap(([, inside]) => blocks(inside))
+    .findLast(([name]) => name === head)?.[1]
+
 beforeAll(async () => {
   const theme = await compile(readFileSync(join(here, 'index.css'), 'utf8'), { base: here, loadStylesheet })
   css = theme.build([...COLORS.map(([name]) => name), '@card-row/card:flex-row', 'animate-breathe'])
@@ -76,6 +98,18 @@ describe('tailwind names', () => {
     const half = 'outline-color: color-mix(in oklab, var(--ring) 50%, transparent);'
     expect(body('  *')).toBe(`border-color: var(--border); outline-color: var(--ring); @supports (color: color-mix(in lab, red, red)) { ${half} }`)
     expect(body('  html')).toBe('font-family: var(--font);')
-    expect(body('  body')).toBe('background-color: var(--background); color: var(--foreground);')
+  })
+
+  it('element rules', () => {
+    // In `base`, so a class always wins over them. These styles reach every screen.
+    expect(lastInBase('body')).toBe('background-color: var(--background); color: var(--foreground); line-height: 1.55; -webkit-font-smoothing: antialiased;')
+    // No size: each heading sets its own.
+    expect(lastInBase('h1, h2, h3')).toBe('font-family: var(--font); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance;')
+    expect(lastInBase('a')).toBe('color: var(--foreground); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px;')
+    expect(lastInBase('a:hover')).toBe('color: var(--ring); text-decoration-color: currentColor;')
+    expect(lastInBase(':focus-visible')).toBe('outline: 2px solid var(--ring); outline-offset: 2px;')
+    expect(lastInBase('@media (prefers-reduced-motion: reduce)')).toBe(
+      '*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }',
+    )
   })
 })

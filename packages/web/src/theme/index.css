@@ -1,5 +1,5 @@
 /*
- * The app's look: Tailwind, our fonts, and the theme. main.tsx imports this first, then base.css.
+ * The app's look: Tailwind, our fonts, and the theme. main.tsx imports it.
  *
  * Layers, lowest first. old-css-layer.ts puts each file in its layer.
  *   old     all the CSS from before shadcn: above Tailwind's reset, so it keeps its looks.
@@ -130,7 +130,10 @@
   --container-card-row: 11.875rem;
 }
 
-/* shadcn's own base rules, in plain CSS: we use no @apply. */
+/*
+ * shadcn's own base rules, then ours, in plain CSS: we use no @apply. They reach every screen, and a class wins over
+ * each of them. Tailwind's reset, before them in this layer, already clears the margins and the text sizes.
+ */
 @layer base {
   * {
     border-color: var(--border);
@@ -144,6 +147,47 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* No size: each heading sets its own with a class. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  /* Links are the text color with a gray underline; hover turns them to the focus ring's blue. */
+  a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+  }
+
+  a:hover {
+    color: var(--ring);
+    text-decoration-color: currentColor;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 
   /*
