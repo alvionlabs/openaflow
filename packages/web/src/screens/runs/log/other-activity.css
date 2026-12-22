@@ -27,6 +27,8 @@
   justify-content: space-between;
   gap: 4px 12px;
   padding: 8px 16px;
+  /* The fill and a thin border mark the box (human, 2026-12-21, pick 1 c). */
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   font-size: var(--size-small);

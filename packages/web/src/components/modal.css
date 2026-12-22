@@ -10,8 +10,9 @@
  */
 .modal-details {
   min-width: 0;
-  /* A filled box with no border (contract 6): the raised fill, on the page-colored panel. */
   padding: 12px 16px;
+  /* The fill and a thin border mark the box (human, 2026-12-21, pick 1 c). */
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
