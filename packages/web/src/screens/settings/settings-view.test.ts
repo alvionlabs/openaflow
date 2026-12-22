@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SettingsChange, SettingsView } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { buttonsIn, elementsIn } from '../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, partsIn } from '../../../test/markup.ts'
 import { renderDom } from '../../../test/dom.ts'
 import type { ActionReply } from '../../actions-client.ts'
 import type { LoginBridge } from '../../desktop-bridge.ts'
@@ -91,6 +91,11 @@ const settle = () => new Promise((r) => setTimeout(r, 0))
 /** Base UI draws the switch as a span with `role="switch"`. */
 const switchIn = (h: string) => elementsIn(h, 'span').find((b) => b.attrs['role'] === 'switch')
 const buttonNamed = (h: string, name: string) => buttonsIn(h).find((b) => b.name === name)
+/** Each field's or action's own error: its id and words. */
+const errorsIn = (h: string) => partsIn(h, 'modal-field-error').map((e) => ({ id: e.attrs['id'], words: e.text, role: e.attrs['role'] }))
+/** The classes that set room above a part. */
+const topMargins = (el: Element) => [...el.classList].filter((c) => /(^|:)mt-/.test(c))
+const drawn = (state: SettingsState) => renderDom(createElement(SettingsPage, { state, flow: handlers, onBack: noop }))
 
 const noop = () => {}
 const handlers = { start: noop, retry: noop, type: noop, commit: noop, escape: noop, toggleLogin: noop, resetWrapper: noop, stop: noop, state: () => ({ kind: 'loading' as const }) }
@@ -144,18 +149,17 @@ describe('sections per build and platform', () => {
 
   it('the preview shows as given; the `fallback` and `stopSkipped` lines show only when set', async () => {
     const plain = html((await started()).flow.state())
-    expect(plain).toContain('<div class="settings-preview mono">systemd-run --user --scope --quiet &quot;--unit=openaflow-run-&lt;run id&gt;.scope&quot; claude --session-id &quot;&lt;session id&gt;&quot;</div>')
-    expect(plain).not.toMatch(/settings-note/)
+    expect(partIn(plain, 'settings-preview').text).toBe(LINUX.wrapper!.preview)
+    expect(partsIn(plain, 'settings-note')).toEqual([])
     expect(text(plain)).not.toContain(STOP_SKIPPED)
 
     const reason = 'systemd-run --user --scope failed: exit 1: Failed to connect to bus'
     const both = html((await started({ view: changed({ fallback: reason, stopSkipped: true, isDefault: true }) })).flow.state())
-    expect(both).toContain(`<p class="settings-note muted">${reason}</p>`)
-    expect(both).toContain(`<p class="settings-note muted">${STOP_SKIPPED}</p>`)
+    expect(partsIn(both, 'settings-note').map((n) => n.text)).toEqual([reason, STOP_SKIPPED])
     expect(STOP_SKIPPED).toBe('The default stop command runs only with the default run wrapper.')
 
     const onlySkip = html((await started({ view: changed({ runWrapper: '', stopSkipped: true }) })).flow.state())
-    expect([...onlySkip.matchAll(/settings-note/g)]).toHaveLength(1)
+    expect(partsIn(onlySkip, 'settings-note').map((n) => n.text)).toEqual([STOP_SKIPPED])
   })
 
   it('loading says so with no error; a failed load shows the alert with Try again, which loads again', async () => {
@@ -306,8 +310,13 @@ describe('saves at once', () => {
     expect(input).toContain('value="a &quot;b"')
     expect(input).toContain('aria-invalid="true"')
     expect(input).toContain('aria-describedby="settings-runWrapper-error"')
-    // Directly under its own field, red with the alert icon; the other fields stay clean.
-    expect(page).toMatch(/id="settings-runWrapper"[^>]*>(?:<small[^>]*>[\s\S]*?<\/small>)?<p id="settings-runWrapper-error" class="settings-error" role="alert"><svg[\s\S]*?<\/svg><span>run wrapper: unclosed quote<\/span><\/p>/)
+    expect(errorsIn(page)).toEqual([{ id: 'settings-runWrapper-error', words: 'run wrapper: unclosed quote', role: 'alert' }])
+    // Directly under its own field; the other fields stay clean. The field's own gap sets the 8 px.
+    const dom = drawn(flow.state())
+    const error = dom.getByRole('alert')
+    expect(error.previousElementSibling?.id).toBe('settings-runWrapper')
+    expect(topMargins(error)).toEqual([])
+    dom.unmount()
     expect(/<input[^>]*id="settings-stopCommand"[^>]*>/.exec(page)?.[0]).not.toMatch(/ aria-invalid=/)
     // The view (and its preview) stay as saved.
     expect(ready(flow).view).toEqual(LINUX)
@@ -354,6 +363,7 @@ describe('saves at once', () => {
       flow.commit('stopCommand', 'blur')
       await vi.waitFor(() => expect(ready(flow).fields.stopCommand.busy).toBe(false))
       expect(ready(flow).fields.stopCommand).toMatchObject({ text: '/bin/stop', error: message })
+      expect(errorsIn(html(flow.state()))).toEqual([{ id: 'settings-stopCommand-error', words: message, role: 'alert' }])
       expect(ready(flow).fields.stopCommand.invalid).toBeUndefined()
       const input = /<input[^>]*id="settings-stopCommand"[^>]*>/.exec(html(flow.state()))?.[0] ?? ''
       expect(input).not.toMatch(/ aria-invalid=/)
@@ -444,7 +454,12 @@ describe('saves at once', () => {
     await vi.waitFor(() => expect(ready(flow).reset.busy).toBe(false))
     expect(ready(flow).reset.error).toBe('not saved')
     expect(ready(flow).fields.runWrapper.text).toBe('')
-    expect(html(flow.state())).toMatch(/Reset to default<\/button><p id="settings-reset-error" class="settings-error" role="alert"><svg[\s\S]*?<\/svg><span>not saved<\/span><\/p>/)
+    expect(errorsIn(html(flow.state()))).toEqual([{ id: 'settings-reset-error', words: 'not saved', role: 'alert' }])
+    const dom = drawn(flow.state())
+    const error = dom.getByRole('alert')
+    expect(error.previousElementSibling).toBe(dom.getByRole('button', { name: 'Reset to default' }))
+    // The button's wrapper has no gap, so the error brings its own 8 px.
+    expect(topMargins(error)).toEqual(['mt-2'])
   })
 
   it('after stop (Back), a late answer is dropped', async () => {
@@ -522,7 +537,7 @@ describe('login switch', () => {
     const page = html(flow.state())
     expect(page).toMatch(/aria-checked="false"/)
     expect(page).toMatch(/aria-describedby="settings-login-line settings-login-error"/)
-    expect(page).toMatch(/<p id="settings-login-error" class="settings-error" role="alert"><svg[\s\S]*?<\/svg><span>Couldn&#x27;t change Open at login<\/span><\/p>/)
+    expect(errorsIn(page)).toEqual([{ id: 'settings-login-error', words: LOGIN_FAILED, role: 'alert' }])
     // The next press that works clears it.
     bridge.set.mockImplementation(async (v: boolean) => v)
     flow.toggleLogin()
