@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
 import { renderDom } from '../../../../test/dom.ts'
-import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, type Element as Part } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
 import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
@@ -276,6 +276,12 @@ describe('hosted cards', () => {
     const web = cardOf(render({ repo, run: rowOf(repo) }).html)
     expect(web.text).toMatch(/Open the desktop app to start a session\./)
     expect(web.html).not.toMatch(/<form|<button/)
+  })
+
+  it('an entry card shows its status, then its kind, each as a dot and word', () => {
+    const decision = entry('PENDING', 'engineer → human', `plan: ${PLAN}`, 'decision: pick the port. Value in use: 3000.')
+    const card = cardOf(render({ repo: chess([onlyQueue(decision), manual]) }).html)
+    expect(statusesIn(card.html)).toEqual([{ word: 'Idle', tone: 's-idle' }, { word: 'decision', tone: 's-run' }])
   })
 
   it('the waiting card: Open terminal in the desktop app, the desktop note in the browser', () => {

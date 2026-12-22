@@ -112,6 +112,17 @@ describe('tab panels', () => {
   })
 })
 
+describe('a reply row that left the Board', () => {
+  it('keeps one empty row, for the last result', () => {
+    const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
+    const run = runOf(repo)
+    const reply = nextSteps(run, repo, NOW)!.rest.find((i) => i.tier === 'reply')!
+    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [reply] }))
+    dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
+    expect(partsIn(dom.container.innerHTML, 'wait-row').map((r) => r.html)).toEqual([''])
+  })
+})
+
 describe('answer form', () => {
   it('shows the full entry text above the answer box when given', () => {
     const state = { kind: 'editing', seq: 1, target: { repoId: 'chess', line: 'x' }, text: '' } as const
@@ -181,8 +192,12 @@ describe('waiting rows open and close', () => {
     const row = dom.getByText('Pick the colors.').closest('button')!
     expect(row.getAttribute('data-slot')).toBe('collapsible-trigger')
     expect(row.getAttribute('aria-expanded')).toBe('false')
+    // Closed, its text is cut; open, it is whole.
+    const cut = () => partIn(row.innerHTML, 'wait-body').attrs['data-clamp'] !== undefined
+    expect(cut()).toBe(true)
     await dom.user.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(cut()).toBe(false)
     row.focus()
     await dom.user.keyboard('{Enter}')
     expect(row.getAttribute('aria-expanded')).toBe('false')

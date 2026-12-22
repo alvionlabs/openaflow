@@ -14,6 +14,8 @@ import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
 import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
+import { overlayView } from './header/host-banner.ts'
+import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
 import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
@@ -185,6 +187,11 @@ describe('runs screen', () => {
     expect(tabsIn(noFiles).every((t) => !t.open)).toBe(true)
     expect(noFiles).not.toMatch(/role="tabpanel"/)
     expect(tabsIn(render({ repo: chess([], { claims: [claim] }), plan: name, tab: 'files' }).html).some((t) => t.label === 'Files')).toBe(false)
+  })
+
+  it('the quit overlay names what ends, as one running status', () => {
+    const html = renderToStaticMarkup(createElement(QuitOverlay, { count: 2 }))
+    expect(statusesIn(html)).toEqual([{ word: overlayView(2)!.text, tone: 's-run' }])
   })
 
   it('wave board view', () => {
@@ -452,7 +459,7 @@ describe('sidebar', () => {
     const repo = chess([onlyQueue()])
     const lost = sideOf(render({ repo, stream: 'lost' }).html)
     expect(text(lost)).toMatch(/^\s*OpenAFlow\s+lost · retrying\s+Runs/)
-    expect(statusesIn(lost)[0]).toMatchObject({ word: 'lost · retrying' })
+    expect(statusesIn(lost)[0]).toEqual({ word: 'lost · retrying', tone: 's-bad' })
     expect(sideOf(render({ repo, stream: 'live' }).html)).not.toMatch(/retrying/)
   })
 
