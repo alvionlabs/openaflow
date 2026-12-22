@@ -95,7 +95,7 @@ function DropdownMenuItem({
 }
 
 /**
- * An item that is a link: the stock item's classes, with no underline from the old `a` rule. Focus shows only the gray
+ * An item that is a link: the stock item's classes, with no underline from the base `a` rule. Focus shows only the gray
  * fill, as on the other items. A pick closes the menu, as on the other items; Base UI's own link item stays open.
  */
 function DropdownMenuLinkItem({
