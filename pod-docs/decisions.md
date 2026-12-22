@@ -868,3 +868,28 @@ Decision:
 - **The run title is 20 px under 384 px of main column** (agent default). It was 22 px, and Tailwind has no 22 px size.
 - **The arrow on Open run and Open the wave board keeps its 6.33 px gap** (agent default), measured from the label to the drawn arrow. The plan asked for 6 to 8 px, so nothing changed. To the edge of the icon's own box the gap is 4 px.
 Consequences: each one is a small change in classes, in `tokens.css` and `index.css`, or in `Flow.tsx`.
+
+## 2026-12-22 — the other screens on classes, and the end of the old layer (human, with agent defaults)
+Context: plan `shadcn-layouts`, sprint `layouts-other-screens`. It moved the wave board, the engineer view, the viewer, settings, and the setup check to Tailwind classes, and then deleted the old CSS. The plan (human) set the goal: no per-screen CSS, one name per color, and named containers. The values marked below are agent defaults: nobody picked them, and each one is easy to change.
+Decision:
+
+| What changes on the narrow side | Size | Was |
+|---------------------------------|------|-----|
+| The engineer view's two columns stack (agent default) | `@2xl/main`, 672 px | an 820 px window |
+| The viewer's file list becomes a dropdown, and the page scrolls down (agent default) | `@3xl/app`, 768 px | an 820 px window |
+
+- **The viewer shows its list down to a 768 px page** (agent default). So the app's 800 px minimum window shows the list, where it had the dropdown. This follows the plan's **Look**: the minimum window always shows the desktop layout.
+- **The engineer view stacks under 672 px of main column** (agent default). At 1280 and 800 px it keeps its form. With the default sidebar, a window from about 820 to 1,040 px now stacks.
+- **The setup check's title is 20 px** (agent default). It was 22 px, and Tailwind has no stock 22 px size.
+- **The `old` layer is gone.** The layers are `theme`, `base`, `plain`, `components`, and `utilities`. `theme/base.css` is gone, and its element rules (page, headings, links, focus ring, and reduced motion) are in `@layer base` in `theme/index.css`.
+- **A stray CSS file lands in `plain`** (agent default). `packages/web/plain-css-layer.ts` puts every CSS file under `src/` there, except the three theme files, so a stray file never beats a class. `css-files.test.ts` fails on it too.
+- **The old names are gone.** The plan named eight colors: `--bg`, `--fg`, `--surface`, `--raised`, `--hover`, `--focus`, `--faint`, and `--border-strong`. The `--size-*` names and `--radius-pill` went too (agent default), because nothing read them any more. Use Tailwind's text sizes and `rounded-full`.
+- **The class lint has no wrapper and no list.** Oxlint loads `eslint-plugin-better-tailwindcss` by its package name. A class that only a CSS file styles is now unknown.
+
+This entry replaces:
+- **From the 2026-12-21 entry on the class lint:** the wrapper `class-lint-plugin.mjs` and the list `old-class-names.json`. Oxlint as the only linter stays, and so do the alpha risk and the ESLint fallback.
+- **From the 2026-12-21 entry on named containers:** the last consequence, that the other screens keep their viewport rules. The three containers and their sizes stay.
+- **From the 2026-12-21 Calm black entry:** the old names `--surface`, `--raised`, `--hover`, and `--focus`. The values stay, on shadcn's names.
+Consequences:
+- No viewport width query is left outside the stock parts in `components/ui`, and `css-files.test.ts` keeps it so.
+- Each visible change is on [the change page](design-drafts/shadcn-layouts-changes.html). The rules for new UI are in `DESIGN.md`, **Tailwind**.

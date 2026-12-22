@@ -400,6 +400,46 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     expect([await word(/^merged \d/), await word(/^waiting \d/)]).toEqual([foreground, muted])
   })
 
+  // A card is no stock control, so its ring comes only from the `:focus-visible` rule in theme/index.css.
+  test('a focused card on the wave board shows the focus ring', async () => {
+    await open()
+    await h.page.evaluate(() => (location.hash = `${location.hash}/board`))
+    const card = (code: string) => main().getByRole('button', { name: new RegExp(`^${code}:`) })
+    await lifeUntil('the wave board', () => card('T1').isVisible(), 15_000, w)
+    const ring = await h.page.evaluate(() => {
+      const probe = document.createElement('i')
+      probe.style.color = 'var(--ring)'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    })
+    const focused = (code: string) => card(code).evaluate((e) => e === document.activeElement)
+    const outline = (code: string) =>
+      card(code).evaluate((e) => {
+        const s = getComputedStyle(e)
+        return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor]
+      })
+    // From the board's frame, the Tab key goes to the first card, then to the next one.
+    await main().getByRole('region', { name: 'Waves' }).focus()
+    await h.page.keyboard.press('Tab')
+    expect(await focused('T1')).toBe(true)
+    expect(await outline('T1')).toEqual(['solid', '2px', '2px', ring])
+    await h.page.keyboard.press('Tab')
+    expect(await focused('T2')).toBe(true)
+    expect(await outline('T2')).toEqual(['solid', '2px', '2px', ring])
+    expect((await outline('T1'))[0]).toBe('none')
+    // Enter opens the card, which keeps the focus and the ring.
+    await h.page.keyboard.press('Enter')
+    await lifeUntil('the open card', async () => (await card('T2').getAttribute('aria-current')) === 'true', 5_000, w)
+    expect(await focused('T2')).toBe(true)
+    expect(await outline('T2')).toEqual(['solid', '2px', '2px', ring])
+    // A mouse click focuses the card too, with no ring.
+    await card('T3').click()
+    expect(await focused('T3')).toBe(true)
+    expect((await outline('T3'))[0]).toBe('none')
+  })
+
   test('the wave board keeps its columns and scrolls sideways in its own frame', async () => {
     await windowSize(800, 600)
     await open()
