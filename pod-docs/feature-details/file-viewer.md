@@ -21,7 +21,7 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - **Height.** Wide: the screen is exactly as high as the window, and the page does not scroll. Narrow: the page scrolls down, and the frame is at least 80% of the window's height.
 - **Closed groups** (`group-memory.ts`). `localStorage` `openaflow-viewer-closed` holds a JSON array of the closed groups' kinds, for all runs. Only a click on a heading writes it. Each write reads the stored array again and changes one kind, so two windows keep each other's choice. The open file's group opens by itself, at the start and when the open file changes, and the stored value does not change. A value that can't be read, or storage that throws, means all open.
 - **Open report.** When a plan is complete and `runFiles` lists a report, the plan-complete card gets an **Open report** button that goes to the report's viewer hash. On the hand-back card it comes first, with **Answer** after it. On another card, the card's own button stays first.
-- **Desktop.** `newWindowAction` sends a same-origin `/view/` URL to the system browser. `frameNavigateAction` rules every navigation of a frame that is not the main frame ([desktop.md](desktop.md)).
+- **Desktop.** `newWindowAction` sends a same-origin `/view/` URL to the system browser. `frameNavigateAction` rules every navigation of a frame that is not the main frame ([desktop.md](desktop.md)). A framed file opens the system browser only after the user's own click or Enter in the frame, once per press (the click rule there). In a plain browser, the browser's own pop-up blocker decides.
 - **Dev.** `pnpm dev` proxies `/view` to the API and keeps `frame-ancestors 'none'` on the page. `pnpm preview` has no proxy.
 
 ## Why it's this way
@@ -50,6 +50,7 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - The page gets no click from a press inside the frame. While the dropdown is open, Base UI covers the page, so a press over the frame closes the menu and does not reach the framed page. The frame can also take the focus by itself, and then the page hears only the window's `blur`. So the menu closes on `blur` too, also when you go to another window.
 - What the list shows can differ from what is stored: a group stored as closed shows open while it holds the open file. Save one group at a time, never the whole set that shows.
 - The 768 px width is in two places, both in `ViewerScreen.tsx`: `WIDE_FROM`, for the form, and the `@3xl/app` classes, for the layout. Change both together.
+- In the desktop app, a touch tap on an off-origin link in the frame, and Space on a framed button that opens a page, do nothing. The reasons are in [desktop.md](desktop.md#watch-out).
 - `pnpm preview` has no `/view/` proxy: the viewer needs `pnpm dev` or a production start.
 - Tests build temp paths from `realpath(mkdtemp(...))` (known issue `temp-paths-resolve-differently`).
 
@@ -69,3 +70,4 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - 2026-12-19 · shadcn-base V1: the rail is now a list of groups that open and close, with the closed ones remembered, and a dropdown at 820 px and below. It is the first screen part on the shadcn components.
 - 2026-12-20 · shadcn-migration (sprint shadcn-controls) · the viewer's dropdown lost its focus ring, so every menu shows only the gray fill; the viewer takes the stock Lucide icons · [report](../reports/shadcn-migration.html), PR #218
 - 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · changed: the viewer is Tailwind classes, and `viewer.css` is gone. The list shows from a 768 px page (was over 820 px), so the 800 px minimum window shows it. A long run name is cut, and **Open in browser** stays in the window · [each visible change](../design-drafts/shadcn-layouts-changes.html)
+- 2026-12-22 · task-frame-open-click · changed: in the desktop app, a framed file's script can't open the system browser by itself. It needs the user's click or Enter in the frame.

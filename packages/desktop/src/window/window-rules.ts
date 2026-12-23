@@ -44,6 +44,11 @@ const isView = (u: URL, origin: string) => isWeb(u) && u.origin === origin && VI
 /** A fresh frame's own documents, with any hash. */
 const FRAME_BLANKS = new Set(['about:blank', 'about:srcdoc'])
 
+export function isViewUrl(url: string, origin: string): boolean {
+  const u = readUrl(url)
+  return u !== undefined && isView(u, origin)
+}
+
 /**
  * A new window never opens in the app: off-origin web links and the server's view files (Open in browser, a framed
  * file's `_blank` link) go to the system browser.

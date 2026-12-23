@@ -1,5 +1,5 @@
 // Glue: the window, the tray, the folder bridge's IPC, and Open at login's. The rules are in window-rules,
-// window-state, tray-menu, login-item (the --hidden start and Open at login), and folder-bridge.
+// open-gate, window-state, tray-menu, login-item (the --hidden start and Open at login), and folder-bridge.
 
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, shell, Tray, type IpcMainInvokeEvent } from 'electron'
@@ -11,7 +11,8 @@ import { APP_NAME } from '../app/shell-config.ts'
 import type { ShellContext } from '../app/shell-main.ts'
 import { recordExternalOpens } from '../app/test-hooks-main.ts'
 import { trayMenu } from '../tray/tray-menu.ts'
-import { createWindowFlow, frameNavigateAction, navigateAction, newWindowAction, windowOptions, type WindowHandle } from './window-rules.ts'
+import { createOpenGate } from './open-gate.ts'
+import { createWindowFlow, navigateAction, windowOptions, type WindowHandle } from './window-rules.ts'
 import { readWindowState, saveWindowState } from './window-state.ts'
 
 // Kept here so the tray isn't collected. A collected tray leaves the notification area.
@@ -47,8 +48,13 @@ export function startWindow(ctx: ShellContext): void {
       if (!win.isDestroyed()) saveWindowState(stateFile, { ...win.getNormalBounds(), maximized: win.isMaximized() })
     }
 
+    const gate = createOpenGate({ origin: () => flow.origin() ?? '', now: () => performance.now() })
+    win.webContents.on('before-mouse-event', (_e, mouse) => gate.anyInput(mouse))
+    win.webContents.on('before-input-event', (_e, key) => gate.anyInput(key))
+    win.webContents.on('input-event', (_e, input) => gate.pageInput(input))
     win.webContents.setWindowOpenHandler((details) => {
-      if (newWindowAction(details.url, flow.origin() ?? '') === 'external') openExternal(details.url)
+      const framed = win.webContents.mainFrame.framesInSubtree.length > 1
+      if (gate.newWindow(details.url, framed) === 'external') openExternal(details.url)
       return { action: 'deny' }
     })
     win.webContents.on('will-navigate', (e) => {
@@ -60,7 +66,7 @@ export function startWindow(ctx: ShellContext): void {
     // Every other frame, such as the viewer's: will-navigate sees only the main frame.
     win.webContents.on('will-frame-navigate', (e) => {
       if (e.isMainFrame) return
-      const action = frameNavigateAction(e.url, flow.origin() ?? '')
+      const action = gate.frameNavigate(e.url)
       if (action === 'allow') return
       e.preventDefault()
       if (action === 'external') openExternal(e.url)
