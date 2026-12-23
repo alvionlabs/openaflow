@@ -112,7 +112,6 @@ jobs:
         if: runner.os == 'Linux'
       - run: pnpm build
       - run: ${{ matrix.display }} pnpm test:electron real-quit
-      # Not first: on a fresh Ubuntu runner it fails as the first start of the app (pod-docs/decisions/ci.md, Decision 5).
       - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
       - run: pnpm package --test-hooks
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof

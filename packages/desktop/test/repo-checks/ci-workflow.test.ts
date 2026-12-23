@@ -126,12 +126,6 @@ describe('pod-ci.yml', () => {
     expect(steps.filter((s) => /upload-artifact|release:check|gh release/.test(`${s.uses ?? ''} ${s.run ?? ''}`))).toEqual([])
   })
 
-  test('real-terminal-tab is never the first app test of its half', () => {
-    // As the first start of the app on a fresh Ubuntu runner, `the form by keys` timed out in 2 of 2 tries.
-    const half = HALVES.map((id) => (ci().jobs?.[id]?.steps ?? []).map(testName).filter((n) => n !== undefined)).find((names) => names.includes('real-terminal-tab'))
-    expect(half?.indexOf('real-terminal-tab')).toBeGreaterThan(0)
-  })
-
   test('e2e-2 packages the app before its packaged runs', () => {
     const jobs = ci().jobs
     // The installer build runs nowhere else before a release.

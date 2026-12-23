@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { knownNow, stillRuns } from '../known-process.ts'
 
 // The start proof: the built app (dist/main.cjs, the same file `pnpm desktop` runs) on Electron's own binary,
 // with a plain spawn and temp folders. It answers, logs no crash, and its server ends with it. Every kill here ends
@@ -22,15 +23,6 @@ const START_MS = 60_000
 const FOLLOW_MS = 5_000
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
 
 /** Through the handle, and only while it runs: the handle keeps its ID this test's. */
 const killShell = (c: ChildProcess | undefined) => {
@@ -133,10 +125,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     await until('/api/health', () => health(port), START_MS, details)
     // The owner file names the server's process. It is written after the bind.
     await until('the owner file', () => existsSync(join(cfg, OWNER)), 10_000, details)
-    const server = (JSON.parse(readFileSync(join(cfg, OWNER), 'utf8')) as { pid: number }).pid
-    recorded.push(server)
-    expect(server).not.toBe(main.pid)
-    expect(alive(server)).toBe(true)
+    const server = knownNow((JSON.parse(readFileSync(join(cfg, OWNER), 'utf8')) as { pid: number }).pid)
+    recorded.push(server.pid)
+    expect(server.pid).not.toBe(main.pid)
+    expect(stillRuns(server)).toBe(true)
 
     // A start error shows after the ready line, in the window's or the notifier's start: give it a moment.
     await sleep(2_000)
@@ -149,7 +141,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     killShell(main)
     await new Promise<void>((resolve) => (main.exitCode !== null || main.signalCode !== null ? resolve() : main.once('exit', () => resolve())))
     const gone = Date.now()
-    await until('the server to end', () => !alive(server), FOLLOW_MS + 1_000, details)
+    await until('the server to end', () => !stillRuns(server), FOLLOW_MS + 1_000, details)
     const followed = Date.now() - gone
     console.info(`openaflow proof: the server ended ${followed} ms after the main process`)
     expect(followed).toBeLessThan(FOLLOW_MS)

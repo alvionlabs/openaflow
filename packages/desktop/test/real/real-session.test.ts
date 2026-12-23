@@ -4,6 +4,7 @@ import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { DESKTOP, getBoard, harnessDir, killOurs, LAUNCH_MS, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
+import { stillRuns, type KnownProcess } from '../known-process.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
 import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
 
@@ -28,19 +29,10 @@ const TEXT = 'hello & world'
 const PROMPT = `/pod:task ${TEXT}`
 
 type Hooked = typeof globalThis & { __openaflowTest?: { terminals?: TestTerminals; quit?: TestQuit } }
-type Start = { pid: number; execPath: string; args: string[] }
+type Start = KnownProcess & { execPath: string; args: string[] }
 type Answer = { status: number; body: Record<string, unknown> }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
 
 const planDoc = ['# Plan: alpha', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', '| two | goal | planned | — |', ''].join('\n')
 const sprintDoc = ['# Sprint: one', '', '_From plan: pod-docs/plans/alpha.md · Slug: one · Status: active · Generated: 2026-11-01_', '', '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', '|---|---|---|---|---|---|---|---|', '| 1 | A1 | a | one-A1 | merged | done | high | — |', ''].join('\n')
@@ -400,7 +392,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       // quits. The session's program is gone before the next start.
       const log = readText(join(w.dir, 'shell', 'desktop.log'))
       expect(log).toContain('openaflow desktop: quit asked about 1 sessions: end')
-      expect(starts(w).every((s) => !alive(s.pid)), log.slice(-4_000)).toBe(true)
+      expect(starts(w).every((s) => !stillRuns(s)), log.slice(-4_000)).toBe(true)
       const second = await launch(w)
       try {
         await until('the repo on the Board', async () => (await repoOf(second, w)) !== undefined, 60_000, second, w)
@@ -414,7 +406,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       } finally {
         await second.close()
       }
-      expect(starts(w).every((s) => !alive(s.pid))).toBe(true)
+      expect(starts(w).every((s) => !stillRuns(s))).toBe(true)
     } finally {
       endFakes(w)
       await removeWithRetry(w.dir)
@@ -447,7 +439,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       }
       // The harness's close() answers end: that quit ends the session.
       expect(readText(log)).toContain('quit asked about 1 sessions: end')
-      expect(starts(w).every((s) => !alive(s.pid))).toBe(true)
+      expect(starts(w).every((s) => !stillRuns(s))).toBe(true)
     } finally {
       endFakes(w)
       await removeWithRetry(w.dir)

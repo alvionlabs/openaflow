@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { describe, expect, test, type TestContext } from 'vitest'
 import {
-  alive,
   armKill,
   desktopLog,
   endLifeProcesses,
@@ -32,6 +31,7 @@ import {
   type LifeChild,
   type LifeWorld,
 } from '../electron-harness.ts'
+import { knownNow, stillRuns, type KnownProcess } from '../known-process.ts'
 
 // The quit and the session ender in the real Electron app (sprint session-life §7, §8, §10): sessions start through
 // the New session route with test/fixtures/life-claude.mjs as `claude`, which on request starts a detached child, and
@@ -51,12 +51,15 @@ const GONE_MS = 10_000
 /** A forced end of main also ends the server. Under Electron it ends with main; the parent watch (2 s polls) is the backup. */
 const SERVER_AFTER_MAIN_MS = 15_000
 
-/** Each pid gone and each child's port closed. */
-const allGone = async (pids: number[], children: LifeChild[]) => pids.every((p) => !alive(p)) && (await Promise.all(children.map((c) => portOpen(c.port)))).every((open) => !open)
+/**
+ * Each child's port closed and each process gone: the process itself, not its ID, which Windows can give to a new one,
+ * such as the restarted app's terminal host. The ports come first: on Windows, a process that runs costs about 0.8 s.
+ */
+const allGone = async (procs: KnownProcess[], children: LifeChild[]) => (await Promise.all(children.map((c) => portOpen(c.port)))).every((open) => !open) && procs.every((p) => !stillRuns(p))
 
 /** What still runs, for a failed check. */
-const leftovers = async (pids: number[], children: LifeChild[]) =>
-  JSON.stringify({ alive: pids.filter(alive), openPorts: (await Promise.all(children.map(async (c) => ((await portOpen(c.port)) ? c.port : 0)))).filter(Boolean) })
+const leftovers = async (procs: KnownProcess[], children: LifeChild[]) =>
+  JSON.stringify({ alive: procs.filter((p) => stillRuns(p)).map((p) => p.pid), openPorts: (await Promise.all(children.map(async (c) => ((await portOpen(c.port)) ? c.port : 0)))).filter(Boolean) })
 
 /** `/proc/<pid>/stat`'s ppid and process group (Linux). */
 const procStat = (pid: number) => {
@@ -148,10 +151,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
       withApp(w, async (h) => {
         const { marker } = await lifeSession(h, w)
         const [child] = await lifeChildrenUp(w, ['detached'])
-        const fake = lifeStarts(w)[0]!.pid
+        const fake = lifeStarts(w)[0]!
         // The child runs before the quit, so a later end is the quit's.
         await sleep(2_000)
-        expect(alive(child!.pid) && (await portOpen(child!.port)), `the child before the quit\n${await leftovers([fake, child!.pid], [child!])}\n${lifeDetails(w)}`).toBe(true)
+        expect(stillRuns(child!) && (await portOpen(child!.port)), `the child before the quit\n${await leftovers([fake, child!], [child!])}\n${lifeDetails(w)}`).toBe(true)
         await testHooks(h).quitAnswer('cancel')
         await testHooks(h).quit()
         await lifeUntil('the quit answered cancel', () => desktopLog(w).includes('quit asked about 1 sessions: cancel'), 15_000, w)
@@ -160,9 +163,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         expect(h.exited()).toBe(false)
         expect(await healthy(h)).toBe(true)
         expect(await hostedOf(h, w, marker), lifeDetails(w)).toMatchObject({ state: 'live' })
-        const state = `${await leftovers([fake, child!.pid], [child!])}\n${lifeDetails(w)}`
-        expect(alive(fake), `the fake\n${state}`).toBe(true)
-        expect(alive(child!.pid), `the child\n${state}`).toBe(true)
+        const state = `${await leftovers([fake, child!], [child!])}\n${lifeDetails(w)}`
+        expect(stillRuns(fake), `the fake\n${state}`).toBe(true)
+        expect(stillRuns(child!), `the child\n${state}`).toBe(true)
         expect(await portOpen(child!.port), `the child's port\n${state}`).toBe(true)
       }),
     )
@@ -173,11 +176,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
       withApp(w, async (h) => {
         const { marker } = await lifeSession(h, w)
         const children = await lifeChildrenUp(w, ['detached'])
-        const pids = [lifeStarts(w)[0]!.pid, ...children.map((c) => c.pid)]
+        const procs = [lifeStarts(w)[0]!, ...children]
         const at = Date.now()
         await testHooks(h).quit()
         await lifeUntil('the quit answered end', () => desktopLog(w).includes('quit asked about 1 sessions: end'), GONE_MS, w)
-        await lifeUntil('no fake, no child, no open port', () => allGone(pids, children), Math.max(0, at + GONE_MS - Date.now()), w)
+        await lifeUntil('no fake, no child, no open port', () => allGone(procs, children), Math.max(0, at + GONE_MS - Date.now()), w)
         // The host saved the screen before it ended the pty: the fake's own output.
         const screen = join(w.cfg, 'screens', `${marker}.txt`)
         await lifeUntil('the screen file', () => existsSync(screen), 15_000, w)
@@ -193,17 +196,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         await sessionInJob(w)
         // The fake's child starts a grandchild, then ends: the grandchild runs on with no parent.
         const [orphan] = await lifeChildrenUp(w, ['orphan'])
-        const middle = orphan!.ppid!
-        expect(middle, JSON.stringify(orphan)).toBeGreaterThan(0)
-        await lifeUntil('the middle child ended', async () => !alive(middle), 15_000, w)
-        const fake = lifeStarts(w)[0]!.pid
-        const pids = [fake, orphan!.pid]
-        expect(alive(orphan!.pid) && (await portOpen(orphan!.port)), `the orphan before the quit\n${await leftovers(pids, [orphan!])}`).toBe(true)
+        const middle = { pid: orphan!.ppid!, ranAt: orphan!.ranAt }
+        expect(middle.pid, JSON.stringify(orphan)).toBeGreaterThan(0)
+        await lifeUntil('the middle child ended', () => !stillRuns(middle), 15_000, w)
+        const procs = [lifeStarts(w)[0]!, orphan!]
+        expect(stillRuns(orphan!) && (await portOpen(orphan!.port)), `the orphan before the quit\n${await leftovers(procs, [orphan!])}`).toBe(true)
         const at = Date.now()
         await testHooks(h).quit()
         await lifeUntil('the quit answered end', () => desktopLog(w).includes('quit asked about 1 sessions: end'), GONE_MS, w)
-        await lifeUntil('no fake, no orphan, no open port', () => allGone(pids, [orphan!]), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, [orphan!])}`)
+        await lifeUntil('no fake, no orphan, no open port', () => allGone(procs, [orphan!]), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(procs, [orphan!])}`)
         })
       }),
     )
@@ -222,13 +224,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const [child] = await lifeChildrenUp(w, ['console'])
         // Its own console: a conhost.exe whose parent is the child. A `detached` child has none.
         expect(ownConsoles(child!.pid), JSON.stringify(child)).toBeGreaterThan(0)
-        const fake = lifeStarts(w)[0]!.pid
-        const pids = [fake, child!.pid]
+        const procs = [lifeStarts(w)[0]!, child!]
         const at = Date.now()
         await testHooks(h).quit()
         await lifeUntil('the quit answered end', () => desktopLog(w).includes('quit asked about 1 sessions: end'), GONE_MS, w)
-        await lifeUntil('no fake, no console child, no open port', () => allGone(pids, [child!]), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, [child!])}`)
+        await lifeUntil('no fake, no console child, no open port', () => allGone(procs, [child!]), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(procs, [child!])}`)
         })
       }),
     )
@@ -248,12 +249,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
           return kinds.every((k) => up.some((c) => c.kind === k)) && (await Promise.all(up.map((c) => portOpen(c.port)))).every(Boolean)
         }, 15_000, w)
         const children = lifeChildren(w)
-        const pids = [lifeStarts(w)[0]!.pid, ...children.map((c) => c.pid)]
+        const procs = [lifeStarts(w)[0]!, ...children]
         const at = Date.now()
         await testHooks(h).quit()
         await lifeUntil('the quit answered end', () => desktopLog(w).includes('quit asked about 1 sessions: end'), GONE_MS, w)
-        await lifeUntil('no fake, no early child, no open port', () => allGone(pids, children), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        await lifeUntil('no fake, no early child, no open port', () => allGone(procs, children), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(procs, children)}`)
         })
       }),
     )
@@ -267,7 +268,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
         const owner = join(w.cfg, 'auto-continue-owner.json')
         await lifeUntil('the owner file', () => existsSync(owner), 15_000, w)
-        const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
+        const server = knownNow((JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid)
         // Checked now: a command-line read (about 1 s on Windows) at the crash would come after the job's assign.
         const killMain = armKill(h, h.pid)
         // The child starts first thing, and the crash comes as soon as it listens: before its session's job.
@@ -281,27 +282,25 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
           await sleep(10)
         }
         children = lifeChildren(w)
-        const main = h.pid
+        const main = knownNow(h.pid)
         const at = Date.now()
         killMain()
-        await lifeUntil('main gone', () => !alive(main), 20_000, w)
-        const pids = children.map((c) => c.pid)
+        await lifeUntil('main gone', () => !stillRuns(main), 20_000, w)
         // The job helper is main's child: its input ends, and the app job's processes end with it.
         if (WIN) {
-          await lifeUntil('the early child ended with main', () => allGone(pids, children), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
-            throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+          await lifeUntil('the early child ended with main', () => allGone(children, children), Math.max(0, at + GONE_MS - Date.now()), w).catch(async (err: Error) => {
+            throw new Error(`${err.message}\nleft: ${await leftovers(children, children)}`)
           })
         }
         const serverUntil = Date.now() + SERVER_AFTER_MAIN_MS
-        while (alive(server) && Date.now() < serverUntil) await sleep(200)
+        while (stillRuns(server) && Date.now() < serverUntil) await sleep(200)
         // Only while it is still this world's: its `--user-data-dir` is in the harness folder.
-        signalOwned([server], tempToken(w.dir), (pid) => process.kill(pid, 'SIGKILL'))
+        signalOwned([server.pid], tempToken(w.dir), (pid) => process.kill(pid, 'SIGKILL'))
       })
 
       await withApp(w, async (h) => {
-        const pids = children.map((c) => c.pid)
-        await lifeUntil('the leftover child ended', () => allGone(pids, children), 20_000, w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        await lifeUntil('the leftover child ended', () => allGone(children, children), 20_000, w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(children, children)}`)
         })
         await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
         expect(await testHooks(h).list()).toEqual([])
@@ -328,20 +327,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
           return
         }
         const children = await lifeChildrenUp(w, ['detached', 'setsid'])
-        const fake = lifeStarts(w)[0]!.pid
+        const fake = lifeStarts(w)[0]!
         const loose = children.find((c) => c.kind === 'setsid')!
         // Outside everything but the scope: not the fake's child, not in its group, and no OPENAFLOW_RUN.
         const stat = procStat(loose.pid)
-        expect(stat.ppid).not.toBe(fake)
-        expect(stat.pgid).not.toBe(procStat(fake).pgid)
+        expect(stat.ppid).not.toBe(fake.pid)
+        expect(stat.pgid).not.toBe(procStat(fake.pid).pgid)
         expect(readFileSync(`/proc/${loose.pid}/environ`, 'utf8')).not.toContain('OPENAFLOW_RUN=')
         expect(readFileSync(`/proc/${loose.pid}/cgroup`, 'utf8')).toContain(unit)
 
-        const pids = [fake, ...children.map((c) => c.pid)]
+        const procs = [fake, ...children]
         const at = Date.now()
         await testHooks(h).quit()
-        await lifeUntil('the scope ended', () => allGone(pids, children), at + GONE_MS - Date.now(), w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        await lifeUntil('the scope ended', () => allGone(procs, children), at + GONE_MS - Date.now(), w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(procs, children)}`)
         })
       }),
     )
@@ -356,7 +355,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         expect(host).toBeGreaterThan(0)
         killOurs(h, host!)
         const at = Date.now()
-        await lifeUntil('the leftover child ended', () => allGone(children.map((c) => c.pid), children), at + GONE_MS - Date.now(), w)
+        await lifeUntil('the leftover child ended', () => allGone(children, children), at + GONE_MS - Date.now(), w)
         expect(await healthy(h)).toBe(true)
       }),
     )
@@ -384,9 +383,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         const at = Date.now()
         killHost()
         const children = lifeChildren(w)
-        const pids = children.map((c) => c.pid)
-        await lifeUntil('the leftover child ended', () => allGone(pids, children), at + GONE_MS - Date.now(), w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        await lifeUntil('the leftover child ended', () => allGone(children, children), at + GONE_MS - Date.now(), w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(children, children)}`)
         })
         expect(await healthy(h)).toBe(true)
       }),
@@ -402,29 +400,28 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         children = await lifeChildrenUp(w, ['detached'])
         const owner = join(w.cfg, 'auto-continue-owner.json')
         await lifeUntil('the owner file', () => existsSync(owner), 15_000, w)
-        const server = (JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid
+        const server = knownNow((JSON.parse(readFileSync(owner, 'utf8')) as { pid: number }).pid)
         // Main's own pid, not Playwright's cmd.exe wrapper on Windows.
-        const main = h.pid
-        killOurs(h, main)
-        await lifeUntil('main gone', () => !alive(main), 20_000, w)
+        const main = knownNow(h.pid)
+        killOurs(h, main.pid)
+        await lifeUntil('main gone', () => !stillRuns(main), 20_000, w)
         const until = Date.now() + SERVER_AFTER_MAIN_MS
-        while (alive(server) && Date.now() < until) await sleep(200)
-        const serverOutlived = alive(server)
+        while (stillRuns(server) && Date.now() < until) await sleep(200)
+        const serverOutlived = stillRuns(server)
         // End it by its pid, so a failed check leaves no server holding the port and the owner file. Only while it is
         // still this world's: its `--user-data-dir` is in the harness folder.
-        if (serverOutlived) signalOwned([server], tempToken(w.dir), (pid) => process.kill(pid, 'SIGKILL'))
-        expect(serverOutlived, `the server (pid ${server}) still ran ${SERVER_AFTER_MAIN_MS / 1000} s after main ended`).toBe(false)
+        if (serverOutlived) signalOwned([server.pid], tempToken(w.dir), (pid) => process.kill(pid, 'SIGKILL'))
+        expect(serverOutlived, `the server (pid ${server.pid}) still ran ${SERVER_AFTER_MAIN_MS / 1000} s after main ended`).toBe(false)
       })
       // On Linux the detached child outlives the crash: the next start must end it. (On Windows main's job handle
       // may take it down with the app.)
-      if (LINUX) expect(alive(children[0]!.pid), 'the child before the next start').toBe(true)
+      if (LINUX) expect(stillRuns(children[0]!), 'the child before the next start').toBe(true)
 
       await withApp(w, async (h) => {
         await lifeUntil('stopped · app closed', async () => (await hostedOf(h, w, marker))?.state === 'stopped', 60_000, w)
         expect(await hostedOf(h, w, marker)).toMatchObject({ state: 'stopped', stopReason: 'app closed' })
-        const pids = children.map((c) => c.pid)
-        await lifeUntil('the leftover child ended', () => allGone(pids, children), 20_000, w).catch(async (err: Error) => {
-          throw new Error(`${err.message}\nleft: ${await leftovers(pids, children)}`)
+        await lifeUntil('the leftover child ended', () => allGone(children, children), 20_000, w).catch(async (err: Error) => {
+          throw new Error(`${err.message}\nleft: ${await leftovers(children, children)}`)
         })
         // Nothing started again: one start of the fake, and the new host holds no session.
         expect(lifeStarts(w)).toHaveLength(1)

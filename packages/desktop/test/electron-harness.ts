@@ -12,11 +12,13 @@ import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { killOwned, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
+import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.ts'
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
-// One budget for a whole launch: the start, the first window, and its page. GitHub's Ubuntu runner twice took over
-// 60 s to show the first window, so 120 s. A test that launches must allow this and its own work (`RUN_MS`).
+// One budget for a whole launch: the start, the first window, its page, and the window on the screen. GitHub's Ubuntu
+// runner twice took over 60 s to show the first window, so 120 s. A test that launches must allow this and its own work
+// (`RUN_MS`).
 export const LAUNCH_MS = 120_000
 const CLOSE_MS = 15_000
 
@@ -135,7 +137,29 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
 }
 
 /**
- * Starts the app. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
+ * Waits until the app's window is on the screen. A normal start, such as the harness's, keeps the window hidden until
+ * the page's first frame (`ready-to-show`). The page's DOM can be ready long before: on a fresh Linux runner the first
+ * frame came 1.3 to 2.9 s after the form. Chromium drops a key that Playwright sends in that gap, with no error. The
+ * exception: a second launch, a tray click, or a toast click during a slow start shows the window before its first
+ * frame, so a test that does one of these can't use this wait as its sign.
+ */
+export async function windowShown(app: ElectronApplication, ms: number): Promise<void> {
+  // `evaluate` has no limit of its own: a main that stops answering would hold the wait forever.
+  let timer: NodeJS.Timeout | undefined
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`the app's window did not show within ${ms} ms`)), ms)
+  })
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()))
+  try {
+    // The race also takes a read's late failure, so it is never an unhandled rejection.
+    while (!(await Promise.race([visible(), limit]))) await Promise.race([sleep(20), limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Starts the app, and resolves once its window is on the screen, so the page takes keys. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
  * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
  */
 export async function launchHarness(o: { env?: Record<string, string>; dir?: string } = {}): Promise<Harness> {
@@ -153,25 +177,26 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   // Read once, now: once Playwright has closed its connection, `app.process()` throws (`reading '_object'`). On
   // Windows it is the `cmd.exe` that runs main's electron.exe, so main's own pid comes from main itself.
   const proc = app.process()
-  let main: number | undefined
+  let main: KnownProcess | undefined
   const wrapperExited = () => proc.exitCode !== null || proc.signalCode !== null
-  const exited = () => (main === undefined ? wrapperExited() : !alive(main))
+  const exited = () => (main === undefined ? wrapperExited() : !stillRuns(main))
   const close = async () => {
     await Promise.race([app.close().catch(() => {}), sleep(CLOSE_MS)])
     try {
       // A main process that is still there after the quit: end that one process by its ID, only while it is still
       // this launch's, then the wrapper through its handle.
-      if (main !== undefined) signalOwned([main], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
+      if (main !== undefined) signalOwned([main.pid], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
     } finally {
       if (!wrapperExited()) proc.kill()
       if (owned) await removeWithRetry(dir)
     }
   }
   try {
-    main = await app.evaluate(() => process.pid)
+    main = knownNow(await app.evaluate(() => process.pid))
     const page = await app.firstWindow({ timeout: left() })
     await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
-    return { app, page, port, dir, pid: main, exited, close }
+    await windowShown(app, left())
+    return { app, page, port, dir, pid: main.pid, exited, close }
   } catch (err) {
     await close().catch(cleanupFailed)
     throw err
@@ -182,13 +207,14 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
 
 /** One test's folders: the harness's (`dir`, kept across launches), a registered repo, and the fake `claude` in `bin`. */
 export type LifeWorld = { dir: string; cfg: string; repo: string; bin: string; claude: string }
-/** One start of the fake: its pid, its args, and (Linux) its `/proc/self/cgroup`. */
-export type LifeStart = { pid: number; execPath: string; args: string[]; cgroup?: string }
+/** One start of the fake: its pid, a time when it ran, its args, and (Linux) its `/proc/self/cgroup`. */
+export type LifeStart = KnownProcess & { execPath: string; args: string[]; cgroup?: string }
 /**
  * A child the fake started on request: `detached` keeps the session's env; `setsid` (Linux) has none and its own session;
- * `orphan` is a grandchild whose parent (`ppid`) ended; `console` (Windows) has its own console.
+ * `orphan` is a grandchild whose parent (`ppid`) ended; `console` (Windows) has its own console. At `ranAt` the child
+ * listened, and its parent ran too.
  */
-export type LifeChild = { kind: 'detached' | 'setsid' | 'orphan' | 'console'; pid: number; ppid?: number; port: number; spawnedAt?: number }
+export type LifeChild = KnownProcess & { kind: 'detached' | 'setsid' | 'orphan' | 'console'; ppid?: number; port: number; spawnedAt?: number }
 export type Answer = { status: number; body: Record<string, unknown> }
 type TestHooks = typeof globalThis & {
   __openaflowTest?: {
@@ -248,15 +274,6 @@ export const lifeStarts = (w: LifeWorld) => jsonLines<LifeStart>(join(w.bin, 'st
 export const lifeChildren = (w: LifeWorld) => jsonLines<LifeChild>(join(w.bin, 'children.jsonl'))
 /** The next start of the fake that finds this file takes it and starts these children. */
 export const askChildren = (w: LifeWorld, kinds: LifeChild['kind'][]) => writeFileSync(join(w.bin, 'child-gate'), JSON.stringify(kinds))
-
-export const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
 
 /** Something accepts a connection on 127.0.0.1:`port`. */
 export const portOpen = (port: number): Promise<boolean> =>

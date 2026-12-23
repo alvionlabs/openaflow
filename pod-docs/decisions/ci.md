@@ -144,7 +144,7 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 
 **The halves:** half 2 holds the package step, because the four packaged runs need its output, and `real-quit` and `real-terminal-tab`. Half 1 holds the other unpackaged files. A new `real-*.test.ts` file goes in the shorter half. `ci-workflow.test.ts` fails on a file that is in no half or in both.
 
-**Order in half 2:** `real-terminal-tab` runs after `real-quit`, never first. As the first start of the app on a fresh Ubuntu runner, its test `the form by keys` timed out in 2 of 2 tries (run 51265510282). The cause isn't known.
+**Order in a half:** free, except that the packaged runs come after the package step. Until 2026-12-23, `real-terminal-tab` could not come first: as the first start of the app on a fresh Ubuntu runner, `the form by keys` timed out (run 51265510282). The cause was in the test. The first frame of that start comes seconds after the page's DOM, and Chromium drops a key sent before the first frame. A harness launch now ends when the window is on the screen (`windowShown`).
 
 ### Times of the two halves
 
@@ -155,11 +155,11 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 | `e2e 1/2 (windows-latest)` | 386, in one job | 221 | 257 |
 | `e2e 2/2 (windows-latest)` | | 236 | 263 (rerun) |
 | `e2e 1/2 (ubuntu-latest)` | 274, in one job | 171 | 162 |
-| `e2e 2/2 (ubuntu-latest)` | | failed: `real-terminal-tab` came first | 145 |
+| `e2e 2/2 (ubuntu-latest)` | | failed: `real-terminal-tab` came first (fixed later) | 145 |
 
 - `unit` took 180 to 220 s on Windows and 104 to 115 s on Linux, with no build step, because the trial branch's own trigger failed the four tests that pin the trigger.
 - The Windows halves were 15 s and 6 s apart.
-- Trial 2's first try of `e2e 2/2 (windows-latest)` failed `real-quit › app crash leftovers`. The test checks the leftover child by its process ID only. Windows had given that ID, 5108, to the restarted app's terminal host, so the test saw the child as alive (the child's own port was closed). The order of the files is not the cause.
+- Trial 2's first try of `e2e 2/2 (windows-latest)` failed `real-quit › app crash leftovers`. The test checks the leftover child by its process ID only. Windows had given that ID, 5108, to the restarted app's terminal host, so the test saw the child as alive (the child's own port was closed). The order of the files is not the cause. Fixed 2026-12-23 (task `flaky-desktop-tests`): the tests check that it is the same process, by its start time (`packages/desktop/test/known-process.ts`).
 
 **Rejected:**
 
@@ -237,3 +237,4 @@ Re-open these decisions only if one of these happens:
 - Task `settings-retry-ci-rename` — Decision 3 done: `pod-ci.yml` jobs are `unit` and `e2e`.
 - 2026-11-22 — Decision 4: CI runs on PRs only, no push trigger; a concurrency group per PR (task `ci-no-duplicate-run`).
 - 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves, and a release needs a green `main` (task `ci-on-main`).
+- 2026-12-23 — The two flaky desktop tests of the trial runs are fixed, and the order rule for `real-terminal-tab` is gone (task `flaky-desktop-tests`).

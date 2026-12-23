@@ -7,6 +7,7 @@ import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { describe, expect, test } from 'vitest'
 import type { HostToWindow, StartSpec } from '@openaflow/pty-host/protocol'
 import { DESKTOP, killOurs, launchHarness, packagedApp, type Harness } from '../electron-harness.ts'
+import { stillRuns } from '../known-process.ts'
 import type { TestTerminals } from '../../src/app/test-hooks-main.ts'
 
 // The terminal from a window's side, in the real Electron app. Sessions start through the test hook with
@@ -81,15 +82,6 @@ async function startSession(h: Harness, id: string, pids: number[]): Promise<num
   const { pid } = await hooks(h).start(spec(id, h))
   pids.push(pid)
   return pid
-}
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
 }
 
 /** Ends each recorded session program that still runs and is still this launch's: `spec` gave it the folder's name. */
@@ -407,7 +399,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       // once. The host takes the three messages in order.
       const answer = await h.app.evaluate(async (_e, s) => {
         const t = (globalThis as Hooked).__openaflowTest!.terminals!
-        const started = t.start(s).then((r) => ({ pid: r.pid }), (err: unknown) => ({ error: String(err) }))
+        const started = t.start(s).then((r) => ({ pid: r.pid, ranAt: Date.now() }), (err: unknown) => ({ error: String(err) }))
         const listed = t.list()
         await t.kill(s.id)
         return { ...(await started), atKill: (await listed).find((x) => x.id === s.id) }
@@ -418,7 +410,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
       // Either way the session ends: no longer live, or gone. A started program is no longer running.
       await until('the session to end', async () => (await hooks(h).list()).every((s) => s.id !== id || !s.live), 15_000, h)
-      if ('pid' in answer) await until(`process ${answer.pid} to end`, () => !alive(answer.pid), 15_000, h)
+      if ('pid' in answer) await until(`process ${answer.pid} to end`, () => !stillRuns(answer), 15_000, h)
     } finally {
       await h.close()
       endPids(h, pids)

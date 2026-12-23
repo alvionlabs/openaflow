@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A fake `claude` for the hosted-session checks (test/real/real-session.test.ts; sprint terminal-tab §9). Each test copies
 // it into its own temp folder, beside which it works:
-// - It appends `{pid, execPath, args}` to `starts.jsonl` there, one line per start.
+// - It appends `{pid, ranAt, execPath, args}` to `starts.jsonl` there, one line per start (`ranAt`: its own clock, so a
+//   test can tell it from a later process with its ID).
 // - It prints its args, one a line, as `arg <i>: <arg>`, and answers each line it reads with `got:<line>`.
 // - Once a `hook-gate` file is there, it appends a `SessionStart` line for its `--session-id` to
 //   `$OPENAFLOW_HOOKS_DIR/$OPENAFLOW_RUN.jsonl`, as the hooks plugin would.
@@ -13,7 +14,7 @@ import { dirname, join } from 'node:path'
 
 const here = dirname(process.argv[1])
 const args = process.argv.slice(2)
-appendFileSync(join(here, 'starts.jsonl'), JSON.stringify({ pid: process.pid, execPath: process.execPath, args }) + '\n')
+appendFileSync(join(here, 'starts.jsonl'), JSON.stringify({ pid: process.pid, ranAt: Date.now(), execPath: process.execPath, args }) + '\n')
 if (args.includes('-p')) process.exit(0)
 
 process.stdout.write(`fake claude ${process.pid}\r\n`)
