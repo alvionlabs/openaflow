@@ -66,6 +66,25 @@ describe('the window on the screen', () => {
     await expect(windowShown(asApp({ visible: false }), 100)).rejects.toThrow("the app's window did not show within 100 ms")
   })
 
+  test('a main that never answers fails the wait at the limit', async () => {
+    const app = { evaluate: () => new Promise(() => {}) } as unknown as Parameters<typeof windowShown>[0]
+    const wait = windowShown(app, 100).then(() => 'shown', (err: Error) => err.message)
+    expect(await Promise.race([wait, new Promise((r) => setTimeout(() => r('still pending'), 2_000))])).toBe("the app's window did not show within 100 ms")
+  })
+
+  test('a read that fails after the limit changes nothing', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      const app = { evaluate: () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('main is gone')), 200)) } as unknown as Parameters<typeof windowShown>[0]
+      await expect(windowShown(app, 100)).rejects.toThrow("the app's window did not show within 100 ms")
+      await new Promise((r) => setTimeout(r, 200))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
   test('a window that shows just before the limit passes', async () => {
     const win = { visible: false }
     setTimeout(() => (win.visible = true), 50)

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { commandLines, signalOwned, tempToken } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { armKill, endLifeProcesses, HARNESS_FLAG, killOurs, launchHarness, lifeChildren, lifeStarts, makeLifeWorld } from './electron-harness.ts'
+import { armKill, endLifeProcesses, HARNESS_FLAG, killOurs, LAUNCH_MS, launchHarness, lifeChildren, lifeStarts, makeLifeWorld } from './electron-harness.ts'
 import { stillRuns } from './known-process.ts'
 
 // The harness's clean-ups end only processes of their own launch. A "stand-in" is a program this test starts and
@@ -100,6 +100,36 @@ describe("a launch's clean-up", () => {
     await listed(main)
     launch.mockResolvedValue(fakeApp(main.pid!))
     await expect(launchHarness({ dir })).rejects.toThrow('no window')
+    expect(await endOf(main, 10_000)).toBe('ended')
+  })
+
+  test('ends a main that stops answering before its window shows', async () => {
+    const dir = harnessFolder()
+    const main = ours(dir)
+    await listed(main)
+    const silent = new Promise(() => {})
+    const asked = vi.fn()
+    // The page is there and main's ID was read, then main answers nothing: no window read, and no quit.
+    launch.mockResolvedValue({
+      ...fakeApp(main.pid!, shownWindow),
+      close: () => silent,
+      evaluate: (read: () => unknown) => {
+        if (read.length === 0) return Promise.resolve(main.pid)
+        asked()
+        return silent
+      },
+    })
+    // From before the launch, so the launch's limit and the close's run on this clock.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.now() })
+    try {
+      const failed = launchHarness({ dir }).then(() => 'launched', (err: Error) => err.message)
+      while (asked.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
+      await vi.advanceTimersByTimeAsync(LAUNCH_MS + 60_000)
+      vi.useRealTimers()
+      expect(await Promise.race([failed, new Promise((r) => setTimeout(() => r('still pending'), 5_000))])).toMatch(/^the app's window did not show within \d+ ms$/)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(await endOf(main, 10_000)).toBe('ended')
   })
 

@@ -142,10 +142,17 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
  * Chromium drops a key that Playwright sends in that gap, with no error. No user can press one then: the window is hidden.
  */
 export async function windowShown(app: ElectronApplication, ms: number): Promise<void> {
-  const end = Date.now() + ms
-  while (!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible())))) {
-    if (Date.now() > end) throw new Error(`the app's window did not show within ${ms} ms`)
-    await sleep(20)
+  // `evaluate` has no limit of its own: a main that stops answering would hold the wait forever.
+  let timer: NodeJS.Timeout | undefined
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`the app's window did not show within ${ms} ms`)), ms)
+  })
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()))
+  try {
+    // The race also takes a read's late failure, so it is never an unhandled rejection.
+    while (!(await Promise.race([visible(), limit]))) await Promise.race([sleep(20), limit])
+  } finally {
+    clearTimeout(timer)
   }
 }
 
