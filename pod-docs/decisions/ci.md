@@ -17,6 +17,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Cost | Free: the repo is public |
 | Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use |
 | When `main` is red | Fix it before the next merge |
+| Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run succeeded |
 
 ## What each job does
 
@@ -127,6 +128,7 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 - `pod-ci` runs on a push to `main` only. No PR runs CI. `pod-staging` is gone, so tasks and plans go into `main` by PR.
 - The concurrency group is the branch (`pod-ci-${{ github.ref }}`), so a newer merge cancels the older run.
 - `e2e` is two jobs, `e2e 1/2` and `e2e 2/2`. They run side by side on both systems.
+- `release.yml` publishes a pushed tag only from a commit on `main` whose `pod-ci` run succeeded.
 
 **Why:**
 - CI made each task wait about 7 minutes, and a merge waited for it again.
@@ -134,9 +136,9 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 
 **Accepted:** `main` can be red for a while after a bad merge.
 
-**When `main` goes red:** fix it before the next merge. Read the failed job, and make the fix a task PR into `main`, or revert the merge. Don't merge other work on top: its run would mix two causes.
+**When `main` goes red:** fix it before the next merge. Read the failed job, and make the fix a task PR into `main`, or revert the merge. Don't merge other work on top: its run would mix two causes. Don't tag a release until a run on `main` is green.
 
-**A cancelled run:** the older commit then has no result. That is fine for daily work, because the newer run tests its code too. To test it anyway, rerun it with `gh run rerun <id>` once no other run on `main` is going. A rerun joins the same group, so it cancels a run that is still going.
+**A cancelled run:** the older commit then has no result. That is fine for daily work, because the newer run tests its code too. A release needs a run of its own commit, so rerun the cancelled one with `gh run rerun <id>` once no other run on `main` is going. A rerun joins the same group, so it cancels a run that is still going.
 
 **For autopilot:** zero checks on a wave PR or a final PR is expected in this repo, and is not a reason to wait or to halt. The local wave check (`pnpm verify` and `pnpm test:electron`) stands in for CI. No one opens a draft PR to get a CI run.
 
@@ -234,4 +236,4 @@ Re-open these decisions only if one of these happens:
 - 2026-11-20 — Decision 3: rename the jobs to `unit` and `e2e`.
 - Task `settings-retry-ci-rename` — Decision 3 done: `pod-ci.yml` jobs are `unit` and `e2e`.
 - 2026-11-22 — Decision 4: CI runs on PRs only, no push trigger; a concurrency group per PR (task `ci-no-duplicate-run`).
-- 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves (task `ci-on-main`).
+- 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves, and a release needs a green `main` (task `ci-on-main`).

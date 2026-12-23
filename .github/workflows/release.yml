@@ -1,7 +1,8 @@
-# Starts when the human pushes a tag v<major>.<minor>.<patch>, or by hand as a dry run. `build` checks the Windows
-# installer and `build-linux` the Linux AppImage, each with no write token. `check-files` checks the five files with
-# no token. `publish` runs no code from the repo, and only a pushed tag reaches it: a dry run creates no release, so
-# it does not test `gh release create` or the `contents: write` token.
+# Starts when the human pushes a tag v<major>.<minor>.<patch>, or by hand as a dry run. `check-main` stops a pushed tag
+# unless main holds its commit and the pod-ci run of that commit succeeded; it passes a dry run from any branch. `build`
+# checks the Windows installer and `build-linux` the Linux AppImage, each with no write token. `check-files` checks the
+# five files with no token. `publish` runs no code from the repo, and only a pushed tag reaches it: a dry run creates no
+# release, so it does not test `gh release create` or the `contents: write` token.
 # Dry run (the file must be on the default branch first): gh workflow run release.yml --ref <branch> [-f tag=v<version>]
 # See pod-docs/codebase-structure.md (## CI).
 name: release
@@ -21,7 +22,29 @@ on:
 permissions: {}
 
 jobs:
+  # First, so a tag on the wrong commit stops before the long builds. It reads GitHub with a read-only token, and installs
+  # nothing: the script imports only Node's own modules. The rule and its messages are in main-gate.ts.
+  check-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check that main holds the commit and its pod-ci run succeeded
+        run: node packages/desktop/scripts/release-gate.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    needs: [check-main]
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -66,6 +89,7 @@ jobs:
             packages/desktop/release/latest.yml
 
   build-linux:
+    needs: [check-main]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

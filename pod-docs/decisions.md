@@ -903,7 +903,7 @@ Consequences:
 
 - **Decision:** tasks and plans go into `main` by PR. No branch stands between them and `main`. Only the human merges a PR into `main`, a plan's final PR included.
 - **Why:** pod dropped `pod-staging` in 0.25. The branch added one more PR and one more CI run for the same code. It is fully merged into `main` (PR #238), and the human deletes it later.
-- **Accepted:** `main` can be red for a while after a bad merge.
+- **Accepted:** `main` can be red for a while after a bad merge. A release needs a green one (see the next entry).
 - **On the board:** the newest `merge target:` decision wins, so this repo shows no Staging → main step. A repo that still decides on `staging` keeps it.
 - **Replaces:** [2026-10-18 — merge target: staging](#2026-10-18--merge-target-staging).
 
@@ -912,6 +912,7 @@ Consequences:
 - **Decision:** `.github/workflows/pod-ci.yml` runs on a push to `main` only, never on a PR. A newer push cancels the older run. The desktop tests run in two halves side by side, `e2e 1/2` and `e2e 2/2`, on Windows and Linux.
 - **Why:** each task waited about 7 minutes for CI. Agents test on the machine in use, and the reviewer runs the suite again, so CI's own value is the second system. It still gives that after the merge.
 - **When `main` is red:** fix it before the next merge.
+- **Release:** `release.yml` publishes a pushed tag only when `main` holds its commit and the `pod-ci` run of that commit succeeded.
 - **For autopilot:** a wave PR or a final PR with zero checks is expected here. The local wave check stands in for CI.
 - **Rejected:** a Linux-only check on PRs (the human doesn't want it: agents already test on the machine in use).
 - **Replaces:** the CI triggers and the sprint-end check of [2026-11-17](#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), and the PR trigger of [2026-11-22](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human).

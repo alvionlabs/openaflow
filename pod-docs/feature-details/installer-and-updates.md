@@ -2,7 +2,7 @@
 
 ## What it is
 
-`pnpm package` builds a per-user Windows installer. A pushed version tag runs a workflow that checks the installer and publishes a GitHub Release. An installed app finds a new release, downloads it, and asks before it restarts. No agent publishes anything. Friends read [docs/install.md](../../docs/install.md).
+`pnpm package` builds a per-user Windows installer. A pushed version tag on a green commit of `main` runs a workflow that checks the installer and publishes a GitHub Release. An installed app finds a new release, downloads it, and asks before it restarts. No agent publishes anything. Friends read [docs/install.md](../../docs/install.md).
 
 ## How it works
 
@@ -57,6 +57,7 @@ flowchart TD
 - **Quit and update must never tree-kill.** electron-builder 26.18.1 uses `Stop-Process -Id` or `taskkill /IM`. `build-config.test.ts` fails if a bump adds `taskkill /T`. Hosted sessions end before that, through the quit question; a resumed `claude -p` run must live on.
 - **Restart now's question is unproved on the real path.** No proof drives a packaged app with a feed and a live session: the update proof runs on Windows with no hosted session, and the Electron harness runs unpackaged, with no updater. `update-sequence.test.ts` holds the order with fakes.
 - **The workflow has never run on GitHub.** Its launch check on `windows-latest`, `gh release create`, and the GitHub provider are unproved. A dry run (`gh workflow run release.yml --ref <branch>`) proves all but `gh release create` and the provider, but only once `release.yml` with `workflow_dispatch` is on `main`: GitHub offers a manual run only for a file on the default branch.
+- **The green-`main` check is in the tagged commit's own `release.yml`.** GitHub runs the file of that commit. So a tag on a commit from before 2026-12-23 runs with no check: tag only new commits on `main`.
 - **Never put a workflow input or ref on a `pnpm` command line.** pnpm passes a root script's extra arguments through a `cmd.exe` or `sh` line, so a quote in the value ends the argument and the rest runs as a command. `release.yml`'s tag step runs `pnpm release:check --tag-from-env`, and the script reads `TAG`, `EVENT`, and `DISPATCH_TAG` from env. `release-workflow.test.ts` runs the step with such inputs.
 - **Open queue item (before hosting):** no Electron fuses are set, so `ELECTRON_RUN_AS_NODE` still works on the shipped exe.
 - A real install makes `refuseRealInstall` stop every proof. Uninstall first.
@@ -76,7 +77,7 @@ The app ships the claude-pod version that `packages/workflow/workflow.lock.json`
 ### First release: the human's hand-off
 
 1. Set `version` in `packages/desktop/package.json` in a PR into `main`, and merge it. Before the first tag, run the dry run once and watch it pass: `gh workflow run release.yml --ref main`. It builds and checks both systems and creates no release. It works only after `release.yml` with its `workflow_dispatch` trigger is on `main`; see `pod-docs/codebase-structure.md` (## CI).
-2. Run `git tag v<version>`, then `git push origin v<version>`. Watch the `release` workflow until it passes.
+2. Wait until the `pod-ci` run of that merge on `main` is green: `gh run list --workflow pod-ci.yml --branch main`. A newer merge cancels it: then rerun it with `gh run rerun <id>`, or tag the newer commit. On an up-to-date `main`, run `git tag v<version>`, then `git push origin v<version>`. Watch the `release` workflow until it passes. Its first job, **check-main**, stops a tag on any other commit and says what to do. Once that is done, run `gh run rerun <release run id>`.
 3. On a machine with no OpenAFlow, download `openaflow-setup-<version>.exe` from Releases, click through SmartScreen (`More info`, `Run anyway`), and open the app from the Start menu.
 4. Set a higher `version`, merge it, and repeat step 2.
 5. Leave the app open. Within 30 s of its next start, or 6 h while it runs, it opens the box. Choose `Later`, and open the app again: it asks again. Choose `Restart now`: it installs and opens on the new version.
@@ -103,3 +104,4 @@ To pull a bad release, delete it on the Releases page, then tag a higher version
 - 2026-11-24 · default-workflow plan fix · fixed: Setup in the installed app makes the template's empty folders, which the package drops with their `.gitkeep` files; the release check compares the packaged workflow with `dist/claude-pod`.
 - 2026-11-30 · task-release-dry-run · `release.yml` runs by hand as a dry run: both builds, the tag check against an input or `v<version>`, and a new token-free `check-files` job that checks the five file names. Only a pushed tag starts `publish`.
 - 2026-12-07 · task-action-token fix · the install and update proofs send their reads and actions through the installed app's page over CDP, and the install proof checks that the page holds no token
+- 2026-12-23 · task-ci-on-main · a pushed tag publishes only from a commit on `main` whose `pod-ci` run succeeded (`check-main`, before the builds). A dry run still works from any branch.

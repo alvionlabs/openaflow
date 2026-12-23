@@ -3,7 +3,7 @@ name: pod-ci
 on:
   # CI runs on main after each merge, never on a PR, so no PR waits for it. Agents and the reviewer run the tests on
   # their own machine before the merge, and this run then covers both systems. A red main is fixed before the next
-  # merge. See pod-docs/decisions/ci.md (Decision 5).
+  # merge, and release.yml publishes only from a green one. See pod-docs/decisions/ci.md (Decision 5).
   push:
     branches: [main]
 
