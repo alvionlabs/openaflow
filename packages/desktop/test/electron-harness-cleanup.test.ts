@@ -2,9 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { commandLines } from '@openaflow/server/testing'
+import { commandLines, signalOwned, tempToken } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { armKill, endLifeProcesses, HARNESS_FLAG, killOurs, launchHarness, makeLifeWorld } from './electron-harness.ts'
+import { armKill, endLifeProcesses, HARNESS_FLAG, killOurs, launchHarness, lifeChildren, lifeStarts, makeLifeWorld } from './electron-harness.ts'
+import { stillRuns } from './known-process.ts'
 
 // The harness's clean-ups end only processes of their own launch. A "stand-in" is a program this test starts and
 // holds the handle of, so its ID can't go to anyone else: it plays the program that took a recorded ID after the
@@ -48,13 +49,16 @@ const listed = async (...cs: ChildProcess[]) => {
   throw new Error('a test program was never listed')
 }
 
-/** An app whose main is `main` and whose window never comes, so the launch fails and runs its clean-up. */
-const fakeApp = (main: number) => ({
+const noWindow = () => Promise.reject(new Error('no window'))
+const shownWindow = () => Promise.resolve({ waitForURL: () => Promise.resolve() })
+
+/** An app whose main is `main`. By default its window never comes, so the launch fails and runs its clean-up. */
+const fakeApp = (main: number, firstWindow: () => Promise<unknown> = noWindow) => ({
   // Playwright's wrapper, already ended: only main is left to end.
   process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn() }),
   close: () => Promise.resolve(),
   evaluate: () => Promise.resolve(main),
-  firstWindow: () => Promise.reject(new Error('no window')),
+  firstWindow,
 })
 
 beforeEach(() => {
@@ -106,6 +110,36 @@ describe("a launch's clean-up", () => {
   })
 })
 
+describe("a launch's exited()", () => {
+  // Windows only: Linux hands IDs out in order, so an ID doesn't come back within a test, and no start time is read.
+  test.runIf(process.platform === 'win32')("reads true for a program that took main's ID after main ended", async () => {
+    const other = standIn()
+    await listed(other)
+    // The launch read main's ID a minute before the program started.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 60_000 })
+    try {
+      launch.mockResolvedValue(fakeApp(other.pid!, shownWindow))
+      const h = await launchHarness({ dir: harnessFolder() })
+      expect(h.exited()).toBe(true)
+      await h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('reads false while main runs, and true once it ended', async () => {
+    const dir = harnessFolder()
+    const main = ours(dir)
+    await listed(main)
+    launch.mockResolvedValue(fakeApp(main.pid!, shownWindow))
+    const h = await launchHarness({ dir })
+    expect(h.exited()).toBe(false)
+    await h.close()
+    expect(await endOf(main, 10_000)).toBe('ended')
+    expect(h.exited()).toBe(true)
+  })
+})
+
 describe('endLifeProcesses', () => {
   test("ends the world's recorded processes and leaves alone a program that took a recorded ID", async () => {
     const w = makeLifeWorld()
@@ -117,6 +151,26 @@ describe('endLifeProcesses', () => {
     endLifeProcesses(w)
     expect(await endOf(mine, 10_000)).toBe('ended')
     expect(await endOf(other, 1_000)).toBe('running')
+  })
+})
+
+describe("the fake's own lines", () => {
+  test('tell its processes from later ones: each line has a time when its process ran', async () => {
+    const w = makeLifeWorld()
+    writeFileSync(join(w.bin, 'early-gate'), JSON.stringify(['detached', 'orphan']))
+    const fake = spawn(process.execPath, [join(w.bin, process.platform === 'win32' ? 'life-claude.mjs' : 'claude')], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true })
+    held.push(fake)
+    try {
+      for (let i = 0; i < 200 && lifeChildren(w).length < 2; i++) await new Promise((r) => setTimeout(r, 50))
+      const lines = [...lifeStarts(w), ...lifeChildren(w)]
+      expect(lines).toHaveLength(3)
+      for (const line of lines) {
+        expect(line.ranAt, JSON.stringify(line)).toBeGreaterThan(0)
+        expect(stillRuns(line), JSON.stringify(line)).toBe(true)
+      }
+    } finally {
+      signalOwned(lifeChildren(w).map((c) => c.pid), tempToken(w.dir))
+    }
   })
 })
 

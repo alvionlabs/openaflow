@@ -12,6 +12,7 @@ import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { killOwned, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
+import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.ts'
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -153,25 +154,25 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
   // Read once, now: once Playwright has closed its connection, `app.process()` throws (`reading '_object'`). On
   // Windows it is the `cmd.exe` that runs main's electron.exe, so main's own pid comes from main itself.
   const proc = app.process()
-  let main: number | undefined
+  let main: KnownProcess | undefined
   const wrapperExited = () => proc.exitCode !== null || proc.signalCode !== null
-  const exited = () => (main === undefined ? wrapperExited() : !alive(main))
+  const exited = () => (main === undefined ? wrapperExited() : !stillRuns(main))
   const close = async () => {
     await Promise.race([app.close().catch(() => {}), sleep(CLOSE_MS)])
     try {
       // A main process that is still there after the quit: end that one process by its ID, only while it is still
       // this launch's, then the wrapper through its handle.
-      if (main !== undefined) signalOwned([main], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
+      if (main !== undefined) signalOwned([main.pid], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
     } finally {
       if (!wrapperExited()) proc.kill()
       if (owned) await removeWithRetry(dir)
     }
   }
   try {
-    main = await app.evaluate(() => process.pid)
+    main = knownNow(await app.evaluate(() => process.pid))
     const page = await app.firstWindow({ timeout: left() })
     await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
-    return { app, page, port, dir, pid: main, exited, close }
+    return { app, page, port, dir, pid: main.pid, exited, close }
   } catch (err) {
     await close().catch(cleanupFailed)
     throw err
@@ -182,13 +183,14 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
 
 /** One test's folders: the harness's (`dir`, kept across launches), a registered repo, and the fake `claude` in `bin`. */
 export type LifeWorld = { dir: string; cfg: string; repo: string; bin: string; claude: string }
-/** One start of the fake: its pid, its args, and (Linux) its `/proc/self/cgroup`. */
-export type LifeStart = { pid: number; execPath: string; args: string[]; cgroup?: string }
+/** One start of the fake: its pid, a time when it ran, its args, and (Linux) its `/proc/self/cgroup`. */
+export type LifeStart = KnownProcess & { execPath: string; args: string[]; cgroup?: string }
 /**
  * A child the fake started on request: `detached` keeps the session's env; `setsid` (Linux) has none and its own session;
- * `orphan` is a grandchild whose parent (`ppid`) ended; `console` (Windows) has its own console.
+ * `orphan` is a grandchild whose parent (`ppid`) ended; `console` (Windows) has its own console. At `ranAt` the child
+ * listened, and its parent ran too.
  */
-export type LifeChild = { kind: 'detached' | 'setsid' | 'orphan' | 'console'; pid: number; ppid?: number; port: number; spawnedAt?: number }
+export type LifeChild = KnownProcess & { kind: 'detached' | 'setsid' | 'orphan' | 'console'; ppid?: number; port: number; spawnedAt?: number }
 export type Answer = { status: number; body: Record<string, unknown> }
 type TestHooks = typeof globalThis & {
   __openaflowTest?: {
@@ -248,15 +250,6 @@ export const lifeStarts = (w: LifeWorld) => jsonLines<LifeStart>(join(w.bin, 'st
 export const lifeChildren = (w: LifeWorld) => jsonLines<LifeChild>(join(w.bin, 'children.jsonl'))
 /** The next start of the fake that finds this file takes it and starts these children. */
 export const askChildren = (w: LifeWorld, kinds: LifeChild['kind'][]) => writeFileSync(join(w.bin, 'child-gate'), JSON.stringify(kinds))
-
-export const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
 
 /** Something accepts a connection on 127.0.0.1:`port`. */
 export const portOpen = (port: number): Promise<boolean> =>

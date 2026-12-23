@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // A fake `claude` for the quit and Resume checks (test/real/real-quit.test.ts, test/real/real-resume.test.ts; sprint session-life
 // §10). Each test copies it into its own temp folder, beside which it works:
-// - It appends `{pid, execPath, args, cgroup}` to `starts.jsonl` there, one line per start (`cgroup`: Linux's
-//   /proc/self/cgroup, so a test sees whether the session runs in its systemd scope).
+// - It appends `{pid, ranAt, execPath, args, cgroup}` to `starts.jsonl` there, one line per start (`ranAt`: its own
+//   clock, so a test can tell it from a later process with its ID; `cgroup`: Linux's /proc/self/cgroup, so a test
+//   sees whether the session runs in its systemd scope).
 // - It prints its args as `life-claude args: <JSON>` and writes its `SessionStart` line for its `--session-id`
 //   (source `startup`) or its `--resume` (source `resume`) to `$OPENAFLOW_HOOKS_DIR/$OPENAFLOW_RUN.jsonl`, as the
 //   hooks plugin would. It answers each line it reads with `got:<line>`.
 // - On request: when a `child-gate` file holding a JSON list of kinds shows up, it takes the file and starts each
 //   child. `detached` is a detached child with the session's env. `setsid` (Linux) is started through `setsid -f`
 //   with an empty env, so it has its own session, is no child of the fake, and holds no OPENAFLOW_RUN. Each child
-//   listens on 127.0.0.1 and appends `{kind, pid, port, spawnedAt}` to `children.jsonl` (`spawnedAt`: the fake's
-//   clock at the spawn call, so a test can compare it with when the session joined its Windows job).
+//   listens on 127.0.0.1 and appends `{kind, pid, ranAt, port, spawnedAt}` to `children.jsonl` (`ranAt`: the
+//   child's own clock; `spawnedAt`: the fake's clock at the spawn call, so a test can compare it with when the
+//   session joined its Windows job).
 //   `orphan` is a plain child that starts a grandchild (kind `orphan`) and ends once the grandchild listens, so the
 //   grandchild runs on with its parent gone. `console` (Windows) starts its child through PowerShell's
 //   `Start-Process -WindowStyle Hidden`, which gives it its own console (its own conhost.exe), unlike `detached`.
@@ -40,7 +42,7 @@ function child(kind, here, spawnedAt) {
     socket.end()
   })
   server.listen(0, '127.0.0.1', () => {
-    appendFileSync(join(here, 'children.jsonl'), JSON.stringify({ kind, pid: process.pid, ppid: process.ppid, port: server.address().port, spawnedAt }) + '\n')
+    appendFileSync(join(here, 'children.jsonl'), JSON.stringify({ kind, pid: process.pid, ranAt: Date.now(), ppid: process.ppid, port: server.address().port, spawnedAt }) + '\n')
   })
 }
 
@@ -64,7 +66,7 @@ function fake() {
   } catch {
     cgroup = undefined
   }
-  appendFileSync(join(here, 'starts.jsonl'), JSON.stringify({ pid: process.pid, execPath: process.execPath, args, cgroup }) + '\n')
+  appendFileSync(join(here, 'starts.jsonl'), JSON.stringify({ pid: process.pid, ranAt: Date.now(), execPath: process.execPath, args, cgroup }) + '\n')
   takeGate(join(here, 'early-gate'), here)
   setTimeout(() => process.exit(0), LIFE_MS)
   process.stdout.write(`life-claude args: ${JSON.stringify(args)}\r\n`)

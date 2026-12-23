@@ -159,7 +159,7 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 
 - `unit` took 180 to 220 s on Windows and 104 to 115 s on Linux, with no build step, because the trial branch's own trigger failed the four tests that pin the trigger.
 - The Windows halves were 15 s and 6 s apart.
-- Trial 2's first try of `e2e 2/2 (windows-latest)` failed `real-quit › app crash leftovers`. The test checks the leftover child by its process ID only. Windows had given that ID, 5108, to the restarted app's terminal host, so the test saw the child as alive (the child's own port was closed). The order of the files is not the cause.
+- Trial 2's first try of `e2e 2/2 (windows-latest)` failed `real-quit › app crash leftovers`. The test checks the leftover child by its process ID only. Windows had given that ID, 5108, to the restarted app's terminal host, so the test saw the child as alive (the child's own port was closed). The order of the files is not the cause. Fixed 2026-12-23 (task `flaky-desktop-tests`): the tests check that it is the same process, by its start time (`packages/desktop/test/known-process.ts`).
 
 **Rejected:**
 
