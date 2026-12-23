@@ -201,7 +201,7 @@ describe('the cleanup', () => {
       await waitFor(() => alive(other.pid!))
       appendFileSync(pidsFile, `${other.pid}\n`)
       await stopFakes()
-      expect(await endOf(other, 1_000)).toBe('running')
+      expect(await endOf(other, 250)).toBe('running')
     } finally {
       other.kill()
       await endOf(other, 10_000)
@@ -426,7 +426,7 @@ describe('createClaudeRunner', () => {
 
   test('started when still running', async () => {
     const done = join(tmp, 'done')
-    const env = envWith({ FAKE_CLAUDE_MODE: 'wait:2500', FAKE_CLAUDE_DONE: done })
+    const env = envWith({ FAKE_CLAUDE_MODE: 'gate', FAKE_CLAUDE_GATE: join(tmp, 'gate'), FAKE_CLAUDE_DONE: done })
     const runner = createClaudeRunner({ bin: 'claude', logDir, env, windowMs: 600 })
     const t0 = Date.now()
     const res = await runner.start({ session: SESSION, word: 'continue', cwd: repo })
@@ -435,6 +435,7 @@ describe('createClaudeRunner', () => {
     await readRecord()
     expect(runner.isRunning(SESSION)).toBe(true)
     expect(runner.isRunning('another-session')).toBe(false)
+    writeFileSync(join(tmp, 'gate'), '')
     await waitFor(() => existsSync(done))
     await waitFor(() => !runner.isRunning(SESSION))
   })
@@ -492,7 +493,7 @@ describe('createClaudeRunner', () => {
       ].join('\n'),
     )
     const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
-    const env = envWith({ FAKE_CLAUDE_MODE: 'wait:2000', FAKE_CLAUDE_DONE: done })
+    const env = envWith({ FAKE_CLAUDE_MODE: 'gate', FAKE_CLAUDE_GATE: join(tmp, 'gate'), FAKE_CLAUDE_DONE: done })
     const out = spawnSync(process.execPath, ['--import', tsx, host], {
       env: { ...process.env, HOST_ENV: JSON.stringify(env) },
       encoding: 'utf8',
@@ -505,6 +506,7 @@ describe('createClaudeRunner', () => {
     // The OS may report the folder resolved (macOS /private/var) and in its own case, so compare resolved paths.
     expect(realpathSync.native(record.cwd)).toBe(realpathSync.native(repo))
     expect(alive(record.pid)).toBe(true) // the host is gone, the run isn't
+    writeFileSync(join(tmp, 'gate'), '')
     await waitFor(() => existsSync(done))
   })
 

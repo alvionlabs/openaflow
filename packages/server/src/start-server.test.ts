@@ -1023,8 +1023,9 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
   })
 
   /** The old auto-continue.json can't be read: a needed file the server doesn't need to start, as one another program denies. */
+  // EACCES fails at once. EPERM reads as a busy file, so each start would try again for 2 s.
   const togglesUnreadable = (source: string) =>
-    source === join(oldDir(), 'auto-continue.json') ? Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }) : undefined
+    source === join(oldDir(), 'auto-continue.json') ? Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }) : undefined
 
   const stopAll = async () => {
     for (const { started, exited } of running.splice(0)) {
@@ -1047,7 +1048,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     expect(failed[0]).toContain(oldDir())
     expect(failed[0]).toContain(newDir())
     expect(failed[0]).toContain('auto-continue.json')
-    expect(failed[0]).toContain('EPERM')
+    expect(failed[0]).toContain('EACCES')
     const token = await pageToken(first.started.port)
     const added = await send(first.started.port, '/api/repos', {
       method: 'POST',

@@ -482,11 +482,15 @@ describe.runIf(process.platform === 'linux')('real processes', () => {
       kill(pid, sig)
     }
     const log = vi.fn()
-    const ender = createSessionEnder({ platform: 'linux', os, protectedPids: () => [], log })
-    const t0 = Date.now()
-    await ender.end(marker, leader.pid!)
-    // About 7 s by the steps; the margin is for a loaded machine (the fake-timer cases hold the 7 s rule).
-    expect(Date.now() - t0).toBeLessThan(10_000)
+    // Ten times faster than the clock until the SIGKILL: what must happen by then is what the assertions check.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    const wait = async (ms: number) => {
+      const killed = sent.some((s) => s.startsWith('SIGKILL'))
+      await new Promise((r) => setTimeout(r, killed ? ms : ms / 10))
+      vi.setSystemTime(Date.now() + ms)
+    }
+    const ender = createSessionEnder({ platform: 'linux', os, protectedPids: () => [], log, wait })
+    await ender.end(marker, leader.pid!).finally(() => vi.useRealTimers())
     for (const role of ['leader', 'child', 'stubborn', 'orphan']) expect(gone(t[role]!.pid), role).toBe(true)
     expect(sent).toContain(`SIGHUP -${t.leader!.pid}`)
     expect(sent).toContain(`SIGKILL ${t.stubborn!.pid}`)
