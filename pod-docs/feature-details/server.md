@@ -197,3 +197,4 @@ All optional, set as environment variables:
 - 2026-12-15 · file-viewer V1, R1: `POST /api/view`, `GET /view/<id>/<path>` with its own headers, and the repo file list of `reports/`, `design-drafts/`, and `research/`; the watcher keeps them.
 - 2026-12-18 · file-viewer fix 2 · added: `GET /api/health` sends `X-OpenAFlow-Start`, a random id per server start. The body is unchanged.
 - 2026-12-21 · shadcn-look · the Remove repo item has a Trash2 icon and its dialog takes the calm panel with a solid red action; no server change · [report](../reports/shadcn-look.html)
+- 2026-12-22 · task-board-cache-test · test only: the transcript cache's byte-for-byte test no longer times out on a busy machine. It made 4,132 disk calls in a row, because each build reads every doc of the repo; four tests on a three-doc repo keep every comparison, with 648 calls at most ([server-tests-fail-on-busy-machine](../known-issues/server-tests-fail-on-busy-machine.md)).
