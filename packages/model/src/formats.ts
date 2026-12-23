@@ -173,29 +173,44 @@ export function planFacts(md: string): PlanFacts {
   return out
 }
 
-/** A `## [<date> — …] merge target: <branch>` heading, with or without backticks around the branch. */
-const MERGE_TARGET = /^##\s+(?:(\d{4}-\d{2}-\d{2})\b)?.*\bmerge target:\s*(`?)([A-Za-z0-9][\w./-]*)/i
+/** `merge target: staging`, as a word: whatever follows it, such as `.` or `-first`, changes nothing. */
+const TARGET_STAGING = /\bmerge target:\s*staging\b/i
+/** `merge target:` with a branch in backticks straight after it. */
+const TARGET_QUOTED = /\bmerge target:\s*`([A-Za-z0-9](?:[\w./-]*\w)?)`/i
+/** `merge target: main` or `master`, as the whole name: not `main-line`, `main/next`, or `main.next`. */
+const TARGET_MAIN = /\bmerge target:\s*(main|master)(?![\w/-]|\.\w)/i
+
+/** What a `## … merge target: …` heading names: a branch, or no `branch` for the word `staging`. Undefined when its text is not clearly either. */
+function mergeTarget(heading: string): { branch?: string } | undefined {
+  if (!/^##\s/.test(heading)) return undefined
+  if (TARGET_STAGING.test(heading)) return {}
+  const branch = (TARGET_QUOTED.exec(heading) ?? TARGET_MAIN.exec(heading))?.[1]
+  return branch === undefined ? undefined : { branch }
+}
 
 /**
- * The staging branch from `pod-docs/decisions.md`. The newest `merge target:` decision wins: the latest
- * date, and the last in the file when two share a date or one has none. `merge target: staging` names the
- * branch in backticks within its section (the first name holding `staging`), else it is pod's
- * `pod-staging`. A heading can also name the branch itself. Undefined when the newest one names a branch
- * that isn't staging, such as `main`, and with no such decision.
+ * The staging branch from `pod-docs/decisions.md`. The newest `## … merge target: …` decision wins: the
+ * latest date, and the last in the file when two share a date or one has none. A heading counts only when
+ * its target is clearly a branch: the word `staging`, a branch in backticks straight after
+ * `merge target:`, or the plain word `main` or `master`. Any other text decides nothing, so the earlier
+ * decision stands. The word `staging` names the branch in backticks within its section (the first name
+ * holding `staging`), else pod's `pod-staging`. Undefined when the newest one names a branch that isn't
+ * staging, and with no such decision.
  */
 export function stagingBranch(decisions: string | undefined): string | undefined {
   if (decisions === undefined) return undefined
   const all = unfenced(decisions)
-  let newest: { line: number; date: string | undefined; target: string; quoted: boolean } | undefined
+  let newest: { line: number; date: string | undefined; branch?: string } | undefined
   all.forEach((text, line) => {
-    const m = MERGE_TARGET.exec(text.trim())
-    if (!m) return
-    const date = m[1]
+    const heading = text.trim()
+    const target = mergeTarget(heading)
+    if (target === undefined) return
+    const date = /^##\s+(\d{4}-\d{2}-\d{2})\b/.exec(heading)?.[1]
     if (newest?.date !== undefined && date !== undefined && date < newest.date) return
-    newest = { line, date, target: m[3]!, quoted: m[2] !== '' }
+    newest = { line, date, ...target }
   })
-  if (newest === undefined || !/staging/i.test(newest.target)) return undefined
-  if (newest.quoted || newest.target.toLowerCase() !== 'staging') return newest.target
+  if (newest === undefined) return undefined
+  if (newest.branch !== undefined) return /staging/i.test(newest.branch) ? newest.branch : undefined
   const rest = all.slice(newest.line + 1)
   const end = rest.findIndex((l) => /^##\s/.test(l))
   const body = (end < 0 ? rest : rest.slice(0, end)).join('\n')
