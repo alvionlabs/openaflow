@@ -173,27 +173,31 @@ export function planFacts(md: string): PlanFacts {
   return out
 }
 
-/** `merge target: staging`, as a word: whatever follows it, such as `.` or `-first`, changes nothing. */
-const TARGET_STAGING = /\bmerge target:\s*staging\b/i
-/** `merge target:` with a branch in backticks straight after it. */
-const TARGET_QUOTED = /\bmerge target:\s*`([A-Za-z0-9](?:[\w./-]*\w)?)`/i
-/** `merge target: main` or `master`, as the whole name: not `main-line`, `main/next`, or `main.next`. */
-const TARGET_MAIN = /\bmerge target:\s*(main|master)(?![\w/-]|\.\w)/i
+// What stands straight after the first `merge target:` of a heading.
+/** `staging`, as a word: whatever follows it, such as `.` or `-first`, changes nothing. */
+const TARGET_STAGING = /^\s*staging\b/i
+/** A branch in backticks. */
+const TARGET_QUOTED = /^\s*`([A-Za-z0-9](?:[\w./-]*\w)?)`/i
+/** `main` or `master`, as the whole name: not `main-line`, `main/next`, or `main.next`. */
+const TARGET_MAIN = /^\s*(main|master)(?![\w/-]|\.\w)/i
 
 /** What a `## … merge target: …` heading names: a branch, or no `branch` for the word `staging`. Undefined when its text is not clearly either. */
 function mergeTarget(heading: string): { branch?: string } | undefined {
   if (!/^##\s/.test(heading)) return undefined
-  if (TARGET_STAGING.test(heading)) return {}
-  const branch = (TARGET_QUOTED.exec(heading) ?? TARGET_MAIN.exec(heading))?.[1]
+  // Only the first one counts: a later one can name the old target, as in `merge target: main (was merge target: staging)`.
+  const target = /\bmerge target:(.*)/i.exec(heading)?.[1]
+  if (target === undefined) return undefined
+  if (TARGET_STAGING.test(target)) return {}
+  const branch = (TARGET_QUOTED.exec(target) ?? TARGET_MAIN.exec(target))?.[1]
   return branch === undefined ? undefined : { branch }
 }
 
 /**
  * The staging branch from `pod-docs/decisions.md`. The newest `## … merge target: …` decision wins: the
  * latest date, and the last in the file when two share a date or one has none. A heading counts only when
- * its target is clearly a branch: the word `staging`, a branch in backticks straight after
- * `merge target:`, or the plain word `main` or `master`. Any other text decides nothing, so the earlier
- * decision stands. The word `staging` names the branch in backticks within its section (the first name
+ * the text straight after its first `merge target:` is clearly a branch: the word `staging`, a branch in
+ * backticks, or the plain word `main` or `master`. Any other text decides nothing, so the earlier decision
+ * stands. The word `staging` names the branch in backticks within its section (the first name
  * holding `staging`), else pod's `pod-staging`. Undefined when the newest one names a branch that isn't
  * staging, and with no such decision.
  */

@@ -395,6 +395,25 @@ describe('stagingBranch', () => {
     expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: ${target}\n\nNo \`pod-staging\`.\n`))).toBeUndefined()
   })
 
+  test('only the first `merge target:` in a heading counts', () => {
+    const after = (title: string) => stagingBranch(doc(`${STAGING}\n## 2026-12-23 — ${title}\n\nNo \`pod-staging\`.\n`))
+    // To main, naming the old target.
+    for (const title of ['merge target: main (was merge target: staging)', 'merge target: `main` (was merge target: staging)', 'merge target: main, replaces "merge target: staging"', 'Merge target: main (was Merge target: `rel-staging`)']) {
+      expect(after(title), title).toBeUndefined()
+    }
+    // To staging, naming the old target.
+    for (const title of ['merge target: staging (was merge target: main)', 'merge target: staging (was merge target: `main`)']) {
+      expect(stagingBranch(doc(`${MAIN}\n## 2026-12-24 — ${title}\n\nLand on \`rel-staging\`.\n`)), title).toBe('rel-staging')
+    }
+    expect(stagingBranch(doc(`${MAIN}\n## 2026-12-24 — merge target: \`rel-staging\` (was merge target: main)\n`))).toBe('rel-staging')
+    // The first one names nothing clear, so the heading decides nothing, whatever a later one says.
+    for (const old of ['main', '`main`', 'staging']) {
+      const title = `merge target: unchanged (was merge target: ${old})`
+      expect(after(title), title).toBe('pod-staging')
+      expect(stagingBranch(doc(`${MAIN}\n## 2026-12-24 — ${title}\n`)), title).toBeUndefined()
+    }
+  })
+
   test('a staging branch in backticks straight after the words', () => {
     // A branch that is called just `staging` is that branch, not the word.
     expect(stagingBranch(doc('## 2026-12-23 — merge target: `staging`\n\nNot `old-staging`.\n'))).toBe('staging')
