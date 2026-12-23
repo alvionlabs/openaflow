@@ -14,7 +14,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only |
 | Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest` |
 | Jobs on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
-| Time | On a PR, about as long as `unit` on Windows: 208 to 271 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
+| Time | On a PR, about as long as `unit` on Windows: 208 to 278 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
 | Cost | Free: the repo is public |
 | Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub |
 | When `main` is red | Fix it before the next merge |
@@ -31,7 +31,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 
 ## Decision 1 — CI once per sprint, not per wave PR (2026-11-17, human)
 
-_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. Partly replaced on 2026-12-23 by Decision 5: no PR runs CI, and the sprint-end check is gone. Wave PRs still run none. The text below is the 2026-11-17 record._
+_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. Partly replaced on 2026-12-23 by Decision 5: no PR runs CI, and the sprint-end check is gone. Wave PRs still run none. Since Decision 6 (2026-12-23), a PR into `main` runs `unit`. The text below is the 2026-11-17 record._
 
 **Decision:** wave PRs into the plan branch run no CI. They merge on the orchestrator's local wave check (`pnpm verify` and `pnpm test:electron` on Linux). CI on Linux and Windows runs on PRs into `pod-staging` or `main`, and on a push to `pod-staging`. At each sprint end, the orchestrator opens a draft PR from the plan branch into `pod-staging` (`ci: sprint <slug> check`) and closes it when green. A red run halts before the next sprint. In the last sprint, the final plan PR is that check. Engineers don't open `wip: … CI check` draft PRs.
 
@@ -106,7 +106,7 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 ## Decision 4 — CI runs on PRs only, not on a push to `pod-staging` (2026-11-22, human)
 
-_Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR. The text below is the 2026-11-22 record._
+_Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR. Since Decision 6 (2026-12-23), a PR into `main` runs `unit`. The text below is the 2026-11-22 record._
 
 **Decision:** remove the `push` trigger on `pod-staging`. Keep `pull_request` into `pod-staging` and `main`. Add a workflow-level `concurrency` group per PR (`pod-ci-${{ github.event.pull_request.number }}`) with `cancel-in-progress: true`.
 
@@ -125,7 +125,7 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 
 ## Decision 5 — CI runs on `main` after each merge, in two halves (2026-12-23, human)
 
-_Partly replaced on 2026-12-23 by Decision 6: a PR into `main` now runs `unit`. The rest stands. The text below is the Decision 5 record._
+_Partly replaced on 2026-12-23 by Decision 6: a PR into `main` now runs `unit`, and its **For autopilot** rule for a final PR is replaced: a final PR has `unit` checks and waits for them. The rest stands. The text below is the Decision 5 record._
 
 **Decision:**
 - `pod-ci` runs on a push to `main` only. No PR runs CI. `pod-staging` is gone, so tasks and plans go into `main` by PR.
@@ -184,7 +184,7 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 **Why:** the common practice is fast tests before the merge and slow tests after it. The human decided this after a look at that practice.
 - GitHub confirms the tests on the PR, not only an agent's report.
 - A Linux break that `unit` catches shows before the merge.
-- The wait is about as long as `unit` on Windows, 208 to 271 s in recent runs.
+- The wait is about as long as `unit` on Windows, 208 to 278 s in recent runs.
 
 **Accepted:** an `e2e` break still shows only after the merge, so `main` can still be red.
 
