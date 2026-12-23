@@ -57,7 +57,8 @@ const fakeApp = (main: number, firstWindow: () => Promise<unknown> = noWindow) =
   // Playwright's wrapper, already ended: only main is left to end.
   process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn() }),
   close: () => Promise.resolve(),
-  evaluate: () => Promise.resolve(main),
+  // The pid read takes no argument. The window read gets Electron, and finds the window on the screen.
+  evaluate: (read: (electron?: unknown) => unknown) => Promise.resolve(read.length === 0 ? main : read({ BrowserWindow: { getAllWindows: () => [{ isVisible: () => true }] } })),
   firstWindow,
 })
 

@@ -16,8 +16,9 @@ import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.t
 
 /** The desktop package folder. */
 export const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), '..')
-// One budget for a whole launch: the start, the first window, and its page. GitHub's Ubuntu runner twice took over
-// 60 s to show the first window, so 120 s. A test that launches must allow this and its own work (`RUN_MS`).
+// One budget for a whole launch: the start, the first window, its page, and the window on the screen. GitHub's Ubuntu
+// runner twice took over 60 s to show the first window, so 120 s. A test that launches must allow this and its own work
+// (`RUN_MS`).
 export const LAUNCH_MS = 120_000
 const CLOSE_MS = 15_000
 
@@ -136,7 +137,20 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
 }
 
 /**
- * Starts the app. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
+ * Waits until the app's window is on the screen. The app shows it at the page's first frame (`ready-to-show`). The
+ * page's DOM can be ready long before: on a fresh Linux runner the first frame came 1.3 to 2.9 s after the form.
+ * Chromium drops a key that Playwright sends in that gap, with no error. No user can press one then: the window is hidden.
+ */
+export async function windowShown(app: ElectronApplication, ms: number): Promise<void> {
+  const end = Date.now() + ms
+  while (!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible())))) {
+    if (Date.now() > end) throw new Error(`the app's window did not show within ${ms} ms`)
+    await sleep(20)
+  }
+}
+
+/**
+ * Starts the app, and resolves once its window is on the screen, so the page takes keys. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
  * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
  */
 export async function launchHarness(o: { env?: Record<string, string>; dir?: string } = {}): Promise<Harness> {
@@ -172,6 +186,7 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     main = knownNow(await app.evaluate(() => process.pid))
     const page = await app.firstWindow({ timeout: left() })
     await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
+    await windowShown(app, left())
     return { app, page, port, dir, pid: main.pid, exited, close }
   } catch (err) {
     await close().catch(cleanupFailed)

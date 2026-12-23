@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { launchHarness } from './electron-harness.ts'
+import { launchHarness, windowShown } from './electron-harness.ts'
 
 // A launch that fails leaves no temp folder of its own behind, and never removes a caller's `dir`. Playwright's launch
 // is faked to fail as a missing executable does: Playwright's real one also leaves rejections of its own unhandled,
@@ -33,6 +33,44 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.mocked(fs.rmSync).mockReset()
   fs.rmSync(base, { recursive: true, force: true })
+})
+
+// The page can be drawn from its DOM long before its first frame, and Chromium drops a key sent before that frame. The
+// app shows its window at the first frame (`ready-to-show`), so a launch ends when the window is on the screen.
+describe('the window on the screen', () => {
+  /** An app whose main is no running process, and whose window is hidden until `win.visible`. */
+  const appWith = (win: { visible: boolean }) => ({
+    process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn() }),
+    close: () => Promise.resolve(),
+    evaluate: async (read: (electron?: unknown) => unknown) => (read.length === 0 ? 2 ** 30 : read({ BrowserWindow: { getAllWindows: () => [{ isVisible: () => win.visible }] } })),
+    firstWindow: () => Promise.resolve({ waitForURL: () => Promise.resolve() }),
+  })
+  const asApp = (win: { visible: boolean }) => appWith(win) as unknown as Parameters<typeof windowShown>[0]
+
+  test('a launch waits for it, with the page already there', async () => {
+    const win = { visible: false }
+    launch.mockResolvedValue(appWith(win))
+    let ready = false
+    const launched = launchHarness().then((h) => {
+      ready = true
+      return h
+    })
+    await vi.waitFor(() => expect(launch).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 300))
+    expect(ready).toBe(false)
+    win.visible = true
+    await (await launched).close()
+  })
+
+  test('a window that never shows fails the wait, and says so', async () => {
+    await expect(windowShown(asApp({ visible: false }), 100)).rejects.toThrow("the app's window did not show within 100 ms")
+  })
+
+  test('a window that shows just before the limit passes', async () => {
+    const win = { visible: false }
+    setTimeout(() => (win.visible = true), 50)
+    await expect(windowShown(asApp(win), 2_000)).resolves.toBeUndefined()
+  })
 })
 
 describe('a failed launch', () => {
