@@ -1,18 +1,18 @@
 name: pod-ci
 
 on:
-  # CI runs on a PR into pod-staging or main: the sprint-end check, the final plan PR, and the staging PR. It does not
-  # run on a push: a push to pod-staging and the staging PR into main would run the same code twice. A wave PR into
-  # the plan branch runs none. See pod-docs/decisions.md (2026-11-17 and 2026-11-22).
-  pull_request:
-    branches: [pod-staging, main]
+  # CI runs on main after each merge, never on a PR, so no PR waits for it. Agents and the reviewer run the tests on
+  # their own machine before the merge, and this run then covers both systems. A red main is fixed before the next
+  # merge. See pod-docs/decisions/ci.md (Decision 5).
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's older run.
+# A newer push to main cancels the older run. A rerun of an old run joins the group too, so it cancels a newer one.
 concurrency:
-  group: pod-ci-${{ github.event.pull_request.number }}
+  group: pod-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

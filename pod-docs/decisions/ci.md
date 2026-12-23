@@ -1,6 +1,6 @@
 # CI: what runs, when, and why
 
-_Owner: the human · Last changed: 2026-11-22 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human) and [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), and [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human)_
+_Owner: the human · Last changed: 2026-12-23 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), and [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human)_
 
 This file holds every CI decision in full, with the evidence. `decisions.md` keeps a short entry for each, linked here. Read this file before you propose a change to `.github/workflows/pod-ci.yml`.
 
@@ -9,14 +9,14 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | What | Rule |
 |---|---|
 | Workflow | `.github/workflows/pod-ci.yml` |
-| Runs on | PRs into `pod-staging` or `main` only, not on a push (a push run and the staging PR run tested the same code twice; see Decision 4) |
-| Concurrency | One group per PR; a new push cancels that PR's older run |
-| Doesn't run on | Wave PRs into a plan branch, fix PRs into a plan branch, or task branches |
-| How often | About once per sprint: the sprint-end check, or the final plan PR in a plan's last sprint, then the staging PR into `main` |
-| Jobs | `unit (ubuntu-latest)`, `unit (windows-latest)`, `e2e (ubuntu-latest)`, `e2e (windows-latest)` |
-| Time | About 4 minutes of wall-clock time (the jobs run side by side), at most about 5.5 |
+| Runs on | A push to `main`: once after each merge (Decision 5) |
+| Doesn't run on | Any PR, and any other branch |
+| Concurrency | One group per branch; a newer push to `main` cancels the older run |
+| Jobs | `unit (<os>)` and `e2e (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
+| Time | About 6.5 minutes of wall-clock time (the jobs run side by side) |
 | Cost | Free: the repo is public |
-| Before CI | Each engineer, the orchestrator's wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on Linux |
+| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use |
+| When `main` is red | Fix it before the next merge |
 
 ## What each job does
 
@@ -29,7 +29,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 
 ## Decision 1 — CI once per sprint, not per wave PR (2026-11-17, human)
 
-_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. The text below is the 2026-11-17 record._
+_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. Partly replaced on 2026-12-23 by Decision 5: no PR runs CI, and the sprint-end check is gone. Wave PRs still run none. The text below is the 2026-11-17 record._
 
 **Decision:** wave PRs into the plan branch run no CI. They merge on the orchestrator's local wave check (`pnpm verify` and `pnpm test:electron` on Linux). CI on Linux and Windows runs on PRs into `pod-staging` or `main`, and on a push to `pod-staging`. At each sprint end, the orchestrator opens a draft PR from the plan branch into `pod-staging` (`ci: sprint <slug> check`) and closes it when green. A red run halts before the next sprint. In the last sprint, the final plan PR is that check. Engineers don't open `wip: … CI check` draft PRs.
 
@@ -60,7 +60,7 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 **Risk accepted:** a Windows bug shows only at the end of a sprint, mixed with up to three waves of changes. Revisit if that bites.
 
-**For autopilot:** a wave PR with zero checks meets the "CI passed" rule because of this decision. The sprint-end check and the final plan PR still need passing checks.
+**For autopilot:** a wave PR with zero checks meets the "CI passed" rule because of this decision. The sprint-end check and the final plan PR still need passing checks. _(Replaced on 2026-12-23: see **For autopilot** in Decision 5.)_
 
 ## Decision 2 — keep `verify` and `electron` on Linux and Windows (2026-11-20, human)
 
@@ -104,6 +104,8 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 ## Decision 4 — CI runs on PRs only, not on a push to `pod-staging` (2026-11-22, human)
 
+_Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR. The text below is the 2026-11-22 record._
+
 **Decision:** remove the `push` trigger on `pod-staging`. Keep `pull_request` into `pod-staging` and `main`. Add a workflow-level `concurrency` group per PR (`pod-ci-${{ github.event.pull_request.number }}`) with `cancel-in-progress: true`.
 
 **Why:** a merge into `pod-staging` fired a `push` run, and the staging PR into `main` then fired a `pull_request` run on the same commit. The same 4 jobs ran twice on the same code (seen on PR #160). Research: [ci-duplicate-runs.md](../research/ci-duplicate-runs.md).
@@ -118,6 +120,30 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 | `fkirc/skip-duplicate-actions` | No source shows it works across `push` and `pull_request`; it adds a dependency |
 | Merge queue | Not used: it adds a third run. The repo is a public organization repo, so the plan allows it |
 | Drop `main` from `pull_request` and rely on the push run | The human chose PR gates |
+
+## Decision 5 — CI runs on `main` after each merge (2026-12-23, human)
+
+**Decision:**
+- `pod-ci` runs on a push to `main` only. No PR runs CI. `pod-staging` is gone, so tasks and plans go into `main` by PR.
+- The concurrency group is the branch (`pod-ci-${{ github.ref }}`), so a newer merge cancels the older run.
+
+**Why:**
+- CI made each task wait about 7 minutes, and a merge waited for it again.
+- Agents test on the machine in use before the PR, and the reviewer runs the suite again. What CI adds is the other system. A run after the merge still gives that.
+
+**Accepted:** `main` can be red for a while after a bad merge.
+
+**When `main` goes red:** fix it before the next merge. Read the failed job, and make the fix a task PR into `main`, or revert the merge. Don't merge other work on top: its run would mix two causes.
+
+**A cancelled run:** the older commit then has no result. That is fine for daily work, because the newer run tests its code too. To test it anyway, rerun it with `gh run rerun <id>` once no other run on `main` is going. A rerun joins the same group, so it cancels a run that is still going.
+
+**For autopilot:** zero checks on a wave PR or a final PR is expected in this repo, and is not a reason to wait or to halt. The local wave check (`pnpm verify` and `pnpm test:electron`) stands in for CI. No one opens a draft PR to get a CI run.
+
+**Rejected:**
+
+| Option | Why not |
+|---|---|
+| A Linux-only check on PRs | The human doesn't want it: agents already test on the machine in use |
 
 ## Evidence: our runs
 
@@ -173,8 +199,9 @@ The common words are **unit** for the fast layer and **e2e**, **smoke**, or **in
 Re-open these decisions only if one of these happens:
 - A macOS build ships. Then add macOS to both jobs.
 - CI minutes stop being free.
-- A Linux job goes a whole plan without a catch while the human works on Windows.
-- A Windows bug found at sprint end costs more than the waiting that Decision 1 saves.
+- `main` is red so often, or for so long, that it blocks other work or a release.
+- A bug that only the other system shows costs more to fix after the merge than the waiting that Decision 5 saves.
+- Merges come so close together that most runs on `main` are cancelled.
 
 ## History
 
@@ -184,3 +211,4 @@ Re-open these decisions only if one of these happens:
 - 2026-11-20 — Decision 3: rename the jobs to `unit` and `e2e`.
 - Task `settings-retry-ci-rename` — Decision 3 done: `pod-ci.yml` jobs are `unit` and `e2e`.
 - 2026-11-22 — Decision 4: CI runs on PRs only, no push trigger; a concurrency group per PR (task `ci-no-duplicate-run`).
+- 2026-12-23 — Decision 5: CI runs on `main` after each merge (task `ci-on-main`).

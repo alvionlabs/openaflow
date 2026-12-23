@@ -16,14 +16,11 @@ type Workflow = { on?: Record<string, { branches?: string[] } | null>; concurren
 
 const ci = () => parse(read('pod-ci.yml')) as Workflow
 
-// CI runs on PRs into pod-staging or main (the sprint-end check, the final plan PR, the staging PR), never on a push:
-// a push to pod-staging and the staging PR would run the same code twice. A wave PR into the plan branch runs none
-// (pod-docs/decisions.md, 2026-11-17 and 2026-11-22). A new push to a PR cancels that PR's older run.
+// CI runs once a merge is on main, never on a PR: agents and the reviewer test locally before the merge
+// (pod-docs/decisions.md, 2026-12-23). A newer push to main cancels the older run.
 const expectTriggers = (flow: Workflow) => {
-  expect(Object.keys(flow.on ?? {})).toEqual(['pull_request'])
-  expect(flow.on?.pull_request).toEqual({ branches: ['pod-staging', 'main'] })
-  expect(flow.on?.push).toBeUndefined()
-  expect(flow.concurrency).toEqual({ group: 'pod-ci-${{ github.event.pull_request.number }}', 'cancel-in-progress': true })
+  expect(flow.on).toEqual({ push: { branches: ['main'] } })
+  expect(flow.concurrency).toEqual({ group: 'pod-ci-${{ github.ref }}', 'cancel-in-progress': true })
 }
 
 describe('pod-ci.yml', () => {
