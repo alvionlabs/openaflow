@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { folderBridge, loginBridge, terminalBridge } from './desktop-bridge.ts'
+import { folderBridge, loginBridge, openViewFile, terminalBridge } from './desktop-bridge.ts'
 
 describe('bridge detection', () => {
   it('is undefined with no window, no openaflow, or a pickFolder that is not a function', () => {
@@ -138,5 +138,38 @@ describe('login bridge', () => {
     expect(shell.setOpenAtLogin).toHaveBeenCalledWith(true)
     shell.setOpenAtLogin.mockRejectedValueOnce(new Error('login item failed'))
     await expect(login.set(false)).rejects.toThrow('login item failed')
+  })
+})
+
+describe('openViewFile', () => {
+  const URL_ = 'http://127.0.0.1:3130/view/0123456789abcdef0123456789abcdef/a.html'
+
+  it('asks the desktop shell, on the bridge, and opens no window', () => {
+    const open = vi.fn()
+    const shell = {
+      openViewFile: vi.fn(async function (this: unknown) {
+        expect(this).toBe(shell)
+      }),
+    }
+    openViewFile(URL_, { open, openaflow: shell })
+    expect(shell.openViewFile.mock.calls).toEqual([[URL_]])
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('opens a new window in the browser build', () => {
+    for (const openaflow of [undefined, null, {}, { openViewFile: 'x' }]) {
+      const open = vi.fn()
+      openViewFile(URL_, { open, openaflow })
+      expect(open.mock.calls).toEqual([[URL_, '_blank', 'noopener,noreferrer']])
+    }
+  })
+
+  it('leaves no unhandled rejection when the shell refuses, and says so on the console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const open = vi.fn()
+    openViewFile(URL_, { open, openaflow: { openViewFile: () => Promise.reject(new Error('forbidden')) } })
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('openaflow: the file did not open in the browser: forbidden'))
+    expect(open).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

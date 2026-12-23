@@ -315,6 +315,22 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     expect(frame.url()).toBe('about:srcdoc')
   }, RUN_MS * 2)
 
+  /** Presses a button of the app window through Windows UI Automation, as a screen reader does. */
+  async function invokeByAutomation(name: string): Promise<void> {
+    const hwnd = await h!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNativeWindowHandle().readBigUInt64LE().toString())
+    // The page's tree comes up a moment after the first ask.
+    const script = `
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $name = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '${name}')
+      foreach ($i in 1..50) {
+        $el = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd}).FindFirst('Descendants', $name)
+        if ($el) { $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); 'pressed'; exit 0 }
+        Start-Sleep -Milliseconds 200
+      }`
+    const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true })
+    expect(stdout.trim()).toBe('pressed')
+  }
+
   test("a click on the app's page opens nothing for a framed script, and Open in browser works", async () => {
     await openReport()
     const { page } = h!
@@ -329,6 +345,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     expect(await afterPress(() => button.click())).toEqual([report])
     expect(await afterPress(() => button.press('Enter'))).toEqual([report])
     expect(await afterPress(() => button.press('Space'))).toEqual([report])
+    // A press that sends main no input event, such as one by a screen reader.
+    expect(await afterPress(() => button.evaluate((el) => (el as HTMLElement).click()))).toEqual([report])
+    if (process.platform === 'win32') expect(await afterPress(() => invokeByAutomation('Open in browser'))).toEqual([report])
 
     // A link in the real report, on its /view/ page: nothing by a script's click, and one open by the user's.
     const link = page.frameLocator('iframe').locator('#link')
@@ -341,7 +360,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       'eager',
       `<p id="ready">framed</p><script>
         let asks = 0
-        setInterval(() => { asks++; document.title = asks; window.open('${stubUrl}/eager', '_blank', 'noopener'); location = '${stubUrl}/eager-location' }, 20)
+        setInterval(() => { asks++; document.title = asks; window.open('${stubUrl}/eager', '_blank', 'noopener'); window.open('${report}', '_blank', 'noopener'); try { parent.openaflow.openViewFile('${report}') } catch {} location = '${stubUrl}/eager-location' }, 20)
       </script>`,
       // In view: the timers of a frame out of view run slowly.
       'position: fixed; right: 0; bottom: 0; width: 200px; height: 100px',
@@ -353,6 +372,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     expect(await afterPress(() => list().click())).toEqual([])
     expect(await afterPress(() => list().press('Enter'))).toEqual([])
     expect(await asks()).toBeGreaterThan(start + 20)
+    // The app's own button still opens its file, once, beside that script.
+    expect(await afterPress(() => button.click())).toEqual([report])
+    // The frame has no bridge of its own.
+    expect(await eager.evaluate(() => typeof (window as { openaflow?: unknown }).openaflow)).toBe('undefined')
     // The same script gets its one open from a click in its own frame: the asks did reach main.
     expect(await afterPress(() => eager.locator('#ready').click())).toHaveLength(1)
     expect(await windows()).toBe(1)

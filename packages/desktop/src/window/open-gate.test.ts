@@ -100,6 +100,8 @@ describe('a framed file', () => {
     onPage(CLICK)
     expect(open()).toBe('deny')
     expect(gate.frameNavigate(OFF)).toBe('deny')
+    // Not a view file either: the app's button has its own way (view-bridge.ts).
+    expect(open(VIEW)).toBe('deny')
     // The page's click also ends an earlier click in the frame.
     inFrame(CLICK)
     onPage(CLICK)
@@ -117,14 +119,10 @@ describe('a framed file', () => {
   })
 
   test('a click that opens a view file in the frame is used up', () => {
-    const { gate, inFrame, onPage, open } = gateAt()
+    const { gate, inFrame, open } = gateAt()
     inFrame(CLICK)
     expect(gate.frameNavigate(VIEW)).toBe('allow')
     expect(open()).toBe('deny')
-    // So is a click on the page that loads a file in the frame.
-    onPage(CLICK)
-    expect(gate.frameNavigate(VIEW)).toBe('allow')
-    expect(open(VIEW)).toBe('deny')
   })
 
   test('moves between view files with no click', () => {
@@ -147,23 +145,20 @@ describe("the app's own page", () => {
     ['a tap', [{ type: 'gestureTap' }]],
     ['Enter', [{ type: 'rawKeyDown', key: 'Enter' }]],
     ['Space', [{ type: 'keyDown', key: ' ' }, { type: 'keyUp', key: ' ' }]],
-  ])('opens a view file beside a frame, once after %s', (_name, inputs) => {
-    const { clock, onPage, open } = gateAt()
+  ])('gives a framed script no open after %s on it', (_name, inputs) => {
+    const { gate, onPage, open } = gateAt()
     onPage(...inputs)
-    expect([open(VIEW), open(VIEW)]).toEqual(['external', 'deny'])
-    onPage(...inputs)
-    clock.ms += OPEN_AFTER_PRESS_MS + 1
-    expect(open(VIEW)).toBe('deny')
+    expect([open(VIEW), open(), gate.frameNavigate(OFF)]).toEqual(['deny', 'deny', 'deny'])
   })
 
   test.each<[string, PressInput]>([
-    ['a right click', { type: 'mouseUp', button: 'right' }],
+    ['a mouse move', { type: 'mouseMove' }],
     ['a letter', { type: 'rawKeyDown', key: 'k' }],
     ['a scroll', { type: 'gestureScrollUpdate' }],
-    ['a held Enter', { type: 'rawKeyDown', key: 'Enter', isAutoRepeat: true }],
-  ])('gives no open beside a frame after %s', (_name, input) => {
-    const { onPage, open } = gateAt()
+  ])('leaves a click in the frame alone on %s', (_name, input) => {
+    const { inFrame, onPage, open } = gateAt()
+    inFrame(CLICK)
     onPage(input)
-    expect(open(VIEW)).toBe('deny')
+    expect(open()).toBe('external')
   })
 })

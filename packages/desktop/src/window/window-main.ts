@@ -1,5 +1,6 @@
 // Glue: the window, the tray, the folder bridge's IPC, and Open at login's. The rules are in window-rules,
-// open-gate, window-state, tray-menu, login-item (the --hidden start and Open at login), and folder-bridge.
+// open-gate, window-state, tray-menu, login-item (the --hidden start and Open at login), folder-bridge, and
+// view-bridge.
 
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, shell, Tray, type IpcMainInvokeEvent } from 'electron'
@@ -13,6 +14,7 @@ import { recordExternalOpens } from '../app/test-hooks-main.ts'
 import { trayMenu } from '../tray/tray-menu.ts'
 import { createOpenGate } from './open-gate.ts'
 import { createWindowFlow, navigateAction, windowOptions, type WindowHandle } from './window-rules.ts'
+import { createViewBridge, OPEN_VIEW_CHANNEL } from './view-bridge.ts'
 import { readWindowState, saveWindowState } from './window-state.ts'
 
 // Kept here so the tray isn't collected. A collected tray leaves the notification area.
@@ -128,6 +130,12 @@ export function startWindow(ctx: ShellContext): void {
     return { window: BrowserWindow.fromWebContents(e.sender) ?? undefined, isMainFrame: frame?.isMain ?? false, url: frame?.url ?? '' }
   }
   ipcMain.handle(PICK_FOLDER_CHANNEL, (e) => bridge.pick(callerOf(e)))
+  const views = createViewBridge<BrowserWindow>({
+    origin: () => flow.origin(),
+    appWindow: () => (appWindow?.isDestroyed() === false ? appWindow : undefined),
+    openExternal,
+  })
+  ipcMain.handle(OPEN_VIEW_CHANNEL, (e, url: unknown) => views.open(callerOf(e), url))
   // The session token, for the preload to add to each request. Never for a log.
   const tokens = createTokenGate<BrowserWindow>({
     token: () => host.token(),

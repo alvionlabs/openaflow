@@ -16,6 +16,22 @@ export function folderBridge(win: unknown = globalThis.window): PickFolder | und
   return () => (pick as PickFolder).call(bridge)
 }
 
+/**
+ * Opens one of the server's view files in the system browser. The desktop shell has a call for it, which takes any
+ * press; its window-open rule refuses an open beside a frame without a click in the frame. The browser build opens a
+ * new window.
+ */
+export function openViewFile(url: string, win: { open: Window['open']; openaflow?: unknown } = window): void {
+  const bridge = win.openaflow as { openViewFile?: unknown } | null | undefined
+  if (typeof bridge?.openViewFile !== 'function') {
+    win.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  ;(bridge.openViewFile as (url: string) => Promise<void>)
+    .call(bridge, url)
+    .catch((e: unknown) => console.warn(`openaflow: the file did not open in the browser: ${e instanceof Error ? e.message : String(e)}`))
+}
+
 export type TerminalHostState = 'ready' | 'unresponsive' | 'restarted' | 'failed'
 
 /** What `terminalHostState()` reads at page load; the events add `restarted` and never `starting`. */

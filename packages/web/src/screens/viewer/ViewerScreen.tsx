@@ -6,7 +6,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Board, RunSummary } from '@openaflow/model'
-import { terminalBridge } from '../../desktop-bridge.ts'
+import { openViewFile, terminalBridge } from '../../desktop-bridge.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 import { ChevronLeft, ExternalLink } from 'lucide-react'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
@@ -179,7 +179,7 @@ export function ViewerScreen({ board, run, repoId, plan, file, reloadFlag, linkE
     setTries((n) => n + 1)
   }
   const onOpen = () => {
-    if (viewer.kind === 'ready' && viewer.frame !== undefined) window.open(openUrl(viewer.frame, window.location.origin), '_blank', 'noopener,noreferrer')
+    if (viewer.kind === 'ready' && viewer.frame !== undefined) openViewFile(openUrl(viewer.frame, window.location.origin))
   }
 
   return (
