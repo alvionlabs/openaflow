@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
+import { cva } from 'class-variance-authority'
+import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmModal } from '../../components/ConfirmModal.tsx'
+import { Status } from '../../components/Status.tsx'
+import { Button } from '../../components/ui/Button.tsx'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
-import { Icon } from '../../theme/icons.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
@@ -56,9 +60,7 @@ import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, tabPress } from './runs-view.ts'
-import './shared.css'
-import './runs.css'
+import { banners, connectionStatus, runChip, tabPress, type Banner } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -94,6 +96,36 @@ function pageStorage(): TabStorage | undefined {
 
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
+// The column's most, 1120 px or 720 px, plus its 48 px on each side. The main element is the container for its content,
+// and an element can't query itself, so its own padding follows the window (`app`).
+const mainVariants = cva(
+  '@container/main col-start-2 row-start-1 mx-auto grid w-full min-w-0 grid-cols-1 content-start px-12 pt-12 pb-16 @max-3xl/app:col-start-1 @max-3xl/app:row-start-2 @max-3xl/app:px-5 @max-3xl/app:pt-6 @max-3xl/app:pb-10 @max-md/app:px-4 @max-md/app:pt-5',
+  { variants: { size: { run: 'max-w-304', board: '', settings: 'max-w-204' } } }
+)
+
+/**
+ * The main column, centered in the space beside the sidebar. `run`: 1120 px of content, as wide as the run flow needs,
+ * so every part has the same edges. `board`: the whole width. `settings`: 720 px. It sits in an `@container/app`.
+ */
+export function Main({ size, ...props }: Omit<ComponentProps<'main'>, 'className'> & { size: 'run' | 'board' | 'settings' }) {
+  return <main {...props} className={mainVariants({ size })} />
+}
+
+/** One line on what is wrong: a dot and a word name it, and the frame stays plain. */
+export function Notice({ notice, role }: { notice: Banner; role: 'status' | 'alert' }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-sm border bg-card px-4 py-2 text-[0.8125rem] text-foreground" data-tone={notice.chip.cls} role={role}>
+      <Chip chip={notice.chip} />
+      <span className="min-w-0 grow basis-64">{notice.text}</span>
+    </p>
+  )
+}
+
+/**
+ * Screen 1: a sidebar as high as the window (the title, the runs, and Add repo) beside one main column: the run header,
+ * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
+ * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
+ */
 export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [stored, setStored] = useState<Tab | undefined>(() => readTab(store.current))
@@ -133,6 +165,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const notices = banners(board, stream)
   const lost = connectionStatus(stream)
   const autoSwitch = switchView(selected, board)
+  // The header's status: the same word and class as the selected run's card.
+  const status = selected ? runChip(selected.state, selected.unsupported) : undefined
   const runKey = selected ? hashFor(selected) : 'none'
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
@@ -283,28 +317,31 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       {...(toRemove ? { remove: { onPick: () => removeFlow.open(toRemove) } } : {})}
     />
   )
-  // The run header's right end: Auto-continue (plan and fix runs) just left of the ⋯ menu. Keyed by run, so a
-  // failed save's message stays with its own run. Its own key: the ⋯ menu beside it is keyed by run too.
-  const headerActions = (
-    <div className="run-actions">
-      {selected?.plan !== undefined && autoSwitch && <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />}
-      {menu}
-    </div>
-  )
+  // Auto-continue (plan and fix runs), in the header's progress row. Keyed by run, so a failed save's message stays
+  // with its own run; its own key, since the ⋯ menu is keyed by run too. Undefined, never false, so a repo row gets
+  // no empty progress row.
+  const auto =
+    selected?.plan !== undefined && autoSwitch ? (
+      <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
+    ) : undefined
 
   const screen = (
-    <div className="screen">
-      <div className="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
-        <aside className="side" id="side">
-          <div className="side-head">
-            <span className="logo">
-              <i aria-hidden="true" />
+    <div className="@container/app min-h-dvh bg-background">
+      <div className="grid grid-cols-[var(--side-width)_minmax(0,1fr)] items-start @max-3xl/app:grid-cols-1" data-slot="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
+        {/* The fill marks the sidebar as one group beside the page. */}
+        <aside
+          className="sticky top-0 col-start-1 row-start-1 grid h-dvh min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-6 overflow-y-auto border-r bg-card px-4 py-5 @max-3xl/app:static @max-3xl/app:h-auto @max-3xl/app:gap-4 @max-3xl/app:overflow-visible @max-3xl/app:border-r-0 @max-3xl/app:border-b @max-3xl/app:px-5 @max-3xl/app:py-4 @max-md/app:gap-3 @max-md/app:px-4 @max-md/app:py-3"
+          id="side"
+        >
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-base leading-none font-semibold tracking-tight whitespace-nowrap">
+              <i className="size-4.5 shrink-0 bg-foreground [clip-path:polygon(50%_8%,96%_90%,4%_90%)]" aria-hidden="true" />
               OpenAFlow
             </span>
             {lost && (
-              <span className={`status ${lost.cls}`} role="status">
+              <Status tone={lost.cls} role="status">
                 {lost.label}
-              </span>
+              </Status>
             )}
           </div>
           <RunsList
@@ -318,62 +355,61 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             }}
             auto={(r) => switchView(r, board)?.on === true}
           />
-          <div className="side-foot">
-            <button ref={repoButton} className="btn lead add-repo" type="button" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Icon name="plus" />
+          {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+              <Plus data-icon="inline-start" />
               Add repo
-            </button>
-            <button
+            </Button>
+            {/* While its page is open it keeps the hover fill. */}
+            <Button
               ref={settingsButton}
-              className="btn ghost settings-open"
-              type="button"
+              variant="ghost"
+              className="flex-auto aria-[current=page]:bg-muted"
               aria-current={settings ? 'page' : undefined}
               onClick={() => {
                 if (!settings) go(SETTINGS_HASH)
               }}
             >
               Settings
-            </button>
+            </Button>
           </div>
         </aside>
         <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <main className="main settings-main">
+          <Main size="settings">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
-          </main>
+          </Main>
         ) : (
-          <main className={view === 'board' ? 'main wide' : 'main'}>
+          <Main size={view === 'board' ? 'board' : 'run'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             {urgentSlot && (
-              <div className="urgent-slot" role="status">
+              <div className="min-w-0" role="status">
                 {urgent && <UrgentBanner at={urgent} onOpen={(href) => (focusFor.current = href)} />}
               </div>
             )}
             {notices.length > 0 && (
-              <div className="banners">
+              <div className="mb-6 grid gap-2">
                 {notices.map((b) => (
-                  <p key={b.chip.label} className="banner" data-tone={b.chip.cls} role="status">
-                    <Chip chip={b.chip} />
-                    <span>{b.text}</span>
-                  </p>
+                  <Notice key={b.chip.label} notice={b} role="status" />
                 ))}
               </div>
             )}
             {!board ? (
-              <p className="muted">{stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'}</p>
+              <p className="text-muted-foreground">{stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'}</p>
             ) : !selected || !repo ? (
-              <div className="empty">
-                <div className="run-top">
-                  <h1 className="run-name">No repos yet</h1>
+              <div className="grid gap-2">
+                <div className="flex min-w-0 items-start justify-between gap-3">
+                  <h1 className="text-2xl leading-tight font-semibold tracking-tight">No repos yet</h1>
                   {menu}
                 </div>
-                <p className="muted">Press Add repo in the sidebar and pick a repo's folder to see its pod runs.</p>
+                <p className="text-muted-foreground">Press Add repo in the sidebar and pick a repo's folder to see its pod runs.</p>
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} actions={headerActions} />}
-                <p className="back">
+                {header && <RunHeader header={header} status={status} actions={menu} auto={auto} />}
+                <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
                 <BoardScreen repo={repo} plan={selected.plan} {...(slice === undefined ? {} : { slice })} now={now} />
@@ -381,60 +417,61 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} titleRef={runTitle} actions={headerActions} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <Flow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
-                <div className="tabs" role="group" aria-label="More about this run">
-                  {tabs.map((t) => (
-                    <button
-                      key={t}
-                      className="tab"
-                      type="button"
-                      aria-expanded={shown === t}
-                      aria-controls={shown === t ? `tab-${t}` : undefined}
-                      onClick={() => press(t)}
-                    >
-                      {t === 'terminal' && dot && <span className={`status ${dot} tab-dot`} aria-hidden="true" />}
-                      {TAB_LABELS[t]}
-                      {t === 'waiting' && <span className="n">{steps?.rest.length ?? 0}</span>}
-                    </button>
-                  ))}
-                </div>
-                {shown && (
-                  <div id={`tab-${shown}`} className="tab-slot">
-                    {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
-                    {shown === 'log' && (
-                      <LogTab
-                        repo={repo}
-                        run={selected}
-                        {...(pipeline ? { pipeline } : {})}
-                        {...(fixPipeline ? { fixPipeline } : {})}
-                        {...(view === 'agent' && agent !== undefined ? { agent } : {})}
-                        now={now}
-                        actions={board.actions ?? []}
-                      />
-                    )}
-                    {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
-                    {shown === 'terminal' && rowSession && (
-                      <TerminalTab
-                        key={runKey}
-                        repoId={repo.id}
-                        repoPath={repo.path}
-                        session={rowSession}
-                        now={now}
-                        bridge={bridge}
-                        onDismissed={dismissedOn(runKey)}
-                        focus={focusAsk === runKey}
-                        onFocusDone={focusDone}
-                      />
-                    )}
-                  </div>
-                )}
+                {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
+                <Tabs value={shown ?? null} className="mt-10">
+                  <TabsList variant="line" aria-label="More about this run">
+                    {tabs.map((t) => (
+                      <TabsTrigger key={t} value={t} onClick={() => press(t)}>
+                        {t === 'terminal' && dot && <Status tone={dot} aria-hidden="true" />}
+                        {TAB_LABELS[t]}
+                        {t === 'waiting' && (
+                          <>
+                            {' '}
+                            <span className="font-mono text-xs">{steps?.rest.length ?? 0}</span>
+                          </>
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                  {shown && (
+                    <TabsContent value={shown}>
+                      {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
+                      {shown === 'log' && (
+                        <LogTab
+                          repo={repo}
+                          run={selected}
+                          {...(pipeline ? { pipeline } : {})}
+                          {...(fixPipeline ? { fixPipeline } : {})}
+                          {...(view === 'agent' && agent !== undefined ? { agent } : {})}
+                          now={now}
+                          actions={board.actions ?? []}
+                        />
+                      )}
+                      {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
+                      {shown === 'terminal' && rowSession && (
+                        <TerminalTab
+                          key={runKey}
+                          repoId={repo.id}
+                          repoPath={repo.path}
+                          session={rowSession}
+                          now={now}
+                          bridge={bridge}
+                          onDismissed={dismissedOn(runKey)}
+                          focus={focusAsk === runKey}
+                          onFocusDone={focusDone}
+                        />
+                      )}
+                    </TabsContent>
+                  )}
+                </Tabs>
               </>
             )}
-          </main>
+          </Main>
         )}
       </div>
       {modal && <ConfirmModal key={modal.key} {...modal.view} onConfirm={modal.onConfirm} onCancel={modal.onCancel} />}

@@ -170,6 +170,18 @@ describe('licence notices', () => {
     expect(LICENCE_OVERRIDES['@xterm/addon-fit']).toBeUndefined()
     expect(text).toContain('Copyright (c) 2019, The xterm.js authors')
   })
+
+  test('the notices name the shadcn packages', () => {
+    const web = fileURLToPath(new URL('../../web', import.meta.url))
+    const text = renderNotices({ roots: productionClosure(web), overrides: LICENCE_OVERRIDES, extras: [] })
+    /** The licence text under one package's title. */
+    const entry = (name: string) => new RegExp(`={80}\\n${name} \\d[^\\n]*\\n={80}\\n\\n([\\s\\S]*?)(?=\\n={80}\\n|$)`).exec(text)?.[1] ?? ''
+    expect(entry('@base-ui/react')).toContain('Permission is hereby granted')
+    expect(entry('lucide-react')).toContain('ISC License')
+    expect(entry('class-variance-authority')).toContain('Apache License')
+    // Tailwind's reset and the menu's animations ship as CSS, and shadcn's own class merger as code.
+    for (const name of ['tailwindcss', 'tw-animate-css', 'cn']) expect(entry(name), name).toContain('Permission is hereby granted')
+  })
 })
 
 describe('workflow notice', () => {

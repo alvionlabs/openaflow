@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Research: Plain CSS with Tailwind v4</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1c1f26}
+main{max-width:1000px;margin:auto;padding:24px}
+h1{margin:0 0 4px}h2{margin-top:32px;border-bottom:2px solid #d5d9e0;padding-bottom:4px}
+.meta{color:#5b6270;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #cdd2db;border-radius:8px;padding:12px}
+.card h3{margin:0 0 6px;font-size:15px}
+.bar{height:8px;background:#e3e6eb;border-radius:4px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:#2f6fed}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:#e3e6eb;margin-right:4px}
+.warn{background:#fff4d6;border-color:#e0b84a}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px}
+.opt{background:#eef2fb;border:1px solid #b9c6e6;border-radius:6px;padding:6px 8px;font-size:13px}
+a{color:#1b57c9}ul{padding-left:20px}
+.own{color:#8a4b00;font-weight:600}
+svg{max-width:100%}
+</style></head><body><main>
+<h1>Plain CSS with Tailwind v4 in a React 19 + shadcn/ui app</h1>
+<p class="meta">Generated 2026-12-21 · standard depth · 2 researchers · 6 searches · 20 pages read. Full report with all sources: tailwind-with-css.md</p>
+<p><b>Assumptions:</b> Tailwind v4, current shadcn/ui, Electron plus browser build, Windows first, leftover CSS is plain global CSS. Evidence is mostly official docs plus two migration posts and one forum thread.</p>
+
+<h2>Cascade order: why leftover CSS wins</h2>
+<svg viewBox="0 0 760 120" role="img" aria-label="Cascade layer order">
+<rect x="10" y="30" width="170" height="50" rx="6" fill="#dfe6f7" stroke="#8aa0d6"/><text x="95" y="60" text-anchor="middle" font-size="13">legacy layer (proposed)</text>
+<rect x="200" y="30" width="170" height="50" rx="6" fill="#dfe6f7" stroke="#8aa0d6"/><text x="285" y="60" text-anchor="middle" font-size="13">Tailwind layers</text>
+<rect x="390" y="30" width="170" height="50" rx="6" fill="#d4efdc" stroke="#6fb485"/><text x="475" y="60" text-anchor="middle" font-size="13">utilities (className)</text>
+<rect x="580" y="30" width="170" height="50" rx="6" fill="#fde0e0" stroke="#d98a8a"/><text x="665" y="60" text-anchor="middle" font-size="13">unlayered CSS: wins</text>
+<text x="10" y="105" font-size="12" fill="#5b6270">weaker  to  stronger. Unlayered CSS beats layered CSS whatever the specificity (Roots forum). Order shown is a sketch.</text>
+</svg>
+
+<h2>What exists (reference setups)</h2>
+<div class="grid">
+<div class="card"><h3><a href="https://tailwindcss.com/docs/adding-custom-styles">Tailwind v4 docs</a></h3><span class="tag">Direct</span><div class="bar"><i style="width:100%"></i></div>Rules for <code>@theme</code>, <code>@layer</code>, <code>@utility</code>, <code>@custom-variant</code>. Alive: no evidence found.</div>
+<div class="card"><h3><a href="https://ui.shadcn.com/docs/theming">shadcn/ui theming</a></h3><span class="tag">Direct</span><div class="bar"><i style="width:100%"></i></div>Variables in <code>:root</code>/<code>.dark</code>, mapped by <code>@theme inline</code>.</div>
+<div class="card"><h3><a href="https://cva.style/docs/getting-started/variants">cva</a></h3><span class="tag">Direct</span><div class="bar"><i style="width:90%"></i></div>Variants, defaults, compound variants.</div>
+<div class="card"><h3><a href="https://github.com/tailwindlabs/prettier-plugin-tailwindcss">prettier-plugin-tailwindcss</a></h3><span class="tag">Direct</span><div class="bar"><i style="width:85%"></i></div>Class sorting; <code>tailwindStylesheet</code> for v4.</div>
+<div class="card"><h3><a href="https://blog.railway.com/p/twin-macro-tailwind-migration">Railway migration</a></h3><span class="tag">Process</span><div class="bar"><i style="width:60%"></i></div>400+ components, about 30 PRs, outside-in, codemod.</div>
+<div class="card"><h3><a href="https://dev.to/nejremeslnici/migrating-tachyons-to-tailwind-css-iii-learnings-57d">Tachyons to Tailwind</a></h3><span class="tag">Process</span><div class="bar"><i style="width:60%"></i></div>Gradual, one CSS property per pass, no visual regression tests.</div>
+</div>
+
+<h2>Container sizes: where 800 px falls</h2>
+<svg viewBox="0 0 760 90" role="img" aria-label="Container size scale">
+<line x1="20" y1="45" x2="740" y2="45" stroke="#5b6270" stroke-width="2"/>
+<g font-size="12" text-anchor="middle">
+<circle cx="120" cy="45" r="5" fill="#2f6fed"/><text x="120" y="30">@md 448px</text>
+<circle cx="330" cy="45" r="5" fill="#2f6fed"/><text x="330" y="30">@3xl 768px</text>
+<circle cx="400" cy="45" r="6" fill="#d33"/><text x="400" y="72">old 800px: no match</text>
+<circle cx="460" cy="45" r="5" fill="#2f6fed"/><text x="460" y="30">@4xl 896px</text>
+</g></svg>
+<p>Add a name with <code>--container-*</code> in <code>@theme</code>, or use <code>@min-[800px]</code> for a one-off. Source: <a href="https://tailwindcss.com/docs/responsive-design">responsive design</a>.</p>
+
+<h2>Gaps</h2>
+<ul>
+<li><b>Unlayered old CSS beats utilities.</b> Workarounds: <code>!</code>, global important, or a layer ordered first. — <a href="https://discourse.roots.io/t/global-styles-inline-css-takes-precedence-over-tailwind-styles/29235">Roots forum</a></li>
+<li><b>v4 default drift:</b> border color is <code>currentColor</code>, buttons use <code>cursor: default</code>, dialog margins reset. — <a href="https://tailwindcss.com/docs/upgrade-guide">upgrade guide</a></li>
+<li><b>Scanner is plain text.</b> Interpolated class names are missed; CSS files are not scanned. — <a href="https://tailwindcss.com/docs/detecting-classes-in-source-files">detecting classes</a></li>
+<li><b>Separate stylesheets lose theme access.</b> CSS modules need <code>@reference</code>; Tailwind does not recommend them. — <a href="https://tailwindcss.com/docs/compatibility">compatibility</a></li>
+<li><b>Content-sized containers collapse</b> under inline-size containment. — <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/container-type">MDN</a></li>
+<li><b>No evidence found</b> for how teams style xterm.js, SVG connectors or scrollbars, or for the Electron Chromium version.</li>
+</ul>
+
+<h2>Best practices</h2>
+<div class="grid">
+<div class="card"><h3>Utilities first</h3>Plain CSS is fine for the rest. <a href="https://tailwindcss.com/docs/adding-custom-styles">source</a></div>
+<div class="card"><h3>Tokens: <code>@theme inline</code></h3>Raw values in <code>:root</code>/<code>.dark</code>, mapped in <code>@theme inline</code>. <a href="https://ui.shadcn.com/docs/theming">source</a></div>
+<div class="card"><h3>Name your containers</h3><code>@container/main</code> and <code>@sm/main:</code>. Give them a stretching width. <a href="https://tailwindcss.com/docs/responsive-design">source</a></div>
+<div class="card"><h3>Layer the leftovers</h3>Named layer below utilities; declare order first. <a href="https://discourse.roots.io/t/global-styles-inline-css-takes-precedence-over-tailwind-styles/29235">source</a></div>
+<div class="card"><h3>Component over class</h3>Share across files with a React component. <a href="https://tailwindcss.com/docs/styling-with-utility-classes">source</a></div>
+<div class="card"><h3><code>var()</code> over <code>@apply</code></h3>Use <code>@reference</code> only when needed. <a href="https://tailwindcss.com/docs/compatibility">source</a></div>
+<div class="card"><h3>Full class names</h3>Lookup maps; <code>@source inline()</code>. <a href="https://tailwindcss.com/docs/detecting-classes-in-source-files">source</a></div>
+<div class="card"><h3>Small PRs, outside-in</h3>Pages first, core components last. <a href="https://blog.railway.com/p/twin-macro-tailwind-migration">source</a></div>
+<div class="card"><h3>Dark mode attribute</h3><code>@custom-variant dark</code> with <code>:where()</code>. <a href="https://tailwindcss.com/docs/dark-mode">source</a></div>
+</div>
+
+<h2>Ideas to consider</h2>
+<ul>
+<li>One <code>legacy</code> layer below utilities, deleted file by file.</li>
+<li>Map color variables through <code>@theme inline</code> so JSX uses <code>bg-surface</code>.</li>
+<li>Replace 800 px with a named <code>--container-*</code> size.</li>
+<li><span class="own">(own idea)</span> Keep xterm, SVG connectors and scrollbars as plain CSS in a layer, hooked by <code>data-slot</code> or a class.</li>
+<li><span class="own">(own idea)</span> Before and after screenshots per screen, not a strict test.</li>
+<li><span class="own">(own idea)</span> List container names in DESIGN.md.</li>
+<li><span class="own">(own idea)</span> Smoke-test dark mode on the Electron build.</li>
+</ul>
+
+<h2>Questions for the plan</h2>
+<div class="grid">
+<div class="card"><h3>Is leftover CSS unlayered, and may it be wrapped?</h3>Unlayered CSS silently beats utilities.<div class="opts"><div class="opt">Wrap in <code>legacy</code> layer</div><div class="opt">Convert file by file first</div><div class="opt">Use <code>!</code></div></div></div>
+<div class="card"><h3>Where do per-screen files end?</h3><div class="opts"><div class="opt">A: convert all but widgets, keyframes, connectors</div><div class="opt">B: keep complex CSS in a layer</div><div class="opt">C: convert only files touched</div></div></div>
+<div class="card"><h3>Allow <code>@apply</code>?</h3><div class="opts"><div class="opt">In a layer only</div><div class="opt">Forbid; components and cva</div><div class="opt">Allow freely</div></div></div>
+<div class="card"><h3>What names replace 800 px?</h3><div class="opts"><div class="opt">Defaults</div><div class="opt">Custom <code>--container-*</code></div><div class="opt"><code>@min-[800px]</code></div></div></div>
+<div class="card"><h3>Which element is the container?</h3>A content-sized container collapses.<div class="opts"><div class="opt"><code>@container/main</code> on content pane, stretching</div><div class="opt">On the app shell</div></div></div>
+<div class="card"><h3>Which theme mechanism?</h3><div class="opts"><div class="opt"><code>@theme inline</code> + <code>@custom-variant dark</code></div><div class="opt">Plain <code>@theme</code></div><div class="opt">Spike both</div></div></div>
+<div class="card warn"><h3>Open, to test (unverified)</h3>One search summary claimed <code>@theme inline</code> with a data-attribute variant fails to switch colors. No fetched page confirms it. Test it in the app.</div>
+<div class="card"><h3>Which Chromium does Electron ship?</h3>Tailwind v4 needs Chrome 111+. No evidence found.<div class="opts"><div class="opt">Confirm and note</div><div class="opt">Pin Electron</div></div></div>
+<div class="card"><h3>Any CSS modules or separate <code>@apply</code> files?</h3><div class="opts"><div class="opt">Switch to <code>var()</code></div><div class="opt">Add <code>@reference</code></div><div class="opt">Merge into main CSS</div></div></div>
+<div class="card"><h3>Tailwind-aware Prettier?</h3><div class="opts"><div class="opt">Add <code>tailwindStylesheet</code> + <code>["cn","cva"]</code>, test</div><div class="opt">Skip sorting</div></div></div>
+</div>
+
+<h2>Suspect pages</h2><p>none</p>
+</main></body></html>

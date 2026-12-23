@@ -25,6 +25,8 @@
   "devDependencies": {
     "@ls-lint/ls-lint": "2.3.2",
     "@types/node": "^22.19.0",
+    "eslint-plugin-better-tailwindcss": "4.12.0",
+    "jsdom": "^31.3.0",
     "oxc-parser": "0.162.0",
     "oxlint": "1.97.0",
     "typescript": "^7.0.2",

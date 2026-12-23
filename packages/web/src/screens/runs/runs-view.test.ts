@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { statusesIn } from '../../../test/markup.ts'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
 import { agentChip, agentLogRows, banners, confidenceTag, connectionStatus, emptyMessage, groupChip, logBlocks, logRunChip, nextStatus, NO_STATE, otherRows, rowFigures, runCard, runChip, tabPress, titleParts } from './runs-view.ts'
 import { RunsList } from './list/RunsList.tsx'
@@ -255,7 +256,7 @@ describe('empty messages', () => {
     const bare = withFiles({ '.openaflow/': '' })
     const listed = listRuns({ generatedAt: 0, gh: 'ok', repos: [bare] }, 0)
     const html = renderToStaticMarkup(createElement(RunsList, { runs: listed, selected: undefined, repos: [bare] }))
-    expect(html).toContain('<span class="status s-you">needs init</span>')
+    expect(statusesIn(html)).toEqual([{ word: 'needs init', tone: 's-you' }])
     expect(html).toContain('aria-label="chess-web needs init"')
     // A run with no reason (its repo not read yet): today's chip and card.
     expect(runChip('unsupported')).toEqual({ cls: 's-you', label: 'update pod' })

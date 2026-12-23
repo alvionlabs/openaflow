@@ -1,9 +1,6 @@
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
-import { ConfirmModal } from '../../../components/ConfirmModal.tsx'
 import { REMOVE_ERRORS, REMOVE_ITEM, confirmView, createRemoveFlow, hashAfterRemove, moreName, navigateAfterRemove, removeTarget, repoOfRun, type Post, type RemoveState, type RemoveTarget } from './remove-flow.ts'
 
 const A: RemoveTarget = { repoId: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', alsoClaimed: false, runs: 2, returnTo: 'run-menu-trigger' }
@@ -217,18 +214,6 @@ describe('modal view', () => {
     const v = confirmView({ kind: 'removing', seq: 2, target: A })!
     expect(v.busy).toBe(true)
     expect(v.status).toBe('Removing…')
-  })
-
-  it('renders as the shared modal: a dialog named by its heading, the path as the Folder detail, Cancel then a danger Remove', () => {
-    const html = renderToStaticMarkup(createElement(ConfirmModal, { ...confirmView({ kind: 'confirm', seq: 1, target: A })!, onConfirm: () => {}, onCancel: () => {} }))
-    expect(html).toMatch(/^<dialog[^>]*class="modal confirm-modal"/)
-    expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map((m) => [m[1], m[2]])).toEqual([['Folder', A.path]])
-    expect(html).not.toMatch(/runs? leaves? the sidebar/)
-    const buttons = [...html.matchAll(/<button class="([^"]*)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[1]])
-    expect(buttons).toEqual([
-      ['Cancel', 'btn quiet'],
-      ['Remove', 'btn danger'],
-    ])
   })
 })
 

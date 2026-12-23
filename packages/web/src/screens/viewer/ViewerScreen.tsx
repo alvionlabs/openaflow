@@ -1,12 +1,16 @@
-// The viewer screen (file-viewer, look pick 2 a): a top bar with the back link and Open in browser, a 200 px rail
-// of the run's files, and the open file in a sandboxed frame, full window with no sidebar. The page never reads the
-// frame, so a navigation inside it changes neither the hash nor the rail.
+// The viewer screen (file-viewer, look pick 2 a): a top bar with the back link and Open in browser, the run's
+// files (ViewerFiles), and the open file in a sandboxed frame, full window with no sidebar. The page never reads the
+// frame, so a navigation inside it changes neither the hash nor the list.
+// Two forms, by the page's own width. Wide: the list beside the frame, and the screen is exactly as high as the window.
+// Narrow, below `@3xl/app`: a dropdown above the frame, and the page scrolls down.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Board, RunSummary } from '@openaflow/model'
-import { terminalBridge } from '../../desktop-bridge.ts'
+import { openViewFile, terminalBridge } from '../../desktop-bridge.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
-import { Icon } from '../../theme/icons.tsx'
+import { ChevronLeft, ExternalLink } from 'lucide-react'
+import { Button, buttonVariants } from '../../components/ui/Button.tsx'
+import { cn } from '../../components/ui/cn.ts'
 import { viewLink } from '../../view-client.ts'
 import { TopBanners } from '../runs/header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from '../runs/header/host-banner.ts'
@@ -24,73 +28,103 @@ import {
   TRY_AGAIN,
   viewerView,
   type LinkAnswer,
-  type RailGroup,
   type Viewer,
 } from './viewer-view.ts'
-import './viewer.css'
+import { ViewerFiles } from './ViewerFiles.tsx'
 
-type ViewProps = { viewer: Viewer; onRetry: () => void; onOpen: () => void }
+/** The narrowest wide form, in px: `@3xl/app`, the size in the layout classes below. */
+const WIDE_FROM = 768
 
-function Rail({ rail }: { rail: RailGroup[] }) {
-  if (rail.length === 0) return null
+/**
+ * Whether `ref`'s element, the `app` container, is too narrow for the wide form. The layout classes ask the same
+ * element, so the form and the layout switch together. It counts as wide until the first measure, and always where
+ * there is no `ResizeObserver`. The two forms can't take turns: only the narrow one scrolls the page, and a scroll bar
+ * makes the page narrower still.
+ */
+function useNarrow(ref: RefObject<HTMLElement | null>): boolean {
+  const [narrow, setNarrow] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = (width: number) => {
+      // Not laid out: no measure.
+      if (width > 0) setNarrow(width < WIDE_FROM)
+    }
+    // At once, so a narrow page never paints the list first.
+    measure(el.getBoundingClientRect().width)
+    const observer = new ResizeObserver((entries) => {
+      for (const e of entries) measure(e.contentRect.width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref])
+  return narrow
+}
+
+type ViewProps = { viewer: Viewer; onRetry: () => void; onOpen: () => void; banners?: ReactNode }
+
+/** The screen from its view-model alone, so tests render it. */
+export function ViewerScreenView({ viewer, onRetry, onOpen, banners }: ViewProps) {
+  const appRef = useRef<HTMLDivElement>(null)
+  const narrow = useNarrow(appRef)
   return (
-    <nav className="viewer-rail" aria-label="Files">
-      {rail.map((g) => (
-        <section key={g.heading} className="viewer-group">
-          <h2 className="viewer-heading">{g.heading}</h2>
-          <ul>
-            {g.rows.map((r) => (
-              <li key={r.path}>
-                <a href={r.href} title={r.path} {...(r.current ? { 'aria-current': 'page' as const } : {})}>
-                  {r.name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </nav>
+    <div ref={appRef} className="@container/app">
+      <div className="flex min-h-dvh min-w-0 flex-col @3xl/app:h-dvh">
+        {banners}
+        {viewer.kind === 'loading' ? <p className="p-4 text-muted-foreground">{LOADING}</p> : <ViewerParts viewer={viewer} narrow={narrow} onRetry={onRetry} onOpen={onOpen} />}
+      </div>
+    </div>
   )
 }
 
-/** The screen from its view-model alone, so tests render it. */
-export function ViewerScreenView({ viewer, onRetry, onOpen }: ViewProps) {
-  if (viewer.kind === 'loading') return <p className="viewer-note muted">{LOADING}</p>
+type PartsProps = { viewer: Exclude<Viewer, { kind: 'loading' }>; narrow: boolean; onRetry: () => void; onOpen: () => void }
+
+/** The top bar, the files, and the frame or a line in its place. A change of form keeps the frame, which would load again. */
+function ViewerParts({ viewer, narrow, onRetry, onOpen }: PartsProps) {
   const ready = viewer.kind === 'ready' ? viewer : undefined
   return (
     <>
-      <header className="viewer-bar">
-        <a className="btn sm ghost lead viewer-back" href={viewer.back.href}>
-          <Icon name="back" />
-          {viewer.back.label}
+      <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
+        {/* The run's name may be long, so it gives way to the button. */}
+        <a className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 shrink rounded-lg no-underline')} href={viewer.back.href}>
+          <ChevronLeft data-icon="inline-start" className="size-4" />
+          <span className="truncate">{viewer.back.label}</span>
         </a>
         {ready && (
-          <button type="button" className="btn sm lead" disabled={ready.frame === undefined} onClick={onOpen}>
-            <Icon name="external" />
+          <Button variant="outline" size="sm" disabled={ready.frame === undefined} onClick={onOpen}>
+            <ExternalLink data-icon="inline-start" />
             {OPEN_IN_BROWSER}
-          </button>
+          </Button>
         )}
       </header>
-      <div className="viewer-body">
-        {viewer.kind !== 'gone' && <Rail rail={viewer.rail} />}
-        <div className="viewer-main">
+      <div className="flex min-h-0 flex-auto flex-col @3xl/app:flex-row">
+        {viewer.kind !== 'gone' && <ViewerFiles rail={viewer.rail} narrow={narrow} />}
+        <div className="flex min-w-0 flex-auto">
           {viewer.kind === 'gone' ? (
-            <p className="viewer-note">{GONE}</p>
+            <p className="p-4">{GONE}</p>
           ) : viewer.kind === 'not-in-run' ? (
-            <p className="viewer-note">{NOT_IN_RUN}</p>
+            <p className="p-4">{NOT_IN_RUN}</p>
           ) : viewer.frame !== undefined ? (
-            <iframe key={viewer.frame} className="viewer-frame" src={viewer.frame} sandbox={FRAME_SANDBOX} referrerPolicy={FRAME_REFERRER} title={viewer.title} />
+            // Narrow, the page scrolls, so the frame takes its height from the window: at least 80% of it.
+            <iframe
+              key={viewer.frame}
+              className="w-full flex-auto @max-3xl/app:min-h-[80vh]"
+              src={viewer.frame}
+              sandbox={FRAME_SANDBOX}
+              referrerPolicy={FRAME_REFERRER}
+              title={viewer.title}
+            />
           ) : viewer.error ? (
-            <div className="viewer-note">
-              <p>{viewer.error.message}</p>
+            <div className="p-4">
+              <p className="mb-3">{viewer.error.message}</p>
               {viewer.error.retry && (
-                <button type="button" className="btn sm" onClick={onRetry}>
+                <Button variant="outline" size="sm" onClick={onRetry}>
                   {TRY_AGAIN}
-                </button>
+                </Button>
               )}
             </div>
           ) : (
-            <p className="viewer-note muted">{LOADING}</p>
+            <p className="p-4 text-muted-foreground">{LOADING}</p>
           )}
         </div>
       </div>
@@ -145,14 +179,13 @@ export function ViewerScreen({ board, run, repoId, plan, file, reloadFlag, linkE
     setTries((n) => n + 1)
   }
   const onOpen = () => {
-    if (viewer.kind === 'ready' && viewer.frame !== undefined) window.open(openUrl(viewer.frame, window.location.origin), '_blank', 'noopener,noreferrer')
+    if (viewer.kind === 'ready' && viewer.frame !== undefined) openViewFile(openUrl(viewer.frame, window.location.origin))
   }
 
   return (
-    <div className="viewer">
-      <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
-      <ViewerScreenView viewer={viewer} onRetry={onRetry} onOpen={onOpen} />
+    <>
+      <ViewerScreenView viewer={viewer} onRetry={onRetry} onOpen={onOpen} banners={<TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />} />
       {quitting !== undefined && <QuitOverlay count={quitting} />}
-    </div>
+    </>
   )
 }

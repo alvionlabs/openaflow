@@ -10,7 +10,7 @@ export type Segment = 'done' | 'current' | 'rest'
 /** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; empty for a repo row, whose title is the repo. */
 export type RunHeader = { title: string; meta: string; segments: Segment[]; wave?: string }
 
-/** The SVG mark of each state (names in theme/icons.tsx). */
+/** The SVG mark of each state (Flow.tsx maps each to a Lucide icon). */
 export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
 /** `optional`: a step that only runs if an earlier one fails (Fix pass); the line into it is dashed. */
 export type FlowStep = { key: string; label: string; detail: string; state: StepState; word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
@@ -218,7 +218,7 @@ const RAN = new Set<StepState>(['done', 'live', 'you', 'blocked'])
  * The flow's path. The main path runs through every step but the optional ones, in order (a fix run's
  * Engineer → Round 1 → Round 2 → PR, the real order of events): down inside a column, across to a later
  * one. An optional step is a dashed detour from its review step into it and on to the next main step.
- * Walked (drawn in --fg): the main path up to and into the current step (all of it when none is
+ * Walked (drawn in the text color): the main path up to and into the current step (all of it when none is
  * current; only up to the review step while the fix pass runs); a detour only once its step ran.
  */
 export function flowEdges(columns: FlowColumn[]): FlowEdge[] {

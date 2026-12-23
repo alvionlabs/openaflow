@@ -55,16 +55,16 @@ async function workflowDir(h: Harness): Promise<string> {
 // --- The page ---
 
 /** What xterm draws, as text with its rows run together. */
-const screen = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.term:not(.saved) .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
-const terminalTab = (page: Page) => page.locator('.main > .tabs button.tab', { hasText: 'Terminal' })
+const screen = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-slot="term"]:not([data-saved]) .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
+const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 
 /** The repo's page with its Terminal tab open. A restart is a new origin, so the stored open tab is gone. */
 async function openTerminalTab(h: Harness, w: LifeWorld, repoId: string): Promise<void> {
   await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
   await h.page.evaluate((id) => (location.hash = `#/${id}`), repoId)
   await lifeUntil('the Terminal tab', async () => (await terminalTab(h.page).count()) === 1, 30_000, w)
-  if ((await terminalTab(h.page).getAttribute('aria-expanded')) !== 'true') await terminalTab(h.page).click()
-  await lifeUntil('the Terminal tab, open', async () => (await terminalTab(h.page).getAttribute('aria-expanded')) === 'true', 15_000, w)
+  if ((await terminalTab(h.page).getAttribute('aria-selected')) !== 'true') await terminalTab(h.page).click()
+  await lifeUntil('the Terminal tab, open', async () => (await terminalTab(h.page).getAttribute('aria-selected')) === 'true', 15_000, w)
 }
 
 /** Runs `check` on a new world, and always ends the fake's processes and the folders. */
@@ -166,18 +166,18 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         await lifeUntil('resume ok on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'ok', 30_000, w)
         await openTerminalTab(h, w, repo.id)
 
-        const bar = h.page.locator('.stop-bar')
+        const bar = h.page.locator('[data-slot="stop-bar"]')
         await lifeUntil('the stop bar with Resume', async () => (await bar.getByRole('button', { name: 'Resume' }).count()) === 1, 30_000, w)
         expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Resume', 'Dismiss'])
         // Under the bar: the saved screen, faded, with the fake's own output.
-        const saved = h.page.locator('.term.faded.saved')
+        const saved = h.page.locator('[data-slot="term"][data-faded][data-saved]')
         await lifeUntil('the saved screen', async () => (await saved.count()) === 1 && (await saved.innerText()).includes('life-claude args:'), 30_000, w)
 
         await bar.getByRole('button', { name: 'Resume' }).click()
         await lifeUntil('the resumed fake in xterm', async () => (await screen(h.page)).includes('"--resume"'), 30_000, w)
         await lifeUntil('the stop bar gone', async () => (await bar.count()) === 0, 15_000, w)
         // Live: keys reach the session and its answer shows.
-        await h.page.locator('.term').first().click()
+        await h.page.locator('[data-slot="term"]').first().click()
         await h.page.keyboard.type('again')
         await h.page.keyboard.press('Enter')
         await lifeUntil('the echo', async () => (await screen(h.page)).includes('got:again'), 15_000, w)
@@ -196,8 +196,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         await lifeUntil('no conversation on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'no conversation', 15_000, w)
         expect(await postAction(h, 'resume-session', { repoId, marker })).toEqual({ status: 409, body: { error: "can't resume: no conversation" } })
         await openTerminalTab(h, w, repoId)
-        const bar = h.page.locator('.stop-bar')
-        await lifeUntil("Can't resume on the stop bar", async () => (await bar.locator('.status').innerText()) === "Can't resume", 15_000, w)
+        const bar = h.page.locator('[data-slot="stop-bar"]')
+        await lifeUntil("Can't resume on the stop bar", async () => (await bar.locator('[data-slot="status"]').innerText()) === "Can't resume", 15_000, w)
         expect(await bar.innerText()).toContain('The session file is gone.')
         expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Dismiss'])
         expect(lifeStarts(w)).toHaveLength(1)
@@ -211,7 +211,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)
         await lifeUntil('the host', async () => ((await testHooks(h).hostPid()) ?? 0) > 0, 30_000, w)
         const host = (await testHooks(h).hostPid())!
-        const banner = h.page.locator('.host-banner')
+        const banner = h.page.getByRole('status').filter({ hasText: 'Terminals are not responding.' })
         expect(await banner.count()).toBe(0)
         killOurs(h, host, 'SIGSTOP')
         try {

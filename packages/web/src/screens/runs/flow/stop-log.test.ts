@@ -1,11 +1,14 @@
+// @vitest-environment jsdom
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { MergeResult, ResumeResult } from '@openaflow/model'
+import { buildRepoModel, type BoardRepo, type MergeResult, type ResumeResult, type RunSummary } from '@openaflow/model'
+import { renderDom } from '../../../../test/dom.ts'
 import type { ActionReply } from '../../../actions-client.ts'
 import { createMergeFlow, type Post } from '../repo-actions/merge-flow.ts'
 import type { NextItem } from './next-step.ts'
 import { NOT_LOGGED, createResumeFlow, startedText } from '../repo-actions/resume-flow.ts'
+import { NextStepCard } from './NextStepCard.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { ReplyPanel } from '../waiting/ReplyPanel.tsx'
 import { EMPTY_LOG, FOCUS_PRIMARY, SEND_HOLD_MS, cardPanel, holdEndsIn, logCard, logHoldEnd, FOCUS_TITLE, focusAfterMerge, logMerged, logRunState, logSent, stopView, type StopLog } from './stop-log.ts'
@@ -218,6 +221,16 @@ describe('stop log', () => {
     expect(waiting).toContain('PR #78 merged.')
   })
 
+  it('the card gives the list its place', () => {
+    const items = stopView(logMerged(EMPTY_LOG, 78, AT_1203), replyCard('continue')).items
+    const dom = renderDom(createElement(StopList, { items }))
+    const classes = () => dom.getByRole('list', { name: 'What happened' }).className.split(' ')
+    const own = classes()
+    // The list's own classes stay, and the card's come after them.
+    dom.rerender(createElement(StopList, { items, className: 'mt-4 max-w-prose' }))
+    expect(classes()).toEqual([...own, 'mt-4', 'max-w-prose'])
+  })
+
   it('a started send hides its button until the run moves on', () => {
     const card = replyCard('continue')
     const from = { state: 'needs-you', card } as const
@@ -304,5 +317,48 @@ describe('stop log', () => {
     expect(() => focusAfterMerge(root(null, null), fell)).not.toThrow()
     // A disabled button never counts.
     expect(FOCUS_PRIMARY).toMatch(/:not\(:disabled\)/)
+
+    // On the page, both are found by their hooks, whatever classes they have.
+    const repo: BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' }), agents: [], prs: [], claims: [] }
+    const run: RunSummary = { repoId: 'r', repo: 'r', plan: 'alpha', where: '', state: 'needs-you' }
+    const dom = renderDom(createElement(NextStepCard, { repo, run, card: mergeCard(78) }))
+    for (const el of dom.container.querySelectorAll('[class]')) el.removeAttribute('class')
+    const merge = dom.getByRole('button', { name: 'Merge' })
+    const land = () => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      focusAfterMerge(dom.container.querySelector('section'), document)
+      return document.activeElement
+    }
+    expect(land()).toBe(merge)
+    merge.setAttribute('disabled', '')
+    expect(land()).toBe(dom.getByRole('heading', { name: 'Merge PR #78' }))
+  })
+
+  it('focus after a merge reaches the card\'s primary button', () => {
+    const repo: BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' }), agents: [], prs: [], claims: [] }
+    const run: RunSummary = { repoId: 'r', repo: 'r', plan: 'alpha', where: '', state: 'needs-you' }
+    const dom = renderDom(createElement(NextStepCard, { repo, run, card: mergeCard(78) }))
+    const merge = dom.getByRole('button', { name: 'Merge' })
+    const card = dom.container.querySelector('section')
+    // The selector itself finds the stock Button: no map in between.
+    expect(card!.querySelector(FOCUS_PRIMARY)).toBe(merge)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(document.activeElement).toBe(document.body)
+    focusAfterMerge(dom.container.querySelector('section'), document)
+    expect(document.activeElement).toBe(merge)
+    // Turned off, it never takes focus: the title does.
+    merge.setAttribute('disabled', '')
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    focusAfterMerge(dom.container.querySelector('section'), document)
+    expect(document.activeElement).toBe(dom.getByRole('heading', { name: 'Merge PR #78' }))
+  })
+
+  it('focus after a merge reaches Continue, once the Board moved the card on to the reply', () => {
+    const repo: BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' }), agents: [], prs: [], claims: [] }
+    const run: RunSummary = { repoId: 'r', repo: 'r', plan: 'alpha', where: '', state: 'needs-you' }
+    const dom = renderDom(createElement(NextStepCard, { repo, run, card: replyCard('continue') }))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    focusAfterMerge(dom.container.querySelector('section'), document)
+    expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Continue' }))
   })
 })

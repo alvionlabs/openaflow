@@ -42,15 +42,6 @@ const CHIPS: Record<CardState, Chip> = {
 
 export const cardChip = (s: CardState): Chip => CHIPS[s]
 
-/** The card edge class for each state; waiting keeps the default edge. */
-export const CARD_EDGE: Record<CardState, string> = {
-  'needs-you': 'k-you',
-  running: 'k-run',
-  waiting: '',
-  blocked: 'k-bad',
-  merged: 'k-ok',
-}
-
 const META_MAX = 60
 const cut = (s: string) => (s.length > META_MAX ? `${s.slice(0, META_MAX - 1)}…` : s)
 

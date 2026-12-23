@@ -1,108 +1,127 @@
 /*
- * Design tokens from the plan's ## Look (pod-docs/plans/calm-dashboard.md) and
- * the draft pod-docs/design-drafts/calm-dashboard-look-3.html. Palette values
- * are the Look's, as written.
+ * The theme's values: Calm black (plan shadcn-look, ## Look, pick 1 a). shadcn's own names carry our palette, with
+ * each color as a plain #rrggbb. index.css gives these names to Tailwind.
  *
- * Dark is the default: the boot script in index.html sets data-theme="dark"
- * when nothing usable is stored, and nothing for System, which leaves the
- * media query to decide. :root holds the light values so System on a light OS
- * reads light.
+ * Dark is the default: the boot script in index.html sets data-theme="dark" when nothing usable is stored, and nothing
+ * for System, which leaves the media query to decide. :root holds the light values, so System on a light OS reads
+ * light. Both dark blocks hold the same values.
  *
- * --faint is never text (it fails 4.5:1): icons and rules only. The status
- * colours (--blocked --needs-you --running --ready --idle) colour dots, the
- * check of a finished step, and nothing else. --danger is the red text and fill
- * for actions that take something away (Remove repo): the blocked red in dark, and
- * darker in light so it stays 4.5:1 on its own hover tint. --danger-fg is the label
- * on a --danger fill. --focus is the focus ring and
- * link hover. --shadow is the menu's shadow, the only shadow on the page.
+ * Fills, not borders, mark a group. Four steps from the page up:
+ *   --background   the page.
+ *   --card         the fill: the sidebar, cards, flow steps, the Next step card, Log blocks, the menu panel, the
+ *                  Select list, and the dialog's details box. --popover is the same value.
+ *   --secondary    the raised fill: the selected card, a pressed or open toggle, the theme segment that is on.
+ *                  --muted is the same value. The class is bg-raised.
+ *   --accent       the hover, and the menu item that has keyboard focus. The class is bg-hover.
+ * --border is the thin border of a box. --line is stronger: the flow's lines, and the terminal's selection.
+ * --ring is the blue focus ring, also the terminal's cursor and the link hover.
+ * --destructive is red text and red tints. --destructive-solid is the solid red button, with white text.
+ *
+ * Scripts read some values outside the CSS, so these stay plain #rrggbb: the terminal's --card, --foreground, --ring,
+ * and --line (terminal-theme.ts), and the tray dot's dark --needs-you (desktop's make-tray-icons.ts).
  */
 :root {
   color-scheme: light;
 
-  --bg: #ffffff;
-  --surface: #fafafa;
-  --hover: #f2f2f2;
-  --border: #eaeaea;
-  --border-strong: #d4d4d4;
-  --fg: #171717;
-  --muted: #666666;
-  --faint: #8f8f8f;
-  --primary-bg: #171717;
-  --primary-fg: #ffffff;
-  --focus: #0068d6;
+  --background: #ffffff;
+  --foreground: #171717;
+  --card: #f5f5f5;
+  --card-foreground: #171717;
+  --popover: #f5f5f5;
+  --popover-foreground: #171717;
+  --primary: #171717;
+  --primary-foreground: #ffffff;
+  --secondary: #ebebeb;
+  --secondary-foreground: #171717;
+  --muted: #ebebeb;
+  --muted-foreground: #636363;
+  --accent: #e8e8e8;
+  --accent-foreground: #171717;
+  /* Not the stock #e7000b: that is about 4.38:1 on the fill, and the menu panel is the fill now. */
+  --destructive: #c10007;
+  --border: #e2e2e2;
+  --input: #e2e2e2;
+  --ring: #0068d6;
+
+  /* Our own: a line that must stand out more than a border (border-line). */
+  --line: #d4d4d4;
+  /* One red in both themes: white on the dark --destructive is about 2.9:1, on this about 5.2:1. */
+  --destructive-solid: #d0262f;
+
+  /* Our own: the status colors. They color dots and marks, never text. */
   --blocked: #d0262f;
-  --danger: #b81d25;
-  --danger-fg: #ffffff;
   --needs-you: #b25d00;
   --running: #0068d6;
   --ready: #1a8a45;
   --idle: #7d7d7d;
-  --shadow: rgb(0 0 0 / 0.08);
 
   --font: "Geist", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  /* Type sizes. 1rem = 16px; nothing goes below 12px. */
-  --size-micro: 0.75rem; /* 12px: small labels, counts, captions */
-  --size-small: 0.8125rem; /* 13px: mono text, paths, commands, numbers */
-  --size-dense: 0.875rem; /* 14px: secondary text, button labels, inputs */
-  --size-body: 1rem; /* 16px: body text */
-  --size-title: 1.125rem; /* 18px: bar titles */
-  --size-h2: 1.375rem; /* 22px */
-  --size-h1: 2.25rem; /* 36px */
-
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-pill: 999px;
+  /* Corners: Nova's scale from one value. index.css makes the sizes from it. */
+  --radius: 0.625rem; /* 10px */
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --bg: #000000;
-    --surface: #0a0a0a;
-    --hover: #1a1a1a;
+    --background: #000000;
+    --foreground: #ededed;
+    --card: #0f0f0f;
+    --card-foreground: #ededed;
+    --popover: #0f0f0f;
+    --popover-foreground: #ededed;
+    --primary: #ededed;
+    --primary-foreground: #0a0a0a;
+    --secondary: #1a1a1a;
+    --secondary-foreground: #ededed;
+    --muted: #1a1a1a;
+    --muted-foreground: #a1a1a1;
+    --accent: #202020;
+    --accent-foreground: #ededed;
+    --destructive: #ff6467;
     --border: #262626;
-    --border-strong: #3a3a3a;
-    --fg: #ededed;
-    --muted: #a1a1a1;
-    --faint: #6e6e6e;
-    --primary-bg: #ededed;
-    --primary-fg: #0a0a0a;
-    --focus: #52a8ff;
+    --input: #262626;
+    --ring: #52a8ff;
+
+    --line: #404040;
+
     --blocked: #ff5f5f;
-    --danger: #ff5f5f;
-    --danger-fg: #0a0a0a;
     --needs-you: #f5a623;
     --running: #52a8ff;
     --ready: #3ecf72;
     --idle: #8f8f8f;
-    --shadow: rgb(0 0 0 / 0.4);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #000000;
-  --surface: #0a0a0a;
-  --hover: #1a1a1a;
+  --background: #000000;
+  --foreground: #ededed;
+  --card: #0f0f0f;
+  --card-foreground: #ededed;
+  --popover: #0f0f0f;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #ededed;
+  --muted: #1a1a1a;
+  --muted-foreground: #a1a1a1;
+  --accent: #202020;
+  --accent-foreground: #ededed;
+  --destructive: #ff6467;
   --border: #262626;
-  --border-strong: #3a3a3a;
-  --fg: #ededed;
-  --muted: #a1a1a1;
-  --faint: #6e6e6e;
-  --primary-bg: #ededed;
-  --primary-fg: #0a0a0a;
-  --focus: #52a8ff;
+  --input: #262626;
+  --ring: #52a8ff;
+
+  --line: #404040;
+
   --blocked: #ff5f5f;
-  --danger: #ff5f5f;
-  --danger-fg: #0a0a0a;
   --needs-you: #f5a623;
   --running: #52a8ff;
   --ready: #3ecf72;
   --idle: #8f8f8f;
-  --shadow: rgb(0 0 0 / 0.4);
 }

@@ -2,16 +2,21 @@
 // desktop app. The rules are in add-repo-flow.ts; this file only wires them. The opener (screen 1's sidebar)
 // puts focus back on its button after `onClose`, so `onClose` runs only once the modal has left the page and the
 // page is no longer inert.
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Folder } from 'lucide-react'
 import { postAction } from '../../../actions-client.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import { postRepo } from '../../../add-repo-client.ts'
 import { Modal } from '../../../components/Modal.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
+import { Facts } from '../../../components/Facts.tsx'
+import { FieldError } from '../../../components/FieldError.tsx'
+import { Button } from '../../../components/ui/Button.tsx'
+import { DialogFooter } from '../../../components/ui/Dialog.tsx'
+import { Input } from '../../../components/ui/Input.tsx'
+import { Label } from '../../../components/ui/Label.tsx'
 import { folderBridge } from '../../../desktop-bridge.ts'
-import { Icon } from '../../../theme/icons.tsx'
 import { canAdd, createAddRepoFlow, pathHint, type AddRepoFlow, type AddRepoState } from './add-repo-flow.ts'
-import './add-repo-dialog.css'
 
 /** `repoPaths` is kept for the opener; the modal doesn't use it. */
 type Props = { repoPaths: string[]; onClose: () => void }
@@ -38,18 +43,15 @@ type FormProps = { state: Extract<AddRepoState, { kind: 'form' }>; flow: AddRepo
 /**
  * The modal, top to bottom: the heading; the field group (the label, a row with the path field and Browse…
  * (desktop only), and a path error inline under the row); a system error in the shared alert box; then Cancel and
- * Add. A path error marks the field invalid and turns Add off (`canAdd`). Spacing is in add-repo-dialog.css.
+ * Add. A path error marks the field invalid and turns Add off (`canAdd`).
  */
 export function AddRepoForm({ state, flow }: FormProps) {
-  const headingId = useId()
   const fieldId = useId()
   const errorId = useId()
   const field = useRef<HTMLInputElement>(null)
   const browse = useRef<HTMLButtonElement>(null)
   const add = useRef<HTMLButtonElement>(null)
-  // After the modal's showModal(): a closed dialog can't take focus.
-  useEffect(() => field.current?.focus(), [])
-  // After a pick's answer or a refused Add, once the controls are on again. Any other change carries no `focus`.
+  // The field is the dialog's first control, so it takes the first focus. This moves it after a pick's answer or a refused Add, once the controls are on again. Any other change carries no `focus`.
   useEffect(() => {
     const target = { add, browse, path: field, none: undefined }[state.focus ?? 'none']
     target?.current?.focus()
@@ -57,19 +59,15 @@ export function AddRepoForm({ state, flow }: FormProps) {
   const pathError = state.error !== undefined && state.pathError === true
 
   return (
-    <Modal labelledBy={headingId} busy={state.busy} onClose={flow.cancel} className="add-repo-modal">
-      <h2 id={headingId} className="modal-heading">
-        Add repo
-      </h2>
-      <div className="add-repo-field">
-        <label className="modal-detail" htmlFor={fieldId}>
-          The repo folder's full path
-        </label>
-        <div className="add-repo-row">
-          <input
+    <Modal title="Add repo" busy={state.busy} onClose={flow.cancel}>
+      <div className="grid min-w-0 gap-2">
+        <Label htmlFor={fieldId}>The repo folder's full path</Label>
+        {/* The field takes the rest of the row. Under 160 px of field, Browse… wraps below. */}
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <Input
             ref={field}
             id={fieldId}
-            className="input mono"
+            className="flex-1 basis-40 font-mono"
             type="text"
             autoComplete="off"
             spellCheck={false}
@@ -86,28 +84,23 @@ export function AddRepoForm({ state, flow }: FormProps) {
             }}
           />
           {state.canChoose && (
-            <button ref={browse} className="btn lead" type="button" disabled={state.busy} onClick={() => void flow.choose()}>
-              <Icon name="folder" />
+            <Button ref={browse} variant="outline" disabled={state.busy} onClick={() => void flow.choose()}>
+              <Folder data-icon="inline-start" />
               Browse…
-            </button>
+            </Button>
           )}
         </div>
-        {pathError && (
-          <p id={errorId} className="modal-field-error" role="alert">
-            <Icon name="alert" />
-            <span>{state.error}</span>
-          </p>
-        )}
+        {pathError && <FieldError id={errorId}>{state.error}</FieldError>}
       </div>
       {state.error && !pathError && <DialogAlert id={errorId} message={state.error} />}
-      <div className="modal-actions">
-        <button className="btn quiet" type="button" disabled={state.busy} onClick={flow.cancel}>
+      <DialogFooter>
+        <Button variant="outline" disabled={state.busy} onClick={flow.cancel}>
           Cancel
-        </button>
-        <button ref={add} className="btn primary" type="button" disabled={!canAdd(state)} onClick={() => void flow.add()}>
+        </Button>
+        <Button ref={add} disabled={!canAdd(state)} onClick={() => void flow.add()}>
           Add
-        </button>
-      </div>
+        </Button>
+      </DialogFooter>
     </Modal>
   )
 }
@@ -116,43 +109,40 @@ type ConfirmProps = { state: Extract<AddRepoState, { kind: 'confirm' }>; flow: A
 
 /**
  * The setup question after a repo with no `.openaflow/` and with `pod-docs/` was added: the heading, the facts (a
- * labelled list under an open Details, DESIGN.md "Forms and errors"), the muted pod-docs warning, a system error in the shared alert box, then Not now (quiet) and
+ * labelled list under an open Details, DESIGN.md "Forms and errors"), the muted pod-docs warning, a system error in the shared alert box, then Not now and
  * Create (primary). Create takes focus, and takes it back after a refusal. Both buttons are off while busy.
  */
 export function AddRepoConfirm({ state, flow }: ConfirmProps) {
-  const headingId = useId()
   const create = useRef<HTMLButtonElement>(null)
-  useEffect(() => create.current?.focus(), [state.busy, state.error])
+  useEffect(() => {
+    if (state.error && !state.busy) create.current?.focus()
+  }, [state.busy, state.error])
   const facts = [
     { label: 'Folder', value: state.path },
     { label: 'Creates', value: '.openaflow/workflows/claude-pod/' },
   ]
   return (
-    <Modal labelledBy={headingId} busy={state.busy} onClose={flow.cancel} className="add-repo-modal">
-      <h2 id={headingId} className="modal-heading">
-        Create <span className="mono">.openaflow/</span> in this repo?
-      </h2>
-      <details className="modal-details" open>
-        <summary>Details</summary>
-        <dl>
-          {facts.map((f) => (
-            <Fragment key={f.label}>
-              <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      </details>
-      {state.warn && <p className="modal-note">{PODDOCS_WARNING}</p>}
+    <Modal
+      title={
+        <>
+          Create <span className="font-mono">.openaflow/</span> in this repo?
+        </>
+      }
+      busy={state.busy}
+      onClose={flow.cancel}
+      initialFocus={create}
+    >
+      <Facts facts={facts} />
+      {state.warn && <p className="text-muted-foreground">{PODDOCS_WARNING}</p>}
       {state.error && <DialogAlert message={state.error} />}
-      <div className="modal-actions">
-        <button className="btn quiet" type="button" disabled={state.busy} onClick={flow.notNow}>
+      <DialogFooter>
+        <Button variant="outline" disabled={state.busy} onClick={flow.notNow}>
           Not now
-        </button>
-        <button ref={create} className="btn primary" type="button" disabled={state.busy} onClick={() => void flow.create()}>
+        </Button>
+        <Button ref={create} disabled={state.busy} onClick={() => void flow.create()}>
           Create
-        </button>
-      </div>
+        </Button>
+      </DialogFooter>
     </Modal>
   )
 }
@@ -165,26 +155,21 @@ type AddedProps = { state: Extract<AddRepoState, { kind: 'added' }>; flow: AddRe
  * words in the shared alert box (the repo stays added; the modal waits). One Close button, with focus.
  */
 export function AddRepoAdded({ state, flow }: AddedProps) {
-  const headingId = useId()
   const closeButton = useRef<HTMLButtonElement>(null)
-  useEffect(() => closeButton.current?.focus(), [])
   return (
-    <Modal labelledBy={headingId} busy={false} onClose={flow.cancel} className="add-repo-modal">
-      <h2 id={headingId} className="modal-heading">
-        Repo added
-      </h2>
+    <Modal title="Repo added" busy={false} onClose={flow.cancel} initialFocus={closeButton}>
       {state.error ? (
         <DialogAlert message={state.error} />
       ) : (
-        <p className="modal-status" role="status">
-          Created <span className="mono">.openaflow/workflows/claude-pod/</span>
+        <p className="text-muted-foreground" role="status">
+          Created <span className="font-mono">.openaflow/workflows/claude-pod/</span>
         </p>
       )}
-      <div className="modal-actions">
-        <button ref={closeButton} className="btn primary" type="button" onClick={flow.cancel}>
+      <DialogFooter>
+        <Button ref={closeButton} onClick={flow.cancel}>
           Close
-        </button>
-      </div>
+        </Button>
+      </DialogFooter>
     </Modal>
   )
 }

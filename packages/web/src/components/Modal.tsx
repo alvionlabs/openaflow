@@ -1,56 +1,60 @@
-// The shared modal: a native <dialog> opened with showModal(), so the page behind is inert and Escape
-// arrives as `cancel`. It is open while mounted. A child marked with FIRST_FOCUS takes the first focus. The rules are in modal.ts; this file only wires them.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createModalEvents, focusFirst, keepFocusInside, returnFocus } from './modal.ts'
-import './modal.css'
+// The shared modal: our closing and focus rules on the stock Dialog. It is open while it is mounted, so the parent owns
+// the close: Escape and a press outside only ask for it through `onClose`. It has no X button; each dialog has its own
+// Cancel or Close. An open Select in it takes Escape first.
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { keepFocusInside, returnFocus } from './modal.ts'
+import { Dialog, DialogContent, DialogTitle } from './ui/Dialog.tsx'
 
 export type ModalProps = {
-  /** The id of the element that names the dialog, usually its heading. */
-  labelledBy: string
-  /** While true, Escape and a backdrop press don't call onClose. */
+  /** Names the dialog, in its heading. */
+  title: ReactNode
+  /** While true, Escape and a press outside don't call onClose. */
   busy: boolean
   onClose: () => void
-  className?: string
+  /** What takes the first focus; without it, the dialog's first control. */
+  initialFocus?: RefObject<HTMLElement | null>
   /** The id that takes focus back when the modal leaves, unless something else took it. */
   returnFocusTo?: string
   children?: ReactNode
 }
 
-export function Modal({ labelledBy, busy, onClose, className, returnFocusTo, children }: ModalProps) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const props = useRef({ busy, onClose })
-  props.current = { busy, onClose }
-  const [events] = useState(() => createModalEvents(() => props.current))
+export function Modal({ title, busy, onClose, initialFocus, returnFocusTo, children }: ModalProps) {
+  const popup = useRef<HTMLDivElement>(null)
 
-  // Before any child effect: a closed dialog can't take focus.
-  useLayoutEffect(() => {
-    const el = ref.current
-    events.mount()
-    if (el && !el.open) el.showModal()
-    focusFirst(el)
-    return () => {
-      events.unmount()
-      if (el?.open) el.close()
+  useLayoutEffect(
+    () => () => {
       // The page settles first (a menu remounts, a card leaves), so look the element up then.
       if (returnFocusTo) setTimeout(() => returnFocus(returnFocusTo, document), 0)
-    }
-  }, [])
+    },
+    [],
+  )
 
-  useEffect(() => keepFocusInside(ref.current, document))
+  // The buttons turn off in the same render as `busy` turns on.
+  useEffect(() => {
+    if (busy) keepFocusInside(popup.current, document)
+  }, [busy])
 
   return (
-    <dialog
-      ref={ref}
-      className={className ? `modal ${className}` : 'modal'}
-      aria-labelledby={labelledBy}
-      tabIndex={-1}
-      onCancel={(e) => events.cancel(e)}
-      onClose={(e) => events.nativeClose(e.currentTarget)}
-      onPointerDown={(e) => events.pointerDown(e)}
-      onPointerUp={(e) => events.pointerUp(e)}
-      onClick={(e) => events.click(e)}
+    <Dialog
+      open
+      onOpenChange={(_open, details) => {
+        details.cancel()
+        if (!busy) onClose()
+      }}
     >
-      <div className="modal-panel">{children}</div>
-    </dialog>
+      {/* finalFocus off: Base UI looks its target up before the dialog leaves, and returnFocus after. */}
+      <DialogContent
+        ref={popup}
+        showCloseButton={false}
+        initialFocus={initialFocus}
+        finalFocus={false}
+        // The stock dialog has no height limit, so a short window would cut its buttons off: 1rem stays free above and below.
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      >
+        {/* A repo's name can be one long word. */}
+        <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
   )
 }

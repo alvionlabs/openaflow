@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>shadcn-look: how it fits together</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #666; --border: #eaeaea; --surface: #fafafa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #ededed; --muted: #a1a1a1; --border: #262626; --surface: #0a0a0a; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Geist", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { max-width: 80ch; }
+.muted { color: var(--muted); }
+code { font-family: "Geist Mono", monospace; font-size: 13px; }
+.goal { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+.diagram { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); overflow-x: auto; }
+ul { padding-left: 20px; }
+</style></head><body><main>
+<h1>Fine-tune the shadcn look: how it fits together</h1>
+<p class="muted">Plan <code>shadcn-look</code>, 2026-12-21. <a href="../plans/shadcn-look.md">Plan doc</a>, <a href="shadcn-look-choices.html">choices</a> (1 a, 2 a, 3 a, 4 a, 5 a, 6 b)</p>
+<div class="goal"><p><b>Goal:</b> Restyle the shadcn components that plan <code>shadcn-migration</code> put in place, so the app has clear groups again, a stronger palette, and a focus mark you can see. The components stay; only how they look changes, plus where two controls sit: the run status and Auto-continue.</p></div>
+<h2>Parts</h2><table><thead><tr><th>Part</th><th>New or changed</th><th>Where (existing folder or module)</th><th>Does</th></tr></thead><tbody><tr><td>Theme</td><td>changed</td><td><code>packages/web/src/theme</code></td><td>The palette, fills, and focus color for both themes, mapped to the names the components use.</td></tr><tr><td>Shared controls</td><td>changed</td><td><code>packages/web/src/components/ui</code></td><td>Buttons, fields, tabs, toggles, and cards take the fills and the blue focus ring.</td></tr><tr><td>Menu</td><td>changed</td><td><code>packages/web/src/components/ui</code>, <code>packages/web/src/screens/runs/header</code>, <code>packages/web/src/screens/runs/list</code></td><td>The filled menu panel with the segmented theme switch, the Ports row, and actions with icons.</td></tr><tr><td>Dialog</td><td>changed</td><td><code>packages/web/src/components</code></td><td>The wider calm panel with a solid dim behind it and a filled details box.</td></tr><tr><td>Run screen</td><td>changed</td><td><code>packages/web/src/screens/runs</code></td><td>Status at the right of the title row in sidebar cards and the run header; Auto-continue as a switch in the progress row; fills back on the Log blocks and the Next step card.</td></tr><tr><td>Token readers</td><td>changed</td><td><code>packages/web/src/theme</code>, <code>packages/desktop/scripts</code></td><td>The terminal and the tray icon get solid colors from the new palette.</td></tr><tr><td>Design rules</td><td>changed</td><td><code>DESIGN.md</code>, <code>pod-docs</code></td><td>The rules and decisions for the new look.</td></tr></tbody></table>
+<h2>How they connect</h2><div class="diagram"><pre class="mermaid">flowchart LR
+  Theme[Theme] --&gt;|palette, fills, focus| UI[Shared controls]
+  Theme --&gt;|colors| Readers[Token readers]
+  UI --&gt;|items, panel| Menu
+  UI --&gt;|panel, buttons| Dialog
+  UI --&gt;|cards, switch, tabs| Screen[Run screen]
+  Menu --&gt;|header and card menus| Screen
+  Dialog --&gt;|confirms and forms| Screen
+  Rules[Design rules] -.-&gt;|describe| Theme
+</pre></div>
+<h2>Main flow: you open the ⋯ menu and change the theme</h2><div class="diagram"><pre class="mermaid">sequenceDiagram
+  actor You
+  participant Menu
+  participant Theme
+  participant Screen as Run screen
+  You-&gt;&gt;Menu: open ⋯ (the button shows the blue focus ring)
+  Menu--&gt;&gt;You: the filled panel with the theme switch on top
+  You-&gt;&gt;Menu: pick Light in the theme switch
+  Menu-&gt;&gt;Theme: save and apply Light
+  Theme--&gt;&gt;Screen: the light palette and fills
+  Menu--&gt;&gt;You: the menu stays open, Light marked
+</pre></div>
+<h2>Data</h2><p>none new. The theme pick is stored as today.</p>
+<h2>Sprints</h2><table><thead><tr><th>Sprint</th><th>Goal</th><th>Status</th><th>Depends on</th></tr></thead><tbody><tr><td>shadcn-look</td><td>Set the palette, fills, and focus, then restyle the menu and the dialog and move the status and Auto-continue</td><td>planned</td><td>—</td></tr></tbody></table>
+<h2>Not in this plan</h2><ul><li>Moving the screen layouts to Tailwind: plan 2, idea <code>shadcn-layouts</code>, still parked.</li><li>New screens, new behavior, and the open queue notes from plan <code>shadcn-migration</code>.</li></ul>
+</main><script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', fontFamily: 'Geist, system-ui, sans-serif' });
+</script></body></html>

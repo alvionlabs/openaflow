@@ -1,104 +1,108 @@
+// @vitest-environment jsdom
+import { within } from '@testing-library/react'
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo } from '@openaflow/model'
-import { BarMenuView } from './BarMenu.tsx'
+import { renderDom, type Dom } from '../../../../test/dom.ts'
+import { THEME_KEY } from '../../../theme/theme.ts'
 import { menuRepo } from '../sessions/new-session-flow.ts'
+import { BarMenu } from './BarMenu.tsx'
 
-const noop = () => {}
-const store = (value?: string) => ({ getItem: () => value ?? null, setItem: noop })
-const render = (props: Record<string, unknown>) =>
-  renderToStaticMarkup(createElement(BarMenuView, { open: true, onToggle: noop, onThemePick: noop, ...props }))
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-const target = { repoId: 'r1', run: 'alpha' }
+type Props = Parameters<typeof BarMenu>[0]
+const noop = { onPick: () => {} }
+const repo = (over: Partial<BoardRepo> = {}): BoardRepo =>
+  ({ id: 'notes', name: 'notes', path: '/n', source: 'registered', model: { docs: { supported: true } }, agents: [], prs: [], claims: [], ...over }) as unknown as BoardRepo
+
+/** The desktop app's preload, as far as the menu reads it. */
+const onDesktop = () => ((window as { openaflow?: unknown }).openaflow = { connectTerminals: async () => {} })
+afterEach(() => {
+  delete (window as { openaflow?: unknown }).openaflow
+  document.documentElement.removeAttribute('data-theme')
+  vi.restoreAllMocks()
+})
+
+const trigger = (dom: Dom) => dom.getByRole('button', { name: 'Menu' })
+async function open(props: Props = {}): Promise<Dom> {
+  const dom = renderDom(createElement(BarMenu, props))
+  await dom.user.click(trigger(dom))
+  await dom.findByRole('menu')
+  return dom
+}
+const focused = () => document.activeElement
+const onItem = (dom: Dom, name: string) => dom.waitFor(() => expect(focused()?.textContent).toBe(name))
+const closed = (dom: Dom) => dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
+/** The menu's parts from top to bottom, in words; a separator reads `---`. */
+const parts = (dom: Dom) =>
+  [...dom.getByRole('menu').querySelectorAll('[role^="menuitem"], [role="separator"], [data-slot="dropdown-menu-label"]')].map((el) =>
+    el.getAttribute('role') === 'separator' ? '---' : el.textContent,
+  )
 
 describe('menu contents', () => {
-  it('has an icon trigger named Menu that says whether the menu is open', () => {
-    const open = render({ open: true })
-    expect(open).toMatch(/<button[^>]*aria-label="Menu"/)
-    expect(open).toMatch(/aria-expanded="true"/)
-    expect(open).toContain('class="btn sm icon ghost"')
-    expect(open).toMatch(/<svg[^>]*aria-hidden="true"/)
-    expect(text(open)).not.toContain('⋯')
-    expect(render({ open: false })).toMatch(/aria-expanded="false"/)
+  it('is an icon button named Menu, with a stable id, that opens a menu', async () => {
+    const dom = renderDom(createElement(BarMenu))
+    expect(trigger(dom).id).toBe('run-menu-trigger')
+    expect(trigger(dom).getAttribute('aria-expanded')).toBe('false')
+    expect(trigger(dom).textContent).toBe('')
+    expect(dom.queryByRole('menu')).toBeNull()
+    await dom.user.click(trigger(dom))
+    await dom.findByRole('menu')
+    expect(trigger(dom).getAttribute('aria-expanded')).toBe('true')
   })
 
-  it('renders no menu while closed', () => {
-    expect(render({ open: false })).not.toContain('aria-label="Theme"')
+  it('shows every part in order', async () => {
+    onDesktop()
+    const dom = await open({ portBase: 3400, newSession: repo(), forget: noop, remove: noop })
+    expect(parts(dom)).toEqual(['Theme', 'System', 'Dark', 'Light', 'Ports 3400', 'New session', '---', 'Forget this run', 'Remove repo'])
+    expect(dom.getByRole('group', { name: 'Theme' })).toBeTruthy()
   })
 
-  it('is a group, not role="menu"', () => {
-    const html = render({})
-    expect(html).not.toContain('role="menu"')
-    expect(html).toMatch(/class="menu[ "][^>]*role="group"/)
-  })
-
-  it('has no Auto-continue switch: the run header holds the one control', () => {
-    for (const on of [true, false]) {
-      const html = render({ autoContinue: { target, on }, portBase: 3100 })
-      expect(html).not.toContain('role="switch"')
-      expect(text(html)).not.toContain('Auto-continue')
+  it('icons on the segments and the actions', async () => {
+    onDesktop()
+    const dom = await open({ portBase: 3400, newSession: repo(), forget: noop, remove: noop })
+    // Each one: a single icon, then its word.
+    for (const [role, name] of [
+      ['menuitemradio', 'System'],
+      ['menuitemradio', 'Dark'],
+      ['menuitemradio', 'Light'],
+      ['menuitem', 'New session'],
+      ['menuitem', 'Forget this run'],
+      ['menuitem', 'Remove repo'],
+    ] as const) {
+      const item = dom.getByRole(role, { name })
+      expect(item.querySelectorAll('svg').length, name).toBe(1)
+      expect(item.firstElementChild?.tagName.toLowerCase(), name).toBe('svg')
+      expect(item.textContent, name).toBe(name)
     }
+    // Ports: no icon, and the number is its own part at the right end.
+    const ports = dom.getByText('Ports', { exact: false })
+    expect(ports.textContent).toBe('Ports 3400')
+    expect(ports.querySelector('svg')).toBeNull()
+    expect(ports.lastElementChild?.textContent).toBe('3400')
   })
 
-  it('has the ports only with portBase', () => {
-    expect(text(render({}))).not.toContain('Ports')
-    expect(text(render({ portBase: 3100 }))).toContain('Ports 3100')
+  it('shows each part only when its rule allows it', async () => {
+    const THEME = ['Theme', 'System', 'Dark', 'Light']
+    const shown = async (props: Props) => {
+      const dom = await open(props)
+      const list = parts(dom)
+      dom.unmount()
+      return list
+    }
+    expect(await shown({})).toEqual(THEME)
+    expect(await shown({ portBase: 3100 })).toEqual([...THEME, 'Ports 3100'])
+    expect(await shown({ forget: noop })).toEqual([...THEME, '---', 'Forget this run'])
+    expect(await shown({ remove: noop })).toEqual([...THEME, '---', 'Remove repo'])
+    // New session: never in the browser build, and in the desktop app only with a repo.
+    expect(await shown({ newSession: repo() })).toEqual(THEME)
+    onDesktop()
+    expect(await shown({ newSession: repo() })).toEqual([...THEME, 'New session'])
+    expect(await shown({ newSession: undefined })).toEqual(THEME)
+    expect(await shown({ newSession: repo({ error: 'folder not found' }) })).toEqual(THEME)
   })
 
-  it('lists the theme buttons in order System, Dark, Light', () => {
-    const html = render({ storage: store('light') })
-    const labels = [...html.matchAll(/<button[^>]*aria-pressed="(?:true|false)"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])
-    expect(labels).toEqual(['System', 'Dark', 'Light'])
-  })
-
-  it('marks the stored choice pressed, and Dark when nothing is stored', () => {
-    const pressed = (html: string) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]*)</g)].map((m) => m[1])
-    expect(pressed(render({ storage: store('light') }))).toEqual(['Light'])
-    expect(pressed(render({ storage: store('system') }))).toEqual(['System'])
-    expect(pressed(render({ storage: store() }))).toEqual(['Dark'])
-    expect(pressed(render({ storage: store('bogus') }))).toEqual(['Dark'])
-  })
-})
-
-describe('Remove repo item', () => {
-  it('shows only with remove, as a danger button that reads Remove repo, last in the menu', () => {
-    expect(render({})).not.toContain('Remove repo')
-    const html = render({ remove: { onPick: noop }, portBase: 3100 })
-    expect(html).toMatch(/<button type="button" class="mi mi-action mi-danger">Remove repo<\/button>/)
-    expect(html.indexOf('Ports')).toBeLessThan(html.indexOf('Remove repo'))
-    expect(text(html)).not.toMatch(/[⋯+]/)
-  })
-
-  it('gives the trigger a stable id, so focus can come back to it after the confirm closes', () => {
-    expect(render({ open: false })).toMatch(/<button[^>]*id="run-menu-trigger"/)
-  })
-})
-
-describe('Forget item', () => {
-  it('shows only with forget, as a danger item that reads Forget this run, right above Remove repo', () => {
-    expect(render({ remove: { onPick: noop } })).not.toContain('Forget this run')
-    const html = render({ forget: { onPick: noop }, remove: { onPick: noop }, portBase: 3400 })
-    expect(html).toMatch(/<button type="button" class="mi mi-action mi-danger">Forget this run<\/button><button type="button" class="mi mi-action mi-danger">Remove repo<\/button>/)
-    expect(html.indexOf('Ports')).toBeLessThan(html.indexOf('Forget this run'))
-  })
-
-  it('shows alone, after a rule, for a repo only its claim lists (no Remove repo)', () => {
-    const html = render({ forget: { onPick: noop }, portBase: 3400 })
-    expect(html).toMatch(/<hr\/><button type="button" class="mi mi-action mi-danger">Forget this run<\/button><\/div>/)
-    expect(html).not.toContain('Remove repo')
-  })
-})
-
-describe('New session item', () => {
-  const repo = (over: Partial<BoardRepo> = {}): BoardRepo =>
-    ({ id: 'notes', name: 'notes', path: '/n', source: 'registered', model: { docs: { supported: true } }, agents: [], prs: [], claims: [], ...over }) as unknown as BoardRepo
-  const bridge = { connect: async () => {}, onHostState: () => () => {} }
-
-  it('shows only with the bridge', () => {
-    // The desktop app's bridge and a readable repo: the item, for that repo.
+  it('New session needs the bridge and a repo the app can read', () => {
+    const bridge = { connect: async () => {}, onHostState: () => () => {} }
     expect(menuRepo(repo(), bridge)?.id).toBe('notes')
-    // The browser build (no bridge), no repo, or a repo the app can't read: no item.
     expect(menuRepo(repo(), undefined)).toBeUndefined()
     expect(menuRepo(undefined, bridge)).toBeUndefined()
     expect(menuRepo(repo({ error: 'folder not found' }), bridge)).toBeUndefined()
@@ -108,13 +112,154 @@ describe('New session item', () => {
     // A repo without .openaflow/, with or without docs: the item (sprint default-workflow §9).
     expect(menuRepo(repo({ model: { docs: { supported: false } } } as never), bridge)?.id).toBe('notes')
     expect(menuRepo(repo({ model: { docs: { supported: false } } } as never), undefined)).toBeUndefined()
-
-    // The item: a plain action named New session, after Ports and before the danger items.
-    expect(text(render({ portBase: 3100 }))).not.toContain('New session')
-    const html = render({ newSession: { onPick: noop }, portBase: 3100, remove: { onPick: noop } })
-    expect(html).toMatch(/<button type="button" class="mi mi-action" aria-haspopup="dialog">New session<\/button>/)
-    expect(html.indexOf('Ports')).toBeLessThan(html.indexOf('New session'))
-    expect(html.indexOf('New session')).toBeLessThan(html.indexOf('Remove repo'))
   })
 })
 
+describe('theme', () => {
+  const root = document.documentElement
+  const checked = (dom: Dom) => dom.getAllByRole('menuitemradio', { checked: true }).map((el) => el.textContent)
+
+  it('a pick saves, sets data-theme at once, and leaves the menu open', async () => {
+    // The stored theme is checked, and Dark when nothing usable is stored.
+    for (const [stored, name] of [['light', 'Light'], ['system', 'System'], ['dark', 'Dark'], ['bogus', 'Dark'], [null, 'Dark']] as const) {
+      if (stored === null) localStorage.removeItem(THEME_KEY)
+      else localStorage.setItem(THEME_KEY, stored)
+      const dom = await open()
+      expect(checked(dom), `stored: ${stored}`).toEqual([name])
+      dom.unmount()
+    }
+    localStorage.removeItem(THEME_KEY)
+    const dom = await open()
+    const stillOpen = async () => {
+      await new Promise((r) => setTimeout(r, 50))
+      expect(trigger(dom).getAttribute('aria-expanded')).toBe('true')
+    }
+    // By click.
+    await dom.user.click(dom.getByRole('menuitemradio', { name: 'Light' }))
+    expect(checked(dom)).toEqual(['Light'])
+    expect(root.getAttribute('data-theme')).toBe('light')
+    expect(localStorage.getItem(THEME_KEY)).toBe('light')
+    await stillOpen()
+    // By Enter. System takes data-theme off, so the OS decides.
+    dom.getByRole('menuitemradio', { name: 'System' }).focus()
+    await dom.user.keyboard('{Enter}')
+    expect(checked(dom)).toEqual(['System'])
+    expect(root.hasAttribute('data-theme')).toBe(false)
+    expect(localStorage.getItem(THEME_KEY)).toBe('system')
+    await stillOpen()
+    // By Space.
+    dom.getByRole('menuitemradio', { name: 'Dark' }).focus()
+    await dom.user.keyboard(' ')
+    expect(checked(dom)).toEqual(['Dark'])
+    expect(root.getAttribute('data-theme')).toBe('dark')
+    expect(localStorage.getItem(THEME_KEY)).toBe('dark')
+    await stillOpen()
+    // A pick of the checked segment changes nothing: no save, and the page keeps its theme.
+    const save = vi.spyOn(Storage.prototype, 'setItem')
+    root.setAttribute('data-theme', 'marker')
+    await dom.user.click(dom.getByRole('menuitemradio', { name: 'Dark' }))
+    dom.getByRole('menuitemradio', { name: 'Dark' }).focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.user.keyboard(' ')
+    expect(save).not.toHaveBeenCalled()
+    expect(root.getAttribute('data-theme')).toBe('marker')
+    expect(checked(dom)).toEqual(['Dark'])
+    await stillOpen()
+    // Opened again, it shows the pick.
+    await dom.user.keyboard('{Escape}')
+    await closed(dom)
+    await dom.user.click(trigger(dom))
+    await dom.findByRole('menu')
+    expect(checked(dom)).toEqual(['Dark'])
+  })
+
+  it('a storage that throws still applies the pick', async () => {
+    const refuse = () => {
+      throw new Error('blocked')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
+    const dom = await open()
+    expect(checked(dom)).toEqual(['Dark'])
+    await dom.user.click(dom.getByRole('menuitemradio', { name: 'Light' }))
+    expect(checked(dom)).toEqual(['Light'])
+    expect(root.getAttribute('data-theme')).toBe('light')
+  })
+})
+
+describe('keys and picks', () => {
+  const root = document.documentElement
+  it('arrow keys move through the items, wrap, and skip Ports', async () => {
+    onDesktop()
+    const dom = renderDom(createElement(BarMenu, { portBase: 3400, newSession: repo(), forget: noop, remove: noop }))
+    await dom.user.tab()
+    expect(focused()).toBe(trigger(dom))
+    await dom.user.keyboard('{Enter}')
+    await onItem(dom, 'System')
+    for (const name of ['Dark', 'Light', 'New session', 'Forget this run', 'Remove repo', 'System']) {
+      await dom.user.keyboard('{ArrowDown}')
+      await onItem(dom, name)
+    }
+    for (const name of ['Remove repo', 'Forget this run', 'New session', 'Light']) {
+      await dom.user.keyboard('{ArrowUp}')
+      await onItem(dom, name)
+    }
+    // Left and Right, on a segment and on an action: the menu stays open, and the theme stays.
+    for (const at of ['Light', 'System', 'New session']) {
+      dom.getByRole('menuitem' + (at === 'New session' ? '' : 'radio'), { name: at }).focus()
+      for (const key of ['{ArrowLeft}', '{ArrowRight}', '{ArrowRight}', '{ArrowLeft}']) {
+        await dom.user.keyboard(key)
+        await new Promise((r) => setTimeout(r, 20))
+        expect(dom.queryByRole('menu'), `${key} on ${at}`).not.toBeNull()
+      }
+    }
+    expect(dom.getAllByRole('menuitemradio', { checked: true }).map((el) => el.textContent)).toEqual(['Dark'])
+    expect(root.hasAttribute('data-theme')).toBe(false)
+    expect(localStorage.getItem(THEME_KEY)).toBeNull()
+  })
+
+  it('Escape closes the menu, with focus on ⋯ and nothing picked', async () => {
+    const onPick = vi.fn()
+    const dom = await open({ remove: { onPick }, forget: { onPick } })
+    await dom.user.keyboard('{Escape}')
+    await closed(dom)
+    await dom.waitFor(() => expect(focused()).toBe(trigger(dom)))
+    expect(onPick).not.toHaveBeenCalled()
+    expect(root.hasAttribute('data-theme')).toBe(false)
+    expect(localStorage.getItem(THEME_KEY)).toBeNull()
+  })
+
+  it.each(['Remove repo', 'Forget this run'])('%s closes the menu and asks once, by click and by key', async (name) => {
+    const picks = { 'Remove repo': vi.fn(), 'Forget this run': vi.fn() }
+    const dom = await open({ remove: { onPick: picks['Remove repo'] }, forget: { onPick: picks['Forget this run'] } })
+    const asked = () => Object.entries(picks).filter(([, fn]) => fn.mock.calls.length > 0).map(([n, fn]) => [n, fn.mock.calls.length])
+    await dom.user.click(dom.getByRole('menuitem', { name }))
+    await closed(dom)
+    expect(asked()).toEqual([[name, 1]])
+    await dom.waitFor(() => expect(focused()).toBe(trigger(dom)))
+    await dom.user.keyboard('{Enter}')
+    await onItem(dom, 'System')
+    await dom.user.keyboard(name === 'Remove repo' ? '{ArrowUp}' : '{ArrowUp}{ArrowUp}')
+    await onItem(dom, name)
+    await dom.user.keyboard('{Enter}')
+    await closed(dom)
+    expect(asked()).toEqual([[name, 2]])
+  })
+
+  it('New session opens its dialog with focus in the text field, and Escape gives focus back to ⋯', async () => {
+    onDesktop()
+    const dom = await open({ newSession: repo() })
+    dom.getByRole('menuitem', { name: 'New session' }).focus()
+    await dom.user.keyboard('{Enter}')
+    const dialog = await dom.findByRole('dialog', { name: 'New session in notes' })
+    await closed(dom)
+    const field = within(dialog).getByRole('textbox')
+    await dom.waitFor(() => expect(focused()).toBe(field))
+    // The closing menu doesn't take the focus back later.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(focused()).toBe(field)
+    await dom.user.keyboard('{Escape}')
+    await dom.waitFor(() => expect(dom.queryByRole('dialog')).toBeNull())
+    await dom.waitFor(() => expect(focused()).toBe(trigger(dom)))
+  })
+})

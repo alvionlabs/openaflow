@@ -7,7 +7,7 @@ export const DEFAULT_WIDTH = 1280
 export const DEFAULT_HEIGHT = 800
 export const MIN_WIDTH = 800
 export const MIN_HEIGHT = 600
-/** The dark `--bg`, so no white shows before the page paints. */
+/** The dark `--background`, so no other color shows before the page paints. */
 const BACKGROUND = '#000000'
 
 export type WindowBounds = { x?: number; y?: number; width: number; height: number }
@@ -43,6 +43,11 @@ const VIEW_PATH = /^\/view\/./
 const isView = (u: URL, origin: string) => isWeb(u) && u.origin === origin && VIEW_PATH.test(u.pathname)
 /** A fresh frame's own documents, with any hash. */
 const FRAME_BLANKS = new Set(['about:blank', 'about:srcdoc'])
+
+export function isViewUrl(url: string, origin: string): boolean {
+  const u = readUrl(url)
+  return u !== undefined && isView(u, origin)
+}
 
 /**
  * A new window never opens in the app: off-origin web links and the server's view files (Open in browser, a framed

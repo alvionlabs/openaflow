@@ -1,3 +1,5 @@
+import { DotLine } from '../../../components/DotLine.tsx'
+import { Button } from '../../../components/ui/Button.tsx'
 import type { WaitingRow } from './queue-view.ts'
 import { busyLabel, type ResolveFlow, type ResolveState, type ResolveTarget } from './resolve-flow.ts'
 
@@ -6,7 +8,7 @@ export function TriageLine({ row }: { row: WaitingRow }) {
   const text = row.done !== undefined ? `Done: ${row.done}` : row.keep !== undefined ? `Default: ${row.keep}` : undefined
   if (text === undefined) return null
   return (
-    <p className="wait-hint" title={text}>
+    <p className="max-w-[72ch] min-w-0 truncate text-[0.8125rem] text-muted-foreground in-data-[slot=next-step]:mt-2" title={text}>
       {text}
     </p>
   )
@@ -16,9 +18,9 @@ export function TriageLine({ row }: { row: WaitingRow }) {
 export function TriageButton({ target, state, flow, busy, size }: { target: ResolveTarget; state: ResolveState; flow: ResolveFlow; busy: boolean; size: 'sm' | 'md' }) {
   const label = busyLabel(state, target) ?? (target.kind === 'close' ? 'Close' : 'Keep')
   return (
-    <button className={size === 'sm' ? 'btn sm quiet' : 'btn quiet'} type="button" disabled={busy || state.kind === 'saving'} onClick={() => flow.start(target)}>
+    <Button variant="ghost" size={size === 'sm' ? 'sm' : 'default'} disabled={busy || state.kind === 'saving'} onClick={() => flow.start(target)}>
       {label}
-    </button>
+    </Button>
   )
 }
 
@@ -26,13 +28,13 @@ export function TriageButton({ target, state, flow, busy, size }: { target: Reso
 export function TriageError({ state, flow }: { state: ResolveState; flow: ResolveFlow }) {
   if (state.kind !== 'error') return null
   return (
-    <div className="triage-error">
-      <p className="answer-error" role="alert">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <DotLine tone="blocked" role="alert">
         {state.message}
-      </p>
-      <button className="btn sm quiet" type="button" onClick={() => flow.dismiss()}>
+      </DotLine>
+      <Button variant="ghost" size="sm" onClick={() => flow.dismiss()}>
         Dismiss
-      </button>
+      </Button>
     </div>
   )
 }

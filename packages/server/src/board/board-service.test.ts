@@ -52,6 +52,16 @@ function copyFixture(name = 'chess-web', fixture = 'chess-web'): string {
   return repo
 }
 
+/**
+ * chess-web with only the plan and the sprint that the transcripts here name, for a test with many builds. A build reads
+ * every doc of the repo, one after another, so on a busy machine the docs are most of the test's time.
+ */
+function smallRepo(name = 'chess-web'): string {
+  const repo = join(root, 'repos', name)
+  for (const doc of ['README.md', 'plans/sparring-ladder.md', 'sprints/ladder.md']) cpSync(join(FIXTURE, 'pod-docs', doc), join(repo, 'pod-docs', doc))
+  return repo
+}
+
 async function register(...paths: string[]): Promise<void> {
   await mkdir(dirname(configFile), { recursive: true })
   await writeFile(configFile, JSON.stringify({ version: 1, repos: paths.map((path) => ({ path })) }))
@@ -324,7 +334,7 @@ describe('board service', () => {
     }
 
     beforeEach(async () => {
-      a = copyFixture('a')
+      a = smallRepo('a')
       await register(a)
       hooks = join(root, 'config', 'hooks')
       sessionsFile = join(root, 'config', 'sessions.json')
@@ -1179,58 +1189,99 @@ describe('transcript cache', () => {
     expect((await service.build()).repos[0]!.agents).toEqual([])
   })
 
-  test('the Board built from the cache is byte for byte the Board built fresh, through appends, resumes, and rewrites', async () => {
-    const repo = copyFixture()
-    const second = copyFixture('second')
-    await register(repo)
-    await transcript(repo, 'eng1', 'pod:engineer', ENGINEER_PROMPT)
-    await transcript(repo, 'rev1', 'pod:reviewer', '- **plan:** sparring-ladder\n- **round:** 1\n')
-    await transcript(repo, 'other', 'general-purpose', 'not a pod agent')
-    const cached = createBoardService(deps())
-    const same = async (step: string) => {
-      const fromCache = json(await cached.build())
-      expect(fromCache, step).toBe(json(await createBoardService(deps()).build()))
+  // Each step builds the whole Board twice, so these tests use the small repo and one chain of steps per file they change.
+  describe('the Board built from the cache is byte for byte the Board built fresh', () => {
+    /** Three agents, so each step also compares the ones it leaves alone. */
+    const threeAgents = async (repo: string) => {
+      await transcript(repo, 'eng1', 'pod:engineer', ENGINEER_PROMPT)
+      await transcript(repo, 'rev1', 'pod:reviewer', '- **plan:** sparring-ladder\n- **round:** 1\n')
+      await transcript(repo, 'other', 'general-purpose', 'not a pod agent')
     }
-    await same('start')
+    /** One live service for every step of a test, compared each time with a new one. */
+    const comparer = () => {
+      const cached = createBoardService(deps())
+      return async (step: string) => {
+        const fromCache = json(await cached.build())
+        expect(fromCache, step).toBe(json(await createBoardService(deps()).build()))
+      }
+    }
 
-    await appendFile(jsonlOf(repo, 'eng1'), usage(3, 'm2', 500))
-    await same('appended')
+    test('through appends, a half record, a resume, and a shorter rewrite of one transcript', async () => {
+      const repo = smallRepo()
+      await register(repo)
+      await threeAgents(repo)
+      const same = comparer()
+      await same('start')
 
-    // A record half written: skipped until it's whole, both ways.
-    const record = usage(4, 'm3', 70, { content: [{ type: 'tool_use', id: 'h1', name: 'SubagentHandback', input: {} }] })
-    await appendFile(jsonlOf(repo, 'eng1'), record.slice(0, 40))
-    await same('half a record')
-    await appendFile(jsonlOf(repo, 'eng1'), record.slice(40))
-    await same('the record finished: handed back')
+      await appendFile(jsonlOf(repo, 'eng1'), usage(3, 'm2', 500))
+      await same('appended')
 
-    // The coordinator resumes it (SendMessage): a second turn, then a second hand-back.
-    await appendFile(
-      jsonlOf(repo, 'eng1'),
-      line({ type: 'user', timestamp: ts(6), origin: { kind: 'coordinator' }, message: { role: 'user', content: 'fix pass' } }) +
-        usage(7, 'm4', 30),
-    )
-    await same('resumed')
-    await appendFile(jsonlOf(repo, 'eng1'), usage(8, 'm5', 9, { stop_reason: 'end_turn' }))
-    await same('handed back again')
+      // A record half written: skipped until it's whole, both ways.
+      const record = usage(4, 'm3', 70, { content: [{ type: 'tool_use', id: 'h1', name: 'SubagentHandback', input: {} }] })
+      await appendFile(jsonlOf(repo, 'eng1'), record.slice(0, 40))
+      await same('half a record')
+      await appendFile(jsonlOf(repo, 'eng1'), record.slice(40))
+      await same('the record finished: handed back')
 
-    // The same message streamed again with its final usage replaces its first count.
-    await appendFile(jsonlOf(repo, 'rev1'), usage(5, 'm1', 999))
-    await same('a streamed message')
+      // The coordinator resumes it (SendMessage): a second turn, then a second hand-back.
+      await appendFile(
+        jsonlOf(repo, 'eng1'),
+        line({ type: 'user', timestamp: ts(6), origin: { kind: 'coordinator' }, message: { role: 'user', content: 'fix pass' } }) +
+          usage(7, 'm4', 30),
+      )
+      await same('resumed')
+      await appendFile(jsonlOf(repo, 'eng1'), usage(8, 'm5', 9, { stop_reason: 'end_turn' }))
+      await same('handed back again')
 
-    await writeFile(metaOf(repo, 'other'), JSON.stringify({ agentType: 'pod:engineer' }))
-    await same('meta now a pod agent')
-    await writeFile(metaOf(repo, 'other'), 'not json')
-    await same('meta unreadable')
+      await writeFile(jsonlOf(repo, 'eng1'), line({ type: 'user', timestamp: ts(1), message: { role: 'user', content: ENGINEER_PROMPT } }))
+      await same('rewritten shorter')
+    })
 
-    await writeFile(jsonlOf(repo, 'eng1'), line({ type: 'user', timestamp: ts(1), message: { role: 'user', content: ENGINEER_PROMPT } }))
-    await same('rewritten shorter')
+    test('through an empty folder, a streamed message, and a transcript that goes and comes back', async () => {
+      const repo = smallRepo()
+      await register(repo)
+      await mkdir(subagentsOf(repo), { recursive: true })
+      const same = comparer()
+      await same('an empty transcript folder')
+      await threeAgents(repo)
+      await same('the first transcripts')
 
-    await rm(jsonlOf(repo, 'rev1'))
-    await same('deleted')
+      // The same message streamed again with its final usage replaces its first count.
+      await appendFile(jsonlOf(repo, 'rev1'), usage(5, 'm1', 999))
+      await same('a streamed message')
 
-    await register(repo, second)
-    await transcript(second, 'eng9', 'pod:engineer', ENGINEER_PROMPT)
-    await same('a second repo')
+      const text = await readFile(jsonlOf(repo, 'rev1'), 'utf8')
+      await rm(jsonlOf(repo, 'rev1'))
+      await same('deleted')
+      await writeFile(jsonlOf(repo, 'rev1'), text)
+      await same('back')
+    })
+
+    test('through a meta file that changes and turns unreadable', async () => {
+      const repo = smallRepo()
+      await register(repo)
+      await threeAgents(repo)
+      const same = comparer()
+      await same('start')
+
+      await writeFile(metaOf(repo, 'other'), JSON.stringify({ agentType: 'pod:engineer' }))
+      await same('meta now a pod agent')
+      await writeFile(metaOf(repo, 'other'), 'not json')
+      await same('meta unreadable')
+    })
+
+    test('through a second repo', async () => {
+      const repo = smallRepo()
+      await register(repo)
+      await threeAgents(repo)
+      const same = comparer()
+      await same('start')
+
+      const second = smallRepo('second')
+      await register(repo, second)
+      await transcript(second, 'eng9', 'pod:engineer', ENGINEER_PROMPT)
+      await same('a second repo')
+    })
   })
 })
 

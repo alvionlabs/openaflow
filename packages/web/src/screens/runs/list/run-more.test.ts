@@ -1,74 +1,73 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { within } from '@testing-library/react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Board, BoardRepo, RunSummary } from '@openaflow/model'
-import { RunMoreMenuView } from './RunMoreMenu.tsx'
+import { renderDom } from '../../../../test/dom.ts'
+import { elementsIn, partIn, partsIn } from '../../../../test/markup.ts'
 import { RunsList } from './RunsList.tsx'
 import { moreButtonId } from '../repo-actions/remove-flow.ts'
 import { switchView } from '../repo-actions/resume-flow.ts'
 
-const noop = () => {}
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-
-describe('sidebar run ⋯ menu', () => {
-  const view = (open: boolean) =>
-    renderToStaticMarkup(createElement(RunMoreMenuView, { open, onToggle: noop, onRemove: noop, runName: 'Sparring ladder', triggerId: 'run-more-#/ra/x' }))
-
-  it('is an icon button named for the run, with its own id, that says whether it is open', () => {
-    const closed = view(false)
-    expect(closed).toMatch(/<button[^>]*id="run-more-#\/ra\/x"/)
-    expect(closed).toMatch(/<button[^>]*aria-label="More for Sparring ladder"/)
-    expect(closed).toMatch(/<button[^>]*aria-expanded="false"/)
-    expect(closed).toMatch(/<button[^>]*class="btn icon ghost run-more"/)
-    expect(closed).toMatch(/<svg[^>]*aria-hidden="true"/)
-    expect(text(closed)).not.toContain('⋯')
-    expect(closed).not.toContain('Remove repo')
-  })
-
-  it('opens a group with the same danger Remove repo item as the header menu', () => {
-    const open = view(true)
-    expect(open).toMatch(/aria-expanded="true"/)
-    expect(open).toMatch(/class="menu run-more-panel"[^>]*role="group"/)
-    expect(open).toMatch(/<button type="button" class="mi mi-action mi-danger">Remove repo<\/button>/)
-  })
-})
 
 const repo = (over: Partial<BoardRepo>): BoardRepo =>
   ({ id: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', source: 'registered', claims: [], model: { plans: [], queue: [] }, agents: [], prs: [], ...over }) as BoardRepo
 const run = (repoId: string, name: string, plan: string): RunSummary => ({ repoId, repo: name, plan, title: plan, where: '', state: 'idle' }) as RunSummary
 
-describe('runs list with the ⋯ button', () => {
-  const runs = [run('ra', 'alpha-repo', 'x'), run('rc', 'claimed', 'y')]
+describe('the card menu', () => {
+  const runs = [run('ra', 'alpha-repo', 'x'), run('ra', 'alpha-repo', 'y'), run('rc', 'claimed', 'z')]
   const repos = [repo({}), repo({ id: 'rc', name: 'claimed', path: 'C:/code/claimed', source: 'claim' })]
-  const render = () =>
-    renderToStaticMarkup(
-      createElement(RunsList, {
-        runs,
-        selected: runs[0],
-        repos,
-        removable: (r: RunSummary) => r.repoId === 'ra',
-        onRemove: noop,
-      }),
-    )
+  const show = (onRemove: (r: RunSummary) => void = () => {}) =>
+    renderDom(createElement(RunsList, { runs, selected: runs[0], repos, removable: (r: RunSummary) => r.repoId === 'ra', onRemove }))
 
-  it('puts the ⋯ beside the card link, never inside it', () => {
-    const html = render()
-    const items = html.match(/<li class="run-item">[\s\S]*?<\/li>/g)!
-    expect(items).toHaveLength(2)
-    // The link closes before the button opens: no button nested in the link.
-    expect(items[0]).toMatch(/<div class="run-wrap"><a class="run"[^>]*>(?:(?!<button)[\s\S])*<\/a><div class="run-more-wrap">\s*<button/)
-    expect(items[0]).toContain(`id="${moreButtonId(runs[0]!)}"`)
-    expect(items[0]).toContain('aria-label="More for x (alpha-repo)"')
+  it('a card whose repo can be removed has a ⋯ named for its run, outside the link; other cards have none', () => {
+    const dom = show()
+    const more = dom.getAllByRole('button')
+    expect(more.map((b) => b.getAttribute('aria-label'))).toEqual(['More for x (alpha-repo)', 'More for y (alpha-repo)'])
+    expect(more.map((b) => b.id)).toEqual([moreButtonId(runs[0]!), moreButtonId(runs[1]!)])
+    for (const b of more) {
+      expect(b.closest('a')).toBeNull()
+      expect(b.textContent).toBe('')
+      expect(b.getAttribute('aria-expanded')).toBe('false')
+    }
+    expect([...document.querySelectorAll('li')].map((li) => li.querySelectorAll('button').length)).toEqual([1, 1, 0])
+    expect(dom.queryByRole('menu')).toBeNull()
   })
 
-  it('has no ⋯ for a run whose repo cannot be removed (claim-only or an ambiguous id)', () => {
-    const items = render().match(/<li class="run-item">[\s\S]*?<\/li>/g)!
-    expect(items[1]).not.toContain('run-more')
+  it("its menu has one item, which asks once to remove that run's repo", async () => {
+    const onRemove = vi.fn()
+    const dom = show(onRemove)
+    await dom.user.click(dom.getByRole('button', { name: 'More for y (alpha-repo)' }))
+    await dom.findByRole('menu')
+    expect(dom.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Remove repo'])
+    expect(onRemove).not.toHaveBeenCalled()
+    await dom.user.click(dom.getByRole('menuitem'))
+    expect(onRemove.mock.calls).toEqual([[runs[1]]])
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
   })
 
-  it('ends each card with its link and ⋯: the confirm is the screen modal, never a panel under the card', () => {
-    for (const item of render().match(/<li class="run-item">[\s\S]*?<\/li>/g)!) expect(item).toMatch(/<\/div><\/li>$/)
+  it('works by keys, and Escape closes it with focus on its own ⋯', async () => {
+    const onRemove = vi.fn()
+    const dom = show(onRemove)
+    const more = dom.getByRole('button', { name: 'More for y (alpha-repo)' })
+    more.focus()
+    await dom.user.keyboard('{Enter}')
+    await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('Remove repo'))
+    // Remove repo, with its icon before the word.
+    const item = dom.getByRole('menuitem', { name: 'Remove repo' })
+    expect(item.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+    expect(item.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+    await dom.user.keyboard('{Escape}')
+    await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
+    await dom.waitFor(() => expect(document.activeElement).toBe(more))
+    expect(onRemove).not.toHaveBeenCalled()
+    await dom.user.keyboard('{Enter}')
+    await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('Remove repo'))
+    await dom.user.keyboard('{Enter}')
+    expect(onRemove.mock.calls).toEqual([[runs[1]]])
   })
 })
 
@@ -76,12 +75,15 @@ describe('run name in the list', () => {
   const nameOf = (title: string) => {
     const r = { ...run('ra', 'alpha-repo', 'x'), title }
     const html = renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
-    return /<b>([\s\S]*?)<\/b>/.exec(html)![1]
+    return elementsIn(html, 'b')[0]!.html
   }
 
   it('keeps a hyphenated word whole, since a hyphen is a line break opportunity', () => {
-    expect(nameOf('claim-only run')).toBe('<span class="run-word">claim-only</span> run')
-    expect(nameOf('a fix-sprint-column b-c')).toBe('a <span class="run-word">fix-sprint-column</span> <span class="run-word">b-c</span>')
+    const wordsOf = (title: string) => partsIn(nameOf(title), 'run-word').map((w) => w.text)
+    expect(wordsOf('claim-only run')).toEqual(['claim-only'])
+    expect(wordsOf('a fix-sprint-column b-c')).toEqual(['fix-sprint-column', 'b-c'])
+    // The name still reads as before.
+    expect(nameOf('a fix-sprint-column b-c').replace(/<[^>]*>/g, '')).toBe('a fix-sprint-column b-c')
   })
 
   it('leaves a name with no hyphen as plain text', () => {
@@ -91,14 +93,14 @@ describe('run name in the list', () => {
 
 describe('sidebar card wording', () => {
   it('the list comment says dot then word, as the card shows it', () => {
-    expect(readFileSync(new URL('./RunsList.tsx', import.meta.url), 'utf8')).toMatch(/its state as a dot and a word/)
+    expect(readFileSync(join(import.meta.dirname, 'RunsList.tsx'), 'utf8')).toMatch(/its state as a dot and a word/)
   })
 
   it('leaves a long word with no separator as plain text, for the card to fit whole', () => {
     for (const title of ['authentication', 'skyscraperviewpanel']) {
       const r = { ...run('ra', 'alpha-repo', 'x'), title }
       const html = renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
-      expect(html).toContain(`<b>${title}</b>`)
+      expect(elementsIn(html, 'b')[0]!.html).toBe(title)
     }
   })
 })
@@ -111,12 +113,14 @@ describe('underscores in the sidebar card', () => {
 
   it('gives a name word a line break opportunity after each underscore, and keeps it in its own box', () => {
     const html = listed({ title: 'internationalization_settings run' })
-    expect(/<b>([\s\S]*?)<\/b>/.exec(html)![1]).toBe('<span class="run-word">internationalization_<wbr/>settings</span> run')
+    const name = elementsIn(html, 'b')[0]!.html
+    expect(partIn(name, 'run-word').html).toBe('internationalization_<wbr/>settings')
+    expect(name.replace(/<[^>]*>/g, '')).toBe('internationalization_settings run')
   })
 
   it('does the same on the repo line, whose text stays the same', () => {
-    expect(listed({ repo: 'open_aflow' })).toContain('<span class="run-repo muted">open_<wbr/>aflow</span>')
-    expect(listed({ repo: 'chess-web' })).toContain('<span class="run-repo muted">chess-web</span>')
+    expect(partIn(listed({ repo: 'open_aflow' }), 'run-repo').html).toBe('open_<wbr/>aflow')
+    expect(partIn(listed({ repo: 'chess-web' }), 'run-repo').html).toBe('chess-web')
   })
 })
 
@@ -124,18 +128,25 @@ describe('a card with no repo line', () => {
   it('renders an empty second line, for the card to hide or keep by its layout', () => {
     const r = { repoId: 'ra', repo: 'alpha-repo', where: '', state: 'idle' } as RunSummary
     const html = renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
-    expect(html).toContain('<span class="run-line"></span>')
+    expect(partIn(html, 'run-line').html).toBe('')
   })
 })
 
 describe("the card link's accessible name", () => {
   const link = (over: Partial<RunSummary>) => {
     const r = { ...run('ra', 'alpha-repo', 'x'), ...over }
-    return /<a class="run"[^>]*>/.exec(renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] })))![0]
+    return elementsIn(renderToStaticMarkup(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] })), 'a')[0]!.attrs['aria-label']
   }
 
   it('holds name, status, then repo as plain text, with no space after an underscore', () => {
-    expect(link({ title: 'Three sprints in flight', repo: 'pod_trial_mock', state: 'blocked' })).toContain('aria-label="Three sprints in flight blocked pod_trial_mock"')
+    expect(link({ title: 'Three sprints in flight', repo: 'pod_trial_mock', state: 'blocked' })).toBe('Three sprints in flight blocked pod_trial_mock')
+    // In the markup, the status comes right after the name, on the title row, and the repo line after it.
+    const r = { ...run('ra', 'alpha-repo', 'x'), title: 'Three sprints in flight', repo: 'pod_trial_mock', state: 'blocked' } as RunSummary
+    const dom = renderDom(createElement(RunsList, { runs: [r], selected: r, repos: [repo({})] }))
+    const name = dom.getByText('Three sprints in flight')
+    const status = dom.getByText('blocked')
+    expect(name.nextElementSibling).toBe(status)
+    expect(status.nextElementSibling?.textContent).toBe('pod_trial_mock')
   })
 
   it('keeps an underscored name whole, and leaves out a repo line the card does not have', () => {
@@ -148,7 +159,7 @@ describe("the card link's accessible name", () => {
 
   it('ends with the fix tag on a fix run, where the card shows it', () => {
     // With no PR on the Board, a fix run is named from its slug, as on the card.
-    expect(link({ repo: 'chess-web', state: 'running', fix: 'list-timeouts' })).toContain('aria-label="List timeouts running chess-web fix"')
+    expect(link({ repo: 'chess-web', state: 'running', fix: 'list-timeouts' })).toBe('List timeouts running chess-web fix')
   })
 })
 
@@ -157,41 +168,47 @@ describe('Auto-continue sign on a card', () => {
   const fix = { ...run('ra', 'alpha-repo', 'task-scroll'), fix: 'scroll', state: 'needs-you' } as RunSummary
   const board = { generatedAt: 0, gh: 'ok', repos: [repo({})], autoContinue: [{ repoId: 'ra', run: 'x' }, { repoId: 'ra', run: 'task-scroll' }] } as Board
   const items = (list: RunSummary[]) =>
-    renderToStaticMarkup(createElement(RunsList, { runs: list, selected: list[0], repos: [repo({})], auto: (r: RunSummary) => switchView(r, board)?.on === true })).match(
-      /<li class="run-item">[\s\S]*?<\/li>/g,
-    )!
-  const FF = '<path d="M2 3.5l5.5 4.5L2 12.5zM8.5 3.5L14 8l-5.5 4.5z"></path>'
-  const SIGN = `<span class="run-auto" role="img" aria-label="Auto-continue on" title="Auto-continue on"><svg[^>]*>${FF.replace(/[.()]/g, (c) => `\\${c}`)}</svg></span>`
+    renderDom(createElement(RunsList, { runs: list, selected: list[0], repos: [repo({})], auto: (r: RunSummary) => switchView(r, board)?.on === true })).getAllByRole('listitem')
+  const signOf = (card: HTMLElement) => within(card).queryByRole('img', { name: 'Auto-continue on' })
+  const nameOf = (card: HTMLElement) => within(card).getByRole('link').getAttribute('aria-label')
 
   it('an auto-continue run shows the fast-forward icon on the title row, named Auto-continue on, and no chip', () => {
     const [on] = items(runs)
     // Right after the name, before the status: the title row.
-    expect(on).toMatch(new RegExp(`<b>x</b>${SIGN}<span class="status [^"]*">idle</span><span class="run-line">`))
-    expect(on).not.toContain('chip tag">auto')
-    expect(on).toContain('aria-label="x idle auto-continue on alpha-repo"')
-    // The status line holds only the dot and the word: nothing follows the status before the repo line.
-    expect(/<span class="status [^"]*">([\s\S]*?)<\/span>/.exec(on!)![1]).toBe('idle')
+    const sign = signOf(on!)!
+    expect(sign.getAttribute('title')).toBe('Auto-continue on')
+    expect(sign.querySelectorAll('svg')).toHaveLength(1)
+    expect(sign.previousElementSibling?.textContent).toBe('x')
+    const status = sign.nextElementSibling!
+    expect(status.getAttribute('data-slot')).toBe('status')
+    // The status holds only the dot and the word: nothing follows it before the repo line.
+    expect(status.textContent).toBe('idle')
+    expect(status.nextElementSibling?.getAttribute('data-slot')).toBe('run-line')
+    expect(partsIn(on!.innerHTML, 'tag')).toEqual([])
+    expect(nameOf(on!)).toBe('x idle auto-continue on alpha-repo')
   })
 
   it('an off run and a repo row show no icon, and their names have no auto-continue', () => {
     const [, off, row] = items(runs)
     for (const item of [off!, row!]) {
-      expect(item).not.toContain('run-auto')
-      expect(item).not.toContain('>auto<')
-      expect(/aria-label="([^"]*)"/.exec(item)![1]).not.toMatch(/\bauto/)
+      expect(signOf(item)).toBeNull()
+      expect(item.textContent).not.toMatch(/\bauto\b/)
+      expect(nameOf(item)).not.toMatch(/\bauto/)
     }
   })
 
   it('a one-off run keeps its kind tag on the repo line, and the icon on the title row', () => {
     const [card] = items([fix])
-    expect(card).toMatch(new RegExp(`</b>${SIGN}<span class="status [^"]*">needs you</span>`))
-    expect(card).toMatch(/<span class="run-repo muted">alpha-repo<\/span><span class="chip tag">task<\/span>/)
-    expect(card).toMatch(/aria-label="Scroll needs you auto-continue on alpha-repo task"/)
+    expect(signOf(card!)!.nextElementSibling?.textContent).toBe('needs you')
+    const line = partIn(card!.innerHTML, 'run-line')
+    expect(partIn(line.html, 'run-repo').text).toBe('alpha-repo')
+    expect(partIn(line.html, 'tag').text).toBe('task')
+    expect(nameOf(card!)).toBe('Scroll needs you auto-continue on alpha-repo task')
   })
 
   it('with no auto rule, no card has the icon', () => {
-    const html = renderToStaticMarkup(createElement(RunsList, { runs, selected: runs[0], repos: [repo({})] }))
-    expect(html).not.toContain('run-auto')
-    expect(html).not.toContain('>auto<')
+    const dom = renderDom(createElement(RunsList, { runs, selected: runs[0], repos: [repo({})] }))
+    expect(dom.queryAllByRole('img')).toEqual([])
+    expect(dom.container.textContent).not.toMatch(/\bauto\b/)
   })
 })
