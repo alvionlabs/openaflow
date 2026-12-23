@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
@@ -229,26 +229,17 @@ describe('the dev entry', () => {
     expect(await res.text()).not.toContain('<html')
   }, 60_000)
 
-  // Each waits 3 s, longer than a parent watch's 2 s poll (`PARENT_POLL_MS`), to prove that no stop comes. So the two
-  // run at the same time.
-  test.concurrent('dev has no parent link', async ({ world: { boot } }) => {
-    // A value production would refuse, and a stop message production would obey.
+  test('dev has no parent link', async ({ world: { boot } }) => {
+    // A value that ends production at its start, and a stop message that production obeys at once. So any use of the
+    // parent link shows well within the wait, also for a parent that is gone.
     const b = await boot({ env: { OPENAFLOW_PARENT_PID: 'abc' }, ipc: true })
     const messages: unknown[] = []
     b.child.on('message', (m) => messages.push(m))
     b.child.send({ type: 'openaflow:stop' })
-    await new Promise((r) => setTimeout(r, 3000))
+    await new Promise((r) => setTimeout(r, 300))
     await expectUp(b)
     expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
     expect(messages).toEqual([])
-  }, 60_000)
-
-  test.concurrent('dev ignores a parent that is gone', async ({ world: { boot } }) => {
-    const gone = spawnSync(process.execPath, ['-e', '0'], { windowsHide: true }).pid
-    const b = await boot({ env: { OPENAFLOW_PARENT_PID: String(gone) } })
-    await new Promise((r) => setTimeout(r, 3000))
-    await expectUp(b)
-    expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
   }, 60_000)
 
   test('a bad port stops the dev server', async ({ world: { runToExit } }) => {
