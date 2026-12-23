@@ -909,7 +909,7 @@ Consequences:
 
 ## 2026-12-23 — CI runs on main after each merge (human)
 
-- **Decision:** `.github/workflows/pod-ci.yml` runs on a push to `main` only, never on a PR. A newer push cancels the older run.
+- **Decision:** `.github/workflows/pod-ci.yml` runs on a push to `main` only, never on a PR. A newer push cancels the older run. The desktop tests run in two halves side by side, `e2e 1/2` and `e2e 2/2`, on Windows and Linux.
 - **Why:** each task waited about 7 minutes for CI. Agents test on the machine in use, and the reviewer runs the suite again, so CI's own value is the second system. It still gives that after the merge.
 - **When `main` is red:** fix it before the next merge.
 - **For autopilot:** a wave PR or a final PR with zero checks is expected here. The local wave check stands in for CI.

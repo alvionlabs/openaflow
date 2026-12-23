@@ -37,13 +37,54 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: pnpm verify
 
-  # The real Electron app, unpackaged, then a `pnpm package --test-hooks` build of it, which never leaves the runner.
-  # One test file a step, so each step's log and result name one file. A step's name picks every file that holds it, so
-  # `real-terminal.test` leaves out real-terminal-tab. real-start runs Electron's own binary on dist/main.cjs, so it
-  # has no packaged run; real-quit, real-folder-bridge, real-settings, and real-frame-links run unpackaged only. On Ubuntu 24.04,
-  # Electron's sandbox needs unprivileged user namespaces, which AppArmor limits.
-  e2e:
-    name: e2e (${{ matrix.os }})
+  # The real Electron app, in two halves that run side by side and take about the same time on Windows. Each file runs in
+  # one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts fails on a file in none or
+  # in both. One test file a step, so each step's log and result name one file. A step's name picks every file that
+  # holds it, so `real-terminal.test` leaves out real-terminal-tab. On Ubuntu 24.04, Electron's sandbox needs
+  # unprivileged user namespaces, which AppArmor limits.
+  e2e-1:
+    name: e2e 1/2 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            display: ""
+          - os: ubuntu-latest
+            display: xvfb-run -a
+    steps:
+      - uses: actions/checkout@v7
+      # Version comes from packageManager in package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # pnpm skips Electron's install script, so fetch its binary here.
+      - run: node node_modules/electron/install.js
+        working-directory: packages/desktop
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        if: runner.os == 'Linux'
+      - run: pnpm build
+      - run: ${{ matrix.display }} pnpm test:electron real-start
+      - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
+      - run: ${{ matrix.display }} pnpm test:electron real-terminal.test
+      - run: ${{ matrix.display }} pnpm test:electron real-session
+      - run: ${{ matrix.display }} pnpm test:electron real-resume
+      - run: ${{ matrix.display }} pnpm test:electron real-folder-bridge
+      - run: ${{ matrix.display }} pnpm test:electron real-settings
+      - run: ${{ matrix.display }} pnpm test:electron real-frame-links
+      # Toast activation is Windows only, and the test skips elsewhere.
+      - run: pnpm test:electron real-toast
+        if: runner.os == 'Windows'
+
+  # Two unpackaged files, then a `pnpm package --test-hooks` build, which never leaves the runner, and every packaged run.
+  # This is the only place the installer is built before a release. The files that aren't here again run unpackaged only:
+  # real-start, for one, runs Electron's own binary on dist/main.cjs.
+  e2e-2:
+    name: e2e 2/2 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -70,19 +111,9 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
         if: runner.os == 'Linux'
       - run: pnpm build
-      - run: ${{ matrix.display }} pnpm test:electron real-start
-      - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
-      - run: ${{ matrix.display }} pnpm test:electron real-terminal.test
-      - run: ${{ matrix.display }} pnpm test:electron real-session
-      - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
       - run: ${{ matrix.display }} pnpm test:electron real-quit
-      - run: ${{ matrix.display }} pnpm test:electron real-resume
-      - run: ${{ matrix.display }} pnpm test:electron real-folder-bridge
-      - run: ${{ matrix.display }} pnpm test:electron real-settings
-      - run: ${{ matrix.display }} pnpm test:electron real-frame-links
-      # Toast activation is Windows only, and the test skips elsewhere.
-      - run: pnpm test:electron real-toast
-        if: runner.os == 'Windows'
+      # Not first: on a fresh Ubuntu runner it fails as the first start of the app (pod-docs/decisions/ci.md, Decision 5).
+      - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
       - run: pnpm package --test-hooks
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
         env:

@@ -12,8 +12,8 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Runs on | A push to `main`: once after each merge (Decision 5) |
 | Doesn't run on | Any PR, and any other branch |
 | Concurrency | One group per branch; a newer push to `main` cancels the older run |
-| Jobs | `unit (<os>)` and `e2e (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
-| Time | About 6.5 minutes of wall-clock time (the jobs run side by side) |
+| Jobs | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
+| Time | About 4.5 minutes of wall-clock time (see [Times](#times-of-the-two-halves)) |
 | Cost | Free: the repo is public |
 | Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use |
 | When `main` is red | Fix it before the next merge |
@@ -23,7 +23,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Job | Runs | Catches |
 |---|---|---|
 | `unit (<os>)` | `pnpm verify`, which runs `pnpm typecheck`, `pnpm test`, and `pnpm build`: a type check of every package, about 2,800 unit tests, and the build. On Windows it also runs the Windows-only tests that skip on Linux (`packages/pty-host/test/real-pty.test.ts`, and the real-jobs part of `packages/desktop/src/windows-jobs.test.ts`). | Logic and type errors, build breaks, and Windows terminal and job-object bugs |
-| `e2e (<os>)` | `pnpm build`, then each `real-*` test file one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Then `pnpm package --test-hooks`, and four of the files again on the packaged app. | Wiring, process, window, and timing bugs that no unit test sees |
+| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file runs in one half. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then four of the files on the packaged app. | Wiring, process, window, and timing bugs that no unit test sees |
 
 `e2e` doesn't run the unit tests, and `unit` never starts the app, so neither one replaces the other.
 
@@ -121,11 +121,12 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 | Merge queue | Not used: it adds a third run. The repo is a public organization repo, so the plan allows it |
 | Drop `main` from `pull_request` and rely on the push run | The human chose PR gates |
 
-## Decision 5 — CI runs on `main` after each merge (2026-12-23, human)
+## Decision 5 — CI runs on `main` after each merge, in two halves (2026-12-23, human)
 
 **Decision:**
 - `pod-ci` runs on a push to `main` only. No PR runs CI. `pod-staging` is gone, so tasks and plans go into `main` by PR.
 - The concurrency group is the branch (`pod-ci-${{ github.ref }}`), so a newer merge cancels the older run.
+- `e2e` is two jobs, `e2e 1/2` and `e2e 2/2`. They run side by side on both systems.
 
 **Why:**
 - CI made each task wait about 7 minutes, and a merge waited for it again.
@@ -139,11 +140,32 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 
 **For autopilot:** zero checks on a wave PR or a final PR is expected in this repo, and is not a reason to wait or to halt. The local wave check (`pnpm verify` and `pnpm test:electron`) stands in for CI. No one opens a draft PR to get a CI run.
 
+**The halves:** half 2 holds the package step, because the four packaged runs need its output, and `real-quit` and `real-terminal-tab`. Half 1 holds the other unpackaged files. A new `real-*.test.ts` file goes in the shorter half. `ci-workflow.test.ts` fails on a file that is in no half or in both.
+
+**Order in half 2:** `real-terminal-tab` runs after `real-quit`, never first. As the first start of the app on a fresh Ubuntu runner, its test `the form by keys` timed out in 2 of 2 tries (run 51265510282). The cause isn't known.
+
+### Times of the two halves
+
+Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one failed `e2e` job. The second one's time is from its rerun.
+
+| Job | Before (run 51249796243) | Trial 1 (run 51265510282) | Trial 2, today's order (run 51266865138) |
+|---|---|---|---|
+| `e2e 1/2 (windows-latest)` | 386, in one job | 221 | 257 |
+| `e2e 2/2 (windows-latest)` | | 236 | 263 (rerun) |
+| `e2e 1/2 (ubuntu-latest)` | 274, in one job | 171 | 162 |
+| `e2e 2/2 (ubuntu-latest)` | | failed: `real-terminal-tab` came first | 145 |
+
+- `unit` took 180 to 220 s on Windows and 104 to 115 s on Linux, with no build step, because the trial branch's own trigger failed the four tests that pin the trigger.
+- The Windows halves were 15 s and 6 s apart.
+- Trial 2's first try of `e2e 2/2 (windows-latest)` failed `real-quit › app crash leftovers`. The test checks the leftover child by its process ID only. Windows had given that ID, 5108, to the restarted app's terminal host, so the test saw the child as alive (the child's own port was closed). The order of the files is not the cause.
+
 **Rejected:**
 
 | Option | Why not |
 |---|---|
 | A Linux-only check on PRs | The human doesn't want it: agents already test on the machine in use |
+| Trim the `real-*` tests | Each one covers a real bug or path; the split saves the time without it |
+| Three or more parts | Each part repeats about 50 s of setup on Windows, and the package step with its runs can't be split |
 
 ## Evidence: our runs
 
@@ -202,6 +224,7 @@ Re-open these decisions only if one of these happens:
 - `main` is red so often, or for so long, that it blocks other work or a release.
 - A bug that only the other system shows costs more to fix after the merge than the waiting that Decision 5 saves.
 - Merges come so close together that most runs on `main` are cancelled.
+- The two halves are more than about 40 s apart on Windows. Then move a file.
 
 ## History
 
@@ -211,4 +234,4 @@ Re-open these decisions only if one of these happens:
 - 2026-11-20 — Decision 3: rename the jobs to `unit` and `e2e`.
 - Task `settings-retry-ci-rename` — Decision 3 done: `pod-ci.yml` jobs are `unit` and `e2e`.
 - 2026-11-22 — Decision 4: CI runs on PRs only, no push trigger; a concurrency group per PR (task `ci-no-duplicate-run`).
-- 2026-12-23 — Decision 5: CI runs on `main` after each merge (task `ci-on-main`).
+- 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves (task `ci-on-main`).
