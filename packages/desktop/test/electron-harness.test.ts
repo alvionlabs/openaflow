@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as testing from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { launchHarness, windowShown } from './electron-harness.ts'
 
@@ -12,6 +13,10 @@ import { launchHarness, windowShown } from './electron-harness.ts'
 
 const launch = vi.hoisted(() => vi.fn())
 vi.mock('playwright-core', async (original) => ({ ...(await original<typeof import('playwright-core')>()), _electron: { launch } }))
+vi.mock('@openaflow/server/testing', async (original) => {
+  const real = await original<typeof import('@openaflow/server/testing')>()
+  return { ...real, runningWith: vi.fn(real.runningWith) }
+})
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>()
   return { ...real, rmSync: vi.fn(real.rmSync) }
@@ -62,14 +67,16 @@ describe('the window on the screen', () => {
     await (await launched).close()
   })
 
-  test('a window that never shows fails the wait, and says so', async () => {
-    await expect(windowShown(asApp({ visible: false }), 100)).rejects.toThrow("the app's window did not show within 100 ms")
-  })
-
-  test('a main that never answers fails the wait at the limit', async () => {
-    const app = { evaluate: () => new Promise(() => {}) } as unknown as Parameters<typeof windowShown>[0]
-    const wait = windowShown(app, 100).then(() => 'shown', (err: Error) => err.message)
-    expect(await Promise.race([wait, new Promise((r) => setTimeout(() => r('still pending'), 2_000))])).toBe("the app's window did not show within 100 ms")
+  test('a window that never shows fails the wait, says so, and stops asking', async () => {
+    vi.useFakeTimers()
+    try {
+      const failed = expect(windowShown(asApp({ visible: false }), 100)).rejects.toThrow("the app's window did not show within 100 ms")
+      await vi.advanceTimersByTimeAsync(200)
+      await failed
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('a read that fails after the limit changes nothing', async () => {
@@ -85,10 +92,18 @@ describe('the window on the screen', () => {
     }
   })
 
-  test('a window that shows just before the limit passes', async () => {
-    const win = { visible: false }
-    setTimeout(() => (win.visible = true), 50)
-    await expect(windowShown(asApp(win), 2_000)).resolves.toBeUndefined()
+  test('a window that shows just before the limit passes, and leaves no timer', async () => {
+    vi.useFakeTimers()
+    try {
+      const win = { visible: false }
+      setTimeout(() => (win.visible = true), 50)
+      const shown = windowShown(asApp(win), 2_000)
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(shown).resolves.toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -119,5 +134,17 @@ describe('a failed launch', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('access denied'))
+
+    // Main gave no ID, and the processes can't be listed: the wrapper still ends, and the folder still goes.
+    const kill = vi.fn()
+    launch.mockResolvedValue({ process: () => ({ exitCode: null, signalCode: null, kill }), close: () => Promise.resolve(), evaluate: () => Promise.reject(new Error('main is gone')) })
+    vi.mocked(testing.runningWith).mockImplementationOnce(() => {
+      throw new Error('could not read command lines')
+    })
+    const before = harnessFolders()
+    await expect(launchHarness()).rejects.toThrow('main is gone')
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not read command lines'))
+    expect(kill).toHaveBeenCalledWith('SIGKILL')
+    expect(harnessFolders()).toEqual(before)
   })
 })

@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { killOwned, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
+import { killOwned, projectDirName, runningWith, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.ts'
 
@@ -136,6 +136,19 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
   return { app, port, left }
 }
 
+/** `step`, or an error once `ms` pass. The race also takes the step's late failure, so it is never unhandled. */
+async function within<T>(step: Promise<T>, ms: number, failed: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${failed} within ${ms} ms`)), ms)
+  })
+  try {
+    return await Promise.race([step, limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Waits until the app's window is on the screen. A normal start, such as the harness's, keeps the window hidden until
  * the page's first frame (`ready-to-show`). The page's DOM can be ready long before: on a fresh Linux runner the first
@@ -144,18 +157,13 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
  * frame, so a test that does one of these can't use this wait as its sign.
  */
 export async function windowShown(app: ElectronApplication, ms: number): Promise<void> {
-  // `evaluate` has no limit of its own: a main that stops answering would hold the wait forever.
-  let timer: NodeJS.Timeout | undefined
-  const limit = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`the app's window did not show within ${ms} ms`)), ms)
-  })
+  let over = false
   const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()))
-  try {
-    // The race also takes a read's late failure, so it is never an unhandled rejection.
-    while (!(await Promise.race([visible(), limit]))) await Promise.race([sleep(20), limit])
-  } finally {
-    clearTimeout(timer)
+  const shown = async () => {
+    while (!over && !(await visible())) await sleep(20)
   }
+  // `evaluate` has no limit of its own: a main that stops answering would hold the wait forever.
+  await within(shown(), ms, "the app's window did not show").finally(() => (over = true))
 }
 
 /**
@@ -184,15 +192,17 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     await Promise.race([app.close().catch(() => {}), sleep(CLOSE_MS)])
     try {
       // A main process that is still there after the quit: end that one process by its ID, only while it is still
-      // this launch's, then the wrapper through its handle.
-      if (main !== undefined) signalOwned([main.pid], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
+      // this launch's, then the wrapper through its handle. A launch that never read the ID ends every process that
+      // holds the folder's name, so also a main whose wrapper has ended. That lists every process, so only then.
+      const token = tempToken(dir)
+      signalOwned(main === undefined ? runningWith([token]) : [main.pid], token, (pid) => process.kill(pid, 'SIGKILL'))
     } finally {
-      if (!wrapperExited()) proc.kill()
+      if (!wrapperExited()) proc.kill('SIGKILL')
       if (owned) await removeWithRetry(dir)
     }
   }
   try {
-    main = knownNow(await app.evaluate(() => process.pid))
+    main = knownNow(await within(app.evaluate(() => process.pid), left(), "the app's main did not give its process ID"))
     const page = await app.firstWindow({ timeout: left() })
     await page.waitForURL(`http://127.0.0.1:${port}/**`, { timeout: left() })
     await windowShown(app, left())
