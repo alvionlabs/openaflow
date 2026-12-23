@@ -103,13 +103,24 @@ const waitFor = async (check: () => boolean, ms = 20_000) => {
   }
 }
 
+/** The fake's record, once all of it is written: the file can be there before its text is. */
 const readRecord = async (): Promise<Record> => {
-  await waitFor(() => existsSync(recordFile)).catch((err: Error) => {
+  let record: Record | undefined
+  const whole = () => {
+    if (!existsSync(recordFile)) return false
+    try {
+      record = JSON.parse(readFileSync(recordFile, 'utf8')) as Record
+      return true
+    } catch {
+      return false
+    }
+  }
+  await waitFor(whole).catch((err: Error) => {
     // Says which step never came: the fake starting, or its record after that, and what the run logged.
     const logs = existsSync(logDir) ? readdirSync(logDir).map((f) => readFileSync(join(logDir, f), 'utf8')).join(' | ') : 'no log folder'
     throw new Error(`${err.message} for the record; fake started: ${existsSync(pidsFile)}; log: ${logs}`)
   })
-  return JSON.parse(readFileSync(recordFile, 'utf8')) as Record
+  return record!
 }
 
 /** Every fake the test started, from the pid file each one appends to. */
