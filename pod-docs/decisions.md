@@ -12,6 +12,9 @@ Decision: <what was decided>
 Consequences: <trade-offs, follow-ups> -->
 
 ## 2026-10-18 — merge target: staging
+
+_Replaced on 2026-12-23: tasks and plans go into `main` by PR, and `pod-staging` is gone. See [merge target: main](#2026-12-23--merge-target-main-human)._
+
 Context: `/pod:autopilot` merges unattended, and the human doesn't want commits on `main` without asking.
 Decision: autopilot merges land on `pod-staging`. The human moves them to `main` after looking.
 Consequences: the final plan PR targets `pod-staging`; at plan end autopilot opens a `pod-staging` → `main` PR and never merges it.
@@ -441,7 +444,7 @@ Other consequences: the plan's Look ("rules out icon-only signs") no longer hold
 
 ## 2026-11-17 — CI once per sprint, not per wave PR (human)
 
-_Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. See [CI runs on PRs only](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human)._
+_Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. See [CI runs on PRs only](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human). Partly replaced again on 2026-12-23: no PR runs CI, so the sprint-end check is gone, and CI runs on `main` after each merge. Wave PRs still run none. See [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human)._
 
 - **Decision:** wave PRs into the plan branch run no CI; they merge on the orchestrator's local wave check (`pnpm verify` and `pnpm test:electron` on Linux). CI (Linux and Windows) runs on PRs into `pod-staging` or `main` and on a push to `pod-staging`. At each sprint end, the orchestrator opens a draft PR from the plan branch into `pod-staging` (`ci: sprint <slug> check`) and closes it when green; a red run halts before the next sprint. In the last sprint, the final plan PR is that check. Engineers no longer open `wip: … CI check` draft PRs.
 - **Why:** a wave is a piece of a feature, not a feature: two to five parts built in parallel in one to two hours, often not wired together yet (session-life wave 1 changed nothing a user could see). Only a sprint holds a real part of the feature, so that is the level where a full Linux and Windows CI run tests something the engineers' own tests did not. The per-wave CI and the engineers' draft CI rounds also cost about 10 minutes of waiting per wave; CI minutes are free (public repo), so time is the only cost.
@@ -645,6 +648,8 @@ _Partly replaced on 2026-11-20: the full words now show only in the Reload banne
 - **From:** task PR #159.
 
 ## 2026-11-22 — CI runs on PRs only, not on a push to pod-staging (human)
+
+_Partly replaced on 2026-12-23: CI runs on a push to `main` and on no PR, with one concurrency group per branch. The rule to test the same code only once stays. See [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human)._
 
 - **Decision:** `.github/workflows/pod-ci.yml` runs on `pull_request` into `pod-staging` or `main` only. The `push` trigger on `pod-staging` is gone. A workflow-level `concurrency` group per PR (`pod-ci-${{ github.event.pull_request.number }}`) with `cancel-in-progress: true` cancels a PR's older run when a new push arrives.
 - **Why:** merging a PR into `pod-staging` fired a `push` run. The staging PR `pod-staging` into `main` then fired a `pull_request` run on the same commit. The same 4 jobs (`unit` and `e2e` on Ubuntu and Windows) ran twice on the same code (seen on PR #160).
@@ -893,3 +898,22 @@ This entry replaces:
 Consequences:
 - No viewport width query is left outside the stock parts in `components/ui`, and `css-files.test.ts` keeps it so.
 - Each visible change is on [the change page](design-drafts/shadcn-layouts-changes.html). The rules for new UI are in `DESIGN.md`, **Tailwind**.
+
+## 2026-12-23 — merge target: main (human)
+
+- **Decision:** tasks and plans go into `main` by PR. No branch stands between them and `main`. Only the human merges a PR into `main`, a plan's final PR included.
+- **Why:** pod dropped `pod-staging` in 0.25. The branch added one more PR and one more CI run for the same code. It is fully merged into `main` (PR #238), and the human deletes it later.
+- **Accepted:** `main` can be red for a while after a bad merge. A release needs a green one (see the next entry).
+- **On the board:** the newest `merge target:` decision wins, so this repo shows no Staging → main step. A repo that still decides on `staging` keeps it.
+- **Replaces:** [2026-10-18 — merge target: staging](#2026-10-18--merge-target-staging).
+
+## 2026-12-23 — CI runs on main after each merge (human)
+
+- **Decision:** `.github/workflows/pod-ci.yml` runs on a push to `main` only, never on a PR. A newer push cancels the older run. The desktop tests run in two halves side by side, `e2e 1/2` and `e2e 2/2`, on Windows and Linux.
+- **Why:** each task waited about 7 minutes for CI. Agents test on the machine in use, and the reviewer runs the suite again, so CI's own value is the second system. It still gives that after the merge.
+- **When `main` is red:** fix it before the next merge.
+- **Release:** `release.yml` publishes a pushed tag only when `main` holds its commit and the `pod-ci` run of that commit succeeded.
+- **For autopilot:** a wave PR or a final PR with zero checks is expected here. The local wave check stands in for CI.
+- **Rejected:** a Linux-only check on PRs (the human doesn't want it: agents already test on the machine in use).
+- **Replaces:** the CI triggers and the sprint-end check of [2026-11-17](#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), and the PR trigger of [2026-11-22](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human).
+- **Full record:** [decisions/ci.md](decisions/ci.md), Decision 5.

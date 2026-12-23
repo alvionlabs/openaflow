@@ -1,6 +1,6 @@
 # CI: what runs, when, and why
 
-_Owner: the human · Last changed: 2026-11-22 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human) and [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), and [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human)_
+_Owner: the human · Last changed: 2026-12-23 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), and [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human)_
 
 This file holds every CI decision in full, with the evidence. `decisions.md` keeps a short entry for each, linked here. Read this file before you propose a change to `.github/workflows/pod-ci.yml`.
 
@@ -9,27 +9,28 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | What | Rule |
 |---|---|
 | Workflow | `.github/workflows/pod-ci.yml` |
-| Runs on | PRs into `pod-staging` or `main` only, not on a push (a push run and the staging PR run tested the same code twice; see Decision 4) |
-| Concurrency | One group per PR; a new push cancels that PR's older run |
-| Doesn't run on | Wave PRs into a plan branch, fix PRs into a plan branch, or task branches |
-| How often | About once per sprint: the sprint-end check, or the final plan PR in a plan's last sprint, then the staging PR into `main` |
-| Jobs | `unit (ubuntu-latest)`, `unit (windows-latest)`, `e2e (ubuntu-latest)`, `e2e (windows-latest)` |
-| Time | About 4 minutes of wall-clock time (the jobs run side by side), at most about 5.5 |
+| Runs on | A push to `main`: once after each merge (Decision 5) |
+| Doesn't run on | Any PR, and any other branch |
+| Concurrency | One group per branch; a newer push to `main` cancels the older run |
+| Jobs | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
+| Time | About 4.5 minutes of wall-clock time (see [Times](#times-of-the-two-halves)) |
 | Cost | Free: the repo is public |
-| Before CI | Each engineer, the orchestrator's wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on Linux |
+| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use |
+| When `main` is red | Fix it before the next merge |
+| Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run succeeded |
 
 ## What each job does
 
 | Job | Runs | Catches |
 |---|---|---|
 | `unit (<os>)` | `pnpm verify`, which runs `pnpm typecheck`, `pnpm test`, and `pnpm build`: a type check of every package, about 2,800 unit tests, and the build. On Windows it also runs the Windows-only tests that skip on Linux (`packages/pty-host/test/real-pty.test.ts`, and the real-jobs part of `packages/desktop/src/windows-jobs.test.ts`). | Logic and type errors, build breaks, and Windows terminal and job-object bugs |
-| `e2e (<os>)` | `pnpm build`, then each `real-*` test file one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Then `pnpm package --test-hooks`, and four of the files again on the packaged app. | Wiring, process, window, and timing bugs that no unit test sees |
+| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file runs in one half. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then four of the files on the packaged app. | Wiring, process, window, and timing bugs that no unit test sees |
 
 `e2e` doesn't run the unit tests, and `unit` never starts the app, so neither one replaces the other.
 
 ## Decision 1 — CI once per sprint, not per wave PR (2026-11-17, human)
 
-_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. The text below is the 2026-11-17 record._
+_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. Partly replaced on 2026-12-23 by Decision 5: no PR runs CI, and the sprint-end check is gone. Wave PRs still run none. The text below is the 2026-11-17 record._
 
 **Decision:** wave PRs into the plan branch run no CI. They merge on the orchestrator's local wave check (`pnpm verify` and `pnpm test:electron` on Linux). CI on Linux and Windows runs on PRs into `pod-staging` or `main`, and on a push to `pod-staging`. At each sprint end, the orchestrator opens a draft PR from the plan branch into `pod-staging` (`ci: sprint <slug> check`) and closes it when green. A red run halts before the next sprint. In the last sprint, the final plan PR is that check. Engineers don't open `wip: … CI check` draft PRs.
 
@@ -60,7 +61,7 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 **Risk accepted:** a Windows bug shows only at the end of a sprint, mixed with up to three waves of changes. Revisit if that bites.
 
-**For autopilot:** a wave PR with zero checks meets the "CI passed" rule because of this decision. The sprint-end check and the final plan PR still need passing checks.
+**For autopilot:** a wave PR with zero checks meets the "CI passed" rule because of this decision. The sprint-end check and the final plan PR still need passing checks. _(Replaced on 2026-12-23: see **For autopilot** in Decision 5.)_
 
 ## Decision 2 — keep `verify` and `electron` on Linux and Windows (2026-11-20, human)
 
@@ -104,6 +105,8 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 ## Decision 4 — CI runs on PRs only, not on a push to `pod-staging` (2026-11-22, human)
 
+_Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR. The text below is the 2026-11-22 record._
+
 **Decision:** remove the `push` trigger on `pod-staging`. Keep `pull_request` into `pod-staging` and `main`. Add a workflow-level `concurrency` group per PR (`pod-ci-${{ github.event.pull_request.number }}`) with `cancel-in-progress: true`.
 
 **Why:** a merge into `pod-staging` fired a `push` run, and the staging PR into `main` then fired a `pull_request` run on the same commit. The same 4 jobs ran twice on the same code (seen on PR #160). Research: [ci-duplicate-runs.md](../research/ci-duplicate-runs.md).
@@ -118,6 +121,53 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 | `fkirc/skip-duplicate-actions` | No source shows it works across `push` and `pull_request`; it adds a dependency |
 | Merge queue | Not used: it adds a third run. The repo is a public organization repo, so the plan allows it |
 | Drop `main` from `pull_request` and rely on the push run | The human chose PR gates |
+
+## Decision 5 — CI runs on `main` after each merge, in two halves (2026-12-23, human)
+
+**Decision:**
+- `pod-ci` runs on a push to `main` only. No PR runs CI. `pod-staging` is gone, so tasks and plans go into `main` by PR.
+- The concurrency group is the branch (`pod-ci-${{ github.ref }}`), so a newer merge cancels the older run.
+- `e2e` is two jobs, `e2e 1/2` and `e2e 2/2`. They run side by side on both systems.
+- `release.yml` publishes a pushed tag only from a commit on `main` whose `pod-ci` run succeeded.
+
+**Why:**
+- CI made each task wait about 7 minutes, and a merge waited for it again.
+- Agents test on the machine in use before the PR, and the reviewer runs the suite again. What CI adds is the other system. A run after the merge still gives that.
+
+**Accepted:** `main` can be red for a while after a bad merge.
+
+**When `main` goes red:** fix it before the next merge. Read the failed job, and make the fix a task PR into `main`, or revert the merge. Don't merge other work on top: its run would mix two causes. Don't tag a release until a run on `main` is green.
+
+**A cancelled run:** the older commit then has no result. That is fine for daily work, because the newer run tests its code too. A release needs a run of its own commit, so rerun the cancelled one with `gh run rerun <id>` once no other run on `main` is going. A rerun joins the same group, so it cancels a run that is still going.
+
+**For autopilot:** zero checks on a wave PR or a final PR is expected in this repo, and is not a reason to wait or to halt. The local wave check (`pnpm verify` and `pnpm test:electron`) stands in for CI. No one opens a draft PR to get a CI run.
+
+**The halves:** half 2 holds the package step, because the four packaged runs need its output, and `real-quit` and `real-terminal-tab`. Half 1 holds the other unpackaged files. A new `real-*.test.ts` file goes in the shorter half. `ci-workflow.test.ts` fails on a file that is in no half or in both.
+
+**Order in half 2:** `real-terminal-tab` runs after `real-quit`, never first. As the first start of the app on a fresh Ubuntu runner, its test `the form by keys` timed out in 2 of 2 tries (run 51265510282). The cause isn't known.
+
+### Times of the two halves
+
+Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one failed `e2e` job. The second one's time is from its rerun.
+
+| Job | Before (run 51249796243) | Trial 1 (run 51265510282) | Trial 2, today's order (run 51266865138) |
+|---|---|---|---|
+| `e2e 1/2 (windows-latest)` | 386, in one job | 221 | 257 |
+| `e2e 2/2 (windows-latest)` | | 236 | 263 (rerun) |
+| `e2e 1/2 (ubuntu-latest)` | 274, in one job | 171 | 162 |
+| `e2e 2/2 (ubuntu-latest)` | | failed: `real-terminal-tab` came first | 145 |
+
+- `unit` took 180 to 220 s on Windows and 104 to 115 s on Linux, with no build step, because the trial branch's own trigger failed the four tests that pin the trigger.
+- The Windows halves were 15 s and 6 s apart.
+- Trial 2's first try of `e2e 2/2 (windows-latest)` failed `real-quit › app crash leftovers`. The test checks the leftover child by its process ID only. Windows had given that ID, 5108, to the restarted app's terminal host, so the test saw the child as alive (the child's own port was closed). The order of the files is not the cause.
+
+**Rejected:**
+
+| Option | Why not |
+|---|---|
+| A Linux-only check on PRs | The human doesn't want it: agents already test on the machine in use |
+| Trim the `real-*` tests | Each one covers a real bug or path; the split saves the time without it |
+| Three or more parts | Each part repeats about 50 s of setup on Windows, and the package step with its runs can't be split |
 
 ## Evidence: our runs
 
@@ -173,8 +223,10 @@ The common words are **unit** for the fast layer and **e2e**, **smoke**, or **in
 Re-open these decisions only if one of these happens:
 - A macOS build ships. Then add macOS to both jobs.
 - CI minutes stop being free.
-- A Linux job goes a whole plan without a catch while the human works on Windows.
-- A Windows bug found at sprint end costs more than the waiting that Decision 1 saves.
+- `main` is red so often, or for so long, that it blocks other work or a release.
+- A bug that only the other system shows costs more to fix after the merge than the waiting that Decision 5 saves.
+- Merges come so close together that most runs on `main` are cancelled.
+- The two halves are more than about 40 s apart on Windows. Then move a file.
 
 ## History
 
@@ -184,3 +236,4 @@ Re-open these decisions only if one of these happens:
 - 2026-11-20 — Decision 3: rename the jobs to `unit` and `e2e`.
 - Task `settings-retry-ci-rename` — Decision 3 done: `pod-ci.yml` jobs are `unit` and `e2e`.
 - 2026-11-22 — Decision 4: CI runs on PRs only, no push trigger; a concurrency group per PR (task `ci-no-duplicate-run`).
+- 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves, and a release needs a green `main` (task `ci-on-main`).

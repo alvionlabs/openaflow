@@ -320,4 +320,111 @@ describe('stagingBranch', () => {
     expect(stagingBranch(doc('## 2026-10-18 — merge target: main\n\n`pod-staging` is gone.\n'))).toBeUndefined()
     expect(stagingBranch(undefined)).toBeUndefined()
   })
+
+  const STAGING = '## 2026-10-18 — merge target: staging\n\nLand on `pod-staging`.\n'
+  const MAIN = '## 2026-12-23 — merge target: main (human)\n\nNo more `pod-staging`.\n'
+
+  test('the newest merge target decision wins', () => {
+    expect(stagingBranch(doc(STAGING))).toBe('pod-staging')
+    expect(stagingBranch(doc(MAIN))).toBeUndefined()
+    // Staging, then main: no staging branch.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-11-02 — other\n\nText.\n\n${MAIN}`))).toBeUndefined()
+    // Main, then staging: back to staging, with the branch that the later entry names.
+    expect(stagingBranch(doc('## 2026-10-18 — merge target: main\n\nx\n\n## 2026-12-23 — merge target: staging\n\nLand on `release-staging`.\n'))).toBe('release-staging')
+    // Two staging decisions: the later one's branch.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: staging\n\nLand on \`new-staging\`.\n`))).toBe('new-staging')
+    // An entry that only talks about the merge target in its text decides nothing.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-24 — CI\n\nmerge target: main\n`))).toBe('pod-staging')
+  })
+
+  test('the date decides before the order in the file', () => {
+    // A file with the newest entry first.
+    expect(stagingBranch(doc(`${MAIN}\n${STAGING}`))).toBeUndefined()
+    // One day, or no date to compare: the later entry in the file.
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: staging\n\n## 2026-12-23 — merge target: main\n'))).toBeUndefined()
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: main\n\n## 2026-12-23 — merge target: staging\n'))).toBe('pod-staging')
+    expect(stagingBranch(doc('## Merge target: staging\n\n## Merge target: main\n'))).toBeUndefined()
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: staging\n\n## Merge target: main\n'))).toBeUndefined()
+  })
+
+  // `merge target: staging` as a word, whatever follows it. Each gives what the first version of this rule gave.
+  test.each([
+    'merge target: staging',
+    'Merge target: Staging',
+    'merge target:staging',
+    'merge target: staging.',
+    'merge target: staging, for now',
+    'merge target: staging (human)',
+    'merge target: staging-first',
+    'merge target: staging/main',
+    'merge target: staging, not main',
+    'merge target: staging (was merge target: main)',
+    'the new merge target: staging',
+  ])('`%s` is staging', (title) => {
+    for (const heading of [`## 2026-12-23 — ${title}`, `## ${title}`]) {
+      expect(stagingBranch(doc(`${heading}\n\nLand on \`rel-staging\`, then \`main\`.\n`)), heading).toBe('rel-staging')
+      expect(stagingBranch(doc(`${heading}\n\nWe use staging.\n`)), heading).toBe('pod-staging')
+      // As the newest of several, too.
+      expect(stagingBranch(doc(`## 2026-10-18 — merge target: main\n\nx\n\n${heading}\n\nLand on \`rel-staging\`.\n`)), heading).toBe('rel-staging')
+    }
+  })
+
+  test.each([
+    'merge target: unchanged (human)',
+    'merge target: the `rel-staging` branch',
+    'merge target: the `main` branch',
+    'merge target: still staging',
+    'checks before the merge target: CI only',
+    'merge target: pod-staging',
+    'merge target: mainline',
+    'merge target: main-line',
+    'merge target: main/next',
+    'merge target: main.next',
+    'merge target: `CI only`',
+    'merge target: `main',
+    'merge target: ``',
+    'merge target:',
+  ])('`%s` names no branch, so the earlier decision stands', (title) => {
+    const later = `## 2026-12-01 — ${title}\n\nNot \`other-staging\`.\n`
+    expect(stagingBranch(doc(`## 2026-10-18 — merge target: staging\n\nLand on \`rel-staging\`.\n\n${later}`))).toBe('rel-staging')
+    expect(stagingBranch(doc(`${MAIN}\n${later}`))).toBeUndefined()
+    expect(stagingBranch(doc(later))).toBeUndefined()
+  })
+
+  test.each(['main', 'main.', 'main, by PR', 'Main (human)', 'master', '`main`', '`main`.', '`release/2.0`', '`develop` (human)'])('`merge target: %s` ends staging', (target) => {
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: ${target}\n\nNo \`pod-staging\`.\n`))).toBeUndefined()
+  })
+
+  test('only the first `merge target:` in a heading counts', () => {
+    const after = (title: string) => stagingBranch(doc(`${STAGING}\n## 2026-12-23 — ${title}\n\nNo \`pod-staging\`.\n`))
+    // To main, naming the old target.
+    for (const title of ['merge target: main (was merge target: staging)', 'merge target: `main` (was merge target: staging)', 'merge target: main, replaces "merge target: staging"', 'Merge target: main (was Merge target: `rel-staging`)']) {
+      expect(after(title), title).toBeUndefined()
+    }
+    // To staging, naming the old target.
+    for (const title of ['merge target: staging (was merge target: main)', 'merge target: staging (was merge target: `main`)']) {
+      expect(stagingBranch(doc(`${MAIN}\n## 2026-12-24 — ${title}\n\nLand on \`rel-staging\`.\n`)), title).toBe('rel-staging')
+    }
+    expect(stagingBranch(doc(`${MAIN}\n## 2026-12-24 — merge target: \`rel-staging\` (was merge target: main)\n`))).toBe('rel-staging')
+    // The first one names nothing clear, so the heading decides nothing, whatever a later one says.
+    for (const old of ['main', '`main`', 'staging']) {
+      const title = `merge target: unchanged (was merge target: ${old})`
+      expect(after(title), title).toBe('pod-staging')
+      expect(stagingBranch(doc(`${MAIN}\n## 2026-12-24 — ${title}\n`)), title).toBeUndefined()
+    }
+  })
+
+  test('a staging branch in backticks straight after the words', () => {
+    // A branch that is called just `staging` is that branch, not the word.
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: `staging`\n\nNot `old-staging`.\n'))).toBe('staging')
+    for (const target of ['`release-staging`', '`release-staging`.', '`release-staging` (human)']) {
+      expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: ${target}\n\nNot \`old-staging\`.\n`)), target).toBe('release-staging')
+    }
+  })
+
+  test('no decision, or one in a code block', () => {
+    expect(stagingBranch(doc('## 2026-12-23 — something else\n\n`pod-staging`\n'))).toBeUndefined()
+    expect(stagingBranch('')).toBeUndefined()
+    expect(stagingBranch(doc(`${STAGING}\n\`\`\`\n${MAIN}\`\`\`\n`))).toBe('pod-staging')
+  })
 })

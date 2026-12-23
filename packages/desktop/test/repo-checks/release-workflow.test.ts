@@ -58,7 +58,8 @@ describe('release.yml', () => {
   })
 
   test('each job runs on its system, with Node 22, and pnpm from packageManager', () => {
-    expect(Object.keys(flow.jobs ?? {}).sort()).toEqual(['build', 'build-linux', 'check-files', 'publish'])
+    expect(Object.keys(flow.jobs ?? {}).sort()).toEqual(['build', 'build-linux', 'check-files', 'check-main', 'publish'])
+    expect(flow.jobs?.['check-main']?.['runs-on']).toBe('ubuntu-latest')
     expect(flow.jobs?.['check-files']?.['runs-on']).toBe('windows-latest')
     expect(flow.jobs?.build?.['runs-on']).toBe('windows-latest')
     expect(flow.jobs?.['build-linux']?.['runs-on']).toBe('ubuntu-latest')
@@ -81,7 +82,7 @@ describe('release.yml', () => {
   })
 
   test('no dependency cache', () => {
-    for (const job of BUILDS) {
+    for (const job of ['check-main', ...BUILDS]) {
       const node = stepsOf(job).find((s) => s.uses?.startsWith('actions/setup-node@'))
       // setup-node can turn on its own cache from the packageManager field unless this is false.
       expect(node?.with?.['package-manager-cache'], job).toBe(false)
@@ -93,12 +94,12 @@ describe('release.yml', () => {
   })
 
   test('checkout keeps no credentials', () => {
-    for (const job of BUILDS) {
+    for (const job of ['check-main', ...BUILDS]) {
       const checkouts = stepsOf(job).filter((s) => s.uses?.startsWith('actions/checkout@'))
       expect(checkouts, job).toHaveLength(1)
       expect(checkouts[0]?.with?.['persist-credentials'], job).toBe(false)
     }
-    expect(allSteps().filter((s) => s.uses?.startsWith('actions/checkout@'))).toHaveLength(2)
+    expect(allSteps().filter((s) => s.uses?.startsWith('actions/checkout@'))).toHaveLength(3)
   })
 
   test('least-privilege token', () => {
@@ -106,13 +107,18 @@ describe('release.yml', () => {
     expect(flow.jobs?.build?.permissions).toEqual({ contents: 'read' })
     expect(flow.jobs?.['build-linux']?.permissions).toEqual({ contents: 'read' })
     expect(flow.jobs?.publish?.permissions).toEqual({ contents: 'write' })
+    // It reads main and the pod-ci runs, and can change nothing.
+    expect(flow.jobs?.['check-main']?.permissions).toEqual({ contents: 'read', actions: 'read' })
     // The check of the five files runs on a manual run too, so it holds no token at all.
     expect(flow.jobs?.['check-files']?.permissions).toEqual({})
-    // The token is on one step only: the one that makes the release.
+    // The token is on two steps only: the read-only check of main, and the one that makes the release.
     const tokened = allSteps().filter((s) => /github\.token|secrets\./.test(JSON.stringify(s)))
-    expect(tokened).toHaveLength(1)
-    expect(tokened[0]?.run).toMatch(/gh release create/)
-    expect(stepsOf('publish')).toContain(tokened[0])
+    expect(tokened).toHaveLength(2)
+    expect(tokened[0]?.run).toMatch(/release-gate/)
+    expect(stepsOf('check-main')).toContain(tokened[0])
+    expect(tokened[1]?.run).toMatch(/gh release create/)
+    expect(stepsOf('publish')).toContain(tokened[1])
+    expect(flow.jobs?.['check-main']?.env).toBeUndefined()
     expect(flow.env).toBeUndefined()
     expect(flow.jobs?.publish?.env).toBeUndefined()
     expect(flow.jobs?.build?.env).toBeUndefined()
@@ -127,10 +133,24 @@ describe('release.yml', () => {
     for (const [name, job] of writers) expect(job.if, name).toBe(TAG_PUSH_ONLY)
     for (const step of stepsOf('publish')) expect(step, 'no step-level gate to miss').not.toHaveProperty('if')
     // The other jobs run on both events.
-    for (const name of [...BUILDS, 'check-files']) expect(flow.jobs?.[name]?.if, name).toBeUndefined()
+    for (const name of ['check-main', ...BUILDS, 'check-files']) expect(flow.jobs?.[name]?.if, name).toBeUndefined()
     // Only publish names gh release, and nothing else creates a tag or uploads to a release.
     const releasing = Object.entries(flow.jobs ?? {}).filter(([, job]) => (job.steps ?? []).some((s) => /gh release|git tag|git push|--publish/.test(JSON.stringify(s))))
     expect(releasing.map(([name]) => name)).toEqual(['publish'])
+  })
+
+  test('both builds wait for the check of main', () => {
+    expect(flow.jobs?.['check-main']?.needs).toBeUndefined()
+    // A build with no `if` is skipped when check-main fails, and then so are check-files and publish.
+    for (const job of BUILDS) expect([flow.jobs?.[job]?.needs ?? []].flat(), job).toEqual(['check-main'])
+    const steps = stepsOf('check-main')
+    for (const step of steps) for (const key of ['if', 'continue-on-error']) expect(step).not.toHaveProperty(key)
+    expect(flow.jobs?.['check-main']).not.toHaveProperty('continue-on-error')
+    // GitHub's own env carries the event and the commit. Nothing is installed, so no package's code sees the token.
+    expect(steps.filter((s) => s.run !== undefined)).toEqual([{ name: 'Check that main holds the commit and its pod-ci run succeeded', run: 'node packages/desktop/scripts/release-gate.ts', env: { GH_TOKEN: '${{ github.token }}' } }])
+    expect(steps.find((s) => s.uses?.startsWith('actions/setup-node@'))?.with?.['node-version']).toBe(22)
+    // It asks for the runs of the file pod-ci.yml, on pushes to main.
+    expect((parse(read('pod-ci.yml')) as Workflow).on).toEqual({ push: { branches: ['main'] } })
   })
 
   test('publish waits for the check of both builds\' files', () => {
