@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, hashFor, type Board, type BoardRepo, type RepoFiles, type RunSummary } from '@openaflow/model'
 import { RELOAD } from '../../actions-client.ts'
 import { renderDom, type Dom } from '../../../test/dom.ts'
-import { OPEN_FAILED } from '../../view-client.ts'
-import { ViewerScreenView } from './ViewerScreen.tsx'
+import { OPEN_FAILED, viewLink } from '../../view-client.ts'
+import { ViewerScreen, ViewerScreenView } from './ViewerScreen.tsx'
 import {
   FRAME_REFERRER,
   FRAME_SANDBOX,
@@ -442,5 +442,43 @@ describe('after an API restart', () => {
     const outage = at({ status: 'failed', message: OPEN_FAILED })
     expect(outage).toMatch(/<button[^>]*>Try again<\/button>/)
     expect(at({ status: 'ok', id: ID2 })).toContain(`src="/view/${ID2}/research/alpha.md"`)
+  })
+})
+
+describe('Open in browser', () => {
+  const file = 'reports/alpha.html'
+  const address = () => `${window.location.origin}/view/${ID}/${file}`
+  const answer = () => new Response(JSON.stringify({ id: ID }), { status: 200 })
+  /** The whole screen on a page with a token, as the browser build has it. */
+  async function press() {
+    const dom = renderDom(createElement(ViewerScreen, { board, run: alpha, repoId: alpha.repoId, plan: alpha.plan, file, linkEpoch: 0 }))
+    await vi.waitFor(() => expect(dom.container.querySelector('iframe')).not.toBeNull())
+    await dom.user.click(dom.getByRole('button', { name: 'Open in browser' }))
+    dom.unmount()
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    viewLink.forget()
+    document.head.innerHTML = ''
+    delete (window as { openaflow?: unknown }).openaflow
+  })
+
+  it('opens a new window in the browser build', async () => {
+    document.head.innerHTML = '<meta name="openaflow-token" content="t">'
+    vi.stubGlobal('fetch', vi.fn(async () => answer()))
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    await press()
+    expect(open.mock.calls).toEqual([[address(), '_blank', 'noopener,noreferrer']])
+  })
+
+  it('asks the shell in the desktop app', async () => {
+    const openViewFile = vi.fn(async () => {})
+    const request = vi.fn(async () => ({ status: 200, body: JSON.stringify({ id: ID }) }))
+    Object.assign(window, { openaflow: { request, events: () => () => {}, openViewFile } })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    await press()
+    expect(openViewFile.mock.calls).toEqual([[address()]])
+    expect(open).not.toHaveBeenCalled()
   })
 })

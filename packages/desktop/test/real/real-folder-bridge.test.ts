@@ -14,7 +14,7 @@ import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 // this after `pnpm build`.
 
 /** Every call the preload gives the page, in its order. */
-const BRIDGE_KEYS = ['request', 'events', 'pickFolder', 'connectTerminals', 'onTerminalHost', 'onQuitting', 'terminalHostState', 'openAtLogin', 'setOpenAtLogin']
+const BRIDGE_KEYS = ['request', 'events', 'pickFolder', 'openViewFile', 'connectTerminals', 'onTerminalHost', 'onQuitting', 'terminalHostState', 'openAtLogin', 'setOpenAtLogin']
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DESKTOP = join(here, '..', '..')
@@ -169,7 +169,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
   test('the page sees only the bridge keys', async () => {
     const h = await launchHarness()
     try {
-      type Bridge = { openAtLogin(): Promise<boolean>; setOpenAtLogin(on: unknown): Promise<boolean> }
+      type Bridge = { openViewFile(url: unknown): Promise<void>; openAtLogin(): Promise<boolean>; setOpenAtLogin(on: unknown): Promise<boolean> }
       const seen = await h.page.evaluate(async () => {
         const bridge = (window as unknown as { openaflow: Bridge }).openaflow
         const word = async (call: () => Promise<unknown>) => {
@@ -184,11 +184,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
           types: [typeof bridge.openAtLogin, typeof bridge.setOpenAtLogin],
           yes: await word(() => bridge.setOpenAtLogin('yes')),
           missing: await word(() => bridge.setOpenAtLogin(undefined)),
+          // Main checks the URL itself.
+          offOrigin: await word(() => bridge.openViewFile('https://example.com/view/a.html')),
+          board: await word(() => bridge.openViewFile(`${location.origin}/`)),
           // Read only: nothing here turns it on.
           now: await word(() => bridge.openAtLogin()),
         }
       })
-      expect(seen).toEqual({ keys: BRIDGE_KEYS, types: ['function', 'function'], yes: 'bad request', missing: 'bad request', now: 'resolved false' })
+      expect(seen).toEqual({ keys: BRIDGE_KEYS, types: ['function', 'function'], yes: 'bad request', missing: 'bad request', offOrigin: 'bad request', board: 'bad request', now: 'resolved false' })
     } finally {
       await h.close()
     }

@@ -1,12 +1,13 @@
 // Glue: the window's preload, bundled to dist/preload.cjs. It runs sandboxed, so it may require only `electron`.
-// The page gets exactly `window.openaflow.request(req)`, `events(onEvent, onEnd)`, `pickFolder()`, `connectTerminals()`,
-// `onTerminalHost(fn)`, `onQuitting(fn)`, `terminalHostState()`, `openAtLogin()`, and `setOpenAtLogin(on)`. No call gives
-// the page the session token. The rules are in api-bridge.ts, folder-bridge.ts, terminal-port.ts, quit-sequence.ts, and
-// login-item.ts.
+// The page gets exactly `window.openaflow.request(req)`, `events(onEvent, onEnd)`, `pickFolder()`, `openViewFile(url)`,
+// `connectTerminals()`, `onTerminalHost(fn)`, `onQuitting(fn)`, `terminalHostState()`, `openAtLogin()`, and
+// `setOpenAtLogin(on)`. No call gives the page the session token. The rules are in api-bridge.ts, folder-bridge.ts,
+// view-bridge.ts, terminal-port.ts, quit-sequence.ts, and login-item.ts.
 
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { API_TOKEN_CHANNEL, createPageApi } from './api-bridge.ts'
 import { answerOf, PICK_FOLDER_CHANNEL } from './folder-bridge.ts'
+import { OPEN_VIEW_CHANNEL, viewAnswerOf } from './view-bridge.ts'
 import { LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginAnswerOf } from '../login/login-item.ts'
 import { QUITTING_CHANNEL, quittingCount } from '../quit/quit-sequence.ts'
 import {
@@ -53,6 +54,11 @@ contextBridge.exposeInMainWorld('openaflow', {
   pickFolder: (): Promise<string | null> =>
     ipcRenderer.invoke(PICK_FOLDER_CHANNEL).then(answerOf, () => {
       throw new Error('dialog failed')
+    }),
+  /** Opens one of the server's view files in the system browser. Rejects with `forbidden`, `bad request`, or `open failed`. */
+  openViewFile: (url: string): Promise<void> =>
+    ipcRenderer.invoke(OPEN_VIEW_CHANNEL, url).then(viewAnswerOf, () => {
+      throw new Error('open failed')
     }),
   connectTerminals: (): Promise<void> => ports.connect(),
   /** Returns a function that stops the calls. */
