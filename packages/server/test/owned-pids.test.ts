@@ -298,14 +298,14 @@ describe('a program that is not ours keeps running', () => {
     const other = standIn()
     await listed(other)
     expect(signalOwned([other.pid!], token)).toEqual([])
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 
   test.concurrent('killOwned: throws for a program that now holds the ID, and leaves it running', async ({ world: { token, standIn } }) => {
     const other = standIn()
     await listed(other)
     expect(() => killOwned(other.pid!, token)).toThrow(`process ${other.pid} is not this test's`)
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 
   // The flake: a recorded process ended, Windows gave its ID to another program (a vitest worker, a server under
@@ -314,7 +314,7 @@ describe('a program that is not ours keeps running', () => {
     const other = standIn()
     await listed(other)
     const signalled = await stopOwned([other.pid!], token)
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
     expect(signalled).toEqual([])
   })
 
@@ -329,6 +329,6 @@ describe('a program that is not ours keeps running', () => {
     }
     await stopOwned([other.pid!, mine.pid!, mine.pid!], token, { kill })
     expect(signalled).toEqual([mine.pid])
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 })

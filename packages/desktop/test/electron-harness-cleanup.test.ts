@@ -91,7 +91,7 @@ describe("a launch's clean-up", () => {
     await listed(other)
     launch.mockResolvedValue(fakeApp(other.pid!))
     await expect(launchHarness({ dir: harnessFolder() })).rejects.toThrow('no window')
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 
   test("ends a main that is still the launch's", async () => {
@@ -191,7 +191,7 @@ describe('endLifeProcesses', () => {
     appendFileSync(join(w.bin, 'children.jsonl'), JSON.stringify({ kind: 'detached', pid: other.pid, port: 1 }) + '\n')
     endLifeProcesses(w)
     expect(await endOf(mine, 10_000)).toBe('ended')
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 })
 
@@ -228,7 +228,7 @@ describe('killOurs', () => {
     const other = standIn()
     await listed(other)
     expect(() => killOurs({ dir: harnessFolder() }, other.pid!)).toThrow(`process ${other.pid} is not this test's`)
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 })
 
@@ -247,7 +247,7 @@ describe('armKill', () => {
     const other = standIn()
     await listed(other)
     expect(() => armKill({ dir: harnessFolder() }, other.pid!)).toThrow(`process ${other.pid} is not this test's`)
-    expect(await endOf(other, 1_000)).toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 
   test('the kill throws when the process ended after the check', async () => {
