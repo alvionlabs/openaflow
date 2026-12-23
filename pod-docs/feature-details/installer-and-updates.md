@@ -105,3 +105,4 @@ To pull a bad release, delete it on the Releases page, then tag a higher version
 - 2026-11-30 · task-release-dry-run · `release.yml` runs by hand as a dry run: both builds, the tag check against an input or `v<version>`, and a new token-free `check-files` job that checks the five file names. Only a pushed tag starts `publish`.
 - 2026-12-07 · task-action-token fix · the install and update proofs send their reads and actions through the installed app's page over CDP, and the install proof checks that the page holds no token
 - 2026-12-23 · task-ci-on-main · a pushed tag publishes only from a commit on `main` whose `pod-ci` run succeeded (`check-main`, before the builds). A dry run still works from any branch.
+- 2026-12-23 · task-faster-unit-tests · tests only: the tag check's cases run five at a time, in `tag-step-windows.test.ts` and `tag-step-linux.test.ts`. Both take their cases from `tag-step-cases.ts`.

@@ -1,28 +1,12 @@
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
+import { BUILDS, flow, read, runShell, stepsOf, text, type Step, type Workflow } from './release-workflow.ts'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
-const read = (name: string) => {
-  const file = join(ROOT, '.github', 'workflows', name)
-  return existsSync(file) ? readFileSync(file, 'utf8') : ''
-}
-
-type Step = { id?: string; name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
-type Job = { 'runs-on'?: string; if?: string; needs?: string | string[]; outputs?: Record<string, string>; permissions?: Record<string, string>; env?: unknown; steps?: Step[] }
-type Input = { description?: string; required?: boolean; default?: unknown; type?: string }
-type Workflow = { name?: string; on?: Record<string, { tags?: string[]; branches?: string[]; inputs?: Record<string, Input> } | null>; permissions?: unknown; env?: unknown; jobs?: Record<string, Job> }
-
-const text = read('release.yml')
-const flow = (parse(text) ?? {}) as Workflow
-const stepsOf = (job: string) => flow.jobs?.[job]?.steps ?? []
 const allSteps = () => Object.keys(flow.jobs ?? {}).flatMap(stepsOf)
 const indexOfRun = (steps: Step[], pattern: RegExp) => steps.findIndex((s) => pattern.test(s.run ?? ''))
-const BUILDS = ['build', 'build-linux'] as const
 /** The one gate in front of a write token: a pushed version tag, never a manual run, even on a tag ref. */
 const TAG_PUSH_ONLY = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
 const uploadPaths = (job: string) =>
@@ -165,98 +149,38 @@ describe('release.yml', () => {
     }
   })
 
-  /** Runs a build job's tag step as GitHub runs it (pwsh on Windows, bash on Linux), with a temp GITHUB_OUTPUT. */
-  const runTagStep = (job: (typeof BUILDS)[number], env: { TAG: string; EVENT: string; DISPATCH_TAG: string }) => {
-    const step = stepsOf(job).find((s) => s.name === 'Check the tag against the package version')
-    const work = mkdtempSync(join(tmpdir(), 'openaflow-tag-step-'))
-    try {
-      const output = join(work, 'output')
-      writeFileSync(output, '')
-      const [shell, args] =
-        job === 'build'
-          ? ['pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${step?.run ?? ''}\nif ((Test-Path -LiteralPath variable:LASTEXITCODE)) { exit $LASTEXITCODE }`]]
-          : ['bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? '']]
-      const run = spawnSync(shell, args, {
-        cwd: ROOT,
-        env: { ...process.env, ...env, GITHUB_OUTPUT: output },
-        encoding: 'utf8',
-        windowsHide: true,
-        timeout: 60_000,
-      })
-      return { status: run.status, output: `${run.stdout}${run.stderr}`, written: readFileSync(output, 'utf8') }
-    } finally {
-      rmSync(work, { recursive: true, force: true })
-    }
-  }
-  const { version } = JSON.parse(readFileSync(join(ROOT, 'packages', 'desktop', 'package.json'), 'utf8')) as { version: string }
-  /** Each tries to run `echo PWNED` through cmd.exe or sh. Run, it prints a line that is only PWNED. */
-  const INJECTIONS = [`v${version}" & echo PWNED & "`, `v${version}"; echo PWNED; "`, '$(echo PWNED)', '`echo PWNED`', `v${version} & echo PWNED`]
-  const RAN = /^\s*PWNED\s*$/m
-
-  const tagStepCases = (job: (typeof BUILDS)[number]) => {
-    const dry = runTagStep(job, { TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: '' })
-    expect(dry.status, dry.output).toBe(0)
-    expect(dry.written).toBe(`tag=v${version}\n`)
-    const wrong = runTagStep(job, { TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: 'v999.0.0' })
-    expect(wrong.status, wrong.output).not.toBe(0)
-    expect(wrong.written).toBe('')
-    const push = runTagStep(job, { TAG: `v${version}`, EVENT: 'push', DISPATCH_TAG: '' })
-    expect(push.status, push.output).toBe(0)
-    expect(push.written).toBe(`tag=v${version}\n`)
-    // The input and a dispatch's branch name are data: they fail the tag check and never run as a command.
-    for (const bad of INJECTIONS) {
-      for (const env of [
-        { TAG: 'pod-staging', EVENT: 'workflow_dispatch', DISPATCH_TAG: bad },
-        { TAG: bad, EVENT: 'workflow_dispatch', DISPATCH_TAG: `v${version}` },
-        { TAG: bad, EVENT: 'push', DISPATCH_TAG: '' },
-      ]) {
-        const run = runTagStep(job, env)
-        const label = `${job} ${JSON.stringify(env)}: ${run.output}`
-        expect(run.output, label).not.toMatch(RAN)
-        // A bad branch name on a dispatch with a good input is not checked: only the input is.
-        if (env.EVENT === 'workflow_dispatch' && env.DISPATCH_TAG === `v${version}`) continue
-        expect(run.status, label).not.toBe(0)
-        expect(run.written, label).toBe('')
-      }
-    }
-  }
-
-  test('the Windows tag check passes the checked tag to check-files, and runs no input as a command', () => tagStepCases('build'), 600_000)
-
-  // bash on Windows can be the WSL launcher, so the Linux step runs on Linux only (the ubuntu unit job).
-  test.runIf(process.platform === 'linux')('the Linux tag check runs no input as a command', () => tagStepCases('build-linux'), 600_000)
-
-  test('check-files names the five files a release needs, on both events', () => {
+  describe('check-files names the five files a release needs, on both events', () => {
     const steps = stepsOf('check-files')
-    const download = steps.filter((s) => s.uses?.startsWith('actions/download-artifact@'))
-    expect(download).toHaveLength(1)
-    expect(download[0]?.with).toEqual({ pattern: 'release-files-*', 'merge-multiple': true, path: 'release-files' })
-    // The tag comes from build, which checked it: the pushed tag, or a manual run's input or v<package version>.
-    expect(flow.jobs?.build?.outputs).toEqual({ tag: '${{ steps.tag.outputs.tag }}' })
     const check = steps.find((s) => s.run !== undefined)
-    expect(check?.env).toEqual({ TAG: '${{ needs.build.outputs.tag }}' })
-    expect(steps.indexOf(check!)).toBeGreaterThan(steps.indexOf(download[0]!))
+
+    test('it takes both builds\' files and the checked tag', () => {
+      const download = steps.filter((s) => s.uses?.startsWith('actions/download-artifact@'))
+      expect(download).toHaveLength(1)
+      expect(download[0]?.with).toEqual({ pattern: 'release-files-*', 'merge-multiple': true, path: 'release-files' })
+      // The tag comes from build, which checked it: the pushed tag, or a manual run's input or v<package version>.
+      expect(flow.jobs?.build?.outputs).toEqual({ tag: '${{ steps.tag.outputs.tag }}' })
+      expect(check?.env).toEqual({ TAG: '${{ needs.build.outputs.tag }}' })
+      expect(steps.indexOf(check!)).toBeGreaterThan(steps.indexOf(download[0]!))
+    })
 
     /** Runs the step as GitHub runs a pwsh step, in a folder with these files. */
-    const runCheck = (tag: string, names: string[]) => {
+    const runCheck = async (tag: string, names: readonly string[]) => {
       const work = mkdtempSync(join(tmpdir(), 'openaflow-check-files-'))
       try {
         mkdirSync(join(work, 'release-files'))
         for (const name of names) writeFileSync(join(work, 'release-files', name), 'x')
-        const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${check?.run ?? ''}`], {
-          cwd: work,
-          env: { ...process.env, TAG: tag },
-          encoding: 'utf8',
-          windowsHide: true,
-        })
-        return { status: run.status, output: `${run.stdout}${run.stderr}` }
+        return await runShell('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'stop'\n${check?.run ?? ''}`], { cwd: work, env: { TAG: tag } })
       } finally {
         rmSync(work, { recursive: true, force: true })
       }
     }
     const five = ['openaflow-setup-0.1.0.exe', 'openaflow-setup-0.1.0.exe.blockmap', 'latest.yml', 'openaflow-0.1.0-x86_64.AppImage', 'latest-linux.yml']
-    const good = runCheck('v0.1.0', five)
-    expect(good.status, good.output).toBe(0)
+
+    test.concurrent('the five files pass', async () => {
+      const good = await runCheck('v0.1.0', five)
+      expect(good.status, good.output).toBe(0)
+    }, 90_000)
+
     for (const [why, tag, names] of [
       ['one missing', 'v0.1.0', five.slice(1)],
       ['one more', 'v0.1.0', [...five, 'openaflow-setup-0.0.9.exe']],
@@ -265,8 +189,10 @@ describe('release.yml', () => {
       ['no files', 'v0.1.0', []],
       ['no tag', '', five],
     ] as const) {
-      const bad = runCheck(tag, [...names])
-      expect(bad.status, `${why}: ${bad.output}`).not.toBe(0)
+      test.concurrent(`${why} stops`, async () => {
+        const bad = await runCheck(tag, names)
+        expect(bad.status, bad.output).not.toBe(0)
+      }, 90_000)
     }
   })
 
