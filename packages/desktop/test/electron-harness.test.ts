@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as testing from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { launchHarness, windowShown } from './electron-harness.ts'
 
@@ -12,6 +13,10 @@ import { launchHarness, windowShown } from './electron-harness.ts'
 
 const launch = vi.hoisted(() => vi.fn())
 vi.mock('playwright-core', async (original) => ({ ...(await original<typeof import('playwright-core')>()), _electron: { launch } }))
+vi.mock('@openaflow/server/testing', async (original) => {
+  const real = await original<typeof import('@openaflow/server/testing')>()
+  return { ...real, runningWith: vi.fn(real.runningWith) }
+})
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>()
   return { ...real, rmSync: vi.fn(real.rmSync) }
@@ -129,5 +134,17 @@ describe('a failed launch', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('access denied'))
+
+    // Main gave no ID, and the processes can't be listed: the wrapper still ends, and the folder still goes.
+    const kill = vi.fn()
+    launch.mockResolvedValue({ process: () => ({ exitCode: null, signalCode: null, kill }), close: () => Promise.resolve(), evaluate: () => Promise.reject(new Error('main is gone')) })
+    vi.mocked(testing.runningWith).mockImplementationOnce(() => {
+      throw new Error('could not read command lines')
+    })
+    const before = harnessFolders()
+    await expect(launchHarness()).rejects.toThrow('main is gone')
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not read command lines'))
+    expect(kill).toHaveBeenCalledWith('SIGKILL')
+    expect(harnessFolders()).toEqual(before)
   })
 })

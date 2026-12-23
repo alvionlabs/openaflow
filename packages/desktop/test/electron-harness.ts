@@ -2,7 +2,6 @@
 // temp folder, or, with OPENAFLOW_PACKAGED_APP=<absolute path>, that `pnpm package --test-hooks` executable. Temp
 // folders only, never the user's config. The rules are in pod-docs/sprints/host-core.md (§6, §7).
 
-import { spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect, createServer } from 'node:net'
@@ -11,7 +10,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
-import { killOwned, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
+import { killOwned, projectDirName, runningWith, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
 import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.ts'
 
@@ -168,20 +167,6 @@ export async function windowShown(app: ElectronApplication, ms: number): Promise
 }
 
 /**
- * Ends the app of a launch that never read main's ID, through the handle of the child it started. On Windows that child
- * is the `cmd.exe` wrapper, so its whole process tree ends with it. Elsewhere it is main itself, and a main that stopped
- * answering ignores SIGTERM. Call it only while the child runs: only then is its ID sure to be this launch's.
- */
-function endUnread(proc: ChildProcess): void {
-  if (process.platform === 'win32') {
-    const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
-    spawnSync(taskkill, ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 })
-  }
-  // On Windows too: the wrapper still ends if `taskkill` failed.
-  proc.kill('SIGKILL')
-}
-
-/**
  * Starts the app, and resolves once its window is on the screen, so the page takes keys. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
  * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
  */
@@ -207,13 +192,12 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     await Promise.race([app.close().catch(() => {}), sleep(CLOSE_MS)])
     try {
       // A main process that is still there after the quit: end that one process by its ID, only while it is still
-      // this launch's, then the wrapper through its handle.
-      if (main !== undefined) signalOwned([main.pid], tempToken(dir), (pid) => process.kill(pid, 'SIGKILL'))
+      // this launch's, then the wrapper through its handle. A launch that never read the ID ends every process that
+      // holds the folder's name, so also a main whose wrapper has ended. That lists every process, so only then.
+      const token = tempToken(dir)
+      signalOwned(main === undefined ? runningWith([token]) : [main.pid], token, (pid) => process.kill(pid, 'SIGKILL'))
     } finally {
-      if (!wrapperExited()) {
-        if (main === undefined) endUnread(proc)
-        else proc.kill()
-      }
+      if (!wrapperExited()) proc.kill('SIGKILL')
       if (owned) await removeWithRetry(dir)
     }
   }
