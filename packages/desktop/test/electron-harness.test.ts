@@ -62,14 +62,16 @@ describe('the window on the screen', () => {
     await (await launched).close()
   })
 
-  test('a window that never shows fails the wait, and says so', async () => {
-    await expect(windowShown(asApp({ visible: false }), 100)).rejects.toThrow("the app's window did not show within 100 ms")
-  })
-
-  test('a main that never answers fails the wait at the limit', async () => {
-    const app = { evaluate: () => new Promise(() => {}) } as unknown as Parameters<typeof windowShown>[0]
-    const wait = windowShown(app, 100).then(() => 'shown', (err: Error) => err.message)
-    expect(await Promise.race([wait, new Promise((r) => setTimeout(() => r('still pending'), 2_000))])).toBe("the app's window did not show within 100 ms")
+  test('a window that never shows fails the wait, says so, and stops asking', async () => {
+    vi.useFakeTimers()
+    try {
+      const failed = expect(windowShown(asApp({ visible: false }), 100)).rejects.toThrow("the app's window did not show within 100 ms")
+      await vi.advanceTimersByTimeAsync(200)
+      await failed
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('a read that fails after the limit changes nothing', async () => {
@@ -85,10 +87,18 @@ describe('the window on the screen', () => {
     }
   })
 
-  test('a window that shows just before the limit passes', async () => {
-    const win = { visible: false }
-    setTimeout(() => (win.visible = true), 50)
-    await expect(windowShown(asApp(win), 2_000)).resolves.toBeUndefined()
+  test('a window that shows just before the limit passes, and leaves no timer', async () => {
+    vi.useFakeTimers()
+    try {
+      const win = { visible: false }
+      setTimeout(() => (win.visible = true), 50)
+      const shown = windowShown(asApp(win), 2_000)
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(shown).resolves.toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

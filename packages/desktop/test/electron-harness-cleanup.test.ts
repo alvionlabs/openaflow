@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { commandLines, signalOwned, tempToken } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { armKill, endLifeProcesses, HARNESS_FLAG, killOurs, LAUNCH_MS, launchHarness, lifeChildren, lifeStarts, makeLifeWorld } from './electron-harness.ts'
-import { stillRuns } from './known-process.ts'
+import { knownNow, stillRuns } from './known-process.ts'
 
 // The harness's clean-ups end only processes of their own launch. A "stand-in" is a program this test starts and
 // holds the handle of, so its ID can't go to anyone else: it plays the program that took a recorded ID after the
@@ -32,6 +32,20 @@ const ours = (folder: string): ChildProcess => {
   return start([script])
 }
 const standIn = (): ChildProcess => start(['-e', LOOP])
+
+/**
+ * A main in `folder` as a launch runs it: on Windows under a real `cmd.exe`, as Playwright starts it; elsewhere the
+ * program itself. It ignores SIGTERM, as a frozen main does.
+ */
+const launchedMain = async (folder: string) => {
+  const script = join(folder, 'main.mjs')
+  const pidFile = join(folder, 'main.pid')
+  writeFileSync(script, `import { writeFileSync } from 'node:fs'\nprocess.on('SIGTERM', () => {})\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid))\n${LOOP}`)
+  const wrapper = process.platform === 'win32' ? spawn(`"${process.execPath}" "${script}"`, { shell: true, stdio: 'ignore', windowsHide: true }) : start([script])
+  if (process.platform === 'win32') held.push(wrapper)
+  await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8')).toBeTruthy(), { timeout: 10_000 })
+  return { wrapper, main: knownNow(Number(readFileSync(pidFile, 'utf8'))) }
+}
 
 /** Resolves with how the program ended, or with `running` once `ms` pass. */
 const endOf = (c: ChildProcess, ms: number): Promise<string> =>
@@ -103,34 +117,39 @@ describe("a launch's clean-up", () => {
     expect(await endOf(main, 10_000)).toBe('ended')
   })
 
-  test('ends a main that stops answering before its window shows', async () => {
+  test.each([
+    ['its process ID', /^the app's main did not give its process ID within \d+ ms$/],
+    ['its window shows', /^the app's window did not show within \d+ ms$/],
+  ])('ends a main that stops answering before %s', async (before, message) => {
     const dir = harnessFolder()
-    const main = ours(dir)
-    await listed(main)
-    const silent = new Promise(() => {})
-    const asked = vi.fn()
-    // The page is there and main's ID was read, then main answers nothing: no window read, and no quit.
-    launch.mockResolvedValue({
-      ...fakeApp(main.pid!, shownWindow),
-      close: () => silent,
-      evaluate: (read: () => unknown) => {
-        if (read.length === 0) return Promise.resolve(main.pid)
-        asked()
-        return silent
-      },
-    })
-    // From before the launch, so the launch's limit and the close's run on this clock.
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.now() })
+    const { wrapper, main } = await launchedMain(dir)
     try {
+      const silent = new Promise(() => {})
+      const asked = vi.fn()
+      // The page is there, then main answers nothing more: not the read at `before`, and no quit.
+      launch.mockResolvedValue({
+        ...fakeApp(main.pid, shownWindow),
+        process: () => wrapper,
+        close: () => silent,
+        evaluate: (read: () => unknown) => {
+          if (read.length === 0 && before !== 'its process ID') return Promise.resolve(main.pid)
+          asked()
+          return silent
+        },
+      })
+      // From before the launch, so the launch's limit and the close's run on this clock.
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.now() })
       const failed = launchHarness({ dir }).then(() => 'launched', (err: Error) => err.message)
       while (asked.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
       await vi.advanceTimersByTimeAsync(LAUNCH_MS + 60_000)
       vi.useRealTimers()
-      expect(await Promise.race([failed, new Promise((r) => setTimeout(() => r('still pending'), 5_000))])).toMatch(/^the app's window did not show within \d+ ms$/)
+      expect(await Promise.race([failed, new Promise((r) => setTimeout(() => r('still pending'), 5_000))])).toMatch(message)
+      await vi.waitFor(() => expect(stillRuns(main)).toBe(false), { timeout: 10_000, interval: 100 })
+      expect(await endOf(wrapper, 10_000)).toBe('ended')
     } finally {
       vi.useRealTimers()
+      signalOwned([main.pid], tempToken(dir))
     }
-    expect(await endOf(main, 10_000)).toBe('ended')
   })
 
   test("a packaged main gets the folder's name in its command line", async () => {
