@@ -909,6 +909,8 @@ Consequences:
 
 ## 2026-12-23 — CI runs on main after each merge (human)
 
+_Partly replaced on 2026-12-23: a PR into `main` now runs `unit`. The run on `main`, the two halves, the release rule, and the rule for a red `main` stay. See [unit runs on PRs into main](#2026-12-23--unit-runs-on-prs-into-main-human)._
+
 - **Decision:** `.github/workflows/pod-ci.yml` runs on a push to `main` only, never on a PR. A newer push cancels the older run. The desktop tests run in two halves side by side, `e2e 1/2` and `e2e 2/2`, on Windows and Linux.
 - **Why:** each task waited about 7 minutes for CI. Agents test on the machine in use, and the reviewer runs the suite again, so CI's own value is the second system. It still gives that after the merge.
 - **When `main` is red:** fix it before the next merge.
@@ -917,3 +919,13 @@ Consequences:
 - **Rejected:** a Linux-only check on PRs (the human doesn't want it: agents already test on the machine in use).
 - **Replaces:** the CI triggers and the sprint-end check of [2026-11-17](#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), and the PR trigger of [2026-11-22](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human).
 - **Full record:** [decisions/ci.md](decisions/ci.md), Decision 5.
+
+## 2026-12-23 — unit runs on PRs into main (human)
+
+- **Decision:** fast tests before the merge, slow tests after it. A PR into `main` runs `unit` on Windows and Linux, and a new push cancels that PR's older run. A push to `main` runs `unit` and `e2e` as before. A wave PR into a plan branch still runs nothing.
+- **Why:** common practice. GitHub then confirms the tests before the merge, and a Linux break in `unit` shows before it, not after.
+- **Release:** it still counts only the run of a push to `main`, never a PR's run.
+- **For autopilot:** a final PR into `main` has `unit` checks and waits for them. A wave PR still has zero.
+- **Rejected:** nothing on PRs; everything on PRs.
+- **Replaces:** the "never on a PR" part of [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human).
+- **Full record:** [decisions/ci.md](decisions/ci.md), Decision 6.

@@ -149,8 +149,8 @@ describe('release.yml', () => {
     // GitHub's own env carries the event and the commit. Nothing is installed, so no package's code sees the token.
     expect(steps.filter((s) => s.run !== undefined)).toEqual([{ name: 'Check that main holds the commit and its pod-ci run succeeded', run: 'node packages/desktop/scripts/release-gate.ts', env: { GH_TOKEN: '${{ github.token }}' } }])
     expect(steps.find((s) => s.uses?.startsWith('actions/setup-node@'))?.with?.['node-version']).toBe(22)
-    // It asks for the runs of the file pod-ci.yml, on pushes to main.
-    expect((parse(read('pod-ci.yml')) as Workflow).on).toEqual({ push: { branches: ['main'] } })
+    // It asks for the runs of the file pod-ci.yml, on pushes to main. A PR's run is not one of them.
+    expect((parse(read('pod-ci.yml')) as Workflow).on?.push).toEqual({ branches: ['main'] })
   })
 
   test('publish waits for the check of both builds\' files', () => {
