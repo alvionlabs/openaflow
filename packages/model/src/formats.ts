@@ -173,16 +173,30 @@ export function planFacts(md: string): PlanFacts {
   return out
 }
 
+/** A `## [<date> — …] merge target: <branch>` heading, with or without backticks around the branch. */
+const MERGE_TARGET = /^##\s+(?:(\d{4}-\d{2}-\d{2})\b)?.*\bmerge target:\s*(`?)([A-Za-z0-9][\w./-]*)/i
+
 /**
- * The staging branch from `pod-docs/decisions.md`: a `## … merge target: staging` decision names it in
- * backticks within its section (the first name holding `staging`), else pod's `pod-staging`. Undefined with no such decision.
+ * The staging branch from `pod-docs/decisions.md`. The newest `merge target:` decision wins: the latest
+ * date, and the last in the file when two share a date or one has none. `merge target: staging` names the
+ * branch in backticks within its section (the first name holding `staging`), else it is pod's
+ * `pod-staging`. A heading can also name the branch itself. Undefined when the newest one names a branch
+ * that isn't staging, such as `main`, and with no such decision.
  */
 export function stagingBranch(decisions: string | undefined): string | undefined {
   if (decisions === undefined) return undefined
   const all = unfenced(decisions)
-  const start = all.findIndex((l) => /^##\s.*\bmerge target:\s*staging\b/i.test(l.trim()))
-  if (start < 0) return undefined
-  const rest = all.slice(start + 1)
+  let newest: { line: number; date: string | undefined; target: string; quoted: boolean } | undefined
+  all.forEach((text, line) => {
+    const m = MERGE_TARGET.exec(text.trim())
+    if (!m) return
+    const date = m[1]
+    if (newest?.date !== undefined && date !== undefined && date < newest.date) return
+    newest = { line, date, target: m[3]!, quoted: m[2] !== '' }
+  })
+  if (newest === undefined || !/staging/i.test(newest.target)) return undefined
+  if (newest.quoted || newest.target.toLowerCase() !== 'staging') return newest.target
+  const rest = all.slice(newest.line + 1)
   const end = rest.findIndex((l) => /^##\s/.test(l))
   const body = (end < 0 ? rest : rest.slice(0, end)).join('\n')
   return /`([A-Za-z0-9][\w./-]*staging[\w./-]*)`/.exec(body)?.[1] ?? 'pod-staging'

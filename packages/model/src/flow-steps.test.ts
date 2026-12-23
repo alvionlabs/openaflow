@@ -185,6 +185,17 @@ describe('buildFlow', () => {
       expect(read(repo({ decisions: STAGING_DECISION, prs: [gh(80, 'open', 'alpha', 'pod-staging')] }), 'staging')).toEqual({ state: 'wait', detail: 'after the final PR' })
     })
 
+    it('is left out once a later decision merges plans into main', () => {
+      const decisions = `${STAGING_DECISION}\n## 2026-12-23 — merge target: main (human)\n\nNo \`pod-staging\` any more.\n`
+      // The final PR open, then merged, with an old staging PR still open: neither shows a staging step or asks gh for it.
+      for (const state of ['open', 'merged'] as const) {
+        const r = repo({ decisions, prs: [gh(80, state, 'alpha', 'main'), gh(13, 'open', 'pod-staging', 'main')] })
+        expect(stepOf(flow(r), 'staging')).toBeUndefined()
+        expect(stepOf(flow(r), 'final-pr')).toBeDefined()
+        expect(stagingBranches(r)).toEqual([])
+      }
+    })
+
     it('then needs you while the staging PR is open, and is done once it merges', () => {
       // The final PR's base alone names the staging branch.
       expect(read(repo({ prs: [merged] }), 'staging')).toEqual({ state: 'wait', detail: 'not open yet' })

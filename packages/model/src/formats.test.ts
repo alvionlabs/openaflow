@@ -320,4 +320,45 @@ describe('stagingBranch', () => {
     expect(stagingBranch(doc('## 2026-10-18 — merge target: main\n\n`pod-staging` is gone.\n'))).toBeUndefined()
     expect(stagingBranch(undefined)).toBeUndefined()
   })
+
+  const STAGING = '## 2026-10-18 — merge target: staging\n\nLand on `pod-staging`.\n'
+  const MAIN = '## 2026-12-23 — merge target: main (human)\n\nNo more `pod-staging`.\n'
+
+  test('the newest merge target decision wins', () => {
+    expect(stagingBranch(doc(STAGING))).toBe('pod-staging')
+    expect(stagingBranch(doc(MAIN))).toBeUndefined()
+    // Staging, then main: no staging branch.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-11-02 — other\n\nText.\n\n${MAIN}`))).toBeUndefined()
+    // Main, then staging: back to staging, with the branch that the later entry names.
+    expect(stagingBranch(doc('## 2026-10-18 — merge target: main\n\nx\n\n## 2026-12-23 — merge target: staging\n\nLand on `release-staging`.\n'))).toBe('release-staging')
+    // Two staging decisions: the later one's branch.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: staging\n\nLand on \`new-staging\`.\n`))).toBe('new-staging')
+    // An entry that only talks about the merge target in its text decides nothing.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-24 — CI\n\nmerge target: main\n`))).toBe('pod-staging')
+  })
+
+  test('the date decides before the order in the file', () => {
+    // A file with the newest entry first.
+    expect(stagingBranch(doc(`${MAIN}\n${STAGING}`))).toBeUndefined()
+    // One day, or no date to compare: the later entry in the file.
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: staging\n\n## 2026-12-23 — merge target: main\n'))).toBeUndefined()
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: main\n\n## 2026-12-23 — merge target: staging\n'))).toBe('pod-staging')
+    expect(stagingBranch(doc('## Merge target: staging\n\n## Merge target: main\n'))).toBeUndefined()
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: staging\n\n## Merge target: main\n'))).toBeUndefined()
+  })
+
+  test('a branch name in the heading, in backticks or plain', () => {
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: \`main\`\n\nx\n`))).toBeUndefined()
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: `release-staging`\n\nNot `old-staging`.\n'))).toBe('release-staging')
+    expect(stagingBranch(doc('## 2026-12-23 — merge target: pod-staging\n\nx\n'))).toBe('pod-staging')
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target: \`release/2.0\`\n`))).toBeUndefined()
+  })
+
+  test('no decision, or one in a code block', () => {
+    expect(stagingBranch(doc('## 2026-12-23 — something else\n\n`pod-staging`\n'))).toBeUndefined()
+    expect(stagingBranch('')).toBeUndefined()
+    expect(stagingBranch(doc(`${STAGING}\n\`\`\`\n${MAIN}\`\`\`\n`))).toBe('pod-staging')
+    // A heading that names no branch decides nothing.
+    expect(stagingBranch(doc(`${STAGING}\n## 2026-12-23 — merge target:\n\nx\n`))).toBe('pod-staging')
+  })
 })
