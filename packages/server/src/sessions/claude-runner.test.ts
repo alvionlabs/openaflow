@@ -201,7 +201,8 @@ describe('the cleanup', () => {
   test.each(WIN ? (['npm', 'plain', 'block'] as const) : (['npm'] as const))('ends a fake that still runs (%s shim), and waits for it', async (shim) => {
     const dir = join(tmp, `shim-${shim}`)
     installFake(dir, shim)
-    const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 3000 })
+    // The fake outlives any window, so `start` always waits all of it: a short one loses nothing.
+    const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 300 })
     expect(await runner.start({ session: SESSION, word: 'continue', cwd: repo })).toEqual({ outcome: 'started' })
     const { pid } = await readRecord()
     expect(alive(pid)).toBe(true)
