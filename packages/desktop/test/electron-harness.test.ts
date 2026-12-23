@@ -36,7 +36,7 @@ afterEach(() => {
 })
 
 // The page can be drawn from its DOM long before its first frame, and Chromium drops a key sent before that frame. The
-// app shows its window at the first frame (`ready-to-show`), so a launch ends when the window is on the screen.
+// harness's normal start shows the window at the first frame (`ready-to-show`), so a launch ends when it is on the screen.
 describe('the window on the screen', () => {
   /** An app whose main is no running process, and whose window is hidden until `win.visible`. */
   const appWith = (win: { visible: boolean }) => ({

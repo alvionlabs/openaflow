@@ -137,9 +137,11 @@ async function startApp(dir: string, env: Record<string, string> | undefined): P
 }
 
 /**
- * Waits until the app's window is on the screen. The app shows it at the page's first frame (`ready-to-show`). The
- * page's DOM can be ready long before: on a fresh Linux runner the first frame came 1.3 to 2.9 s after the form.
- * Chromium drops a key that Playwright sends in that gap, with no error. No user can press one then: the window is hidden.
+ * Waits until the app's window is on the screen. A normal start, such as the harness's, keeps the window hidden until
+ * the page's first frame (`ready-to-show`). The page's DOM can be ready long before: on a fresh Linux runner the first
+ * frame came 1.3 to 2.9 s after the form. Chromium drops a key that Playwright sends in that gap, with no error. The
+ * exception: a second launch, a tray click, or a toast click during a slow start shows the window before its first
+ * frame, so a test that does one of these can't use this wait as its sign.
  */
 export async function windowShown(app: ElectronApplication, ms: number): Promise<void> {
   // `evaluate` has no limit of its own: a main that stops answering would hold the wait forever.
