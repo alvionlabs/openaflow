@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, test as base, type OnTestFailedHandler } from 'vitest'
+import { cleanupInTime } from '../test/cleanup-limit.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const MAIN = join(here, 'main.ts')
@@ -166,7 +167,7 @@ const test = base.extend<{ world: ReturnType<typeof makeWorld> }>({
     try {
       await use(world)
     } finally {
-      await world.remove()
+      await cleanupInTime(world.remove)
     }
   },
 })

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test as base } from 'vitest'
 import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { bundleApp } from '../scripts/bundle-app.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
+import { cleanupInTime } from './cleanup-limit.ts'
 import { alive, leftRunning, stopOwned } from './owned-pids.ts'
 
 // The real bundle, with fake-claude.mjs behind OPENAFLOW_CLAUDE_BIN and temp folders for everything.
@@ -319,7 +320,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       try {
         await use(world)
       } finally {
-        await world.remove()
+        await cleanupInTime(world.remove)
       }
     },
   })

@@ -9,6 +9,7 @@ import { watch as chokidarWatch, type FSWatcher } from 'chokidar'
 import { afterEach, describe, expect, test as base, vi } from 'vitest'
 import { createBoardService, type BoardService, type BoardServiceDeps } from './board-service.ts'
 import type { GhReader } from '../github/gh.ts'
+import { cleanupInTime } from '../../test/cleanup-limit.ts'
 import { createHookReader, createSessionStore } from '../sessions/session-store.ts'
 import { createBoardWatcher, DEBOUNCE_MS, MAX_WAIT_MS, watchTargets, type BoardWatcher, type BoardWatcherOptions } from './watcher.ts'
 
@@ -68,7 +69,7 @@ const test = base.extend<{ world: World }>({
     try {
       await use(world)
     } finally {
-      await world.remove()
+      await cleanupInTime(world.remove)
     }
   },
 })

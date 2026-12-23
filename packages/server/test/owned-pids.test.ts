@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from '
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { describe, expect, test as base } from 'vitest'
+import { cleanupInTime } from './cleanup-limit.ts'
 import { alive, commandLines, killOwned, leftRunning, ownedPids, parseLines, runningWith, signalOwned, stopOwned, tempToken } from './owned-pids.ts'
 
 // A "stand-in" is a program this test starts and holds the handle of, so its process ID can't go to anyone else. It
@@ -76,7 +77,7 @@ const test = base.extend<{ world: ReturnType<typeof makeWorld> }>({
     try {
       await use(world)
     } finally {
-      await world.remove()
+      await cleanupInTime(world.remove)
     }
   },
 })
