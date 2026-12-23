@@ -226,6 +226,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     expect(await page.locator('iframe').count()).toBe(0)
     const watch = await watchOpens()
     await watch.opens("the page's own open", () => page.evaluate((url) => void window.open(url, '_blank', 'noopener,noreferrer'), `${stubUrl}/app`), `${stubUrl}/app`)
+    await watch.end()
   }, RUN_MS)
 
   test('a framed script opens nothing with no click', async () => {
@@ -402,8 +403,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     const before = (await opened()).length
     await thenAsks(() => eager.locator('#ready').click())()
     await settle(async () => (await opened()).length > before, OPEN_MS)
-    await sleep(QUIET_MS)
-    expect((await opened()).slice(before)).toHaveLength(1)
+    await sleep(LATE_MS)
+    expect((await opened()).slice(before), 'a click in the eager frame').toHaveLength(1)
     await expectStayed(eager, 'the eager script')
     expect(stubHits).toEqual([])
     expect(await windows()).toBe(1)
