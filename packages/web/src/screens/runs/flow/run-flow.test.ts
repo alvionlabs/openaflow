@@ -136,6 +136,8 @@ function measuredPage(px: number, scrollBar: () => number = () => 0) {
   const tell = () =>
     act(() => {
       for (const [o, w] of watching) {
+        // As in the browser, an observer that watches nothing hears nothing.
+        if (w.on.size === 0) continue
         const entries = [...w.on].map((target) => ({ target, contentRect: new DOMRect(0, 0, width, 40) }) as unknown as ResizeObserverEntry)
         w.tell(entries, o as ResizeObserver)
       }
@@ -234,23 +236,46 @@ describe('run flow', () => {
     expect(busy.text).toMatch(/running/)
   })
 
-  it('the edges say which steps you walked and which are only a detour', async () => {
-    // jsdom lays nothing out: every box is 100 by 40, so each edge gets its two paths.
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40))
-    // RunFlow's stages: a done step, then a waiting one, then the fix pass that runs only when the review fails.
-    const stages = buildFlow(chess([onlyQueue(), manual]), PLAN, NOW)!
-    const edges = flowEdges(flowStages(stages))
-    const { container } = renderDom(createElement(RunFlow, { stages }))
-    const paths = [...container.querySelectorAll('[data-slot="flow-edges"] path')]
-    expect(paths).toHaveLength(2 * edges.length)
-    const having = (mark: string) => paths.filter((p) => p.hasAttribute(mark)).length
-    // A walked edge marks its head too; an optional one is marked on the line only.
-    expect(edges.some((e) => e.walked) && edges.some((e) => !e.walked) && edges.some((e) => e.optional)).toBe(true)
-    expect(having('data-walked')).toBe(2 * edges.filter((e) => e.walked).length)
-    expect(having('data-optional')).toBe(edges.filter((e) => e.optional).length)
-    // Walked edges come last, so they sit on top.
-    expect(paths.at(-1)!.hasAttribute('data-walked')).toBe(true)
-    expect(paths[0]!.hasAttribute('data-walked')).toBe(false)
+  it('the edges say which steps you walked and which are only a detour, and run from step to step', () => {
+    const plan = buildFlow(chess([onlyQueue(), manual]), PLAN, NOW)!
+    const fix = buildFixPipeline(chess([], { claims: [{ portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }] }), 'fix-scroll', NOW)!.stages
+    // jsdom lays nothing out: the box of the step in column c, row r is 100 by 40 at (200c, 100r).
+    const boxes = new Map([plan, fix].flatMap((stages) => flowStages(stages).flatMap((c, col) => c.steps.map((s, row) => [s.key, new DOMRect(200 * col, 100 * row, 100, 40)] as const))))
+    let keys: string[] = []
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = [...document.querySelectorAll('[data-slot="flow-step"]')].indexOf(this)
+      return at < 0 ? new DOMRect(0, 0, 1000, 500) : boxes.get(keys[at]!)!
+    })
+    const planned = flowEdges(flowStages(plan))
+    expect(planned.some((e) => e.walked) && planned.some((e) => !e.walked) && planned.some((e) => e.optional)).toBe(true)
+    const kinds = new Set<string>()
+    for (const stages of [plan, fix]) {
+      const edges = flowEdges(flowStages(stages))
+      keys = flowStages(stages).flatMap((c) => c.steps.map((s) => s.key))
+      const dom = renderDom(createElement(RunFlow, { stages }))
+      const paths = [...dom.container.querySelectorAll('[data-slot="flow-edges"] path')]
+      expect(paths).toHaveLength(2 * edges.length)
+      const having = (mark: string) => paths.filter((p) => p.hasAttribute(mark)).length
+      // A walked edge marks its head too; an optional one is marked on the line only.
+      expect(having('data-walked')).toBe(2 * edges.filter((e) => e.walked).length)
+      expect(having('data-optional')).toBe(edges.filter((e) => e.optional).length)
+      // Walked edges come last, so they sit on top.
+      const drawn = [...edges.filter((e) => !e.walked), ...edges.filter((e) => e.walked)]
+      drawn.forEach((e, i) => {
+        kinds.add(e.kind)
+        const [from, to] = [boxes.get(e.from)!, boxes.get(e.to)!]
+        const line = paths[2 * i]!.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number)
+        const tip = paths[2 * i + 1]!.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number).slice(2, 4)
+        // Down: bottom to top. Across: right side to left side. Back: left side to right side. The head's tip is on the target.
+        const [x1, x2] = { down: [from.x + 50, to.x + 50], across: [from.right, to.left], back: [from.left, to.right] }[e.kind]
+        const name = `${e.from}>${e.to}`
+        expect([line[0], line.at(-2), tip[0]], name).toEqual([x1, x2, x2])
+        if (e.kind === 'down') expect([line[1], line.at(-1), tip[1]], name).toEqual([from.bottom, to.top, to.top])
+        expect([paths[2 * i]!.hasAttribute('data-walked'), paths[2 * i]!.hasAttribute('data-optional')], name).toEqual([e.walked, e.optional])
+      })
+      dom.unmount()
+    }
+    expect([...kinds].sort()).toEqual(['across', 'back', 'down'])
   })
 
   // Wave 3 waits on you: PR #78 is open.

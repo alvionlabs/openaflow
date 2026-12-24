@@ -354,6 +354,8 @@ describe('remembered tab', () => {
     ask()
     // An engineer's view always shows Log, so the page goes to its run.
     expect(window.location.hash).toBe(hashFor(run))
+    // Stored too, for the next mount.
+    expect(page.storage.getItem('')).toBe('terminal')
     const onRun = { ...page, view: 'pipeline' as View }
     hook.rerender(onRun)
     const now = () => [hook.result.current.shown, hook.result.current.focusTerminal]
