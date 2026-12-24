@@ -939,3 +939,9 @@ _Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For 
 Context: the app still had its placeholder icon and a triangle in the sidebar, and the Linux app had Electron's default icon.
 Decision: all logos come from the `alvionlabs/brand` repo. The sidebar shows `logo-small.svg` at 20 px, in the text color. `icon-512.png` stays the source of every app and tray icon. The sidebar's lost status is `retrying`, so it fits beside the logo at the default width; the banner still says `lost · retrying`.
 Options not chosen: `lost · retrying` in the sidebar (it wraps under the logo and moves the list down); a smaller logo (the brand rules allow no less than 20 px).
+
+## 2026-12-24 — No install note before the first release (human)
+Context: `docs/install.md` told people to download a release, but no release exists yet. Parts of it were also out of date: it said running `claude` sessions survive an update.
+Decision: remove `docs/install.md` and its test. The README's **Get started** gives the build-from-source steps.
+Options not chosen: keep the note and correct it (nobody can follow it before a release).
+Consequences: v0.1.0 needs a new install note. Start from the old one in git history: the unsigned-app warnings on Windows, FUSE 2 and the sandbox limit on Linux, the log and config paths, and the uninstall steps.

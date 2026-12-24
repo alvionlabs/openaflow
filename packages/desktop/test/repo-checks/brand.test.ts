@@ -30,7 +30,7 @@ const currentFiles = () => [
   join(ROOT, 'packages/web/vite.config.ts'),
   join(ROOT, 'package.json'),
   ...filesUnder('.github/workflows', /\.ya?ml$/),
-  ...['README.md', 'CLAUDE.md', 'DESIGN.md', 'docs/install.md', 'docs/design/preview.html'].map((f) => join(ROOT, f)),
+  ...['README.md', 'CLAUDE.md', 'DESIGN.md', 'docs/design/preview.html'].map((f) => join(ROOT, f)),
   ...['pod-docs/codebase-structure.md', 'pod-docs/features.md'].map((f) => join(ROOT, f)),
   ...filesUnder('pod-docs/known-issues', /\.md$/),
   ...filesUnder('pod-docs/ideas', /\.(md|html)$/),
@@ -85,6 +85,6 @@ describe('the brand', () => {
 
   test('the page title and the sidebar say OpenAFlow', () => {
     expect(readFileSync(join(ROOT, 'packages/web/index.html'), 'utf8')).toContain('<title>OpenAFlow</title>')
-    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toMatch(/^<h1>[\s\S]*?<img [^>]*alt="OpenAFlow"[\s\S]*?<\/h1>/)
+    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toMatch(/^<h1[^>]*>[\s\S]*?<img [^>]*alt="OpenAFlow"[\s\S]*?<\/h1>/)
   })
 })

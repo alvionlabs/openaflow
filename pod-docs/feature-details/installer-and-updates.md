@@ -2,7 +2,7 @@
 
 ## What it is
 
-`pnpm package` builds a per-user Windows installer. A pushed version tag on a green commit of `main` runs a workflow that checks the installer and publishes a GitHub Release. An installed app finds a new release, downloads it, and asks before it restarts. No agent publishes anything. Friends read [docs/install.md](../../docs/install.md).
+`pnpm package` builds a per-user Windows installer. A pushed version tag on a green commit of `main` runs a workflow that checks the installer and publishes a GitHub Release. An installed app finds a new release, downloads it, and asks before it restarts. No agent publishes anything. There is no install note until the first release ([decision](../decisions.md#2026-12-24--no-install-note-before-the-first-release-human)).
 
 ## How it works
 
