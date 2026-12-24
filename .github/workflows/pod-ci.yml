@@ -87,8 +87,9 @@ jobs:
         if: runner.os == 'Windows'
 
   # Two unpackaged files, then a `pnpm package --test-hooks` build, which never leaves the runner, and every packaged run.
-  # This is the only place the installer is built before a release. The files that aren't here again run unpackaged only:
-  # real-start, for one, runs Electron's own binary on dist/main.cjs.
+  # This is the only place the installer is built before a release. A packaged run covers what packaging can break, not
+  # the whole file again: real-resume runs one test. The files that aren't here again run unpackaged only: real-start,
+  # for one, runs Electron's own binary on dist/main.cjs.
   e2e-2:
     name: e2e 2/2 (${{ matrix.os }})
     if: github.event_name == 'push'

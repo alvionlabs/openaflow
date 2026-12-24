@@ -19,20 +19,27 @@ import { baseUrl, getBoard, launchHarness, LAUNCH_MS, pageRequest, removeWithRet
 const RUN_MS = 60_000
 /** How long an open may take to reach main. The assertion after it says what went wrong. */
 const OPEN_MS = 10_000
+/**
+ * The wait after each act that must open nothing more. With the click rule broken on purpose, a wrong open, window, or
+ * navigation showed within 53 ms (Linux, 20 cores, 40 busy loops), so this names the act that did it.
+ */
+const QUIET_MS = 150
+/** One longer wait at a test's end, for a slower machine: a wrong open that comes after its act's own check fails here. */
+const LATE_MS = 700
 const SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
 
 async function until(what: string, ok: () => boolean | Promise<boolean>, ms: number): Promise<void> {
   const end = Date.now() + ms
   while (!(await ok())) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await sleep(100)
+    await sleep(20)
   }
 }
 
 /** Waits up to `ms` for `ok`, and never throws: the test's own assertion follows. */
 async function settle(ok: () => Promise<boolean>, ms: number): Promise<void> {
   const end = Date.now() + ms
-  while (!(await ok()) && Date.now() < end) await sleep(100)
+  while (!(await ok()) && Date.now() < end) await sleep(20)
 }
 
 const LONG = 'demo-a-long-draft-name-that-does-not-fit-in-one-row-of-the-menu-at-the-smallest-window-size-of-the-app-so-it-is-cut.html'
@@ -125,6 +132,32 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
   const opened = () => testHooks(h!).externalOpens()
   const windows = () => h!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
 
+  /** Checks the opens of one test, in order: after each act, and once more at the end for a late one. */
+  async function watchOpens() {
+    const before = (await opened()).length
+    const want: string[] = []
+    const now = async () => (await opened()).slice(before)
+    return {
+      /** Does `act`, which must open these URLs and no more. */
+      async opens(what: string, act: () => Promise<unknown>, ...urls: string[]) {
+        await act()
+        want.push(...urls)
+        await settle(async () => (await now()).length >= want.length, OPEN_MS)
+        await sleep(QUIET_MS)
+        expect(await now(), what).toEqual(want)
+      },
+      async end() {
+        await sleep(LATE_MS)
+        expect(await now(), 'at the end').toEqual(want)
+      },
+    }
+  }
+  /** The frame still shows its own page. `url()` alone misses a frame that went off-origin. */
+  const expectStayed = async (frame: Frame, what: string) => {
+    expect(await frame.locator('#ready').count(), what).toBe(1)
+    expect(frame.url(), what).toBe('about:srcdoc')
+  }
+
   test('frame links', async () => {
     await until('the test hook (is this a --test-hooks build?)', async () => Array.isArray(await opened().catch(() => undefined)), RUN_MS)
     expect(await opened()).toEqual([])
@@ -139,50 +172,45 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     )
     expect(frame.url()).toBe('about:srcdoc')
 
+    const watch = await watchOpens()
+
     // A click on an off-origin link: the frame stays on its page, and the URL is recorded as opened.
-    await frame.locator('#off').click()
-    await settle(async () => (await opened()).includes(off), OPEN_MS)
-    expect(await opened()).toEqual([off])
-    // A navigation that went through would have asked the stub; give it a moment to show.
-    await sleep(500)
+    await watch.opens('an off-origin link', () => frame.locator('#off').click(), off)
+    // A navigation that went through would have asked the stub.
     expect(stubHits).toEqual([])
-    expect(frame.url()).toBe('about:srcdoc')
-    expect(await frame.locator('#ready').count()).toBe(1)
+    await expectStayed(frame, 'an off-origin link')
 
     // A link to the board's own page never loads in the frame, and opens nothing.
-    await frame.locator('#board').click()
-    await sleep(500)
-    expect(frame.url()).toBe('about:srcdoc')
-    expect(await frame.locator('#ready').count()).toBe(1)
-    expect(await opened()).toEqual([off])
+    await watch.opens("a link to the board's page", () => frame.locator('#board').click())
+    await expectStayed(frame, "a link to the board's page")
 
     // A new window for a same-origin view file: recorded after a click, and no app window opens.
     const blank = await addFrame('blank', `<p id="ready">framed</p><a id="view" href="${view}" target="_blank">view</a>`)
-    await blank.locator('#view').click()
-    await settle(async () => (await opened()).includes(view), OPEN_MS)
-    await sleep(500)
+    await watch.opens('a new window for a view file', () => blank.locator('#view').click(), view)
     expect(await windows()).toBe(1)
-    expect(await opened()).toEqual([off, view])
 
     // window.open of the board's own page: nothing opens, in the app or out of it.
     const boards = await addFrame('boards', `<p id="ready">framed</p><a id="board" href="${board}" target="_blank">board</a>`)
-    await boards.locator('#board').click()
-    await sleep(500)
+    await watch.opens("a new window for the board's page", () => boards.locator('#board').click())
     expect(await windows()).toBe(1)
-    expect(await opened()).toEqual([off, view])
 
     // A link to another view file opens in the frame (a Markdown page's relative link), and nothing opens outside.
     // This branch has no /view/ route, so the frame may land on an error page: only that it left its page counts.
     const next = await addFrame('next', `<p id="ready">framed</p><a id="view" href="${view}">next</a>`)
-    await next.locator('#view').click()
-    await settle(async () => next.url() !== 'about:srcdoc', OPEN_MS)
+    await watch.opens('a link to another view file', async () => {
+      await next.locator('#view').click()
+      await settle(async () => next.url() !== 'about:srcdoc', OPEN_MS)
+    })
     expect(next.url()).not.toBe('about:srcdoc')
-    expect(await opened()).toEqual([off, view])
 
     // That click is used up: the page it opened can't open the browser with it.
-    await next.evaluate((url) => void window.open(url, '_blank', 'noopener'), off)
-    await sleep(500)
-    expect(await opened()).toEqual([off, view])
+    await watch.opens('the page that the click opened', () => next.evaluate((url) => void window.open(url, '_blank', 'noopener'), off))
+
+    // Anything late, from any act above.
+    await watch.end()
+    expect(stubHits).toEqual([])
+    await expectStayed(frame, 'at the end')
+    expect(await windows()).toBe(1)
 
     // The app's own page is where it was.
     expect(h!.page.url().startsWith(`${origin}/`)).toBe(true)
@@ -190,24 +218,19 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
   /** Playwright's own `title()` read empty in these frames, so ask the page. */
   const titleOf = (frame: Frame) => frame.evaluate(() => document.title)
-  /** The URLs opened since `before`, after a moment for a late one. */
-  const openedSince = async (before: string[]) => {
-    await sleep(700)
-    return (await opened()).slice(before.length)
-  }
 
   test("the app's page opens its links with no click while it holds no frame", async () => {
     const { page } = h!
     // A fresh page, without the frames of the test before.
     await page.reload()
     expect(await page.locator('iframe').count()).toBe(0)
-    const before = await opened()
-    await page.evaluate((url) => void window.open(url, '_blank', 'noopener,noreferrer'), `${stubUrl}/app`)
-    expect(await openedSince(before)).toEqual([`${stubUrl}/app`])
+    const watch = await watchOpens()
+    await watch.opens("the page's own open", () => page.evaluate((url) => void window.open(url, '_blank', 'noopener,noreferrer'), `${stubUrl}/app`), `${stubUrl}/app`)
+    await watch.end()
   }, RUN_MS)
 
   test('a framed script opens nothing with no click', async () => {
-    const before = await opened()
+    const watch = await watchOpens()
     const off = (how: string) => `${stubUrl}/silent-${how}`
     // At once, on load, and from a timer. Each way to ask: a new window, a script's click on a link, and the location.
     const frame = await addFrame(
@@ -236,11 +259,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     expect(await frame.evaluate(() => document.body.dataset.asked)).toBe(' now load timer')
     // And a navigation at once.
     const early = await addFrame('early', `<p id="ready">framed</p><script>location = '${off('early')}'</script>`)
-    expect(await openedSince(before)).toEqual([])
-    for (const f of [frame, early]) {
-      expect(f.url()).toBe('about:srcdoc')
-      expect(await f.locator('#ready').count()).toBe(1)
-    }
+    // Each ask has its own URL, so one wait covers them all.
+    await watch.end()
+    await expectStayed(frame, 'silent')
+    await expectStayed(early, 'early')
     expect(stubHits).toEqual([])
     expect(await windows()).toBe(1)
   }, RUN_MS * 2)
@@ -259,22 +281,22 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         on('soon', () => setTimeout(() => open('soon'), 200))
       </script>`,
     )
-    const afterClick = async (id: string, options?: Parameters<Locator['click']>[0]) => {
-      const before = await opened()
-      await frame.locator(`#${id}`).click(options)
-      if (id === 'late') await until('the late ask', async () => (await titleOf(frame)) === 'late', OPEN_MS)
-      return openedSince(before)
-    }
-    expect(await afterClick('blank')).toEqual([off('blank')])
-    expect(await afterClick('link')).toEqual([off('link')])
-    expect(await afterClick('link')).toEqual([off('link')])
-    expect(await afterClick('link', { button: 'middle' })).toEqual([off('link')])
-    expect(await afterClick('link', { modifiers: ['Control'] })).toEqual([off('link')])
-    expect(await afterClick('link', { button: 'right' })).toEqual([])
-    expect(await afterClick('many')).toEqual([off('many-0')])
-    expect(await afterClick('soon')).toEqual([off('soon')])
-    expect(await afterClick('late')).toEqual([])
-    expect(frame.url()).toBe('about:srcdoc')
+    const watch = await watchOpens()
+    const click = (id: string, options?: Parameters<Locator['click']>[0]) => () => frame.locator(`#${id}`).click(options)
+    await watch.opens('a click on a _blank link', click('blank'), off('blank'))
+    await watch.opens('a click on a link', click('link'), off('link'))
+    await watch.opens('a second click on it', click('link'), off('link'))
+    await watch.opens('a middle click', click('link', { button: 'middle' }), off('link'))
+    await watch.opens('a Control click', click('link', { modifiers: ['Control'] }), off('link'))
+    await watch.opens('a right click', click('link', { button: 'right' }))
+    await watch.opens('one click that asks many times', click('many'), off('many-0'))
+    await watch.opens('an ask soon after a click', click('soon'), off('soon'))
+    await watch.opens('an ask too late after a click', async () => {
+      await click('late')()
+      await until('the late ask', async () => (await titleOf(frame)) === 'late', OPEN_MS)
+    })
+    await watch.end()
+    await expectStayed(frame, 'at the end')
     expect(stubHits).toEqual([])
   }, RUN_MS * 2)
 
@@ -293,7 +315,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       win.webContents.focus()
       return win.getNativeWindowHandle().readBigUInt64LE().toString()
     })
-    const press = async (vk: number, scan: number, key: string) => {
+    const press = (vk: number, scan: number, key: string) => async () => {
       await frame.evaluate(() => {
         document.title = ''
         window.focus()
@@ -305,14 +327,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         post(0x100, scan * 0x10000 + 1),
         post(0x101, 0xc0000000 + scan * 0x10000 + 1),
       ].join('; ')
-      const before = await opened()
       await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true })
       await until(`the ${key} key in the frame`, async () => (await titleOf(frame)) === key, OPEN_MS)
-      return openedSince(before)
     }
-    expect(await press(0x4b, 0x25, 'k')).toEqual([])
-    expect(await press(0x0d, 0x1c, 'Enter')).toEqual([off('enter')])
-    expect(frame.url()).toBe('about:srcdoc')
+    const watch = await watchOpens()
+    await watch.opens('a letter', press(0x4b, 0x25, 'k'))
+    await watch.opens('Enter', press(0x0d, 0x1c, 'Enter'), off('enter'))
+    await watch.end()
+    await expectStayed(frame, 'at the end')
   }, RUN_MS * 2)
 
   /** Presses a button of the app window through Windows UI Automation, as a screen reader does. */
@@ -336,23 +358,19 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     const { page } = h!
     const button = page.getByRole('button', { name: 'Open in browser' })
     const report = await page.locator('iframe').evaluate((el) => (el as HTMLIFrameElement).src)
-    const afterPress = async (press: () => Promise<void>) => {
-      const before = await opened()
-      await press()
-      return openedSince(before)
-    }
+    const watch = await watchOpens()
     // The viewer's own button, after the page's reload: by mouse and by keyboard, each press once.
-    expect(await afterPress(() => button.click())).toEqual([report])
-    expect(await afterPress(() => button.press('Enter'))).toEqual([report])
-    expect(await afterPress(() => button.press('Space'))).toEqual([report])
+    await watch.opens('Open in browser by mouse', () => button.click(), report)
+    await watch.opens('Open in browser by Enter', () => button.press('Enter'), report)
+    await watch.opens('Open in browser by Space', () => button.press('Space'), report)
     // A press that sends main no input event, such as one by a screen reader.
-    expect(await afterPress(() => button.evaluate((el) => (el as HTMLElement).click()))).toEqual([report])
-    if (process.platform === 'win32') expect(await afterPress(() => invokeByAutomation('Open in browser'))).toEqual([report])
+    await watch.opens('Open in browser with no input event', () => button.evaluate((el) => (el as HTMLElement).click()), report)
+    if (process.platform === 'win32') await watch.opens('Open in browser by UI Automation', () => invokeByAutomation('Open in browser'), report)
 
     // A link in the real report, on its /view/ page: nothing by a script's click, and one open by the user's.
     const link = page.frameLocator('iframe').locator('#link')
-    expect(await afterPress(() => link.evaluate((el) => (el as HTMLElement).click()))).toEqual([])
-    expect(await afterPress(() => link.click())).toEqual([`${stubUrl}/report-link`])
+    await watch.opens("a script's click in the report", () => link.evaluate((el) => (el as HTMLElement).click()))
+    await watch.opens("the user's click in the report", () => link.click(), `${stubUrl}/report-link`)
     expect(await framed('report')).toBe(true)
 
     // A framed script that asks all the time, while the user clicks a plain place and a group button of the page.
@@ -367,17 +385,28 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     )
     const asks = async () => Number(await titleOf(eager))
     await until('the first asks', async () => (await asks()) > 0, OPEN_MS)
-    const start = await asks()
-    expect(await afterPress(() => list().click())).toEqual([])
-    expect(await afterPress(() => list().click())).toEqual([])
-    expect(await afterPress(() => list().press('Enter'))).toEqual([])
-    expect(await asks()).toBeGreaterThan(start + 20)
+    /** Does `act`, then waits until the script has asked 10 more times: main has answered an ask before the next one runs. */
+    const thenAsks = (act: () => Promise<unknown>) => async () => {
+      await act()
+      const start = await asks()
+      await until('10 more asks', async () => (await asks()) > start + 10, OPEN_MS)
+    }
+    await watch.opens('a click on the page', thenAsks(() => list().click()))
+    await watch.opens('a second click on the page', thenAsks(() => list().click()))
+    await watch.opens('Enter on the page', thenAsks(() => list().press('Enter')))
     // The app's own button still opens its file, once, beside that script.
-    expect(await afterPress(() => button.click())).toEqual([report])
+    await watch.opens('Open in browser beside the script', thenAsks(() => button.click()), report)
+    await watch.end()
     // The frame has no bridge of its own.
     expect(await eager.evaluate(() => typeof (window as { openaflow?: unknown }).openaflow)).toBe('undefined')
     // The same script gets its one open from a click in its own frame: the asks did reach main.
-    expect(await afterPress(() => eager.locator('#ready').click())).toHaveLength(1)
+    const before = (await opened()).length
+    await thenAsks(() => eager.locator('#ready').click())()
+    await settle(async () => (await opened()).length > before, OPEN_MS)
+    await sleep(LATE_MS)
+    expect((await opened()).slice(before), 'a click in the eager frame').toHaveLength(1)
+    await expectStayed(eager, 'the eager script')
+    expect(stubHits).toEqual([])
     expect(await windows()).toBe(1)
   }, RUN_MS * 4)
 
@@ -482,7 +511,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       for (const inner of [...down, ...down.toReversed()]) {
         await resize(inner + edge, 400)
         await until(`a window ${inner} px wide`, async () => (await pageSize()).inner === inner, OPEN_MS)
-        await sleep(200)
+        // The page changes form a moment after its width. A form that changes back counts in `seen`.
+        await settle(async () => (await list().isVisible()) === ((await pageSize()).width >= 768), OPEN_MS)
+        await sleep(50)
         const size = await pageSize()
         const wide = await list().isVisible()
         // The form, and the layout around it, follow the page's own width.
@@ -500,6 +531,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         last = wide
         expect((await seen()).forms, `${inner} px`).toBe(forms)
       }
+      // A late change of form, or a late load of the frame, from any width above.
+      await sleep(LATE_MS)
       expect(await seen()).toEqual({ forms: 2, loads: 0 })
     } finally {
       await h!.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(800, 600))

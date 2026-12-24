@@ -27,7 +27,8 @@ import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launc
 
 // Resume in the real Electron app (sprint session-life §4, §5, §9, §10): the route, the Terminal tab's stop bar over
 // the saved screen, `can't resume`, and the host banner. `claude` is test/fixtures/life-claude.mjs; the test writes
-// the transcript Resume needs, since the fake writes none. Also on the packaged build (OPENAFLOW_PACKAGED_APP).
+// the transcript Resume needs, since the fake writes none. With OPENAFLOW_PACKAGED_APP, only `resume args` runs, on
+// that build: it needs both plugin folders from the app's resources.
 // Temp folders only; never the real `claude`. `pnpm test:electron real-resume` runs this after `pnpm build`.
 
 const WIN = process.platform === 'win32'
@@ -41,7 +42,10 @@ const RESTART_MS = 2 * LAUNCH_MS + 120_000
 /** The plugin folder main gives the server, for this build. Unpackaged, the harness names the desktop package as the app's folder. */
 async function pluginDir(h: Harness): Promise<string> {
   const place = await h.app.evaluate(({ app }) => ({ packaged: app.isPackaged, resourcesPath: process.resourcesPath }))
-  return hooksPluginDir({ ...place, appPath: DESKTOP })
+  const dir = hooksPluginDir({ ...place, appPath: DESKTOP })
+  // The path comes from the app's own rule, so check that the build has the folder there.
+  expect(existsSync(join(dir, '.claude-plugin', 'plugin.json')), dir).toBe(true)
+  return dir
 }
 
 /** The bundled workflow folder main names in OPENAFLOW_WORKFLOWS_DIR, for this build (`pnpm build` makes it). */
@@ -88,10 +92,9 @@ async function withApp(w: LifeWorld, run: (h: Harness) => Promise<void>): Promis
 }
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`real resume (${PACKAGED ? 'packaged' : 'unpackaged'})`, () => {
-  test('resume through the route', async () => {
+  test.runIf(!PACKAGED)('resume through the route', async () => {
     await inWorld((w) =>
       withApp(w, async (h) => {
-        expect(await h.app.evaluate(({ app }) => app.isPackaged)).toBe(PACKAGED)
         const { marker, repoId, sessionId } = await lifeSession(h, w)
         // The host's first save comes at most 10 s after the start.
         await lifeUntil('the saved screen', () => existsSync(join(w.cfg, 'screens', `${marker}.txt`)), 15_000, w)
@@ -132,6 +135,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
       mkdirSync(join(folder, 'state'), { recursive: true })
       writeFileSync(join(folder, 'workflow.json'), JSON.stringify({ source: 'claude-pod', version: '0.11.10' }, null, 2) + '\n')
       await withApp(w, async (h) => {
+        // With OPENAFLOW_PACKAGED_APP, the packaged build answers, not Electron's own binary on the bundles.
+        expect(await h.app.evaluate(({ app }) => app.isPackaged)).toBe(PACKAGED)
         const { marker, repoId, sessionId } = await lifeSession(h, w)
         await lifeUntil('the fake to start', () => lifeStarts(w).length === 1, 15_000, w)
         expect(lifeStarts(w)[0]!.args).toEqual(['--session-id', sessionId, '--plugin-dir', await pluginDir(h), '--add-dir', await workflowDir(h), '--disallowedTools', editDenyRule(await workflowDir(h), process.platform), '--plugin-dir', await workflowDir(h)])
@@ -148,7 +153,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
     })
   }, RUN_MS)
 
-  test('resume from the tab', async () => {
+  test.runIf(!PACKAGED)('resume from the tab', async () => {
     await inWorld(async (w) => {
       let marker = ''
       let sessionId = ''
@@ -186,7 +191,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
     })
   }, RESTART_MS)
 
-  test("can't resume", async () => {
+  test.runIf(!PACKAGED)("can't resume", async () => {
     await inWorld((w) =>
       withApp(w, async (h) => {
         const { marker, repoId } = await lifeSession(h, w)
@@ -205,7 +210,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
     )
   }, RUN_MS)
 
-  test.runIf(LINUX)('host banner', async () => {
+  test.runIf(LINUX && !PACKAGED)('host banner', async () => {
     await inWorld((w) =>
       withApp(w, async (h) => {
         await lifeUntil('the test hook', () => testHooks(h).ready(), 60_000, w)

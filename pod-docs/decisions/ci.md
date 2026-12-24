@@ -25,7 +25,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Job | Runs | Catches |
 |---|---|---|
 | `unit (<os>)` | `pnpm verify`, which runs `pnpm typecheck`, `pnpm test`, and `pnpm build`: a type check of every package, about 2,800 unit tests, and the build. On Windows it also runs the Windows-only tests that skip on Linux (`packages/pty-host/test/real-pty.test.ts`, and the real-jobs part of `packages/desktop/src/windows-jobs.test.ts`). | Logic and type errors, build breaks, and Windows terminal and job-object bugs |
-| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file runs in one half. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then four of the files on the packaged app. | Wiring, process, window, and timing bugs that no unit test sees |
+| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file runs in one half. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then tests from four of the files on the packaged app (of `real-resume`, only `resume args`). | Wiring, process, window, and timing bugs that no unit test sees |
 
 `e2e` doesn't run the unit tests, and `unit` never starts the app, so neither one replaces the other.
 
@@ -169,7 +169,7 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 | Option | Why not |
 |---|---|
 | A Linux-only check on PRs | The human doesn't want it: agents already test on the machine in use |
-| Trim the `real-*` tests | Each one covers a real bug or path; the split saves the time without it |
+| Trim the `real-*` tests | Each one covers a real bug or path; the split saves the time without it. Later the same day, the packaged `real-resume` run was cut to one test, because its other tests repeat the unpackaged run (task `fewer-desktop-tests`) |
 | Three or more parts | Each part repeats about 50 s of setup on Windows, and the package step with its runs can't be split |
 
 ## Decision 6 — `unit` runs on PRs into `main` (2026-12-23, human)
@@ -267,3 +267,4 @@ Re-open these decisions only if one of these happens:
 - 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves, and a release needs a green `main` (task `ci-on-main`).
 - 2026-12-23 — The two flaky desktop tests of the trial runs are fixed, and the order rule for `real-terminal-tab` is gone (task `flaky-desktop-tests`).
 - 2026-12-23 — Decision 6: a PR into `main` runs `unit`; `e2e` stays on `main` (task `ci-pr-checks`).
+- 2026-12-23 — The packaged `real-resume` run is one test, `resume args` (task `fewer-desktop-tests`). `real-frame-links` takes about 11 s less on Linux. No file moved. The package step took 46 s and 73 s on Windows in two runs on `main` (51415271707 and 51281313570). With the shorter tests, half 2 is about 42 s shorter than half 1 for the first and 10 s for the second (an estimate). A move would save about 5 s. Look again after a few runs on `main`.
