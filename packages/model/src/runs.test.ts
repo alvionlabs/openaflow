@@ -169,7 +169,7 @@ describe('listRuns', () => {
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
     const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Plan complete: merge https://github.com/o/r/pull/12')
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 3: final review still failing')
-    const reviewer = running({ type: 'pod:reviewer', plan: 'alpha', round: 1 })
+    const reviewer = running({ type: 'pod:reviewer', plan: 'alpha', round: 3 })
     expect(whereOf(repo('r', planFiles(done), { agents: [reviewer] }))).toEqual(['final review'])
     expect(whereOf(repo('r', planFiles({ ...done, queue: [handBack] }), { agents: [reviewer] }))).toEqual(['final review'])
     expect(whereOf(repo('r', planFiles({ ...done, queue: [handBack] })))).toEqual(['final PR'])

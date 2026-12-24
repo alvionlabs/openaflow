@@ -252,7 +252,7 @@ describe('buildPipeline', () => {
     const check = (agents: AgentRun[]) => steps(build(repo(files(done), { agents })), 'check')
     const reviewer = (over: Partial<AgentRun>) => ({ type: 'pod:reviewer', plan: 'alpha', ...over })
 
-    expect(check([ended(reviewer({ round: 1 })), running(reviewer({ round: 2 }))])[0]).toEqual(['Final review', 'live', 'round 2'])
+    expect(check([ended(reviewer({ round: 1 })), running(reviewer({ round: 3 }))])[0]).toEqual(['Final review', 'live', 'round 3'])
     expect(check([ended(reviewer({ round: 1 })), ended(reviewer({ round: 2 }))])[0]).toEqual(['Final review', 'done', '2 rounds'])
     expect(check([ended(reviewer({ round: 1 }))])[0]).toEqual(['Final review', 'done', '1 round'])
     // A round with no number is counted.
