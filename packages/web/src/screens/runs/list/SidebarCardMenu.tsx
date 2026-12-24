@@ -11,7 +11,7 @@ import { REMOVE_ITEM } from '../repo-actions/remove-flow.ts'
  * the status line. It shows on hover, while the card holds focus, and while its menu is open. On a touch screen it
  * always shows, with a 44 px target around its 24 px box.
  */
-export function RunMoreMenu({ runName, triggerId, onRemove }: { runName: string; triggerId: string; onRemove: () => void }) {
+export function SidebarCardMenu({ runName, triggerId, onRemove }: { runName: string; triggerId: string; onRemove: () => void }) {
   return (
     <div className="absolute right-3 bottom-2 flex">
       <DropdownMenu>

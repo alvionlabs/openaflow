@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { THEME_KEY } from '../../../theme/theme.ts'
-import { BarMenu } from './BarMenu.tsx'
+import { HeaderMenu } from './HeaderMenu.tsx'
 
-type Props = Parameters<typeof BarMenu>[0]
+type Props = Parameters<typeof HeaderMenu>[0]
 const noop = { onPick: () => {} }
 const repo = (over: Partial<BoardRepo> = {}): BoardRepo =>
   ({ id: 'notes', name: 'notes', path: '/n', source: 'registered', model: { docs: { supported: true } }, agents: [], prs: [], claims: [], ...over }) as unknown as BoardRepo
@@ -22,7 +22,7 @@ afterEach(() => {
 
 const trigger = (dom: Dom) => dom.getByRole('button', { name: 'Menu' })
 async function open(props: Props = {}): Promise<Dom> {
-  const dom = renderDom(createElement(BarMenu, props))
+  const dom = renderDom(createElement(HeaderMenu, props))
   await dom.user.click(trigger(dom))
   await dom.findByRole('menu')
   return dom
@@ -38,7 +38,7 @@ const parts = (dom: Dom) =>
 
 describe('menu contents', () => {
   it('is an icon button named Menu, with a stable id, that opens a menu', async () => {
-    const dom = renderDom(createElement(BarMenu))
+    const dom = renderDom(createElement(HeaderMenu))
     expect(trigger(dom).id).toBe('run-menu-trigger')
     expect(trigger(dom).getAttribute('aria-expanded')).toBe('false')
     expect(trigger(dom).textContent).toBe('')
@@ -176,7 +176,7 @@ describe('keys and picks', () => {
   const root = document.documentElement
   it('arrow keys move through the items, wrap, and skip Ports', async () => {
     onDesktop()
-    const dom = renderDom(createElement(BarMenu, { portBase: 3400, newSession: repo(), forget: noop, remove: noop }))
+    const dom = renderDom(createElement(HeaderMenu, { portBase: 3400, newSession: repo(), forget: noop, remove: noop }))
     await dom.user.tab()
     expect(focused()).toBe(trigger(dom))
     await dom.user.keyboard('{Enter}')

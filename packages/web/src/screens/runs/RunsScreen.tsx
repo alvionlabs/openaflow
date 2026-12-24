@@ -1,67 +1,48 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
-import { cva } from 'class-variance-authority'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
-import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
-import { ConfirmModal } from '../../components/ConfirmModal.tsx'
+import { hashFor, SETTINGS_HASH, type View } from '../../selection.ts'
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
 import { Status } from '../../components/Status.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
-import { onTabRequest } from '../../open-tab.ts'
-import { returnFocus } from '../../components/modal.ts'
 import { Logo } from '../../theme/Logo.tsx'
-import { BoardScreen } from '../board/BoardScreen.tsx'
+import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
-import { AutoContinueButton } from './repo-actions/AutoContinueButton.tsx'
-import { BarMenu } from './header/BarMenu.tsx'
-import { Flow } from './flow/Flow.tsx'
-import { Chip } from './Chip.tsx'
+import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
+import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
+import { RunFlow } from './flow/RunFlow.tsx'
+import { MainColumn } from './MainColumn.tsx'
+import { Notice } from './Notice.tsx'
 import { elsewhere } from './header/elsewhere.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { NextStepCard } from './flow/NextStepCard.tsx'
 import { WorkflowContext } from './sessions/NewSessionForm.tsx'
 import { focusOnArrival } from './header/open-focus.ts'
-import {
-  INITIAL as FORGET_IDLE,
-  createForgetFlow,
-  forgetTarget,
-  forgetView,
-  hashAfterForget,
-  navigateAfterForget,
-  type ForgetState,
-} from './repo-actions/forget-flow.ts'
+import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
-import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
-import {
-  INITIAL as REMOVE_IDLE,
-  confirmView as removeView,
-  createRemoveFlow,
-  hashAfterRemove,
-  moreButtonId,
-  navigateAfterRemove,
-  removeTarget,
-  repoOfRun,
-  type RemoveState,
-} from './repo-actions/remove-flow.ts'
+import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
+import { useRemovalConfirm } from './repo-actions/use-removal-confirm.ts'
 import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
-import { SideHandle } from './list/SideHandle.tsx'
+import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
-import { hasFilesTab, readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
-import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
+import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, runChip, tabPress, type Banner } from './runs-view.ts'
+import { banners, connectionStatus, runChip } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -97,31 +78,6 @@ function pageStorage(): TabStorage | undefined {
 
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
-// The column's most, 1120 px or 720 px, plus its 48 px on each side. The main element is the container for its content,
-// and an element can't query itself, so its own padding follows the window (`app`).
-const mainVariants = cva(
-  '@container/main col-start-2 row-start-1 mx-auto grid w-full min-w-0 grid-cols-1 content-start px-12 pt-12 pb-16 @max-3xl/app:col-start-1 @max-3xl/app:row-start-2 @max-3xl/app:px-5 @max-3xl/app:pt-6 @max-3xl/app:pb-10 @max-md/app:px-4 @max-md/app:pt-5',
-  { variants: { size: { run: 'max-w-304', board: '', settings: 'max-w-204' } } }
-)
-
-/**
- * The main column, centered in the space beside the sidebar. `run`: 1120 px of content, as wide as the run flow needs,
- * so every part has the same edges. `board`: the whole width. `settings`: 720 px. It sits in an `@container/app`.
- */
-export function Main({ size, ...props }: Omit<ComponentProps<'main'>, 'className'> & { size: 'run' | 'board' | 'settings' }) {
-  return <main {...props} className={mainVariants({ size })} />
-}
-
-/** One line on what is wrong: a dot and a word name it, and the frame stays plain. */
-export function Notice({ notice, role }: { notice: Banner; role: 'status' | 'alert' }) {
-  return (
-    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-sm border bg-card px-4 py-2 text-[0.8125rem] text-foreground" data-tone={notice.chip.cls} role={role}>
-      <Chip chip={notice.chip} />
-      <span className="min-w-0 grow basis-64">{notice.text}</span>
-    </p>
-  )
-}
-
 /**
  * Screen 1: a sidebar as high as the window (the title, the runs, and Add repo) beside one main column: the run header,
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
@@ -129,7 +85,6 @@ export function Notice({ notice, role }: { notice: Banner; role: 'status' | 'ale
  */
 export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
-  const [stored, setStored] = useState<Tab | undefined>(() => readTab(store.current))
   const [picking, setPicking] = useState(false)
   const [sideWidth, setSideWidth] = useState(() => readWidth(store.current))
   // The desktop app's terminal bridge is there or not for the page's life; the browser build has none.
@@ -142,9 +97,6 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const repoButton = useRef<HTMLButtonElement>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const runTitle = useRef<HTMLHeadingElement>(null)
-  // The run (its `hashFor`) whose live terminal Open terminal or a started New session asked focus for. The Terminal
-  // tab clears it once taken or dropped; a tab press or another run showing drops it.
-  const [focusAsk, setFocusAsk] = useState<string | undefined>(undefined)
   // The hash the urgent banner's Open run went to, so focus lands on that run's title.
   const focusFor = useRef<string | undefined>(undefined)
 
@@ -160,7 +112,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const shown = shownTab(stored, { view, terminal, files })
+  const { shown, press, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, view, agent, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
@@ -181,97 +133,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
 
-  // Remove repo, from the header's ⋯ or a sidebar card's ⋯: both open the one confirm modal.
-  // After a removal the page moves on when the open run's repo left.
-  const [removeState, setRemoveState] = useState<RemoveState>(REMOVE_IDLE)
-  const latest = useRef({ planFallback, navigate, selected, view, agent, onSettings: settings !== undefined })
-  latest.current = { planFallback, navigate, selected, view, agent, onSettings: settings !== undefined }
-  const shownKey = useRef(runKey)
-  shownKey.current = runKey
-  // Open terminal and a started New session ask for the Terminal tab. It is stored, not applied to this row only: the
-  // ⋯ New session moves the page in the same tick, and each row reads the stored tab as it can (`shownTab`).
-  useEffect(
-    () =>
-      onTabRequest((t) => {
-        const { view: v, selected: run, agent: id } = latest.current
-        // An engineer's view always shows Log: go to its run, unless the page already moved on.
-        const asked = tabRequest(t, { view: v, run, agent: id, hash: window.location.hash })
-        saveTab(store.current, asked.save)
-        setStored(asked.save)
-        if (asked.go !== undefined) window.location.hash = asked.go
-        setFocusAsk(focusRun(window.location.hash, shownKey.current))
-      }),
-    [],
-  )
-  useEffect(() => setFocusAsk((ask) => (keepFocusAsk(ask, runKey) ? ask : undefined)), [runKey])
-  const removeFlow = useMemo(
-    () =>
-      createRemoveFlow(setRemoveState, (target, after) => {
-        // `after` was planned when Remove was pressed: the new Board may have reached the page first, and
-        // the user may have opened another run meanwhile, which stays.
-        const go = moveAfterRemoval(navigateAfterRemove(latest.current.selected, target, after), latest.current.onSettings)
-        if (go !== undefined) latest.current.navigate?.(go)
-        latest.current.planFallback?.(undefined)
-      }),
-    [],
-  )
-  useEffect(() => removeFlow.cancel(), [runKey, removeFlow])
-  // A failed or cancelled remove leaves no fallback behind.
-  useEffect(() => {
-    if (removeState.kind !== 'removing') latest.current.planFallback?.(undefined)
-  }, [removeState.kind])
-  /** Remove pressed: plan where the page goes from the runs and the selection now, before the Board changes. */
-  const pressRemove = () => {
-    if (removeState.kind !== 'confirm' && removeState.kind !== 'error') return
-    const after = hashAfterRemove(runs, selected, removeState.target)
-    planFallback?.(after)
-    removeFlow.remove(after)
-  }
   const repos = board?.repos ?? []
   const workflow = board?.workflow
   const workflowContext = useMemo(() => ({ repos, ...(workflow ? { workflow } : {}) }), [board])
+
+  const removal = useRemovalConfirm({ runs, selected, onSettings: settings !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
-
-  // Forget this run, from the header's ⋯ only, when forgetCheck allows it. The modal keeps the target taken at open.
-  const [forgetState, setForgetState] = useState<ForgetState>(FORGET_IDLE)
-  const forgetFlow = useMemo(
-    () =>
-      createForgetFlow(setForgetState, (target, after) => {
-        const go = moveAfterRemoval(navigateAfterForget(latest.current.selected, target, after), latest.current.onSettings)
-        if (go !== undefined) latest.current.navigate?.(go)
-        latest.current.planFallback?.(undefined)
-      }),
-    [],
-  )
-  // A run change cancels: when the new Board comes first, the page has already moved to the planned run.
-  useEffect(() => forgetFlow.cancel(), [runKey, forgetFlow])
-  useEffect(() => {
-    if (forgetState.kind !== 'forgetting') latest.current.planFallback?.(undefined)
-  }, [forgetState.kind])
-  const pressForget = () => {
-    if (forgetState.kind !== 'confirm' && forgetState.kind !== 'error') return
-    const after = hashAfterForget(runs, selected, forgetState.target)
-    planFallback?.(after)
-    forgetFlow.forget(after)
-  }
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
-
-  // One confirm modal on the screen: at most one of the two is open, since the modal makes the page inert.
-  const removing = removeView(removeState)
-  const forgetting = forgetView(forgetState)
-  const modal = removing
-    ? { key: 'remove', view: removing, onConfirm: pressRemove, onCancel: () => removeFlow.cancel() }
-    : forgetting
-      ? { key: 'forget', view: forgetting, onConfirm: pressForget, onCancel: () => forgetFlow.cancel() }
-      : undefined
-  // The modal sends focus to its ⋯ button; when that left with its card, focus falls to the header's ⋯.
-  const modalOpen = modal !== undefined
-  const wasOpen = useRef(false)
-  useEffect(() => {
-    if (wasOpen.current && !modalOpen) setTimeout(() => returnFocus(MENU_TRIGGER_ID, document), 0)
-    wasOpen.current = modalOpen
-  }, [modalOpen])
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
   // another run since the press.
@@ -281,15 +150,6 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     if (shownRun.current === key) runTitle.current?.focus()
   }
 
-  const focusDone = useMemo(() => () => setFocusAsk(undefined), [])
-  const press = (t: Tab) => {
-    const next = tabPress(shown, t, view)
-    // A tab press is the user's own move: a focus request not yet taken is dropped.
-    setFocusAsk(undefined)
-    saveTab(store.current, next.save)
-    setStored(next.save)
-    if (next.leave && selected) window.location.hash = hashFor(selected)
-  }
   const commitWidth = (w: number) => {
     setSideWidth(w)
     saveWidth(store.current, w)
@@ -310,12 +170,12 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
 
   const menu = (
-    <BarMenu
+    <HeaderMenu
       key={runKey}
       portBase={selected?.portBase}
       newSession={repo}
-      {...(toForget ? { forget: { onPick: () => forgetFlow.open(toForget) } } : {})}
-      {...(toRemove ? { remove: { onPick: () => removeFlow.open(toRemove) } } : {})}
+      {...(toForget ? { forget: { onPick: () => removal.openForget(toForget) } } : {})}
+      {...(toRemove ? { remove: { onPick: () => removal.openRemove(toRemove) } } : {})}
     />
   )
   // Auto-continue (plan and fix runs), in the header's progress row. Keyed by run, so a failed save's message stays
@@ -323,7 +183,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // no empty progress row.
   const auto =
     selected?.plan !== undefined && autoSwitch ? (
-      <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
+      <AutoContinueSwitch key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
     ) : undefined
 
   const screen = (
@@ -349,7 +209,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             removable={(r) => sideTarget(r) !== undefined}
             onRemove={(r) => {
               const t = sideTarget(r)
-              if (t) removeFlow.open(t)
+              if (t) removal.openRemove(t)
             }}
             auto={(r) => switchView(r, board)?.on === true}
           />
@@ -373,14 +233,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             </Button>
           </div>
         </aside>
-        <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
+        <SidebarHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <Main size="settings">
+          <MainColumn size="settings">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
-          </Main>
+          </MainColumn>
         ) : (
-          <Main size={view === 'board' ? 'board' : 'run'}>
+          <MainColumn size={view === 'board' ? 'board' : 'run'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             {urgentSlot && (
               <div className="min-w-0" role="status">
@@ -410,14 +270,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
-                <BoardScreen repo={repo} plan={selected.plan} {...(slice === undefined ? {} : { slice })} now={now} />
+                <WaveBoard repo={repo} plan={selected.plan} {...(slice === undefined ? {} : { slice })} now={now} />
               </>
             ) : (
               <>
                 {header && (
                   <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
-                <Flow key={`flow:${runKey}`} stages={stages} />
+                <RunFlow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
@@ -460,7 +320,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                           now={now}
                           bridge={bridge}
                           onDismissed={dismissedOn(runKey)}
-                          focus={focusAsk === runKey}
+                          focus={focusTerminal}
                           onFocusDone={focusDone}
                         />
                       )}
@@ -469,14 +329,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 </Tabs>
               </>
             )}
-          </Main>
+          </MainColumn>
         )}
       </div>
-      {modal && <ConfirmModal key={modal.key} {...modal.view} onConfirm={modal.onConfirm} onCancel={modal.onCancel} />}
+      {removal.dialog && <ConfirmDialog key={removal.dialog.key} {...removal.dialog.view} onConfirm={removal.dialog.onConfirm} onCancel={removal.dialog.onCancel} />}
       {quitting !== undefined && <QuitOverlay count={quitting} />}
-      {picking && <AddRepoDialog repoPaths={board?.repos.map((r) => r.path) ?? []} onClose={closePicker} />}
+      {picking && <AddRepoDialog onClose={closePicker} />}
     </div>
   )
-  // The New session form (card and ⋯ modal) reads the Board's bundle and repos here, for its workflow lines.
+  // The New session form (card and ⋯ dialog) reads the Board's bundle and repos here, for its workflow lines.
   return <WorkflowContext.Provider value={workflowContext}>{screen}</WorkflowContext.Provider>
 }

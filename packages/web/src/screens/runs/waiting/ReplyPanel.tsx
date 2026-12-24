@@ -3,7 +3,7 @@ import { COPIED, COPIED_MS, COPY_FAILED, copyText, type CopyResult } from '../..
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DotLine } from '../../../components/DotLine.tsx'
 import { Eyebrow } from '../../../components/Eyebrow.tsx'
-import { Inplace } from '../../../components/Inplace.tsx'
+import { InlinePanel } from '../../../components/InlinePanel.tsx'
 import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
@@ -175,7 +175,7 @@ export function ReplyPanel({
   const resume = resumeView(state, view?.session?.resume)
   const outcome = <ResumeOutcome view={resume} flow={flow} />
   // In the Next step card the panel keeps 24 px from what is above it; in a row, the row's own gap does.
-  const Box = framed ? Inplace : 'section'
+  const Box = framed ? InlinePanel : 'section'
   const box = {
     'data-slot': 'reply-panel',
     'data-framed': framed ? '' : undefined,

@@ -2,6 +2,39 @@
 
 Read this before any UI change. It holds all design rules.
 
+## Names
+
+Use these names in the UI, the docs, the code, and your replies. One word has one meaning. A name says what the part is, not how it looks.
+
+| Name | What it is | Code |
+|---|---|---|
+| Sidebar card | One run in the sidebar | `SidebarCard` |
+| Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` |
+| Sidebar handle | Resizes the sidebar | `SidebarHandle` |
+| Main column | Everything beside the sidebar | `MainColumn` |
+| Run header | Title, status, progress, and actions of the open run | `RunHeader` |
+| Progress strip | One segment for each step, in the run header | `ProgressStrip` |
+| Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` |
+| Header menu | The ⋯ menu in the run header | `HeaderMenu` |
+| Run flow | The diagram of a run: steps joined by edges | `RunFlow` |
+| Stage | One column of the run flow | `FlowStage` |
+| Step | One node of the run flow | `FlowStep` |
+| Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `DrawnEdge` |
+| Walked edge | An edge on the path the run has taken | `walked` |
+| Optional edge | An edge into or out of an optional step | `optional` |
+| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` |
+| Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
+| Wave board | The slices of a sprint and their dependencies. `WaveBoardView` is its data | `WaveBoard` |
+| Wave column | The slices of one wave | `WaveColumn` (type) |
+| Slice card | One node of the wave board. `SliceCardView` is its data | `SliceCard` |
+| Critical edge | An edge on the longest chain of slices | `critical` |
+| Engineer view | Details and live timeline of one engineer | `EngineerView` |
+| File viewer | Shows one file in the whole window | `ViewerScreen` |
+| Inline panel | A panel that opens in the page, not in a dialog | `InlinePanel`, `InlinePanelActions` |
+| Dialog | A box over the page | `AppDialog` |
+| Confirm dialog | A yes-or-no dialog | `ConfirmDialog` |
+| Alert message | An error that is not about one field | `AlertMessage` |
+
 ## Layout
 
 - Center the main content column in the space beside the sidebar: give it a max-width and `margin-inline: auto`, so the empty space splits evenly on both sides. Never let a capped column hug the left edge with a large empty area on the right.
@@ -9,9 +42,9 @@ Read this before any UI change. It holds all design rules.
 - When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
 - Sidebar run items are separate cards with a small gap, not one bordered box with divider rows.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
-- Under 384 px of main column (`@sm/main`), the flow folds to one line that names the current step.
+- Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current step.
 - Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
-- When the viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
+- When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
 - Every width rule follows a named container, never the window. See **Tailwind**.
 
 ## Tailwind
@@ -21,7 +54,7 @@ Every screen is Tailwind classes in its markup. No screen has a CSS file of its 
 ### Classes
 
 - Write the layout as classes on the element. Take a stock size first. A value of your own, such as `max-w-[72ch]`, needs a reason. 13 px text is `text-[0.8125rem]`, because Tailwind has no stock 13 px size.
-- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `Inplace`, and `ModalAlert`.
+- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `InlinePanel`, and `AlertMessage`.
 - Never use `@apply`. It hides the styles in a CSS file again.
 - Write each class name whole, in a `.tsx` file. Tailwind reads the source as text, so it can't see a name built from parts, such as `bg-${state}`. Map each state to a whole class string.
 - Name a constant that holds classes `*Class`. The lint finds it by that name.
@@ -35,7 +68,7 @@ A layout follows a named container, not the window, because the sidebar resizes 
 
 | Container | What it is | Sizes in use |
 |-----------|------------|--------------|
-| `@container/app` | The page | 768 px (`@3xl/app`): the sidebar goes on top, and the viewer shows its dropdown. 448 px (`@md/app`): less padding |
+| `@container/app` | The page | 768 px (`@3xl/app`): the sidebar goes on top, and the file viewer shows its dropdown. 448 px (`@md/app`): less padding |
 | `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`), 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
 | `@container/card` | A sidebar card's link | 190 px (`@card-row/card`): the status goes under the name |
 
@@ -44,7 +77,7 @@ A layout follows a named container, not the window, because the sidebar resizes 
 - An element can't query itself. So the padding of the main column reads `app`, not `main`.
 - Put a container on a block that stretches, or give it a width. A container that takes its width from its content collapses to 0.
 - A dialog renders outside `app` and `main`, so it can't use them.
-- When code needs the same switch as the classes, measure the same container with a `ResizeObserver` (`Flow.tsx`, `ViewerScreen.tsx`). Keep the number beside the classes.
+- When code needs the same switch as the classes, measure the same container with a `ResizeObserver` (`RunFlow.tsx`, `ViewerScreen.tsx`). Keep the number beside the classes.
 
 The reason for each size is in `decisions.md`: [the run screen](pod-docs/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults) and [the other screens](pod-docs/decisions.md#2026-12-22--the-other-screens-on-classes-and-the-end-of-the-old-layer-human-with-agent-defaults).
 
@@ -54,7 +87,7 @@ Plain CSS is only for what a class can't express. This is the whole list:
 
 - `theme/index.css`: the theme's names, the layers, the element rules (page, headings, links, focus ring, reduced motion), and the keyframes.
 - `theme/tokens.css` and `theme/fonts.css`: the values and the fonts.
-- `theme/plain/connectors.css`: the lines of the flow and of the wave board.
+- `theme/plain/connectors.css`: the edges of the run flow and of the wave board.
 - `theme/plain/terminal.css`: xterm's own elements.
 
 Rules for these files:
@@ -80,7 +113,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
 - Pick the button variant by its job:
   - The one main action: `Button` (the default variant). A screen part has one at most.
   - Other actions, and Cancel in a dialog: `variant="outline"`.
-  - Icon-only buttons such as ⋯, Cancel or Close in an in-place panel, and other quiet actions such as Back, Copy, and the triage buttons: `variant="ghost"`.
+  - Icon-only buttons such as ⋯, Cancel or Close in an inline panel, and other quiet actions such as Back, Copy, and the triage buttons: `variant="ghost"`.
   - The action of a dialog that removes something: `variant="destructive-solid"` (white text on a solid red).
   - An item that removes something in a menu: `DropdownMenuItem` with `variant="destructive"` (see **Menus**).
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
@@ -116,7 +149,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
   - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with the same border.
   - The wave board's frame has the fill and a border. A wave board card in it is the page color with a border. The open card has the hover fill and a border in the text color.
-  - An in-place panel (`Inplace`) keeps its border, because it can open inside a card of the same fill.
+  - An inline panel (`InlinePanel`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`Card` with `calm`) is transparent, with a dashed outline.
   - A flow step that is live, waits on you, or is blocked has its border in its status color.
 - Tailwind names for our own colors: `raised`, `hover`, `line`, `faint`, `destructive-solid`, and the five status names `blocked`, `needs-you`, `running`, `ready`, and `idle` (`bg-raised`, `border-line`, and so on).
@@ -168,7 +201,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Menus
 
-- Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The sidebar card's menu keeps the stock width. The viewer's menu uses the same panel.
+- Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The sidebar card's menu keeps the stock width. The file viewer's menu uses the same panel.
 - The header's ⋯ menu, from top to bottom. The rules for when each part shows do not change.
   1. The theme switch: System (`Monitor`), Dark (`Moon`), and Light (`Sun`), as three segments in one row.
   2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
@@ -189,7 +222,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Dialogs
 
-- Every dialog is `Modal` (`components/Modal.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
+- Every dialog is `AppDialog` (`components/AppDialog.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
 - **Panel:** the page color (`bg-background`) with a 1 px border and `shadow-lg`. It is `sm:max-w-lg` wide, with the stock `max-w-[calc(100%-2rem)]` below that. Nothing scrolls sideways at 375 px.
 - **Behind the panel:** a solid `bg-black/50` dim, with no blur. On the black page in dark the dim shows little, so the panel's border sets it apart.
 - **Details:** the facts (the `Facts` component) sit in a box with the fill (`--card`) and a thin `--border` border.
@@ -229,11 +262,11 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ## Forms and errors
 
-Decided on 2026-11-13 in the Add repo modal ([choices](pod-docs/design-drafts/add-repo-error-choices.html)).
+Decided on 2026-11-13 in the Add repo dialog ([choices](pod-docs/design-drafts/add-repo-error-choices.html)).
 
 - Show each error in one place only. Never show the same error on the field and in a box.
 - An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (the `FieldError` component). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.
-- Use the alert box (`ModalAlert`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
+- Use the alert box (`AlertMessage`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
 - Keep the submit button off only while the same input would fail again, such as a path that is already added. After an error where a retry can work, keep it on.
 - Open a form with its field first. A picker button fills the field; it never submits by itself.
 - Put a picker button, such as **Browse…**, on the same row as its field, at the right. On a narrow screen it may wrap under the field.

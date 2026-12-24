@@ -4,7 +4,7 @@ import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '../../../components/ui/cn.ts'
-import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { Status } from '../../../components/Status.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
@@ -221,7 +221,7 @@ export function WaitingTab({ repo, run, items }: Props) {
             {e && <TriageLine row={e} />}
           </div>
           {a.kind === 'answer' && answerAt !== item.key && (
-            <InplaceActions className="self-center">
+            <InlinePanelActions className="self-center">
               <Button
                 ref={(el) => {
                   if (el) answerButtons.current.set(a.line, el)
@@ -235,10 +235,10 @@ export function WaitingTab({ repo, run, items }: Props) {
                 Answer
               </Button>
               {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size="sm" />}
-            </InplaceActions>
+            </InlinePanelActions>
           )}
           {a.kind === 'merge' && (
-            <InplaceActions className="self-center">
+            <InlinePanelActions className="self-center">
               <Button
                 id={mergeButtonId(a.number)}
                 variant="outline"
@@ -249,14 +249,14 @@ export function WaitingTab({ repo, run, items }: Props) {
               >
                 Merge
               </Button>
-            </InplaceActions>
+            </InlinePanelActions>
           )}
           {hosted?.openTerminal && (
-            <InplaceActions className="self-center">
+            <InlinePanelActions className="self-center">
               <Button variant="outline" size="sm" onClick={() => requestTab('terminal')}>
                 Open terminal
               </Button>
-            </InplaceActions>
+            </InlinePanelActions>
           )}
         </div>
         {e?.yourAnswer && (

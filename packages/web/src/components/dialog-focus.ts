@@ -1,7 +1,7 @@
-/** The shared modal's two focus rules that the stock dialog lacks. Modal.tsx wires them. */
+/** The shared dialog's two focus rules that the stock dialog lacks. AppDialog.tsx wires them. */
 
 /**
- * Runs once the modal has left and the page has settled. Focus that something else took stays there. Else focus
+ * Runs once the dialog has left and the page has settled. Focus that something else took stays there. Else focus
  * fell to the body with the dialog, so it goes to `#id`, when that is still on the page.
  */
 export function returnFocus(id: string, doc: Pick<Document, 'getElementById' | 'activeElement' | 'body'>): void {

@@ -1,11 +1,12 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { Stage, StepState } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
 import { Ban, Check, ChevronDown, Circle, CircleAlert, type LucideIcon } from 'lucide-react'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
-import { backPath, downPath, headPath, stepPath } from '../../board/geometry.ts'
-import { flowColumns, flowEdges, foldLine, type FlowColumn, type FlowMark } from './plan-view.ts'
+import { backPath, downPath, headPath, stepPath, type Box } from '../../board/geometry.ts'
+import { useDrawnEdges, type EdgePaths } from '../../board/use-drawn-edges.ts'
+import { flowEdges, flowStages, flowSummary, type FlowEdge, type FlowMark, type FlowStage } from './plan-view.ts'
 import '../../../theme/plain/connectors.css'
 
 type Props = { stages: Stage[] }
@@ -80,23 +81,24 @@ function useWide(ref: RefObject<HTMLElement | null>): boolean {
 }
 
 /** The run's flow; nothing for a run with no steps. */
-export function Flow({ stages }: Props) {
-  // Stable across renders of the same stages, so drawing the lines doesn't loop.
-  const columns = useMemo(() => flowColumns(stages), [stages])
+export function RunFlow({ stages }: Props) {
+  // Stable across renders of the same stages, so drawing the edges doesn't loop.
+  const columns = useMemo(() => flowStages(stages), [stages])
   return columns.length === 0 ? null : <FlowFrame columns={columns} />
 }
 
 /**
- * The columns in a panel. In a main column of 384 px or more the panel is open, with no fold line. Below that, a line
- * that names the current step opens and folds it, and it starts folded. `wide` alone decides which of the two shows.
- * The reader's choice lasts while the run is shown: the caller keys the flow by run, so each run starts folded.
+ * The columns in a panel. In a main column of 384 px or more the panel is open, with no flow summary. Below that, the
+ * flow summary, a line that names the current step, opens and folds it, and it starts folded. `wide` alone decides
+ * which of the two shows. The reader's choice lasts while the run is shown: the caller keys the flow by run, so each run
+ * starts folded.
  */
-function FlowFrame({ columns }: { columns: FlowColumn[] }) {
+function FlowFrame({ columns }: { columns: FlowStage[] }) {
   const frameRef = useRef<HTMLElement>(null)
   const wide = useWide(frameRef)
   const [chosen, setChosen] = useState(false)
   const open = wide || chosen
-  const fold = foldLine(columns)
+  const summary = flowSummary(columns)
   return (
     <Collapsible
       render={<section ref={frameRef} />}
@@ -106,12 +108,12 @@ function FlowFrame({ columns }: { columns: FlowColumn[] }) {
       open={open}
       onOpenChange={setChosen}
     >
-      {!wide && fold && (
-        <CollapsibleTrigger className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm" data-state={fold.state}>
-          <Mark mark={fold.mark} state={fold.state} />
+      {!wide && summary && (
+        <CollapsibleTrigger className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm" data-state={summary.state}>
+          <Mark mark={summary.mark} state={summary.state} />
           <span className="min-w-0 flex-auto wrap-anywhere">
-            {`${fold.label} · ${fold.detail}`}
-            <span className="sr-only">{` (${fold.word}), all steps`}</span>
+            {`${summary.label} · ${summary.detail}`}
+            <span className="sr-only">{` (${summary.word}), all steps`}</span>
           </span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-180')} />
         </CollapsibleTrigger>
@@ -128,76 +130,42 @@ function FlowFrame({ columns }: { columns: FlowColumn[] }) {
   )
 }
 
-type Line = { key: string; d: string; head: string; walked: boolean; dashed: boolean }
+/** An edge's paths: down inside a stage, across to a later one, or back to an earlier one, each with its arrowhead. */
+function flowRoute(edge: FlowEdge, from: Box, to: Box, origin: Box): EdgePaths {
+  switch (edge.kind) {
+    case 'down':
+      return { path: downPath(from, to, origin), head: headPath((to.left + to.right) / 2 - origin.left, to.top - origin.top, 'down') }
+    case 'back':
+      return { path: backPath(from, to, origin), head: headPath(to.right - origin.left, to.top + (to.bottom - to.top) / 3 - origin.top, 'left') }
+    case 'across':
+      return { path: stepPath(from, to, origin), head: headPath(to.left - origin.left, (to.top + to.bottom) / 2 - origin.top, 'right') }
+  }
+}
 
 /**
  * One grid: a heading row, then row i holds every column's i-th step card. The columns share the rows (subgrid), so the
- * cards in a row share one height. A column is at least 152 px wide, with 32 px between cards both ways for the lines.
+ * cards in a row share one height. A column is at least 152 px wide, with 32 px between cards both ways for the edges.
  * One path joins the steps in order (down inside a column, across to the next column's first card), measured from the
- * cards on the page and drawn again when they move, like the wave board's lines. The panel mounts it on each opening.
+ * cards on the page (`useDrawnEdges`). The panel mounts it on each opening.
  */
-function FlowGrid({ columns }: { columns: FlowColumn[] }) {
-  const edges = useMemo(() => flowEdges(columns), [columns])
+function FlowGrid({ columns }: { columns: FlowStage[] }) {
+  // Walked edges go last, so they sit on top.
+  const edges = useMemo(() => flowEdges(columns).sort((x, y) => Number(x.walked) - Number(y.walked)), [columns])
+  const { frameRef, nodeRef, drawn, size } = useDrawnEdges(edges, flowRoute)
   const rows = Math.max(0, ...columns.map((c) => c.steps.length))
-  const gridRef = useRef<HTMLDivElement>(null)
-  const cardRefs = useRef(new Map<string, HTMLElement>())
-  const [lines, setLines] = useState<Line[]>([])
-  const [size, setSize] = useState({ w: 0, h: 0 })
-
-  const draw = useCallback(() => {
-    const el = gridRef.current
-    if (!el) return
-    const origin = el.getBoundingClientRect()
-    // Not laid out yet: the observer draws once it is.
-    if (origin.width === 0) return
-    const next: Line[] = []
-    for (const e of edges) {
-      const a = cardRefs.current.get(e.from)?.getBoundingClientRect()
-      const b = cardRefs.current.get(e.to)?.getBoundingClientRect()
-      if (!a || !b) continue
-      const d = e.kind === 'down' ? downPath(a, b, origin) : e.kind === 'back' ? backPath(a, b, origin) : stepPath(a, b, origin)
-      const head =
-        e.kind === 'down'
-          ? headPath((b.left + b.right) / 2 - origin.left, b.top - origin.top, 'down')
-          : e.kind === 'back'
-            ? headPath(b.right - origin.left, b.top + (b.bottom - b.top) / 3 - origin.top, 'left')
-            : headPath(b.left - origin.left, (b.top + b.bottom) / 2 - origin.top, 'right')
-      next.push({ key: `${e.from}>${e.to}`, d, head, walked: e.walked, dashed: e.dashed })
-    }
-    // Walked lines go last, so they sit on top.
-    next.sort((x, y) => Number(x.walked) - Number(y.walked))
-    setLines(next)
-    setSize({ w: origin.width, h: origin.height })
-  }, [edges])
-
-  useLayoutEffect(() => {
-    draw()
-    const el = gridRef.current
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => draw())
-    if (el) observer?.observe(el)
-    window.addEventListener('resize', draw)
-    let live = true
-    void document.fonts?.ready.then(() => live && draw())
-    return () => {
-      live = false
-      observer?.disconnect()
-      window.removeEventListener('resize', draw)
-    }
-  }, [draw])
-
   const gridStyle = { '--flow-cols': columns.length, '--flow-rows': rows } as CSSProperties
   return (
     <div
       className="relative grid min-w-[calc(var(--flow-cols)*9.5rem+(var(--flow-cols)-1)*2rem)] grid-cols-[repeat(var(--flow-cols),minmax(9.5rem,1fr))] grid-rows-[auto_repeat(var(--flow-rows),auto)] gap-8"
       data-slot="flow-grid"
       style={gridStyle}
-      ref={gridRef}
+      ref={frameRef}
     >
-      <svg className="pointer-events-none absolute inset-0 overflow-visible" data-slot="flow-lines" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
-        {lines.map((l) => (
-          <g key={l.key}>
-            <path d={l.d} data-walked={l.walked ? '' : undefined} data-dashed={l.dashed ? '' : undefined} />
-            <path d={l.head} data-walked={l.walked ? '' : undefined} />
+      <svg className="pointer-events-none absolute inset-0 overflow-visible" data-slot="flow-edges" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
+        {drawn.map((e) => (
+          <g key={e.key}>
+            <path d={e.path} data-walked={e.walked ? '' : undefined} data-optional={e.optional ? '' : undefined} />
+            <path d={e.head} data-walked={e.walked ? '' : undefined} />
           </g>
         ))}
       </svg>
@@ -210,10 +178,7 @@ function FlowGrid({ columns }: { columns: FlowColumn[] }) {
               {col.steps.map((s) => (
                 <li
                   key={s.key}
-                  ref={(el) => {
-                    if (el) cardRefs.current.set(s.key, el)
-                    else cardRefs.current.delete(s.key)
-                  }}
+                  ref={nodeRef(s.key)}
                   data-slot="flow-step"
                   data-state={s.state}
                   data-highlight={s.highlight ? '' : undefined}

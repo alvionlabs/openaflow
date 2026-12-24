@@ -1,21 +1,21 @@
-// Forget this run: the header ⋯ item opens the shared confirm modal, and Forget asks the server to delete the run's
+// Forget this run: the header ⋯ item opens the shared confirm dialog, and Forget asks the server to delete the run's
 // one port claim file (`forget-run`). A pure reducer (idle → confirm → forgetting → idle on success, or → error) and a
 // small driver that sends the request. Every reply carries the number of the request it answers; a reply that arrives
-// after a cancel, or after the modal sent again, is dropped.
+// after a cancel, or after the dialog sent again, is dropped.
 
 import { forgetCheck, type BoardRepo, type ForgetRunResult, type RunSummary } from '@openaflow/model'
 import { postAction, type ActionReply } from '../../../actions-client.ts'
 import { hashFor } from '../../../selection.ts'
-import { refusalText, warnUnknown, type ModalView, type Post } from './remove-flow.ts'
+import { refusalText, warnUnknown, type ConfirmDialogView, type Post } from './remove-flow.ts'
 
 /** The ⋯ menu's item. */
 export const FORGET_ITEM = 'Forget this run'
 
-/** The header ⋯ trigger's id (BarMenu's MENU_TRIGGER_ID): it is on the page before and after a forget. */
+/** The header ⋯ trigger's id (HeaderMenu's MENU_TRIGGER_ID): it is on the page before and after a forget. */
 const RETURN_TO = 'run-menu-trigger'
 
 /**
- * The run to forget, taken when the modal opens: the Board drops the run once its claim is gone, so the modal keeps
+ * The run to forget, taken when the dialog opens: the Board drops the run once its claim is gone, so the dialog keeps
  * what it showed. `run` is the claim's name, `name` the run's human name, `worktree` the folder that stays.
  */
 export type ForgetTarget = { repoId: string; run: string; name: string; worktree: string; portBase: number }
@@ -53,7 +53,7 @@ export type ForgetEvent =
 export const INITIAL: ForgetState = { kind: 'idle', seq: 0 }
 
 /**
- * A cancel while forgetting closes the modal and drops the reply. The modal itself can't cancel then (busy); only a
+ * A cancel while forgetting closes the dialog and drops the reply. The dialog itself can't cancel then (busy); only a
  * run change does, as when the new Board comes first and the page has already moved to the planned run.
  */
 export function reduce(s: ForgetState, e: ForgetEvent): ForgetState {
@@ -124,10 +124,10 @@ export const FORGET_ERRORS: ReadonlyMap<string, string> = new Map([
   ['ambiguous repo', 'Two repos share this id, so nothing changed'],
 ])
 
-/** The modal's words and state; undefined while closed. The details are what a hand undo needs: the claim file `<port base>` holding `<repo path> <run>`. */
-export function forgetView(s: ForgetState): ModalView | undefined {
+/** The dialog's words and state; undefined while closed. The details are what a hand undo needs: the claim file `<port base>` holding `<repo path> <run>`. */
+export function forgetView(s: ForgetState): ConfirmDialogView | undefined {
   if (s.kind === 'idle') return undefined
-  const v: ModalView = {
+  const v: ConfirmDialogView = {
     heading: `Forget ${s.target.name}?`,
     detail: DETAIL,
     details: [

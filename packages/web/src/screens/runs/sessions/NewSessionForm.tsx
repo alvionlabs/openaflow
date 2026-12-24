@@ -1,5 +1,5 @@
 // The New session form (sprint terminal-tab N1, draft section 2): "Start with" (the skill list), the text field, and
-// New session. The Next step card's start card and the ⋯ menu's modal both draw it. The rules are in
+// New session. The Next step card's start card and the ⋯ menu's dialog both draw it. The rules are in
 // new-session-flow.ts; this file only wires them. The workflow's lines (sprint default-workflow §9) read the repo and
 // the Board's bundle from WorkflowContext, which RunsScreen provides.
 import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
@@ -7,8 +7,8 @@ import type { BoardRepo, SkillId } from '@openaflow/model'
 import { AlertBox } from '../../../components/AlertBox.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
 import { FieldError } from '../../../components/FieldError.tsx'
-import { InplaceActions } from '../../../components/InplaceActions.tsx'
-import { ModalAlert } from '../../../components/ModalAlert.tsx'
+import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
+import { AlertMessage } from '../../../components/AlertMessage.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { DialogFooter } from '../../../components/ui/Dialog.tsx'
 import { Input } from '../../../components/ui/Input.tsx'
@@ -33,7 +33,7 @@ import {
 
 const ITEMS = skillItems()
 
-/** The Board's bundle and repos, for the form's workflow lines. The form is drawn by NextStepCard and the ⋯ menu's modal. */
+/** The Board's bundle and repos, for the form's workflow lines. The form is drawn by NextStepCard and the ⋯ menu's dialog. */
 export type WorkflowContextValue = { workflow?: BundledWorkflow; repos: readonly BoardRepo[] }
 export const WorkflowContext = createContext<WorkflowContextValue>({ repos: [] })
 
@@ -84,12 +84,12 @@ type Props = {
   repoId: string
   state: NewSessionState
   flow: NewSessionFlow
-  /** The text field, for the modal's first focus. The card never takes focus by itself. */
+  /** The text field, for the dialog's first focus. The card never takes focus by itself. */
   textField?: RefObject<HTMLInputElement | null>
-  /** The modal's Cancel, before New session. */
+  /** The dialog's Cancel, before New session. */
   cancel?: ReactNode
   /**
-   * In the modal, whose backdrop covers the Reload banner: a stale-token error gets its own Reload (DialogAlert). On
+   * In the dialog, whose backdrop covers the Reload banner: a stale-token error gets its own Reload (DialogAlert). On
    * the Next step card the banner stays in view, so the error box has none.
    */
   inDialog?: boolean
@@ -207,7 +207,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
           inDialog ? (
             <DialogAlert id={errorId} message={idle.error} />
           ) : (
-            <ModalAlert id={errorId} message={idle.error} />
+            <AlertMessage id={errorId} message={idle.error} />
           )
         ))}
       {/* The live region stays in the page for its first status; while empty it leaves the grid, so it adds no gap. */}
@@ -244,7 +244,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
         </>
       ) : (
         <>
-          <InplaceActions className="mt-2 @max-sm/main:mt-0">{start}</InplaceActions>
+          <InlinePanelActions className="mt-2 @max-sm/main:mt-0">{start}</InlinePanelActions>
           {versionNote}
         </>
       )}

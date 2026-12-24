@@ -1,4 +1,4 @@
-// Where the connector lines go, on the wave board and in screen 1's run flow: a
+// Where the edges go, on the wave board and in screen 1's run flow: a
 // curve from the right edge of one card to the left edge of the next, each at its
 // card's middle; a straight line from the middle of a card's bottom edge to the
 // next card's top edge; and a small arrowhead. In the drawing box's own

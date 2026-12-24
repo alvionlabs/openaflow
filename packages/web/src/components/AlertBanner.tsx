@@ -3,7 +3,7 @@ import { cn } from './ui/cn.ts'
 
 /**
  * The Reload banner stays in view as the page scrolls: a save far down a long page still has its Reload. Sticky, not
- * fixed, so it keeps its place in the column. Above the column's content and the sidebar's resize handle (z-index 1).
+ * fixed, so it keeps its place in the column. Above the column's content and the sidebar handle (z-index 1).
  * The room it needs above a focused field is in theme/index.css. The host banner scrolls with the page.
  */
 const kindClass = { 'host-banner': '', 'reload-banner': 'sticky top-0 z-2' }

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { RELOAD } from '../actions-client.ts'
 import { reloadFlag, type ReloadFlag } from '../reload-flag.ts'
-import { ModalAlert, type ModalAlertProps } from './ModalAlert.tsx'
+import { AlertMessage, type AlertMessageProps } from './AlertMessage.tsx'
 import { reloadPage } from './ReloadBanner.tsx'
 
 /**
@@ -10,10 +10,10 @@ import { reloadPage } from './ReloadBanner.tsx'
  */
 export const offersReload = (message: string, stale: boolean): boolean => stale && message === RELOAD
 
-export type DialogAlertProps = Omit<ModalAlertProps, 'onReload'> & { flag?: ReloadFlag; reload?: () => void }
+export type DialogAlertProps = Omit<AlertMessageProps, 'onReload'> & { flag?: ReloadFlag; reload?: () => void }
 
 /** A dialog's error box: the shared alert, with Reload beside the line for a stale token (the banner's reload). */
 export function DialogAlert({ message, id, className, flag = reloadFlag, reload = reloadPage }: DialogAlertProps) {
   const stale = useSyncExternalStore(flag.subscribe, flag.get, flag.get)
-  return <ModalAlert message={message} id={id} className={className} onReload={offersReload(message, stale) ? reload : undefined} />
+  return <AlertMessage message={message} id={id} className={className} onReload={offersReload(message, stale) ? reload : undefined} />
 }

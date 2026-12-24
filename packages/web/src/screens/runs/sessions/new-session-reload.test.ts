@@ -9,7 +9,7 @@ import { NewSessionDialog } from './NewSessionDialog.tsx'
 import { nextSteps } from '../flow/next-step.ts'
 import { NextStepCard } from '../flow/NextStepCard.tsx'
 
-// The real start card and the real New session modal, each with a start that failed on a stale token. Only the
+// The real start card and the real New session dialog, each with a start that failed on a stale token. Only the
 // session hook is replaced, so both open on that failed state.
 vi.mock('./NewSessionForm.tsx', async (actual) => {
   const real = await actual<typeof import('./NewSessionForm.tsx')>()

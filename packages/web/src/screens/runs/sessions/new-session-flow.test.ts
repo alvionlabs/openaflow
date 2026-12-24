@@ -232,7 +232,7 @@ describe('new session flow', () => {
     // The form draws the title, the line, the code as code, and the action; the failed state is not busy.
     const html = renderToStaticMarkup(createElement(NewSessionForm, { repoId: 'notes', state: t.flow.state(), flow: t.flow }))
     // One alert, the shared box, with the whole error in it. The text field points at it.
-    const alert = partIn(html, 'modal-alert')
+    const alert = partIn(html, 'alert-box')
     expect(html.match(/role="alert"/g)).toHaveLength(1)
     expect(alert.attrs['role']).toBe('alert')
     expect(alert.text).toBe("The session didn't start Your run wrapper failed: exit 3: bad option Open settings")
@@ -305,7 +305,7 @@ describe('new session flow', () => {
     const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state, flow: {} as never }))
     const field = dom.getByLabelText('What to build')
     const error = dom.getByRole('alert')
-    expect([error.dataset['slot'], error.textContent, field.getAttribute('aria-describedby')]).toEqual(['modal-field-error', BAD_TEXT, error.id])
+    expect([error.dataset['slot'], error.textContent, field.getAttribute('aria-describedby')]).toEqual(['field-error', BAD_TEXT, error.id])
     expect(field.parentElement!.contains(error)).toBe(true)
     expect(document.activeElement).toBe(field)
   })
@@ -524,7 +524,7 @@ describe('new session flow', () => {
     }
     expect(SETUP_ERRORS.get('already set up')).toBe('This repo already has a .openaflow file or folder')
     expect(warn.mock.calls.map((c) => String(c[0]))).toEqual(expect.arrayContaining([expect.stringContaining('setup failed: ENOSPC')]))
-    // A failed setup keeps the offer, and the stale token gets the modal's Reload in the dialog.
+    // A failed setup keeps the offer, and the stale token gets the dialog's Reload in the dialog.
     const html = renderToStaticMarkup(
       createElement(WorkflowContext.Provider, { value: { workflow: BUNDLE, repos: [LEGACY()] } }, createElement(NewSessionForm, { repoId: 'notes', state: s.flow.state(), flow: s.flow, inDialog: true })),
     )
@@ -574,7 +574,7 @@ describe('the card form keeps its own buttons', () => {
     const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: { kind: 'idle' }, flow: t as never }))
     expect(document.querySelector('[data-slot="dialog-footer"]')).toBeNull()
     expect(dom.queryByRole('button', { name: 'Cancel' })).toBeNull()
-    expect([...document.querySelectorAll('[data-slot="inplace-actions"] button')].map((b) => b.textContent)).toEqual(['New session'])
+    expect([...document.querySelectorAll('[data-slot="inline-panel-actions"] button')].map((b) => b.textContent)).toEqual(['New session'])
     await dom.user.type(dom.getByLabelText('What to build'), 'add a clock')
     await dom.user.click(dom.getByRole('button', { name: 'New session' }))
     expect(t.start.mock.calls).toEqual([[{ repoId: 'notes', skill: 'plan', text: 'add a clock' }]])

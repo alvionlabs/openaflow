@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { rowSessions, shownSession, type BoardRepo, type ResumeResult, type RunSummary } from '@openaflow/model'
 import { Card } from '../../../components/Card.tsx'
 import { Eyebrow } from '../../../components/Eyebrow.tsx'
-import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { Status } from '../../../components/Status.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
@@ -105,7 +105,7 @@ export function NextStepCard({ repo, run, card }: Props) {
   // A reply's own buttons are its panel's rows: Open report follows the panel.
   const actsAfterPanel = a.kind === 'reply' && !hostedReply
   const acts = buttons.length > 0 && (
-    <InplaceActions className="mt-6 @max-sm/main:mt-4">
+    <InlinePanelActions className="mt-6 @max-sm/main:mt-4">
       {buttons.map((b) => {
         const mark = b.primary ? { [PRIMARY_MARK]: '' } : {}
         const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
@@ -159,7 +159,7 @@ export function NextStepCard({ repo, run, card }: Props) {
         }
         return null
       })}
-    </InplaceActions>
+    </InlinePanelActions>
   )
   return (
     <>

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
 import { DotLine } from '../../../components/DotLine.tsx'
-import { Inplace } from '../../../components/Inplace.tsx'
-import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { InlinePanel } from '../../../components/InlinePanel.tsx'
+import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Textarea } from '../../../components/ui/Textarea.tsx'
@@ -32,7 +32,7 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
   if (!view) return null
   const onKey = (e: KeyboardEvent) => flow.key(e.key)
   return (
-    <Inplace
+    <InlinePanel
       ref={ref}
       data-slot="answer-form"
       // Under the Next step card, the form keeps 16 px from it; in a row, the row's own gap does.
@@ -65,7 +65,7 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
         </DotLine>
       )}
       <p className="text-[0.8125rem] wrap-anywhere text-muted-foreground">{view.note}</p>
-      <InplaceActions>
+      <InlinePanelActions>
         {view.showText && (
           <Button disabled={!view.canSave} onClick={() => flow.save()}>
             Save answer
@@ -74,7 +74,7 @@ export function AnswerForm({ state, flow, note, entry }: { state: AnswerState; f
         <Button variant="ghost" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
           {view.closeLabel}
         </Button>
-      </InplaceActions>
-    </Inplace>
+      </InlinePanelActions>
+    </InlinePanel>
   )
 }

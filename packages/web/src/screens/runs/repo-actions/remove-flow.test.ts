@@ -36,7 +36,7 @@ const ok: ActionReply<RemoveRepoResult> = { ok: true, data: { outcome: 'removed'
 const refused = (message: string, status = 404): ActionReply<RemoveRepoResult> => ({ ok: false, status, message })
 
 describe('remove flow', () => {
-  it('opens a confirm, and Cancel (or Escape, which the modal sends as cancel) closes it without a request', () => {
+  it('opens a confirm, and Cancel (or Escape, which the dialog sends as cancel) closes it without a request', () => {
     const t = setup()
     t.flow.open(A)
     expect(t.flow.state()).toMatchObject({ kind: 'confirm', target: A })
@@ -160,7 +160,7 @@ describe('error text', () => {
   })
 })
 
-describe('modal view', () => {
+describe('dialog view', () => {
   it('has the heading, the detail, and the path as the Folder detail', () => {
     const v = confirmView({ kind: 'confirm', seq: 1, target: A })!
     expect(v).toEqual({

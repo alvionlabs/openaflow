@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { DotLine } from '../../../components/DotLine.tsx'
 import { Eyebrow } from '../../../components/Eyebrow.tsx'
-import { Inplace } from '../../../components/Inplace.tsx'
-import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { InlinePanel } from '../../../components/InlinePanel.tsx'
+import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { Chip } from '../Chip.tsx'
@@ -58,7 +58,7 @@ export function MergeConfirm({ state, flow, label, returnFocus }: Props) {
   const onKey = (e: KeyboardEvent) => flow.key(e.key)
   const whyId = `merge-why-${number}`
   return (
-    <Inplace
+    <InlinePanel
       ref={ref}
       data-slot="merge-confirm"
       // 8 px more than the row's own gap; right under the Next step card, 16 px.
@@ -97,7 +97,7 @@ export function MergeConfirm({ state, flow, label, returnFocus }: Props) {
           {view.error}
         </DotLine>
       )}
-      <InplaceActions>
+      <InlinePanelActions>
         {view.showMerge && (
           <Button disabled={!view.canMerge} aria-describedby={view.blockReason ? whyId : undefined} onClick={() => flow.merge()}>
             Merge (merge commit)
@@ -116,7 +116,7 @@ export function MergeConfirm({ state, flow, label, returnFocus }: Props) {
         <Button variant="ghost" disabled={view.cancelDisabled} onClick={() => flow.cancel()}>
           {view.closeLabel}
         </Button>
-      </InplaceActions>
-    </Inplace>
+      </InlinePanelActions>
+    </InlinePanel>
   )
 }

@@ -27,10 +27,10 @@ import {
 import type { Chip } from '../runs/runs-view.ts'
 
 export type CardState = 'needs-you' | 'running' | 'waiting' | 'blocked' | 'merged'
-export type Card = { code: string; title: string; state: CardState; meta: string; critical: boolean; slice: SliceModel; row: LogRow }
-export type Column = { wave: number; status: string; cards: Card[] }
+export type SliceCardView = { code: string; title: string; state: CardState; meta: string; critical: boolean; slice: SliceModel; row: LogRow }
+export type WaveColumn = { wave: number; status: string; cards: SliceCardView[] }
 export type Edge = { from: string; to: string; critical: boolean }
-export type WaveBoard = { sprint?: string; caption: string; columns: Column[]; edges: Edge[]; counts: Record<CardState, number> }
+export type WaveBoardView = { sprint?: string; caption: string; columns: WaveColumn[]; edges: Edge[]; counts: Record<CardState, number> }
 
 const CHIPS: Record<CardState, Chip> = {
   'needs-you': { cls: 's-you', label: 'needs you' },
@@ -54,7 +54,7 @@ function shownSprint(plan: PlanModel): SprintModel | undefined {
 const emptyCounts = (): Record<CardState, number> => ({ 'needs-you': 0, running: 0, waiting: 0, blocked: 0, merged: 0 })
 
 /** The wave board of a plan's shown sprint; undefined for a plan the repo doesn't have. Never throws. */
-export function buildWaveBoard(repo: BoardRepo, planSlug: string, now: number): WaveBoard | undefined {
+export function buildWaveBoard(repo: BoardRepo, planSlug: string, now: number): WaveBoardView | undefined {
   const plan = repo.model.plans.find((p) => p.slug === planSlug)
   if (!plan) return undefined
   const sprint = shownSprint(plan)
@@ -66,7 +66,7 @@ export function buildWaveBoard(repo: BoardRepo, planSlug: string, now: number): 
   const stops = plan.queue.filter((e) => holdsRun(repo, plan, e, now))
   const waiting = waitingPrs(repo, now).filter((w) => w.kind === 'wave' && w.run === plan.slug && w.sprint === sprint.slug)
 
-  const columns: Column[] = sprint.waves
+  const columns: WaveColumn[] = sprint.waves
     .filter((w) => w.slices.length > 0)
     .map((w) => {
       const group = log.find((g) => g.wave === w.wave)
@@ -74,7 +74,7 @@ export function buildWaveBoard(repo: BoardRepo, planSlug: string, now: number): 
       return {
         wave: w.wave,
         status: group?.status ?? '',
-        cards: w.slices.map((slice): Card => {
+        cards: w.slices.map((slice): SliceCardView => {
           const row = group?.rows.find((r) => r.code === slice.code) ?? { code: slice.code, title: slice.title, live: false }
           // As the flow's card: a stop on the whole plan reads first on a live wave; the wave in progress
           // with nothing of its own running reads the run's state.
@@ -148,7 +148,7 @@ function cardMeta(plan: PlanModel, stops: QueueItem[], sprint: string, slice: Sl
 }
 
 /** One edge per (dependency, slice) where the dependency is on this board in an earlier wave. */
-function buildEdges(all: { card: Card; wave: number }[]): Edge[] {
+function buildEdges(all: { card: SliceCardView; wave: number }[]): Edge[] {
   const waveOf = new Map<string, number>()
   for (const { card, wave } of all) if (!waveOf.has(card.code)) waveOf.set(card.code, wave)
   const edges: Edge[] = []
@@ -170,7 +170,7 @@ function buildEdges(all: { card: Card; wave: number }[]): Edge[] {
  * slices come first in board order, compared slice by slice from the first.
  * Edges only point to later waves, so a later card never leads back.
  */
-function markCritical(cards: Card[], edges: Edge[]): void {
+function markCritical(cards: SliceCardView[], edges: Edge[]): void {
   if (edges.length === 0) return
   const index = new Map<string, number>()
   cards.forEach((c, i) => {
@@ -237,5 +237,5 @@ export const filterState = {
   },
   isOn: (f: FilterState, s: CardState) => f.on.includes(s),
   /** With nothing selected, no card dims; else each card whose state isn't selected. */
-  isDimmed: (f: FilterState, c: Pick<Card, 'state'>) => f.on.length > 0 && !f.on.includes(c.state),
+  isDimmed: (f: FilterState, c: Pick<SliceCardView, 'state'>) => f.on.length > 0 && !f.on.includes(c.state),
 }

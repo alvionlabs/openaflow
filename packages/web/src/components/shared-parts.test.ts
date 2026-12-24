@@ -8,8 +8,8 @@ import { DotLine } from './DotLine.tsx'
 import { Eyebrow } from './Eyebrow.tsx'
 import { Facts } from './Facts.tsx'
 import { FieldError } from './FieldError.tsx'
-import { Inplace } from './Inplace.tsx'
-import { InplaceActions } from './InplaceActions.tsx'
+import { InlinePanel } from './InlinePanel.tsx'
+import { InlinePanelActions } from './InlinePanelActions.tsx'
 import { Status, type Tone } from './Status.tsx'
 import { Tag } from './Tag.tsx'
 
@@ -81,7 +81,7 @@ describe('parts pass what they are given', () => {
   it('a field error is an alert with one icon and its words, and passes its id and role', () => {
     const dom = renderDom(createElement(FieldError, { id: 'err' }, 'This repo is already here'))
     const e = dom.getByRole('alert')
-    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['err', 'modal-field-error', 'This repo is already here'])
+    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['err', 'field-error', 'This repo is already here'])
     expect([...e.querySelectorAll('svg')].map((s) => s.getAttribute('aria-hidden'))).toEqual(['true'])
     dom.unmount()
     const quiet = renderDom(createElement(FieldError, { id: 'err', role: 'status' }, 'x'))
@@ -92,7 +92,7 @@ describe('parts pass what they are given', () => {
   it('an alert box is an alert with one icon before its content', () => {
     const dom = renderDom(createElement(AlertBox, { id: 'box' }, createElement('p', {}, 'No program.'), createElement('button', {}, 'Open settings')))
     const e = dom.getByRole('alert')
-    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['box', 'modal-alert', 'No program.Open settings'])
+    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['box', 'alert-box', 'No program.Open settings'])
     expect([...e.children].map((c) => c.tagName.toLowerCase())).toEqual(['svg', 'p', 'button'])
     // Its small margin goes in a form, whose own gap spaces its parts.
     expect(classes(e).filter((c) => /(^|:)mt-/.test(c))).toEqual(['mt-1', 'in-[form]:mt-0'])
@@ -115,7 +115,7 @@ describe('parts pass what they are given', () => {
   it('facts open with their terms and values in order, each whole', () => {
     const long = `E:\\${'very-long-folder-name-'.repeat(20)}`
     renderDom(createElement(Facts, { facts: [{ label: 'Folder', value: long }, { label: 'Port base', value: '3400' }, { label: 'Port base', value: '3500' }] }))
-    const box = slot('modal-details') as HTMLDetailsElement | null
+    const box = slot('facts') as HTMLDetailsElement | null
     expect([box?.tagName, box?.open, box?.querySelector('summary')?.textContent]).toEqual(['DETAILS', true, 'Details'])
     expect([...(box?.querySelectorAll('dt, dd') ?? [])].map((e) => `${e.tagName} ${e.textContent}`)).toEqual(['DT Folder', `DD ${long}`, 'DT Port base', 'DD 3400', 'DT Port base', 'DD 3500'])
   })
@@ -124,15 +124,15 @@ describe('parts pass what they are given', () => {
     expect(renderDom(createElement(Facts, { facts: [] })).container.innerHTML).toBe('')
   })
 
-  it('an in-place panel passes its ref, name, and focus; its actions stack only in a narrow main column', async () => {
+  it('an inline panel passes its ref, name, and focus; its actions stack only in a narrow main column', async () => {
     const ref = createRef<HTMLElement>()
-    const dom = renderDom(createElement(Inplace, { ref, 'aria-label': 'Merge PR 7', tabIndex: -1 }, createElement(InplaceActions, {}, createElement('button', {}, 'Cancel'), createElement('button', {}, 'Merge'))))
+    const dom = renderDom(createElement(InlinePanel, { ref, 'aria-label': 'Merge PR 7', tabIndex: -1 }, createElement(InlinePanelActions, {}, createElement('button', {}, 'Cancel'), createElement('button', {}, 'Merge'))))
     const e = dom.getByRole('region', { name: 'Merge PR 7' })
     expect(ref.current).toBe(e)
     e.focus()
     expect(document.activeElement).toBe(e)
-    expect(e.dataset['slot']).toBe('inplace')
-    const acts = slot('inplace-actions')
+    expect(e.dataset['slot']).toBe('inline-panel')
+    const acts = slot('inline-panel-actions')
     expect([...(acts?.children ?? [])].map((b) => b.textContent)).toEqual(['Cancel', 'Merge'])
     // A row by default, also in a dialog, which has no `main` around it.
     expect(classes(acts).filter((c) => /flex-(row|col)$/.test(c))).toEqual(['@max-sm/main:flex-col'])
@@ -152,12 +152,12 @@ describe('the caller places a part', () => {
     ['tag', Tag, 'text-xs', 'text-sm'],
     ['eyebrow', Eyebrow, 'text-xs', 'text-sm'],
     ['card', Card as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-2', 'gap-0'],
-    ['inplace', Inplace as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-3', 'gap-0'],
-    ['inplace-actions', InplaceActions, 'gap-2', 'gap-0'],
+    ['inline-panel', InlinePanel as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-3', 'gap-0'],
+    ['inline-panel-actions', InlinePanelActions, 'gap-2', 'gap-0'],
     ['dot-line', (p) => createElement(DotLine, { tone: 'blocked', ...p }), 'text-[0.8125rem]', 'text-sm'],
-    ['modal-alert', AlertBox, 'mt-1', 'mt-0'],
-    ['modal-field-error', FieldError, 'text-sm', 'text-xs'],
-    ['modal-details', (p) => createElement(Facts, { facts: [{ label: 'a', value: 'b' }], ...p }), 'px-4', 'px-0'],
+    ['alert-box', AlertBox, 'mt-1', 'mt-0'],
+    ['field-error', FieldError, 'text-sm', 'text-xs'],
+    ['facts', (p) => createElement(Facts, { facts: [{ label: 'a', value: 'b' }], ...p }), 'px-4', 'px-0'],
   ]
   for (const [name, part, own, callers] of PARTS) {
     it(`${name}: the caller's class wins`, () => {

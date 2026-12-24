@@ -1,33 +1,33 @@
 // Add repo, with no DOM: AddRepoDialog.tsx only wires it.
 //
-// The modal opens first, with an empty path field, in the desktop app and in the browser build. No folder dialog
+// The dialog opens first, with an empty path field, in the desktop app and in the browser build. No folder dialog
 // opens by itself. With the desktop bridge, Browse… sits beside the field and opens the folder dialog: a picked
-// folder fills the field and clears any error, but posts nothing; you then press Add. Cancel in the dialog leaves
-// the modal as it was. A dialog that can't open shows BRIDGE_FAILED in the alert box and keeps the modal.
-// `focus` tells the modal where focus goes after a pick: Add after a folder, Browse… after a cancel, the field
+// folder fills the field and clears any error, but posts nothing; you then press Add. Cancel in the folder dialog leaves
+// the dialog as it was. A folder dialog that can't open shows BRIDGE_FAILED in the alert box and keeps the dialog.
+// `focus` tells the dialog where focus goes after a pick: Add after a folder, Browse… after a cancel, the field
 // after a failure. After a refused Add, focus goes to the field too.
 //
-// Add is off while the modal shows a path error (already here, or a path that doesn't look right); a change to the path clears
-// it. After any other error, Add stays on, so the same path can be tried again.
+// Add is off while the dialog shows a path error (already here, or a path that doesn't look right); a change to the path
+// clears it. After any other error, Add stays on, so the same path can be tried again.
 //
 // After a 201 with `openaflow: false` and `podDocs: false` (decisions.md, 2026-11-24), setup loses nothing, so the
-// modal posts `setup-workflow` for the added path at once, with no question, and stays busy until it answers. Success
+// dialog posts `setup-workflow` for the added path at once, with no question, and stays busy until it answers. Success
 // shows the `added` step with CREATED_LINE, which closes by itself after ADDED_CLOSE_MS (Close or Escape sooner). A
 // failure shows its words in the same step, which waits for Close; the repo stays added and works without setup.
 // After a 201 with `openaflow: false` and any other `podDocs` (true, or none: the safe side), setup would hide the
-// repo's `pod-docs/` runs, so the modal moves to a confirm step with that warning: Create posts `setup-workflow` and
+// repo's `pod-docs/` runs, so the dialog moves to a confirm step with that warning: Create posts `setup-workflow` and
 // closes on success; Not now (or Escape) closes and writes nothing. A failed setup there shows its words in the alert
 // box and keeps the step, so Create works again; the repo stays added. A 201 with `openaflow: true` or with no field
 // closes as before.
 //
-// The modal is busy while a post or a folder dialog is out: Add, Browse…, and Cancel then do nothing, so one
+// The dialog is busy while a post or a folder dialog is out: Add, Browse…, and Cancel then do nothing, so one
 // post runs at a time. After close, nothing more happens, and a late answer is dropped.
 
 import { UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import { addError, setupError, type AddResult } from '../../../add-repo.ts'
 import type { PickFolder } from '../../../desktop-bridge.ts'
 
-/** How long the created line shows before the modal closes by itself. A failure never closes by itself. */
+/** How long the created line shows before the dialog closes by itself. A failure never closes by itself. */
 export const ADDED_CLOSE_MS = 3000
 export const BRIDGE_FAILED = "The folder dialog didn't open. You can type the path"
 
@@ -39,7 +39,7 @@ export function pathHint(userAgent: string): string {
 }
 
 export type AddRepoState =
-  /** The modal. `path` is the field as typed; `canChoose` shows Browse…; `focus` is set by a pick's answer or a refused Add. */
+  /** The dialog. `path` is the field as typed; `canChoose` shows Browse…; `focus` is set by a pick's answer or a refused Add. */
   | { kind: 'form'; path: string; busy: boolean; canChoose: boolean; error?: string; pathError?: boolean; focus?: PickFocus }
   /** The setup question for the added repo at `path`; `error` is the failed setup's line; `warn`: it has `pod-docs/`. */
   | { kind: 'confirm'; path: string; busy: boolean; error?: string; warn?: true }
@@ -59,7 +59,7 @@ export type AddRepoDeps = {
   onClose: () => void
 }
 
-/** Add is on in an idle modal whose path isn't blank and that shows no path error. Typing clears the error. */
+/** Add is on in an idle dialog whose path isn't blank and that shows no path error. Typing clears the error. */
 export function canAdd(s: AddRepoState): boolean {
   return s.kind === 'form' && !s.busy && !(s.error && s.pathError) && s.path.trim() !== ''
 }
@@ -100,7 +100,7 @@ export function createAddRepoFlow(deps: AddRepoDeps, onChange: (s: AddRepoState)
     set({ kind: 'added', path })
     timer = setTimeout(close, ADDED_CLOSE_MS)
   }
-  /** The modal, keeping what isn't given. */
+  /** The dialog, keeping what isn't given. */
   const showForm = (patch: { path?: string; busy: boolean; error?: string | undefined; pathError?: boolean | undefined; focus?: PickFocus }) => {
     const path = patch.path ?? (state.kind === 'form' ? state.path : '')
     const next: AddRepoState = { kind: 'form', path, busy: patch.busy, canChoose: pick !== undefined }
@@ -110,7 +110,7 @@ export function createAddRepoFlow(deps: AddRepoDeps, onChange: (s: AddRepoState)
     set(next)
   }
 
-  /** Posts `path`; 201 closes, else the modal shows the error with `shown` in the field. */
+  /** Posts `path`; 201 closes, else the dialog shows the error with `shown` in the field. */
   const post = async (path: string, shown: string) => {
     let result: AddResult
     try {
@@ -145,7 +145,7 @@ export function createAddRepoFlow(deps: AddRepoDeps, onChange: (s: AddRepoState)
       showForm({ busy: true })
       await post(shown.trim(), shown)
     },
-    /** Browse…: the folder dialog. A folder fills the field and posts nothing; a cancel keeps the modal as it was. */
+    /** Browse…: the folder dialog. A folder fills the field and posts nothing; a cancel keeps the dialog as it was. */
     async choose() {
       if (!pick || state.kind !== 'form' || state.busy) return
       const before = state

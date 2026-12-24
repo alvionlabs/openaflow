@@ -3,22 +3,22 @@ import { createElement, useRef, useState, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { renderDom, type Dom } from '../../test/dom.ts'
-import { ConfirmModal, type ConfirmModalProps } from './ConfirmModal.tsx'
+import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog.tsx'
 import { DialogAlert } from './DialogAlert.tsx'
-import { Modal, type ModalProps } from './Modal.tsx'
-import { returnFocus } from './modal.ts'
-import { ModalAlert } from './ModalAlert.tsx'
+import { AppDialog, type AppDialogProps } from './AppDialog.tsx'
+import { returnFocus } from './dialog-focus.ts'
+import { AlertMessage } from './AlertMessage.tsx'
 import { StopList, type StopItem } from './StopList.tsx'
 
 /** A dialog with a Save button and a field, open at once. The parent keeps it open, whatever onClose asks. */
-const dialog = (over: Partial<ModalProps> = {}) => createElement(Modal, { title: 'Pick a name', busy: false, onClose: () => {}, ...over }, createElement('input', { 'aria-label': 'Name' }), createElement('button', { disabled: over.busy }, 'Save'))
+const dialog = (over: Partial<AppDialogProps> = {}) => createElement(AppDialog, { title: 'Pick a name', busy: false, onClose: () => {}, ...over }, createElement('input', { 'aria-label': 'Name' }), createElement('button', { disabled: over.busy }, 'Save'))
 
 /** The dimmed page around the dialog. */
 const backdrop = () => document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!
 const focused = () => document.activeElement
 
-const confirm = (over: Partial<ConfirmModalProps> = {}) =>
-  createElement(ConfirmModal, {
+const confirm = (over: Partial<ConfirmDialogProps> = {}) =>
+  createElement(ConfirmDialog, {
     heading: 'Remove chess-web?',
     detail: 'The board stops watching this folder. No files change.',
     details: [{ label: 'Folder', value: 'E:\\code\\chess-web' }],
@@ -43,14 +43,14 @@ function Page({ opener = true, returnFocusTo, onClose }: { opener?: boolean; ret
     {},
     (opener || !open) && createElement('button', { id: 'opener', onClick: () => setOpen(true) }, 'Open'),
     createElement('button', { id: 'other' }, 'Other'),
-    open && createElement(Modal, { title: 'Pick a name', busy: false, onClose: close, initialFocus: name, returnFocusTo }, createElement('input', { ref: name, 'aria-label': 'Name' })),
+    open && createElement(AppDialog, { title: 'Pick a name', busy: false, onClose: close, initialFocus: name, returnFocusTo }, createElement('input', { ref: name, 'aria-label': 'Name' })),
   )
 }
 async function openPage(dom: Dom) {
   await dom.user.click(dom.getByRole('button', { name: 'Open' }))
   await dom.waitFor(() => expect(focused()).toBe(dom.getByLabelText('Name')))
 }
-/** Past the modal's own return of focus, which runs one tick after it leaves. */
+/** Past the dialog's own return of focus, which runs one tick after it leaves. */
 const settled = () => new Promise((r) => setTimeout(r, 50))
 
 describe('closing the dialog', () => {
@@ -110,7 +110,7 @@ describe('focus on Cancel', () => {
     const box = await dom.findByRole('dialog', { name: 'Remove chess-web?', description: 'The board stops watching this folder. No files change.' })
     await dom.waitFor(() => expect(focused()).toBe(dom.getByRole('button', { name: 'Cancel' })))
     expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Remove'])
-    expect(box.querySelector<HTMLDetailsElement>('[data-slot="modal-details"]')?.open).toBe(true)
+    expect(box.querySelector<HTMLDetailsElement>('[data-slot="facts"]')?.open).toBe(true)
     expect([...box.querySelectorAll('dt, dd')].map((e) => e.textContent)).toEqual(['Folder', 'E:\\code\\chess-web'])
     expect(dom.getByText('Its 1 run leaves the sidebar.')).toBeTruthy()
     // The live region is there before any status, so a screen reader hears the first one.
@@ -184,20 +184,20 @@ describe('focus returns', () => {
     await settled()
     expect(dom.queryByRole('dialog')).toBeNull()
     expect(focused()).toBe(document.body)
-    // The modal calls this in a timer, where a throw would pass unseen.
+    // The dialog calls this in a timer, where a throw would pass unseen.
     expect(() => returnFocus('gone', document)).not.toThrow()
   })
 })
 
 describe('shared parts', () => {
-  it('modal alert: a box with role="alert", the alert icon, and the message', () => {
-    const dom = renderDom(createElement(ModalAlert, { message: 'Already registered.', id: 'err-1' }))
+  it('alert message: a box with role="alert", the alert icon, and the message', () => {
+    const dom = renderDom(createElement(AlertMessage, { message: 'Already registered.', id: 'err-1' }))
     const box = dom.getByRole('alert')
-    expect([box.id, box.dataset['slot'], box.textContent]).toEqual(['err-1', 'modal-alert', 'Already registered.'])
+    expect([box.id, box.dataset['slot'], box.textContent]).toEqual(['err-1', 'alert-box', 'Already registered.'])
     // The shared alert icon (a ring with !), hidden from assistive tech, before the message.
     expect([...box.children].map((c) => [c.tagName.toLowerCase(), c.getAttribute('aria-hidden')])).toEqual([['svg', 'true'], ['p', null]])
     // No id given, no id attribute; and the caller may place it.
-    dom.rerender(createElement(ModalAlert, { message: 'x', className: 'mt-0' }))
+    dom.rerender(createElement(AlertMessage, { message: 'x', className: 'mt-0' }))
     expect(box.hasAttribute('id')).toBe(false)
     expect([box.classList.contains('mt-0'), box.classList.contains('mt-1')]).toEqual([true, false])
   })

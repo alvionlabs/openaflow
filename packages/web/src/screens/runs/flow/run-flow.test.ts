@@ -9,8 +9,8 @@ import { elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Par
 import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
-import { Flow } from './Flow.tsx'
-import { flowColumns, flowEdges } from './plan-view.ts'
+import { RunFlow } from './RunFlow.tsx'
+import { flowEdges, flowStages } from './plan-view.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -136,6 +136,8 @@ function measuredPage(px: number, scrollBar: () => number = () => 0) {
   const tell = () =>
     act(() => {
       for (const [o, w] of watching) {
+        // As in the browser, an observer that watches nothing hears nothing.
+        if (w.on.size === 0) continue
         const entries = [...w.on].map((target) => ({ target, contentRect: new DOMRect(0, 0, width, 40) }) as unknown as ResizeObserverEntry)
         w.tell(entries, o as ResizeObserver)
       }
@@ -149,12 +151,12 @@ function measuredPage(px: number, scrollBar: () => number = () => 0) {
   }
 }
 
-/** What the flow shows: how many steps, how many paths, and its fold button. */
+/** What the flow shows: how many steps, how many paths, and its flow summary's button. */
 function shown(dom: Dom) {
   const flow = dom.getByRole('region', { name: 'Run flow' })
   return {
     steps: flow.querySelectorAll('[data-slot="flow-step"]').length,
-    paths: flow.querySelectorAll('[data-slot="flow-lines"] path').length,
+    paths: flow.querySelectorAll('[data-slot="flow-edges"] path').length,
     fold: flow.querySelector('button')?.getAttribute('aria-expanded'),
   }
 }
@@ -171,7 +173,7 @@ describe('run flow', () => {
     const flow = flowOf(html)
     expect(flow.captions).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
     // No arrow icons: an SVG layer draws the path between the cards (filled in from the page's layout).
-    expect(partIn(flow.markup, 'flow-lines')).toMatchObject({ tag: 'svg', attrs: { 'aria-hidden': 'true' } })
+    expect(partIn(flow.markup, 'flow-edges')).toMatchObject({ tag: 'svg', attrs: { 'aria-hidden': 'true' } })
     // A grid: one row of headings, then row i holds every column's i-th card (3 at most here: the sprint's waves).
     expect(flow.grid).toBe('--flow-cols:5;--flow-rows:3')
     const labels = ['Research', 'Plan interview', 'Look picked', 'Replied go', 'Wave 1', 'Wave 2', 'Wave 3', 'Final review', 'Fix pass', 'Final PR']
@@ -234,40 +236,63 @@ describe('run flow', () => {
     expect(busy.text).toMatch(/running/)
   })
 
-  it('the lines say which steps you walked and which are only a detour', async () => {
-    // jsdom lays nothing out: every box is 100 by 40, so each edge gets its two paths.
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40))
-    // Flow's columns: a done step, then a waiting one, then the fix pass that runs only when the review fails.
-    const stages = buildFlow(chess([onlyQueue(), manual]), PLAN, NOW)!
-    const edges = flowEdges(flowColumns(stages))
-    const { container } = renderDom(createElement(Flow, { stages }))
-    const paths = [...container.querySelectorAll('[data-slot="flow-lines"] path')]
-    expect(paths).toHaveLength(2 * edges.length)
-    const having = (mark: string) => paths.filter((p) => p.hasAttribute(mark)).length
-    // A walked line marks its head too; a dashed one is dashed on the line only.
-    expect(edges.some((e) => e.walked) && edges.some((e) => !e.walked) && edges.some((e) => e.dashed)).toBe(true)
-    expect(having('data-walked')).toBe(2 * edges.filter((e) => e.walked).length)
-    expect(having('data-dashed')).toBe(edges.filter((e) => e.dashed).length)
-    // Walked lines come last, so they sit on top.
-    expect(paths.at(-1)!.hasAttribute('data-walked')).toBe(true)
-    expect(paths[0]!.hasAttribute('data-walked')).toBe(false)
+  it('the edges say which steps you walked and which are only a detour, and run from step to step', () => {
+    const plan = buildFlow(chess([onlyQueue(), manual]), PLAN, NOW)!
+    const fix = buildFixPipeline(chess([], { claims: [{ portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }] }), 'fix-scroll', NOW)!.stages
+    // jsdom lays nothing out: the box of the step in column c, row r is 100 by 40 at (200c, 100r).
+    const boxes = new Map([plan, fix].flatMap((stages) => flowStages(stages).flatMap((c, col) => c.steps.map((s, row) => [s.key, new DOMRect(200 * col, 100 * row, 100, 40)] as const))))
+    let keys: string[] = []
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = [...document.querySelectorAll('[data-slot="flow-step"]')].indexOf(this)
+      return at < 0 ? new DOMRect(0, 0, 1000, 500) : boxes.get(keys[at]!)!
+    })
+    const planned = flowEdges(flowStages(plan))
+    expect(planned.some((e) => e.walked) && planned.some((e) => !e.walked) && planned.some((e) => e.optional)).toBe(true)
+    const kinds = new Set<string>()
+    for (const stages of [plan, fix]) {
+      const edges = flowEdges(flowStages(stages))
+      keys = flowStages(stages).flatMap((c) => c.steps.map((s) => s.key))
+      const dom = renderDom(createElement(RunFlow, { stages }))
+      const paths = [...dom.container.querySelectorAll('[data-slot="flow-edges"] path')]
+      expect(paths).toHaveLength(2 * edges.length)
+      const having = (mark: string) => paths.filter((p) => p.hasAttribute(mark)).length
+      // A walked edge marks its head too; an optional one is marked on the line only.
+      expect(having('data-walked')).toBe(2 * edges.filter((e) => e.walked).length)
+      expect(having('data-optional')).toBe(edges.filter((e) => e.optional).length)
+      // Walked edges come last, so they sit on top.
+      const drawn = [...edges.filter((e) => !e.walked), ...edges.filter((e) => e.walked)]
+      drawn.forEach((e, i) => {
+        kinds.add(e.kind)
+        const [from, to] = [boxes.get(e.from)!, boxes.get(e.to)!]
+        const line = paths[2 * i]!.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number)
+        const tip = paths[2 * i + 1]!.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number).slice(2, 4)
+        // Down: bottom to top. Across: right side to left side. Back: left side to right side. The head's tip is on the target.
+        const [x1, x2] = { down: [from.x + 50, to.x + 50], across: [from.right, to.left], back: [from.left, to.right] }[e.kind]
+        const name = `${e.from}>${e.to}`
+        expect([line[0], line.at(-2), tip[0]], name).toEqual([x1, x2, x2])
+        if (e.kind === 'down') expect([line[1], line.at(-1), tip[1]], name).toEqual([from.bottom, to.top, to.top])
+        expect([paths[2 * i]!.hasAttribute('data-walked'), paths[2 * i]!.hasAttribute('data-optional')], name).toEqual([e.walked, e.optional])
+      })
+      dom.unmount()
+    }
+    expect([...kinds].sort()).toEqual(['across', 'back', 'down'])
   })
 
   // Wave 3 waits on you: PR #78 is open.
   const stages = () => buildFlow(chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }), PLAN, NOW)!
   const STEPS = 10
 
-  it('wide: the whole flow, with no fold line', () => {
+  it('wide: the whole flow, with no flow summary', () => {
     const whole = { steps: STEPS, fold: undefined }
     // No ResizeObserver, so no measure.
     vi.stubGlobal('ResizeObserver', undefined)
-    const none = renderDom(createElement(Flow, { stages: stages() }))
+    const none = renderDom(createElement(RunFlow, { stages: stages() }))
     expect(shown(none)).toMatchObject(whole)
     none.unmount()
     // Measured: the whole flow starts at 384 px. A box with no width (not laid out yet) is no measure.
     for (const px of [384, 1120, 0]) {
       const page = measuredPage(px)
-      const dom = renderDom(createElement(Flow, { stages: stages() }))
+      const dom = renderDom(createElement(RunFlow, { stages: stages() }))
       expect(shown(dom), `${px} px`).toMatchObject(whole)
       page.tell()
       expect(shown(dom), `${px} px, told`).toMatchObject(whole)
@@ -275,14 +300,14 @@ describe('run flow', () => {
     }
     // A narrow flow whose box goes away for a moment stays narrow.
     const page = measuredPage(383)
-    const dom = renderDom(createElement(Flow, { stages: stages() }))
+    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
     page.to(0)
     expect(shown(dom).fold).toBe('false')
   })
 
-  it('narrow: the fold line opens and closes the panel', async () => {
+  it('narrow: the flow summary opens and closes the panel', async () => {
     measuredPage(383)
-    const dom = renderDom(createElement(Flow, { stages: stages() }))
+    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
     const fold = dom.getByRole('button')
     // Folded to its current step, with its mark and its state in words.
     expect(shown(dom)).toMatchObject({ steps: 0, fold: 'false' })
@@ -304,7 +329,7 @@ describe('run flow', () => {
     dom.unmount()
     // A fix run folds too: its first waiting step.
     const fix = buildFixPipeline(chess([], { claims: [{ portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }] }), 'fix-scroll', NOW)!
-    expect(renderDom(createElement(Flow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
+    expect(renderDom(createElement(RunFlow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
   })
 
   it('a width change and a run change', async () => {
@@ -339,7 +364,7 @@ describe('run flow', () => {
     let dom: Dom | undefined
     const bar = () => (dom && shown(dom).steps > 0 ? 15 : 0)
     const page = measuredPage(390, bar)
-    dom = renderDom(createElement(Flow, { stages: stages() }))
+    dom = renderDom(createElement(RunFlow, { stages: stages() }))
     const seen: unknown[] = []
     for (let i = 0; i < 6; i++) {
       page.to(390 - bar())
@@ -356,23 +381,23 @@ describe('run flow', () => {
     dom.unmount()
     // A page that scrolls anyway keeps its bar, so 384 px of flow is enough.
     const long = measuredPage(383, () => 15)
-    dom = renderDom(createElement(Flow, { stages: stages() }))
+    dom = renderDom(createElement(RunFlow, { stages: stages() }))
     expect(shown(dom).fold).toBe('false')
     long.to(384)
     expect(shown(dom).fold).toBeUndefined()
   })
 
-  it('lines after opening', async () => {
+  it('edges after opening', async () => {
     const page = measuredPage(300)
-    const dom = renderDom(createElement(Flow, { stages: stages() }))
-    const paths = 2 * flowEdges(flowColumns(stages())).length
+    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    const paths = 2 * flowEdges(flowStages(stages())).length
     // Folded from the start: nothing to draw.
     expect(shown(dom).paths).toBe(0)
     await dom.user.click(dom.getByRole('button'))
     expect(shown(dom).paths).toBe(paths)
-    const size = () => dom.getByRole('region', { name: 'Run flow' }).querySelector('[data-slot="flow-lines"]')!.getAttribute('width')
+    const size = () => dom.getByRole('region', { name: 'Run flow' }).querySelector('[data-slot="flow-edges"]')!.getAttribute('width')
     expect(size()).toBe('300')
-    // The box changed while it was folded, then again while it is open: each time the lines follow it.
+    // The box changed while it was folded, then again while it is open: each time the edges follow it.
     await dom.user.click(dom.getByRole('button'))
     page.to(320)
     await dom.user.click(dom.getByRole('button'))

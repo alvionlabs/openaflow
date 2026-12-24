@@ -14,7 +14,7 @@ const SWITCH_ID = 'auto-continue-switch'
  * token shows the reload text; any other word shows the try-again text, and its exact cause goes to the console.
  */
 export const TOGGLE_ERRORS: ReadonlyMap<string, string> = new Map(['not a run', 'bad request'].map((word) => [word, FORGET_ERRORS.get(word)!]))
-/** The words under the button for a refusal's word. No raw server word reaches the screen. */
+/** The words under the switch for a refusal's word. No raw server word reaches the screen. */
 export const toggleText = (word: string): string => refusalText(TOGGLE_ERRORS, word)
 /** For the try-again text only: the raw word and status go to the console. */
 export const warnToggle = (reply: { status: number; message: string }): void => warnUnknown('auto-continue', TOGGLE_ERRORS, reply)
@@ -23,7 +23,7 @@ export const warnToggle = (reply: { status: number; message: string }): void => 
  * The run header's Auto-continue switch, in the progress row: one press (a click, Space, Enter, or a press on its
  * label) posts the opposite of what it shows (`createToggleFlow`).
  */
-export function AutoContinueButton({ target, on }: { target: RunTarget; on: boolean }) {
+export function AutoContinueSwitch({ target, on }: { target: RunTarget; on: boolean }) {
   const [state, setState] = useState<ToggleState>(TOGGLE_INITIAL)
   const flow = useMemo(() => createToggleFlow(target, setState, undefined, { onRefused: warnToggle }), [target.repoId, target.run])
   useEffect(() => flow.board(on), [flow, on])

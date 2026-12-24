@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildFlow, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type Claim, type PrStatus, type RunSummary, type Stage, type Step } from '@openaflow/model'
 import { loadFixture } from '@openaflow/model/testing'
-import { flowColumns, flowEdges, foldLine, runHeader, startedAgo } from './plan-view.ts'
+import { flowEdges, flowStages, flowSummary, runHeader, startedAgo } from './plan-view.ts'
 
 const NOW = Date.UTC(2026, 9, 20, 12)
 const PLAN = 'pod-docs/plans/sparring-ladder.md'
@@ -53,7 +53,7 @@ describe('plan view', () => {
       stage('check', 'Check', [step('review', 'blocked', 'Final review')]),
       stage('ship', 'Ship', [step('final-pr', 'you', 'Final PR')]),
     ]
-    const cols = flowColumns(stages)
+    const cols = flowStages(stages)
     // One column per stage with steps, in order; a stage with no steps leaves no empty column.
     expect(cols.map((c) => [c.key, c.caption])).toEqual([
       ['plan', 'Plan'],
@@ -86,12 +86,12 @@ describe('plan view', () => {
     expect(steps.filter((s) => s.dim).map((s) => s.label)).toEqual(['Go', 'Wave 3'])
     // Keys stay unique across columns, so React keeps each card.
     expect(new Set(steps.map((s) => s.key)).size).toBe(steps.length)
-    expect(flowColumns([])).toEqual([])
+    expect(flowStages([])).toEqual([])
   })
 
   it('flow columns from a real pipeline', () => {
     // /pod:code: the Plan column has Plan and Go.
-    const code = flowColumns(buildPipeline(chess(manual), 'sparring-ladder', NOW)!.stages)
+    const code = flowStages(buildPipeline(chess(manual), 'sparring-ladder', NOW)!.stages)
     expect(code.map((c) => [c.caption, c.steps.map((s) => `${s.label} ${s.word}`)])).toEqual([
       ['Plan', ['Plan done', 'Go unknown']],
       // No entry in the fixture's queue stops the run and no engineer runs: the wave in progress waits.
@@ -101,18 +101,18 @@ describe('plan view', () => {
     ])
     expect(code[1]?.steps[2]).toMatchObject({ detail: '1 slice', highlight: false, dim: true })
     // Autopilot records no Go, so its Plan column has one card.
-    const auto = flowColumns(buildPipeline(chess(), 'sparring-ladder', NOW)!.stages)
+    const auto = flowStages(buildPipeline(chess(), 'sparring-ladder', NOW)!.stages)
     expect(auto[0]?.steps.map((s) => s.label)).toEqual(['Plan'])
     expect(auto.map((c) => c.caption)).toEqual(['Plan', 'Sprint 1 of 1', 'Check', 'Ship'])
   })
 
   it('flow columns: a skipped step is dim with a ring', () => {
-    const cols = flowColumns([stage('think', 'Think', [step('research', 'skipped', 'Research')])])
+    const cols = flowStages([stage('think', 'Think', [step('research', 'skipped', 'Research')])])
     expect(cols[0]?.steps[0]).toMatchObject({ state: 'skipped', mark: 'circle', word: 'skipped', dim: true, highlight: false })
   })
 
   it('flow columns from the full flow', () => {
-    const cols = flowColumns(buildFlow(chess(manual), 'sparring-ladder', NOW) ?? [])
+    const cols = flowStages(buildFlow(chess(manual), 'sparring-ladder', NOW) ?? [])
     expect(cols.map((c) => c.caption)).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
     expect(cols.map((c) => c.steps.map((s) => `${s.label} ${s.word}`))).toEqual([
       // The fixture has no research report, and its Look section is empty (scrubbed).
@@ -124,18 +124,18 @@ describe('plan view', () => {
     ])
   })
 
-  it('fold line: the current step with its mark', () => {
-    const cols = (states: Step['state'][]) => flowColumns([stage('s', 'S', states.map((st, i) => step(`s${i}`, st, `Step ${i}`)))])
+  it('flow summary: the current step with its mark', () => {
+    const cols = (states: Step['state'][]) => flowStages([stage('s', 'S', states.map((st, i) => step(`s${i}`, st, `Step ${i}`)))])
     // The first blocked, needs-you or running step wins, even after a waiting one.
-    expect(foldLine(cols(['done', 'wait', 'you', 'blocked']))).toEqual({ label: 'Step 2', detail: 's2 detail', mark: 'alert', word: 'needs you', state: 'you' })
-    expect(foldLine(cols(['done', 'live']))).toMatchObject({ label: 'Step 1', mark: 'dot', state: 'live' })
+    expect(flowSummary(cols(['done', 'wait', 'you', 'blocked']))).toEqual({ label: 'Step 2', detail: 's2 detail', mark: 'alert', word: 'needs you', state: 'you' })
+    expect(flowSummary(cols(['done', 'live']))).toMatchObject({ label: 'Step 1', mark: 'dot', state: 'live' })
     // Else the first waiting step; skipped and unknown ones are passed over.
-    expect(foldLine(cols(['done', 'skipped', 'unknown', 'wait', 'wait']))).toMatchObject({ label: 'Step 3', state: 'wait' })
+    expect(flowSummary(cols(['done', 'skipped', 'unknown', 'wait', 'wait']))).toMatchObject({ label: 'Step 3', state: 'wait' })
     // Everything done: the last step.
-    expect(foldLine(cols(['done', 'done']))).toMatchObject({ label: 'Step 1', mark: 'check', state: 'done' })
-    expect(foldLine([])).toBeUndefined()
+    expect(flowSummary(cols(['done', 'done']))).toMatchObject({ label: 'Step 1', mark: 'check', state: 'done' })
+    expect(flowSummary([])).toBeUndefined()
     // The real run: wave 3, which waits (nothing in the queue stops it, no engineer runs).
-    expect(foldLine(flowColumns(buildFlow(chess(), 'sparring-ladder', NOW) ?? []))).toMatchObject({ label: 'Wave 3', detail: '1 slice', state: 'wait', mark: 'circle' })
+    expect(flowSummary(flowStages(buildFlow(chess(), 'sparring-ladder', NOW) ?? []))).toMatchObject({ label: 'Wave 3', detail: '1 slice', state: 'wait', mark: 'circle' })
   })
 
   it('run header', () => {
@@ -340,8 +340,8 @@ describe('plan view', () => {
 describe('flow edges', () => {
   const step = (key: string, state: Step['state'], label = key): Step => ({ key, label, state, detail: `${key} detail` })
   const stage = (key: string, caption: string, steps: Step[]): Stage => ({ key, caption, steps })
-  const edges2 = (cols: ReturnType<typeof flowColumns>) => flowEdges(cols).map((e) => `${e.from}>${e.to} ${e.kind}${e.walked ? ' W' : ''}${e.dashed ? ' D' : ''}`)
-  const edges = (stages: Stage[]) => flowEdges(flowColumns(stages)).map((e) => `${e.from}>${e.to} ${e.kind}${e.walked ? ' W' : ''}${e.dashed ? ' D' : ''}`)
+  const edges2 = (cols: ReturnType<typeof flowStages>) => flowEdges(cols).map((e) => `${e.from}>${e.to} ${e.kind}${e.walked ? ' W' : ''}${e.optional ? ' D' : ''}`)
+  const edges = (stages: Stage[]) => flowEdges(flowStages(stages)).map((e) => `${e.from}>${e.to} ${e.kind}${e.walked ? ' W' : ''}${e.optional ? ' D' : ''}`)
   const plan = (review: Step['state'], fix: Step['state'], finalPr: Step['state']) => [
     stage('think', 'Think', [step('research', 'skipped'), step('interview', 'done')]),
     stage('you', 'You', [step('look', 'done')]),
@@ -354,7 +354,7 @@ describe('flow edges', () => {
     stage('ship', 'Ship', [step('pr', pr)]),
   ]
 
-  it('plan, review running: the main path skips Fix pass; the detour is dashed and not walked', () => {
+  it('plan, review running: the main path skips Fix pass; the detour is optional and not walked', () => {
     expect(edges(plan('live', 'wait', 'wait'))).toEqual([
       'think:research>think:interview down W',
       'think:interview>you:look across W',
@@ -365,7 +365,7 @@ describe('flow edges', () => {
     ])
   })
 
-  it('plan, review passed first time: the walked line goes straight from Final review to Final PR, never through Fix pass', () => {
+  it('plan, review passed first time: the walked edge goes straight from Final review to Final PR, never through Fix pass', () => {
     expect(edges(plan('done', 'wait', 'you')).slice(3)).toEqual([
       'check:review>ship:final-pr across W',
       'check:review>check:fix down D',
@@ -395,7 +395,7 @@ describe('flow edges', () => {
     ])
   })
 
-  it('fix run in round 1: the main line runs Engineer → Round 1 → Round 2 → PR; Fix pass is a dashed detour back from Round 1', () => {
+  it('fix run in round 1: the main line runs Engineer → Round 1 → Round 2 → PR; Fix pass is an optional detour back from Round 1', () => {
     expect(edges(fixRun('done', 'wait', 'live', 'wait', 'wait'))).toEqual([
       'build:engineer>review:round-1 across W',
       'review:round-1>review:round-2 down',
@@ -416,7 +416,7 @@ describe('flow edges', () => {
   })
 
   it('several sprints share one column: the path runs down through them in order, walked only up to the current wave', () => {
-    const cols = flowColumns(buildFlow(chess((f) => (manual(f), threeSprints(f))), 'sparring-ladder', NOW) ?? [])
+    const cols = flowStages(buildFlow(chess((f) => (manual(f), threeSprints(f))), 'sparring-ladder', NOW) ?? [])
     expect(cols.map((c) => c.caption)).toEqual(['Think', 'You', 'Sprint 2 of 3', 'Check', 'Ship'])
     expect(edges2(cols)).toEqual([
       'think:research>think:interview down W',
@@ -426,7 +426,7 @@ describe('flow edges', () => {
       'sprint:warmup>sprint:ladder/wave-1 down W',
       'sprint:ladder/wave-1>sprint:ladder/wave-2 down W',
       'sprint:ladder/wave-2>sprint:ladder/wave-3 down W',
-      // Rematch hasn't run: no walked line past the live wave.
+      // Rematch hasn't run: no walked edge past the live wave.
       'sprint:ladder/wave-3>sprint:rematch down',
       'sprint:rematch>check:review across',
       'check:review>ship:final-pr across',
@@ -436,7 +436,7 @@ describe('flow edges', () => {
   })
 
   it('a sprint slugged like a flow step stays a plain sprint card: the detour still runs Final review → Fix pass → Final PR', () => {
-    const cols = flowColumns([
+    const cols = flowStages([
       stage('sprint', 'Sprint 2 of 2', [step('review', 'done', 'review'), step('fix', 'done', 'fix'), step('ladder/wave-1', 'live', 'Wave 1')]),
       stage('check', 'Check', [step('review', 'wait', 'Final review'), step('fix', 'wait', 'Fix pass')]),
       stage('ship', 'Ship', [step('final-pr', 'wait', 'Final PR')]),
@@ -453,9 +453,9 @@ describe('flow edges', () => {
     ])
   })
 
-  it('sprints slugged review and fix leave Final review and Fix pass waiting: no walked line or done segment past the live wave', () => {
+  it('sprints slugged review and fix leave Final review and Fix pass waiting: no walked edge or done segment past the live wave', () => {
     const repo = chess((f) => (manual(f), threeSprints(f, 'review', 'fix')))
-    const cols = flowColumns(buildFlow(repo, 'sparring-ladder', NOW) ?? [])
+    const cols = flowStages(buildFlow(repo, 'sparring-ladder', NOW) ?? [])
     expect(cols[3]?.steps.map((s) => `${s.label} ${s.word} ${s.detail}`)).toEqual(['Final review waiting not started', 'Fix pass waiting only if review fails'])
     expect(edges2(cols).filter((e) => e.startsWith('check:') || e.includes('>check:'))).toEqual([
       'sprint:fix>check:review across',
@@ -468,7 +468,7 @@ describe('flow edges', () => {
   })
 
   it('with no optional step: one path, walked up to the first waiting step, or all of it when done', () => {
-    const cols = (states: Step['state'][]) => flowColumns([stage('s', 'S', states.map((st, i) => step(`s${i}`, st)))])
+    const cols = (states: Step['state'][]) => flowStages([stage('s', 'S', states.map((st, i) => step(`s${i}`, st)))])
     expect(flowEdges(cols(['done', 'wait', 'wait'])).map((e) => e.walked)).toEqual([true, false])
     expect(flowEdges(cols(['done', 'done'])).map((e) => e.walked)).toEqual([true])
     expect(flowEdges(cols(['done']))).toEqual([])

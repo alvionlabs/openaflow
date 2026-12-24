@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, type AgentRun, type BoardRepo, type RepoFiles } from '@openaflow/model'
-import { boardSlices, buildWaveBoard, engineerFor, filterState, type Card, type CardState, type WaveBoard } from './board-view.ts'
+import { boardSlices, buildWaveBoard, engineerFor, filterState, type CardState, type SliceCardView, type WaveBoardView } from './board-view.ts'
 
 // Snapshots are built inline, the way the model's pipeline tests build them.
 
@@ -87,13 +87,13 @@ const pr = (n: number) => `[#${n}](https://github.com/o/r/pull/${n})`
 const one = (rows: BoardRow[], extra: Partial<Docs> = {}, agents: AgentRun[] = []) =>
   repo({ sprints: [['s1', 'active']], docs: { s1: rows }, ...extra }, agents)
 
-const wb = (r: BoardRepo): WaveBoard => {
+const wb = (r: BoardRepo): WaveBoardView => {
   const b = buildWaveBoard(r, 'alpha', NOW)
   expect(b).toBeDefined()
   return b!
 }
-const cards = (b: WaveBoard): Card[] => b.columns.flatMap((c) => c.cards)
-const card = (b: WaveBoard, code: string): Card => {
+const cards = (b: WaveBoardView): SliceCardView[] => b.columns.flatMap((c) => c.cards)
+const card = (b: WaveBoardView, code: string): SliceCardView => {
   const c = cards(b).find((x) => x.code === code)
   expect(c, code).toBeDefined()
   return c!
@@ -341,7 +341,7 @@ describe('edges', () => {
 })
 
 describe('critical path', () => {
-  const crit = (b: WaveBoard) => ({
+  const crit = (b: WaveBoardView) => ({
     cards: cards(b)
       .filter((c) => c.critical)
       .map((c) => c.code),

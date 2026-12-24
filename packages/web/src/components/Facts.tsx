@@ -13,7 +13,7 @@ export type FactsProps = Omit<ComponentProps<'details'>, 'children' | 'open'> & 
 export function Facts({ facts, className, ...props }: FactsProps) {
   if (facts.length === 0) return null
   return (
-    <details data-slot="modal-details" className={cn('min-w-0 rounded-md border bg-card px-4 py-3', className)} {...props} open>
+    <details data-slot="facts" className={cn('min-w-0 rounded-md border bg-card px-4 py-3', className)} {...props} open>
       <summary className="w-fit cursor-pointer text-sm text-muted-foreground">Details</summary>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[0.8125rem] leading-5">
         {facts.map((f, i) => (

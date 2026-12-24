@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { within } from '@testing-library/react'
+import { act, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement, type ReactNode } from 'react'
@@ -12,14 +12,16 @@ import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, tabsIn, 
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import type { StreamState } from '../../board-stream.ts'
+import { requestTab } from '../../open-tab.ts'
 import { hashFor, type View } from '../../selection.ts'
-import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
+import { MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { overlayView } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
 import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
 import type { TabStorage } from './tab-memory.ts'
+import { useOpenTab } from './use-open-tab.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -340,6 +342,35 @@ describe('remembered tab', () => {
       window.location.hash = ''
     }
   })
+
+  it('a request for the terminal opens its tab and asks for its focus, until taken, a press, or another run', () => {
+    const repo = chess([], { claims: [claim] })
+    const runs = listRuns(boardOf(repo), NOW)
+    const run = runs.find((r) => r.plan === name)!
+    const page = { storage: storage(), selected: run, view: 'agent' as View, agent: 'f1', terminal: true, files: false }
+    const hook = renderHook(useOpenTab, { initialProps: page })
+    window.location.hash = hashFor(run, 'agent', 'f1')
+    const ask = () => act(() => requestTab('terminal'))
+    ask()
+    // An engineer's view always shows Log, so the page goes to its run.
+    expect(window.location.hash).toBe(hashFor(run))
+    // Stored too, for the next mount.
+    expect(page.storage.getItem('')).toBe('terminal')
+    const onRun = { ...page, view: 'pipeline' as View }
+    hook.rerender(onRun)
+    const now = () => [hook.result.current.shown, hook.result.current.focusTerminal]
+    expect(now()).toEqual(['terminal', true])
+    act(() => hook.result.current.focusDone())
+    expect(now()).toEqual(['terminal', false])
+    ask()
+    expect(now()).toEqual(['terminal', true])
+    act(() => hook.result.current.press('log'))
+    expect(now()).toEqual(['log', false])
+    ask()
+    hook.rerender({ ...onRun, selected: runs.find((r) => r.plan === PLAN)! })
+    hook.rerender(onRun)
+    expect(now()).toEqual(['terminal', false])
+  })
 })
 
 describe('reads the markup', () => {
@@ -612,7 +643,7 @@ describe('sidebar buttons', () => {
   })
 })
 
-describe('sidebar resize handle', () => {
+describe('sidebar handle', () => {
   /** A store keyed like localStorage. */
   const keyed = (init: Record<string, string> = {}): TabStorage => {
     const m = new Map(Object.entries(init))
@@ -665,9 +696,9 @@ describe('sibling keys', () => {
   it('the flow and the Next step card never share a key', () => {
     const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     const keyOf = (tag: string) => new RegExp(`<${tag} key={([^}]+}?)}`).exec(src)?.[1]
-    expect(keyOf('Flow')).toBeDefined()
+    expect(keyOf('RunFlow')).toBeDefined()
     expect(keyOf('NextStepCard')).toBeDefined()
-    expect(keyOf('Flow')).not.toBe(keyOf('NextStepCard'))
+    expect(keyOf('RunFlow')).not.toBe(keyOf('NextStepCard'))
   })
 })
 
@@ -731,12 +762,12 @@ describe('urgent banner', () => {
   })
 })
 
-describe('one remove modal', () => {
+describe('one remove dialog', () => {
   const repo = chess([onlyQueue()])
   const runs = listRuns(boardOf(repo), NOW)
   const run = runs.find((r) => r.plan === PLAN)!
 
-  it('the header and sidebar ⋯ open the same modal, which differs only in where focus goes back', () => {
+  it('the header and sidebar ⋯ open the same dialog, which differs only in where focus goes back', () => {
     const open = (returnTo: string) => confirmView({ kind: 'confirm', seq: 1, target: removeTarget(repo, { repos: [repo], runs, returnTo })! })!
     const header = open(MENU_TRIGGER_ID)
     const side = open(moreButtonId(run))
@@ -746,9 +777,9 @@ describe('one remove modal', () => {
     expect(header.details).toEqual([{ label: 'Folder', value: '/c' }])
   })
 
-  it('leaves no in-place remove panel: one ConfirmModal on the screen, no panel slot under a card', () => {
+  it('leaves no inline remove panel: one ConfirmDialog on the screen, no panel slot under a card', () => {
     const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
-    expect(count(src, /<ConfirmModal\b/)).toBe(1)
+    expect(count(src, /<ConfirmDialog\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
     expect(existsSync(join(import.meta.dirname, 'RemoveConfirm.tsx'))).toBe(false)
     const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))
@@ -977,6 +1008,62 @@ describe('focus after a confirm', () => {
       await settled()
       expect(focused(), item).toBe(headerMore(dom))
     }
+  })
+
+  // What the screen does around a confirmed removal: where the page falls back to while it runs, and where it goes.
+  const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'task-scroll' }
+  const removals = [
+    { item: 'Remove repo', button: 'Remove', request: '/api/actions/remove-repo', run: PLAN },
+    { item: 'Forget this run', button: 'Forget', request: '/api/actions/forget-run', run: 'task-scroll' },
+  ]
+  /** The screen on one run of two repos, with the confirm of `item` open from the header's ⋯. */
+  async function confirming({ item, run }: (typeof removals)[number], over: Partial<ScreenProps> = {}) {
+    const props = propsOf([chess([onlyQueue()], { claims: [claim] }), other()], { planFallback: vi.fn(), navigate: vi.fn() })
+    const shown = { ...props, selected: props.runs.find((r) => r.repoId === 'chess' && r.plan === run)! }
+    const dom = renderDom(screenOf(shown))
+    await confirmFrom(dom, headerMore(dom), item, /^(Remove|Forget) /)
+    dom.rerender(screenOf({ ...shown, ...over }))
+    return { dom, shown: { ...shown, ...over }, next: props.runs.find((r) => r.repoId === 'other')! }
+  }
+
+  it.each(removals)('$item: the page has a fallback while it runs, then goes to the next run', async (removal) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sent = server()
+    const { dom, shown } = await confirming(removal)
+    const { planFallback, navigate } = shown
+    const press = () => dom.user.click(within(dom.getByRole('dialog')).getByRole('button', { name: removal.button }))
+    // Refused: no fallback stays, and the page doesn't move.
+    await press()
+    expect(sent.map((s) => s.path)).toEqual([removal.request])
+    const planned = vi.mocked(planFallback!).mock.lastCall![0]
+    expect(shown.runs.map((r) => hashFor(r))).toContain(planned)
+    expect(planned).not.toBe(hashFor(shown.selected!))
+    sent[0]!.answer(409, { error: 'nope' })
+    await dom.findByRole('alert')
+    expect(planFallback).toHaveBeenLastCalledWith(undefined)
+    expect(navigate).not.toHaveBeenCalled()
+    // Done: the page goes to the planned run.
+    await press()
+    expect(planFallback).toHaveBeenLastCalledWith(planned)
+    sent[1]!.answer(200, { outcome: 'removed' })
+    await gone(dom)
+    expect(vi.mocked(navigate!).mock.calls).toEqual([[planned]])
+    expect(planFallback).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it.each(removals)('$item: another run showing closes the confirm, and the settings page stays put after it', async (removal) => {
+    const sent = server()
+    const { dom, shown, next } = await confirming(removal)
+    dom.rerender(screenOf({ ...shown, selected: next }))
+    await gone(dom)
+    expect(sent).toEqual([])
+    dom.unmount()
+
+    const settings = await confirming(removal, { settings: { back: '' } })
+    await settings.dom.user.click(within(settings.dom.getByRole('dialog')).getByRole('button', { name: removal.button }))
+    sent[0]!.answer(200, { outcome: 'removed' })
+    await gone(settings.dom)
+    expect(settings.shown.navigate).not.toHaveBeenCalled()
   })
 })
 

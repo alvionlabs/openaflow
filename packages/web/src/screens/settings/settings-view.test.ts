@@ -92,7 +92,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0))
 const switchIn = (h: string) => elementsIn(h, 'span').find((b) => b.attrs['role'] === 'switch')
 const buttonNamed = (h: string, name: string) => buttonsIn(h).find((b) => b.name === name)
 /** Each field's or action's own error: its id and words. */
-const errorsIn = (h: string) => partsIn(h, 'modal-field-error').map((e) => ({ id: e.attrs['id'], words: e.text, role: e.attrs['role'] }))
+const errorsIn = (h: string) => partsIn(h, 'field-error').map((e) => ({ id: e.attrs['id'], words: e.text, role: e.attrs['role'] }))
 /** The classes that set room above a part. */
 const topMargins = (el: Element) => [...el.classList].filter((c) => /(^|:)mt-/.test(c))
 const drawn = (state: SettingsState) => renderDom(createElement(SettingsPage, { state, flow: handlers, onBack: noop }))
@@ -201,7 +201,7 @@ describe('sections per build and platform', () => {
     await vi.waitFor(() => expect(flow.state().kind).toBe('failed'))
     const page = html(flow.state())
     expect(text(page)).toContain('Reload, then try again')
-    expect(page).toMatch(/<div[^>]*data-slot="modal-alert"/)
+    expect(page).toMatch(/<div[^>]*data-slot="alert-box"/)
     // Back is the page's only button: no Reload, and no Try again, which would send the same stale token.
     expect(page.match(/<button/g)).toHaveLength(1)
     expect(page).toMatch(/<button[^>]*>Back<\/button>/)

@@ -2,7 +2,7 @@
 import { createElement, useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderDom, type Dom } from '../../../test/dom.ts'
-import { Modal } from '../Modal.tsx'
+import { AppDialog } from '../AppDialog.tsx'
 import { Label } from './Label.tsx'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from './Select.tsx'
 
@@ -106,7 +106,7 @@ describe('keys and pick', () => {
 describe('escape inside a dialog', () => {
   function InDialog({ onClose, note }: { onClose: () => void; note?: string }) {
     const field = useRef<HTMLInputElement>(null)
-    return createElement(Modal, { title: 'New session', busy: false, onClose, initialFocus: field }, createElement(Picker), createElement('input', { ref: field }), note)
+    return createElement(AppDialog, { title: 'New session', busy: false, onClose, initialFocus: field }, createElement(Picker), createElement('input', { ref: field }), note)
   }
 
   it('the first Escape closes the list and the second the dialog', async () => {

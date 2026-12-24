@@ -20,7 +20,7 @@ import {
   type RunTarget,
   type ToggleState,
 } from './resume-flow.ts'
-import { toggleText, warnToggle } from './AutoContinueButton.tsx'
+import { toggleText, warnToggle } from './AutoContinueSwitch.tsx'
 
 const T: RunTarget = { repoId: 'r1', run: 'alpha' }
 /** The view as the button builds it, with its real refusal words. */
