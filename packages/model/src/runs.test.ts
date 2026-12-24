@@ -152,7 +152,7 @@ describe('listRuns', () => {
   it('where text', () => {
     const whereOf = (r: BoardRepo) => runsOf(r).map((run) => run.where)
     // Mid-wave: the current wave of the current sprint's waves.
-    expect(whereOf(repo('r', planFiles()))).toEqual(['one · wave 2/2'])
+    expect(whereOf(repo('r', planFiles({ board: [...MID_BOARD, [3, 'C1', '—', 'pending']] })))).toEqual(['one · wave 2/3'])
     // Every slice done but the sprint not closed yet: the last wave.
     const allMerged = planFiles({ board: [[1, 'A1', 'merged', 'done'], [2, 'B1', 'merged', 'done']] })
     expect(whereOf(repo('r', allMerged))).toEqual(['one · wave 2/2'])
