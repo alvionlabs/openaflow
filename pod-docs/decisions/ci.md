@@ -1,6 +1,6 @@
 # CI: what runs, when, and why
 
-_Owner: the human · Last changed: 2026-12-23 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), and [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human)_
+_Owner: the human · Last changed: 2026-12-23 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human), and [decisions.md, 2026-12-23](../decisions.md#2026-12-23--unit-runs-on-prs-into-main-human)_
 
 This file holds every CI decision in full, with the evidence. `decisions.md` keeps a short entry for each, linked here. Read this file before you propose a change to `.github/workflows/pod-ci.yml`.
 
@@ -9,15 +9,16 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | What | Rule |
 |---|---|
 | Workflow | `.github/workflows/pod-ci.yml` |
-| Runs on | A push to `main`: once after each merge (Decision 5) |
-| Doesn't run on | Any PR, and any other branch |
-| Concurrency | One group per branch; a newer push to `main` cancels the older run |
-| Jobs | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
-| Time | About 4.5 minutes of wall-clock time (see [Times](#times-of-the-two-halves)) |
+| Runs on | A PR into `main`, and a push to `main` (Decision 6) |
+| Doesn't run on | A PR into any other branch, such as a wave PR, and a push to any other branch |
+| Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only |
+| Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest` |
+| Jobs on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
+| Time | On a PR, about as long as `unit` on Windows: 208 to 278 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
 | Cost | Free: the repo is public |
-| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use |
+| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub |
 | When `main` is red | Fix it before the next merge |
-| Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run succeeded |
+| Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run of a push to `main` succeeded. A PR's run never counts |
 
 ## What each job does
 
@@ -30,7 +31,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 
 ## Decision 1 — CI once per sprint, not per wave PR (2026-11-17, human)
 
-_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. Partly replaced on 2026-12-23 by Decision 5: no PR runs CI, and the sprint-end check is gone. Wave PRs still run none. The text below is the 2026-11-17 record._
+_Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `pod-staging`. Partly replaced on 2026-12-23 by Decision 5: no PR runs CI, and the sprint-end check is gone. Wave PRs still run none. Since Decision 6 (2026-12-23), a PR into `main` runs `unit`. The text below is the 2026-11-17 record._
 
 **Decision:** wave PRs into the plan branch run no CI. They merge on the orchestrator's local wave check (`pnpm verify` and `pnpm test:electron` on Linux). CI on Linux and Windows runs on PRs into `pod-staging` or `main`, and on a push to `pod-staging`. At each sprint end, the orchestrator opens a draft PR from the plan branch into `pod-staging` (`ci: sprint <slug> check`) and closes it when green. A red run halts before the next sprint. In the last sprint, the final plan PR is that check. Engineers don't open `wip: … CI check` draft PRs.
 
@@ -61,7 +62,7 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 **Risk accepted:** a Windows bug shows only at the end of a sprint, mixed with up to three waves of changes. Revisit if that bites.
 
-**For autopilot:** a wave PR with zero checks meets the "CI passed" rule because of this decision. The sprint-end check and the final plan PR still need passing checks. _(Replaced on 2026-12-23: see **For autopilot** in Decision 5.)_
+**For autopilot:** a wave PR with zero checks meets the "CI passed" rule because of this decision. The sprint-end check and the final plan PR still need passing checks. _(Replaced on 2026-12-23: see **For autopilot** in Decision 6.)_
 
 ## Decision 2 — keep `verify` and `electron` on Linux and Windows (2026-11-20, human)
 
@@ -105,7 +106,7 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 
 ## Decision 4 — CI runs on PRs only, not on a push to `pod-staging` (2026-11-22, human)
 
-_Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR. The text below is the 2026-11-22 record._
+_Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR. Since Decision 6 (2026-12-23), a PR into `main` runs `unit`. The text below is the 2026-11-22 record._
 
 **Decision:** remove the `push` trigger on `pod-staging`. Keep `pull_request` into `pod-staging` and `main`. Add a workflow-level `concurrency` group per PR (`pod-ci-${{ github.event.pull_request.number }}`) with `cancel-in-progress: true`.
 
@@ -123,6 +124,8 @@ _Replaced on 2026-12-23 by Decision 5: CI runs on a push to `main`, and on no PR
 | Drop `main` from `pull_request` and rely on the push run | The human chose PR gates |
 
 ## Decision 5 — CI runs on `main` after each merge, in two halves (2026-12-23, human)
+
+_Partly replaced on 2026-12-23 by Decision 6: a PR into `main` now runs `unit`, and its **For autopilot** rule for a final PR is replaced: a final PR has `unit` checks and waits for them. The rest stands. The text below is the Decision 5 record._
 
 **Decision:**
 - `pod-ci` runs on a push to `main` only. No PR runs CI. `pod-staging` is gone, so tasks and plans go into `main` by PR.
@@ -168,6 +171,31 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 | A Linux-only check on PRs | The human doesn't want it: agents already test on the machine in use |
 | Trim the `real-*` tests | Each one covers a real bug or path; the split saves the time without it. Later the same day, the packaged `real-resume` run was cut to one test, because its other tests repeat the unpackaged run (task `fewer-desktop-tests`) |
 | Three or more parts | Each part repeats about 50 s of setup on Windows, and the package step with its runs can't be split |
+
+## Decision 6 — `unit` runs on PRs into `main` (2026-12-23, human)
+
+**Decision:**
+- A PR into `main` runs `unit` on Windows and Linux. A new push cancels that PR's older run.
+- A push to `main` runs everything, as in Decision 5.
+- A wave PR into a plan branch runs nothing.
+- The release check counts only the run of a push to `main`, never a PR's run.
+- The repo is public, so PRs from forks run the workflow too. It uses `pull_request`, never `pull_request_target`, with a read-only token and no secrets.
+
+**Why:** the common practice is fast tests before the merge and slow tests after it. The human decided this after a look at that practice.
+- GitHub confirms the tests on the PR, not only an agent's report.
+- A Linux break that `unit` catches shows before the merge.
+- The wait is about as long as `unit` on Windows, 208 to 278 s in recent runs.
+
+**Accepted:** an `e2e` break still shows only after the merge, so `main` can still be red.
+
+**For autopilot:** a final PR into `main` has `unit` checks, and waits for them to pass. A wave PR still has zero checks, which is expected: the local wave check stands in for CI. GitHub starts no run for a PR that has merge conflicts, so resolve them first. A PR whose base changes to `main` gets no run until its next push.
+
+**Rejected:**
+
+| Option | Why not |
+|---|---|
+| Nothing on PRs (Decision 5) | No one on GitHub confirms that the tests ran, and Linux breaks show only after the merge |
+| Everything on PRs | The desktop tests add most of the wait |
 
 ## Evidence: our runs
 
@@ -224,7 +252,7 @@ Re-open these decisions only if one of these happens:
 - A macOS build ships. Then add macOS to both jobs.
 - CI minutes stop being free.
 - `main` is red so often, or for so long, that it blocks other work or a release.
-- A bug that only the other system shows costs more to fix after the merge than the waiting that Decision 5 saves.
+- A bug that only the `e2e` jobs catch costs more to fix after the merge than the wait that they would add to each PR.
 - Merges come so close together that most runs on `main` are cancelled.
 - The two halves are more than about 40 s apart on Windows. Then move a file.
 
@@ -238,4 +266,5 @@ Re-open these decisions only if one of these happens:
 - 2026-11-22 — Decision 4: CI runs on PRs only, no push trigger; a concurrency group per PR (task `ci-no-duplicate-run`).
 - 2026-12-23 — Decision 5: CI runs on `main` after each merge, `e2e` runs in two halves, and a release needs a green `main` (task `ci-on-main`).
 - 2026-12-23 — The two flaky desktop tests of the trial runs are fixed, and the order rule for `real-terminal-tab` is gone (task `flaky-desktop-tests`).
-- 2026-12-23 — The packaged `real-resume` run is one test, `resume args` (task `fewer-desktop-tests`). `real-frame-links` waits less, about 13 s on Linux. No file moved. The package step took 46 s and 73 s on Windows in two runs on `main` (51415271707 and 51281313570). With the shorter tests, half 2 is about 42 s shorter than half 1 for the first and 10 s for the second (an estimate). A move would save about 5 s. Look again after a few runs on `main`.
+- 2026-12-23 — Decision 6: a PR into `main` runs `unit`; `e2e` stays on `main` (task `ci-pr-checks`).
+- 2026-12-23 — The packaged `real-resume` run is one test, `resume args` (task `fewer-desktop-tests`). `real-frame-links` takes about 11 s less on Linux. No file moved. The package step took 46 s and 73 s on Windows in two runs on `main` (51415271707 and 51281313570). With the shorter tests, half 2 is about 42 s shorter than half 1 for the first and 10 s for the second (an estimate). A move would save about 5 s. Look again after a few runs on `main`.

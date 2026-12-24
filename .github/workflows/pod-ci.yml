@@ -1,16 +1,21 @@
 name: pod-ci
 
 on:
-  # CI runs on main after each merge, never on a PR, so no PR waits for it. Agents and the reviewer run the tests on
-  # their own machine before the merge, and this run then covers both systems. A red main is fixed before the next
-  # merge, and release.yml publishes only from a green one. See pod-docs/decisions/ci.md (Decision 5).
+  # Fast checks before the merge, the full run after it: a PR into main runs unit only, and a push to main runs every
+  # job. A red main is fixed before the next merge. release.yml publishes only from a green run of a push to main, never
+  # from a PR's run. PRs from forks run this file too, so keep pull_request (never pull_request_target), no secrets, and
+  # the read-only token. See pod-docs/decisions/ci.md (Decision 6).
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
-# A newer push to main cancels the older run. A rerun of an old run joins the group too, so it cancels a newer one.
+# A newer push cancels the older run of the same PR, or of main. The group holds github.ref, which is
+# refs/pull/<number>/merge for a PR and refs/heads/main for main, so a PR's run never cancels main's or another PR's.
+# A rerun of an old run joins its group too, so it cancels a newer one.
 concurrency:
   group: pod-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -37,13 +42,14 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: pnpm verify
 
-  # The real Electron app, in two halves that run side by side and take about the same time on Windows. Each file runs in
-  # one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts fails on a file in none or
-  # in both. One test file a step, so each step's log and result name one file. A step's name picks every file that
-  # holds it, so `real-terminal.test` leaves out real-terminal-tab. On Ubuntu 24.04, Electron's sandbox needs
-  # unprivileged user namespaces, which AppArmor limits.
+  # The real Electron app, on a push to main only, in two halves that run side by side and take about the same time on
+  # Windows. Each file runs in one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts
+  # fails on a file in none or in both. One test file a step, so each step's log and result name one file. A step's name
+  # picks every file that holds it, so `real-terminal.test` leaves out real-terminal-tab. On Ubuntu 24.04, Electron's
+  # sandbox needs unprivileged user namespaces, which AppArmor limits.
   e2e-1:
     name: e2e 1/2 (${{ matrix.os }})
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -86,6 +92,7 @@ jobs:
   # for one, runs Electron's own binary on dist/main.cjs.
   e2e-2:
     name: e2e 2/2 (${{ matrix.os }})
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

@@ -26,9 +26,9 @@ const start = (args: string[]): ChildProcess => {
   return c
 }
 /** A program whose command line holds `folder`'s name: its script is in it. */
-const ours = (folder: string): ChildProcess => {
+const ours = (folder: string, code = LOOP): ChildProcess => {
   const script = join(folder, 'loop.mjs')
-  writeFileSync(script, LOOP)
+  writeFileSync(script, code)
   return start([script])
 }
 const standIn = (): ChildProcess => start(['-e', LOOP])
@@ -103,18 +103,26 @@ describe("a launch's clean-up", () => {
     expect(await endOf(main, 10_000)).toBe('ended')
   })
 
-  test('ends a main that stops answering before its window shows', async () => {
+  // Playwright's wrapper: `ended` while main still runs, or `running`.
+  test.each([
+    ['its process ID', 'ended', /^the app's main did not give its process ID within \d+ ms$/],
+    ['its window shows', 'running', /^the app's window did not show within \d+ ms$/],
+  ])('ends a main that stops answering before %s, its wrapper %s', async (before, wrapperIs, message) => {
     const dir = harnessFolder()
-    const main = ours(dir)
-    await listed(main)
+    // It ignores SIGTERM, as a frozen main does.
+    const main = ours(dir, `process.on('SIGTERM', () => {})\n${LOOP}`)
+    const other = standIn()
+    const wrapper = wrapperIs === 'running' ? standIn() : undefined
+    await listed(main, other)
     const silent = new Promise(() => {})
     const asked = vi.fn()
-    // The page is there and main's ID was read, then main answers nothing: no window read, and no quit.
+    // The page is there, then main answers nothing more: not the read at `before`, and no quit.
     launch.mockResolvedValue({
       ...fakeApp(main.pid!, shownWindow),
+      ...(wrapper && { process: () => wrapper }),
       close: () => silent,
       evaluate: (read: () => unknown) => {
-        if (read.length === 0) return Promise.resolve(main.pid)
+        if (read.length === 0 && before !== 'its process ID') return Promise.resolve(main.pid)
         asked()
         return silent
       },
@@ -126,11 +134,13 @@ describe("a launch's clean-up", () => {
       while (asked.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
       await vi.advanceTimersByTimeAsync(LAUNCH_MS + 60_000)
       vi.useRealTimers()
-      expect(await Promise.race([failed, new Promise((r) => setTimeout(() => r('still pending'), 5_000))])).toMatch(/^the app's window did not show within \d+ ms$/)
+      expect(await Promise.race([failed, new Promise((r) => setTimeout(() => r('still pending'), 5_000))])).toMatch(message)
     } finally {
       vi.useRealTimers()
     }
     expect(await endOf(main, 10_000)).toBe('ended')
+    if (wrapper) expect(await endOf(wrapper, 10_000)).toBe('ended')
+    expect(await endOf(other, 1_000)).toBe('running')
   })
 
   test("a packaged main gets the folder's name in its command line", async () => {

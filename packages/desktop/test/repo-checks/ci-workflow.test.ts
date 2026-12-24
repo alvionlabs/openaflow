@@ -11,15 +11,19 @@ const read = (name: string) => {
 }
 
 type Step = { name?: string; uses?: string; run?: string; if?: string; shell?: string; 'working-directory'?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
-type Job = { name?: string; 'runs-on'?: string; strategy?: { 'fail-fast'?: boolean; matrix?: Record<string, unknown> }; steps?: Step[] }
-type Workflow = { on?: Record<string, { branches?: string[] } | null>; concurrency?: { group?: string; 'cancel-in-progress'?: boolean }; jobs?: Record<string, Job> }
+type Job = { name?: string; if?: string; permissions?: unknown; 'runs-on'?: string; strategy?: { 'fail-fast'?: boolean; matrix?: Record<string, unknown> }; steps?: Step[] }
+type Workflow = { on?: Record<string, { branches?: string[] } | null>; permissions?: Record<string, string>; concurrency?: { group?: string; 'cancel-in-progress'?: boolean }; jobs?: Record<string, Job> }
 
 const ci = () => parse(read('pod-ci.yml')) as Workflow
 
-// CI runs once a merge is on main, never on a PR: agents and the reviewer test locally before the merge
-// (pod-docs/decisions.md, 2026-12-23). A newer push to main cancels the older run.
+// A PR into main runs the fast checks, and a push to main runs everything (pod-docs/decisions/ci.md, Decision 6).
+// A newer run cancels the older one of the same PR, or of main: github.ref differs between each of them. PRs from forks
+// run it too, so never pull_request_target, no secret, and a read-only token.
 const expectTriggers = (flow: Workflow) => {
-  expect(flow.on).toEqual({ push: { branches: ['main'] } })
+  expect(flow.on).toEqual({ pull_request: { branches: ['main'] }, push: { branches: ['main'] } })
+  expect(flow.permissions).toEqual({ contents: 'read' })
+  for (const [name, job] of Object.entries(flow.jobs ?? {})) expect(job, name).not.toHaveProperty('permissions')
+  expect(read('pod-ci.yml')).not.toMatch(/secrets\./)
   expect(flow.concurrency).toEqual({ group: 'pod-ci-${{ github.ref }}', 'cancel-in-progress': true })
 }
 
@@ -63,6 +67,8 @@ describe('pod-ci.yml', () => {
     const flow = ci()
     expectTriggers(flow)
     const job = flow.jobs?.unit
+    // On a PR and on main.
+    expect(job?.if).toBeUndefined()
     expect(job?.name).toBe('unit (${{ matrix.os }})')
     expect(job?.['runs-on']).toBe('${{ matrix.os }}')
     expect(job?.strategy?.['fail-fast']).toBe(false)
@@ -103,6 +109,8 @@ describe('pod-ci.yml', () => {
     const flow = ci()
     expectTriggers(flow)
     const job = flow.jobs?.[half]
+    // On main only: a PR doesn't wait for the desktop tests.
+    expect(job?.if).toBe("github.event_name == 'push'")
     expect(job?.name).toBe(`e2e ${half.slice(-1)}/2 (\${{ matrix.os }})`)
     expect(job?.['runs-on']).toBe('${{ matrix.os }}')
     expect(job?.strategy?.['fail-fast']).toBe(false)
