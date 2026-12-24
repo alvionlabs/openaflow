@@ -86,7 +86,7 @@ flowchart TD
 - A status with no tint (`s-run`, `s-idle`) still needs its entry in each `tone` map of `UrgentBanner.tsx`. The pill then mixes from `--muted-foreground`.
 - Change a width switch only after you measure again with the worst case: `Needs you`, `+99 more` and a long title and run name.
 - Stacked is the base, so its classes have no container size. The one-line classes are in both `counted` sets.
-- Don't reuse `Notice` (`RunsScreen.tsx`): that is the error notice.
+- Don't reuse `Notice` (`Notice.tsx`): that is the error notice.
 - The focus target is a hash, not a flag. Set it only when `opensHere(e)` is true. A boolean set on every click let a Ctrl+click steal focus on the next run change (review round 1).
 - The selected run is matched by `hashFor`, not object identity.
 - The label-to-arrow gap comes from the stock `Button`'s `data-icon="inline-end"` spacing, and every trailing-icon button shares it.

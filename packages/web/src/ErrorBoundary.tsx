@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { nextBoundaryState, RENDER_FAILED, type BoundaryState } from './error-boundary.ts'
-import { MainColumn, Notice } from './screens/runs/RunsScreen.tsx'
+import { MainColumn } from './screens/runs/MainColumn.tsx'
+import { Notice } from './screens/runs/Notice.tsx'
 
 type Props = { resetKey: unknown; children: ReactNode }
 

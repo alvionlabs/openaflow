@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
-import { cva } from 'class-variance-authority'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
@@ -18,7 +17,8 @@ import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
 import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { RunFlow } from './flow/RunFlow.tsx'
-import { Chip } from './Chip.tsx'
+import { MainColumn } from './MainColumn.tsx'
+import { Notice } from './Notice.tsx'
 import { elsewhere } from './header/elsewhere.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
@@ -60,7 +60,7 @@ import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, runChip, tabPress, type Banner } from './runs-view.ts'
+import { banners, connectionStatus, runChip, tabPress } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -95,31 +95,6 @@ function pageStorage(): TabStorage | undefined {
 }
 
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
-
-// The column's most, 1120 px or 720 px, plus its 48 px on each side. The main element is the container for its content,
-// and an element can't query itself, so its own padding follows the window (`app`).
-const mainVariants = cva(
-  '@container/main col-start-2 row-start-1 mx-auto grid w-full min-w-0 grid-cols-1 content-start px-12 pt-12 pb-16 @max-3xl/app:col-start-1 @max-3xl/app:row-start-2 @max-3xl/app:px-5 @max-3xl/app:pt-6 @max-3xl/app:pb-10 @max-md/app:px-4 @max-md/app:pt-5',
-  { variants: { size: { run: 'max-w-304', board: '', settings: 'max-w-204' } } }
-)
-
-/**
- * The main column, centered in the space beside the sidebar. `run`: 1120 px of content, as wide as the run flow needs,
- * so every part has the same edges. `board`: the whole width. `settings`: 720 px. It sits in an `@container/app`.
- */
-export function MainColumn({ size, ...props }: Omit<ComponentProps<'main'>, 'className'> & { size: 'run' | 'board' | 'settings' }) {
-  return <main {...props} className={mainVariants({ size })} />
-}
-
-/** One line on what is wrong: a dot and a word name it, and the frame stays plain. */
-export function Notice({ notice, role }: { notice: Banner; role: 'status' | 'alert' }) {
-  return (
-    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-sm border bg-card px-4 py-2 text-[0.8125rem] text-foreground" data-tone={notice.chip.cls} role={role}>
-      <Chip chip={notice.chip} />
-      <span className="min-w-0 grow basis-64">{notice.text}</span>
-    </p>
-  )
-}
 
 /**
  * Screen 1: a sidebar as high as the window (the title, the runs, and Add repo) beside one main column: the run header,
