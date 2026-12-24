@@ -10,3 +10,9 @@ Read `DESIGN.md` before any UI change. It holds all design rules.
 
 - Users run the desktop app (`packages/desktop`). You can't see its window.
 - To see and test the UI, run the browser version: `pnpm dev`, or `pnpm start` after `pnpm build`. Set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to a test folder first, and give `pnpm start` its own `OPENAFLOW_API_PORT`. Without them it uses the user's real config folder.
+
+## Tests
+
+- Extend or replace an existing test before you add one. Add a new test only for behavior that a user would notice, or that could lose data or break security.
+- Don't test exact wording or styling unless a wrong value breaks something.
+- These rules limit how many tests you write, also where a workflow asks for one test per edge case. They never allow a change with no test for its main behavior.
