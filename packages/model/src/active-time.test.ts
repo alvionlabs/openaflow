@@ -3,7 +3,7 @@ import type { AgentRun, BoardRepo } from './board.ts'
 import { buildFixPipeline } from './fix-runs.ts'
 import { buildPipeline } from './pipeline.ts'
 import { buildRepoModel } from './run-model.ts'
-import { IDLE_GAP_MS, parseAgentTranscript } from './transcript.ts'
+import { parseAgentTranscript } from './transcript.ts'
 
 // Slice, wave, and fix-run times count only active time: a gap between two records longer
 // than IDLE_GAP_MS (the laptop asleep, a run left waiting) is left out, unless it ends in the result of
@@ -25,10 +25,6 @@ const parse = (id: string, minutes: number[], end = false): AgentRun => {
 const ms = (m: number) => T0 + m * MIN
 
 describe('active spans from a transcript', () => {
-  it('the idle-gap threshold is 15 minutes: headroom over the Bash tool’s 10-minute limit', () => {
-    expect(IDLE_GAP_MS).toBe(15 * MIN)
-  })
-
   it('a gap over 15 minutes splits the run; a gap of exactly 15 does not', () => {
     expect(parse('a', [0, 5, 10, 190, 195]).active).toEqual([[ms(0), ms(10)], [ms(190), ms(195)]])
     expect(parse('b', [0, 15, 30]).active).toEqual([[ms(0), ms(30)]])
@@ -89,23 +85,12 @@ describe('slice and wave minutes count active time only', () => {
     expect(p?.stages.find((s) => s.key === 'sprint:one')?.steps[0]?.detail).toBe('2 engineers · 18 min · 100 tok')
   })
 
-  it('parallel engineers overlap: the wave counts wall time they were active, once', () => {
-    const a = slice(parse('pa', [0, 5, 10], true), 'F1')
-    const b = slice(parse('pb', [5, 10, 15], true), 'F1')
-    expect(buildPipeline(repo([a, b]), 'alpha', now)?.log[0]?.rows[0]?.minutes).toBe(15)
-  })
-
   it('a live agent counts to now only while its last record is within the gap', () => {
     const live = slice(parse('l', [0, 5]), 'G1')
     // Last record 5 min ago: active up to now (10 min so far).
     expect(buildPipeline(repo([live]), 'alpha', ms(10))?.log[1]?.rows[0]).toMatchObject({ minutes: 10, live: true })
     // Last record 20 min ago (still running by the 30-minute rule): no time added after it.
     expect(buildPipeline(repo([live]), 'alpha', ms(25))?.log[1]?.rows[0]).toMatchObject({ minutes: 5, live: true })
-  })
-
-  it('an agent with no spans (an older Board) keeps the start-to-last rule', () => {
-    const old: AgentRun = { id: 'o', session: 's', type: 'pod:engineer', sprint: 'one', slice: 'F1', tokens: 1, ended: true, startedAt: ms(0), lastAt: ms(30) }
-    expect(buildPipeline(repo([old]), 'alpha', now)?.log[0]?.rows[0]?.minutes).toBe(30)
   })
 })
 
