@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { BoardRepo } from '@openaflow/model'
 import { hashFor } from '../../selection.ts'
 import { Eyebrow } from '../../components/Eyebrow.tsx'
 import { Status } from '../../components/Status.tsx'
 import { Toggle } from '../../components/ui/Toggle.tsx'
 import { EngineerView } from '../engineer/EngineerView.tsx'
-import { buildWaveBoard, cardChip, engineerFor, filterState, type FilterState } from './board-view.ts'
-import { edgePath } from './geometry.ts'
+import { buildWaveBoard, cardChip, engineerFor, filterState, type Edge, type FilterState } from './board-view.ts'
+import { edgePath, type Box } from './geometry.ts'
 import { SliceCard } from './SliceCard.tsx'
+import { useDrawnEdges, type EdgePaths } from './use-drawn-edges.ts'
 import '../../theme/plain/connectors.css'
 
 type Props = { repo: BoardRepo; plan: string; slice?: string; now: number }
-type DrawnEdge = { key: string; d: string; critical: boolean }
+
+const boardRoute = (_edge: Edge, from: Box, to: Box, origin: Box): EdgePaths => ({ path: edgePath(from, to, origin) })
 
 export function WaveBoard({ repo, plan, slice, now }: Props) {
   const board = useMemo(() => buildWaveBoard(repo, plan, now), [repo, plan, now])
@@ -19,41 +21,9 @@ export function WaveBoard({ repo, plan, slice, now }: Props) {
   const [picked, setPicked] = useState<FilterState>()
   const filters = filterState.forSprint(picked, boardKey)
 
-  const frameRef = useRef<HTMLDivElement>(null)
-  const cardRefs = useRef(new Map<string, HTMLElement>())
-  const [drawn, setDrawn] = useState<DrawnEdge[]>([])
-  const [size, setSize] = useState({ w: 0, h: 0 })
-
-  const draw = useCallback(() => {
-    const el = frameRef.current
-    if (!el || !board) return
-    const origin = el.getBoundingClientRect()
-    const next: DrawnEdge[] = []
-    for (const e of board.edges) {
-      const a = cardRefs.current.get(e.from)?.getBoundingClientRect()
-      const b = cardRefs.current.get(e.to)?.getBoundingClientRect()
-      if (a && b) next.push({ key: `${e.from}>${e.to}`, d: edgePath(a, b, origin), critical: e.critical })
-    }
-    // Critical edges go last, so they sit on top where edges cross.
-    next.sort((x, y) => Number(x.critical) - Number(y.critical))
-    setDrawn(next)
-    setSize({ w: origin.width, h: origin.height })
-  }, [board])
-
-  useLayoutEffect(() => {
-    draw()
-    const el = frameRef.current
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => draw())
-    if (el) observer?.observe(el)
-    window.addEventListener('resize', draw)
-    let live = true
-    void document.fonts?.ready.then(() => live && draw())
-    return () => {
-      live = false
-      observer?.disconnect()
-      window.removeEventListener('resize', draw)
-    }
-  }, [draw])
+  // Critical edges go last, so they sit on top where edges cross.
+  const edges = useMemo(() => [...(board?.edges ?? [])].sort((x, y) => Number(x.critical) - Number(y.critical)), [board])
+  const { frameRef, nodeRef, drawn, size } = useDrawnEdges(edges, boardRoute)
 
   const openCard = board?.columns.flatMap((c) => c.cards).find((c) => c.code === slice)
   const engineer = openCard && board?.sprint !== undefined ? engineerFor(repo, plan, board.sprint, openCard.code) : undefined
@@ -106,7 +76,7 @@ export function WaveBoard({ repo, plan, slice, now }: Props) {
         <div className="relative grid min-w-min auto-cols-[minmax(13.75rem,1fr)] grid-flow-col gap-10 px-1 pt-1.5 pb-2.5" ref={frameRef}>
           <svg data-slot="board-edges" className="pointer-events-none absolute inset-0 z-0 overflow-visible" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
             {drawn.map((e) => (
-              <path key={e.key} d={e.d} data-critical={e.critical ? '' : undefined} />
+              <path key={e.key} d={e.path} data-critical={e.critical ? '' : undefined} />
             ))}
           </svg>
           {board.columns.map((col) => (
@@ -118,10 +88,7 @@ export function WaveBoard({ repo, plan, slice, now }: Props) {
               {col.cards.map((c) => (
                 <SliceCard
                   key={c.code}
-                  ref={(el) => {
-                    if (el) cardRefs.current.set(c.code, el)
-                    else cardRefs.current.delete(c.code)
-                  }}
+                  ref={nodeRef(c.code)}
                   card={c}
                   open={c.code === slice}
                   dim={filterState.isDimmed(filters, c)}
