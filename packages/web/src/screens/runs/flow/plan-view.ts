@@ -1,5 +1,5 @@
-// The run's flow (columns of step cards), its fold line for phones, and the run header (title, meta
-// line, progress strip, `Wave N of M`), from the model's flow. Pure; the Flow and the header only render these.
+// The run flow (stages of step cards), its flow summary for a narrow main column, and the run header (title, meta
+// line, progress strip, `Wave N of M`), from the model's flow. Pure; RunFlow and RunHeader only render these.
 
 import { buildFlow, fixRunAgents, isPlanAgent, oneOffKind, runName, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
 
@@ -10,12 +10,12 @@ export type Segment = 'done' | 'current' | 'rest'
 /** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; empty for a repo row, whose title is the repo. */
 export type RunHeader = { title: string; meta: string; segments: Segment[]; wave?: string }
 
-/** The SVG mark of each state (Flow.tsx maps each to a Lucide icon). */
+/** The SVG mark of each state (RunFlow.tsx maps each to a Lucide icon). */
 export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
-/** `optional`: a step that only runs if an earlier one fails (Fix pass); the line into it is dashed. */
+/** `optional`: a step that only runs if an earlier one fails (Fix pass); the edges into and out of it are dashed. */
 export type FlowStep = { key: string; label: string; detail: string; state: StepState; word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
-export type FlowColumn = { key: string; caption: string; steps: FlowStep[] }
-export type FoldLine = { label: string; detail: string; mark: FlowMark; word: string; state: StepState }
+export type FlowStage = { key: string; caption: string; steps: FlowStep[] }
+export type FlowSummary = { label: string; detail: string; mark: FlowMark; word: string; state: StepState }
 
 const WORDS: Record<StepState, string> = {
   done: 'done',
@@ -43,7 +43,7 @@ const DETOURS: Record<string, string> = { 'check:fix': 'check:review', 'build:fi
 const UNSEEN = new Set<StepState>(['unknown', 'skipped'])
 
 /** One column per stage that has steps, in flow order; each step with its mark, word, and look. */
-export function flowColumns(stages: Stage[]): FlowColumn[] {
+export function flowStages(stages: Stage[]): FlowStage[] {
   return stages
     .filter((stage) => stage.steps.length > 0)
     .map((stage) => ({
@@ -69,8 +69,8 @@ function currentIndex(states: StepState[]): number {
   return active >= 0 ? active : states.indexOf('wait')
 }
 
-/** The phone's one-line flow: the current step, else the last step (everything done). */
-export function foldLine(columns: FlowColumn[]): FoldLine | undefined {
+/** The flow summary: the current step, else the last step (everything done). */
+export function flowSummary(columns: FlowStage[]): FlowSummary | undefined {
   const steps = columns.flatMap((c) => c.steps)
   const step = steps[currentIndex(steps.map((s) => s.state))] ?? steps.at(-1)
   return step && { label: step.label, detail: step.detail, mark: step.mark, word: step.word, state: step.state }
@@ -208,8 +208,8 @@ export function startedAgo(at: number, now: number): string {
   return `${days} ${days === 1 ? 'day' : 'days'} ago`
 }
 
-/** One connector of the flow's path, between two steps by key. `back` runs to an earlier column. */
-export type FlowEdge = { from: string; to: string; kind: 'down' | 'across' | 'back'; walked: boolean; dashed: boolean }
+/** One edge of the flow's path, between two steps by key. `back` runs to an earlier column. `optional`: into or out of an optional step. */
+export type FlowEdge = { from: string; to: string; kind: 'down' | 'across' | 'back'; walked: boolean; optional: boolean }
 
 /** States that show a step actually ran. */
 const RAN = new Set<StepState>(['done', 'live', 'you', 'blocked'])
@@ -221,7 +221,7 @@ const RAN = new Set<StepState>(['done', 'live', 'you', 'blocked'])
  * Walked (drawn in the text color): the main path up to and into the current step (all of it when none is
  * current; only up to the review step while the fix pass runs); a detour only once its step ran.
  */
-export function flowEdges(columns: FlowColumn[]): FlowEdge[] {
+export function flowEdges(columns: FlowStage[]): FlowEdge[] {
   const all = columns.flatMap((c, col) => c.steps.map((s) => ({ s, col })))
   type At = (typeof all)[number]
   const kind = (a: At, b: At): FlowEdge['kind'] => (a.col === b.col ? 'down' : a.col < b.col ? 'across' : 'back')
@@ -235,14 +235,14 @@ export function flowEdges(columns: FlowColumn[]): FlowEdge[] {
     if (at >= 0) reached = Math.min(reached, at)
   }
 
-  const edges: FlowEdge[] = main.slice(1).map((b, i) => ({ from: main[i]!.s.key, to: b.s.key, kind: kind(main[i]!, b), walked: i + 1 <= reached, dashed: false }))
+  const edges: FlowEdge[] = main.slice(1).map((b, i) => ({ from: main[i]!.s.key, to: b.s.key, kind: kind(main[i]!, b), walked: i + 1 <= reached, optional: false }))
   for (const o of all.filter((x) => x.s.optional)) {
     const at = branchOf(o)
     const from = main[at]
     const next = main[at + 1]
     if (!from || !next) continue
-    edges.push({ from: from.s.key, to: o.s.key, kind: kind(from, o), walked: RAN.has(o.s.state), dashed: true })
-    edges.push({ from: o.s.key, to: next.s.key, kind: kind(o, next), walked: o.s.state === 'done' && at + 1 <= reached, dashed: true })
+    edges.push({ from: from.s.key, to: o.s.key, kind: kind(from, o), walked: RAN.has(o.s.state), optional: true })
+    edges.push({ from: o.s.key, to: next.s.key, kind: kind(o, next), walked: o.s.state === 'done' && at + 1 <= reached, optional: true })
   }
   return edges
 }

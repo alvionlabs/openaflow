@@ -1,8 +1,8 @@
 /*
- * The lines between the flow's steps (screens/runs/flow/Flow.tsx draws the paths): quiet lines, the part you walked in
- * the text color, and the line into an optional step dashed.
+ * The edges of the run flow (screens/runs/flow/RunFlow.tsx draws the paths): quiet lines, the walked edges in the text
+ * color, and the optional edges dashed.
  */
-[data-slot="flow-lines"] path {
+[data-slot="flow-edges"] path {
   fill: none;
   stroke: var(--line);
   stroke-width: 1.5;
@@ -10,11 +10,11 @@
   stroke-linejoin: round;
 }
 
-[data-slot="flow-lines"] path[data-walked] {
+[data-slot="flow-edges"] path[data-walked] {
   stroke: var(--foreground);
 }
 
-[data-slot="flow-lines"] path[data-dashed] {
+[data-slot="flow-edges"] path[data-optional] {
   stroke-dasharray: 4 4;
 }
 

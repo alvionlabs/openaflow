@@ -18,13 +18,13 @@ The human approved the new code names on 2026-12-23. The code doesn't have them 
 | Progress strip | One segment for each step, in the run header | inline in `RunHeader` | |
 | Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` | `AutoContinueButton` |
 | Header menu | The ⋯ menu in the run header | `HeaderMenu` | `BarMenu` |
-| Run flow | The diagram of a run: steps joined by edges | `RunFlow` | `Flow` |
-| Stage | One column of the run flow | `FlowStage` | `FlowColumn` |
+| Run flow | The diagram of a run: steps joined by edges | `RunFlow` | |
+| Stage | One column of the run flow | `FlowStage` | |
 | Step | One node of the run flow | `FlowStep` | |
 | Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `DrawnEdge` | `Line` (two types) |
 | Walked edge | An edge on the path the run has taken | `walked` | |
-| Optional edge | An edge into or out of an optional step | `optional` | `dashed` |
-| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` | `FoldLine`, `foldLine` |
+| Optional edge | An edge into or out of an optional step | `optional` | |
+| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` | |
 | Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` | |
 | Wave board | The slices of a sprint and their dependencies | `WaveBoard` | `BoardScreen` |
 | Wave column | The slices of one wave | `WaveColumn` | `Column` |
@@ -81,7 +81,7 @@ A layout follows a named container, not the window, because the sidebar resizes 
 - An element can't query itself. So the padding of the main column reads `app`, not `main`.
 - Put a container on a block that stretches, or give it a width. A container that takes its width from its content collapses to 0.
 - A dialog renders outside `app` and `main`, so it can't use them.
-- When code needs the same switch as the classes, measure the same container with a `ResizeObserver` (`Flow.tsx`, `ViewerScreen.tsx`). Keep the number beside the classes.
+- When code needs the same switch as the classes, measure the same container with a `ResizeObserver` (`RunFlow.tsx`, `ViewerScreen.tsx`). Keep the number beside the classes.
 
 The reason for each size is in `decisions.md`: [the run screen](pod-docs/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults) and [the other screens](pod-docs/decisions.md#2026-12-22--the-other-screens-on-classes-and-the-end-of-the-old-layer-human-with-agent-defaults).
 

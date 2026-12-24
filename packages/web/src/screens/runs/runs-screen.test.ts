@@ -665,9 +665,9 @@ describe('sibling keys', () => {
   it('the flow and the Next step card never share a key', () => {
     const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     const keyOf = (tag: string) => new RegExp(`<${tag} key={([^}]+}?)}`).exec(src)?.[1]
-    expect(keyOf('Flow')).toBeDefined()
+    expect(keyOf('RunFlow')).toBeDefined()
     expect(keyOf('NextStepCard')).toBeDefined()
-    expect(keyOf('Flow')).not.toBe(keyOf('NextStepCard'))
+    expect(keyOf('RunFlow')).not.toBe(keyOf('NextStepCard'))
   })
 })
 

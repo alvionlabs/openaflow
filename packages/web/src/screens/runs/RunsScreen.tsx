@@ -17,7 +17,7 @@ import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueButton } from './repo-actions/AutoContinueButton.tsx'
 import { BarMenu } from './header/BarMenu.tsx'
-import { Flow } from './flow/Flow.tsx'
+import { RunFlow } from './flow/RunFlow.tsx'
 import { Chip } from './Chip.tsx'
 import { elsewhere } from './header/elsewhere.ts'
 import { FilesTab } from './files/FilesTab.tsx'
@@ -417,7 +417,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 {header && (
                   <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
-                <Flow key={`flow:${runKey}`} stages={stages} />
+                <RunFlow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
