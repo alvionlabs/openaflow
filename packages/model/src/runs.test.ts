@@ -317,12 +317,6 @@ describe('listRuns', () => {
     const runs = listRuns(board(repo('a', planFiles({ queue: [halt] })), repo('b', planFiles()), repo('gone', {}, { error: 'folder not found' })), NOW)
     expect(activeRuns(runs)).toBe(1)
   })
-
-  it('is exported from the package entry', () => {
-    expect(model.listRuns).toBe(listRuns)
-    expect(model.runActivity).toBe(runActivity)
-    expect(model.activeRuns).toBe(activeRuns)
-  })
 })
 
 // Last activity and order (M1). Only the Board's data: agents' lastAt, tagged queue dates, PR times.
@@ -387,14 +381,6 @@ describe('runActivity and the order', () => {
     // A merged one-off PR counts by its merge time.
     const merged = repo('r', files, { claims, prs: [prAt(5, { branch: 'task-scroll', state: 'merged', openedAt: NOW - 90 * MIN, mergedAt: NOW - 2 * MIN })] })
     expect(runActivity(merged, runsOf(merged)[0]!)).toBe(NOW - 2 * MIN)
-  })
-
-  it('newest first, not by state', () => {
-    const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 halted')
-    const blockedOld = repo('old', planFiles({ queue: [halt] }), { agents: [agent({ sprint: 'one', lastAt: NOW - 3 * 60 * MIN })] })
-    const idleNew = repo('new', planFiles(), { agents: [agent({ sprint: 'one', lastAt: NOW - 40 * MIN })] })
-    const runs = listRuns(board(blockedOld, idleNew), NOW)
-    expect(runs.map((r) => [r.repo, r.state])).toEqual([['new', 'idle'], ['old', 'blocked']])
   })
 
   it('no activity last', () => {

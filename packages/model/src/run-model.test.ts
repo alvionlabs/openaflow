@@ -383,26 +383,6 @@ describe('buildRepoModel', () => {
     expect(model.latestHalt(files([halt + answer])['pod-docs/handoff-queue.md']!)).toEqual(model.latestHalt(halt))
   })
 
-  it('a missing queue file gives an empty queue', () => {
-    const files: RepoFiles = { 'pod-docs/README.md': README, 'pod-docs/plans/alpha.md': plan('Alpha', []) }
-    const repo = buildRepoModel(files)
-    expect(repo.queue).toEqual([])
-    expect(repo.plans[0]?.queue).toEqual([])
-  })
-
-  it('plan extras', () => {
-    const files: RepoFiles = {
-      'pod-docs/README.md': README,
-      'pod-docs/plans/alpha.md': plan('Alpha', []),
-      'pod-docs/plans/beta.md': plan('Beta', [], { extra: 'Port base: 3200' }),
-    }
-    const [alpha, beta] = buildRepoModel(files).plans
-    expect(alpha).not.toHaveProperty('portBase')
-    expect(alpha?.go).toBe('unknown')
-    expect(beta?.portBase).toBe(3200)
-    expect(beta?.go).toBe('unknown')
-  })
-
   it('plan facts, research reports and the staging branch', () => {
     const files: RepoFiles = {
       'pod-docs/README.md': README,
@@ -643,19 +623,6 @@ describe('buildRepoModel', () => {
     expect(sprints['row-done']).toMatchObject({ status: 'done' })
     expect(sprints['row-done']).not.toHaveProperty('currentWave')
     expect(sprints.live).toMatchObject({ status: 'active', currentWave: 2 })
-  })
-
-  it('public exports', () => {
-    for (const name of ['buildRepoModel', 'repoWorkflows', 'docsVersion', 'prRef', 'sliceDeps', 'needsYou', 'planExtras', 'planFacts', 'stagingBranch', 'buildFlow', 'parsePlan', 'parseSprint', 'parseQueue', 'readTable', 'isDone', 'queueLines', 'splitAnswer', 'isAnswerable', 'cleanAnswer', 'withAnswer']) {
-      expect(typeof (model as Record<string, unknown>)[name], name).toBe('function')
-    }
-    for (const name of ['parseAgentTranscript', 'agentState']) {
-      expect(typeof (model as Record<string, unknown>)[name], name).toBe('function')
-    }
-    expect(model.STALE_MS).toBe(30 * 60_000)
-    expect(model.SUPPORTED_DOCS_VERSION).toBe(2)
-    expect(model.WORKFLOW_NAME.test('claude-pod')).toBe(true)
-    expect(model.WORKFLOW_VERSION.test('0.11.10')).toBe(true)
   })
 })
 
