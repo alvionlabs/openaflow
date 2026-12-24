@@ -34,7 +34,7 @@ function leavesPipes(ms: number): { program: string; args: string[] } {
 
 describe('run', () => {
   test('a time limit after the child exited signals nothing', async () => {
-    const { program, args } = leavesPipes(4_000)
+    const { program, args } = leavesPipes(2_000)
     const started = Date.now()
     const ran = await run(program, args, { cwd: dir, env, timeoutMs: 1_500, kill: (pid) => void ended.push(pid) })
     // The grandchild held the pipes past the limit, so the limit had its chance to fire.

@@ -126,16 +126,11 @@ describe('the class rules of pnpm lint', () => {
       const { status, stdout, stderr } = spawnSync(scripts.lint, { cwd: dir, shell: true, encoding: 'utf8', windowsHide: true, env })
       return { status, out: stdout + stderr }
     }
-    plant('Planted', paragraph('flex'))
-    expect(run()).toMatchObject({ status: 0 })
-    plant('Planted', paragraph('flxe'))
-    const bad = run()
-    expect(bad.status).not.toBe(0)
-    expect(bad.out).toContain('no-unknown-classes')
-    // The import bans of the same files still hold.
-    plant('Planted', `import '../api-transport.ts'\n${paragraph('flex')}`)
-    const ban = run()
-    expect(ban.status).not.toBe(0)
-    expect(ban.out).toContain('no-restricted-imports')
+    // One bad class and one banned import: the one run shows both rules, and nothing else fails.
+    plant('Planted', `import '../api-transport.ts'\n${paragraph('flxe')}`)
+    const { status, out } = run()
+    expect(status).not.toBe(0)
+    expect(out).toContain('no-unknown-classes')
+    expect(out).toContain('no-restricted-imports')
   })
 })

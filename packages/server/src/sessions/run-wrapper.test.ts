@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { applyPlan, createRunWrapper, resolveProgram, SCOPE_PROBE_MS, scopeProbe, wrapStart, type ScopeProbe, type WrapperPlan } from './run-wrapper.ts'
 import { UUID_V4 } from './session-command.ts'
+
+// In a hook, not in the test: a test that times out never reaches its own `finally`.
+afterEach(() => vi.useRealTimers())
 
 const WIN = process.platform === 'win32'
 const MARKER = '0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d'
@@ -148,13 +151,22 @@ describe('wrapper and probe', () => {
       }
     }, 10_000)
 
+    // The program is real, and the clock is fake.
     test('the default limit is 5 s', async () => {
       const dir = fakeTools(root, 'hang-default', { systemdRun: `exec ${sys('sleep')} 30` })
-      const started = Date.now()
-      const { p } = await probe(dir)
-      const took = Date.now() - started
-      expect(took).toBeGreaterThanOrEqual(4900)
-      expect(took).toBeLessThan(8000)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let answered = false
+      const answer = probe(dir).finally(() => (answered = true))
+      // `Date` is real here, so this ends on a program that never starts.
+      const end = Date.now() + 10_000
+      while (runs(dir).length === 0 && Date.now() < end) await new Promise((r) => setImmediate(r))
+      expect(runs(dir)).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(4_999)
+      await new Promise((r) => setImmediate(r))
+      expect(answered).toBe(false)
+      expect(alive(runs(dir)[0]!)).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
+      const { p } = await answer
       expect(p).toEqual({ on: false, reason: 'no answer in 5 s' })
     }, 15_000)
 
