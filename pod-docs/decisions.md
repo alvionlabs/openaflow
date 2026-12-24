@@ -734,6 +734,11 @@ Context: plan `default-workflow`, sorted at plan complete.
 Decision: A set-up repo whose docs are newer than version 2 gets no New session and reads "… Update OpenAFlow to read them.", because the app's older `pod` could damage them.
 Consequences: the value in use stays until you change it.
 
+## 2026-11-25 — The terminal is the fallback; users answer Claude from the board (human)
+Context: in the real-`claude` test after plan `default-workflow`, every question `claude` asked (the plan interview's choices, the trust prompt, permission prompts) showed only in the Terminal tab. That made the terminal the main place to work, which is not the product: if users must live in the terminal, they don't need the app.
+Decision: users answer `claude`'s questions on the board, as cards with buttons, and the app types the answer into the hosted terminal. The Terminal tab stays as the fallback, for free-form chat and any prompt the hooks can't read. This updates the 2026-11-11 terminal-host direction, where the terminal was an extra tab beside the Workflow view.
+Consequences: the `automatic-input` plan widens from auto-typing `continue` to answering every `claude` question from the board, using the hook events the app already gets and the same send path. It is the next big feature, after the staging PR #169 merges.
+
 ## 2026-12-07 — Glossary box in feature docs (human)
 Context: the "Words on this page" box in `docs/features/terminal-heartbeat.html`; options drawn in `pod-docs/design-drafts/glossary-box-choices.html`.
 Decision: two columns, with a thin rule line and 9 px of space between terms (option b), so each term reads as one unit.
@@ -929,3 +934,8 @@ _Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For 
 - **Rejected:** nothing on PRs; everything on PRs.
 - **Replaces:** the "never on a PR" part of [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human).
 - **Full record:** [decisions/ci.md](decisions/ci.md), Decision 6.
+
+## 2026-12-23 — The app uses the brand logo (human)
+Context: the app still had its placeholder icon and a triangle in the sidebar, and the Linux app had Electron's default icon.
+Decision: all logos come from the `alvionlabs/brand` repo. The sidebar shows `logo-small.svg` at 20 px, in the text color. `icon-512.png` stays the source of every app and tray icon. The sidebar's lost status is `retrying`, so it fits beside the logo at the default width; the banner still says `lost · retrying`.
+Options not chosen: `lost · retrying` in the sidebar (it wraps under the logo and moves the list down); a smaller logo (the brand rules allow no less than 20 px).
