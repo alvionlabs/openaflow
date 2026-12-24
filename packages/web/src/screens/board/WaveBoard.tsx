@@ -14,7 +14,7 @@ import { edgePath } from './geometry.ts'
 import '../../theme/plain/connectors.css'
 
 type Props = { repo: BoardRepo; plan: string; slice?: string; now: number }
-type Line = { key: string; d: string; critical: boolean }
+type DrawnEdge = { key: string; d: string; critical: boolean }
 
 // One edge only, so the open card's border and fill win over the critical path's, and hover shows on a plain card alone.
 // Muted text is too faint on the open card's fill in light, so its status takes the text color.
@@ -29,7 +29,7 @@ const cardVariants = cva('grid min-w-0 cursor-pointer gap-1.5 rounded-md border 
   },
 })
 
-export function BoardScreen({ repo, plan, slice, now }: Props) {
+export function WaveBoard({ repo, plan, slice, now }: Props) {
   const board = useMemo(() => buildWaveBoard(repo, plan, now), [repo, plan, now])
   const boardKey = `${repo.id}/${plan}/${board?.sprint ?? ''}`
   const [picked, setPicked] = useState<FilterState>()
@@ -37,22 +37,22 @@ export function BoardScreen({ repo, plan, slice, now }: Props) {
 
   const frameRef = useRef<HTMLDivElement>(null)
   const cardRefs = useRef(new Map<string, HTMLElement>())
-  const [lines, setLines] = useState<Line[]>([])
+  const [drawn, setDrawn] = useState<DrawnEdge[]>([])
   const [size, setSize] = useState({ w: 0, h: 0 })
 
   const draw = useCallback(() => {
     const el = frameRef.current
     if (!el || !board) return
     const origin = el.getBoundingClientRect()
-    const next: Line[] = []
+    const next: DrawnEdge[] = []
     for (const e of board.edges) {
       const a = cardRefs.current.get(e.from)?.getBoundingClientRect()
       const b = cardRefs.current.get(e.to)?.getBoundingClientRect()
       if (a && b) next.push({ key: `${e.from}>${e.to}`, d: edgePath(a, b, origin), critical: e.critical })
     }
-    // Critical lines go last, so they sit on top where lines cross.
+    // Critical edges go last, so they sit on top where edges cross.
     next.sort((x, y) => Number(x.critical) - Number(y.critical))
-    setLines(next)
+    setDrawn(next)
     setSize({ w: origin.width, h: origin.height })
   }, [board])
 
@@ -124,11 +124,11 @@ export function BoardScreen({ repo, plan, slice, now }: Props) {
         </div>
       </div>
       <div className="min-w-0 overflow-x-auto rounded-lg border bg-card p-3" role="region" aria-label="Waves" tabIndex={0}>
-        {/* Each column is 220 px at least. The board is never narrower than its columns, so the lines reach the last one. */}
+        {/* Each column is 220 px at least. The board is never narrower than its columns, so the edges reach the last one. */}
         <div className="relative grid min-w-min auto-cols-[minmax(13.75rem,1fr)] grid-flow-col gap-10 px-1 pt-1.5 pb-2.5" ref={frameRef}>
-          <svg data-slot="board-lines" className="pointer-events-none absolute inset-0 z-0 overflow-visible" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
-            {lines.map((l) => (
-              <path key={l.key} d={l.d} data-critical={l.critical ? '' : undefined} />
+          <svg data-slot="board-edges" className="pointer-events-none absolute inset-0 z-0 overflow-visible" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
+            {drawn.map((e) => (
+              <path key={e.key} d={e.d} data-critical={e.critical ? '' : undefined} />
             ))}
           </svg>
           {board.columns.map((col) => (

@@ -23,7 +23,7 @@ function filesIn(folder: string): string[] {
 const read = (path: string) => readFileSync(join(PACKAGES, path), 'utf8')
 
 describe('where CSS files may be', () => {
-  it('has only the three theme files, and the connector lines and the terminal in theme/plain', () => {
+  it('has only the three theme files, and the edges and the terminal in theme/plain', () => {
     const css = filesIn('web/src').filter((path) => path.endsWith('.css'))
     expect(css.sort()).toEqual(['fonts.css', 'index.css', 'plain/connectors.css', 'plain/terminal.css', 'tokens.css'].map((file) => `web/src/theme/${file}`))
   })

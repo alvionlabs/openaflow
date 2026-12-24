@@ -12,7 +12,7 @@ import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
 import { Logo } from '../../theme/Logo.tsx'
-import { BoardScreen } from '../board/BoardScreen.tsx'
+import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueButton } from './repo-actions/AutoContinueButton.tsx'
@@ -410,7 +410,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
-                <BoardScreen repo={repo} plan={selected.plan} {...(slice === undefined ? {} : { slice })} now={now} />
+                <WaveBoard repo={repo} plan={selected.plan} {...(slice === undefined ? {} : { slice })} now={now} />
               </>
             ) : (
               <>

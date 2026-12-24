@@ -13,7 +13,7 @@
  *   --secondary    the raised fill: the selected card, a pressed or open toggle, the theme segment that is on.
  *                  --muted is the same value. The class is bg-raised.
  *   --accent       the hover, and the menu item that has keyboard focus. The class is bg-hover.
- * --border is the thin border of a box. --line is stronger: the flow's lines, and the terminal's selection.
+ * --border is the thin border of a box. --line is stronger: the flow's edges, and the terminal's selection.
  * --ring is the blue focus ring, also the terminal's cursor and the link hover.
  * --destructive is red text and red tints. --destructive-solid is the solid red button, with white text.
  *

@@ -21,14 +21,14 @@ The human approved the new code names on 2026-12-23. The code doesn't have them 
 | Run flow | The diagram of a run: steps joined by edges | `RunFlow` | |
 | Stage | One column of the run flow | `FlowStage` | |
 | Step | One node of the run flow | `FlowStep` | |
-| Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `DrawnEdge` | `Line` (two types) |
+| Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `DrawnEdge` | |
 | Walked edge | An edge on the path the run has taken | `walked` | |
 | Optional edge | An edge into or out of an optional step | `optional` | |
 | Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` | |
 | Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` | |
-| Wave board | The slices of a sprint and their dependencies | `WaveBoard` | `BoardScreen` |
-| Wave column | The slices of one wave | `WaveColumn` | `Column` |
-| Slice card | One node of the wave board | `SliceCard` (type) | `Card` in `board-view.ts` |
+| Wave board | The slices of a sprint and their dependencies | `WaveBoard` | |
+| Wave column | The slices of one wave | `WaveColumn` | |
+| Slice card | One node of the wave board | `SliceCardView` (type) | |
 | Critical edge | An edge on the longest chain of slices | `critical` | |
 | Engineer view | Details and live timeline of one engineer | `EngineerView` | |
 | File viewer | Shows one file in the whole window | `ViewerScreen` | |
@@ -36,8 +36,6 @@ The human approved the new code names on 2026-12-23. The code doesn't have them 
 | Dialog | A box over the page | `AppDialog` | `Modal` |
 | Confirm dialog | A yes-or-no dialog | `ConfirmDialog` | `ConfirmModal` |
 | Alert message | An error that is not about one field | `AlertMessage` | `ModalAlert` |
-
-The current `WaveBoard` type becomes `WaveBoardView`, so the component can take its name.
 
 ## Layout
 

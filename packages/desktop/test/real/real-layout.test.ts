@@ -363,10 +363,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     const edge = (code: string) => card(code).evaluate((e) => getComputedStyle(e).borderTopColor)
     // T1 and T3 are the longest chain: of two that are as long, the first.
     expect([await edge('T1'), await edge('T2'), await edge('T3')]).toEqual([muted, border, muted])
-    // Their line is drawn last, on top, and stronger.
-    const lines = main().locator('[data-slot="board-lines"] path')
+    // Their edge is drawn last, on top, and stronger.
+    const edges = main().locator('[data-slot="board-edges"] path')
     expect(
-      await lines.evaluateAll((paths) =>
+      await edges.evaluateAll((paths) =>
         paths.map((p) => {
           const c = getComputedStyle(p)
           return [c.stroke, c.strokeWidth, c.fill]

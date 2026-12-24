@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildRepoModel, type BoardRepo } from '@openaflow/model'
 import { within } from '@testing-library/react'
 import { renderDom } from '../../../test/dom.ts'
-import { BoardScreen } from './BoardScreen.tsx'
+import { WaveBoard } from './WaveBoard.tsx'
 
 const NOW = Date.UTC(2026, 9, 19, 12)
 
@@ -52,7 +52,7 @@ const filesOf = (slices: Slice[]) => ({
 const repoOf = (slices: Slice[]): BoardRepo => ({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(filesOf(slices)), agents: [], prs: [], claims: [] })
 
 type Shown = { slice?: string; slices?: Slice[] }
-const screen = ({ slice, slices = SLICES }: Shown = {}) => renderDom(createElement(BoardScreen, { repo: repoOf(slices), plan: 'alpha', now: NOW, ...(slice === undefined ? {} : { slice }) }))
+const screen = ({ slice, slices = SLICES }: Shown = {}) => renderDom(createElement(WaveBoard, { repo: repoOf(slices), plan: 'alpha', now: NOW, ...(slice === undefined ? {} : { slice }) }))
 type Screen = ReturnType<typeof screen>
 
 const filters = (d: Screen) => within(d.getByRole('group', { name: 'Filter cards by state' })).getAllByRole('button')
@@ -116,16 +116,16 @@ describe('cards', () => {
     const d = screen({ slice: 'A2' })
     expect(cards(d).map((c) => c.getAttribute('aria-current'))).toEqual([null, 'true', null, null, null])
     expect(having(d, 'data-critical')).toEqual(['A1', 'B1', 'C1'])
-    // Its lines too, drawn last so they are on top.
-    const lines = [...d.container.querySelectorAll('[data-slot="board-lines"] path')]
-    expect(lines.map((l) => l.hasAttribute('data-critical'))).toEqual([false, true, true])
+    // Its edges too, drawn last so they are on top.
+    const edges = [...d.container.querySelectorAll('[data-slot="board-edges"] path')]
+    expect(edges.map((e) => e.hasAttribute('data-critical'))).toEqual([false, true, true])
   })
 
-  it('no open slice: no current card; no dependency: no critical card and no line', () => {
+  it('no open slice: no current card; no dependency: no critical card and no edge', () => {
     const d = screen({ slices: SLICES.map((s) => ({ ...s, needs: '—' })) })
     expect(having(d, 'aria-current')).toEqual([])
     expect(having(d, 'data-critical')).toEqual([])
-    expect(d.container.querySelectorAll('[data-slot="board-lines"] path')).toHaveLength(0)
+    expect(d.container.querySelectorAll('[data-slot="board-edges"] path')).toHaveLength(0)
   })
 
   it('cards open and close by keys', async () => {
