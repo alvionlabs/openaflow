@@ -22,17 +22,17 @@ describe('run header', () => {
 
   it('the progress strip', () => {
     const h = html({ header: header(['done', 'done', 'current', 'rest']) })
-    const strip = partIn(h, 'strip')
+    const strip = partIn(h, 'progress-strip')
     expect(strip.attrs).toMatchObject({ role: 'img', 'aria-label': '2 of 4 steps done' })
     expect(elementsIn(strip.html, 'i').map((i) => i.attrs['data-state'])).toEqual(['done', 'done', 'current', 'rest'])
 
     // A long run has a mark per step too.
     const long = html({ header: header(Array<Segment>(40).fill('rest')) })
-    expect(elementsIn(partIn(long, 'strip').html, 'i')).toHaveLength(40)
+    expect(elementsIn(partIn(long, 'progress-strip').html, 'i')).toHaveLength(40)
 
     // No steps: no strip. The row still shows for a wave, and is gone when it has nothing.
     const wave = html({ header: header([], { wave: 'Wave 1 of 2' }) })
-    expect(partsIn(wave, 'strip')).toEqual([])
+    expect(partsIn(wave, 'progress-strip')).toEqual([])
     expect(wave).toMatch(/aria-label="Run progress"/)
     expect(wave).toMatch(/>Wave 1 of 2</)
     expect(html({ header: header() })).not.toMatch(/Run progress/)

@@ -13,7 +13,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
 | Run header | Title, status, progress, and actions of the open run | `RunHeader` |
-| Progress strip | One segment for each step, in the run header | inline in `RunHeader` |
+| Progress strip | One segment for each step, in the run header | `ProgressStrip` |
 | Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` |
 | Header menu | The ⋯ menu in the run header | `HeaderMenu` |
 | Run flow | The diagram of a run: steps joined by edges | `RunFlow` |
