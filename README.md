@@ -23,7 +23,7 @@ OpenAFlow is a desktop app for [pod](https://github.com/iamphduc/claude-pod), a 
   <tr>
     <td width="40%">
       <h3>See every run</h3>
-      <p>The runs in all your repos, in one window.</p>
+      <p>The pod runs from all the repos you add, in one window.</p>
     </td>
     <td width="60%"><img src="docs/images/runs.webp" alt="Three runs from three repos. Two are running, and one needs you."></td>
   </tr>
@@ -43,11 +43,11 @@ OpenAFlow is a desktop app for [pod](https://github.com/iamphduc/claude-pod), a 
   </tr>
 </table>
 
-You also get a built-in Claude Code terminal, and alerts when the window is closed. The app runs on your computer and uses your own logins.
+You also get a built-in Claude Code terminal, and alerts when a run needs you, also when the window is closed. The app runs on your computer and uses your own logins.
 
 ## How it works
 
-1. **Plan.** pod asks you questions and writes a plan. It builds nothing until you reply `go`.
+1. **Plan.** pod asks you questions and writes a plan. It builds nothing until you approve the plan.
 2. **Build.** Agents build the plan in waves. The agents in a wave work at the same time, and each wave becomes one PR.
 3. **Review.** pod opens a final PR for the whole plan. One agent reviews it, and another fixes the blocking problems.
 
@@ -77,7 +77,7 @@ pnpm build
 pnpm desktop
 ```
 
-**3. Ship your first idea.** Select **Add repo** and pick a Git repo. Under **Start with**, select **ship**. Type what you want to build, then select **New session**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan.
+**3. Ship your first idea.** Select **Add repo** and add a Git repo, then select it in the sidebar. Under **Start with**, select **ship**. Type what you want to build, then select **New session**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan. For a small change, pod offers to skip the plan and make one PR.
 
 <details>
 <summary><strong>What does OpenAFlow write in my repo?</strong></summary>
