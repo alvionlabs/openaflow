@@ -34,7 +34,11 @@ export function startWindow(ctx: ShellContext): void {
       screen.getAllDisplays().map((d) => d.workArea),
     )
     const { maximized, ...bounds } = state
-    const win = new BrowserWindow(windowOptions(bounds, PRELOAD))
+    const win = new BrowserWindow({
+      ...windowOptions(bounds, PRELOAD),
+      // Windows takes the window's icon from the exe. Linux has none unless it is set here.
+      ...(process.platform === 'linux' ? { icon: icon('icon.png') } : {}),
+    })
     appWindow = win
     const load = (next: string) => void win.loadURL(next).catch(() => {})
     const save = () => {

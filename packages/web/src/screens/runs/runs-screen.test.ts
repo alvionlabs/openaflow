@@ -394,10 +394,10 @@ describe('sidebar', () => {
     expect(headerOf(html)).not.toMatch(/wave board/i)
   })
 
-  it('shows lost · retrying beside the title only while lost', () => {
+  it('shows retrying beside the logo only while lost', () => {
     const repo = chess([onlyQueue()])
     const lost = sideOf(render({ repo, stream: 'lost' }).html)
-    expect(lost).toMatch(/class="side-head"[\s\S]*OpenAFlow[\s\S]*lost · retrying/)
+    expect(lost).toMatch(/class="side-head"[\s\S]*OpenAFlow[\s\S]*retrying/)
     expect(sideOf(render({ repo, stream: 'live' }).html)).not.toMatch(/retrying/)
   })
 

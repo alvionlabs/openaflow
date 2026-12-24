@@ -5,17 +5,21 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
+import { readSource, shrink } from './make-app-icon.ts'
 
 const THIS_FILE = fileURLToPath(import.meta.url)
 const pkg = join(dirname(THIS_FILE), '..')
-const SOURCE = join(pkg, '..', 'web', 'public', 'icons', 'icon-512.png')
 const TOKENS = join(pkg, '..', 'web', 'src', 'theme', 'tokens.css')
-const SOURCE_SIZE = 512
 
+/** Electron picks the file for the display's scale. 1.25 and 1.5 are common on Windows. */
 export const TRAY_ICONS = [
   { name: 'tray.png', size: 16, dot: false },
+  { name: 'tray@1.25x.png', size: 20, dot: false },
+  { name: 'tray@1.5x.png', size: 24, dot: false },
   { name: 'tray@2x.png', size: 32, dot: false },
   { name: 'tray-dot.png', size: 16, dot: true },
+  { name: 'tray-dot@1.25x.png', size: 20, dot: true },
+  { name: 'tray-dot@1.5x.png', size: 24, dot: true },
   { name: 'tray-dot@2x.png', size: 32, dot: true },
 ]
 
@@ -27,35 +31,6 @@ export function darkNeedsYou(css: string): string {
   const value = /\[data-theme="dark"\]\s*\{[^}]*--needs-you:\s*(#[0-9a-fA-F]{6})/.exec(css)?.[1]
   if (value === undefined) throw new Error('no dark --needs-you in tokens.css')
   return value.toLowerCase()
-}
-
-/** An integer box filter, weighted by alpha, so the result is exact on any machine. */
-function shrink(source: PNG, size: number): PNG {
-  const out = new PNG({ width: size, height: size })
-  const block = SOURCE_SIZE / size
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let [r, g, b, a] = [0, 0, 0, 0]
-      for (let sy = y * block; sy < (y + 1) * block; sy++) {
-        for (let sx = x * block; sx < (x + 1) * block; sx++) {
-          const i = (sy * SOURCE_SIZE + sx) * 4
-          const alpha = source.data[i + 3]!
-          r += source.data[i]! * alpha
-          g += source.data[i + 1]! * alpha
-          b += source.data[i + 2]! * alpha
-          a += alpha
-        }
-      }
-      const o = (y * size + x) * 4
-      if (a > 0) {
-        out.data[o] = Math.round(r / a)
-        out.data[o + 1] = Math.round(g / a)
-        out.data[o + 2] = Math.round(b / a)
-      }
-      out.data[o + 3] = Math.round(a / (block * block))
-    }
-  }
-  return out
 }
 
 /** Hard edges, so each dot pixel is the token's exact color. */
@@ -80,12 +55,12 @@ function addDot(png: PNG, color: string): void {
 }
 
 export function renderTrayIcons(): Record<string, Buffer> {
-  const source = PNG.sync.read(readFileSync(SOURCE))
-  if (source.width !== SOURCE_SIZE || source.height !== SOURCE_SIZE) throw new Error(`the app icon must be ${SOURCE_SIZE} px`)
+  const source = readSource()
   const color = darkNeedsYou(readFileSync(TOKENS, 'utf8'))
   const out: Record<string, Buffer> = {}
   for (const { name, size, dot } of TRAY_ICONS) {
-    const png = shrink(source, size)
+    const png = new PNG({ width: size, height: size })
+    shrink(source.data, size).copy(png.data)
     if (dot) addDot(png, color)
     // Stored, not compressed: zlib's output differs between Node versions, and these files are tiny.
     out[name] = PNG.sync.write(png, { deflateLevel: 0, filterType: 0, colorType: 6 })

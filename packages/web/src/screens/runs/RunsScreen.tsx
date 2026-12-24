@@ -7,6 +7,7 @@ import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
 import { Icon } from '../../theme/icons.tsx'
+import { Logo } from '../../theme/Logo.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './AddRepoDialog.tsx'
@@ -294,10 +295,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       <div className="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
         <aside className="side" id="side">
           <div className="side-head">
-            <span className="logo">
-              <i aria-hidden="true" />
-              OpenAFlow
-            </span>
+            <Logo />
             {lost && (
               <span className={`status ${lost.cls}`} role="status">
                 {lost.label}

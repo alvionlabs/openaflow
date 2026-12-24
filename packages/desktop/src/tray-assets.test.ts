@@ -32,8 +32,12 @@ describe('tray icons', () => {
     expect(color).toBe('#f5a623')
     expect(TRAY_ICONS).toEqual([
       { name: 'tray.png', size: 16, dot: false },
+      { name: 'tray@1.25x.png', size: 20, dot: false },
+      { name: 'tray@1.5x.png', size: 24, dot: false },
       { name: 'tray@2x.png', size: 32, dot: false },
       { name: 'tray-dot.png', size: 16, dot: true },
+      { name: 'tray-dot@1.25x.png', size: 20, dot: true },
+      { name: 'tray-dot@1.5x.png', size: 24, dot: true },
       { name: 'tray-dot@2x.png', size: 32, dot: true },
     ])
 
@@ -50,7 +54,7 @@ describe('tray icons', () => {
       if (dot) {
         // The dot sits in the bottom-right corner, in the token's exact color.
         expect(pixelAt(png, size - 4, size - 4), name).toEqual({ color, alpha: 255 })
-        expect(pixelsOf(png, color), name).toBeGreaterThanOrEqual(size === 16 ? 20 : 80)
+        expect(pixelsOf(png, color), name).toBeGreaterThanOrEqual(size === 32 ? 80 : 20)
       } else {
         expect(pixelsOf(png, color), name).toBe(0)
       }
@@ -58,7 +62,7 @@ describe('tray icons', () => {
   })
 
   test('the dot changes only its own corner', () => {
-    for (const [plain, withDot, size] of [['tray.png', 'tray-dot.png', 16], ['tray@2x.png', 'tray-dot@2x.png', 32]] as const) {
+    for (const [plain, withDot, size] of [['tray.png', 'tray-dot.png', 16], ['tray@1.25x.png', 'tray-dot@1.25x.png', 20], ['tray@1.5x.png', 'tray-dot@1.5x.png', 24], ['tray@2x.png', 'tray-dot@2x.png', 32]] as const) {
       expect(existsSync(assetPath(plain)), plain).toBe(true)
       const a = PNG.sync.read(committed(plain))
       const b = PNG.sync.read(committed(withDot))
@@ -74,7 +78,7 @@ describe('tray icons', () => {
   test('the icon comes from the app icon, at its colors', () => {
     expect(existsSync(assetPath('tray@2x.png'))).toBe(true)
     const png = PNG.sync.read(committed('tray@2x.png'))
-    // The app icon's rounded corner is clear, and its upper area is its plain blue.
+    // The app icon's rounded corner is clear, and its upper area is its plain tile color.
     expect(pixelAt(png, 0, 0).alpha).toBe(0)
     const source = PNG.sync.read(readFileSync(join(pkg, '..', 'web', 'public', 'icons', 'icon-512.png')))
     expect(pixelAt(png, 16, 5)).toEqual(pixelAt(source, 256, 88))

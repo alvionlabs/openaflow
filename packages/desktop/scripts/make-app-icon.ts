@@ -1,7 +1,8 @@
-// `pnpm --filter @openaflow/desktop exec tsx scripts/make-app-icon.ts`: the exe and installer icon, from the app icon.
+// `pnpm --filter @openaflow/desktop exec tsx scripts/make-app-icon.ts`: the exe and installer icon (icon.ico), the Linux
+// window icon (icon.png), and the Linux app icons (build/icons), from the app icon.
 // The output is committed. app-icon.test.ts checks that this script gives those same bytes.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
@@ -12,12 +13,15 @@ const SOURCE = join(pkg, '..', 'web', 'public', 'icons', 'icon-512.png')
 const SOURCE_SIZE = 512
 const PNG_FROM = 256
 
-export const APP_ICON_SIZES = [16, 32, 48, 256]
+/** The sizes Windows uses for the title bar, taskbar, and Start at 100% to 400% scaling, so it seldom has to rescale one. */
+export const APP_ICON_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256]
+/** The hicolor sizes. Linux desktops look for 48 first, and GNOME's app grid uses 256. */
+export const LINUX_ICON_SIZES = [16, 32, 48, 64, 128, 256, 512]
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
 
 /** An area filter, weighted by alpha, in integers up to the last division, so the result is exact on any machine. */
-function shrink(source: Buffer, size: number): Buffer {
+export function shrink(source: Buffer, size: number): Buffer {
   const out = Buffer.alloc(size * size * 4)
   const shared = gcd(SOURCE_SIZE, size)
   // One source pixel is `unit` wide on a grid that both sizes fit, and one output pixel is `span` wide.
@@ -81,9 +85,19 @@ function pngEntry(rgba: Buffer, size: number): Buffer {
   return PNG.sync.write(png, { deflateLevel: 0, filterType: 0, colorType: 6 })
 }
 
-export function renderAppIcon(): Buffer {
+export function readSource(): PNG {
   const source = PNG.sync.read(readFileSync(SOURCE))
   if (source.width !== SOURCE_SIZE || source.height !== SOURCE_SIZE) throw new Error(`the app icon must be ${SOURCE_SIZE} px`)
+  return source
+}
+
+export function renderLinuxIcons(): Record<string, Buffer> {
+  const source = readSource()
+  return Object.fromEntries(LINUX_ICON_SIZES.map((size) => [`${size}x${size}.png`, size === SOURCE_SIZE ? readFileSync(SOURCE) : pngEntry(shrink(source.data, size), size)]))
+}
+
+export function renderAppIcon(): Buffer {
+  const source = readSource()
   const images = APP_ICON_SIZES.map((size) => {
     const rgba = shrink(source.data, size)
     return { size, bytes: size >= PNG_FROM ? pngEntry(rgba, size) : bmpEntry(rgba, size) }
@@ -109,5 +123,9 @@ export function renderAppIcon(): Buffer {
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === THIS_FILE) {
   const target = join(pkg, 'assets', 'icon.ico')
   writeFileSync(target, renderAppIcon())
-  console.log(`openaflow: wrote ${target}`)
+  copyFileSync(SOURCE, join(pkg, 'assets', 'icon.png'))
+  const linux = join(pkg, 'build', 'icons')
+  mkdirSync(linux, { recursive: true })
+  for (const [name, bytes] of Object.entries(renderLinuxIcons())) writeFileSync(join(linux, name), bytes)
+  console.log(`openaflow: wrote ${target}, icon.png, and ${linux}`)
 }

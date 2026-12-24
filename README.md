@@ -1,4 +1,9 @@
-# OpenAFlow
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-white.svg">
+    <img src="docs/brand/logo.svg" alt="OpenAFlow" width="320">
+  </picture>
+</h1>
 
 OpenAFlow is a Windows desktop app for [pod](https://github.com/iamphduc/claude-pod) runs. Pod is a plugin for Claude Code that builds a plan with agents, wave by wave. OpenAFlow shows every pod run across your repos in one window, and tells you when a run needs you.
 

@@ -116,21 +116,12 @@
   min-height: 32px;
 }
 
+/* 20 px is the smallest height the brand rules allow for this logo. */
 .logo {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 600 15px / 1 var(--font);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.logo i {
   flex: none;
-  width: 18px;
-  height: 18px;
-  background: var(--fg);
-  clip-path: polygon(50% 8%, 96% 90%, 4% 90%);
+  height: 20px;
+  width: auto;
+  color: var(--fg);
 }
 
 /* Add repo, then Settings beside it. Below about 240 px of sidebar the two don't fit on one row: Settings wraps under. */
