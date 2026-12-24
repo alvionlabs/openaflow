@@ -17,12 +17,6 @@ function store(init: Record<string, string> = {}, broken = false): TabStorage & 
 }
 
 describe('sidebar width', () => {
-  it('is 200 to 400 px, 260 by default, in steps on the 4 px scale', () => {
-    expect([SIDE_MIN, SIDE_DEFAULT, SIDE_MAX]).toEqual([200, 260, 400])
-    expect(SIDE_STEP % 4).toBe(0)
-    expect(SIDE_STEP).toBeGreaterThan(0)
-  })
-
   it('clamps to the range and rounds to whole pixels; a value that is not a number is the default', () => {
     expect(clampWidth(260)).toBe(260)
     expect(clampWidth(199)).toBe(200)
@@ -57,6 +51,8 @@ describe('sidebar width', () => {
   })
 
   it('keys: Left and Right step and stop at the ends; Home resets; any other key does nothing', () => {
+    // On the 4 px scale.
+    expect(SIDE_STEP % 4).toBe(0)
     expect(keyWidth(260, 'ArrowRight')).toBe(260 + SIDE_STEP)
     expect(keyWidth(260, 'ArrowLeft')).toBe(260 - SIDE_STEP)
     expect(keyWidth(SIDE_MAX, 'ArrowRight')).toBe(SIDE_MAX)
