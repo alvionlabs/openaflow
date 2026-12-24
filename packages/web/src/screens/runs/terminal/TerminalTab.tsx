@@ -6,7 +6,7 @@
 import { sessionView, sessionWord, type HostedSession } from '@openaflow/model'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../../components/ui/Button.tsx'
-import { ModalAlert } from '../../../components/ModalAlert.tsx'
+import { AlertMessage } from '../../../components/AlertMessage.tsx'
 import { Status } from '../../../components/Status.tsx'
 import type { WrapperError } from '../sessions/new-session-flow.ts'
 import { WrapperErrorBox } from '../sessions/NewSessionForm.tsx'
@@ -163,7 +163,7 @@ export function StopBarPanel({
           Dismiss
         </Button>
       </div>
-      {error && (wrapper && onOpenSettings ? <WrapperErrorBox title={error} wrapper={wrapper} onOpenSettings={onOpenSettings} /> : <ModalAlert message={error} />)}
+      {error && (wrapper && onOpenSettings ? <WrapperErrorBox title={error} wrapper={wrapper} onOpenSettings={onOpenSettings} /> : <AlertMessage message={error} />)}
     </div>
   )
 }

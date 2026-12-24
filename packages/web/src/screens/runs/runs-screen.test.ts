@@ -731,12 +731,12 @@ describe('urgent banner', () => {
   })
 })
 
-describe('one remove modal', () => {
+describe('one remove dialog', () => {
   const repo = chess([onlyQueue()])
   const runs = listRuns(boardOf(repo), NOW)
   const run = runs.find((r) => r.plan === PLAN)!
 
-  it('the header and sidebar ⋯ open the same modal, which differs only in where focus goes back', () => {
+  it('the header and sidebar ⋯ open the same dialog, which differs only in where focus goes back', () => {
     const open = (returnTo: string) => confirmView({ kind: 'confirm', seq: 1, target: removeTarget(repo, { repos: [repo], runs, returnTo })! })!
     const header = open(MENU_TRIGGER_ID)
     const side = open(moreButtonId(run))
@@ -746,9 +746,9 @@ describe('one remove modal', () => {
     expect(header.details).toEqual([{ label: 'Folder', value: '/c' }])
   })
 
-  it('leaves no inline remove panel: one ConfirmModal on the screen, no panel slot under a card', () => {
+  it('leaves no inline remove panel: one ConfirmDialog on the screen, no panel slot under a card', () => {
     const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
-    expect(count(src, /<ConfirmModal\b/)).toBe(1)
+    expect(count(src, /<ConfirmDialog\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
     expect(existsSync(join(import.meta.dirname, 'RemoveConfirm.tsx'))).toBe(false)
     const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))

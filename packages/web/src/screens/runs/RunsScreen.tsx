@@ -4,13 +4,13 @@ import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
-import { ConfirmModal } from '../../components/ConfirmModal.tsx'
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
 import { Status } from '../../components/Status.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
-import { returnFocus } from '../../components/modal.ts'
+import { returnFocus } from '../../components/dialog-focus.ts'
 import { Logo } from '../../theme/Logo.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
@@ -180,7 +180,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
 
-  // Remove repo, from the header's ⋯ or a sidebar card's ⋯: both open the one confirm modal.
+  // Remove repo, from the header's ⋯ or a sidebar card's ⋯: both open the one confirm dialog.
   // After a removal the page moves on when the open run's repo left.
   const [removeState, setRemoveState] = useState<RemoveState>(REMOVE_IDLE)
   const latest = useRef({ planFallback, navigate, selected, view, agent, onSettings: settings !== undefined })
@@ -232,7 +232,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
 
-  // Forget this run, from the header's ⋯ only, when forgetCheck allows it. The modal keeps the target taken at open.
+  // Forget this run, from the header's ⋯ only, when forgetCheck allows it. The dialog keeps the target taken at open.
   const [forgetState, setForgetState] = useState<ForgetState>(FORGET_IDLE)
   const forgetFlow = useMemo(
     () =>
@@ -256,21 +256,21 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
-  // One confirm modal on the screen: at most one of the two is open, since the modal makes the page inert.
+  // One confirm dialog on the screen: at most one of the two is open, since the dialog makes the page inert.
   const removing = removeView(removeState)
   const forgetting = forgetView(forgetState)
-  const modal = removing
+  const dialog = removing
     ? { key: 'remove', view: removing, onConfirm: pressRemove, onCancel: () => removeFlow.cancel() }
     : forgetting
       ? { key: 'forget', view: forgetting, onConfirm: pressForget, onCancel: () => forgetFlow.cancel() }
       : undefined
-  // The modal sends focus to its ⋯ button; when that left with its card, focus falls to the header's ⋯.
-  const modalOpen = modal !== undefined
+  // The dialog sends focus to its ⋯ button; when that left with its card, focus falls to the header's ⋯.
+  const dialogOpen = dialog !== undefined
   const wasOpen = useRef(false)
   useEffect(() => {
-    if (wasOpen.current && !modalOpen) setTimeout(() => returnFocus(MENU_TRIGGER_ID, document), 0)
-    wasOpen.current = modalOpen
-  }, [modalOpen])
+    if (wasOpen.current && !dialogOpen) setTimeout(() => returnFocus(MENU_TRIGGER_ID, document), 0)
+    wasOpen.current = dialogOpen
+  }, [dialogOpen])
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
   // another run since the press.
@@ -471,11 +471,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
           </MainColumn>
         )}
       </div>
-      {modal && <ConfirmModal key={modal.key} {...modal.view} onConfirm={modal.onConfirm} onCancel={modal.onCancel} />}
+      {dialog && <ConfirmDialog key={dialog.key} {...dialog.view} onConfirm={dialog.onConfirm} onCancel={dialog.onCancel} />}
       {quitting !== undefined && <QuitOverlay count={quitting} />}
       {picking && <AddRepoDialog repoPaths={board?.repos.map((r) => r.path) ?? []} onClose={closePicker} />}
     </div>
   )
-  // The New session form (card and ⋯ modal) reads the Board's bundle and repos here, for its workflow lines.
+  // The New session form (card and ⋯ dialog) reads the Board's bundle and repos here, for its workflow lines.
   return <WorkflowContext.Provider value={workflowContext}>{screen}</WorkflowContext.Provider>
 }

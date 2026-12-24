@@ -63,7 +63,7 @@ const form = (s: AddRepoState) => {
 }
 
 describe('desktop: the form first', () => {
-  it('opens the modal with an empty path and Browse…; no folder dialog until Browse…', async () => {
+  it('opens the dialog with an empty path and Browse…; no folder dialog until Browse…', async () => {
     const t = setup({ bridge: true })
     expect(t.flow.state()).toEqual({ kind: 'form', path: '', busy: false, canChoose: true })
     expect(canAdd(t.flow.state())).toBe(false)
@@ -157,7 +157,7 @@ describe('desktop: the form first', () => {
     })
   }
 
-  it('while a pick is out the modal is busy: Add, Browse…, Cancel, and typing do nothing', async () => {
+  it('while a pick is out the dialog is busy: Add, Browse…, Cancel, and typing do nothing', async () => {
     const t = setup({ bridge: true })
     t.flow.type('/home/me/old')
     t.flow.choose()
@@ -265,7 +265,7 @@ describe('browser path field', () => {
     expect(form(t.flow.state()).path).toBe('  /home/me/repo\t')
   })
 
-  it('a second Add while posting sends nothing, and the modal is busy', async () => {
+  it('a second Add while posting sends nothing, and the dialog is busy', async () => {
     const t = setup({ bridge: false })
     t.flow.type('/home/me/repo')
     void t.flow.add()
@@ -362,7 +362,7 @@ describe('add repo dialog', () => {
       const { dom, field } = await draw({ kind: 'form', path: '/nope', busy: false, canChoose: true, error: message, pathError: true })
       const errors = dom.getAllByRole('alert')
       expect(errors.map((e) => e.textContent)).toEqual([message])
-      expect(errors[0]!.dataset['slot']).toBe('modal-field-error')
+      expect(errors[0]!.dataset['slot']).toBe('field-error')
       expect(field.getAttribute('aria-invalid')).toBe('true')
       expect(field.getAttribute('aria-describedby')).toBe(errors[0]!.id)
       // Under the field, in its group.
@@ -377,7 +377,7 @@ describe('add repo dialog', () => {
       const { dom, field } = await draw({ kind: 'form', path: '/home/me/repo', busy: false, canChoose: true, error: message })
       const errors = dom.getAllByRole('alert')
       expect(errors.map((e) => e.textContent)).toEqual([message])
-      expect(errors[0]!.dataset['slot']).toBe('modal-alert')
+      expect(errors[0]!.dataset['slot']).toBe('alert-box')
       expect(field.hasAttribute('aria-invalid')).toBe(false)
       expect(field.getAttribute('aria-describedby')).toBe(errors[0]!.id)
       expect(off(dom)).toEqual([])
@@ -448,7 +448,7 @@ describe('an error that is not about the path', () => {
     await added
     expect(form(t.flow.state())).toMatchObject({ path: '/home/me/repo', error: TRY_AGAIN })
     expect(canAdd(t.flow.state())).toBe(true)
-    // Add again with the same path: it posts, and a 201 closes the modal.
+    // Add again with the same path: it posts, and a 201 closes the dialog.
     const again = t.flow.add()
     expect(t.post).toHaveBeenCalledTimes(2)
     expect(t.post).toHaveBeenLastCalledWith('/home/me/repo')
@@ -658,7 +658,7 @@ describe('Add repo on a repo with no .openaflow/ and no pod-docs/', () => {
       const t = await addedPlain()
       expect(t.setupRepo).toHaveBeenCalledTimes(1)
       expect(t.setupRepo).toHaveBeenCalledWith('/home/me/repo')
-      // The modal stays busy while setup runs: nothing to press, nothing to cancel.
+      // The dialog stays busy while setup runs: nothing to press, nothing to cancel.
       expect(t.flow.state()).toMatchObject({ kind: 'form', busy: true })
       t.flow.cancel()
       void t.flow.add()
@@ -704,7 +704,7 @@ describe('Add repo on a repo with no .openaflow/ and no pod-docs/', () => {
     ['a post that throws', 'throws', TRY_AGAIN],
   ]
   for (const [name, reply, words] of failures) {
-    it(`silent setup failure (${name}): the repo stays added, the words show, and the modal waits for Close`, async () => {
+    it(`silent setup failure (${name}): the repo stays added, the words show, and the dialog waits for Close`, async () => {
       vi.useFakeTimers()
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       try {

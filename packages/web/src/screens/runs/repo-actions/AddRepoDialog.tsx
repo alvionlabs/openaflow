@@ -1,13 +1,13 @@
-// Add repo: a path field in the shared modal, with Browse… (the desktop shell's folder dialog) beside it in the
+// Add repo: a path field in the shared dialog, with Browse… (the desktop shell's folder dialog) beside it in the
 // desktop app. The rules are in add-repo-flow.ts; this file only wires them. The opener (screen 1's sidebar)
-// puts focus back on its button after `onClose`, so `onClose` runs only once the modal has left the page and the
+// puts focus back on its button after `onClose`, so `onClose` runs only once the dialog has left the page and the
 // page is no longer inert.
 import { useEffect, useId, useRef, useState } from 'react'
 import { Folder } from 'lucide-react'
 import { postAction } from '../../../actions-client.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
 import { postRepo } from '../../../add-repo-client.ts'
-import { Modal } from '../../../components/Modal.tsx'
+import { AppDialog } from '../../../components/AppDialog.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
 import { Facts } from '../../../components/Facts.tsx'
 import { FieldError } from '../../../components/FieldError.tsx'
@@ -18,12 +18,12 @@ import { Label } from '../../../components/ui/Label.tsx'
 import { folderBridge } from '../../../desktop-bridge.ts'
 import { canAdd, createAddRepoFlow, pathHint, type AddRepoFlow, type AddRepoState } from './add-repo-flow.ts'
 
-/** `repoPaths` is kept for the opener; the modal doesn't use it. */
+/** `repoPaths` is kept for the opener; the dialog doesn't use it. */
 type Props = { repoPaths: string[]; onClose: () => void }
 
 export function AddRepoDialog({ onClose }: Props) {
   const [state, setState] = useState<AddRepoState | undefined>(undefined)
-  // Closing is read from the state, so the parent hears of it after the modal is gone.
+  // Closing is read from the state, so the parent hears of it after the dialog is gone.
   const [flow] = useState(() => createAddRepoFlow({ pick: folderBridge(), post: (p) => postRepo(p), setupRepo: (path) => postAction('setup-workflow', { path }), onClose: () => {} }, setState))
   const close = useRef(onClose)
   close.current = onClose
@@ -41,7 +41,7 @@ export function AddRepoDialog({ onClose }: Props) {
 type FormProps = { state: Extract<AddRepoState, { kind: 'form' }>; flow: AddRepoFlow }
 
 /**
- * The modal, top to bottom: the heading; the field group (the label, a row with the path field and Browse…
+ * The dialog, top to bottom: the heading; the field group (the label, a row with the path field and Browse…
  * (desktop only), and a path error inline under the row); a system error in the shared alert box; then Cancel and
  * Add. A path error marks the field invalid and turns Add off (`canAdd`).
  */
@@ -59,7 +59,7 @@ export function AddRepoForm({ state, flow }: FormProps) {
   const pathError = state.error !== undefined && state.pathError === true
 
   return (
-    <Modal title="Add repo" busy={state.busy} onClose={flow.cancel}>
+    <AppDialog title="Add repo" busy={state.busy} onClose={flow.cancel}>
       <div className="grid min-w-0 gap-2">
         <Label htmlFor={fieldId}>The repo folder's full path</Label>
         {/* The field takes the rest of the row. Under 160 px of field, Browse… wraps below. */}
@@ -101,7 +101,7 @@ export function AddRepoForm({ state, flow }: FormProps) {
           Add
         </Button>
       </DialogFooter>
-    </Modal>
+    </AppDialog>
   )
 }
 
@@ -122,7 +122,7 @@ export function AddRepoConfirm({ state, flow }: ConfirmProps) {
     { label: 'Creates', value: '.openaflow/workflows/claude-pod/' },
   ]
   return (
-    <Modal
+    <AppDialog
       title={
         <>
           Create <span className="font-mono">.openaflow/</span> in this repo?
@@ -143,7 +143,7 @@ export function AddRepoConfirm({ state, flow }: ConfirmProps) {
           Create
         </Button>
       </DialogFooter>
-    </Modal>
+    </AppDialog>
   )
 }
 
@@ -151,13 +151,13 @@ type AddedProps = { state: Extract<AddRepoState, { kind: 'added' }>; flow: AddRe
 
 /**
  * After a repo with no `.openaflow/` and no `pod-docs/` was added and set up with no question: the heading, then the
- * created line (muted, a live status; the flow closes the modal by itself after ADDED_CLOSE_MS), or the failed setup's
- * words in the shared alert box (the repo stays added; the modal waits). One Close button, with focus.
+ * created line (muted, a live status; the flow closes the dialog by itself after ADDED_CLOSE_MS), or the failed setup's
+ * words in the shared alert box (the repo stays added; the dialog waits). One Close button, with focus.
  */
 export function AddRepoAdded({ state, flow }: AddedProps) {
   const closeButton = useRef<HTMLButtonElement>(null)
   return (
-    <Modal title="Repo added" busy={false} onClose={flow.cancel} initialFocus={closeButton}>
+    <AppDialog title="Repo added" busy={false} onClose={flow.cancel} initialFocus={closeButton}>
       {state.error ? (
         <DialogAlert message={state.error} />
       ) : (
@@ -170,6 +170,6 @@ export function AddRepoAdded({ state, flow }: AddedProps) {
           Close
         </Button>
       </DialogFooter>
-    </Modal>
+    </AppDialog>
   )
 }

@@ -6,36 +6,34 @@ Read this before any UI change. It holds all design rules.
 
 Use these names in the UI, the docs, the code, and your replies. One word has one meaning. A name says what the part is, not how it looks.
 
-The human approved the new code names on 2026-12-23. The code doesn't have them yet: until it does, search for the name under **Old code**. The change that renames a part also clears its **Old code** cell and updates the old name in the rest of this file.
-
-| Name | What it is | Code | Old code |
-|---|---|---|---|
-| Sidebar card | One run in the sidebar | inline in `RunsList` | |
-| Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` | |
-| Sidebar handle | Resizes the sidebar | `SidebarHandle` | |
-| Main column | Everything beside the sidebar | `MainColumn` | |
-| Run header | Title, status, progress, and actions of the open run | `RunHeader` | |
-| Progress strip | One segment for each step, in the run header | inline in `RunHeader` | |
-| Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` | |
-| Header menu | The ⋯ menu in the run header | `HeaderMenu` | |
-| Run flow | The diagram of a run: steps joined by edges | `RunFlow` | |
-| Stage | One column of the run flow | `FlowStage` | |
-| Step | One node of the run flow | `FlowStep` | |
-| Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `DrawnEdge` | |
-| Walked edge | An edge on the path the run has taken | `walked` | |
-| Optional edge | An edge into or out of an optional step | `optional` | |
-| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` | |
-| Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` | |
-| Wave board | The slices of a sprint and their dependencies | `WaveBoard` | |
-| Wave column | The slices of one wave | `WaveColumn` | |
-| Slice card | One node of the wave board | `SliceCardView` (type) | |
-| Critical edge | An edge on the longest chain of slices | `critical` | |
-| Engineer view | Details and live timeline of one engineer | `EngineerView` | |
-| File viewer | Shows one file in the whole window | `ViewerScreen` | |
-| Inline panel | A panel that opens in the page, not in a dialog | `InlinePanel`, `InlinePanelActions` | |
-| Dialog | A box over the page | `AppDialog` | `Modal` |
-| Confirm dialog | A yes-or-no dialog | `ConfirmDialog` | `ConfirmModal` |
-| Alert message | An error that is not about one field | `AlertMessage` | `ModalAlert` |
+| Name | What it is | Code |
+|---|---|---|
+| Sidebar card | One run in the sidebar | inline in `RunsList` |
+| Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` |
+| Sidebar handle | Resizes the sidebar | `SidebarHandle` |
+| Main column | Everything beside the sidebar | `MainColumn` |
+| Run header | Title, status, progress, and actions of the open run | `RunHeader` |
+| Progress strip | One segment for each step, in the run header | inline in `RunHeader` |
+| Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` |
+| Header menu | The ⋯ menu in the run header | `HeaderMenu` |
+| Run flow | The diagram of a run: steps joined by edges | `RunFlow` |
+| Stage | One column of the run flow | `FlowStage` |
+| Step | One node of the run flow | `FlowStep` |
+| Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `DrawnEdge` |
+| Walked edge | An edge on the path the run has taken | `walked` |
+| Optional edge | An edge into or out of an optional step | `optional` |
+| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` |
+| Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
+| Wave board | The slices of a sprint and their dependencies | `WaveBoard` |
+| Wave column | The slices of one wave | `WaveColumn` |
+| Slice card | One node of the wave board | `SliceCardView` (type) |
+| Critical edge | An edge on the longest chain of slices | `critical` |
+| Engineer view | Details and live timeline of one engineer | `EngineerView` |
+| File viewer | Shows one file in the whole window | `ViewerScreen` |
+| Inline panel | A panel that opens in the page, not in a dialog | `InlinePanel`, `InlinePanelActions` |
+| Dialog | A box over the page | `AppDialog` |
+| Confirm dialog | A yes-or-no dialog | `ConfirmDialog` |
+| Alert message | An error that is not about one field | `AlertMessage` |
 
 ## Layout
 
@@ -56,7 +54,7 @@ Every screen is Tailwind classes in its markup. No screen has a CSS file of its 
 ### Classes
 
 - Write the layout as classes on the element. Take a stock size first. A value of your own, such as `max-w-[72ch]`, needs a reason. 13 px text is `text-[0.8125rem]`, because Tailwind has no stock 13 px size.
-- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `InlinePanel`, and `ModalAlert`.
+- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `InlinePanel`, and `AlertMessage`.
 - Never use `@apply`. It hides the styles in a CSS file again.
 - Write each class name whole, in a `.tsx` file. Tailwind reads the source as text, so it can't see a name built from parts, such as `bg-${state}`. Map each state to a whole class string.
 - Name a constant that holds classes `*Class`. The lint finds it by that name.
@@ -224,7 +222,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Dialogs
 
-- Every dialog is `Modal` (`components/Modal.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
+- Every dialog is `AppDialog` (`components/AppDialog.tsx`) on the stock `Dialog`. It has no X button: each dialog has its own Cancel or Close.
 - **Panel:** the page color (`bg-background`) with a 1 px border and `shadow-lg`. It is `sm:max-w-lg` wide, with the stock `max-w-[calc(100%-2rem)]` below that. Nothing scrolls sideways at 375 px.
 - **Behind the panel:** a solid `bg-black/50` dim, with no blur. On the black page in dark the dim shows little, so the panel's border sets it apart.
 - **Details:** the facts (the `Facts` component) sit in a box with the fill (`--card`) and a thin `--border` border.
@@ -268,7 +266,7 @@ Decided on 2026-11-13 in the Add repo dialog ([choices](pod-docs/design-drafts/a
 
 - Show each error in one place only. Never show the same error on the field and in a box.
 - An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (the `FieldError` component). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.
-- Use the alert box (`ModalAlert`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
+- Use the alert box (`AlertMessage`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
 - Keep the submit button off only while the same input would fail again, such as a path that is already added. After an error where a retry can work, keep it on.
 - Open a form with its field first. A picker button fills the field; it never submits by itself.
 - Put a picker button, such as **Browse…**, on the same row as its field, at the right. On a narrow screen it may wrap under the field.

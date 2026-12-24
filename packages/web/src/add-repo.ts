@@ -16,7 +16,7 @@ export const TRY_AGAIN = 'Something went wrong. Please try again'
 /** A stale or missing token: the failed action's short line (actions-client.ts). */
 export { RELOAD }
 
-/** What the modal says after a refused add. `pathError`: the same path would fail again, so Add waits for a change. */
+/** What the dialog says after a refused add. `pathError`: the same path would fail again, so Add waits for a change. */
 export type AddError = { message: string; pathError: boolean }
 
 const BAD_PATH = new Set(['not absolute', 'not a local path', 'not a directory'])

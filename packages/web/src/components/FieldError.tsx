@@ -10,7 +10,7 @@ export function FieldError({ className, children, ...props }: ComponentProps<'p'
   return (
     <p
       role="alert"
-      data-slot="modal-field-error"
+      data-slot="field-error"
       className={cn('flex max-w-[72ch] min-w-0 items-start gap-2 text-sm wrap-anywhere text-destructive', className)}
       {...props}
     >

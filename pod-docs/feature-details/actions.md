@@ -42,7 +42,7 @@ Board actions change something outside the board: merge a PR that waits on you (
 - `actions.jsonl` sits in the watched config folder, but the filter keeps only `config.json`, so the route rebuilds the Board itself.
 - The rename gives the queue a default file mode. The log is read once at start and never trimmed.
 - On POSIX, `rename` replaces an empty folder, so setup checks for `.openaflow` again just before the rename. The gap between that check and the rename is still open, but only an empty folder made in it would be lost.
-- Forget also shows on a claim-only run whose open PR waits on your merge. It then takes the run and its PR off the board, and frees a port base a live session may still hold. Kept on purpose, because the modal asks first ([decision](../decisions.md#2026-11-13--forget-on-a-run-whose-pr-waits-on-your-merge-agent-default--override-anytime)).
+- Forget also shows on a claim-only run whose open PR waits on your merge. It then takes the run and its PR off the board, and frees a port base a live session may still hold. Kept on purpose, because the dialog asks first ([decision](../decisions.md#2026-11-13--forget-on-a-run-whose-pr-waits-on-your-merge-agent-default--override-anytime)).
 
 ## History
 

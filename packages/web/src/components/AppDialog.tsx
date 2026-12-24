@@ -1,11 +1,11 @@
-// The shared modal: our closing and focus rules on the stock Dialog. It is open while it is mounted, so the parent owns
+// The shared dialog: our closing and focus rules on the stock Dialog. It is open while it is mounted, so the parent owns
 // the close: Escape and a press outside only ask for it through `onClose`. It has no X button; each dialog has its own
 // Cancel or Close. An open Select in it takes Escape first.
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
-import { keepFocusInside, returnFocus } from './modal.ts'
+import { keepFocusInside, returnFocus } from './dialog-focus.ts'
 import { Dialog, DialogContent, DialogTitle } from './ui/Dialog.tsx'
 
-export type ModalProps = {
+export type AppDialogProps = {
   /** Names the dialog, in its heading. */
   title: ReactNode
   /** While true, Escape and a press outside don't call onClose. */
@@ -13,12 +13,12 @@ export type ModalProps = {
   onClose: () => void
   /** What takes the first focus; without it, the dialog's first control. */
   initialFocus?: RefObject<HTMLElement | null>
-  /** The id that takes focus back when the modal leaves, unless something else took it. */
+  /** The id that takes focus back when the dialog leaves, unless something else took it. */
   returnFocusTo?: string
   children?: ReactNode
 }
 
-export function Modal({ title, busy, onClose, initialFocus, returnFocusTo, children }: ModalProps) {
+export function AppDialog({ title, busy, onClose, initialFocus, returnFocusTo, children }: AppDialogProps) {
   const popup = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(

@@ -17,7 +17,7 @@ type Props = {
   repos: BoardRepo[]
   /** Whether a run's card gets the ⋯ button: its repo can be removed. */
   removable?: (run: RunSummary) => boolean
-  /** Remove repo, picked from a card's ⋯ menu: it opens the screen's confirm modal. */
+  /** Remove repo, picked from a card's ⋯ menu: it opens the screen's confirm dialog. */
   onRemove?: (run: RunSummary) => void
   /** Whether the board sends `continue` for this run by itself (`switchView`): the card gets the fast-forward icon. */
   auto?: (run: RunSummary) => boolean

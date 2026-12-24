@@ -45,7 +45,7 @@ export type ToggleView = { on: boolean; disabled: boolean; error?: string }
 
 /**
  * What the switch shows, given the Board's value for its run. `text` turns a refusal's word into the words on screen
- * (`toggleText` in AutoContinueSwitch.tsx); it lives there because this file must not import the confirm modal's
+ * (`toggleText` in AutoContinueSwitch.tsx); it lives there because this file must not import the confirm dialog's
  * modules (the desktop app type-checks it through next-step.ts, with no JSX).
  */
 export function toggleView(boardOn: boolean, s: ToggleState, text: (word: string) => string): ToggleView {

@@ -154,7 +154,7 @@ describe('one request per confirm', () => {
     expect(t.done).toEqual([])
   })
 
-  it('an old reply is dropped after the modal opened again and sent again', async () => {
+  it('an old reply is dropped after the dialog opened again and sent again', async () => {
     const t = setup()
     t.flow.open(T)
     t.flow.forget()

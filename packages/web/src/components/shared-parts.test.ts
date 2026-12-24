@@ -81,7 +81,7 @@ describe('parts pass what they are given', () => {
   it('a field error is an alert with one icon and its words, and passes its id and role', () => {
     const dom = renderDom(createElement(FieldError, { id: 'err' }, 'This repo is already here'))
     const e = dom.getByRole('alert')
-    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['err', 'modal-field-error', 'This repo is already here'])
+    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['err', 'field-error', 'This repo is already here'])
     expect([...e.querySelectorAll('svg')].map((s) => s.getAttribute('aria-hidden'))).toEqual(['true'])
     dom.unmount()
     const quiet = renderDom(createElement(FieldError, { id: 'err', role: 'status' }, 'x'))
@@ -92,7 +92,7 @@ describe('parts pass what they are given', () => {
   it('an alert box is an alert with one icon before its content', () => {
     const dom = renderDom(createElement(AlertBox, { id: 'box' }, createElement('p', {}, 'No program.'), createElement('button', {}, 'Open settings')))
     const e = dom.getByRole('alert')
-    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['box', 'modal-alert', 'No program.Open settings'])
+    expect([e.id, e.dataset['slot'], e.textContent]).toEqual(['box', 'alert-box', 'No program.Open settings'])
     expect([...e.children].map((c) => c.tagName.toLowerCase())).toEqual(['svg', 'p', 'button'])
     // Its small margin goes in a form, whose own gap spaces its parts.
     expect(classes(e).filter((c) => /(^|:)mt-/.test(c))).toEqual(['mt-1', 'in-[form]:mt-0'])
@@ -115,7 +115,7 @@ describe('parts pass what they are given', () => {
   it('facts open with their terms and values in order, each whole', () => {
     const long = `E:\\${'very-long-folder-name-'.repeat(20)}`
     renderDom(createElement(Facts, { facts: [{ label: 'Folder', value: long }, { label: 'Port base', value: '3400' }, { label: 'Port base', value: '3500' }] }))
-    const box = slot('modal-details') as HTMLDetailsElement | null
+    const box = slot('facts') as HTMLDetailsElement | null
     expect([box?.tagName, box?.open, box?.querySelector('summary')?.textContent]).toEqual(['DETAILS', true, 'Details'])
     expect([...(box?.querySelectorAll('dt, dd') ?? [])].map((e) => `${e.tagName} ${e.textContent}`)).toEqual(['DT Folder', `DD ${long}`, 'DT Port base', 'DD 3400', 'DT Port base', 'DD 3500'])
   })
@@ -155,9 +155,9 @@ describe('the caller places a part', () => {
     ['inline-panel', InlinePanel as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-3', 'gap-0'],
     ['inline-panel-actions', InlinePanelActions, 'gap-2', 'gap-0'],
     ['dot-line', (p) => createElement(DotLine, { tone: 'blocked', ...p }), 'text-[0.8125rem]', 'text-sm'],
-    ['modal-alert', AlertBox, 'mt-1', 'mt-0'],
-    ['modal-field-error', FieldError, 'text-sm', 'text-xs'],
-    ['modal-details', (p) => createElement(Facts, { facts: [{ label: 'a', value: 'b' }], ...p }), 'px-4', 'px-0'],
+    ['alert-box', AlertBox, 'mt-1', 'mt-0'],
+    ['field-error', FieldError, 'text-sm', 'text-xs'],
+    ['facts', (p) => createElement(Facts, { facts: [{ label: 'a', value: 'b' }], ...p }), 'px-4', 'px-0'],
   ]
   for (const [name, part, own, callers] of PARTS) {
     it(`${name}: the caller's class wins`, () => {

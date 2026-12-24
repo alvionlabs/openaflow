@@ -1,13 +1,13 @@
-// A yes-or-no question in the shared modal: the heading, the detail, the facts an undo needs (a labelled list under
+// A yes-or-no question in the shared dialog: the heading, the detail, the facts an undo needs (a labelled list under
 // an open Details disclosure, DESIGN.md "Forms and errors"), muted notes, the status and the error (the shared alert box), then Cancel and the confirm (destructive). Busy turns both buttons off; after a refusal, Cancel takes focus.
 import { useEffect, useRef } from 'react'
 import { DialogAlert } from './DialogAlert.tsx'
 import { Facts, type Fact } from './Facts.tsx'
-import { Modal } from './Modal.tsx'
+import { AppDialog } from './AppDialog.tsx'
 import { Button } from './ui/Button.tsx'
 import { DialogDescription, DialogFooter } from './ui/Dialog.tsx'
 
-export type ConfirmModalProps = {
+export type ConfirmDialogProps = {
   heading: string
   detail: string
   details?: Fact[]
@@ -22,7 +22,7 @@ export type ConfirmModalProps = {
   returnFocusTo: string
 }
 
-export function ConfirmModal({ heading, detail, details, notes, confirmLabel, busy, status, error, onConfirm, onCancel, returnFocusTo }: ConfirmModalProps) {
+export function ConfirmDialog({ heading, detail, details, notes, confirmLabel, busy, status, error, onConfirm, onCancel, returnFocusTo }: ConfirmDialogProps) {
   const cancel = useRef<HTMLButtonElement>(null)
   // A refusal turns both buttons on again: the safe one takes focus. Only on that change, so a later render never pulls
   // focus off the confirm.
@@ -30,9 +30,9 @@ export function ConfirmModal({ heading, detail, details, notes, confirmLabel, bu
     if (!busy && error) cancel.current?.focus()
   }, [busy, error])
   return (
-    <Modal title={heading} busy={busy} onClose={onCancel} initialFocus={cancel} returnFocusTo={returnFocusTo}>
+    <AppDialog title={heading} busy={busy} onClose={onCancel} initialFocus={cancel} returnFocusTo={returnFocusTo}>
       <DialogDescription>{detail}</DialogDescription>
-      {/* Open on each mount: the modal mounts anew each time it opens, so a fold lasts only while it is open. */}
+      {/* Open on each mount: the dialog mounts anew each time it opens, so a fold lasts only while it is open. */}
       {details && <Facts facts={details} />}
       {notes?.map((line, i) => (
         <p key={`n${i}`} className="text-muted-foreground">
@@ -53,6 +53,6 @@ export function ConfirmModal({ heading, detail, details, notes, confirmLabel, bu
           {confirmLabel}
         </Button>
       </DialogFooter>
-    </Modal>
+    </AppDialog>
   )
 }

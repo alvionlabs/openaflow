@@ -9,9 +9,9 @@ import { AddRepoAdded, AddRepoForm } from '../screens/runs/repo-actions/AddRepoD
 import type { AddRepoFlow } from '../screens/runs/repo-actions/add-repo-flow.ts'
 import type { NewSessionFlow } from '../screens/runs/sessions/new-session-flow.ts'
 import { NewSessionForm } from '../screens/runs/sessions/NewSessionForm.tsx'
-import { ConfirmModal } from './ConfirmModal.tsx'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { DialogAlert } from './DialogAlert.tsx'
-import { ModalAlert } from './ModalAlert.tsx'
+import { AlertMessage } from './AlertMessage.tsx'
 
 // A dialog covers the Reload banner, so a dialog that says "Reload, then try again" has its own Reload beside the line,
 // for the stale-token case only.
@@ -29,7 +29,7 @@ function drawn(element: ReactElement) {
   dom.unmount()
   return out
 }
-const confirm = (error: string) => createElement(ConfirmModal, { heading: 'Remove x?', detail: 'd', confirmLabel: 'Remove', busy: false, error, returnFocusTo: 'x', onConfirm: noop, onCancel: noop })
+const confirm = (error: string) => createElement(ConfirmDialog, { heading: 'Remove x?', detail: 'd', confirmLabel: 'Remove', busy: false, error, returnFocusTo: 'x', onConfirm: noop, onCancel: noop })
 const add = (error: string) => createElement(AddRepoForm, { state: { kind: 'form', path: '/x', busy: false, canChoose: false, error }, flow: { cancel: noop, type: noop, add: noop, choose: noop } as unknown as AddRepoFlow })
 const form = (inDialog: boolean, error: string) =>
   createElement(NewSessionForm, { repoId: 'r', state: { kind: 'idle', error }, flow: { start: noop, edit: noop, openSettings: noop } as unknown as NewSessionFlow, inDialog })
@@ -55,7 +55,7 @@ describe('one Reload', () => {
     }
     expect(drawn(createElement(DialogAlert, { message: RELOAD, flag: createReloadFlag() })).reloads).toBe(0)
     // The shared alert box alone has no button: the Settings load error keeps none (the banner is in view there).
-    expect(drawn(createElement(ModalAlert, { message: RELOAD })).reloads).toBe(0)
+    expect(drawn(createElement(AlertMessage, { message: RELOAD })).reloads).toBe(0)
   })
 
   it('Remove repo, Forget, and Add repo show it on the page flag after a bad-token reply', async () => {

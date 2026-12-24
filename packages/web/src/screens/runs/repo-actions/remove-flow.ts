@@ -1,4 +1,4 @@
-// Remove a repo from the board: the header's or a sidebar card's ⋯ item opens the shared confirm modal.
+// Remove a repo from the board: the header's or a sidebar card's ⋯ item opens the shared confirm dialog.
 // A pure reducer (idle → confirm → removing → idle on success, or → error; cancel → idle) and a
 // small driver that sends the request. Every reply carries the number of the request it answers,
 // so a reply that arrives after a cancel or another open is dropped.
@@ -6,17 +6,17 @@
 import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, postAction, RESTARTED, type ActionReply } from '../../../actions-client.ts'
 import { RELOAD, TRY_AGAIN } from '../../../add-repo.ts'
-import type { ConfirmModalProps } from '../../../components/ConfirmModal.tsx'
+import type { ConfirmDialogProps } from '../../../components/ConfirmDialog.tsx'
 import { hashFor } from '../../../selection.ts'
 
 /**
  * The repo to remove. `alsoClaimed`: a port claim lists it too, so it stays on the board. `runs`: how many
- * sidebar runs are its own. `returnTo`: the id of the ⋯ button that gets focus back when the modal closes.
+ * sidebar runs are its own. `returnTo`: the id of the ⋯ button that gets focus back when the dialog closes.
  */
 export type RemoveTarget = { repoId: string; name: string; path: string; alsoClaimed: boolean; runs: number; returnTo: string }
 
-/** What the shared confirm modal shows: all of `ConfirmModal`'s props but its two handlers. */
-export type ModalView = Omit<ConfirmModalProps, 'onConfirm' | 'onCancel'>
+/** What the shared confirm dialog shows: all of `ConfirmDialog`'s props but its two handlers. */
+export type ConfirmDialogView = Omit<ConfirmDialogProps, 'onConfirm' | 'onCancel'>
 
 /** The ⋯ menus' item. The confirm names the repo. */
 export const REMOVE_ITEM = 'Remove repo'
@@ -147,10 +147,10 @@ export function warnUnknown(action: string, errors: ReadonlyMap<string, string>,
   console.warn(`openaflow: ${action} failed (HTTP ${reply.status}: ${reply.message})`)
 }
 
-/** The modal's words and state; undefined while closed. The path tells apart two repos with one name. */
-export function confirmView(s: RemoveState): ModalView | undefined {
+/** The dialog's words and state; undefined while closed. The path tells apart two repos with one name. */
+export function confirmView(s: RemoveState): ConfirmDialogView | undefined {
   if (s.kind === 'idle') return undefined
-  const v: ModalView = {
+  const v: ConfirmDialogView = {
     heading: `Remove ${s.target.name}?`,
     detail: DETAIL,
     details: [{ label: 'Folder', value: s.target.path }],

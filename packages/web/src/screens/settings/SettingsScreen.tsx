@@ -2,7 +2,7 @@
 // saves at once. The rules are in settings-view.ts; this file only wires them.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FieldError } from '../../components/FieldError.tsx'
-import { ModalAlert } from '../../components/ModalAlert.tsx'
+import { AlertMessage } from '../../components/AlertMessage.tsx'
 import { loginBridge } from '../../desktop-bridge.ts'
 import { Button } from '../../components/ui/Button.tsx'
 import { Input } from '../../components/ui/Input.tsx'
@@ -53,7 +53,7 @@ export function SettingsPage({ state, flow, onBack }: { state: SettingsState; fl
       )}
       {state.kind === 'failed' && (
         <div className="grid gap-4">
-          <ModalAlert message={state.message} />
+          <AlertMessage message={state.message} />
           {canRetry(state) && (
             <div>
               <Button variant="outline" onClick={flow.retry}>
