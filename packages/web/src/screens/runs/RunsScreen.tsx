@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Ta
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
+import { Logo } from '../../theme/Logo.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
@@ -334,10 +335,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
           id="side"
         >
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-base leading-none font-semibold tracking-tight whitespace-nowrap">
-              <i className="size-4.5 shrink-0 bg-foreground [clip-path:polygon(50%_8%,96%_90%,4%_90%)]" aria-hidden="true" />
-              OpenAFlow
-            </span>
+            <Logo />
             {lost && (
               <Status tone={lost.cls} role="status">
                 {lost.label}

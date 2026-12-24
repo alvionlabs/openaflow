@@ -122,8 +122,9 @@ export function buildConfig(o: BuildOptions): Configuration {
       // Unsigned on purpose: the GitHub account is the trust boundary.
       verifyUpdateCodeSignature: false,
     },
-    // electron-builder fills release/linux-unpacked first, then makes the AppImage from it. The pty proof uses the folder.
-    linux: { target: [{ target: packageTarget('linux').target, arch: ['x64'] }], executableName: PACKAGED_NAME, category: 'Development' },
+    // The window's app ID is package.json's desktopName, and syncDesktopName gives the .desktop file the same name, so a
+    // Linux desktop links the window to its icon. electron-builder fills release/linux-unpacked first, then makes the AppImage from it. The pty proof uses the folder.
+    linux: { target: [{ target: packageTarget('linux').target, arch: ['x64'] }], executableName: PACKAGED_NAME, category: 'Development', icon: 'build/icons', syncDesktopName: true },
     appImage: { artifactName: `${PACKAGED_NAME}-\${version}-x86_64.\${ext}` },
     nsis: {
       oneClick: true,

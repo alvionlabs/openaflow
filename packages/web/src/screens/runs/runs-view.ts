@@ -48,8 +48,11 @@ export const runChip = (s: RunState, why?: Unsupported): Chip =>
 
 const LOST: Chip = { cls: 's-bad', label: 'lost · retrying' }
 
-/** The bar's connection status: only while the stream is lost; nothing while live or connecting. */
-export const connectionStatus = (s: StreamState): Chip | undefined => (s === 'lost' ? LOST : undefined)
+/**
+ * The sidebar's connection status: only while the stream is lost; nothing while live or connecting. One word, so it fits
+ * beside the logo at the default sidebar width.
+ */
+export const connectionStatus = (s: StreamState): Chip | undefined => (s === 'lost' ? { cls: LOST.cls, label: 'retrying' } : undefined)
 
 /** A runs list card's text: the run's name, and its repo as a muted line unless the name already is the repo. */
 export type RunCard = { name: string; repo?: string }

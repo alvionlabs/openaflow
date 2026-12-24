@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",
+  "desktopName": "openaflow.desktop",
   "scripts": {
     "build": "tsx scripts/bundle.ts",
     "start": "electron .",

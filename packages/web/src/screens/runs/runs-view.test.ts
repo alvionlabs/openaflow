@@ -19,7 +19,7 @@ describe('screen 1 view helpers', () => {
   })
 
   it('connection status only when lost', () => {
-    expect(connectionStatus('lost')).toEqual({ cls: 's-bad', label: 'lost · retrying' })
+    expect(connectionStatus('lost')).toEqual({ cls: 's-bad', label: 'retrying' })
     expect(connectionStatus('live')).toBeUndefined()
     expect(connectionStatus('connecting')).toBeUndefined()
   })
