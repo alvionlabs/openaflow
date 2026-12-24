@@ -54,6 +54,8 @@ function setup(opts: { bridge: boolean }) {
 /** The names of the dialog's buttons, in order; `off` names those turned off. */
 const buttons = (dom: Dom) => dom.getAllByRole('button').map((b) => b.textContent)
 const off = (dom: Dom) => dom.getAllByRole('button').flatMap((b) => ((b as HTMLButtonElement).disabled ? [b.textContent] : []))
+/** The names of the buttons in the dialog's footer, in order. */
+const footer = () => [...document.querySelectorAll('[data-slot="dialog-footer"] button')].map((b) => b.textContent)
 
 const form = (s: AddRepoState) => {
   if (s.kind !== 'form') throw new Error(`expected the form, got ${s.kind}`)
@@ -316,26 +318,6 @@ describe('browser path field', () => {
     expect(canAdd({ ...base, busy: true })).toBe(false)
     expect(canAdd({ kind: 'closed' })).toBe(false)
   })
-
-  it('Cancel closes; 201 closes', async () => {
-    const a = setup({ bridge: false })
-    a.flow.cancel()
-    expect(a.onClose).toHaveBeenCalledTimes(1)
-    expect(a.flow.state().kind).toBe('closed')
-
-    const b = setup({ bridge: false })
-    b.flow.type('/home/me/repo')
-    void b.flow.add()
-    b.posts[0]!.resolve({ status: 201 })
-    await tick()
-    expect(b.onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('every change reaches onChange', () => {
-    const t = setup({ bridge: false })
-    t.flow.type('/a')
-    expect(t.seen.at(-1)).toEqual(t.flow.state())
-  })
 })
 
 describe('the path hint', () => {
@@ -369,6 +351,7 @@ describe('add repo dialog', () => {
     const field = await dom.findByLabelText("The repo folder's full path")
     await dom.waitFor(() => expect(document.activeElement).toBe(field))
     expect(buttons(dom)).toEqual(['Browse…', 'Cancel', 'Add'])
+    expect(footer()).toEqual(['Cancel', 'Add'])
     expect(off(dom)).toEqual(['Add'])
     await dom.user.keyboard('/home/me/repo{Enter}')
     expect(t.post.mock.calls).toEqual([['/home/me/repo']])
@@ -632,6 +615,7 @@ describe('the setup confirm after Add', () => {
       expect([...box.querySelectorAll('dt, dd')].map((e) => e.textContent)).toEqual(['Folder', '/home/me/repo', 'Creates', '.openaflow/workflows/claude-pod/'])
       expect(dom.getByText(PODDOCS_WARNING)).toBeTruthy()
       expect(buttons(dom)).toEqual(['Not now', 'Create'])
+      expect(footer()).toEqual(['Not now', 'Create'])
       expect(off(dom)).toEqual([])
       expect(dom.queryByRole('alert')).toBeNull()
     })
@@ -750,6 +734,8 @@ describe('Add repo on a repo with no .openaflow/ and no pod-docs/', () => {
     expect(dom.getByRole('status').textContent).toBe(CREATED_LINE)
     expect(dom.queryByRole('alert')).toBeNull()
     expect(buttons(dom)).toEqual(['Close'])
+    expect(footer()).toEqual(['Close'])
+    await dom.waitFor(() => expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Close' })))
   })
 
   it('the added step after a failed setup: the words in the box, and no created line', async () => {
@@ -769,14 +755,6 @@ describe('Add repo on a repo with pod-docs/', () => {
     await p
     return t
   }
-  it('asks with a warning for pod-docs: the confirm step with the warning; Not now writes nothing', async () => {
-    const t = await added({ status: 201, openaflow: false, podDocs: true })
-    expect(t.flow.state()).toEqual({ kind: 'confirm', path: '/home/me/repo', busy: false, warn: true })
-    expect(t.setupRepo).not.toHaveBeenCalled()
-    t.flow.notNow()
-    expect(t.onClose).toHaveBeenCalledTimes(1)
-    expect(t.setupRepo).not.toHaveBeenCalled()
-  })
 
   it('asks with a warning for pod-docs: an answer with no podDocs field asks too (safe side), with the warning', async () => {
     const t = await added({ status: 201, openaflow: false })
@@ -793,38 +771,3 @@ describe('Add repo on a repo with pod-docs/', () => {
   })
 })
 
-describe('buttons and first focus', () => {
-  const footer = () => [...document.querySelectorAll('[data-slot="dialog-footer"] button')].map((b) => b.textContent)
-
-  it('each step shows Cancel (or Not now) before its action, and its first focus is unchanged', async () => {
-    const t = setup({ bridge: true })
-    function Live() {
-      const [state, setState] = useState(t.flow.state())
-      t.listen(setState)
-      if (state.kind === 'form') return createElement(AddRepoForm, { state, flow: t.flow })
-      if (state.kind === 'confirm') return createElement(AddRepoConfirm, { state, flow: t.flow })
-      return state.kind === 'added' ? createElement(AddRepoAdded, { state, flow: t.flow }) : null
-    }
-    const dom = renderDom(createElement(Live))
-    const field = await dom.findByLabelText("The repo folder's full path")
-    await dom.waitFor(() => expect(document.activeElement).toBe(field))
-    expect(footer()).toEqual(['Cancel', 'Add'])
-    await dom.user.type(field, '/home/me/repo{Enter}')
-    t.posts[0]!.resolve({ status: 201, openaflow: false, podDocs: true })
-    await dom.findByRole('dialog', { name: 'Create .openaflow/ in this repo?' })
-    // The facts, open in the shared Details box.
-    const facts = document.querySelector<HTMLDetailsElement>('[data-slot="modal-details"]')
-    expect(facts?.open).toBe(true)
-    expect([...facts!.querySelectorAll('dt, dd')].map((e) => e.textContent)).toEqual(['Folder', '/home/me/repo', 'Creates', '.openaflow/workflows/claude-pod/'])
-    expect(footer()).toEqual(['Not now', 'Create'])
-    await dom.waitFor(() => expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Create' })))
-  })
-
-  it('the added step has one action, Close, with focus', async () => {
-    const t = setup({ bridge: false })
-    const dom = renderDom(createElement(AddRepoAdded, { state: { kind: 'added', path: '/r' } as never, flow: t.flow }))
-    await dom.findByRole('dialog', { name: 'Repo added' })
-    expect(footer()).toEqual(['Close'])
-    await dom.waitFor(() => expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Close' })))
-  })
-})

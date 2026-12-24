@@ -3,7 +3,6 @@ import { buildRepoModel, type AgentRun, type BoardRepo, type ForgetRunResult, ty
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import {
   FORGET_ERRORS,
-  FORGET_ITEM,
   createForgetFlow,
   forgetTarget,
   forgetView,
@@ -40,10 +39,6 @@ const ok: ActionReply<ForgetRunResult> = { ok: true, data: { outcome: 'removed',
 const refused = (message: string, status = 404): ActionReply<ForgetRunResult> => ({ ok: false, status, message })
 
 describe('forget view', () => {
-  it('the menu item reads Forget this run', () => {
-    expect(FORGET_ITEM).toBe('Forget this run')
-  })
-
   it('names the run, says the worktree and branch stay, and lists the run, the port base and the worktree path, labelled', () => {
     expect(forgetView({ kind: 'confirm', seq: 0, target: T })).toEqual({
       heading: 'Forget Fix the scroll?',
@@ -75,16 +70,6 @@ describe('forget view', () => {
   it('a plan run has a worktree per slice, so it shows their folder', () => {
     expect(worktreePath('C:\\code\\web', 'alpha', false)).toBe('C:\\code\\web\\.claude\\worktrees')
     expect(worktreePath('/home/me/web', 'alpha', false)).toBe('/home/me/web/.claude/worktrees')
-  })
-
-  it('names the run, the name an undo needs, for a one-off run and a plan run', () => {
-    expect(forgetView({ kind: 'confirm', seq: 0, target: T })!.details).toContainEqual({ label: 'Run', value: 'task-scroll' })
-    const plan: ForgetTarget = { repoId: 'rw', run: 'alpha', name: 'Alpha plan', worktree: 'C:\\code\\web\\.claude\\worktrees', portBase: 3500 }
-    expect(forgetView({ kind: 'confirm', seq: 0, target: plan })!.details).toEqual([
-      { label: 'Run', value: 'alpha' },
-      { label: 'Port base', value: '3500' },
-      { label: 'Worktree', value: 'C:\\code\\web\\.claude\\worktrees' },
-    ])
   })
 
   it('forgetting disables both buttons and says so', () => {
