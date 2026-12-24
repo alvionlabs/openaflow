@@ -51,10 +51,12 @@ You also get a built-in Claude Code terminal, and alerts when the window is clos
 2. **Build.** Agents build the plan in waves. The agents in a wave work at the same time, and each wave becomes one PR.
 3. **Review.** pod opens a final PR for the whole plan. One agent reviews it, and another fixes the blocking problems.
 
-You choose who merges:
+You choose who merges the waves:
 
-- **You do.** pod stops after each wave, so you can look at the PR and merge it. You merge the final PR too.
-- **Autopilot does.** pod merges the PRs and stops when something looks risky. By default, it recommends a `pod-staging` branch, so nothing reaches `main` until you merge it.
+- **You do.** pod stops after each wave, so you can look at the PR and merge it.
+- **Autopilot does.** pod merges each wave and stops when something looks risky.
+
+The final PR to `main` is always yours to merge.
 
 For more, see the [pod documentation](https://github.com/iamphduc/claude-pod#readme).
 
