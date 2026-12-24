@@ -52,6 +52,8 @@ describe('forget view', () => {
       busy: false,
       returnFocusTo: 'run-menu-trigger',
     })
+    // A plan run too: a hand undo needs its name.
+    expect(forgetView({ kind: 'confirm', seq: 0, target: { ...T, run: 'alpha', name: 'Alpha plan' } })!.details[0]).toEqual({ label: 'Run', value: 'alpha' })
     expect(forgetView({ kind: 'idle', seq: 0 })).toBeUndefined()
   })
 

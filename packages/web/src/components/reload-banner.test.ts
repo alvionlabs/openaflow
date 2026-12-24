@@ -36,9 +36,10 @@ describe('the Reload banner', () => {
     const reload = vi.fn()
     const html = renderToStaticMarkup(createElement(ReloadBannerView, { onReload: reload }))
     expect(html).toMatch(/<b[^>]*>OpenAFlow restarted in the background\.<\/b>/)
-    expect(html).toContain('Reload to continue.')
     const dom = renderDom(createElement(ReloadBannerView, { onReload: reload }))
     expect(dom.getByRole('status').dataset['kind']).toBe('reload-banner')
+    // The title, the note, then the button's word, and nothing more.
+    expect(dom.getByRole('status').textContent).toMatch(/^OpenAFlow restarted in the background\.\s*Reload to continue\.\s*Reload$/)
     expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Reload'])
     expect(reload).not.toHaveBeenCalled()
     await dom.user.click(dom.getByRole('button', { name: 'Reload' }))

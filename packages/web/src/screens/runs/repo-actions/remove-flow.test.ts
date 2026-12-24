@@ -85,7 +85,8 @@ describe('remove flow', () => {
   it('a refusal stays open with the reason, and Remove can be tried again', async () => {
     const t = setup()
     t.flow.open(A)
-    t.flow.remove()
+    // The next run is planned already, and a refusal must not go there.
+    t.flow.remove('#/rc/two')
     await t.answer(0, refused('config unreadable', 500))
     expect(t.flow.state()).toMatchObject({ kind: 'error', target: A })
     expect(confirmView(t.flow.state())?.error).toBe("Can't read config.json. Please fix it and try again")

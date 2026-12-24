@@ -195,6 +195,13 @@ describe('saving', () => {
     expect(gate.state()).toEqual({ view: 'board' })
   })
 
+  it('an empty field posts null, which clears a saved path', async () => {
+    const fetchFn = firstMissing()
+    const gate = await opened(fetchFn)
+    await gate.save('claude', '  ')
+    expect(JSON.parse(fetchFn.mock.calls[1]![1]?.body as string)).toEqual({ tool: 'claude', path: null })
+  })
+
   it('a refusal lands on its row; a dead token says to reload', async () => {
     const fetchFn = firstMissing()
     const gate = await opened(fetchFn)
