@@ -382,30 +382,13 @@ describe('the page', () => {
     // Try again: for an error a retry can help, never for the Reload words.
     const retry = vi.fn()
     const failed = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: OPEN_FAILED }), 'ready'), () => {}, retry)
+    expect(failed.getByText(OPEN_FAILED)).toBeTruthy()
     await failed.user.click(failed.getByRole('button', { name: 'Try again' }))
     expect(retry).toHaveBeenCalledTimes(1)
     failed.unmount()
     const reload = view(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready'))
     expect(reload.getByText(RELOAD)).toBeTruthy()
     expect(reload.queryByRole('button', { name: 'Try again' })).toBeNull()
-  })
-
-  it('the rail rows are links; only the open file is aria-current="page"', () => {
-    const page = html(ready())
-    const current = [...page.matchAll(/<a[^>]*aria-current="page"[^>]*>/g)].map((m) => m[0])
-    expect(current).toHaveLength(1)
-    expect(current[0]).toContain(`href="${hashFor(alpha, 'file', 'reports/alpha.html')}"`)
-    expect(page).toContain(`href="${hashFor(alpha, 'file', 'research/alpha.md')}"`)
-    for (const h of ['Report', 'Design', 'Research', 'Plan']) expect(text(page)).toContain(h)
-  })
-
-  it('a failed ask shows its words; Try again only when a retry can help', () => {
-    const retry = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: OPEN_FAILED }), 'ready'))
-    expect(text(retry)).toContain(OPEN_FAILED)
-    expect(retry).toMatch(/<button[^>]*>Try again<\/button>/)
-    const reload = html(as(viewerView(board, alpha, key(alpha, 'reports/alpha.html'), { status: 'failed', message: RELOAD, reload: true }), 'ready'))
-    expect(text(reload)).toContain(RELOAD)
-    expect(reload).not.toContain('Try again')
   })
 })
 

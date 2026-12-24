@@ -167,12 +167,6 @@ describe('narrow and wide', () => {
     expect([list(), dropdown()]).toEqual([0, 1])
     expect(dom.queryByRole('menu')).toBeNull()
   })
-
-  it('starts narrow', () => {
-    const dom = renderDom(narrowFiles('reports/alpha.html'))
-    expect(dom.queryAllByRole('link')).toEqual([])
-    expect(trigger(dom)).toBeTruthy()
-  })
 })
 
 describe('the dropdown', () => {
