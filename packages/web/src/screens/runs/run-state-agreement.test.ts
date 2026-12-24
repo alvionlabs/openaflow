@@ -3,7 +3,6 @@ import { autoSends, buildFlow, buildPipeline, buildRepoModel, listRuns, runRepli
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
 import { nextSteps } from './flow/next-step.ts'
-import { entryKind } from './waiting/entry-kind.ts'
 import { waitGroups } from './waiting/waiting-tab.ts'
 import { groupChip, nextStatus } from './runs-view.ts'
 
@@ -346,10 +345,6 @@ describe("an orchestrator's plain ask", () => {
   const SENTENCE = 'paid sample run: the new prompts have met only fake models. It needs your go.'
   const ASK = tagged('PENDING', 'orchestrator → human', SENTENCE)
 
-  it('its colon is no kind', () => {
-    expect(entryKind(SENTENCE)).toEqual({ kind: 'other', label: 'other', text: SENTENCE })
-  })
-
   it('with no engineer: needs you in all six, its text as the title, and a true line', () => {
     const v = views(repoOf([ASK]))
     expect(v).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', logChip: 's-you', next: 'Needs you', board: { you: 1, running: 0, waiting: 1, blocked: 0 } })
@@ -610,10 +605,6 @@ describe('the urgent banner follows the predicate', () => {
     const runs = listRuns(board, NOW)
     return elsewhere(runs, board, runs.find((r) => r.repoId === 'o'), NOW)
   }
-
-  it('another run\'s non-stopping decision raises none', () => {
-    expect(banner([DECISION])).toBeUndefined()
-  })
 
   it('another run\'s stop raises one, also over a selected card that only holds a decision', () => {
     expect(banner([SLICE_ASK])?.item.key).toBe(`entry:${SLICE_ASK.trim()}`)

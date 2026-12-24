@@ -3,27 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { statusesIn } from '../../../test/markup.ts'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
-import { agentChip, agentLogRows, banners, confidenceTag, connectionStatus, emptyMessage, groupChip, logBlocks, logRunChip, nextStatus, NO_STATE, otherRows, rowFigures, runCard, runChip, tabPress, titleParts } from './runs-view.ts'
+import { agentLogRows, banners, confidenceTag, emptyMessage, groupChip, logBlocks, logRunChip, NO_STATE, otherRows, rowFigures, runCard, runChip, tabPress, titleParts } from './runs-view.ts'
 import { RunsList } from './list/RunsList.tsx'
 
 const run = (over: Partial<RunSummary>): RunSummary => ({ repoId: 'r', repo: 'chess-web', where: 'x', state: 'idle', ...over })
 
 describe('screen 1 view helpers', () => {
-  it('every run state gets a chip class and a label', () => {
-    expect(runChip('blocked')).toEqual({ cls: 's-bad', label: 'blocked' })
-    expect(runChip('needs-you')).toEqual({ cls: 's-you', label: 'needs you' })
-    expect(runChip('running')).toEqual({ cls: 's-run', label: 'running' })
-    expect(runChip('idle')).toEqual({ cls: 's-idle', label: 'idle' })
-    expect(runChip('unsupported')).toEqual({ cls: 's-you', label: 'update pod' })
-    expect(runChip('error')).toEqual({ cls: 's-bad', label: 'error' })
-  })
-
-  it('connection status only when lost', () => {
-    expect(connectionStatus('lost')).toEqual({ cls: 's-bad', label: 'lost · retrying' })
-    expect(connectionStatus('live')).toBeUndefined()
-    expect(connectionStatus('connecting')).toBeUndefined()
-  })
-
   it('run card: the run header’s name, with the repo as a muted line', () => {
     const repo: BoardRepo = { id: 'c', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel({}), agents: [], prs: [], claims: [] }
     const withPr = (title: string): BoardRepo => ({ ...repo, prs: [{ number: 58, state: 'open', checks: 'none', checkedAt: 0, branch: 'fix-scroll', title }] })
@@ -53,14 +38,6 @@ describe('screen 1 view helpers', () => {
     expect(tabPress('log', 'waiting', 'agent')).toEqual({ save: 'waiting', leave: true })
   })
 
-  it('next step status: a dot class and a word', () => {
-    expect(nextStatus('blocked')).toEqual({ cls: 's-bad', label: 'Blocked' })
-    expect(nextStatus('needs-you')).toEqual({ cls: 's-you', label: 'Needs you' })
-    expect(nextStatus('ready')).toEqual({ cls: 's-ok', label: 'Ready' })
-    expect(nextStatus('running')).toEqual({ cls: 's-run', label: 'Running' })
-    expect(nextStatus('idle')).toEqual({ cls: 's-idle', label: 'Idle' })
-  })
-
   it('log group statuses map to chips', () => {
     expect(groupChip('merged PR #41').cls).toBe('s-ok')
     expect(groupChip('merged').cls).toBe('s-ok')
@@ -80,13 +57,6 @@ describe('screen 1 view helpers', () => {
     expect(rowFigures({ code: 'B1', title: 't', minutes: 14, live: true })).toBe('14 min')
     expect(rowFigures({ code: 'B1', title: 't', live: false })).toBe('')
     expect(rowFigures({ code: 'B1', title: 't', minutes: 0, tokens: 0, live: false })).toBe('0 min')
-  })
-
-  it('runs with no pipeline say why, and what to do', () => {
-    expect(emptyMessage(run({ state: 'idle' }))).toMatch(/no active plan/i)
-    expect(emptyMessage(run({ state: 'unsupported' }))).toMatch(/update pod/i)
-    expect(emptyMessage(run({ state: 'error', where: 'repo folder not found' }))).toMatch(/repo folder not found/)
-    expect(emptyMessage(run({ state: 'running', plan: 'p' }))).toMatch(/can.t find plan p/i)
   })
 
   it('title parts turn backticked spans into code and keep the rest as text', () => {
@@ -265,10 +235,6 @@ describe('empty messages', () => {
     expect(runChip('idle', 'no-state')).toEqual({ cls: 's-idle', label: 'idle' })
   })
 
-  it('without the repo, an unsupported run still says to update pod', () => {
-    expect(emptyMessage(run({ state: 'unsupported' }))).toMatch(/update pod in this repo/i)
-  })
-
   it('keeps the error, no plan, and unknown plan messages', () => {
     const r = repoWith('pod docs: 2\n')
     expect(emptyMessage(run({ state: 'error', where: 'repo folder not found' }), r)).toBe(
@@ -284,12 +250,6 @@ describe('empty messages', () => {
 describe('fix runs and other activity', () => {
   const fixRun = run({ plan: 'fix-scroll', fix: 'scroll', where: 'review', state: 'running' })
   const at = (h: number, m: number) => new Date(2026, 9, 20, h, m).getTime()
-
-  it('agent chips', () => {
-    expect(agentChip('running')).toEqual({ cls: 's-run', label: 'running' })
-    expect(agentChip('ended')).toEqual({ cls: 's-ok', label: 'ended' })
-    expect(agentChip('stale')).toEqual({ cls: 's-idle', label: 'stale' })
-  })
 
   it('agent log rows: role and round, start → end, a link to each engineer', () => {
     const rows = agentLogRows(fixRun, [

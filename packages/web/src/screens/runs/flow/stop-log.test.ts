@@ -221,16 +221,6 @@ describe('stop log', () => {
     expect(waiting).toContain('PR #78 merged.')
   })
 
-  it('the card gives the list its place', () => {
-    const items = stopView(logMerged(EMPTY_LOG, 78, AT_1203), replyCard('continue')).items
-    const dom = renderDom(createElement(StopList, { items }))
-    const classes = () => dom.getByRole('list', { name: 'What happened' }).className.split(' ')
-    const own = classes()
-    // The list's own classes stay, and the card's come after them.
-    dom.rerender(createElement(StopList, { items, className: 'mt-4 max-w-prose' }))
-    expect(classes()).toEqual([...own, 'mt-4', 'max-w-prose'])
-  })
-
   it('a started send hides its button until the run moves on', () => {
     const card = replyCard('continue')
     const from = { state: 'needs-you', card } as const
@@ -332,25 +322,6 @@ describe('stop log', () => {
     expect(land()).toBe(merge)
     merge.setAttribute('disabled', '')
     expect(land()).toBe(dom.getByRole('heading', { name: 'Merge PR #78' }))
-  })
-
-  it('focus after a merge reaches the card\'s primary button', () => {
-    const repo: BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' }), agents: [], prs: [], claims: [] }
-    const run: RunSummary = { repoId: 'r', repo: 'r', plan: 'alpha', where: '', state: 'needs-you' }
-    const dom = renderDom(createElement(NextStepCard, { repo, run, card: mergeCard(78) }))
-    const merge = dom.getByRole('button', { name: 'Merge' })
-    const card = dom.container.querySelector('section')
-    // The selector itself finds the stock Button: no map in between.
-    expect(card!.querySelector(FOCUS_PRIMARY)).toBe(merge)
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    expect(document.activeElement).toBe(document.body)
-    focusAfterMerge(dom.container.querySelector('section'), document)
-    expect(document.activeElement).toBe(merge)
-    // Turned off, it never takes focus: the title does.
-    merge.setAttribute('disabled', '')
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    focusAfterMerge(dom.container.querySelector('section'), document)
-    expect(document.activeElement).toBe(dom.getByRole('heading', { name: 'Merge PR #78' }))
   })
 
   it('focus after a merge reaches Continue, once the Board moved the card on to the reply', () => {

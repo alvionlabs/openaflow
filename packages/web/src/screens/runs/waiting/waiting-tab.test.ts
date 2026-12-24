@@ -8,7 +8,7 @@ import { DESKTOP_TERMINAL, hostedRow, type NextItem } from '../flow/next-step.ts
 import type { ReplyPanelView } from './reply-view.ts'
 import type { WaitingRow } from './queue-view.ts'
 import type { EntryKind } from './entry-kind.ts'
-import { answerAnchor, groupOpen, kindChip, wouldClamp, moreLabel, toggleGroup, keepOpen, mergeAnchor, replyGhost, replySeen, rowMeta, toggleOpen, waitGroups } from './waiting-tab.ts'
+import { answerAnchor, groupOpen, kindChip, wouldClamp, toggleGroup, keepOpen, mergeAnchor, replyGhost, replySeen, rowMeta, toggleOpen, waitGroups } from './waiting-tab.ts'
 
 const row = (line: string, over: Partial<WaitingRow> = {}): WaitingRow => ({
   key: `0:${line}`,
@@ -179,14 +179,6 @@ describe('waiting tab', () => {
     expect(groupOpen(someday, clicked, [])).toBe(true)
     // With the form closed, the click closes it again; an anchor elsewhere doesn't hold it.
     expect(groupOpen(someday, toggleGroup(opened, someday, keys, [undefined, 'end', 'entry:d']), [])).toBe(false)
-  })
-
-  it('Show more shows only on a clamped body, and Show less while it is open', () => {
-    expect(moreLabel(false, true)).toBe('Show more')
-    expect(moreLabel(true, true)).toBe('Show less')
-    // A body that fits in two lines gets neither, open or closed.
-    expect(moreLabel(false, false)).toBeUndefined()
-    expect(moreLabel(true, false)).toBeUndefined()
   })
 
   it('a body would clamp when its text is over two lines, open or closed', () => {

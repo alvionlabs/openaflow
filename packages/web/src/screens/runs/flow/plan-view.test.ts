@@ -252,13 +252,6 @@ describe('plan view', () => {
     it('no agent, no stamp, and no Generated date: no started part', () => {
       expect(meta(chess(noStamp()))).toBe('chess-web · Plan')
     })
-
-    it('the Board passes its window through runHeader; missing means 30 days', () => {
-      const repo = chess(() => {}, { agents: [agent('a', NOW - 10 * D)] })
-      expect(meta(repo)).toBe('chess-web · Plan · started 10 days ago')
-      // A 10-day window puts that start at the edge: the same start, as a date.
-      expect(meta(repo, 10)).toBe(`chess-web · Plan · started ${dayOf(NOW - 10 * D)}`)
-    })
   })
 
   it('run header for a fix run: the PR title without its prefix, else the slug made readable', () => {

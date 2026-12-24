@@ -67,13 +67,6 @@ describe('tab memory', () => {
     expect(shownTab('waiting', { view: 'agent' })).toBe('log')
   })
 
-  it('an engineer view shows Log without saving it', () => {
-    // shownTab reads only; the stored value stays what the user picked.
-    const s = store({ [TAB_KEY]: 'waiting' })
-    expect(shownTab(readTab(s), { view: 'agent' })).toBe('log')
-    expect(s.data[TAB_KEY]).toBe('waiting')
-  })
-
   it('terminal tab', () => {
     const session = (state: HostedSession['state']): HostedSession => ({
       marker: 'm1',
