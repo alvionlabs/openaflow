@@ -8,7 +8,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 
 | Name | What it is | Code |
 |---|---|---|
-| Sidebar card | One run in the sidebar | inline in `RunsList` |
+| Sidebar card | One run in the sidebar | `SidebarCard` |
 | Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
