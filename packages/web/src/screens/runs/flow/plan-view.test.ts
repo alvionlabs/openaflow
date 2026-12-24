@@ -179,14 +179,15 @@ describe('plan view', () => {
     const repo = chess(() => {}, {
       agents: [
         agent('late', NOW - 2 * H, { plan: 'sparring-ladder' }),
-        agent('early', NOW - 50 * H, { sprint: 'ladder' }),
+        // Before the autopilot stamp, 2 days ago, so only this agent can give the time.
+        agent('early', NOW - 75 * H, { sprint: 'ladder' }),
         // No start time: passed over.
         agent('untimed', undefined, { plan: 'sparring-ladder' }),
         // Another plan's agent never counts.
         agent('other', NOW - 900 * H, { plan: 'board-feel' }),
       ],
     })
-    expect(runHeader(runOf(repo, 'sparring-ladder'), repo, NOW)?.meta).toBe('chess-web · Plan · started 2 days ago')
+    expect(runHeader(runOf(repo, 'sparring-ladder'), repo, NOW)?.meta).toBe('chess-web · Plan · started 3 days ago')
   })
 
   describe('run header: started falls back from the agents to the stamp to the Generated date', () => {
