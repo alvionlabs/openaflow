@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://openaflow.com"><strong>Website</strong></a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/development.md">Development</a> ·
   <a href="https://github.com/alvionlabs/openaflow/issues">Issues</a>
@@ -29,22 +30,11 @@ OpenAFlow runs [pod](https://github.com/iamphduc/claude-pod), a Claude Code plug
 
 ## What you get
 
-- **Every run in one place.** See each run's stage, from research to the final PR, across all your repos.
-- **One clear next step.** Each run shows what it needs from you: merge a PR, answer a question, or reply `continue`. You do it in the app.
-- **Alerts when it matters.** A notification and a dot on the tray icon tell you when a run needs you, also when the window is closed.
-- **Claude Code built in.** Start a session and type in its terminal without leaving the app.
-- **Less waiting.** Turn on **Auto-continue** for a run, and the app replies `continue` when pod waits for it.
-- **Plans and reports in the app.** Open a run's plan, research, design drafts, and report next to the run.
-- **Local.** The app runs on your computer and uses your own `claude` and `gh` logins. There is no OpenAFlow account.
-
-### See how the work fits together
-
-The wave board shows each piece of work, the agent's progress, and what it depends on. Select a card to see that agent's live activity.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/wave-board-dark.webp">
-  <img src="docs/images/wave-board-light.webp" width="100%" alt="The wave board: three columns of work cards with their status, joined by dependency lines.">
-</picture>
+- **One window** for the runs in all your repos.
+- **One next step** for each run: merge, answer, or continue.
+- **Alerts** when a run needs you.
+- **Claude Code** in a built-in terminal.
+- **Local:** your computer and your own logins, with no OpenAFlow account.
 
 ## Get started
 
@@ -85,6 +75,15 @@ idea → plan → sprints → waves of parallel agents → review → final PR �
 - A **sprint** is one step of the plan.
 - A **slice** is a piece of work for one agent.
 - A **wave** is a group of slices that agents build at the same time. Each wave becomes one PR.
+
+The wave board shows each slice and what it depends on:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wave-board-dark.webp">
+    <img src="docs/images/wave-board-light.webp" width="560" alt="The wave board: three columns of work cards with their status, joined by dependency lines.">
+  </picture>
+</p>
 
 You merge each wave, or let pod's autopilot do it. The final merge to `main` is yours. For more, see [how pod works](https://github.com/iamphduc/claude-pod#how-it-works).
 
