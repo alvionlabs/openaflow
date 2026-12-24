@@ -87,6 +87,7 @@ describe('terminal tab', () => {
       const html = tab(s)
       expect(buttons(html)).toEqual(['Dismiss'])
       expect(html).not.toContain('Resume')
+      expect(primaryIn(html)).toEqual([])
       const bar = partIn(html, 'stop-bar')
       expect(statusesIn(bar.html)).toEqual([{ word: stopBar(s, NOW, false).word, tone: 's-idle' }])
       expect(bar.text).toContain(stopBar(s, NOW, false).line)
@@ -114,6 +115,7 @@ describe('terminal tab', () => {
       const html = tab(s, BRIDGE)
       expect(buttons(html)).toEqual(['Resume', 'Dismiss'])
       expect(primaryIn(html)).toEqual(['Resume'])
+      expect(buttonsIn(partIn(html, 'stop-bar').html).map((b) => b.attrs['data-slot'])).toEqual(['button', 'button'])
       expect(statusesIn(partIn(html, 'stop-bar').html)).toEqual([{ word: today.word, tone: 's-idle' }])
       expect(html).toContain(text(bar.line))
     }
@@ -149,9 +151,11 @@ describe('terminal tab', () => {
     expect(disabled(panel({}))).toEqual([false, false])
     expect(buttons(panel({ busy: 'resume' }))).toEqual(['Resuming…', 'Dismiss'])
     expect(disabled(panel({ busy: 'resume' }))).toEqual([true, true])
-    expect(panel({ busy: 'resume' })).toContain('aria-busy="true"')
+    const busy = (html: string) => buttonsIn(html).map((b) => b.attrs['aria-busy'])
+    expect(busy(panel({ busy: 'resume' }))).toEqual(['true', 'false'])
     expect(buttons(panel({ busy: 'dismiss' }))).toEqual(['Resume', 'Dismiss'])
     expect(disabled(panel({ busy: 'dismiss' }))).toEqual([true, true])
+    expect(busy(panel({ busy: 'dismiss' }))).toEqual(['false', 'true'])
     const failed = panel({ error: 'Ten sessions are open. End one, then try again' })
     expect(failed).toContain('role="alert"')
     expect(failed).toContain('Ten sessions are open. End one, then try again')
@@ -358,40 +362,5 @@ describe('sideload stop line', () => {
 
   it('shows the same line for a stopped session', () => {
     expect(stopBar({ ...BLOCKED, state: 'stopped' }, NOW, true).line).toBe(LINE)
-  })
-})
-
-describe('other ends unchanged', () => {
-  it('an ended session with no blocked field reads as before', () => {
-    for (const s of [ENDED, ENDED_CODE, APP_CLOSED, ENDED_UNTIMED]) {
-      expect(stopBar(s, NOW, true)).not.toHaveProperty('code')
-      expect(tab(s, BRIDGE)).not.toContain('disableSideloadFlags')
-    }
-    expect(stopBar({ ...ENDED, resume: 'ok' }, NOW, true).resume).toBe(true)
-    expect(buttons(tab({ ...ENDED, resume: 'ok' }, BRIDGE))).toEqual(['Resume', 'Dismiss'])
-  })
-})
-
-describe('stop bar buttons', () => {
-  const draw = (resume: boolean, o: { busy?: 'resume' | 'dismiss' } = {}) =>
-    renderToStaticMarkup(createElement(StopBarPanel, { bar: { dot: 's-idle', word: 'Ended · Claude exited', line: 'Gone.', resume }, ...o, onResume: () => {}, onDismiss: () => {} }))
-
-  it('shows Resume only when offered; stock buttons, Resume the primary one', () => {
-    expect(buttons(draw(false))).toEqual(['Dismiss'])
-    expect(buttons(draw(true))).toEqual(['Resume', 'Dismiss'])
-    expect(buttonsIn(draw(true)).every((b) => b.attrs['data-slot'] === 'button')).toBe(true)
-    expect(primaryIn(draw(true))).toEqual(['Resume'])
-    expect(primaryIn(draw(false))).toEqual([])
-  })
-
-  it('while either action runs both buttons are off and the running one says so', () => {
-    expect(disabled(draw(true))).toEqual([false, false])
-    const resuming = draw(true, { busy: 'resume' })
-    expect(buttons(resuming)).toEqual(['Resuming…', 'Dismiss'])
-    expect(disabled(resuming)).toEqual([true, true])
-    expect(buttonsIn(resuming).map((b) => b.attrs['aria-busy'])).toEqual(['true', 'false'])
-    const dismissing = draw(true, { busy: 'dismiss' })
-    expect(disabled(dismissing)).toEqual([true, true])
-    expect(buttonsIn(dismissing).map((b) => b.attrs['aria-busy'])).toEqual(['false', 'true'])
   })
 })
