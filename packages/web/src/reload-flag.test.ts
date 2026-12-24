@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ReloadBanner } from './components/ReloadBanner.tsx'
 import { postAction, savedScreen } from './actions-client.ts'
-import { postRepo } from './add-repo.ts'
+import { postRepo } from './add-repo-client.ts'
 import { createReloadFlag, reloadFlag, staleToken, type ReloadFlag } from './reload-flag.ts'
 import { readSettings, saveSettings } from './screens/settings/settings-client.ts'
 import { createSetupGate, readTools } from './screens/setup/setup-client.ts'
@@ -111,6 +111,6 @@ describe('the reload flag', () => {
     expect(renderToStaticMarkup(createElement(ReloadBanner))).toBe('')
     await postAction('merge', {}, { fetch: fetchOf(() => json(403, { error: 'bad token' })), token: () => TOKEN })
     expect(reloadFlag.get()).toBe(true)
-    expect(renderToStaticMarkup(createElement(ReloadBanner))).toContain('class="alert-banner reload-banner"')
+    expect(renderToStaticMarkup(createElement(ReloadBanner))).toMatch(/^<div[^>]* data-kind="reload-banner"/)
   })
 })

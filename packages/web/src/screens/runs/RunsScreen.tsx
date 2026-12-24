@@ -1,25 +1,30 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
+import { cva } from 'class-variance-authority'
+import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmModal } from '../../components/ConfirmModal.tsx'
+import { Status } from '../../components/Status.tsx'
+import { Button } from '../../components/ui/Button.tsx'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
 import { returnFocus } from '../../components/modal.ts'
-import { Icon } from '../../theme/icons.tsx'
 import { Logo } from '../../theme/Logo.tsx'
 import { BoardScreen } from '../board/BoardScreen.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
-import { AddRepoDialog } from './AddRepoDialog.tsx'
-import { AutoContinueButton } from './AutoContinueButton.tsx'
-import { BarMenu } from './BarMenu.tsx'
-import { Flow } from './Flow.tsx'
+import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
+import { AutoContinueButton } from './repo-actions/AutoContinueButton.tsx'
+import { BarMenu } from './header/BarMenu.tsx'
+import { Flow } from './flow/Flow.tsx'
 import { Chip } from './Chip.tsx'
-import { elsewhere } from './elsewhere.ts'
-import { LogTab } from './LogTab.tsx'
-import { NextStepCard } from './NextStepCard.tsx'
-import { WorkflowContext } from './NewSessionForm.tsx'
-import { focusOnArrival } from './open-focus.ts'
+import { elsewhere } from './header/elsewhere.ts'
+import { FilesTab } from './files/FilesTab.tsx'
+import { LogTab } from './log/LogTab.tsx'
+import { NextStepCard } from './flow/NextStepCard.tsx'
+import { WorkflowContext } from './sessions/NewSessionForm.tsx'
+import { focusOnArrival } from './header/open-focus.ts'
 import {
   INITIAL as FORGET_IDLE,
   createForgetFlow,
@@ -28,11 +33,11 @@ import {
   hashAfterForget,
   navigateAfterForget,
   type ForgetState,
-} from './forget-flow.ts'
-import { cardTerminal, nextSteps } from './next-step.ts'
-import { runHeader } from './plan-view.ts'
-import { switchView } from './resume-flow.ts'
-import { MENU_TRIGGER_ID } from './BarMenu.tsx'
+} from './repo-actions/forget-flow.ts'
+import { cardTerminal, nextSteps } from './flow/next-step.ts'
+import { runHeader } from './flow/plan-view.ts'
+import { switchView } from './repo-actions/resume-flow.ts'
+import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
 import {
   INITIAL as REMOVE_IDLE,
   confirmView as removeView,
@@ -43,21 +48,20 @@ import {
   removeTarget,
   repoOfRun,
   type RemoveState,
-} from './remove-flow.ts'
-import { RunHeader } from './RunHeader.tsx'
-import { RunsList } from './RunsList.tsx'
-import { SideHandle } from './SideHandle.tsx'
-import { UrgentBanner } from './UrgentBanner.tsx'
-import { readWidth, saveWidth } from './sidebar-width.ts'
-import { readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
-import { TopBanners } from './HostBanner.tsx'
-import { watchBanner, watchOverlay } from './host-banner.ts'
-import { QuitOverlay } from './QuitOverlay.tsx'
-import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal-tab.ts'
-import { TerminalNote, TerminalTab } from './TerminalTab.tsx'
-import { WaitingTab } from './WaitingTab.tsx'
-import { banners, connectionStatus, tabPress } from './view.ts'
-import './runs.css'
+} from './repo-actions/remove-flow.ts'
+import { RunHeader } from './header/RunHeader.tsx'
+import { RunsList } from './list/RunsList.tsx'
+import { SideHandle } from './list/SideHandle.tsx'
+import { UrgentBanner } from './header/UrgentBanner.tsx'
+import { readWidth, saveWidth } from './list/sidebar-width.ts'
+import { hasFilesTab, readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { TopBanners } from './header/HostBanner.tsx'
+import { watchBanner, watchOverlay } from './header/host-banner.ts'
+import { QuitOverlay } from './header/QuitOverlay.tsx'
+import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
+import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
+import { WaitingTab } from './waiting/WaitingTab.tsx'
+import { banners, connectionStatus, runChip, tabPress, type Banner } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -91,8 +95,38 @@ function pageStorage(): TabStorage | undefined {
   }
 }
 
-const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', terminal: 'Terminal' }
+const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
+// The column's most, 1120 px or 720 px, plus its 48 px on each side. The main element is the container for its content,
+// and an element can't query itself, so its own padding follows the window (`app`).
+const mainVariants = cva(
+  '@container/main col-start-2 row-start-1 mx-auto grid w-full min-w-0 grid-cols-1 content-start px-12 pt-12 pb-16 @max-3xl/app:col-start-1 @max-3xl/app:row-start-2 @max-3xl/app:px-5 @max-3xl/app:pt-6 @max-3xl/app:pb-10 @max-md/app:px-4 @max-md/app:pt-5',
+  { variants: { size: { run: 'max-w-304', board: '', settings: 'max-w-204' } } }
+)
+
+/**
+ * The main column, centered in the space beside the sidebar. `run`: 1120 px of content, as wide as the run flow needs,
+ * so every part has the same edges. `board`: the whole width. `settings`: 720 px. It sits in an `@container/app`.
+ */
+export function Main({ size, ...props }: Omit<ComponentProps<'main'>, 'className'> & { size: 'run' | 'board' | 'settings' }) {
+  return <main {...props} className={mainVariants({ size })} />
+}
+
+/** One line on what is wrong: a dot and a word name it, and the frame stays plain. */
+export function Notice({ notice, role }: { notice: Banner; role: 'status' | 'alert' }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-sm border bg-card px-4 py-2 text-[0.8125rem] text-foreground" data-tone={notice.chip.cls} role={role}>
+      <Chip chip={notice.chip} />
+      <span className="min-w-0 grow basis-64">{notice.text}</span>
+    </p>
+  )
+}
+
+/**
+ * Screen 1: a sidebar as high as the window (the title, the runs, and Add repo) beside one main column: the run header,
+ * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
+ * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
+ */
 export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [stored, setStored] = useState<Tab | undefined>(() => readTab(store.current))
@@ -123,14 +157,17 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // The row's hosted session (the one the Next step card reads), and its Terminal tab: desktop app only.
   const rowSession = repo && selected ? shownSession(rowSessions(repo, selected.plan, now)) : undefined
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
-  const tabs = tabsFor({ terminal })
+  const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
+  const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const shown = shownTab(stored, { view, terminal })
+  const shown = shownTab(stored, { view, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
   const lost = connectionStatus(stream)
   const autoSwitch = switchView(selected, board)
+  // The header's status: the same word and class as the selected run's card.
+  const status = selected ? runChip(selected.state, selected.unsupported) : undefined
   const runKey = selected ? hashFor(selected) : 'none'
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
@@ -281,25 +318,28 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       {...(toRemove ? { remove: { onPick: () => removeFlow.open(toRemove) } } : {})}
     />
   )
-  // The run header's right end: Auto-continue (plan and fix runs) just left of the ⋯ menu. Keyed by run, so a
-  // failed save's message stays with its own run. Its own key: the ⋯ menu beside it is keyed by run too.
-  const headerActions = (
-    <div className="run-actions">
-      {selected?.plan !== undefined && autoSwitch && <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />}
-      {menu}
-    </div>
-  )
+  // Auto-continue (plan and fix runs), in the header's progress row. Keyed by run, so a failed save's message stays
+  // with its own run; its own key, since the ⋯ menu is keyed by run too. Undefined, never false, so a repo row gets
+  // no empty progress row.
+  const auto =
+    selected?.plan !== undefined && autoSwitch ? (
+      <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
+    ) : undefined
 
   const screen = (
-    <div className="screen">
-      <div className="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
-        <aside className="side" id="side">
-          <div className="side-head">
+    <div className="@container/app min-h-dvh bg-background">
+      <div className="grid grid-cols-[var(--side-width)_minmax(0,1fr)] items-start @max-3xl/app:grid-cols-1" data-slot="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
+        {/* The fill marks the sidebar as one group beside the page. */}
+        <aside
+          className="sticky top-0 col-start-1 row-start-1 grid h-dvh min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-6 overflow-y-auto border-r bg-card px-4 py-5 @max-3xl/app:static @max-3xl/app:h-auto @max-3xl/app:gap-4 @max-3xl/app:overflow-visible @max-3xl/app:border-r-0 @max-3xl/app:border-b @max-3xl/app:px-5 @max-3xl/app:py-4 @max-md/app:gap-3 @max-md/app:px-4 @max-md/app:py-3"
+          id="side"
+        >
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
             <Logo />
             {lost && (
-              <span className={`status ${lost.cls}`} role="status">
+              <Status tone={lost.cls} role="status">
                 {lost.label}
-              </span>
+              </Status>
             )}
           </div>
           <RunsList
@@ -313,62 +353,61 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             }}
             auto={(r) => switchView(r, board)?.on === true}
           />
-          <div className="side-foot">
-            <button ref={repoButton} className="btn lead add-repo" type="button" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Icon name="plus" />
+          {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+              <Plus data-icon="inline-start" />
               Add repo
-            </button>
-            <button
+            </Button>
+            {/* While its page is open it keeps the hover fill. */}
+            <Button
               ref={settingsButton}
-              className="btn ghost settings-open"
-              type="button"
+              variant="ghost"
+              className="flex-auto aria-[current=page]:bg-muted"
               aria-current={settings ? 'page' : undefined}
               onClick={() => {
                 if (!settings) go(SETTINGS_HASH)
               }}
             >
               Settings
-            </button>
+            </Button>
           </div>
         </aside>
         <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <main className="main settings-main">
+          <Main size="settings">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
-          </main>
+          </Main>
         ) : (
-          <main className={view === 'board' ? 'main wide' : 'main'}>
+          <Main size={view === 'board' ? 'board' : 'run'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             {urgentSlot && (
-              <div className="urgent-slot" role="status">
+              <div className="min-w-0" role="status">
                 {urgent && <UrgentBanner at={urgent} onOpen={(href) => (focusFor.current = href)} />}
               </div>
             )}
             {notices.length > 0 && (
-              <div className="banners">
+              <div className="mb-6 grid gap-2">
                 {notices.map((b) => (
-                  <p key={b.chip.label} className="banner" data-tone={b.chip.cls} role="status">
-                    <Chip chip={b.chip} />
-                    <span>{b.text}</span>
-                  </p>
+                  <Notice key={b.chip.label} notice={b} role="status" />
                 ))}
               </div>
             )}
             {!board ? (
-              <p className="muted">{stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'}</p>
+              <p className="text-muted-foreground">{stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'}</p>
             ) : !selected || !repo ? (
-              <div className="empty">
-                <div className="run-top">
-                  <h1 className="run-name">No repos yet</h1>
+              <div className="grid gap-2">
+                <div className="flex min-w-0 items-start justify-between gap-3">
+                  <h1 className="text-2xl leading-tight font-semibold tracking-tight">No repos yet</h1>
                   {menu}
                 </div>
-                <p className="muted">Press Add repo in the sidebar and pick a repo's folder to see its pod runs.</p>
+                <p className="text-muted-foreground">Press Add repo in the sidebar and pick a repo's folder to see its pod runs.</p>
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} actions={headerActions} />}
-                <p className="back">
+                {header && <RunHeader header={header} status={status} actions={menu} auto={auto} />}
+                <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
                 <BoardScreen repo={repo} plan={selected.plan} {...(slice === undefined ? {} : { slice })} now={now} />
@@ -376,59 +415,61 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} titleRef={runTitle} actions={headerActions} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <Flow key={`flow:${runKey}`} stages={stages} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
-                <div className="tabs" role="group" aria-label="More about this run">
-                  {tabs.map((t) => (
-                    <button
-                      key={t}
-                      className="tab"
-                      type="button"
-                      aria-expanded={shown === t}
-                      aria-controls={shown === t ? `tab-${t}` : undefined}
-                      onClick={() => press(t)}
-                    >
-                      {t === 'terminal' && dot && <span className={`status ${dot} tab-dot`} aria-hidden="true" />}
-                      {TAB_LABELS[t]}
-                      {t === 'waiting' && <span className="n">{steps?.rest.length ?? 0}</span>}
-                    </button>
-                  ))}
-                </div>
-                {shown && (
-                  <div id={`tab-${shown}`} className="tab-slot">
-                    {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
-                    {shown === 'log' && (
-                      <LogTab
-                        repo={repo}
-                        run={selected}
-                        {...(pipeline ? { pipeline } : {})}
-                        {...(fixPipeline ? { fixPipeline } : {})}
-                        {...(view === 'agent' && agent !== undefined ? { agent } : {})}
-                        now={now}
-                        actions={board.actions ?? []}
-                      />
-                    )}
-                    {shown === 'terminal' && rowSession && (
-                      <TerminalTab
-                        key={runKey}
-                        repoId={repo.id}
-                        repoPath={repo.path}
-                        session={rowSession}
-                        now={now}
-                        bridge={bridge}
-                        onDismissed={dismissedOn(runKey)}
-                        focus={focusAsk === runKey}
-                        onFocusDone={focusDone}
-                      />
-                    )}
-                  </div>
-                )}
+                {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
+                <Tabs value={shown ?? null} className="mt-10">
+                  <TabsList variant="line" aria-label="More about this run">
+                    {tabs.map((t) => (
+                      <TabsTrigger key={t} value={t} onClick={() => press(t)}>
+                        {t === 'terminal' && dot && <Status tone={dot} aria-hidden="true" />}
+                        {TAB_LABELS[t]}
+                        {t === 'waiting' && (
+                          <>
+                            {' '}
+                            <span className="font-mono text-xs">{steps?.rest.length ?? 0}</span>
+                          </>
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                  {shown && (
+                    <TabsContent value={shown}>
+                      {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
+                      {shown === 'log' && (
+                        <LogTab
+                          repo={repo}
+                          run={selected}
+                          {...(pipeline ? { pipeline } : {})}
+                          {...(fixPipeline ? { fixPipeline } : {})}
+                          {...(view === 'agent' && agent !== undefined ? { agent } : {})}
+                          now={now}
+                          actions={board.actions ?? []}
+                        />
+                      )}
+                      {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
+                      {shown === 'terminal' && rowSession && (
+                        <TerminalTab
+                          key={runKey}
+                          repoId={repo.id}
+                          repoPath={repo.path}
+                          session={rowSession}
+                          now={now}
+                          bridge={bridge}
+                          onDismissed={dismissedOn(runKey)}
+                          focus={focusAsk === runKey}
+                          onFocusDone={focusDone}
+                        />
+                      )}
+                    </TabsContent>
+                  )}
+                </Tabs>
               </>
             )}
-          </main>
+          </Main>
         )}
       </div>
       {modal && <ConfirmModal key={modal.key} {...modal.view} onConfirm={modal.onConfirm} onCancel={modal.onCancel} />}

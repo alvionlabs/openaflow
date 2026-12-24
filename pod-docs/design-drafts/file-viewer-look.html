@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>file-viewer: look choices</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url('../../packages/web/public/fonts/geist-500.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+
+/* Page frame: follows the OS theme. */
+:root { color-scheme: light dark; --pf-bg: #f4f4f5; --pf-fg: #18181b; --pf-muted: #52525b; --pf-line: #d4d4d8; }
+@media (prefers-color-scheme: dark) { :root { --pf-bg: #111113; --pf-fg: #e4e4e7; --pf-muted: #a1a1aa; --pf-line: #3f3f46; } }
+body { margin: 0; padding: 32px 24px 64px; background: var(--pf-bg); color: var(--pf-fg); font: 16px/1.5 "Geist", system-ui, sans-serif; }
+h1 { font-size: 28px; margin: 0 0 8px; }
+.lede { color: var(--pf-muted); margin: 0 0 8px; max-width: 80ch; }
+section.q { margin-top: 48px; border-top: 1px solid var(--pf-line); padding-top: 24px; }
+section.q h2 { font-size: 20px; margin: 0 0 4px; }
+section.q > p { margin: 0 0 20px; color: var(--pf-muted); max-width: 80ch; }
+.cols { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+.col { flex: 0 0 auto; }
+.col h3 { font-size: 16px; margin: 0 0 2px; }
+.col .cap { font-size: 14px; color: var(--pf-muted); margin: 0 0 10px; max-width: 375px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+.tag.rec { background: #1a8a45; color: #fff; }
+.tag.now { background: #71717a; color: #fff; }
+.why { margin-top: 16px; font-size: 14px; }
+.reply { margin-top: 56px; padding: 16px 20px; border: 1px solid var(--pf-line); border-radius: 8px; font-family: "Geist Mono", monospace; font-size: 15px; }
+.legend { font-size: 13px; color: var(--pf-muted); margin-top: 8px; }
+
+/* The app, in its own tokens (packages/web/src/theme/tokens.css, dark: the app's default). */
+.app {
+  --bg: #000000; --surface: #0a0a0a; --hover: #1a1a1a; --border: #262626; --border-strong: #3a3a3a;
+  --fg: #ededed; --muted: #a1a1a1; --faint: #6e6e6e; --primary-bg: #ededed; --primary-fg: #0a0a0a;
+  --focus: #52a8ff; --needs-you: #f5a623; --running: #52a8ff; --ready: #3ecf72; --idle: #8f8f8f;
+  --font: "Geist", "Segoe UI", system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace;
+  background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.45;
+  border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden;
+}
+.app.light {
+  --bg: #ffffff; --surface: #fafafa; --hover: #f2f2f2; --border: #eaeaea; --border-strong: #d4d4d4;
+  --fg: #171717; --muted: #666666; --faint: #8f8f8f; --primary-bg: #171717; --primary-fg: #ffffff;
+  --focus: #0068d6; --ready: #1a8a45;
+}
+.phone { width: 375px; }
+.desk { width: 760px; }
+.pad { padding: 16px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 13px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--fg); font: 500 14px var(--font); white-space: nowrap; }
+.btn.sm { height: 28px; font-size: 13px; padding: 0 10px 0 8px; }
+.btn.primary { background: var(--primary-bg); color: var(--primary-fg); border-color: var(--primary-bg); }
+.btn.ghost { border-color: transparent; background: transparent; padding: 0 6px; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.hl { outline: 2px dashed #f5a623; outline-offset: 3px; border-radius: 6px; }
+
+/* Run header */
+.rh-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.rh-name { font-size: 18px; font-weight: 600; margin: 0; }
+.rh-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.strip { display: inline-flex; gap: 3px; }
+.strip i { width: 14px; height: 4px; border-radius: 2px; background: var(--ready); }
+
+/* Flow (Ship column only, trimmed) */
+.flow { display: flex; gap: 8px; margin-top: 16px; overflow: hidden; }
+.step { flex: 1 1 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.step .lbl { font-size: 12px; color: var(--muted); }
+.step .row { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.step .act { margin-top: 6px; }
+
+/* Next step card */
+.card { margin-top: 16px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; background: var(--surface); }
+.card .k { font-size: 12px; color: var(--muted); }
+.card .t { font-weight: 600; font-size: 15px; margin: 2px 0; }
+.card .acts { margin-top: 10px; }
+
+/* Tabs */
+.tabs { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--border); }
+.tabs span { padding: 8px 10px; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs span.on { color: var(--fg); border-bottom-color: var(--fg); }
+
+/* Viewer */
+.vbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.vbar .grow { flex: 1 1 auto; min-width: 0; }
+.picker { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 500; overflow: hidden; }
+.picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame { background: #fff; color: #222; font-family: Georgia, serif; padding: 20px 24px; height: 300px; overflow: hidden; }
+.frame h4 { margin: 0 0 8px; font: 600 20px "Geist", sans-serif; }
+.frame p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; color: #333; }
+.frame .shot { height: 110px; border-radius: 6px; background: linear-gradient(135deg, #e5e7eb, #cbd5e1); margin: 8px 0 12px; }
+.vbody { display: flex; }
+.rail { width: 200px; flex: none; border-right: 1px solid var(--border); padding: 12px 8px; }
+.rail .grp { font-size: 12px; color: var(--muted); margin: 10px 8px 4px; }
+.rail .it { padding: 6px 8px; border-radius: 6px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail .it.on { background: var(--hover); font-weight: 500; }
+.chips { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow: hidden; }
+.chip { flex: none; height: 28px; display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; color: var(--muted); }
+.chip.on { color: var(--fg); border-color: var(--fg); }
+
+/* Files tab list */
+.flist { list-style: none; margin: 0; padding: 0; }
+.fgrp { font-size: 12px; color: var(--muted); margin: 16px 0 4px; }
+.frow { display: flex; align-items: baseline; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.frow:last-child { border-bottom: 0; }
+.frow .n { font-weight: 500; flex: 1 1 auto; min-width: 0; }
+.frow .p { display: block; font-weight: 400; }
+.ktag { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; flex: none; }
+</style>
+</head>
+<body>
+
+<h1>file-viewer: where the report and files show</h1>
+<p class="lede">The viewer keeps the app's current look (calm-dashboard tokens, Geist, dark by default). These choices decide only where things sit. Everything is drawn in the app's real colors, at 375 px and on desktop where the layout changes.</p>
+<p class="lede">The same plan is used in every option: <b>file-viewer</b>, done, with a report, two design drafts, a research report, the plan doc, and one sprint doc.</p>
+
+<!-- ============ Q1 ============ -->
+<section class="q">
+  <h2>1. Where the Open report button sits</h2>
+  <p>You asked for a button that opens the plan's report when you want it. It shows only when the report file exists. The app has no such button today. The dashed outline marks the new button.</p>
+  <div class="cols">
+
+    <div class="col">
+      <h3>a · In the run header <span class="tag rec">recommended</span></h3>
+      <p class="cap">Beside "Wave board". It is in the same place on every run, at any time.</p>
+      <div class="app phone pad">
+        <div class="rh-top">
+          <div><p class="rh-name">In-app file viewer</p><p class="muted" style="margin:2px 0 0">openaflow · plan done</p></div>
+          <span class="btn ghost"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg></span>
+        </div>
+        <div class="rh-meta">
+          <span class="strip"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="btn sm">Wave board</span>
+          <span class="btn sm hl"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z"/><path d="M6.5 8h4M6.5 10.5h4"/></svg>Report</span>
+        </div>
+        <div class="flow">
+          <div class="step"><div class="lbl">Check</div><div class="row"><span class="dot" style="background:var(--ready)"></span>review passed</div></div>
+          <div class="step"><div class="lbl">Ship</div><div class="row"><span class="dot" style="background:var(--ready)"></span>merged PR #210</div></div>
+        </div>
+        <div class="card"><div class="k">Next step</div><div class="t">Nothing waits on you</div><div class="muted">The plan is done.</div></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>b · In the Next step card</h3>
+      <p class="cap">The finished plan's card gets "Open report" as its action. You see it at the moment the plan ends.</p>
+      <div class="app phone pad">
+        <div class="rh-top">
+          <div><p class="rh-name">In-app file viewer</p><p class="muted" style="margin:2px 0 0">openaflow · plan done</p></div>
+          <span class="btn ghost"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg></span>
+        </div>
+        <div class="rh-meta">
+          <span class="strip"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="btn sm">Wave board</span>
+        </div>
+        <div class="flow">
+          <div class="step"><div class="lbl">Check</div><div class="row"><span class="dot" style="background:var(--ready)"></span>review passed</div></div>
+          <div class="step"><div class="lbl">Ship</div><div class="row"><span class="dot" style="background:var(--ready)"></span>merged PR #210</div></div>
+        </div>
+        <div class="card"><div class="k">Next step</div><div class="t">The plan is done</div><div class="muted">Read what it built.</div><div class="acts"><span class="btn sm primary hl"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z"/><path d="M6.5 8h4M6.5 10.5h4"/></svg>Open report</span></div></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>c · In the Ship step</h3>
+      <p class="cap">The flow's Ship step gets a small Report button under "merged".</p>
+      <div class="app phone pad">
+        <div class="rh-top">
+          <div><p class="rh-name">In-app file viewer</p><p class="muted" style="margin:2px 0 0">openaflow · plan done</p></div>
+          <span class="btn ghost"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg></span>
+        </div>
+        <div class="rh-meta">
+          <span class="strip"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="btn sm">Wave board</span>
+        </div>
+        <div class="flow">
+          <div class="step"><div class="lbl">Check</div><div class="row"><span class="dot" style="background:var(--ready)"></span>review passed</div></div>
+          <div class="step"><div class="lbl">Ship</div><div class="row"><span class="dot" style="background:var(--ready)"></span>merged PR #210</div><div class="act"><span class="btn sm hl"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z"/><path d="M6.5 8h4M6.5 10.5h4"/></svg>Report</span></div></div>
+        </div>
+        <div class="card"><div class="k">Next step</div><div class="t">Nothing waits on you</div><div class="muted">The plan is done.</div></div>
+      </div>
+    </div>
+
+  </div>
+  <p class="why"><b>Why a:</b> the header already holds "Wave board", so the report is one more place to go, always in the same spot. b shows only while the card says "done". c sits in a narrow step that folds away on phones.</p>
+  <p class="legend">Dashed outline = the new button. It is not part of the design.</p>
+</section>
+
+<!-- ============ Q2 ============ -->
+<section class="q">
+  <h2>2. The viewer screen</h2>
+  <p>A full-width screen, like the wave board, shows one file in a sandboxed frame. This question decides how you switch between the run's files there. "Open in browser" opens the same file in your OS browser.</p>
+  <div class="cols">
+
+    <div class="col">
+      <h3>a · File list on the left</h3>
+      <p class="cap">A 200 px rail lists every file by kind. At 820 px and below it stacks above the frame.</p>
+      <div class="app desk">
+        <div class="vbar">
+          <span class="btn ghost"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3 5 8l5 5"/></svg>In-app file viewer</span>
+          <span class="grow"></span>
+          <span class="btn sm">Open in browser</span>
+        </div>
+        <div class="vbody">
+          <div class="rail">
+            <div class="grp">Report</div><div class="it on">file-viewer report</div>
+            <div class="grp">Design</div><div class="it">file-viewer-look</div><div class="it">file-viewer-overview</div>
+            <div class="grp">Research</div><div class="it">file-viewer</div>
+            <div class="grp">Plan</div><div class="it">Plan doc</div><div class="it">Sprint: file-viewer-s1</div>
+          </div>
+          <div class="frame" style="flex:1"><h4>Plan report: In-app file viewer</h4><p>What the plan built, sprint by sprint, with screenshots.</p><div class="shot"></div><p>The Files tab lists a run's files. The viewer shows one at a time in a sandboxed frame.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>b · File picker in the top bar <span class="tag rec">recommended</span></h3>
+      <p class="cap">One button names the open file and opens a grouped list. The frame gets the full width.</p>
+      <div class="app desk">
+        <div class="vbar">
+          <span class="btn ghost"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3 5 8l5 5"/></svg>In-app file viewer</span>
+          <span class="picker"><span>Report · file-viewer</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4"/></svg></span>
+          <span class="grow"></span>
+          <span class="btn sm">Open in browser</span>
+        </div>
+        <div class="frame"><h4>Plan report: In-app file viewer</h4><p>What the plan built, sprint by sprint, with screenshots.</p><div class="shot"></div><p>The Files tab lists a run's files. The viewer shows one at a time in a sandboxed frame.</p></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>c · File chips under the top bar</h3>
+      <p class="cap">One chip per file in a row that scrolls sideways. One click switches files.</p>
+      <div class="app desk">
+        <div class="vbar">
+          <span class="btn ghost"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3 5 8l5 5"/></svg>In-app file viewer</span>
+          <span class="grow"></span>
+          <span class="btn sm">Open in browser</span>
+        </div>
+        <div class="chips"><span class="chip on">Report</span><span class="chip">Look</span><span class="chip">Overview</span><span class="chip">Research</span><span class="chip">Plan doc</span><span class="chip">Sprint s1</span></div>
+        <div class="frame" style="height:256px"><h4>Plan report: In-app file viewer</h4><p>What the plan built, sprint by sprint, with screenshots.</p><div class="shot"></div><p>The Files tab lists a run's files.</p></div>
+      </div>
+    </div>
+
+  </div>
+  <p class="why"><b>Why b:</b> reports and design drafts are wide pages, so the frame needs the width. You switch files rarely, and the Files tab already lists them.</p>
+</section>
+
+<!-- ============ Q3 ============ -->
+<section class="q">
+  <h2>3. The Files tab</h2>
+  <p>A new tab beside Waiting, Log, and Terminal lists the run's files. A click opens the viewer screen on that file. Rows use the Waiting tab's style: plain rows and hairlines.</p>
+  <div class="cols">
+
+    <div class="col">
+      <h3>a · Grouped by kind <span class="tag rec">recommended</span></h3>
+      <p class="cap">Report first, then Design, Research, Plan. The path is under the name.</p>
+      <div class="app phone pad">
+        <div class="tabs" style="margin-top:0"><span>Waiting</span><span>Log</span><span class="on">Files 6</span></div>
+        <div class="fgrp">Report</div>
+        <ul class="flist"><li class="frow"><span class="n">Plan report<span class="p mono muted">reports/file-viewer.html</span></span></li></ul>
+        <div class="fgrp">Design</div>
+        <ul class="flist"><li class="frow"><span class="n">Look choices<span class="p mono muted">design-drafts/file-viewer-look.html</span></span></li><li class="frow"><span class="n">Overview<span class="p mono muted">design-drafts/file-viewer-overview.html</span></span></li></ul>
+        <div class="fgrp">Research</div>
+        <ul class="flist"><li class="frow"><span class="n">file-viewer<span class="p mono muted">research/file-viewer.html</span></span></li></ul>
+        <div class="fgrp">Plan</div>
+        <ul class="flist"><li class="frow"><span class="n">Plan doc<span class="p mono muted">plans/file-viewer.md</span></span></li><li class="frow"><span class="n">Sprint s1<span class="p mono muted">sprints/file-viewer-s1.md</span></span></li></ul>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>b · One list, newest first</h3>
+      <p class="cap">A kind tag on each row. The newest file is on top.</p>
+      <div class="app phone pad">
+        <div class="tabs" style="margin-top:0"><span>Waiting</span><span>Log</span><span class="on">Files 6</span></div>
+        <ul class="flist" style="margin-top:8px">
+          <li class="frow"><span class="n">Plan report<span class="p mono muted">reports/file-viewer.html</span></span><span class="ktag">report</span></li>
+          <li class="frow"><span class="n">Sprint s1<span class="p mono muted">sprints/file-viewer-s1.md</span></span><span class="ktag">plan</span></li>
+          <li class="frow"><span class="n">Overview<span class="p mono muted">design-drafts/file-viewer-overview.html</span></span><span class="ktag">design</span></li>
+          <li class="frow"><span class="n">Plan doc<span class="p mono muted">plans/file-viewer.md</span></span><span class="ktag">plan</span></li>
+          <li class="frow"><span class="n">Look choices<span class="p mono muted">design-drafts/file-viewer-look.html</span></span><span class="ktag">design</span></li>
+          <li class="frow"><span class="n">file-viewer<span class="p mono muted">research/file-viewer.html</span></span><span class="ktag">research</span></li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+  <p class="why"><b>Why a:</b> you look for "the report" or "the design pick" by kind, not by date. The tags in b repeat what groups say once.</p>
+</section>
+
+<div class="reply">Reply: 1 a, 2 b, 3 a</div>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // The browser keys from before the rename to OpenAFlow, moved once at page start, so the theme, the open tab, and
 // the sidebar width stay. Pure; main.tsx passes `localStorage`.
 
-import { SIDE_KEY } from './screens/runs/sidebar-width.ts'
+import { SIDE_KEY } from './screens/runs/list/sidebar-width.ts'
 import { TAB_KEY } from './screens/runs/tab-memory.ts'
 import { THEME_KEY } from './theme/theme.ts'
 

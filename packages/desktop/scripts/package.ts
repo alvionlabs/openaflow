@@ -8,9 +8,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Arch, build, Platform } from 'electron-builder'
-import { builderOptions, packageTarget, parsePackageArgs, requireWorkflowDist } from '../src/build-config.ts'
-import { bundleDesktop } from '../src/bundle-desktop.ts'
-import { bundleRoots, LICENCE_OVERRIDES, packageRootsFromMetafile, productionClosure, renderNotices, workflowNotice, type BundleMeta } from '../src/licence-notices.ts'
+import { builderOptions, packageTarget, parsePackageArgs, requireWorkflowDist } from './build-config.ts'
+import { bundleDesktop } from './bundle-desktop.ts'
+import { bundleRoots, LICENCE_OVERRIDES, packageRootsFromMetafile, productionClosure, renderNotices, workflowNotice, type BundleMeta } from './licence-notices.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 const root = join(pkg, '..', '..')

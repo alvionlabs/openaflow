@@ -93,7 +93,7 @@ describe('theme boot', () => {
     expect(style).toMatch(/:root\[data-theme="light"\]\s*\{\s*color-scheme:\s*light;?\s*\}/)
     // No colours outside the theme files.
     expect(style).not.toMatch(/#[0-9a-f]{3,8}\b|rgb|hsl/i)
-    // The browser's own bar matches the page: black in dark, white in light.
+    // The browser's own bar matches the page background in each theme.
     expect(head).toMatch(/<meta name="theme-color" media="\(prefers-color-scheme: dark\)" content="#000000"/)
     expect(head).toMatch(/<meta name="theme-color" media="\(prefers-color-scheme: light\)" content="#ffffff"/)
     // The body face is fetched early, and from the app.

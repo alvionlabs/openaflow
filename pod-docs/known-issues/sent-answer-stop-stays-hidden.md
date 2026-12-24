@@ -14,7 +14,7 @@ Status: open · found 2026-11-11 · code review of PR #99
 4. Pod stops once more with the same answered entries, because pod didn't rewrite their Resolution. The run's stop is the first `answered` key again.
 5. The board doesn't send it, and no toast or dot appears.
 
-**Cause:** traced in code. The board sends each `answered` key at most once per toggle (`answeredKeys`, in `autoSends`, `packages/model/src/auto-continue.ts`). The tray rule in `packages/desktop/src/attention.ts` (`replyKey`) hides a `continue` that it expects the board to send by itself. But `Board.autoContinue` doesn't carry `answeredKeys`, so the tray rule can't see that the board will skip this key. Nothing sends the reply, and nothing raises it. This is older than the 2026-11-11 `lastFailed` change, and it happens with no failed send.
+**Cause:** traced in code. The board sends each `answered` key at most once per toggle (`answeredKeys`, in `autoSends`, `packages/model/src/auto-continue.ts`). The tray rule in `packages/desktop/src/tray/attention.ts` (`replyKey`) hides a `continue` that it expects the board to send by itself. But `Board.autoContinue` doesn't carry `answeredKeys`, so the tray rule can't see that the board will skip this key. Nothing sends the reply, and nothing raises it. This is older than the 2026-11-11 `lastFailed` change, and it happens with no failed send.
 
 **Workaround:** open the run, and press `Send continue` on its card.
 

@@ -12,6 +12,9 @@ Decision: <what was decided>
 Consequences: <trade-offs, follow-ups> -->
 
 ## 2026-10-18 — merge target: staging
+
+_Replaced on 2026-12-23: tasks and plans go into `main` by PR, and `pod-staging` is gone. See [merge target: main](#2026-12-23--merge-target-main-human)._
+
 Context: `/pod:autopilot` merges unattended, and the human doesn't want commits on `main` without asking.
 Decision: autopilot merges land on `pod-staging`. The human moves them to `main` after looking.
 Consequences: the final plan PR targets `pod-staging`; at plan end autopilot opens a `pod-staging` → `main` PR and never merges it.
@@ -169,6 +172,8 @@ Decision: keep `you merge` on the final PR. It is right at gate 2 (review still 
 Consequences: in that window, Merge on the board races autopilot to the same merge. Revisit if pod writes the marker in the plan doc.
 
 ## 2026-10-28 — states are dots plus words; the ink tokens go
+_Replaced in part on 2026-12-19: the palette is stock shadcn `neutral`, and `tokens.test.ts` is gone. See the 2026-12-19 entry below._
+
 Context: the calm-dashboard plan's Look (draft `pod-docs/design-drafts/calm-dashboard-look-3.html`) replaces the board-read look: black and white, Geist fonts, no colored card edges or fills, dark first (sprint calm-screen, slice L1).
 Decision: every state is a dot in its status color plus a word in `--fg` or `--muted`; status colors and `--faint` are never a text color (`tokens.test.ts` checks every CSS file under `packages/web/src`). This makes the 2026-10-19 "light chip text: darker ink tokens" decision obsolete. Nothing stored for the theme reads as Dark.
 Consequences: an error or a merge reason is plain text with a colored dot before it. The `--*-ink` and `--*-soft` tokens, and the other board-read names, are gone; screens use only the new tokens.
@@ -439,7 +444,7 @@ Other consequences: the plan's Look ("rules out icon-only signs") no longer hold
 
 ## 2026-11-17 — CI once per sprint, not per wave PR (human)
 
-_Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. See [CI runs on PRs only](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human)._
+_Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. See [CI runs on PRs only](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human). Partly replaced again on 2026-12-23: no PR runs CI, so the sprint-end check is gone, and CI runs on `main` after each merge. Wave PRs still run none. See [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human). Since 2026-12-23, a PR into `main` runs `unit`: see [unit runs on PRs into main](#2026-12-23--unit-runs-on-prs-into-main-human)._
 
 - **Decision:** wave PRs into the plan branch run no CI; they merge on the orchestrator's local wave check (`pnpm verify` and `pnpm test:electron` on Linux). CI (Linux and Windows) runs on PRs into `pod-staging` or `main` and on a push to `pod-staging`. At each sprint end, the orchestrator opens a draft PR from the plan branch into `pod-staging` (`ci: sprint <slug> check`) and closes it when green; a red run halts before the next sprint. In the last sprint, the final plan PR is that check. Engineers no longer open `wip: … CI check` draft PRs.
 - **Why:** a wave is a piece of a feature, not a feature: two to five parts built in parallel in one to two hours, often not wired together yet (session-life wave 1 changed nothing a user could see). Only a sprint holds a real part of the feature, so that is the level where a full Linux and Windows CI run tests something the engineers' own tests did not. The per-wave CI and the engineers' draft CI rounds also cost about 10 minutes of waiting per wave; CI minutes are free (public repo), so time is the only cost.
@@ -550,6 +555,7 @@ _Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. Se
 - **Value in use:** a window port goes stale 30 s after the later of two moments: it went over the 100,000-character limit, and its last message.
 - **Options:** keep this reading of §2; count from the moment it went over only.
 - **From:** queue entry 2026-11-15, sprint session-life, slice H2.
+- **Replaced (2026-12-06, task pty-page-beat):** the page beats on its port, and a port silent for 150 s is dead at any count. No stale rule is left.
 
 ## 2026-11-19 — Session ender edge cases on Linux (agent default — override anytime)
 
@@ -643,6 +649,8 @@ _Partly replaced on 2026-11-20: the full words now show only in the Reload banne
 
 ## 2026-11-22 — CI runs on PRs only, not on a push to pod-staging (human)
 
+_Partly replaced on 2026-12-23: CI runs on a push to `main` and on no PR, with one concurrency group per branch. The rule to test the same code only once stays. See [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human). Since 2026-12-23, a PR into `main` runs `unit`: see [unit runs on PRs into main](#2026-12-23--unit-runs-on-prs-into-main-human)._
+
 - **Decision:** `.github/workflows/pod-ci.yml` runs on `pull_request` into `pod-staging` or `main` only. The `push` trigger on `pod-staging` is gone. A workflow-level `concurrency` group per PR (`pod-ci-${{ github.event.pull_request.number }}`) with `cancel-in-progress: true` cancels a PR's older run when a new push arrives.
 - **Why:** merging a PR into `pod-staging` fired a `push` run. The staging PR `pod-staging` into `main` then fired a `pull_request` run on the same commit. The same 4 jobs (`unit` and `e2e` on Ubuntu and Windows) ran twice on the same code (seen on PR #160).
 - **Gives up:** no run right after a merge into `pod-staging`. The risk is low: PRs merge one at a time, and the staging PR into `main` tests the combined code.
@@ -725,3 +733,199 @@ Consequences: the value in use stays until you change it.
 Context: plan `default-workflow`, sorted at plan complete.
 Decision: A set-up repo whose docs are newer than version 2 gets no New session and reads "… Update OpenAFlow to read them.", because the app's older `pod` could damage them.
 Consequences: the value in use stays until you change it.
+
+## 2026-12-07 — Glossary box in feature docs (human)
+Context: the "Words on this page" box in `docs/features/terminal-heartbeat.html`; options drawn in `pod-docs/design-drafts/glossary-box-choices.html`.
+Decision: two columns, with a thin rule line and 9 px of space between terms (option b), so each term reads as one unit.
+Consequences: use the same look for glossary boxes in later feature docs.
+
+## 2026-12-15 — Open report on the plan-complete card (agent default — override anytime)
+
+- **Value in use:** on the plan-complete hand-back card, the title is "The plan is done", the detail "Read what it built.", **Open report** is the primary button, and **Answer** is a secondary button after it. On any other card of that run (a Merge, a reply), the card's own button stays primary and **Open report** comes after it. The card keeps its key, tier, and status, so toasts, the tray dot, and the urgent banner do not change.
+- **From:** plan `file-viewer`, sprint contract §10, slice C1; the human picked look 1 b (the card) but not the button order.
+
+## 2026-12-15 — Which run lists a state file (agent default — override anytime)
+
+- **Value in use:** a draft belongs to the longest plan slug in its folder, also for the `<slug>.<ext>` form (`ui-rework.html` goes to `ui-rework`, not `ui`); `<slug>.<ext>` means exactly one extension (`ui.v2.html` is not a draft of `ui`); a sprint doc is found by its file name, so one whose `Slug:` header differs is left out.
+- **From:** plan `file-viewer`, slice M1 (`packages/model/src/run-files.ts`).
+
+## 2026-12-15 — Open report only while the plan is a run (agent default — override anytime)
+
+- **Value in use:** the Files tab and **Open report** show only while the finished plan is listed as a run. A plan with every sprint done and no claim leaves the list once its hand-back is answered or its final PR merges, and its files are then not reachable in the app. An answered hand-back that is still pending keeps **Open report** on the reply card. With two pending plan-complete entries, the first is the card and keeps its own title.
+- **Later:** idea `past-plan-files`.
+- **From:** plan `file-viewer`, slice C1.
+
+## 2026-12-15 — Viewer reloads the frame after a stream blip (agent default — override anytime)
+
+- **Value in use:** the page forgets its view ids when the Board stream is lost and when it returns, so a short blip while the server stays up reloads the open frame, and the reader loses the scroll position. Dropping only on return would let a file picked in the gap (up to 30 s) frame a dead id after a restart.
+- **From:** plan `file-viewer`, review fix PR #208.
+
+## 2026-12-19 — the web UI moves to stock shadcn, Nova style (human)
+Context: plan `shadcn-migration`. The human wants shadcn components, and stock Tailwind classes before our own tokens.
+Decision: `packages/web` uses Tailwind 4 and shadcn's Nova components on Base UI, with the stock `neutral` colors and corners. This entry replaces:
+- **The 2026-10-28 look.** The dark page is `#0a0a0a`, not pure black. The focus ring is no longer blue. "Status colors are never text" is no longer an absolute rule: destructive text uses shadcn's own color. States stay a dot plus a word in normal text.
+- **The `DESIGN.md` rules for button ink balance, icon padding, our button classes, and the red focus ring.** shadcn's own styles replace them in new parts. Old screens keep those rules until sprint `shadcn-controls`, which also updates `DESIGN.md`.
+
+Two old color names are not stock, for now:
+- `--focus` is the primary color (`#171717` light, `#e5e5e5` dark), not the stock ring gray. That gray is too faint for the terminal's cursor and for link text.
+- `--danger` in light stays `#b81d25`, not `--destructive`. The stock red is about 3.7:1 on the old menu's red tint.
+
+Consequences: both exceptions go with their old rules. Muted text on a `--muted` or `--accent` fill is about 4.35:1 in light, so text on those fills uses `--foreground`. `contrast.test.ts` keeps the palette and 4.5:1. The tests that read screen CSS are gone, so compare screens by eye after a CSS change.
+
+## 2026-12-20 — shadcn look picks after sprint 1 (human)
+Context: the human looked at sprint `shadcn-base` in the desktop app and took both recommendations (plan `shadcn-migration`).
+Decision:
+- **Log tab blocks in light:** no fill and no border ([choices](design-drafts/shadcn-log-blocks-choices.html), pick a).
+- **Keyboard focus in menus:** only the gray fill, as stock shadcn menus have. No ring on a menu item.
+- **Build for easy rewriting:** "do the way that it's easier to rewrite in plan 2 because if something goes off we will eventually improve it". In sprint `shadcn-controls`, use the stock component as it ships. Do not add custom values or wrappers to make it fit an old layout exactly. A small misfit in an old layout is accepted until plan 2. Broken behavior, unreadable text, or sideways scroll is not.
+Consequences: the viewer's dropdown loses its ring in `shadcn-controls`. Plan 2 fixes the misfits with the layouts.
+
+## 2026-12-20 — shadcn controls: tabs, theme menu, and red contrast (agent default — override anytime)
+
+- **Value in use:**
+  - **Tabs:** the stock `Tabs` with the stock `line` variant. `value={null}` means no tab is open, so all tabs can close, and the stock arrow keys move focus. A press on the open tab closes it, also with Enter and Space. Tabs now carry `role="tab"` and `aria-selected`, not `aria-expanded`.
+  - **Theme:** System, Dark, and Light are radio items in a group labeled "Theme" at the top of the header's ⋯ menu, not a segmented control (`.seg`). A pick applies and saves at once, and the menu stays open.
+  - **Red contrast:** stock red text on a stock red tint is about 4:1 in light, under 4.5:1: a destructive button, and a focused destructive menu item. The stock values stay, because the plan takes shadcn's own destructive color. All other text keeps 4.5:1. `DESIGN.md` records this exception.
+- **From:** plan `shadcn-migration`, sprint `shadcn-controls` (contract §4, §5, §7), slice Z1.
+
+## 2026-12-20 — shadcn: banner text and the Start with keys (agent default — override anytime)
+
+- **Value in use:**
+  - **Text on a tint:** in the urgent banner, the run's place is in the normal text color, not gray, because gray on the banner's tint is about 4.05 to 4.18:1 in light. The same goes for the open Settings button, a pressed Auto-continue button, and a pressed ⋯ button.
+  - **Start with field:** the closed field in New session keeps stock shadcn keys. A typed letter changes the pick at once, as a native select does, and the down arrow opens the list. End and Home no longer open it.
+- **From:** plan `shadcn-migration`, slices L1 and K1.
+
+## 2026-12-21 — shadcn look: Calm black, the blue ring, and the Auto-continue switch (human, with two agent defaults)
+Context: plan `shadcn-look`. The human rejected stock gray, the menu, the dialog, the weak focus, and the lost gray fills, and picked from [the drafts](design-drafts/shadcn-look-choices.html) on 2026-12-21: 1 a, 2 a, 3 a, 4 a, 5 a, and 6 b. Sprint `shadcn-look` holds the values (contract §2 to §8).
+Decision: the stock shadcn components stay, and so do the stock corners and sizes. Our theme sits on top of them:
+- **Palette (1 a, Calm black):** the page is `#000000` in dark and `#ffffff` in light. Fills, not borders, mark a group: the fill (`--card`, `--surface`), the raised fill (`--raised`), and the hover (`--accent`, `--hover`) are three gray steps up from the page. The sidebar, cards, flow steps, the Next step card, the Log blocks, and the menu panel take the fill. `.card` keeps its fill and loses its border.
+- **Focus (2 a):** a 2 px ring in blue (`--ring`, `--focus`: `#0068d6` light, `#52a8ff` dark) with a 2 px gap, on `:focus-visible` only. A menu item keeps only the gray fill, with no ring.
+- **Theme switch (3 a):** System, Dark, and Light as three segments in one row at the top of the ⋯ menu, not three radio rows.
+- **Controls:** a new `destructive-solid` button for a removal, a blue switch when on, and the hover at full strength in both themes.
+- **Auto-continue (6 b):** a switch with its label in the progress row, before the wave board link. The card's fast-forward icon stays on the title row.
+This entry replaces:
+- **From the 2026-12-19 entry:** the `neutral` colors, the dark page `#0a0a0a`, the gray focus ring, and the `--focus` and `--danger` exceptions. The stock components, the corners, and "states are a dot plus a word" stay.
+- **From the 2026-12-20 entries:** "Log tab blocks in light: no fill" (the Log blocks are filled in both themes), the theme as radio items, and the red-contrast exception. Menu items keep only the gray fill on focus, and "build for easy rewriting" stays, except for colors, fills, focus, the menu, and the dialog.
+- **From the 2026-11-14 Auto-continue entry, the header half:** the toggle button left of the ⋯ becomes the switch in the progress row. The card's icon stays.
+Agent defaults (override anytime):
+- **Light `--destructive` is `#c10007`, not the stock `#e7000b`.** The stock red is about 4.38:1 on the light fill, and the menu panel is that fill now. With `#c10007`, red text reaches 4.5:1 on every ground and on the menu's red focus tint.
+- **The solid removal button is `#d0262f` with white text in both themes (about 5.2:1).** White on the dark stock red `#ff6467` is about 2.9:1.
+Accepted: the human took these agent defaults on 2026-12-21, after seeing them in the app.
+Consequences: `contrast.test.ts` checks every text pair at 4.5:1 and the ring at 3:1 in both themes. `DESIGN.md` gets the rules in slice Z1. The screens follow in slices M1, D1, and R1.
+
+## 2026-12-21 — shadcn look: menu keys, focus ring, card fills, and hover (agent default — override anytime)
+Context: plan `shadcn-look` built its picks with these choices, which the human did not make. Each one is the value in use. The plan ended with them open.
+Decision:
+- **Theme switch keys:** Up and Down move between the three segments. Left and Right do nothing. Option: Left and Right also move across the segments.
+- **Theme switch focus:** the segment that has keyboard focus shows the blue 2 px ring, drawn inside it. The focus gray and the raised fill of the pick are almost the same color. The other menu items keep only the gray fill. The ring shows only on `:focus-visible:not(:hover)`.
+- **Sidebar cards:** the cards are the page color with a border, on the filled sidebar, as the picked drawing shows. The selected card is raised. Option: filled cards with no border.
+- **Card width:** the status stays on the card's title row down to a 257 px sidebar. At the default 260 px, a long name wraps to 2 or 3 lines. Option: stack the status under the name at the default width.
+- **Calm Next step card:** a card such as `Nothing to do` has no fill, only its dashed outline. A card that needs you is filled. Option: the calm card takes the fill too.
+- **Select hover:** the Select trigger keeps the stock dark hover (about `#131313`), which is hard to see on the black page. Option: the full `bg-hover` fill, as the buttons, toggles, and tabs have.
+Accepted: the human took these agent defaults on 2026-12-21, after seeing them in the app.
+Consequences: `DESIGN.md` describes these as built. Changing one is a small CSS or key change in `components/ui` or `screens/runs`.
+
+## 2026-12-21 — flow steps and cards get a thin border (human)
+Context: plan `shadcn-look`. In the app, the human found that the fill alone (`#f5f5f5` on white, `#0f0f0f` on black) did not separate the flow steps and the Next step card from the page. Options drawn in [flow-step-separation-choices.html](design-drafts/flow-step-separation-choices.html): a fill only, b a stronger fill, c the fill and a thin border.
+Decision: c. A flow step and a `.card` (the Next step card, a wave board card) keep the fill and get a 1 px `--border` border (`#e2e2e2` light, `#262626` dark). A live, you, or blocked step has its border in its status color. The calm card keeps its dashed outline.
+Also (human, 2026-12-21: "make sure that you check every other card"): the selected sidebar card, the Log blocks, the Other activity rows, the engineer view's timeline, and the dialog's details box get the same thin border.
+Consequences: this replaces "fills, not borders" for every box, in the 2026-12-21 Calm black entry.
+
+## 2026-12-21 — Tailwind class lint: under Oxlint, with a small wrapper plugin
+Context: plan `shadcn-layouts` lints Tailwind classes with `eslint-plugin-better-tailwindcss`. It said to try Oxlint's JS plugin support first, and to add ESLint only if the plugin did not load or missed a check.
+Decision: Oxlint stays the only linter. It loads the plugin, and all four checks work: unknown, conflicting, duplicate, and order. `pnpm lint` takes about 4 seconds.
+- **The wrapper:** `packages/web/class-lint-plugin.mjs` is the plugin with one change: the unknown-class rule also knows each class that a CSS file under `packages/web/src` styles. `.oxlintrc.json` is plain JSON and can't read files, so the wrapper reads them, on each run. A deleted CSS file ends its names with no config edit.
+- **The list:** `packages/web/old-class-names.json` holds the old names that no CSS file styles. It empties as the screens move.
+Consequences:
+- **Risk:** JS plugins are alpha in Oxlint, so an Oxlint update can break them. `test/class-lint.test.ts` runs the real config on planted faults and fails if a check stops. If an update breaks them for good, the fallback is ESLint with only this plugin.
+- "Oxlint, no ESLint" stays as it was.
+
+## 2026-12-21 — run screen layouts: named containers and their sizes (human, with agent defaults)
+Context: plan `shadcn-layouts` moves each screen's layout to Tailwind classes. The human picked named containers over viewport breakpoints, on stock Tailwind sizes, and small visual fixes, with each visible change on [one page](design-drafts/shadcn-layouts-changes.html). Sprint `layouts-run-screen` moved the run screen and the shared parts.
+Decision: three named containers. `@container/app` is the page. `@container/main` is the run screen's `<main>`. `@container/card` is a sidebar card's link. No viewport width query is in the run screen.
+
+| What changes on the narrow side | Size | Was |
+|---------------------------------|------|-----|
+| The sidebar goes on top, with no resize handle | `@3xl/app`, 768 px | an 820 px window |
+| Less padding around the sidebar and `<main>` | `@md/app`, 448 px | a 480 px window |
+| The Waiting actions go under the text | `@lg/main`, 512 px | an 820 px window |
+| The Log rows and the stop bar stack | `@lg/main`, 512 px | a 560 px window |
+| The flow folds, the buttons take the full width, and the terminal is shorter | `@sm/main`, 384 px | a 480 px window (the terminal: 560 px) |
+| The urgent banner stacks, with no count | `@xl/main`, 576 px | 520 px of banner |
+| The urgent banner stacks, with a count | `@2xl/main`, 672 px | 620 px of banner |
+| The urgent banner hides the repo name, with a count | `@3xl/main`, 768 px | 760 px of banner |
+| A sidebar card stacks | our own `@card-row/card`, 190 px | 190 px |
+
+Consequences:
+- An element can't query itself, so the padding of `<main>` reads `app`. A dialog renders outside both containers.
+- At the app's 800 px minimum window the sidebar is always beside the main column. With the default sidebar the column has about 444 px of content, so the Log and the Waiting actions stack there, and the flow does not fold. With a sidebar wider than about 320 px the flow folds too.
+- CSS that a class can't express stays in `theme/plain/`: the flow's lines and the terminal. `css-files.test.ts` keeps it so.
+- The other screens keep their viewport rules until sprint `layouts-other-screens`.
+
+## 2026-12-21 — run screen layouts: values the plan left open (agent default — override anytime)
+Context: sprint `layouts-run-screen` needed these values, and the human did not pick them. Each one is the value in use. All but the first and the arrow gap show on [the change page](design-drafts/shadcn-layouts-changes.html).
+Decision:
+- **`line` is the new name of `--border-strong`** (agent default), with the same values: `#d4d4d4` light, `#404040` dark. The plan deletes the old name and names no successor.
+- **An open Waiting row shows its whole text in the stock panel** (agent default), with **Show less** on the row's first line. A closed row keeps its two-line preview inside its button.
+- **The flow folds under 384 px of main column** (agent default), not by the window's width.
+- **The flow can stay folded up to about 399 px in one case** (agent default). When the fold itself removes the page's scroll bar, the flow gains 15 px. It would open, bring the bar back, and fold again without end. So after such a fold it opens only when the bar fits too.
+- **The scroll room under the Reload banner is 124 px at every width** (agent default), because its title wraps at 800 px. It was 92 px above a 480 px window.
+- **The run title is 20 px under 384 px of main column** (agent default). It was 22 px, and Tailwind has no 22 px size.
+- **The arrow on Open run and Open the wave board keeps its 6.33 px gap** (agent default), measured from the label to the drawn arrow. The plan asked for 6 to 8 px, so nothing changed. To the edge of the icon's own box the gap is 4 px.
+Consequences: each one is a small change in classes, in `tokens.css` and `index.css`, or in `Flow.tsx`.
+
+## 2026-12-22 — the other screens on classes, and the end of the old layer (human, with agent defaults)
+Context: plan `shadcn-layouts`, sprint `layouts-other-screens`. It moved the wave board, the engineer view, the viewer, settings, and the setup check to Tailwind classes, and then deleted the old CSS. The plan (human) set the goal: no per-screen CSS, one name per color, and named containers. The values marked below are agent defaults: nobody picked them, and each one is easy to change.
+Decision:
+
+| What changes on the narrow side | Size | Was |
+|---------------------------------|------|-----|
+| The engineer view's two columns stack (agent default) | `@2xl/main`, 672 px | an 820 px window |
+| The viewer's file list becomes a dropdown, and the page scrolls down (agent default) | `@3xl/app`, 768 px | an 820 px window |
+
+- **The viewer shows its list down to a 768 px page** (agent default). So the app's 800 px minimum window shows the list, where it had the dropdown. This follows the plan's **Look**: the minimum window always shows the desktop layout.
+- **The engineer view stacks under 672 px of main column** (agent default). At 1280 and 800 px it keeps its form. With the default sidebar, a window from about 820 to 1,040 px now stacks.
+- **The setup check's title is 20 px** (agent default). It was 22 px, and Tailwind has no stock 22 px size.
+- **The `old` layer is gone.** The layers are `theme`, `base`, `plain`, `components`, and `utilities`. `theme/base.css` is gone, and its element rules (page, headings, links, focus ring, and reduced motion) are in `@layer base` in `theme/index.css`.
+- **A stray CSS file lands in `plain`** (agent default). `packages/web/plain-css-layer.ts` puts every CSS file under `src/` there, except the three theme files, so a stray file never beats a class. `css-files.test.ts` fails on it too.
+- **The old names are gone.** The plan named eight colors: `--bg`, `--fg`, `--surface`, `--raised`, `--hover`, `--focus`, `--faint`, and `--border-strong`. The `--size-*` names and `--radius-pill` went too (agent default), because nothing read them any more. Use Tailwind's text sizes and `rounded-full`.
+- **The class lint has no wrapper and no list.** Oxlint loads `eslint-plugin-better-tailwindcss` by its package name. A class that only a CSS file styles is now unknown.
+
+This entry replaces:
+- **From the 2026-12-21 entry on the class lint:** the wrapper `class-lint-plugin.mjs` and the list `old-class-names.json`. Oxlint as the only linter stays, and so do the alpha risk and the ESLint fallback.
+- **From the 2026-12-21 entry on named containers:** the last consequence, that the other screens keep their viewport rules. The three containers and their sizes stay.
+- **From the 2026-12-21 Calm black entry:** the old names `--surface`, `--raised`, `--hover`, and `--focus`. The values stay, on shadcn's names.
+Consequences:
+- No viewport width query is left outside the stock parts in `components/ui`, and `css-files.test.ts` keeps it so.
+- Each visible change is on [the change page](design-drafts/shadcn-layouts-changes.html). The rules for new UI are in `DESIGN.md`, **Tailwind**.
+
+## 2026-12-23 — merge target: main (human)
+
+- **Decision:** tasks and plans go into `main` by PR. No branch stands between them and `main`. Only the human merges a PR into `main`, a plan's final PR included.
+- **Why:** pod dropped `pod-staging` in 0.25. The branch added one more PR and one more CI run for the same code. It is fully merged into `main` (PR #238), and the human deletes it later.
+- **Accepted:** `main` can be red for a while after a bad merge. A release needs a green one (see the next entry).
+- **On the board:** the newest `merge target:` decision wins, so this repo shows no Staging → main step. A repo that still decides on `staging` keeps it.
+- **Replaces:** [2026-10-18 — merge target: staging](#2026-10-18--merge-target-staging).
+
+## 2026-12-23 — CI runs on main after each merge (human)
+
+_Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For autopilot** line below no longer holds for a final PR, which has `unit` checks and waits for them. The run on `main`, the two halves, the release rule, and the rule for a red `main` stay. See [unit runs on PRs into main](#2026-12-23--unit-runs-on-prs-into-main-human)._
+
+- **Decision:** `.github/workflows/pod-ci.yml` runs on a push to `main` only, never on a PR. A newer push cancels the older run. The desktop tests run in two halves side by side, `e2e 1/2` and `e2e 2/2`, on Windows and Linux.
+- **Why:** each task waited about 7 minutes for CI. Agents test on the machine in use, and the reviewer runs the suite again, so CI's own value is the second system. It still gives that after the merge.
+- **When `main` is red:** fix it before the next merge.
+- **Release:** `release.yml` publishes a pushed tag only when `main` holds its commit and the `pod-ci` run of that commit succeeded.
+- **For autopilot:** a wave PR or a final PR with zero checks is expected here. The local wave check stands in for CI.
+- **Rejected:** a Linux-only check on PRs (the human doesn't want it: agents already test on the machine in use).
+- **Replaces:** the CI triggers and the sprint-end check of [2026-11-17](#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), and the PR trigger of [2026-11-22](#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human).
+- **Full record:** [decisions/ci.md](decisions/ci.md), Decision 5.
+
+## 2026-12-23 — unit runs on PRs into main (human)
+
+- **Decision:** fast tests before the merge, slow tests after it. A PR into `main` runs `unit` on Windows and Linux, and a new push cancels that PR's older run. A push to `main` runs `unit` and `e2e` as before. A wave PR into a plan branch still runs nothing.
+- **Why:** common practice. GitHub then confirms the tests before the merge, and a Linux break in `unit` shows before it, not after.
+- **Release:** it still counts only the run of a push to `main`, never a PR's run.
+- **For autopilot:** a final PR into `main` has `unit` checks and waits for them. A wave PR still has zero.
+- **Rejected:** nothing on PRs; everything on PRs.
+- **Replaces:** the "never on a PR" part of [CI runs on main](#2026-12-23--ci-runs-on-main-after-each-merge-human).
+- **Full record:** [decisions/ci.md](decisions/ci.md), Decision 6.

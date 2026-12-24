@@ -6,48 +6,20 @@
 //   #/<repoId>/task-<slug>            a one-off run's pipeline and agent log (it has no wave board);
 //                                     an older /pod:fix run's is #/<repoId>/fix-<slug>
 //   #/<repoId>/task-<slug>/agent/<id> the same, with that engineer's view open
+//   #/<repoId>/<plan>/file/<path>     the viewer on one of the run's state files, full window. Never rewritten: the
+//                                     viewer itself says when the run or the file is gone.
 //   #settings                         the settings page beside the sidebar, with no run selected
 // A hash that names no run falls back to the first run's pipeline; no runs means
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
-import type { RunSummary } from '@openaflow/model'
+import { hashFor, LIVE_TICK_MS, parseHash, type RunSummary, type View } from '@openaflow/model'
 
-/** How often live minutes recompute without a new Board. */
-export const LIVE_TICK_MS = 30_000
-
-export type View = 'pipeline' | 'board' | 'agent'
-export type RouteKey = { repoId: string; plan?: string; view: View; slice?: string; agent?: string }
+// The tick and the hash form live in the model, so the desktop shell keeps the page's pace and opens its runs.
+export { hashFor, LIVE_TICK_MS, parseHash }
+export type { RouteKey, View } from '@openaflow/model'
 
 const enc = encodeURIComponent
-
-/**
- * The hash for a run's view. A plan-less run only has its pipeline; a slice (`id`) only
- * opens on a plan's board; an agent (`id`) only opens on a fix run.
- */
-export function hashFor(r: Pick<RunSummary, 'repoId' | 'plan' | 'fix'>, view: View = 'pipeline', id?: string): string {
-  const base = `#/${enc(r.repoId)}`
-  if (r.plan === undefined) return base
-  const run = `${base}/${enc(r.plan)}`
-  if (view === 'agent') return r.fix !== undefined && id !== undefined ? `${run}/agent/${enc(id)}` : run
-  if (view !== 'board' || r.fix !== undefined) return run
-  return id === undefined ? `${run}/board` : `${run}/board/${enc(id)}`
-}
-
-export function parseHash(hash: string): RouteKey | undefined {
-  const m = /^#\/([^/]+)(?:\/([^/]+)(?:\/(board)(?:\/([^/]+))?|\/(agent)\/([^/]+))?)?$/.exec(hash)
-  if (!m) return undefined
-  try {
-    const view: View = m[3] !== undefined ? 'board' : m[5] !== undefined ? 'agent' : 'pipeline'
-    const key: RouteKey = { repoId: decodeURIComponent(m[1]!), view }
-    if (m[2] !== undefined) key.plan = decodeURIComponent(m[2])
-    if (m[4] !== undefined) key.slice = decodeURIComponent(m[4])
-    if (m[6] !== undefined) key.agent = decodeURIComponent(m[6])
-    return key
-  } catch {
-    return undefined
-  }
-}
 
 export type Selection = {
   run: RunSummary | undefined
@@ -57,6 +29,8 @@ export type Selection = {
   hash: string | undefined
   /** `#settings`: the settings page in the main column, with no run selected. */
   settings?: true
+  /** The `file` view's path inside the plan's state folder (`reports/x.html`). */
+  file?: string
 }
 
 /** The settings page's hash (settings §8). No slash, so `parseHash` never reads it as a repo. */
@@ -94,6 +68,8 @@ export function resolveSelection(
   if (hash === SETTINGS_HASH) return { run: undefined, view: 'pipeline', slice: undefined, hash: undefined, settings: true }
   const key = parseHash(hash)
   const named = key && runs.find((r) => r.repoId === key.repoId && r.plan === key.plan)
+  // The viewer: the named run or none, never another, and no hash, so nothing rewrites a `file` hash.
+  if (key?.view === 'file' && key.file !== undefined) return { run: named, view: 'file', slice: undefined, file: key.file, hash: undefined }
   // A run that vanished (its repo was just removed) goes to `fallback`, the run the remove planned, when it names one.
   const back = fallback === undefined ? undefined : parseHash(fallback)
   const run = named ?? (back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)) ?? runs[0]

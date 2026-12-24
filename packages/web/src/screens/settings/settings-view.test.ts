@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import type { SettingsChange, SettingsView } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { buttonsIn, elementsIn, partIn, partsIn } from '../../../test/markup.ts'
+import { renderDom } from '../../../test/dom.ts'
 import type { ActionReply } from '../../actions-client.ts'
 import type { LoginBridge } from '../../desktop-bridge.ts'
 import { RELOAD } from '../../add-repo.ts'
@@ -85,6 +88,15 @@ async function started(over: Parameters<typeof setup>[0] = {}) {
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
+/** Base UI draws the switch as a span with `role="switch"`. */
+const switchIn = (h: string) => elementsIn(h, 'span').find((b) => b.attrs['role'] === 'switch')
+const buttonNamed = (h: string, name: string) => buttonsIn(h).find((b) => b.name === name)
+/** Each field's or action's own error: its id and words. */
+const errorsIn = (h: string) => partsIn(h, 'modal-field-error').map((e) => ({ id: e.attrs['id'], words: e.text, role: e.attrs['role'] }))
+/** The classes that set room above a part. */
+const topMargins = (el: Element) => [...el.classList].filter((c) => /(^|:)mt-/.test(c))
+const drawn = (state: SettingsState) => renderDom(createElement(SettingsPage, { state, flow: handlers, onBack: noop }))
+
 const noop = () => {}
 const handlers = { start: noop, retry: noop, type: noop, commit: noop, escape: noop, toggleLogin: noop, resetWrapper: noop, stop: noop, state: () => ({ kind: 'loading' as const }) }
 const html = (state: SettingsState) => renderToStaticMarkup(createElement(SettingsPage, { state, flow: handlers, onBack: noop }))
@@ -116,7 +128,7 @@ describe('sections per build and platform', () => {
     const page = html(flow.state())
     expect(page.indexOf('>General<')).toBeGreaterThan(-1)
     expect(page.indexOf('>General<')).toBeLessThan(page.indexOf('>Terminals<'))
-    expect(page).toMatch(/<button[^>]*class="switch"[^>]*role="switch"[^>]*aria-checked="true"[^>]*>Open at login<\/button>/)
+    expect(switchIn(page)?.attrs['aria-checked']).toBe('true')
     expect(text(page)).toMatch(/Start OpenAFlow in the tray when you sign in\./)
   })
 
@@ -130,25 +142,24 @@ describe('sections per build and platform', () => {
 
   it('Reset is off when `isDefault`, on otherwise', async () => {
     const off = html((await started()).flow.state())
-    expect(off).toMatch(/<button[^>]*disabled=""[^>]*>Reset to default<\/button>/)
+    expect(buttonNamed(off, 'Reset to default')?.attrs['disabled']).toBeDefined()
     const on = html((await started({ view: changed({ runWrapper: '' }) })).flow.state())
-    expect(on).toMatch(/<button(?![^>]*disabled)[^>]*>Reset to default<\/button>/)
+    expect(buttonNamed(on, 'Reset to default')?.attrs['disabled']).toBeUndefined()
   })
 
   it('the preview shows as given; the `fallback` and `stopSkipped` lines show only when set', async () => {
     const plain = html((await started()).flow.state())
-    expect(plain).toContain('<div class="settings-preview mono">systemd-run --user --scope --quiet &quot;--unit=openaflow-run-&lt;run id&gt;.scope&quot; claude --session-id &quot;&lt;session id&gt;&quot;</div>')
-    expect(plain).not.toMatch(/settings-note/)
+    expect(partIn(plain, 'settings-preview').text).toBe(LINUX.wrapper!.preview)
+    expect(partsIn(plain, 'settings-note')).toEqual([])
     expect(text(plain)).not.toContain(STOP_SKIPPED)
 
     const reason = 'systemd-run --user --scope failed: exit 1: Failed to connect to bus'
     const both = html((await started({ view: changed({ fallback: reason, stopSkipped: true, isDefault: true }) })).flow.state())
-    expect(both).toContain(`<p class="settings-note muted">${reason}</p>`)
-    expect(both).toContain(`<p class="settings-note muted">${STOP_SKIPPED}</p>`)
+    expect(partsIn(both, 'settings-note').map((n) => n.text)).toEqual([reason, STOP_SKIPPED])
     expect(STOP_SKIPPED).toBe('The default stop command runs only with the default run wrapper.')
 
     const onlySkip = html((await started({ view: changed({ runWrapper: '', stopSkipped: true }) })).flow.state())
-    expect([...onlySkip.matchAll(/settings-note/g)]).toHaveLength(1)
+    expect(partsIn(onlySkip, 'settings-note').map((n) => n.text)).toEqual([STOP_SKIPPED])
   })
 
   it('loading says so with no error; a failed load shows the alert with Try again, which loads again', async () => {
@@ -160,7 +171,7 @@ describe('sections per build and platform', () => {
     failedLoad.resolve({ ok: false, message: "Couldn't load settings. Please try again" })
     await vi.waitFor(() => expect(flow.state().kind).toBe('failed'))
     const page = html(flow.state())
-    expect(page).toMatch(/class="modal-alert" role="alert"[\s\S]*Couldn&#x27;t load settings. Please try again/)
+    expect(page).toMatch(/<div[^>]*role="alert"[\s\S]*Couldn&#x27;t load settings. Please try again/)
     expect(page).toMatch(/<button[^>]*>Try again<\/button>/)
     load.mockImplementation(async () => ({ ok: true, view: LINUX }))
     flow.retry()
@@ -190,7 +201,7 @@ describe('sections per build and platform', () => {
     await vi.waitFor(() => expect(flow.state().kind).toBe('failed'))
     const page = html(flow.state())
     expect(text(page)).toContain('Reload, then try again')
-    expect(page).toMatch(/class="modal-alert" role="alert"/)
+    expect(page).toMatch(/<div[^>]*data-slot="modal-alert"/)
     // Back is the page's only button: no Reload, and no Try again, which would send the same stale token.
     expect(page.match(/<button/g)).toHaveLength(1)
     expect(page).toMatch(/<button[^>]*>Back<\/button>/)
@@ -299,9 +310,14 @@ describe('saves at once', () => {
     expect(input).toContain('value="a &quot;b"')
     expect(input).toContain('aria-invalid="true"')
     expect(input).toContain('aria-describedby="settings-runWrapper-error"')
-    // Directly under its own field, red with the alert icon; the other fields stay clean.
-    expect(page).toMatch(/id="settings-runWrapper"[^>]*>(?:<small[^>]*>[\s\S]*?<\/small>)?<p id="settings-runWrapper-error" class="settings-error" role="alert"><svg[\s\S]*?<\/svg><span>run wrapper: unclosed quote<\/span><\/p>/)
-    expect(/<input[^>]*id="settings-stopCommand"[^>]*>/.exec(page)?.[0]).not.toContain('aria-invalid')
+    expect(errorsIn(page)).toEqual([{ id: 'settings-runWrapper-error', words: 'run wrapper: unclosed quote', role: 'alert' }])
+    // Directly under its own field; the other fields stay clean. The field's own gap sets the 8 px.
+    const dom = drawn(flow.state())
+    const error = dom.getByRole('alert')
+    expect(error.previousElementSibling?.id).toBe('settings-runWrapper')
+    expect(topMargins(error)).toEqual([])
+    dom.unmount()
+    expect(/<input[^>]*id="settings-stopCommand"[^>]*>/.exec(page)?.[0]).not.toMatch(/ aria-invalid=/)
     // The view (and its preview) stay as saved.
     expect(ready(flow).view).toEqual(LINUX)
   })
@@ -347,9 +363,10 @@ describe('saves at once', () => {
       flow.commit('stopCommand', 'blur')
       await vi.waitFor(() => expect(ready(flow).fields.stopCommand.busy).toBe(false))
       expect(ready(flow).fields.stopCommand).toMatchObject({ text: '/bin/stop', error: message })
+      expect(errorsIn(html(flow.state()))).toEqual([{ id: 'settings-stopCommand-error', words: message, role: 'alert' }])
       expect(ready(flow).fields.stopCommand.invalid).toBeUndefined()
       const input = /<input[^>]*id="settings-stopCommand"[^>]*>/.exec(html(flow.state()))?.[0] ?? ''
-      expect(input).not.toContain('aria-invalid')
+      expect(input).not.toMatch(/ aria-invalid=/)
       expect(input).toContain('aria-describedby="settings-stopCommand-error"')
     }
     // A save that throws reads as unreachable.
@@ -421,7 +438,7 @@ describe('saves at once', () => {
     flow.commit('stopCommand', 'blur')
     flow.resetWrapper()
     expect(ready(flow).reset.busy).toBe(true)
-    expect(html(flow.state())).toMatch(/<button[^>]*disabled=""[^>]*>Reset to default<\/button>/)
+    expect(buttonNamed(html(flow.state()), 'Reset to default')?.attrs['disabled']).toBeDefined()
     await vi.waitFor(() => expect(ready(flow).reset.busy).toBe(false))
     expect(reset).toHaveBeenCalledTimes(1)
     const s = ready(flow)
@@ -437,7 +454,12 @@ describe('saves at once', () => {
     await vi.waitFor(() => expect(ready(flow).reset.busy).toBe(false))
     expect(ready(flow).reset.error).toBe('not saved')
     expect(ready(flow).fields.runWrapper.text).toBe('')
-    expect(html(flow.state())).toMatch(/Reset to default<\/button><p id="settings-reset-error" class="settings-error" role="alert"><svg[\s\S]*?<\/svg><span>not saved<\/span><\/p>/)
+    expect(errorsIn(html(flow.state()))).toEqual([{ id: 'settings-reset-error', words: 'not saved', role: 'alert' }])
+    const dom = drawn(flow.state())
+    const error = dom.getByRole('alert')
+    expect(error.previousElementSibling).toBe(dom.getByRole('button', { name: 'Reset to default' }))
+    // The button's wrapper has no gap, so the error brings its own 8 px.
+    expect(topMargins(error)).toEqual(['mt-2'])
   })
 
   it('after stop (Back), a late answer is dropped', async () => {
@@ -486,7 +508,7 @@ describe('login switch', () => {
     const bridge = { get: vi.fn(() => read.promise), set: vi.fn(async (v: boolean) => v) }
     const { flow } = await started({ login: bridge })
     expect(ready(flow).login).toEqual({ on: false, busy: true })
-    expect(html(flow.state())).toMatch(/<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*disabled=""/)
+    expect(switchIn(html(flow.state()))?.attrs).toMatchObject({ 'aria-checked': 'false', 'aria-disabled': 'true' })
     read.resolve(true)
     await vi.waitFor(() => expect(ready(flow).login).toEqual({ on: true, busy: false }))
   })
@@ -515,7 +537,7 @@ describe('login switch', () => {
     const page = html(flow.state())
     expect(page).toMatch(/aria-checked="false"/)
     expect(page).toMatch(/aria-describedby="settings-login-line settings-login-error"/)
-    expect(page).toMatch(/<p id="settings-login-error" class="settings-error" role="alert"><svg[\s\S]*?<\/svg><span>Couldn&#x27;t change Open at login<\/span><\/p>/)
+    expect(errorsIn(page)).toEqual([{ id: 'settings-login-error', words: LOGIN_FAILED, role: 'alert' }])
     // The next press that works clears it.
     bridge.set.mockImplementation(async (v: boolean) => v)
     flow.toggleLogin()
@@ -551,7 +573,7 @@ describe('login switch', () => {
     const { flow } = await started({ login: bridge })
     await vi.waitFor(() => expect(ready(flow).login).toEqual({ on: false, busy: false, error: LOGIN_UNREAD }))
     expect(LOGIN_UNREAD).toBe("Couldn't read Open at login")
-    expect(html(flow.state())).toMatch(/<button[^>]*role="switch"(?![^>]*disabled)[^>]*>Open at login<\/button>/)
+    expect(switchIn(html(flow.state()))?.attrs['disabled']).toBeUndefined()
     flow.toggleLogin()
     await vi.waitFor(() => expect(ready(flow).login).toEqual({ on: true, busy: false }))
   })
@@ -568,5 +590,109 @@ describe('login switch', () => {
     t.flow.start()
     await vi.waitFor(() => expect(t.flow.state().kind).toBe('ready'))
     await vi.waitFor(() => expect(ready(t.flow).login).toEqual({ on: true, busy: false }))
+  })
+})
+
+/** A control that takes no press: native `disabled`, or Base UI's `aria-disabled`. */
+const isOff = (el: Element) => el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true'
+
+describe('open at login', () => {
+  const readyState = (login: { on: boolean; busy: boolean; error?: string }): SettingsState => ({
+    kind: 'ready',
+    view: WINDOWS,
+    fields: { scrollback: { text: '5000', saved: '5000', busy: false, invalid: false }, runWrapper: { text: '', saved: '', busy: false, invalid: false }, stopCommand: { text: '', saved: '', busy: false, invalid: false } },
+    reset: { busy: false },
+    login,
+  } as unknown as SettingsState)
+  const page = (login: { on: boolean; busy: boolean; error?: string }, toggle = vi.fn()) =>
+    renderDom(createElement(SettingsPage, { state: readyState(login), flow: { ...handlers, toggleLogin: toggle }, onBack: noop }))
+
+  it('the switch shows the login state', () => {
+    const on = page({ on: true, busy: false })
+    const sw = on.getByRole('switch', { name: 'Open at login' })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    // The stock Switch, named by a Label.
+    expect(sw.getAttribute('data-slot')).toBe('switch')
+    expect(on.getByText('Open at login').tagName).toBe('LABEL')
+    on.unmount()
+    const off = page({ on: false, busy: false })
+    expect(off.getByRole('switch', { name: 'Open at login' }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('a press on the switch or on its label toggles once each', async () => {
+    const toggle = vi.fn()
+    const { user, getByRole, getByText } = page({ on: false, busy: false }, toggle)
+    await user.click(getByRole('switch', { name: 'Open at login' }))
+    expect(toggle).toHaveBeenCalledTimes(1)
+    await user.click(getByText('Open at login'))
+    expect(toggle).toHaveBeenCalledTimes(2)
+  })
+
+  it('it is off, and takes no press, while busy', async () => {
+    const toggle = vi.fn()
+    const { user, getByRole, getByText } = page({ on: false, busy: true }, toggle)
+    const sw = getByRole('switch', { name: 'Open at login' })
+    expect(isOff(sw)).toBe(true)
+    await user.click(sw)
+    await user.click(getByText('Open at login'))
+    expect(toggle).not.toHaveBeenCalled()
+  })
+
+  it('its error shows under it, and the switch points at it', () => {
+    const { getByRole, getAllByRole } = page({ on: false, busy: false, error: LOGIN_FAILED })
+    const sw = getByRole('switch', { name: 'Open at login' })
+    const alerts = getAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]!.textContent).toContain(LOGIN_FAILED)
+    expect(sw.getAttribute('aria-describedby')).toContain(alerts[0]!.id)
+  })
+})
+
+describe('fields save', () => {
+  const readyState = (scrollback: Partial<{ text: string; saved: string; invalid: boolean; error: string }> = {}): SettingsState => ({
+    kind: 'ready',
+    view: WINDOWS,
+    fields: { scrollback: { text: '5000', saved: '5000', busy: false, invalid: false, ...scrollback }, runWrapper: { text: '', saved: '', busy: false, invalid: false }, stopCommand: { text: '', saved: '', busy: false, invalid: false } },
+    reset: { busy: false },
+  } as unknown as SettingsState)
+  const spies = () => ({ ...handlers, type: vi.fn(), commit: vi.fn(), escape: vi.fn() })
+
+  it('Enter and a blur hand the field to the flow; Escape restores', async () => {
+    const flow = spies()
+    const { user, getByRole } = renderDom(createElement(SettingsPage, { state: readyState(), flow, onBack: noop }))
+    const field = getByRole('spinbutton')
+    await user.click(field)
+    await user.keyboard('{Enter}')
+    expect(flow.commit).toHaveBeenCalledWith('scrollback', 'enter')
+    await user.keyboard('{Escape}')
+    expect(flow.escape).toHaveBeenCalledWith('scrollback')
+    await user.tab()
+    expect(flow.commit).toHaveBeenLastCalledWith('scrollback', 'blur')
+    await user.click(field)
+    await user.keyboard('1')
+    expect(flow.type).toHaveBeenCalledWith('scrollback', '50001')
+  })
+
+  it('an invalid field is marked and points at its one error', () => {
+    const { getByRole, getAllByRole } = renderDom(
+      createElement(SettingsPage, { state: readyState({ invalid: true, error: 'scrollback: too big' }), flow: handlers, onBack: noop }),
+    )
+    const field = getByRole('spinbutton')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    const alerts = getAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(field.getAttribute('aria-describedby')).toBe(alerts[0]!.id)
+  })
+
+  it('the fields and Back are the stock Input and Button', () => {
+    const { getByRole } = renderDom(createElement(SettingsPage, { state: readyState(), flow: handlers, onBack: noop }))
+    expect(getByRole('spinbutton').getAttribute('data-slot')).toBe('input')
+    expect(getByRole('button', { name: 'Back' }).getAttribute('data-slot')).toBe('button')
+  })
+
+  it('a saved field is not marked', () => {
+    const { getByRole, queryAllByRole } = renderDom(createElement(SettingsPage, { state: readyState(), flow: handlers, onBack: noop }))
+    expect(getByRole('spinbutton').getAttribute('aria-invalid')).toBeNull()
+    expect(queryAllByRole('alert')).toHaveLength(0)
   })
 })

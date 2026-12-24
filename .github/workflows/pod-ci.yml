@@ -1,18 +1,23 @@
 name: pod-ci
 
 on:
-  # CI runs on a PR into pod-staging or main: the sprint-end check, the final plan PR, and the staging PR. It does not
-  # run on a push: a push to pod-staging and the staging PR into main would run the same code twice. A wave PR into
-  # the plan branch runs none. See pod-docs/decisions.md (2026-11-17 and 2026-11-22).
+  # Fast checks before the merge, the full run after it: a PR into main runs unit only, and a push to main runs every
+  # job. A red main is fixed before the next merge. release.yml publishes only from a green run of a push to main, never
+  # from a PR's run. PRs from forks run this file too, so keep pull_request (never pull_request_target), no secrets, and
+  # the read-only token. See pod-docs/decisions/ci.md (Decision 6).
   pull_request:
-    branches: [pod-staging, main]
+    branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's older run.
+# A newer push cancels the older run of the same PR, or of main. The group holds github.ref, which is
+# refs/pull/<number>/merge for a PR and refs/heads/main for main, so a PR's run never cancels main's or another PR's.
+# A rerun of an old run joins its group too, so it cancels a newer one.
 concurrency:
-  group: pod-ci-${{ github.event.pull_request.number }}
+  group: pod-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,13 +42,56 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: pnpm verify
 
-  # The real Electron app, unpackaged, then a `pnpm package --test-hooks` build of it, which never leaves the runner.
-  # One test file a step: vitest runs files side by side. A step's name picks every file that holds it, so
-  # `real-terminal.test` leaves out real-terminal-tab. real-start runs Electron's own binary on dist/main.cjs, so it
-  # has no packaged run; real-quit, real-folder-bridge, and real-settings run unpackaged only. On Ubuntu 24.04,
-  # Electron's sandbox needs unprivileged user namespaces, which AppArmor limits.
-  e2e:
-    name: e2e (${{ matrix.os }})
+  # The real Electron app, on a push to main only, in two halves that run side by side and take about the same time on
+  # Windows. Each file runs in one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts
+  # fails on a file in none or in both. One test file a step, so each step's log and result name one file. A step's name
+  # picks every file that holds it, so `real-terminal.test` leaves out real-terminal-tab. On Ubuntu 24.04, Electron's
+  # sandbox needs unprivileged user namespaces, which AppArmor limits.
+  e2e-1:
+    name: e2e 1/2 (${{ matrix.os }})
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            display: ""
+          - os: ubuntu-latest
+            display: xvfb-run -a
+    steps:
+      - uses: actions/checkout@v7
+      # Version comes from packageManager in package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # pnpm skips Electron's install script, so fetch its binary here.
+      - run: node node_modules/electron/install.js
+        working-directory: packages/desktop
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        if: runner.os == 'Linux'
+      - run: pnpm build
+      - run: ${{ matrix.display }} pnpm test:electron real-start
+      - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
+      - run: ${{ matrix.display }} pnpm test:electron real-terminal.test
+      - run: ${{ matrix.display }} pnpm test:electron real-session
+      - run: ${{ matrix.display }} pnpm test:electron real-resume
+      - run: ${{ matrix.display }} pnpm test:electron real-folder-bridge
+      - run: ${{ matrix.display }} pnpm test:electron real-settings
+      - run: ${{ matrix.display }} pnpm test:electron real-frame-links
+      # Toast activation is Windows only, and the test skips elsewhere.
+      - run: pnpm test:electron real-toast
+        if: runner.os == 'Windows'
+
+  # Two unpackaged files, then a `pnpm package --test-hooks` build, which never leaves the runner, and every packaged run.
+  # This is the only place the installer is built before a release. The files that aren't here again run unpackaged only:
+  # real-start, for one, runs Electron's own binary on dist/main.cjs.
+  e2e-2:
+    name: e2e 2/2 (${{ matrix.os }})
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -70,15 +118,8 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
         if: runner.os == 'Linux'
       - run: pnpm build
-      - run: ${{ matrix.display }} pnpm test:electron real-start
-      - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
-      - run: ${{ matrix.display }} pnpm test:electron real-terminal.test
-      - run: ${{ matrix.display }} pnpm test:electron real-session
-      - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
       - run: ${{ matrix.display }} pnpm test:electron real-quit
-      - run: ${{ matrix.display }} pnpm test:electron real-resume
-      - run: ${{ matrix.display }} pnpm test:electron real-folder-bridge
-      - run: ${{ matrix.display }} pnpm test:electron real-settings
+      - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
       - run: pnpm package --test-hooks
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
         env:

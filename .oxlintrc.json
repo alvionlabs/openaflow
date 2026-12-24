@@ -1,0 +1,372 @@
+{
+  // Oxlint: code lint plus per-file import rules. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint
+  // rules". Override globs are relative to this file. When two overrides set the same rule for one file, the later one
+  // wins outright (no merge), so a later no-restricted-imports override must repeat every ban that also applies to it.
+  // test/oxlint-bans.test.ts guards this: it lints a planted import per ban and fails when a file loses a ban that an
+  // override it matches gives it. Its NO_FILE_YET lists the globs that match no file yet.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Default plugins and the default correctness category stay on.
+  "ignorePatterns": [".claude/**", "**/dist/**", "**/release/**", "**/coverage/**"],
+  "rules": {
+    // `const { a: _, ...rest } = x` drops `a` on purpose; the rest object is the point.
+    "no-unused-vars": ["warn", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }]
+  },
+  // For the Tailwind class rules below. The entry file gives Tailwind's own classes and our theme's.
+  "settings": {
+    "better-tailwindcss": {
+      "cwd": "packages/web",
+      "entryPoint": "src/theme/index.css",
+      // By default the plugin reads className, cn(), cva(), and constants named className or classes. Add the variant
+      // functions' className, and constants with other class names. A `name` must match the whole name.
+      "selectors": {
+        "extends": [
+          { "kind": "callee", "name": "^.*Variants$", "match": [{ "type": "objectValues", "path": "^class(Name)?$" }] },
+          { "kind": "variable", "name": "^(cls|.*Class(es)?)$", "match": [{ "type": "strings" }, { "type": "objectValues" }] }
+        ]
+      }
+    }
+  },
+  "overrides": [
+    // Tailwind classes. A class that only a CSS file styles is unknown: plain CSS finds a part by its data-slot. No line
+    // wrapping rule.
+    {
+      "files": ["packages/web/src/**/*.tsx"],
+      "jsPlugins": ["eslint-plugin-better-tailwindcss"],
+      "rules": {
+        "better-tailwindcss/no-unknown-classes": "error",
+        "better-tailwindcss/no-conflicting-classes": "error",
+        "better-tailwindcss/no-duplicate-classes": "error",
+        "better-tailwindcss/enforce-consistent-class-order": "error"
+      }
+    },
+
+    // A later override that sets the same rule replaces it, so the -view override must stay last and repeat every ban.
+    // test/oxlint-bans.test.ts fails on a reorder or a ban that is not repeated.
+
+    // (c) Web: only the API clients and the transport itself talk to the API transport.
+    {
+      "files": ["packages/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The transport itself, its own test, the API clients, and their tests: a client test may build a fake
+      // transport.
+      "files": [
+        "packages/web/src/**/*-client.ts",
+        "packages/web/src/**/*-client.test.ts",
+        "packages/web/src/api-transport.ts",
+        "packages/web/src/api-transport.test.ts"
+      ],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // (b) Desktop: only the Electron glue (*-main.ts and src/main.ts) imports electron or electron-updater.
+    // Not covered here: `require('electron')` (the rule sees import, import type, and import()). no-electron.test.ts
+    // still covers require.
+    {
+      "files": ["packages/desktop/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "electron", "message": "Only *-main.ts files and src/main.ts may import electron." },
+              { "name": "electron-updater", "message": "Only *-main.ts files and src/main.ts may import electron-updater." }
+            ],
+            "patterns": [
+              { "group": ["electron/**", "electron-updater/**"], "message": "Only *-main.ts files and src/main.ts may import electron or electron-updater." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/desktop/**/*-main.ts", "packages/desktop/src/main.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // (d) Server: the domain folders never import http/, nor the root wiring that imports it (start-server.ts,
+    // main.ts, main-production.ts, link.ts, testing.ts), nor their own package by name. http/ may import the domains,
+    // and the root wiring may import anything. Limits of the root wiring ban: it checks only the files directly in a
+    // domain folder (the second override below), which reach the root as exactly `../<name>`. No domain folder has a
+    // subfolder today; a new subfolder needs a `../../<name>` ban of its own. Odd spellings such as
+    // `./../start-server.ts` or `../board/../start-server.ts` are not caught. The http/ ban still catches a direct
+    // http/ import in any spelling, at any depth.
+    {
+      "files": [
+        "packages/server/src/auto-continue/**",
+        "packages/server/src/board/**",
+        "packages/server/src/github/**",
+        "packages/server/src/lifecycle/**",
+        "packages/server/src/repos/**",
+        "packages/server/src/sessions/**",
+        "packages/server/src/settings/**",
+        "packages/server/src/tools/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The files directly in a domain folder: (d) plus the root wiring ban.
+      "files": [
+        "packages/server/src/auto-continue/*.ts",
+        "packages/server/src/board/*.ts",
+        "packages/server/src/github/*.ts",
+        "packages/server/src/lifecycle/*.ts",
+        "packages/server/src/repos/*.ts",
+        "packages/server/src/tools/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // settings/ never imports sessions/ or lifecycle/: both import settings/, so the reverse would be a cycle. This
+      // override and the next replace (d) for these files, so they repeat its bans; the next adds the root wiring ban
+      // for the files directly in settings/.
+      "files": ["packages/server/src/settings/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." },
+              { "group": ["**/lifecycle/**"], "message": "settings/ doesn't import lifecycle/: lifecycle/ imports settings/. Pass the lifecycle code in as a function." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/settings/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." },
+              { "group": ["**/lifecycle/**"], "message": "settings/ doesn't import lifecycle/: lifecycle/ imports settings/. Pass the lifecycle code in as a function." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // sessions/ never imports board/: board/ imports sessions/, so the reverse would be a cycle. Like settings/ above,
+      // this override and the next replace (d) for these files and repeat its bans.
+      "files": ["packages/server/src/sessions/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "group": ["**/board/**"], "message": "sessions/ doesn't import board/: board/ imports sessions/. Put the shared code in sessions/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/sessions/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["**/board/**"], "message": "sessions/ doesn't import board/: board/ imports sessions/. Put the shared code in sessions/." }
+            ]
+          }
+        ]
+      }
+    },
+    // (a) View files stay pure: no React, no Node built-ins (with or without `node:`). The -view overrides come last:
+    // each replaces (b), (c), and (d) for its files, so it repeats their bans. The general one comes first, then the
+    // server domain views (which add the http/ and root wiring bans), then settings/ views (which add sessions/ and
+    // lifecycle/), then sessions/ views (which add board/). The general one bans no sessions/:
+    // packages/web/src/screens/runs/sessions/ exists. No server view file exists yet.
+    // The four -view overrides hold the same view bans: change one, change all four. The three server ones also hold
+    // the `../<name>` root wiring ban at any depth, so a view file in a future domain subfolder can't import its own
+    // folder's `../link.ts`; split them when such a subfolder appears.
+    {
+      "files": ["packages/*/src/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
+              // (from @types/node 22 and Node's docs). To make it again:
+              // node -p "'^(' + [...new Set(require('module').builtinModules.filter((m) => !m.startsWith('node:')).map((m) => m.split('/')[0]))].sort().join('|') + ')(/|$)'"
+              {
+                "regex": "^(_http_agent|_http_client|_http_common|_http_incoming|_http_outgoing|_http_server|_stream_duplex|_stream_passthrough|_stream_readable|_stream_transform|_stream_wrap|_stream_writable|_tls_common|_tls_wrap|assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$)",
+                "message": "-view.ts files are pure view-models: no Node built-ins."
+              },
+              { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/auto-continue/**/*-view.ts", "packages/server/src/board/**/*-view.ts", "packages/server/src/github/**/*-view.ts", "packages/server/src/lifecycle/**/*-view.ts", "packages/server/src/repos/**/*-view.ts", "packages/server/src/sessions/**/*-view.ts", "packages/server/src/settings/**/*-view.ts", "packages/server/src/tools/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
+              // (from @types/node 22 and Node's docs). To make it again:
+              // node -p "'^(' + [...new Set(require('module').builtinModules.filter((m) => !m.startsWith('node:')).map((m) => m.split('/')[0]))].sort().join('|') + ')(/|$)'"
+              {
+                "regex": "^(_http_agent|_http_client|_http_common|_http_incoming|_http_outgoing|_http_server|_stream_duplex|_stream_passthrough|_stream_readable|_stream_transform|_stream_wrap|_stream_writable|_tls_common|_tls_wrap|assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$)",
+                "message": "-view.ts files are pure view-models: no Node built-ins."
+              },
+              { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/settings/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
+              // (from @types/node 22 and Node's docs). To make it again:
+              // node -p "'^(' + [...new Set(require('module').builtinModules.filter((m) => !m.startsWith('node:')).map((m) => m.split('/')[0]))].sort().join('|') + ')(/|$)'"
+              {
+                "regex": "^(_http_agent|_http_client|_http_common|_http_incoming|_http_outgoing|_http_server|_stream_duplex|_stream_passthrough|_stream_readable|_stream_transform|_stream_wrap|_stream_writable|_tls_common|_tls_wrap|assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$)",
+                "message": "-view.ts files are pure view-models: no Node built-ins."
+              },
+              { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["**/sessions/**"], "message": "settings/ doesn't import sessions/: sessions/ imports settings/. Put the shared code in settings/." },
+              { "group": ["**/lifecycle/**"], "message": "settings/ doesn't import lifecycle/: lifecycle/ imports settings/. Pass the lifecycle code in as a function." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/server/src/sessions/**/*-view.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "react", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "react-dom", "message": "-view.ts files are pure view-models: no React." },
+              { "name": "electron", "message": "-view.ts files are pure view-models: no Electron." },
+              { "name": "electron-updater", "message": "-view.ts files are pure view-models: no Electron." }
+            ],
+            "patterns": [
+              { "group": ["react/**", "react-dom/**"], "message": "-view.ts files are pure view-models: no React." },
+              { "regex": "^node:", "message": "-view.ts files are pure view-models: no Node built-ins." },
+              // Node built-ins without the `node:` prefix, and their subpaths: every name in Node 22's builtinModules
+              // (from @types/node 22 and Node's docs). To make it again:
+              // node -p "'^(' + [...new Set(require('module').builtinModules.filter((m) => !m.startsWith('node:')).map((m) => m.split('/')[0]))].sort().join('|') + ')(/|$)'"
+              {
+                "regex": "^(_http_agent|_http_client|_http_common|_http_incoming|_http_outgoing|_http_server|_stream_duplex|_stream_passthrough|_stream_readable|_stream_transform|_stream_wrap|_stream_writable|_tls_common|_tls_wrap|assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$)",
+                "message": "-view.ts files are pure view-models: no Node built-ins."
+              },
+              { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
+              { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
+              { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
+              { "group": ["**/board/**"], "message": "sessions/ doesn't import board/: board/ imports sessions/. Put the shared code in sessions/." }
+            ]
+          }
+        ]
+      }
+    },
+
+    // Default-rule warnings turned off per file. Each is on purpose and stays. No refactor pin is left (step 6 cleared
+    // the last ones). New files get every rule.
+    {
+      // Stays: these regexes strip control characters on purpose, from toast XML and from native dialog labels.
+      "files": ["packages/desktop/src/terminal/terminal-relay.ts", "packages/desktop/src/tray/toast-activation.ts"],
+      "rules": { "no-control-regex": "off" }
+    },
+    {
+      // Stays: `1e999` is Infinity on purpose: the test feeds bad window sizes.
+      "files": ["packages/desktop/src/window/window-state.test.ts"],
+      "rules": { "no-loss-of-precision": "off" }
+    },
+    {
+      // Stays: `(init?.headers as …)[…]`: when `init` is missing, the TypeError fails the test, which is what it should do.
+      "files": ["packages/web/src/screens/setup/setup-client.test.ts"],
+      "rules": { "no-unsafe-optional-chaining": "off" }
+    }
+  ]
+}

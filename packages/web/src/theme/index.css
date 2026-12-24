@@ -1,4 +1,197 @@
-/* The app's look. Import this once, from the entry file. */
+/*
+ * The app's look: Tailwind, our fonts, and the theme. main.tsx imports it.
+ *
+ * Layers, lowest first. `plain` is the CSS that stays, for what a class can't express: the files in theme/plain/, and
+ * xterm's own. plain-css-layer.ts puts each in the layer. It is above the element rules in `base`, and below Tailwind's
+ * classes, so a class always wins. An !important rule goes the other way: one in a lower layer beats one in a higher
+ * layer.
+ *
+ * Import a file in theme/plain/ from the component that needs it, never from here: an @import here gets no layer.
+ */
+@layer theme, base, plain, components, utilities;
+
+/* Tests hold class names as text, so Tailwind must not read them. */
+@import 'tailwindcss' source('..');
+@source not '../**/*.test.ts';
+@import 'tw-animate-css';
 @import './fonts.css';
 @import './tokens.css';
-@import './base.css';
+
+/* Dark for the Dark pick, and for System (no data-theme) on a dark OS. Never for the Light pick. */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
+/* The state variants that the stock components use, as shadcn/tailwind.css writes them. */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
+/* shadcn's own map from the theme's values to Tailwind's names, and our own names. */
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* Our own: the raised fill, the hover, a strong line, a faint icon, and the solid red button (tokens.css). */
+  --color-raised: var(--secondary);
+  --color-hover: var(--accent);
+  --color-line: var(--line);
+  --color-faint: #737373;
+  --color-destructive-solid: var(--destructive-solid);
+  /* The status colors: for dots, marks, and borders, never for text. */
+  --color-blocked: var(--blocked);
+  --color-needs-you: var(--needs-you);
+  --color-running: var(--running);
+  --color-ready: var(--ready);
+  --color-idle: var(--idle);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* A running dot: only its opacity moves, so it stays cheap. */
+  --animate-breathe: breathe 2s ease-in-out infinite;
+
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
+
+/* Container sizes of our own, each named for its use. Take a stock size first. */
+@theme {
+  /* A sidebar card (`@container/card`) from 190 px wide has its status on the title row; below that it stacks. */
+  --container-card-row: 11.875rem;
+}
+
+/*
+ * shadcn's own base rules, then ours, in plain CSS: we use no @apply. They reach every screen, and a class wins over
+ * each of them. Tailwind's reset, before them in this layer, already clears the margins and the text sizes.
+ */
+@layer base {
+  * {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  html {
+    font-family: var(--font);
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* No size: each heading sets its own with a class. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  /* Links are the text color with a gray underline; hover turns them to the focus ring's blue. */
+  a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+  }
+
+  a:hover {
+    color: var(--ring);
+    text-decoration-color: currentColor;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /*
+   * While the Reload banner shows, a field that takes focus (Tab, Shift+Tab) scrolls clear of it. The room is the
+   * banner's height with its title on two lines (about 100 px) and a gap: the title wraps in a narrow main column.
+   */
+  html:has([data-slot='alert-banner'][data-kind='reload-banner']) {
+    scroll-padding-top: 124px;
+  }
+}

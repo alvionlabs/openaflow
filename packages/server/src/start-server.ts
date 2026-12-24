@@ -7,50 +7,55 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
-import { createActionLog } from './action-log.ts'
-import { createActionRoutes } from './action-routes.ts'
-import { createAnswerRoutes } from './answer-routes.ts'
-import { createTimelineSource } from './agent-timeline.ts'
-import { createApp } from './app.ts'
-import { createAutoContinue } from './auto-continue.ts'
-import { createAutoContinueStore } from './auto-continue-store.ts'
-import { createBoardService } from './board-service.ts'
-import { portsDir } from './claims.ts'
-import { resolveBin } from './bin-path.ts'
-import { claudeBin, createClaudeRunner } from './claude-runner.ts'
-import { configPath, envValue, listenConfig, liveConfigDir, oldConfigDir, portFromEnv, type Env } from './config.ts'
-import { moveOldConfig } from './config-move.ts'
-import { createFoundGhExec, createGhReader, defaultGhExec } from './gh.ts'
-import { openWithFallback, wantedPort } from './listen.ts'
-import { blocksSideload, managedSettingsPath } from './managed-settings.ts'
-import { createRemoveRepoRoutes } from './remove-repo-routes.ts'
-import { createForgetRunRoutes } from './forget-run-routes.ts'
-import { addRepo, removeRepo } from './repos-config.ts'
-import { createResumeRoutes } from './resume-routes.ts'
-import { scopeProbe, type ScopeProbe } from './run-wrapper.ts'
-import { createIdleCheck } from './session-activity.ts'
-import { createOwnerFile } from './owner-file.ts'
-import { createStopPath, guardOutput, linkParent, type ParentChannel } from './parent-link.ts'
-import { createScreenRoutes } from './screen-route.ts'
-import { createSessionRoutes } from './session-routes.ts'
-import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } from './settings-routes.ts'
-import { createSettingsStore } from './settings-store.ts'
-import { createSetupRoutes } from './setup-routes.ts'
-import { createHookReader, createSessionStore, followChannel, reconcileSessions, type StoredSession } from './session-store.ts'
-import { createSessionToken, writeSessionToken } from './session-token.ts'
-import { createShutdown, createWorkTracker } from './shutdown.ts'
-import { createTerminalChannel } from './terminal-channel.ts'
-import { createToolFinder } from './tool-finder.ts'
-import { claudeDir, transcriptDays } from './transcript-files.ts'
-import { createBoardWatcher } from './watcher.ts'
-import { createWebApp } from './web-app.ts'
-import { createWorkflowResolver } from './workflow-resolver.ts'
+import { createActionLog } from './board/action-log.ts'
+import { createActionRoutes } from './http/routes/action-routes.ts'
+import { createAnswerRoutes } from './http/routes/answer-routes.ts'
+import { createTimelineSource } from './board/agent-timeline.ts'
+import { createApp } from './http/app.ts'
+import { createAutoContinue } from './auto-continue/auto-continue.ts'
+import { createAutoContinueStore } from './auto-continue/auto-continue-store.ts'
+import { createBoardService } from './board/board-service.ts'
+import { portsDir } from './board/claims.ts'
+import { resolveBin } from './tools/bin-path.ts'
+import { claudeBin, createClaudeRunner } from './sessions/claude-runner.ts'
+import { configPath, envValue, listenConfig, liveConfigDir, oldConfigDir, portFromEnv, type Env } from './settings/config.ts'
+import { moveOldConfig } from './settings/config-move.ts'
+import { createFoundGhExec, createGhReader, defaultGhExec } from './github/gh.ts'
+import { openWithFallback, wantedPort } from './http/listen.ts'
+import { blocksSideload, managedSettingsPath } from './settings/managed-settings.ts'
+import { createRemoveRepoRoutes } from './http/routes/remove-repo-routes.ts'
+import { createForgetRunRoutes } from './http/routes/forget-run-routes.ts'
+import { addRepo, removeRepo } from './repos/repos-config.ts'
+import { createResumeRoutes } from './http/routes/resume-routes.ts'
+import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
+import { createIdleCheck } from './sessions/session-activity.ts'
+import { createOwnerFile } from './auto-continue/owner-file.ts'
+import { createStopPath, guardOutput, linkParent, processAlive, type ParentChannel } from './lifecycle/parent-link.ts'
+import { createScreenRoutes } from './http/routes/screen-routes.ts'
+import { createSessionRoutes } from './http/routes/session-routes.ts'
+import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } from './http/routes/settings-routes.ts'
+import { createSettingsStore } from './settings/settings-store.ts'
+import { createSetupRoutes } from './http/routes/setup-routes.ts'
+import { createHookReader, createSessionStore, followChannel, reconcileSessions, type StoredSession } from './sessions/session-store.ts'
+import { createSessionToken, writeSessionToken } from './http/session-token.ts'
+import { createShutdown, createWorkTracker } from './lifecycle/shutdown.ts'
+import { createTerminalChannel } from './sessions/terminal-channel.ts'
+import { createToolFinder } from './tools/tool-finder.ts'
+import { claudeDir, transcriptDays } from './board/transcript-files.ts'
+import { createBoardWatcher } from './board/watcher.ts'
+import { createViewLinks } from './http/view-links.ts'
+import { createWebApp } from './http/web-app.ts'
+import { createWorkflowResolver } from './repos/workflow-resolver.ts'
 
 const HOSTNAME = '127.0.0.1'
 
-/** preferredPort defaults to APP_PORT; tests pass their own. */
-export type Production = { webDir: string; preferredPort?: number }
-export type Started = { port: number; stop(): void }
+/**
+ * preferredPort defaults to APP_PORT; tests pass their own. `tokenToParent`: a parent holds the private link (the
+ * desktop's main process), so the token goes to it in the ready message, never into the page, and every read needs it.
+ */
+export type Production = { webDir: string; preferredPort?: number; tokenToParent?: boolean }
+/** `token` only with `tokenToParent`: for the ready message, and never for a log. */
+export type Started = { port: number; stop(): void; token?: string }
 
 /** Dev: the API port, no fallback, and the web port is also let in. Production: the port plan, and only the bound port is let in. */
 function portPlan(env: Env, production: Production | undefined) {
@@ -66,7 +71,7 @@ function portPlan(env: Env, production: Production | undefined) {
  */
 async function pickConfigDir(env: Env, platform: NodeJS.Platform): Promise<string> {
   const home = homedir()
-  await moveOldConfig({ from: oldConfigDir(env, platform, home), to: dirname(configPath(env, platform, home)) })
+  await moveOldConfig({ from: oldConfigDir(env, platform, home), to: dirname(configPath(env, platform, home)), alive: processAlive })
   return liveConfigDir(env, platform, home)
 }
 
@@ -93,11 +98,13 @@ export async function startServer(
   const settings = { configFile, ...others }
 
   // A fresh token each launch. Dev writes it before anything listens: no token file, no API.
-  // Production keeps it in memory, so a dev page on the same config folder keeps working.
+  // Production keeps it in memory, so a dev page on the same config folder keeps working. With a parent link, the
+  // page never holds it: the desktop's preload adds it to each request.
   const token = createSessionToken()
+  const tokenToParent = production?.tokenToParent === true
   let web: Hono | undefined
   if (production) {
-    web = await createWebApp({ dir: production.webDir, token })
+    web = await createWebApp({ dir: production.webDir, token: tokenToParent ? undefined : token })
     try {
       await mkdir(configDir, { recursive: true })
     } catch (err) {
@@ -176,16 +183,20 @@ export async function startServer(
 
   // Every action is counted while it runs, so Ctrl+C can wait for it.
   const work = createWorkTracker()
+  // One map of view ids per start, outside the app: a restart ends every id.
+  const views = createViewLinks()
 
   const buildApp = (port: number) =>
     createApp({
       ports: [port, ...extraPorts],
       token,
+      guardReads: tokenToParent,
       source: watcher,
       web,
       tools,
       screens: createScreenRoutes({ store: sessions, configDir }),
       settings: createSettingsRead(settingsDeps()),
+      views,
       addRepo: (p) => addRepo(configFile, p, platform),
       timeline: createTimelineSource({ board: () => watcher.board(), ...settings, now: Date.now }).timeline,
       actions: new Hono()
@@ -300,7 +311,7 @@ export async function startServer(
 
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
   const stop = createShutdown({ auto, server: bound.server, work, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
-  return { port: bound.port, stop }
+  return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 
 /**
@@ -331,9 +342,11 @@ export async function runMain(o: { production?: Production } = {}): Promise<void
       guardOutput(process.stderr)
       link = linkParent({ env: process.env, stops })
     }
-    const { port, stop } = await startServer(process.env, { ...o, terminals: link?.terminals })
+    // A parent on the link takes the token, so the page never holds it (the desktop app). A plain `pnpm start` has none.
+    const production = o.production && link?.linked ? { ...o.production, tokenToParent: true } : o.production
+    const { port, stop, token } = await startServer(process.env, { ...(production ? { production } : {}), terminals: link?.terminals })
     // Ready first: a stop that waited for the start then exits after it.
-    link?.ready(port)
+    link?.ready(port, token)
     stops.attach(stop)
     process.on('SIGINT', stops.signal)
     process.on('SIGTERM', stops.signal)

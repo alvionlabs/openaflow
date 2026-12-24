@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { HostedSession } from '@openaflow/model'
 import { hashFor } from '../../selection.ts'
-import { readTab, saveTab, shownTab, TAB_KEY, tabRequest, tabsFor, toggleTab, type TabStorage } from './tab-memory.ts'
-import { hasTerminalTab } from './terminal-tab.ts'
+import { hasFilesTab, readTab, saveTab, shownTab, TAB_KEY, tabRequest, tabsFor, toggleTab, type TabStorage } from './tab-memory.ts'
+import { hasTerminalTab } from './terminal/terminal-tab.ts'
 
 /** A plain-object storage; `fail` makes each call throw, as a browser with blocked site data does. */
 function store(initial: Record<string, string> = {}, fail = false): TabStorage & { data: Record<string, string> } {
@@ -127,5 +127,34 @@ describe('tab memory', () => {
     for (const view of ['pipeline', 'board'] as const) {
       expect(tabRequest('terminal', { view, run: fix, agent: undefined, hash: hashFor(fix, view) })).toEqual({ save: 'terminal' })
     }
+  })
+
+  it('files tab', () => {
+    // Files sits between Log and Terminal, and only where the row has it.
+    expect(tabsFor({ terminal: false, files: true })).toEqual(['waiting', 'log', 'files'])
+    expect(tabsFor({ terminal: true, files: true })).toEqual(['waiting', 'log', 'files', 'terminal'])
+    expect(tabsFor({ terminal: false })).toEqual(['waiting', 'log'])
+    expect(tabsFor({ terminal: true, files: false })).toEqual(['waiting', 'log', 'terminal'])
+
+    // A plan run has it; a one-off run (task or fix), a repo row, and a plan the repo doesn't list don't.
+    const plans = [{ slug: 'alpha' }]
+    expect(hasFilesTab({ plan: 'alpha' }, plans)).toBe(true)
+    expect(hasFilesTab({ plan: 'task-a', fix: 'a' }, [{ slug: 'task-a' }])).toBe(false)
+    expect(hasFilesTab({ plan: 'fix-a', fix: 'a' }, [{ slug: 'fix-a' }])).toBe(false)
+    expect(hasFilesTab({}, plans)).toBe(false)
+    expect(hasFilesTab(undefined, plans)).toBe(false)
+    expect(hasFilesTab({ plan: 'beta' }, plans)).toBe(false)
+
+    // Stored like the others; read closed on a row without the tab, and still stored.
+    const s = store()
+    saveTab(s, 'files')
+    expect(readTab(s)).toBe('files')
+    expect(shownTab('files', { view: 'pipeline', files: true })).toBe('files')
+    expect(shownTab('files', { view: 'pipeline', files: false })).toBeUndefined()
+    expect(shownTab('files', { view: 'pipeline' })).toBeUndefined()
+    expect(s.data[TAB_KEY]).toBe('files')
+    // Terminal's rule is unchanged, and an engineer's view still shows Log.
+    expect(shownTab('terminal', { view: 'pipeline', files: true })).toBeUndefined()
+    expect(shownTab('files', { view: 'agent', files: true })).toBe('log')
   })
 })

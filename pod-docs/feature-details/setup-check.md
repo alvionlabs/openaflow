@@ -28,13 +28,15 @@ flowchart TD
 
 **Rows.** `found` shows its path. `missing` shows an install link and a path field. `bad path` shows the path, what to do, and a field. A `bad path` from `OPENAFLOW_CLAUDE_BIN` names the variable and has no field.
 
+**Layout** (`SetupScreen.tsx`, Tailwind classes). Each row has the same four columns, so the dots, names, and fields line up. The path of a found tool takes the room of the field too. A row's state is a `Status`. A refused path and a failed Recheck are a `DotLine`, with no `role`. The page has no width rule. Its grid spaces the Reload banner, so the banner gets `mb-0` there.
+
 **Routes (production only; dev answers 404).** `GET /api/tools` needs the token and runs a new check. `POST /api/actions/tool-path` takes `{ tool, path }`, and `path: null` clears. A refused path gets `400` with one word: `bad request`, `not a local path`, `not absolute`, `not a file`, or `wrong tool`.
 
 **Children.** `gh` and resumed `claude` read the finder at each call, so a Recheck needs no restart. Their `Path` is inherited entries, then registry entries, then the found tools' folders.
 
 **Example.** `tool-paths.json` holds `{"claude":"C:/temp/no-such/claude.cmd"}`. The screen shows `git` and `gh` as `found` and `claude` as `bad path`, with the path and a field. Create that file and press Recheck. The board opens.
 
-**Logic lives in:** `packages/server/src/tool-finder.ts`, `tool-routes.ts`, and `packages/web/src/screens/setup/setup-client.ts` and `setup-view.ts`.
+**Logic lives in:** `packages/server/src/tools/tool-finder.ts`, `http/routes/tool-routes.ts`, and `packages/web/src/screens/setup/setup-client.ts` and `setup-view.ts`.
 
 ## Why it's this way
 
@@ -63,3 +65,4 @@ flowchart TD
 - 2026-11-03 · windows-app plan fix · the install note and the no-runs states name pod and its install step · [PR #84](https://github.com/iamphduc/pod-board/pull/84)
 - 2026-11-03 · windows-app · final PR #83, verdict fix at round 2 · [report](../reports/windows-app.html)
 - 2026-11-05 · fix-rename-open-aflow · renamed: the setup check intro and the env-path fix ("then restart Open AFlow") say Open AFlow.
+- 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · changed: the screen is Tailwind classes, and `setup.css` is gone. The title is 20 px (was 22), and the text lines sit closer · [each visible change](../design-drafts/shadcn-layouts-changes.html)

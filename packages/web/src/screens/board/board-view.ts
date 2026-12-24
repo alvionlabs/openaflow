@@ -24,7 +24,7 @@ import {
   type SliceModel,
   type SprintModel,
 } from '@openaflow/model'
-import type { Chip } from '../runs/view.ts'
+import type { Chip } from '../runs/runs-view.ts'
 
 export type CardState = 'needs-you' | 'running' | 'waiting' | 'blocked' | 'merged'
 export type Card = { code: string; title: string; state: CardState; meta: string; critical: boolean; slice: SliceModel; row: LogRow }
@@ -41,15 +41,6 @@ const CHIPS: Record<CardState, Chip> = {
 }
 
 export const cardChip = (s: CardState): Chip => CHIPS[s]
-
-/** The card edge class for each state; waiting keeps the default edge. */
-export const CARD_EDGE: Record<CardState, string> = {
-  'needs-you': 'k-you',
-  running: 'k-run',
-  waiting: '',
-  blocked: 'k-bad',
-  merged: 'k-ok',
-}
 
 const META_MAX = 60
 const cut = (s: string) => (s.length > META_MAX ? `${s.slice(0, META_MAX - 1)}…` : s)
@@ -218,7 +209,7 @@ export function engineerFor(repo: BoardRepo, planSlug: string, sprint: string, c
   if (!plan) return undefined
   let best: AgentRun | undefined
   for (const a of repo.agents) {
-    if (!/engineer$/.test(a.type)) continue
+    if (!a.type.endsWith('engineer')) continue
     const role = roleOf(a, plan)
     if (role.kind !== 'slice' || role.sprint !== sprint || role.code !== code) continue
     if (!best || (a.startedAt ?? -Infinity) > (best.startedAt ?? -Infinity)) best = a

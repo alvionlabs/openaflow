@@ -293,9 +293,13 @@ export function startPtyHost(deps: HostDeps): PtyHost {
     })
   }
 
-  /** A message on a window's port. A window may only attach, detach, input, resize, and ack. */
+  /**
+   * A message on a window's port. A window may only beat, attach, detach, input, resize, and ack. A beat needs no
+   * session and gets no answer: `linkPort` already noted that the port spoke.
+   */
   function fromWindow(link: WindowLink, raw: unknown): void {
     const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
+    if (m.type === 'beat') return
     const id = typeof m.id === 'string' ? m.id : undefined
     const fail = (error: string) => link.post(id === undefined ? { type: 'error', error } : { type: 'error', id, error })
     if (typeof m.type === 'string' && MAIN_ONLY.has(m.type)) return fail('not allowed')

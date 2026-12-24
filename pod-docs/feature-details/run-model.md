@@ -16,6 +16,19 @@ It builds on the ported pod-flow parsers (`packages/model/src/pod-flow/`, kept a
 - **Merge** (`buildRepoModel`). No `.openaflow/` key → today's model of `pod-docs/`, with no new field. With it → today's model built once per workflow (the rules below, with `pod-docs` replaced by the workflow's `stateDir`), merged in workflow order, plus `openaflow: true` and `workflows`. Every plan and queue entry (on the repo and on its plan) carries `stateDir`. A plan slug that an earlier workflow already has is left out, with its sprints; its queue entries stay on the repo. Every queue entry stays, even two with the same line in two folders. `docs` is the first supported workflow's, else the first one's, else unsupported (`version` undefined). A workflow whose docs are unsupported, or that has no state files, gives an empty part. `research` joins in workflow order, each slug once, and is always present with the key. `staging` is the first one found.
 - **`From plan:` in a state folder.** The pod-flow parser reads only `pod-docs/plans/` and `docs/plans/`. When it reads no plan, `From plan: <stateDir>/plans/<slug>.md` names one. A path under another workflow's folder names no plan here, so a doc that its own plans' tables don't list is dropped.
 
+## Files for the viewer
+
+See [file-viewer.md](file-viewer.md). Both parts are pure and need only the `RepoFiles` keys.
+
+- **`stateFiles`.** `RepoModel.stateFiles?: string[]` holds the repo-relative keys of the files directly in `plans/`, `plans/archive/`, `sprints/`, `sprints/archive/`, `reports/`, `design-drafts/`, and `research/` of each supported state folder, sorted, each once. README, queue, and decisions are left out. The field is absent when no such key exists, so a model with none stays as it was.
+- **`runFiles(model, plan): RunFile[]`** (`packages/model/src/run-files.ts`). `RunFile` is `{ kind: 'report' | 'design' | 'research' | 'plan'; path; name }`. `path` is inside the plan's state folder (`plan.stateDir ?? 'pod-docs'`), with `/`; `name` is its last segment. It reads only `stateFiles`, keeps only files with a view type (`VIEW_EXTENSIONS`: `.html`, `.md`, `.css`, `.js`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, lowercase, with the dot), and gives this order:
+  - **report:** `reports/<slug>.html`.
+  - **design:** `design-drafts/<slug>-*` and `design-drafts/<slug>.<ext>`, sorted by name. A draft whose name also starts with a longer plan slug of the same folder plus `-` belongs to that plan only (`ui-` and `ui-rework-`).
+  - **research:** `research/<slug>.md` and `.html`, then the same for each `plan.researchLinks` slug, each file once.
+  - **plan:** the plan doc (`plans/archive/<slug>.md` when listed, else `plans/<slug>.md`), then each sprint of `plan.sprints` with a doc (`sprints/archive/<s>.md` when `isArchived`, else `sprints/<s>.md`), in plan order.
+  - A file not in `stateFiles` is left out.
+- **Viewer hash** (`run-hash.ts`). `View` gains `'file'` and `RouteKey` gains `file?: string`. `hashFor(run, 'file', path)` gives `#/<repoId>/<plan>/file/<encodeURIComponent(path)>` for a plan run. A one-off run, a repo row, or no path gives the run's own hash. `parseHash` reads it back; a malformed escape gives `undefined`. Every other hash parses as before.
+
 ## Rules
 
 - **Docs gate.** `docs` comes from the `pod docs: <N>` line of `pod-docs/README.md`. Any version other than 2, or no README, returns `plans: []` and `queue: []` with nothing else read. Why: an older or newer layout would parse into a wrong board, and a wrong board is worse than an empty one. The older `docs/` layout has no `pod-docs/README.md`, so it reads as unsupported.
@@ -66,6 +79,7 @@ It builds on the ported pod-flow parsers (`packages/model/src/pod-flow/`, kept a
 
 ## Watch out
 
+- `RepoModel.stateFiles` lists a file only when its key is directly in the folder: a file in a subfolder of `reports/`, `design-drafts/`, or `research/` is not listed.
 - Of the fixtures, only chess-web's `ladder.md` keeps its `### ` slice sections. Other fixture sprint docs read with no `model` and `filesOwned: []`.
 
 - The ported `parseSprint` reads `Slug:` with `[\w-]+`, which takes `_`. A header that ends right after the slug (`· Slug: ladder_`) reads as `ladder_`. Real docs always have `· Status:` after it, so it hasn't bitten yet.
@@ -102,3 +116,5 @@ It builds on the ported pod-flow parsers (`packages/model/src/pod-flow/`, kept a
 - 2026-10-30 · fix-run-flow · `RepoModel` adds `research` (report slugs in `pod-docs/research`) and `staging` (the branch a `merge target: staging` decision names); `PlanModel` adds `grilledWith`, `look` (`set` with its `direction`, `none`, or `empty`) and `researchLinks` (`planFacts` in `formats.ts`). All optional and additive on the Board.
 - 2026-11-12 · task-support-pod-task · a `/pod:task` reviewer's `kind: task` joins its task run, and a reviewer with `kind: task` is never a plan's review round, like a `kind: fix` reviewer. The branch is now the `branch name` field first, then `branch`: a /pod:task engineer's task text comes before `branch name`, and a `Branch: x` sentence in it gave the wrong branch. A one-off reviewer is never a plan agent (`isPlanAgent`), even with a plan field from its task text.
 - 2026-11-23 · default-workflow M1 · `repoWorkflows` reads the repo's `.openaflow/workflows/<name>/` folders; `buildRepoModel` builds and merges one model per state folder, with `stateDir` on each plan and queue entry, `openaflow`, and `workflows`. A `pod-docs/` repo reads exactly as before. Board types gain `Board.workflow` and `HostedSession.blocked`; the setup and use-version route results are typed.
+- 2026-12-15 — sprint file-viewer (slice M1): `RepoModel.stateFiles`, `runFiles`, `VIEW_EXTENSIONS`, and the viewer hash `file`.
+- 2026-12-23 · task-ci-on-main · `RepoModel.staging` follows the newest `merge target:` decision, not the first `merge target: staging` one. A heading counts only when the text straight after its first `merge target:` is the word `staging`, a branch in backticks, or the plain word `main` or `master`. Any other text leaves the earlier decision in force.

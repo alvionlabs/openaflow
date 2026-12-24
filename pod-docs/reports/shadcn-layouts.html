@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Screen layouts on Tailwind</title>
+<!--
+  pod plan report. Sections and classes come from the skeleton.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the shadcn-layouts/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #0068d6; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: Geist, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #52a8ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Screen layouts on Tailwind</h1>
+<p class="meta">Plan <code>shadcn-layouts</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/234">#234</a>, review pass · written 2026-12-22 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> move every screen's layout from hand-written CSS files to Tailwind classes on named containers, then delete the old CSS.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>The app looks somewhat the same. Each visible change is on <a href="../design-drafts/shadcn-layouts-changes.html">the before-and-after page</a> (21 pairs).</li>
+  <li>The smallest window (800 px) now keeps the desktop layout: sidebar beside the content, file list beside the file.</li>
+  <li>Screens follow the width of their column, so a wide sidebar folds the flow and stacks the buttons.</li>
+  <li>For developers: one way to style, a class lint in <code>pnpm lint</code>, and tests that stop the old ways.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>2 · 7 · 15</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>8</b><span>PRs</span></div>
+  <div class="stat"><b>237 · +7824 −5998</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~6 h</b><span>wall time</span></div>
+  <div class="stat"><b>~5,120k</b><span>agent context</span></div>
+  <div class="stat"><b>pass</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">PRs #226–#229, #231–#234. Without <code>pod-docs</code>: 158 files, +6041 −5902. Time is estimated. Context is final size, not tokens billed.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><b><a href="../design-drafts/shadcn-layouts-changes.html">The before-and-after page</a>.</b> Your approval is open. The plan asks for it before the merge.</li>
+  <li><b>The 800 px window</b> (<code>RunsScreen.tsx</code>, <code>ViewerScreen.tsx</code>). The page is 769 px there, 1 px above the point where the sidebar moves on top. Display scaling above 100 % was not tried on a real monitor.</li>
+  <li><b><code>theme/index.css</code>, the <code>base</code> layer.</b> Page, heading, link, and focus-ring rules moved here. They reach every screen.</li>
+  <li><b><code>Flow.tsx</code>, <code>useWide</code>.</b> A guard stops the fold and the scroll bar from opening and closing the flow in a loop.</li>
+  <li><b><code>UrgentBanner.tsx</code>.</b> No automated test checks its colors or width switches.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">No new behavior: the same screens, with a few layout changes you can see.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Window and run screen</td><td>Sidebar stays beside the content at 800 px; a narrow column folds the flow</td><td>screenshot below</td></tr>
+  <tr><td>Waiting tab</td><td>An open row shows its whole text, with <b>Show less</b> on the first line when wide</td><td>screenshot below</td></tr>
+  <tr><td>Wave board and engineer view</td><td>Engineer columns stack when the content is under 672 px</td><td>screenshot below</td></tr>
+  <tr><td>File viewer</td><td>List down to a 768 px page; a long run name is cut</td><td>screenshot below</td></tr>
+  <tr><td>Settings</td><td>Lines sit up to 1 px lower or 4 px higher</td><td>screenshot below</td></tr>
+  <tr><td>Setup check</td><td>Title 20 px (was 22), lines closer</td><td><a href="../design-drafts/shadcn-layouts-changes.html">change page</a></td></tr>
+  <tr><td>Class lint</td><td>Unknown, conflicting, duplicate, or misordered classes fail <code>pnpm lint</code></td><td>no UI</td></tr>
+</table></div>
+<p class="note">Shots: plan head, fixture data (no agents, no PRs), Dark, 1200 and 375 px. The plan did not check 375 px.</p>
+<h3>Run screen</h3>
+<div class="shots">
+  <figure><img alt="Run screen with sidebar, flow, and Next step card" src="shadcn-layouts/run.jpg"><figcaption>1200 px. The flow scrolls sideways inside its own frame.</figcaption></figure>
+  <figure><img alt="Run screen at phone width with the flow folded to one line" src="shadcn-layouts/run-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Waiting tab</h3>
+<div class="shots">
+  <figure><img alt="Waiting tab with one row open and Show less on its first line" src="shadcn-layouts/waiting.jpg"><figcaption>1200 px, first row open</figcaption></figure>
+  <figure><img alt="Waiting tab at phone width with stacked actions" src="shadcn-layouts/waiting-375.jpg"><figcaption>375 px: <b>Show less</b> wraps to its own line</figcaption></figure>
+</div>
+<h3>Wave board and engineer view</h3>
+<div class="shots">
+  <figure><img alt="Wave board with an open card and the engineer view in two columns" src="shadcn-layouts/engineer.jpg"><figcaption>1200 px</figcaption></figure>
+  <figure><img alt="Wave board at phone width with the engineer view stacked below" src="shadcn-layouts/engineer-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>File viewer</h3>
+<div class="shots">
+  <figure><img alt="File viewer with the file list beside a plan document" src="shadcn-layouts/viewer.jpg"><figcaption>1200 px</figcaption></figure>
+  <figure><img alt="File viewer at phone width with a file dropdown" src="shadcn-layouts/viewer-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Settings</h3>
+<div class="shots">
+  <figure><img alt="Settings page with the scrollback field" src="shadcn-layouts/settings.jpg"><figcaption>1200 px</figcaption></figure>
+  <figure><img alt="Settings page at phone width" src="shadcn-layouts/settings-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">The code criteria are met. The one open item is your approval of the visible changes.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>Screens look somewhat the same; each difference is on the page; the human approved it</td><td><span class="pill bad">not met</span></td><td>reviewer; human not yet</td><td>Old and new builds compared, Dark and Light. Approval open.</td></tr>
+  <tr><td><code>pnpm verify</code> and the real-app tests pass</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>Verify passed on the second run; 83 real-app tests passed, 6 skipped; CI green</td></tr>
+  <tr><td>A typo, conflict, or wrong class order fails <code>pnpm lint</code></td><td><span class="pill ok">met</span></td><td>engineer's tests; reviewer ran lint</td><td><code>class-lint.test.ts</code> plants faults</td></tr>
+  <tr><td>Only theme and plain CSS files left; no old color name, <code>@apply</code>, or viewport width query</td><td><span class="pill ok">met</span></td><td>this report; engineer's tests</td><td>Searched the files. Stock <code>sm:</code>/<code>md:</code> classes in <code>components/ui</code> stay.</td></tr>
+  <tr><td>Flow fold and Waiting rows use the stock panel; trail gap 6–8 px</td><td><span class="pill ok">met</span></td><td>engineer</td><td>Gap measured 6.33 px to the drawn arrow, so unchanged</td></tr>
+  <tr><td><code>DESIGN.md</code> has the Tailwind rules; <code>decisions.md</code> has the lint path and sizes</td><td><span class="pill ok">met</span></td><td>this report</td><td>Both sections read</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>No tests were re-run here. The installer tests were run by neither review round.</li>
+  <li>The setup check, Light and System themes, and the 800 px width were not re-opened for this report.</li>
+  <li>The desktop app's window: all shots are from the browser version.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">No auth, data, migration, money, public-API, or one-way-door change.</p>
+<p>The PR says <q>Door: two-way</q>. One thing to watch: Oxlint's plugin support is alpha. The fallback is ESLint with only this plugin (<a href="../decisions.md#2026-12-21--tailwind-class-lint-under-oxlint-with-a-small-wrapper-plugin">decision</a>).</p>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">Screens hold their own classes. The theme names colors and sizes, and two small CSS files hold what classes cannot say.</p>
+<pre class="mermaid">
+flowchart LR
+  main["main.tsx"] -- "imports" --> index["theme/index.css"]
+  index -- "imports" --> tokens["tokens.css"]
+  screens["screens/*.tsx"] -- "shared parts" --> parts["components/*.tsx"]
+  screens -- "flow and board lines" --> conn["plain/connectors.css"]
+  screens -- "TerminalView: box" --> term["plain/terminal.css"]
+  screens -- "readTerminalLook" --> look["terminal-theme.ts"]
+  vite["vite.config.ts"] -- "plainCssLayer" --> layer["plain-css-layer.ts"]
+  tray["make-tray-icons.ts"] -- "reads colors" --> tokens
+  lint[".oxlintrc.json"] -- "entry point" --> index
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>A new color name, <code>line</code>, replaces <code>--border-strong</code>: the plan named no successor.</li>
+  <li><code>raised</code> and <code>hover</code> are Tailwind names over shadcn's <code>secondary</code> and <code>accent</code>, not new colors.</li>
+  <li>The plan lists <code>packages/desktop/scripts</code> as changed. It is unchanged: the tray icon script read no old name.</li>
+  <li>Two plain CSS files only. The keyframes moved into <code>@theme</code> in <code>index.css</code>. There was no scrollbar CSS to keep.</li>
+  <li><code>plain-css-layer.ts</code> puts every non-theme CSS file in <code>plain</code>, so a stray file never beats a class.</li>
+  <li>The viewer and the flow also measure width in code (<code>ResizeObserver</code>), to change what they render.</li>
+  <li><code>UrgentBanner.tsx</code> has one unnamed <code>@container</code> so a long title cannot widen the column. Its switches read <code>main</code>.</li>
+  <li>The lint runs under Oxlint, the plan's first path. A wrapper plugin was added in sprint 1 and deleted in sprint 2.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">You chose the approach. Agents picked the exact widths and a few values, and each is easy to change.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>All per-screen CSS goes; classes in markup</td><td>human</td><td>Follow common Tailwind practice</td><td>Two styling ways side by side</td><td>Repeats become components or <code>cva</code> sets; no <code>@apply</code></td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults">Named containers on stock sizes</a></td><td>human</td><td>Layout follows the room a part has</td><td>Viewport breakpoints</td><td>The 820 px switch became 768 px</td></tr>
+  <tr><td>One name per color; old names deleted</td><td>human</td><td>shadcn's token pattern</td><td>Old and new names side by side</td><td>The terminal reads shadcn's names</td></tr>
+  <tr><td>Small visual fixes allowed, on one approval page</td><td>human</td><td>The app need only look "somewhat the same"</td><td>Pixel-exact move</td><td>Your approval gates the merge</td></tr>
+  <tr><td>Class order by hand, enforced by a lint plugin</td><td>human</td><td>Robustness</td><td>Prettier, or a repo-check test</td><td>Depends on alpha plugin support</td></tr>
+  <tr><td>No screenshot tests</td><td>human</td><td>Real migrations skipped pixel tests (plan research)</td><td>Pixel tests</td><td>Looks were compared by eye and computed style</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--tailwind-class-lint-under-oxlint-with-a-small-wrapper-plugin">Oxlint stays the only linter</a></td><td>agent</td><td>The plugin loaded and all four checks work</td><td>Add ESLint back</td><td>An Oxlint update could break it</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-22--the-other-screens-on-classes-and-the-end-of-the-old-layer-human-with-agent-defaults">Viewer narrows under 768 px; engineer view under 672 px</a></td><td>agent</td><td>Minimum window shows the desktop layout</td><td>820 px window</td><td>With the default sidebar, 820–1,040 px windows now stack the engineer view</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--run-screen-layouts-values-the-plan-left-open-agent-default--override-anytime">Flow folds under 384 px of content</a></td><td>agent</td><td>A wide sidebar cut off most steps</td><td>Fold by window width</td><td>At 800 px, a sidebar over about 320 px folds it</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--run-screen-layouts-values-the-plan-left-open-agent-default--override-anytime">Open Waiting row shows its text outside the button</a></td><td>agent</td><td>The text can be selected</td><td>Text inside the button</td><td><b>Show less</b> moved to the first line</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-21--run-screen-layouts-values-the-plan-left-open-agent-default--override-anytime">22 px titles become 20 px in narrow views</a></td><td>agent</td><td>No stock 22 px size</td><td>A custom size</td><td>Run title (narrow) and setup title are smaller</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">1 step for you before the merge, then 3 items for someday.</p>
+<h3>Fix next</h3><ul>
+  <li>Approve or reject each pair on <a href="../design-drafts/shadcn-layouts-changes.html">the change page</a>.</li>
+</ul>
+<h3>Before hosting</h3><ul><li>Nothing.</li></ul>
+<h3>Someday</h3><ul>
+  <li>Test the urgent banner's colors, layers, and width switches.</li>
+  <li>Test the layout of settings and the setup check.</li>
+  <li><code>vite-config.test.ts</code> timed out once, with no repro (<a href="../known-issues/server-tests-fail-on-busy-machine.md">known issue</a>).</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

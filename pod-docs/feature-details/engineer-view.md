@@ -2,13 +2,14 @@
 
 ## What it is
 
-Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`), the engineer view sits under the board frame: the slice's engineer, its details (branch, files owned, tests first, last active, model, tokens), and a live tool timeline of tool names and short summaries. Covers the features.md rows Engineer view and Engineer view shows no secrets. A fix run's engineers open the same view under its agent log (`#/<repoId>/task-<slug>/agent/<id>`, or `fix-<slug>` from older pod), headed by their role and the slug, with Files owned `not listed` (a fix has no slice). Rules in `packages/web/src/screens/engineer/view.ts`, fetching in `timeline-loader.ts`; the timeline itself is built by the model's `parseAgentTimeline` and served by `GET /api/agents/:repoId/:agentId/timeline`.
+Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`), the engineer view sits under the board frame: the slice's engineer, its details (branch, files owned, tests first, last active, model, tokens), and a live tool timeline of tool names and short summaries. Covers the features.md rows Engineer view and Engineer view shows no secrets. A fix run's engineers open the same view under its agent log (`#/<repoId>/task-<slug>/agent/<id>`, or `fix-<slug>` from older pod), headed by their role and the slug, with Files owned `not listed` (a fix has no slice). Rules in `packages/web/src/screens/engineer/engineer-view.ts`, fetching in `timeline-loader.ts` (when) and `timeline-client.ts` (the GET); the timeline itself is built by the model's `parseAgentTimeline` and served by `GET /api/agents/:repoId/:agentId/timeline`.
 
 ## How it works
 
 - **The engineer** is the latest-started engineer agent whose role is this slice of the shown sprint. None → `No engineer has started on this slice yet.`
 - **Details:** branch (the agent's, else the slice's), files owned from the sprint doc, `Tests first` as `yes`/`no` then `<k> test files · <r> runs · last passed|failed` (unknown parts left out), last active (`s ago`, `min ago`, `h ago`, `ended HH:MM`), model, tokens. A disabled `Step in (phase 3)` button.
-- **Timeline:** one row per tool call, `HH:MM`, summary, `→ ok` or `→ failed`; the server keeps the newest 300 and the view says how many earlier steps aren't shown. 404 → `No transcript found for this engineer.`; a load error keeps the last timeline under a `stale` chip.
+- **Timeline:** one row per tool call, `HH:MM`, summary, `→ ok` or `→ failed`; the server keeps the newest 300 and the view says how many earlier steps aren't shown. 404 → `No transcript found for this engineer.`; a load error keeps the last timeline under a `stale` status. The list scrolls in its own box, from its newest row.
+- **Layout:** the details are beside the timeline from 672 px of main column (`@2xl/main`), and above it under that. So it has two columns at a 1280 px window, also with a 400 px sidebar, and stacks at 800 px. A long path or summary wraps.
 - **Summaries** come only from the tool name, repo-relative paths, a known program and subcommand (`Bash: pnpm test`), a host for WebFetch, or a fixed word. Never prompts, assistant text, thinking, tool output, command arguments, patterns, or edit contents.
 - **Loader:** fetches only when the key `{ repoId, agentId, lastAt, ended }` changes; one request in flight; an older response is dropped.
 
@@ -38,3 +39,4 @@ Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`)
 - 2026-10-20 · fix-show-fix-runs round 2: a continued engineer reads running again while it works, so the view's Last active and timeline follow it.
 - 2026-10-20 · fix-show-fix-runs: a fix run's engineers open this view from its agent log; the view takes a heading and an optional slice instead of a wave board card.
 - 2026-10-20 · board-read · final review passed at round 5; the planted secret was absent again · [report](../reports/board-read.html)
+- 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · changed: the view is Tailwind classes, and `engineer.css` is gone. The two columns stack under 672 px of main column (was an 820 px window), so with the default sidebar a window from about 820 to 1,040 px now stacks · [each visible change](../design-drafts/shadcn-layouts-changes.html)

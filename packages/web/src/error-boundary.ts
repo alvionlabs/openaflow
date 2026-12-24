@@ -1,7 +1,7 @@
 // The rule behind the render error boundary: after a render error, show the
 // notice until the reset key (the Board's `generatedAt`) changes, then try again.
 
-import type { Chip } from './screens/runs/view.ts'
+import type { Chip } from './screens/runs/runs-view.ts'
 
 export type BoundaryState = { failed: boolean; key: unknown }
 

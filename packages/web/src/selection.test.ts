@@ -40,12 +40,6 @@ describe('selected run', () => {
     expect(after.run).toBe(runs[0])
     expect(after.hash).toBe('#/e--projects-a/alpha')
   })
-
-  it('hashFor and parseHash round-trip, plan or no plan', () => {
-    for (const r of runs) expect(parseHash(hashFor(r))).toEqual({ repoId: r.repoId, plan: r.plan, view: 'pipeline' })
-    expect(hashFor(run('a b', 'p/q'))).toBe('#/a%20b/p%2Fq')
-    expect(parseHash('#/a%20b/p%2Fq')).toEqual({ repoId: 'a b', plan: 'p/q', view: 'pipeline' })
-  })
 })
 
 describe('selection follows the hash', () => {
@@ -66,17 +60,6 @@ describe('selection follows the hash', () => {
 
 describe('routes', () => {
   const slicesOf = (r: RunSummary) => (r.plan === 'alpha' ? ['L1', 'H 1'] : [])
-
-  it('every hash form parses', () => {
-    expect(parseHash('#/r')).toEqual({ repoId: 'r', view: 'pipeline' })
-    expect(parseHash('#/r/p')).toEqual({ repoId: 'r', plan: 'p', view: 'pipeline' })
-    expect(parseHash('#/r/p/board')).toEqual({ repoId: 'r', plan: 'p', view: 'board' })
-    expect(parseHash('#/r/p/board/L1')).toEqual({ repoId: 'r', plan: 'p', view: 'board', slice: 'L1' })
-    expect(parseHash('#/r/p/board/H%201')).toEqual({ repoId: 'r', plan: 'p', view: 'board', slice: 'H 1' })
-    for (const bad of ['#/r/p/pipeline', '#/r/p/board/L1/x', '#/r/p/x/L1', '#/r/p/board/', '#/r//board', '#/r/p/board/%E0%A4%A']) {
-      expect(parseHash(bad), bad).toBeUndefined()
-    }
-  })
 
   it('a plan slug "board" is a plan in the two-segment form', () => {
     expect(parseHash('#/r/board')).toEqual({ repoId: 'r', plan: 'board', view: 'pipeline' })
@@ -128,14 +111,6 @@ describe('routes', () => {
       hash: '#/e--projects-a/alpha',
     })
   })
-
-  it('hashFor builds each form, encoded', () => {
-    expect(hashFor(runs[0]!)).toBe('#/e--projects-a/alpha')
-    expect(hashFor(runs[0]!, 'pipeline', 'L1')).toBe('#/e--projects-a/alpha')
-    expect(hashFor(runs[0]!, 'board')).toBe('#/e--projects-a/alpha/board')
-    expect(hashFor(run('a b', 'p/q'), 'board', 'C/1')).toBe('#/a%20b/p%2Fq/board/C%2F1')
-    expect(parseHash('#/a%20b/p%2Fq/board/C%2F1')).toEqual({ repoId: 'a b', plan: 'p/q', view: 'board', slice: 'C/1' })
-  })
 })
 
 describe('live clock', () => {
@@ -183,10 +158,6 @@ describe('fix run routes', () => {
   it('a plan run never gets the agent route', () => {
     expect(resolveSelection(all, '#/r/alpha/agent/a1', slicesOf, () => ['a1'])).toMatchObject({ run: plan, view: 'pipeline', agent: undefined, hash: '#/r/alpha' })
     expect(hashFor(plan, 'agent', 'a1')).toBe('#/r/alpha')
-  })
-
-  it('hashFor builds the agent route, encoded', () => {
-    expect(hashFor(fix, 'agent', 'a/1')).toBe('#/r/fix-scroll/agent/a%2F1')
   })
 })
 
@@ -281,5 +252,52 @@ describe('settings route', () => {
     expect(moveAfterRemoval(undefined, false)).toBeUndefined()
     expect(moveAfterRemoval('#/e--projects-b', true)).toBeUndefined()
     expect(moveAfterRemoval('', true)).toBeUndefined()
+  })
+})
+
+describe('file view', () => {
+  const fileHash = (repoId: string, plan: string, path: string) => `#/${repoId}/${plan}/file/${encodeURIComponent(path)}`
+  const oneOff = run('e--projects-a', 'task-fix-x')
+  const withOneOff = [...runs, { ...oneOff, fix: 'fix-x' }]
+
+  it('a file hash selects the viewer on its run, with the decoded path and no hash to write back', () => {
+    const hash = fileHash('e--projects-a', 'beta', 'reports/a b.html')
+    expect(resolveSelection(runs, hash)).toEqual({ run: runs[1], view: 'file', slice: undefined, file: 'reports/a b.html', hash: undefined })
+  })
+
+  it('a file hash is never rewritten: not when its run is gone, nor with no runs, nor with a remove in flight', () => {
+    const gone = fileHash('e--projects-a', 'gamma', 'reports/x.html')
+    expect(resolveSelection(runs, gone)).toEqual({ run: undefined, view: 'file', slice: undefined, file: 'reports/x.html', hash: undefined })
+    expect(resolveSelection([], gone)).toEqual({ run: undefined, view: 'file', slice: undefined, file: 'reports/x.html', hash: undefined })
+    // A remove's fallback names another run; the viewer still never moves to it.
+    const shown = resolveSelection(runs, gone, () => [], () => [], '#/e--projects-a/beta')
+    expect(shown.run).toBeUndefined()
+    expect(shown.hash).toBeUndefined()
+    // Another repo's run with the same plan is not the named run.
+    expect(resolveSelection(runs, fileHash('e--projects-b', 'alpha', 'x.md')).run).toBeUndefined()
+  })
+
+  it('a file hash on a one-off run names that run; the viewer decides it has no files', () => {
+    const shown = resolveSelection(withOneOff, fileHash('e--projects-a', 'task-fix-x', 'reports/x.html'))
+    expect(shown.view).toBe('file')
+    expect(shown.run).toBe(withOneOff[3])
+    expect(shown.hash).toBeUndefined()
+  })
+
+  it('a malformed file hash is no file view, and resolves as any unknown hash', () => {
+    expect(resolveSelection(runs, '#/e--projects-a/alpha/file/%E0')).toMatchObject({ run: runs[0], view: 'pipeline', hash: '#/e--projects-a/alpha' })
+    expect(resolveSelection(runs, '#/e--projects-a/alpha/file/')).toMatchObject({ run: runs[0], view: 'pipeline', hash: '#/e--projects-a/alpha' })
+  })
+
+  it('other hashes resolve as before, with no file', () => {
+    for (const hash of ['', '#/e--projects-a/beta', '#/e--projects-a/beta/board', '#/e--projects-b', '#settings']) {
+      expect(resolveSelection(runs, hash).view).not.toBe('file')
+      expect(resolveSelection(runs, hash).file).toBeUndefined()
+    }
+  })
+
+  it('a file hash follows its repo to a new id', () => {
+    const known = new Map([['old', '/p']])
+    expect(followRepoId('#/old/alpha/file/reports%2Fx.html', known, [{ id: 'new', path: '/p' }])).toBe('#/new/alpha/file/reports%2Fx.html')
   })
 })
