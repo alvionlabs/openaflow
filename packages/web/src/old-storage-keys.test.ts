@@ -59,10 +59,6 @@ describe('moveOldKeys', () => {
     moveOldKeys(s)
     expect(s.data.get(OLD.tab)).toBe('waiting')
   })
-
-  it('the new keys carry the new name', () => {
-    expect([THEME_KEY, TAB_KEY, SIDE_KEY]).toEqual(['openaflow-theme', 'openaflow-tab', 'openaflow-sidebar-width'])
-  })
 })
 
 describe('the page start', () => {

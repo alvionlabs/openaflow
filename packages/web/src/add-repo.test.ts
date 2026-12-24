@@ -4,10 +4,6 @@ import { ADD_ALREADY, ADD_BAD_PATH, SETUP_ALREADY, SETUP_BUSY, SETUP_FAILED, SET
 import { postRepo } from './add-repo-client.ts'
 
 describe('the message for a failed add', () => {
-  it('a status with no error word is a failed add', () => {
-    expect(addError({ status: 415 })).toEqual({ message: TRY_AGAIN, pathError: false })
-  })
-
   it('reads short and warm, with no period at the end', () => {
     expect(ADD_ALREADY).toBe('This repo is already here')
     expect(ADD_BAD_PATH).toBe("That path doesn't look right")

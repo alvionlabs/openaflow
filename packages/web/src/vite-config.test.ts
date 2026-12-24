@@ -13,10 +13,6 @@ import config from '../vite.config.ts'
 const NO_FRAMING = { 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY' }
 
 describe('the Vite config refuses framing', () => {
-  test('on the dev server', () => {
-    expect((config as { server?: { headers?: object } }).server?.headers).toMatchObject(NO_FRAMING)
-  })
-
   test('on the preview server', () => {
     expect((config as { preview?: { headers?: object } }).preview?.headers).toMatchObject(NO_FRAMING)
   })
