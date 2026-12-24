@@ -24,9 +24,9 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Optional edge | An edge into or out of an optional step | `optional` |
 | Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` |
 | Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
-| Wave board | The slices of a sprint and their dependencies | `WaveBoard` |
-| Wave column | The slices of one wave | `WaveColumn` |
-| Slice card | One node of the wave board | `SliceCardView` (type) |
+| Wave board | The slices of a sprint and their dependencies. `WaveBoardView` is its data | `WaveBoard` |
+| Wave column | The slices of one wave | `WaveColumn` (type) |
+| Slice card | One node of the wave board. `SliceCardView` is its data | `SliceCard` |
 | Critical edge | An edge on the longest chain of slices | `critical` |
 | Engineer view | Details and live timeline of one engineer | `EngineerView` |
 | File viewer | Shows one file in the whole window | `ViewerScreen` |

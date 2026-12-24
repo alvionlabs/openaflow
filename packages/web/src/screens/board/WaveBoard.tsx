@@ -1,33 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { BoardRepo } from '@openaflow/model'
-import { cva } from 'class-variance-authority'
 import { hashFor } from '../../selection.ts'
 import { Eyebrow } from '../../components/Eyebrow.tsx'
 import { Status } from '../../components/Status.tsx'
-import { cn } from '../../components/ui/cn.ts'
 import { Toggle } from '../../components/ui/Toggle.tsx'
-import { Chip } from '../runs/Chip.tsx'
-import { DocTitle } from '../runs/DocTitle.tsx'
 import { EngineerView } from '../engineer/EngineerView.tsx'
 import { buildWaveBoard, cardChip, engineerFor, filterState, type FilterState } from './board-view.ts'
 import { edgePath } from './geometry.ts'
+import { SliceCard } from './SliceCard.tsx'
 import '../../theme/plain/connectors.css'
 
 type Props = { repo: BoardRepo; plan: string; slice?: string; now: number }
 type DrawnEdge = { key: string; d: string; critical: boolean }
-
-// One edge only, so the open card's border and fill win over the critical path's, and hover shows on a plain card alone.
-// Muted text is too faint on the open card's fill in light, so its status takes the text color.
-const cardVariants = cva('grid min-w-0 cursor-pointer gap-1.5 rounded-md border px-2.5 py-2.25 text-foreground motion-safe:transition-opacity', {
-  variants: {
-    edge: {
-      open: 'border-foreground bg-hover **:data-[slot=status]:text-foreground',
-      critical: 'border-muted-foreground bg-background',
-      plain: 'bg-background hover:border-line',
-    },
-    dim: { true: 'opacity-35' },
-  },
-})
 
 export function WaveBoard({ repo, plan, slice, now }: Props) {
   const board = useMemo(() => buildWaveBoard(repo, plan, now), [repo, plan, now])
@@ -90,12 +74,6 @@ export function WaveBoard({ repo, plan, slice, now }: Props) {
   const open = (code: string) => {
     window.location.hash = hashFor({ repoId: repo.id, plan }, 'board', code)
   }
-  const onCardKey = (e: KeyboardEvent, code: string) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      open(code)
-    }
-  }
   const onBoardKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && slice !== undefined) window.location.hash = hashFor({ repoId: repo.id, plan }, 'board')
   }
@@ -137,37 +115,19 @@ export function WaveBoard({ repo, plan, slice, now }: Props) {
                 <span>Wave {col.wave}</span>
                 <span>{col.status}</span>
               </h3>
-              {col.cards.map((c) => {
-                const isOpen = c.code === slice
-                const dim = filterState.isDimmed(filters, c)
-                return (
-                  <div
-                    key={c.code}
-                    ref={(el) => {
-                      if (el) cardRefs.current.set(c.code, el)
-                      else cardRefs.current.delete(c.code)
-                    }}
-                    className={cardVariants({ edge: isOpen ? 'open' : c.critical ? 'critical' : 'plain', dim })}
-                    role="button"
-                    tabIndex={0}
-                    data-critical={c.critical ? '' : undefined}
-                    data-dim={dim ? '' : undefined}
-                    aria-current={isOpen ? 'true' : undefined}
-                    aria-label={`${c.code}: ${c.title}, ${cardChip(c.state).label}${c.critical ? ', on the critical path' : ''}`}
-                    onClick={() => open(c.code)}
-                    onKeyDown={(e) => onCardKey(e, c.code)}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[0.8125rem] leading-none font-medium">{c.code}</span>
-                      <Chip chip={cardChip(c.state)} />
-                    </div>
-                    <span className="text-sm leading-snug wrap-anywhere">
-                      <DocTitle text={c.title} />
-                    </span>
-                    {c.meta !== '' && <span className={cn('font-mono text-xs wrap-anywhere text-muted-foreground', isOpen && 'text-foreground')}>{c.meta}</span>}
-                  </div>
-                )
-              })}
+              {col.cards.map((c) => (
+                <SliceCard
+                  key={c.code}
+                  ref={(el) => {
+                    if (el) cardRefs.current.set(c.code, el)
+                    else cardRefs.current.delete(c.code)
+                  }}
+                  card={c}
+                  open={c.code === slice}
+                  dim={filterState.isDimmed(filters, c)}
+                  onOpen={() => open(c.code)}
+                />
+              ))}
             </div>
           ))}
         </div>
