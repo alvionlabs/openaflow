@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -430,5 +430,52 @@ describe('createToolFinder on another system', () => {
     const states = await finder.check()
     expect(states).toEqual(ORDER.map((tool) => ({ tool, state: 'missing' })))
     expect(reader).not.toHaveBeenCalled()
+  })
+})
+
+/** A desktop starts an app from its menu with a short PATH, so these folders stand in for the user's shell PATH. */
+describe.skipIf(WIN)('createToolFinder on Linux', () => {
+  const FOLDERS = [['.local', 'bin'], ['.npm-global', 'bin'], ['.claude', 'local']]
+  const linuxFinder = (env: NodeJS.ProcessEnv) => createToolFinder({ env, platform: 'linux', settingsFile })
+  const plantRunnable = (dir: string, name: string) => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, name), '', { mode: 0o755 })
+    return join(dir, name)
+  }
+
+  test('finds claude in each known folder under HOME', async () => {
+    for (const [i, sub] of FOLDERS.entries()) {
+      const HOME = folder(`home-${i}`)
+      const file = plantRunnable(join(HOME, ...sub), 'claude')
+      const finder = linuxFinder({ HOME, PATH: pathDir })
+      expect(stateOf(await finder.check(), 'claude'), file).toEqual({ tool: 'claude', state: 'found', path: file, source: 'known' })
+      // gh and claude get the found folder too, after the inherited PATH.
+      expect(finder.env().PATH?.split(':').slice(0, 2)).toEqual([pathDir, join(HOME, ...sub)])
+    }
+  })
+
+  test('PATH wins, then the native install, then the old local one', async () => {
+    const HOME = folder('home')
+    const [native, , old] = FOLDERS.map((sub) => plantRunnable(join(HOME, ...sub), 'claude'))
+    const finder = linuxFinder({ HOME, PATH: pathDir })
+    expect(stateOf(await finder.check(), 'claude')).toMatchObject({ path: native })
+    rmSync(native!)
+    rmSync(join(HOME, '.npm-global'), { recursive: true })
+    expect(stateOf(await finder.check(), 'claude')).toMatchObject({ path: old })
+    const onPath = plantRunnable(pathDir, 'claude')
+    expect(stateOf(await finder.check(), 'claude')).toEqual({ tool: 'claude', state: 'found', path: onPath, source: 'path' })
+  })
+
+  test('skips a file that cannot run, and a HOME that is unset or relative', async () => {
+    const HOME = folder('home')
+    const file = plantRunnable(join(HOME, '.local', 'bin'), 'claude')
+    chmodSync(file, 0o644)
+    expect(stateOf(await linuxFinder({ HOME, PATH: pathDir }).check(), 'claude')).not.toMatchObject({ path: file })
+    chmodSync(file, 0o755)
+    process.chdir(root)
+    for (const env of [{ PATH: pathDir }, { HOME: 'home', PATH: pathDir }, { HOME: '', PATH: pathDir }]) {
+      const found = stateOf(await linuxFinder(env).check(), 'claude')
+      expect(found?.state === 'found' && found.path.endsWith('.local/bin/claude'), JSON.stringify(env)).toBe(false)
+    }
   })
 })
