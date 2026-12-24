@@ -47,18 +47,23 @@ You also get a built-in Claude Code terminal, and alerts when the window is clos
 
 ## How it works
 
-<p align="center">
-  <img src="docs/images/how-it-works.webp" width="100%" alt="Four steps. Plan: pod asks questions and writes a plan, and you reply go. Build: agents build in waves, and you merge each wave. Check: agents review the full change and fix it. Ship: pod opens the final PR, and you merge it to main.">
-</p>
+1. **Plan.** pod asks you questions and writes a plan. It builds nothing until you reply `go`.
+2. **Build.** Agents build the plan in waves. The agents in a wave work at the same time, and each wave becomes one PR.
+3. **Review.** pod opens a final PR for the whole plan. One agent reviews it, and another fixes the blocking problems.
 
-Want fewer stops? pod's autopilot merges the waves for you. The final merge is always yours. [Learn more about pod](https://github.com/iamphduc/claude-pod#how-it-works).
+You choose who merges:
+
+- **You do.** pod stops after each wave, so you can look at the PR and merge it. You merge the final PR too.
+- **Autopilot does.** pod merges the PRs and stops when something looks risky. By default, it recommends a `pod-staging` branch, so nothing reaches `main` until you merge it.
+
+For more, see the [pod documentation](https://github.com/iamphduc/claude-pod#readme).
 
 ## Get started
 
 > [!NOTE]
-> There is no download yet, so build the app from source. It runs on Windows and x64 Linux.
+> There is no download yet, so build the app from source. It runs on Windows and Linux (x64).
 
-**1. Get the tools.** Install [Node.js](https://nodejs.org/) 22 or later, [pnpm](https://pnpm.io/installation), [Git](https://git-scm.com/downloads), [GitHub CLI](https://cli.github.com/), and [Claude Code](https://code.claude.com/docs/en/setup). Sign in to GitHub CLI and Claude Code.
+**1. Get the tools.** Install [Node.js](https://nodejs.org/) 22.13 or later, [pnpm](https://pnpm.io/installation), [Git](https://git-scm.com/downloads), [GitHub CLI](https://cli.github.com/), and [Claude Code](https://code.claude.com/docs/en/setup). Sign in to GitHub CLI and Claude Code.
 
 **2. Build and open the app.**
 
@@ -70,7 +75,7 @@ pnpm build
 pnpm desktop
 ```
 
-**3. Ship your first idea.** Select **Add repo** and pick a Git repo. Under **Start with**, select **ship**. Type what you want to build, then select **New session**.
+**3. Ship your first idea.** Select **Add repo** and pick a Git repo. Under **Start with**, select **ship**. Type what you want to build, then select **New session**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan.
 
 <details>
 <summary><strong>What does OpenAFlow write in my repo?</strong></summary>
@@ -78,7 +83,7 @@ pnpm desktop
 The agents change your code, as in any Claude Code session. The app itself writes only this:
 
 - **The `.openaflow/` folder**, when you add or set up a repo, or change its workflow version. It holds the workflow's version and its plans. If the repo has a `pod-docs/` folder, the app asks first, because runs in `pod-docs/` leave the board after setup.
-- **Your answers**, in the run's question list.
+- **Your answers**, when you answer or close a question. They go in the run's question list, `handoff-queue.md`.
 
 </details>
 
