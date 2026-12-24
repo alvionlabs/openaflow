@@ -89,7 +89,9 @@ describe('join', () => {
     const older = agent({ plan: 'alpha', session: 'sess-start', lastAt: NOW - 9 * MIN })
     const newer = agent({ plan: 'beta', session: 'sess-new', lastAt: NOW - 2 * MIN })
     expect(joinedRun(repoOf([older, newer], [s]), s, NOW)).toBe('beta')
-    expect(joinedRun(repoOf([{ ...older, lastAt: NOW - MIN }, newer], [s]), s, NOW)).toBe('alpha')
+    // Only a run's newest agent counts, whatever else it holds.
+    const newest = agent({ plan: 'alpha', session: 'sess-start', lastAt: NOW - MIN })
+    expect(joinedRun(repoOf([older, newest, newer], [s]), s, NOW)).toBe('alpha')
     // A tie goes to run order: plans as the model lists them.
     expect(joinedRun(repoOf([{ ...older, lastAt: NOW - 2 * MIN }, newer], [s]), s, NOW)).toBe('alpha')
     // An agent with no last write loses to one with a write, but still joins when it is the only one.
