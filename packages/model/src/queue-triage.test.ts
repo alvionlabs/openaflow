@@ -49,7 +49,7 @@ const GATE_LIVE = '- `[2026-10-21 · BLOCKED · orchestrator → human · plan: 
 const GATE_LIVE_DONE_SPRINT = '- `[2026-10-21 · BLOCKED · orchestrator → human · plan: live · sprint: first]` gate 4 (wave-check-failed): wave 1 failed. **Resolution:** pending'
 // Halts written after the plan archive (pod's Plan complete step 5), or between sprints, that the human must still act on.
 const GATE6_FINAL_OLD = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` gate 6 (escalation-valve): plan PR https://github.com/x/r/pull/30 withheld, wave 2 carried a one-way slice. **Resolution:** pending'
-const GATE3_FINAL_WAVE_OLD = '- `[2026-10-20 · BLOCKED · orchestrator → human · plan: old]` gate 3 (auto-merge-fail): plan PR #20 has no passing CI since wave 2. **Resolution:** pending'
+const GATE3_FINAL_WAVE_OLD = '- `[2026-10-20 · BLOCKED · orchestrator → human · plan: old]` gate 3 (auto-merge-fail): plan PR #20 has no passing CI since wave 2 (PR #12). **Resolution:** pending'
 const GATE1_REPORTER_OLD = '- `[2026-10-20 · BLOCKED · orchestrator → human · plan: old]` gate 1 (blocked-concern): the reporter could not write the report of wave 2. **Resolution:** pending'
 const GATE1_BETWEEN_SPRINTS = '- `[2026-10-21 · BLOCKED · orchestrator → human · plan: live · sprint: first]` gate 1 (blocked-concern): the next sprint draft is blocked. **Resolution:** pending'
 // A gate 1 naming a wave PR: the PR can merge while the blocker stays (review round 2).
@@ -118,7 +118,7 @@ describe('done entries', () => {
   })
 
   it('a gate 1, 3 or 6 is not done by the archive: pod can write each after it', () => {
-    // Every PR merged: still nothing for a halt that names no wave PR, or names the plan's (final) PR.
+    // Every PR merged: still nothing for a halt that names no wave PR, or names the plan's (final) PR, alone or beside a wave PR.
     const r = repo([pr(11, 'merged'), pr(12, 'merged'), pr(20, 'merged'), pr(30, 'merged')])
     for (const line of [GATE_OLD, GATE6_FINAL_OLD, GATE3_FINAL_WAVE_OLD, GATE1_REPORTER_OLD, GATE3_FINAL_OLD, GATE2_OLD, HANDBACK_OLD]) {
       expect(doneReason(r, entry(r, line)), line).toBeUndefined()
