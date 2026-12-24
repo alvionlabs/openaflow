@@ -8,7 +8,6 @@ import { Status } from '../../components/Status.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
-import { onTabRequest } from '../../open-tab.ts'
 import { Logo } from '../../theme/Logo.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
@@ -35,14 +34,15 @@ import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
-import { hasFilesTab, readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
-import { focusRun, hasTerminalTab, keepFocusAsk, tabDot } from './terminal/terminal-tab.ts'
+import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, runChip, tabPress } from './runs-view.ts'
+import { banners, connectionStatus, runChip } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -85,7 +85,6 @@ const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files:
  */
 export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
-  const [stored, setStored] = useState<Tab | undefined>(() => readTab(store.current))
   const [picking, setPicking] = useState(false)
   const [sideWidth, setSideWidth] = useState(() => readWidth(store.current))
   // The desktop app's terminal bridge is there or not for the page's life; the browser build has none.
@@ -98,9 +97,6 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const repoButton = useRef<HTMLButtonElement>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const runTitle = useRef<HTMLHeadingElement>(null)
-  // The run (its `hashFor`) whose live terminal Open terminal or a started New session asked focus for. The Terminal
-  // tab clears it once taken or dropped; a tab press or another run showing drops it.
-  const [focusAsk, setFocusAsk] = useState<string | undefined>(undefined)
   // The hash the urgent banner's Open run went to, so focus lands on that run's title.
   const focusFor = useRef<string | undefined>(undefined)
 
@@ -116,7 +112,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const shown = shownTab(stored, { view, terminal, files })
+  const { shown, press, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, view, agent, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
@@ -137,35 +133,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
 
-  const latest = useRef({ selected, view, agent })
-  latest.current = { selected, view, agent }
-  const shownKey = useRef(runKey)
-  shownKey.current = runKey
-  // Open terminal and a started New session ask for the Terminal tab. It is stored, not applied to this row only: the
-  // ⋯ New session moves the page in the same tick, and each row reads the stored tab as it can (`shownTab`).
-  useEffect(
-    () =>
-      onTabRequest((t) => {
-        const { view: v, selected: run, agent: id } = latest.current
-        // An engineer's view always shows Log: go to its run, unless the page already moved on.
-        const asked = tabRequest(t, { view: v, run, agent: id, hash: window.location.hash })
-        saveTab(store.current, asked.save)
-        setStored(asked.save)
-        if (asked.go !== undefined) window.location.hash = asked.go
-        setFocusAsk(focusRun(window.location.hash, shownKey.current))
-      }),
-    [],
-  )
-  useEffect(() => setFocusAsk((ask) => (keepFocusAsk(ask, runKey) ? ask : undefined)), [runKey])
   const repos = board?.repos ?? []
   const workflow = board?.workflow
   const workflowContext = useMemo(() => ({ repos, ...(workflow ? { workflow } : {}) }), [board])
-  const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
-  const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
-
-  const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
   const removal = useRemovalConfirm({ runs, selected, onSettings: settings !== undefined, planFallback, navigate })
+  const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
+  const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
+  const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
   // another run since the press.
@@ -175,15 +150,6 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     if (shownRun.current === key) runTitle.current?.focus()
   }
 
-  const focusDone = useMemo(() => () => setFocusAsk(undefined), [])
-  const press = (t: Tab) => {
-    const next = tabPress(shown, t, view)
-    // A tab press is the user's own move: a focus request not yet taken is dropped.
-    setFocusAsk(undefined)
-    saveTab(store.current, next.save)
-    setStored(next.save)
-    if (next.leave && selected) window.location.hash = hashFor(selected)
-  }
   const commitWidth = (w: number) => {
     setSideWidth(w)
     saveWidth(store.current, w)
@@ -354,7 +320,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                           now={now}
                           bridge={bridge}
                           onDismissed={dismissedOn(runKey)}
-                          focus={focusAsk === runKey}
+                          focus={focusTerminal}
                           onFocusDone={focusDone}
                         />
                       )}
