@@ -746,7 +746,7 @@ describe('one remove modal', () => {
     expect(header.details).toEqual([{ label: 'Folder', value: '/c' }])
   })
 
-  it('leaves no in-place remove panel: one ConfirmModal on the screen, no panel slot under a card', () => {
+  it('leaves no inline remove panel: one ConfirmModal on the screen, no panel slot under a card', () => {
     const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
     expect(count(src, /<ConfirmModal\b/)).toBe(1)
     expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)

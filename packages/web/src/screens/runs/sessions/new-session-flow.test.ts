@@ -574,7 +574,7 @@ describe('the card form keeps its own buttons', () => {
     const dom = renderDom(createElement(NewSessionForm, { repoId: 'notes', state: { kind: 'idle' }, flow: t as never }))
     expect(document.querySelector('[data-slot="dialog-footer"]')).toBeNull()
     expect(dom.queryByRole('button', { name: 'Cancel' })).toBeNull()
-    expect([...document.querySelectorAll('[data-slot="inplace-actions"] button')].map((b) => b.textContent)).toEqual(['New session'])
+    expect([...document.querySelectorAll('[data-slot="inline-panel-actions"] button')].map((b) => b.textContent)).toEqual(['New session'])
     await dom.user.type(dom.getByLabelText('What to build'), 'add a clock')
     await dom.user.click(dom.getByRole('button', { name: 'New session' }))
     expect(t.start.mock.calls).toEqual([[{ repoId: 'notes', skill: 'plan', text: 'add a clock' }]])

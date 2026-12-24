@@ -7,7 +7,7 @@ import type { BoardRepo, SkillId } from '@openaflow/model'
 import { AlertBox } from '../../../components/AlertBox.tsx'
 import { DialogAlert } from '../../../components/DialogAlert.tsx'
 import { FieldError } from '../../../components/FieldError.tsx'
-import { InplaceActions } from '../../../components/InplaceActions.tsx'
+import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { ModalAlert } from '../../../components/ModalAlert.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { DialogFooter } from '../../../components/ui/Dialog.tsx'
@@ -244,7 +244,7 @@ export function NewSessionForm({ repoId, state, flow, textField, cancel, inDialo
         </>
       ) : (
         <>
-          <InplaceActions className="mt-2 @max-sm/main:mt-0">{start}</InplaceActions>
+          <InlinePanelActions className="mt-2 @max-sm/main:mt-0">{start}</InlinePanelActions>
           {versionNote}
         </>
       )}

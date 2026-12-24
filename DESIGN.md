@@ -32,7 +32,7 @@ The human approved the new code names on 2026-12-23. The code doesn't have them 
 | Critical edge | An edge on the longest chain of slices | `critical` | |
 | Engineer view | Details and live timeline of one engineer | `EngineerView` | |
 | File viewer | Shows one file in the whole window | `ViewerScreen` | |
-| Inline panel | A panel that opens in the page, not in a dialog | `InlinePanel`, `InlinePanelActions` | `Inplace`, `InplaceActions` |
+| Inline panel | A panel that opens in the page, not in a dialog | `InlinePanel`, `InlinePanelActions` | |
 | Dialog | A box over the page | `AppDialog` | `Modal` |
 | Confirm dialog | A yes-or-no dialog | `ConfirmDialog` | `ConfirmModal` |
 | Alert message | An error that is not about one field | `AlertMessage` | `ModalAlert` |
@@ -56,7 +56,7 @@ Every screen is Tailwind classes in its markup. No screen has a CSS file of its 
 ### Classes
 
 - Write the layout as classes on the element. Take a stock size first. A value of your own, such as `max-w-[72ch]`, needs a reason. 13 px text is `text-[0.8125rem]`, because Tailwind has no stock 13 px size.
-- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `Inplace`, and `ModalAlert`.
+- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `InlinePanel`, and `ModalAlert`.
 - Never use `@apply`. It hides the styles in a CSS file again.
 - Write each class name whole, in a `.tsx` file. Tailwind reads the source as text, so it can't see a name built from parts, such as `bg-${state}`. Map each state to a whole class string.
 - Name a constant that holds classes `*Class`. The lint finds it by that name.
@@ -151,7 +151,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
   - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with the same border.
   - The wave board's frame has the fill and a border. A wave board card in it is the page color with a border. The open card has the hover fill and a border in the text color.
-  - An inline panel (`Inplace`) keeps its border, because it can open inside a card of the same fill.
+  - An inline panel (`InlinePanel`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`Card` with `calm`) is transparent, with a dashed outline.
   - A flow step that is live, waits on you, or is blocked has its border in its status color.
 - Tailwind names for our own colors: `raised`, `hover`, `line`, `faint`, `destructive-solid`, and the five status names `blocked`, `needs-you`, `running`, `ready`, and `idle` (`bg-raised`, `border-line`, and so on).

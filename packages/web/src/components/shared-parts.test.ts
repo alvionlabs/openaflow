@@ -8,8 +8,8 @@ import { DotLine } from './DotLine.tsx'
 import { Eyebrow } from './Eyebrow.tsx'
 import { Facts } from './Facts.tsx'
 import { FieldError } from './FieldError.tsx'
-import { Inplace } from './Inplace.tsx'
-import { InplaceActions } from './InplaceActions.tsx'
+import { InlinePanel } from './InlinePanel.tsx'
+import { InlinePanelActions } from './InlinePanelActions.tsx'
 import { Status, type Tone } from './Status.tsx'
 import { Tag } from './Tag.tsx'
 
@@ -124,15 +124,15 @@ describe('parts pass what they are given', () => {
     expect(renderDom(createElement(Facts, { facts: [] })).container.innerHTML).toBe('')
   })
 
-  it('an in-place panel passes its ref, name, and focus; its actions stack only in a narrow main column', async () => {
+  it('an inline panel passes its ref, name, and focus; its actions stack only in a narrow main column', async () => {
     const ref = createRef<HTMLElement>()
-    const dom = renderDom(createElement(Inplace, { ref, 'aria-label': 'Merge PR 7', tabIndex: -1 }, createElement(InplaceActions, {}, createElement('button', {}, 'Cancel'), createElement('button', {}, 'Merge'))))
+    const dom = renderDom(createElement(InlinePanel, { ref, 'aria-label': 'Merge PR 7', tabIndex: -1 }, createElement(InlinePanelActions, {}, createElement('button', {}, 'Cancel'), createElement('button', {}, 'Merge'))))
     const e = dom.getByRole('region', { name: 'Merge PR 7' })
     expect(ref.current).toBe(e)
     e.focus()
     expect(document.activeElement).toBe(e)
-    expect(e.dataset['slot']).toBe('inplace')
-    const acts = slot('inplace-actions')
+    expect(e.dataset['slot']).toBe('inline-panel')
+    const acts = slot('inline-panel-actions')
     expect([...(acts?.children ?? [])].map((b) => b.textContent)).toEqual(['Cancel', 'Merge'])
     // A row by default, also in a dialog, which has no `main` around it.
     expect(classes(acts).filter((c) => /flex-(row|col)$/.test(c))).toEqual(['@max-sm/main:flex-col'])
@@ -152,8 +152,8 @@ describe('the caller places a part', () => {
     ['tag', Tag, 'text-xs', 'text-sm'],
     ['eyebrow', Eyebrow, 'text-xs', 'text-sm'],
     ['card', Card as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-2', 'gap-0'],
-    ['inplace', Inplace as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-3', 'gap-0'],
-    ['inplace-actions', InplaceActions, 'gap-2', 'gap-0'],
+    ['inline-panel', InlinePanel as ComponentType<HTMLAttributes<HTMLElement>>, 'gap-3', 'gap-0'],
+    ['inline-panel-actions', InlinePanelActions, 'gap-2', 'gap-0'],
     ['dot-line', (p) => createElement(DotLine, { tone: 'blocked', ...p }), 'text-[0.8125rem]', 'text-sm'],
     ['modal-alert', AlertBox, 'mt-1', 'mt-0'],
     ['modal-field-error', FieldError, 'text-sm', 'text-xs'],
