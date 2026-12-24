@@ -31,7 +31,7 @@ export const MENU_TRIGGER_ID = 'run-menu-trigger'
  * the modal gets each Board's copy of it, to see the new session's marker. An item that opens a dialog gives it the
  * focus.
  */
-export function BarMenu({ portBase, newSession, forget, remove }: { portBase?: number; newSession?: BoardRepo | undefined; forget?: MenuAction; remove?: MenuAction }) {
+export function HeaderMenu({ portBase, newSession, forget, remove }: { portBase?: number; newSession?: BoardRepo | undefined; forget?: MenuAction; remove?: MenuAction }) {
   const [starting, setStarting] = useState(false)
   const repo = menuRepo(newSession, terminalBridge())
   return (

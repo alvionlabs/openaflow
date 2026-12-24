@@ -9,7 +9,7 @@ import { NewSessionForm, useNewSession } from './NewSessionForm.tsx'
 import { START_DETAIL } from '../flow/next-step.ts'
 import { isBusy } from './new-session-flow.ts'
 
-/** The header ⋯ trigger's id (BarMenu's MENU_TRIGGER_ID), named here so the two files don't import each other. */
+/** The header ⋯ trigger's id (HeaderMenu's MENU_TRIGGER_ID), named here so the two files don't import each other. */
 const RETURN_TO = 'run-menu-trigger'
 
 /** `repo`: each Board's copy of the repo the session starts in. */

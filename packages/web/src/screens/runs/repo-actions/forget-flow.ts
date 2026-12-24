@@ -11,7 +11,7 @@ import { refusalText, warnUnknown, type ModalView, type Post } from './remove-fl
 /** The ⋯ menu's item. */
 export const FORGET_ITEM = 'Forget this run'
 
-/** The header ⋯ trigger's id (BarMenu's MENU_TRIGGER_ID): it is on the page before and after a forget. */
+/** The header ⋯ trigger's id (HeaderMenu's MENU_TRIGGER_ID): it is on the page before and after a forget. */
 const RETURN_TO = 'run-menu-trigger'
 
 /**

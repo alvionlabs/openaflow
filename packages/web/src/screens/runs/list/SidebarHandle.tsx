@@ -17,7 +17,7 @@ type Props = {
  * Its 2 px line shows on hover, on focus, and during a drag. The handle captures the pointer, so a drag keeps the
  * handle's cursor and selects no text anywhere on the page. Where the sidebar stacks, there is no edge to drag.
  */
-export function SideHandle({ width, onResize, onCommit }: Props) {
+export function SidebarHandle({ width, onResize, onCommit }: Props) {
   const drag = useRef<{ left: number; width: number } | undefined>(undefined)
 
   const end = (e: PointerEvent<HTMLDivElement>) => {

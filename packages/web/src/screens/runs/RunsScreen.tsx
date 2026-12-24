@@ -15,8 +15,8 @@ import { Logo } from '../../theme/Logo.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
-import { AutoContinueButton } from './repo-actions/AutoContinueButton.tsx'
-import { BarMenu } from './header/BarMenu.tsx'
+import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
+import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { RunFlow } from './flow/RunFlow.tsx'
 import { Chip } from './Chip.tsx'
 import { elsewhere } from './header/elsewhere.ts'
@@ -37,7 +37,6 @@ import {
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
-import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
 import {
   INITIAL as REMOVE_IDLE,
   confirmView as removeView,
@@ -51,7 +50,7 @@ import {
 } from './repo-actions/remove-flow.ts'
 import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
-import { SideHandle } from './list/SideHandle.tsx'
+import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, readTab, saveTab, shownTab, tabRequest, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
@@ -108,7 +107,7 @@ const mainVariants = cva(
  * The main column, centered in the space beside the sidebar. `run`: 1120 px of content, as wide as the run flow needs,
  * so every part has the same edges. `board`: the whole width. `settings`: 720 px. It sits in an `@container/app`.
  */
-export function Main({ size, ...props }: Omit<ComponentProps<'main'>, 'className'> & { size: 'run' | 'board' | 'settings' }) {
+export function MainColumn({ size, ...props }: Omit<ComponentProps<'main'>, 'className'> & { size: 'run' | 'board' | 'settings' }) {
   return <main {...props} className={mainVariants({ size })} />
 }
 
@@ -310,7 +309,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
 
   const menu = (
-    <BarMenu
+    <HeaderMenu
       key={runKey}
       portBase={selected?.portBase}
       newSession={repo}
@@ -323,7 +322,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // no empty progress row.
   const auto =
     selected?.plan !== undefined && autoSwitch ? (
-      <AutoContinueButton key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
+      <AutoContinueSwitch key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
     ) : undefined
 
   const screen = (
@@ -373,14 +372,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             </Button>
           </div>
         </aside>
-        <SideHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
+        <SidebarHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <Main size="settings">
+          <MainColumn size="settings">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
-          </Main>
+          </MainColumn>
         ) : (
-          <Main size={view === 'board' ? 'board' : 'run'}>
+          <MainColumn size={view === 'board' ? 'board' : 'run'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             {urgentSlot && (
               <div className="min-w-0" role="status">
@@ -469,7 +468,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 </Tabs>
               </>
             )}
-          </Main>
+          </MainColumn>
         )}
       </div>
       {modal && <ConfirmModal key={modal.key} {...modal.view} onConfirm={modal.onConfirm} onCancel={modal.onCancel} />}

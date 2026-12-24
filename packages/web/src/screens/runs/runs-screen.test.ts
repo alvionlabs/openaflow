@@ -13,7 +13,7 @@ import { Button, buttonVariants } from '../../components/ui/Button.tsx'
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
-import { MENU_TRIGGER_ID } from './header/BarMenu.tsx'
+import { MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { overlayView } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
@@ -612,7 +612,7 @@ describe('sidebar buttons', () => {
   })
 })
 
-describe('sidebar resize handle', () => {
+describe('sidebar handle', () => {
   /** A store keyed like localStorage. */
   const keyed = (init: Record<string, string> = {}): TabStorage => {
     const m = new Map(Object.entries(init))

@@ -11,13 +11,13 @@ The human approved the new code names on 2026-12-23. The code doesn't have them 
 | Name | What it is | Code | Old code |
 |---|---|---|---|
 | Sidebar card | One run in the sidebar | inline in `RunsList` | |
-| Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` | `RunMoreMenu` |
-| Sidebar handle | Resizes the sidebar | `SidebarHandle` | `SideHandle` |
-| Main column | Everything beside the sidebar | `MainColumn` | `Main` |
+| Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` | |
+| Sidebar handle | Resizes the sidebar | `SidebarHandle` | |
+| Main column | Everything beside the sidebar | `MainColumn` | |
 | Run header | Title, status, progress, and actions of the open run | `RunHeader` | |
 | Progress strip | One segment for each step, in the run header | inline in `RunHeader` | |
-| Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` | `AutoContinueButton` |
-| Header menu | The ⋯ menu in the run header | `HeaderMenu` | `BarMenu` |
+| Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` | |
+| Header menu | The ⋯ menu in the run header | `HeaderMenu` | |
 | Run flow | The diagram of a run: steps joined by edges | `RunFlow` | |
 | Stage | One column of the run flow | `FlowStage` | |
 | Step | One node of the run flow | `FlowStep` | |

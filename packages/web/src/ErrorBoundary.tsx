@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { nextBoundaryState, RENDER_FAILED, type BoundaryState } from './error-boundary.ts'
-import { Main, Notice } from './screens/runs/RunsScreen.tsx'
+import { MainColumn, Notice } from './screens/runs/RunsScreen.tsx'
 
 type Props = { resetKey: unknown; children: ReactNode }
 
@@ -24,9 +24,9 @@ export class ErrorBoundary extends Component<Props, BoundaryState> {
     if (!this.state.failed) return this.props.children
     return (
       <div className="@container/app">
-        <Main size="run">
+        <MainColumn size="run">
           <Notice notice={RENDER_FAILED} role="alert" />
-        </Main>
+        </MainColumn>
       </div>
     )
   }

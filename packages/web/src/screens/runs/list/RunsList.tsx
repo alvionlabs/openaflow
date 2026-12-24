@@ -7,7 +7,7 @@ import { Status } from '../../../components/Status.tsx'
 import { Tag } from '../../../components/Tag.tsx'
 import { hashFor } from '../../../selection.ts'
 import { moreButtonId, moreName, repoOfRun } from '../repo-actions/remove-flow.ts'
-import { RunMoreMenu } from './RunMoreMenu.tsx'
+import { SidebarCardMenu } from './SidebarCardMenu.tsx'
 import { runTag } from '../flow/plan-view.ts'
 import { runCard, runChip } from '../runs-view.ts'
 
@@ -124,7 +124,7 @@ export function RunsList({ runs, selected, repos, removable, onRemove, auto }: P
                       </span>
                     </span>
                   </a>
-                  {more && <RunMoreMenu runName={moreName(card.name, r.repo)} triggerId={moreButtonId(r)} onRemove={() => onRemove(r)} />}
+                  {more && <SidebarCardMenu runName={moreName(card.name, r.repo)} triggerId={moreButtonId(r)} onRemove={() => onRemove(r)} />}
                 </div>
               </li>
             )
