@@ -138,6 +138,9 @@ describe('runReplies', () => {
     expect(replies(pushed({ prs: [gh(7, 'open')] }))).toEqual([merge(7)])
     // gh merged → continue, it's merged.
     expect(replies(pushed({ prs: [gh(7, 'merged')] }))).toEqual([{ reply: 'continue', signal: 'wave-merged', why: 'PR #7 merged.', pr: 7, key: 'wave-merged:7' }])
+    // Also when another slice of the wave is already done.
+    const partDone: BoardRow[] = [[1, 'A1', `${link(5)} merged`, 'done'], [1, 'B1', link(7), 'pushed']]
+    expect(replies(pushed({ prs: [gh(5, 'merged'), gh(7, 'merged')] }, partDone)).map((x) => x.key)).toEqual(['wave-merged:7'])
     // Closed is neither: nothing.
     expect(replies(pushed({ prs: [gh(7, 'closed')] }))).toEqual([])
     // Two PRs, one merged, one unknown: the unknown one still waits.
