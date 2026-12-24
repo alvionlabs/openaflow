@@ -45,19 +45,22 @@ OpenAFlow is a desktop app for [pod](https://github.com/iamphduc/claude-pod), a 
 
 You also get a built-in Claude Code terminal, and alerts when the window is closed. The app runs on your computer and uses your own logins.
 
+## How it works
+
+<p align="center">
+  <img src="docs/images/how-it-works.webp" width="100%" alt="Four steps. Plan: pod asks questions and writes a plan, and you reply go. Build: agents build in waves, and you merge each wave. Check: agents review the full change and fix it. Ship: pod opens the final PR, and you merge it to main.">
+</p>
+
+Want fewer stops? pod's autopilot merges the waves for you. The final merge is always yours. [Learn more about pod](https://github.com/iamphduc/claude-pod#how-it-works).
+
 ## Get started
 
 > [!NOTE]
-> OpenAFlow has no release yet. Until the first one, build it from source. It runs on Windows and x64 Linux. macOS comes later.
+> There is no download yet, so build the app from source. It runs on Windows and x64 Linux.
 
-You need:
+**1. Get the tools.** Install [Node.js](https://nodejs.org/) 22 or later, [pnpm](https://pnpm.io/installation), [Git](https://git-scm.com/downloads), [GitHub CLI](https://cli.github.com/), and [Claude Code](https://code.claude.com/docs/en/setup). Sign in to GitHub CLI and Claude Code.
 
-- [Node.js](https://nodejs.org/) 22 or later, and [pnpm](https://pnpm.io/installation)
-- [`git`](https://git-scm.com/downloads)
-- [GitHub CLI](https://cli.github.com/). Run `gh auth login` once.
-- [Claude Code](https://code.claude.com/docs/en/setup). Sign in once.
-
-Build and start the app:
+**2. Build and open the app.**
 
 ```sh
 git clone https://github.com/alvionlabs/openaflow.git
@@ -67,40 +70,20 @@ pnpm build
 pnpm desktop
 ```
 
-Then start your first run:
+**3. Ship your first idea.** Select **Add repo** and pick a Git repo. Under **Start with**, select **ship**. Type what you want to build, then select **New session**.
 
-1. Select **Add repo** and pick a Git repo.
-2. Under **Start with**, select **ship**.
-3. Type what you want to build, then select **New session**.
+<details>
+<summary><strong>What does OpenAFlow write in my repo?</strong></summary>
 
-pod asks you questions in the terminal, writes a plan, and waits for your `go`.
+The agents change your code, as in any Claude Code session. The app itself writes only this:
 
-## How it works
+- **The `.openaflow/` folder**, when you add or set up a repo, or change its workflow version. It holds the workflow's version and its plans. If the repo has a `pod-docs/` folder, the app asks first, because runs in `pod-docs/` leave the board after setup.
+- **Your answers**, in the run's question list.
 
-```text
-idea → plan → sprints → waves of parallel agents → review → final PR → main
-```
-
-- A **sprint** is one step of the plan.
-- A **slice** is a piece of work for one agent.
-- A **wave** is a group of slices that agents build at the same time. Each wave becomes one PR.
-
-You merge each wave, or let pod's autopilot do it. The final merge to `main` is yours. For more, see [how pod works](https://github.com/iamphduc/claude-pod#how-it-works).
-
-## What it writes in your repo
-
-pod's agents change your code, as they do in any Claude Code session. OpenAFlow itself writes only these files:
-
-| When you | OpenAFlow writes |
-|---|---|
-| Add or set up a repo | The `.openaflow/` folder, which holds the workflow's version and its plans. If the repo already has `pod-docs/`, the app asks first, because runs in `pod-docs/` leave the board after setup. |
-| Select **Use** on a new workflow version | The `version` in that folder's `workflow.json`. |
-| Answer or close a question | That question's line in the run's handoff queue. |
+</details>
 
 ## Contributing
 
-Report a bug or suggest a feature in [Issues](https://github.com/alvionlabs/openaflow/issues). To change the code, start with the [development guide](docs/development.md). Before you open a pull request, run `pnpm verify`.
+Found a bug or have an idea? [Open an issue](https://github.com/alvionlabs/openaflow/issues). To change the code, read the [development guide](docs/development.md).
 
-## License
-
-[MIT](LICENSE)
+OpenAFlow is open source under the [MIT License](LICENSE).
