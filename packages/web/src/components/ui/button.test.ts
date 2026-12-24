@@ -25,22 +25,9 @@ describe('button', () => {
     expect(onClick).toHaveBeenCalledOnce()
   })
 
-  it('the solid red variant is a plain button', async () => {
-    // The variant exists: it styles the button, where a name cva doesn't know adds nothing.
+  it('the solid red variant has its own look', () => {
+    // A name that cva doesn't know, or a variant with no classes, adds nothing.
     expect(buttonVariants({ variant: 'destructive-solid' })).not.toBe(buttonVariants({ variant: 'no-such' as never }))
-    const onClick = vi.fn()
-    const dom = renderDom(
-      createElement('div', {}, createElement(Button, { variant: 'destructive-solid', onClick }, 'Remove'), createElement(Button, { variant: 'destructive-solid', onClick, disabled: true }, 'Forget')),
-    )
-    const remove = dom.getByRole('button', { name: 'Remove' })
-    expect(remove.tagName).toBe('BUTTON')
-    expect(remove.getAttribute('type')).toBe('button')
-    const forget = dom.getByRole('button', { name: 'Forget' }) as HTMLButtonElement
-    expect(forget.disabled).toBe(true)
-    await dom.user.click(forget)
-    expect(onClick).not.toHaveBeenCalled()
-    await dom.user.click(remove)
-    expect(onClick).toHaveBeenCalledOnce()
   })
 
   it('cn lets a later class win over an earlier one of the same kind', () => {

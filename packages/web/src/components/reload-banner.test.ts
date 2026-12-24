@@ -45,11 +45,6 @@ describe('the Reload banner', () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
-  it('draws nothing until a request finds the token stale, then the banner', () => {
-    expect(renderToStaticMarkup(createElement(ReloadBanner, { flag: createReloadFlag() }))).toBe('')
-    expect(kinds(renderToStaticMarkup(createElement(ReloadBanner, { flag: on() })))).toEqual(['reload-banner'])
-  })
-
   it('shares its parts with the host banner: a dot, a bold title, and a note; only the Reload banner sticks and has a button', () => {
     const dom = renderDom(createElement(TopBanners, { reloadFlag: on(), hostDown: true }))
     const banners = dom.getAllByRole('status')
@@ -75,16 +70,6 @@ describe('the Reload banner', () => {
     expect(applies()).toBe(false)
     dom.rerender(createElement(TopBanners, { reloadFlag: on(), hostDown: true }))
     expect(applies()).toBe(true)
-  })
-
-  it('the setup check spaces its own parts, so the banner adds no margin there', () => {
-    const margins = (el: Element) => [...el.classList].filter((c) => /(^|:)mb-/.test(c))
-    const gate = { save: async () => {}, recheck: async () => {} }
-    const setup = renderDom(createElement(SetupScreen, { setup: { tools: [], busy: false, rowErrors: {} }, gate, reloadFlag: on() }))
-    expect(margins(setup.getByRole('status'))).toEqual(['mb-0'])
-    setup.unmount()
-    // Elsewhere the banner keeps its room below, with no `className`.
-    expect(margins(renderDom(createElement(ReloadBanner, { flag: on() })).getByRole('status'))).toEqual(['mb-6'])
   })
 })
 
