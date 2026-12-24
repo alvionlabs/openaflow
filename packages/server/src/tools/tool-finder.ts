@@ -79,8 +79,8 @@ function registryFolders(text: string, env: NodeJS.ProcessEnv): string[] {
   return out
 }
 
-/** Known install folders, each skipped when its variable is unset or isn't a drive path. */
-function knownFolders(env: NodeJS.ProcessEnv): string[] {
+/** Known install folders on Windows, each skipped when its variable is unset or isn't a drive path. */
+function knownWindowsFolders(env: NodeJS.ProcessEnv): string[] {
   const under = (name: string, ...subs: string[][]): string[] => {
     const base = envKey(env, name.toUpperCase())
     return base !== undefined && DRIVE_PATH.test(base) ? subs.map((sub) => path.win32.join(base, ...sub)) : []
@@ -93,6 +93,16 @@ function knownFolders(env: NodeJS.ProcessEnv): string[] {
     ...under('USERPROFILE', ['scoop', 'shims'], ['.local', 'bin'], ['.claude', 'local']),
     ...under('APPDATA', ['npm']),
   ]
+}
+
+/**
+ * Known install folders under `HOME`, for an app started from the desktop's menu, whose PATH lacks what the user's shell
+ * adds. The native installer's folder is first, and Claude Code's old local install is last.
+ */
+function knownHomeFolders(env: NodeJS.ProcessEnv): string[] {
+  const home = env.HOME ?? ''
+  if (!path.posix.isAbsolute(home)) return []
+  return [['.local', 'bin'], ['.npm-global', 'bin'], ['.claude', 'local']].map((sub) => path.posix.join(home, ...sub))
 }
 
 /** The first check that fails, or undefined. The string checks come first, so a network path is refused unread. */
@@ -205,7 +215,6 @@ export function createToolFinder(o: {
     }
     const onPath = onFolders(tool, inherited())
     if (onPath) return { tool, state: 'found', path: onPath, source: 'path' }
-    if (!win) return { tool, state: 'missing' }
     const inRegistry = onFolders(tool, registry)
     if (inRegistry) return { tool, state: 'found', path: inRegistry, source: 'registry' }
     const inKnown = onFolders(tool, known)
@@ -231,7 +240,7 @@ export function createToolFinder(o: {
       // Nothing set.
     }
     const settings = settingsFrom(text)
-    const known = win ? knownFolders(o.env) : []
+    const known = win ? knownWindowsFolders(o.env) : knownHomeFolders(o.env)
     registryFound = registry
     current = TOOL_NAMES.map((tool) => {
       try {
