@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>README choices</title>
+<style>
+:root{color-scheme:light dark;--p:#fff;--f:#1f2328;--m:#59636e;--l:#d1d9e0;--c:#f6f8fa}
+@media(prefers-color-scheme:dark){:root{--p:#0d1117;--f:#f0f6fc;--m:#9198a1;--l:#3d444d;--c:#151b23}}
+body{margin:0;padding:32px;background:var(--c);color:var(--f);font:16px/1.5 -apple-system,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+h1.t{font-size:28px;margin:0 0 4px}section{margin-top:40px}section>h2{margin:0}section>p{margin:4px 0 16px;color:var(--m)}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.cap{color:var(--m);font-size:14px;margin:0 0 8px;min-height:42px}.cols h3{margin:0;font-size:17px}
+.tag{font-size:12px;border:1px solid var(--l);border-radius:20px;padding:1px 8px;margin-left:6px;font-weight:500}.rec{background:#1a7f37;color:#fff;border-color:#1a7f37}
+.md{background:var(--p);border:1px solid var(--l);border-radius:6px;padding:32px;zoom:.6}
+.md h1{font-size:32px;text-align:center;border-bottom:1px solid var(--l);padding-bottom:9px;margin:16px 0}
+.md h2{font-size:24px;border-bottom:1px solid var(--l);padding-bottom:7px;margin:24px 0 16px}
+.ctr{text-align:center}.ctr a,.md a{color:#0969da}.md img{max-width:100%;display:block;margin:auto}
+.banner{background:#111;color:#fff;border-radius:12px;overflow:hidden;padding:44px 56px 0;aspect-ratio:16/10;box-sizing:border-box;text-align:center}
+.brand{display:flex;gap:12px;align-items:center;justify-content:center}.brand img{height:30px;margin:0}
+.banner strong{display:block;font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:22px 0 28px;font-weight:600}
+.banner .s{border-radius:12px 12px 0 0;border:1px solid #3a3a3a;border-bottom:0;width:100%}
+.anim{position:relative;aspect-ratio:16/10}.anim img{position:absolute;inset:0;width:100%}.anim img+img{animation:x 6s infinite}
+@keyframes x{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
+.row{display:grid;grid-template-columns:1fr 1.25fr;gap:28px;align-items:center;padding:18px 0}.row h3{font-size:20px;margin:0 0 6px}.row p{margin:0}
+.crop{border:1px solid #3a3a3a;border-radius:10px;background-repeat:no-repeat;aspect-ratio:16/9}
+.k1{background-image:url(readme-choices/run-dark.webp);background-size:235%;background-position:0 7%}
+.k2{background-image:url(readme-choices/run-dark.webp);background-size:215%;background-position:43% 82%}
+.k3{background-image:url(readme-choices/wave-board-dark.webp);background-size:150%;background-position:78% 56%}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.three h3{font-size:17px;margin:10px 0 2px}.three p{margin:0;font-size:14px}
+.why{margin-top:14px!important;color:var(--f)!important}code.r{font-size:18px;background:var(--p);border:1px solid var(--l);padding:8px 14px;border-radius:6px;display:inline-block}
+</style>
+<h1 class="t">README choices</h1><p style="margin:0;color:var(--m)">Two choices that give the README its own look. Drawn with real app screenshots.</p>
+<section><h2>1. What do people see first?</h2><p>The top of the README, before any reading.</p><div class="cols">
+<div><h3>a. Icon and screenshot <span class="tag">now</span></h3><p class="cap">Like T3 Code and Cline.</p><div class="md"><img src="readme-choices/app-icon.svg" width="96" alt=""><h1>OpenAFlow</h1><p class="ctr">The desktop app for running teams of Claude Code agents.</p><p class="ctr"><a>Website</a> · <a>Get started</a> · <a>Development</a></p><img src="readme-choices/run-dark.webp" alt=""></div></div>
+<div><h3>b. Branded banner <span class="tag rec">recommended</span></h3><p class="cap">One image with the name, the promise, and the app. Like Paradev, Warp, and n8n.</p><div class="md"><div class="banner"><div class="brand"><img src="../../docs/brand/logo-white.svg" alt=""></div><strong>Run a team of Claude Code agents.<br>Step in when they need you.</strong><img class="s" src="readme-choices/run-dark.webp" alt=""></div><p class="ctr"><a>Website</a> · <a>Get started</a> · <a>Development</a></p></div></div>
+<div><h3>c. Moving demo</h3><p class="cap">A short loop of a run: work, stop, merge. Like Claude Code and lazygit.</p><div class="md"><img src="readme-choices/app-icon.svg" width="96" alt=""><h1>OpenAFlow</h1><p class="ctr">The desktop app for running teams of Claude Code agents.</p><div class="anim"><img src="readme-choices/run-dark.webp" alt=""><img src="readme-choices/wave-board-dark.webp" alt=""></div></div></div>
+</div><p class="why"><b>Why b:</b> it is recognizable in one second, it looks the same on light and dark pages, and one image is easy to retake when the app changes.</p></section>
+<section><h2>2. How do we show the features?</h2><p>The "What you get" part.</p><div class="cols">
+<div><h3>a. Short list <span class="tag">now</span></h3><p class="cap">Text only. Like T3 Code and Happy.</p><div class="md"><h2>What you get</h2><ul><li><b>One window</b> for the runs in all your repos.</li><li><b>One next step</b> for each run: merge, answer, or continue.</li><li><b>Alerts</b> when a run needs you.</li><li><b>Claude Code</b> in a built-in terminal.</li><li><b>Local:</b> your computer and your own logins, with no OpenAFlow account.</li></ul></div></div>
+<div><h3>b. Text beside a close-up <span class="tag rec">recommended</span></h3><p class="cap">Three features, one line each, with a cropped image. Like Orca.</p><div class="md"><div class="row"><div><h3>See every run</h3><p>All your repos in one window.</p></div><div class="crop k1"></div></div><div class="row"><div><h3>Know your next step</h3><p>Merge, answer, or continue, in the app.</p></div><div class="crop k2"></div></div><div class="row"><div><h3>Follow the agents</h3><p>See each piece of work and what it waits for.</p></div><div class="crop k3"></div></div></div></div>
+<div><h3>c. Three cards</h3><p class="cap">The same three in one row. Shorter, but the images are small.</p><div class="md"><div class="three"><div><div class="crop k1"></div><h3>See every run</h3><p>All your repos in one window.</p></div><div><div class="crop k2"></div><h3>Know your next step</h3><p>Merge, answer, or continue.</p></div><div><div class="crop k3"></div><h3>Follow the agents</h3><p>See each piece of work.</p></div></div></div></div>
+</div><p class="why"><b>Why b:</b> people see each feature instead of reading about it. The wave board becomes one of three equal images, so it no longer takes the spotlight.</p></section>
+<section><code class="r">Reply: 1 b, 2 b</code></section></html>

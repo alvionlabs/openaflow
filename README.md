@@ -1,15 +1,5 @@
 <p align="center">
-  <img src="docs/brand/app-icon.svg" alt="" width="96" height="96">
-</p>
-
-<h1 align="center">OpenAFlow</h1>
-
-<p align="center">The desktop app for running teams of Claude Code agents.</p>
-
-<p align="center">
-  <a href="https://github.com/alvionlabs/openaflow/actions/workflows/pod-ci.yml"><img alt="CI status" src="https://github.com/alvionlabs/openaflow/actions/workflows/pod-ci.yml/badge.svg?branch=main"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="Platforms: Windows and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey.svg">
+  <a href="https://openaflow.com"><img src="docs/images/banner.webp" width="100%" alt="OpenAFlow: Run a team of Claude Code agents. Step in when they need you."></a>
 </p>
 
 <p align="center">
@@ -20,21 +10,40 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/run-dark.webp">
-    <img src="docs/images/run-light.webp" width="100%" alt="OpenAFlow with three runs in the sidebar. The selected run shows its steps from research to the final PR, and a Next step card that asks you to merge PR #18.">
-  </picture>
+  <a href="https://github.com/alvionlabs/openaflow/actions/workflows/pod-ci.yml"><img alt="CI status" src="https://github.com/alvionlabs/openaflow/actions/workflows/pod-ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Platforms: Windows and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey.svg">
 </p>
 
-OpenAFlow runs [pod](https://github.com/iamphduc/claude-pod), a Claude Code plugin that turns an idea into a plan and builds it with parallel agents. Start a run, watch the agents work, and step in when a run needs you. All your repos are in one window.
+OpenAFlow is a desktop app for [pod](https://github.com/iamphduc/claude-pod), a Claude Code plugin that turns an idea into a plan and builds it with parallel agents. You approve the plan, and the app tells you when a run needs you.
 
 ## What you get
 
-- **One window** for the runs in all your repos.
-- **One next step** for each run: merge, answer, or continue.
-- **Alerts** when a run needs you.
-- **Claude Code** in a built-in terminal.
-- **Local:** your computer and your own logins, with no OpenAFlow account.
+<table>
+  <tr>
+    <td width="40%">
+      <h3>See every run</h3>
+      <p>The runs in all your repos, in one window.</p>
+    </td>
+    <td width="60%"><img src="docs/images/runs.webp" alt="Three runs from three repos. Two are running, and one needs you."></td>
+  </tr>
+  <tr>
+    <td width="40%">
+      <h3>Know your next step</h3>
+      <p>Merge a PR, answer a question, or continue. You do it in the app.</p>
+    </td>
+    <td width="60%"><img src="docs/images/next-step.webp" alt="A Next step card that asks you to merge PR #18."></td>
+  </tr>
+  <tr>
+    <td width="40%">
+      <h3>Follow the agents</h3>
+      <p>See what each agent builds, and what it waits for.</p>
+    </td>
+    <td width="60%"><img src="docs/images/wave-board.webp" alt="The wave board: cards for each piece of work, joined by dependency lines."></td>
+  </tr>
+</table>
+
+You also get a built-in Claude Code terminal, and alerts when the window is closed. The app runs on your computer and uses your own logins.
 
 ## Get started
 
@@ -75,15 +84,6 @@ idea → plan → sprints → waves of parallel agents → review → final PR �
 - A **sprint** is one step of the plan.
 - A **slice** is a piece of work for one agent.
 - A **wave** is a group of slices that agents build at the same time. Each wave becomes one PR.
-
-The wave board shows each slice and what it depends on:
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wave-board-dark.webp">
-    <img src="docs/images/wave-board-light.webp" width="560" alt="The wave board: three columns of work cards with their status, joined by dependency lines.">
-  </picture>
-</p>
 
 You merge each wave, or let pod's autopilot do it. The final merge to `main` is yours. For more, see [how pod works](https://github.com/iamphduc/claude-pod#how-it-works).
 
