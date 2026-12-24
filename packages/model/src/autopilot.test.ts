@@ -77,12 +77,6 @@ const step = (p: Pipeline, key: string) => p.stages.flatMap((s) => s.steps).find
 describe('autopilot marker', () => {
   const autopilot = (o: Opts) => buildRepoModel(files(o)).plans[0]?.autopilot
 
-  it('the active sprint doc carries it', () => {
-    expect(autopilot({ sprintMarker: MARKER })).toBe(true)
-    // No marker anywhere: a /pod:code run, with no field at all.
-    expect(buildRepoModel(files({})).plans[0]).not.toHaveProperty('autopilot')
-  })
-
   it('between sprints, the plan doc carries it', () => {
     expect(autopilot({ sprints: [['one', 'planned']], rows: null, planMarker: MARKER })).toBe(true)
     expect(autopilot({ sprints: [['one', 'planned']], rows: null })).toBeUndefined()

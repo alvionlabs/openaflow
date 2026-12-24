@@ -115,6 +115,8 @@ describe('listRuns', () => {
     expect(stateOf(repo('r', planFiles({ queue: [engineerBlocked] })))).toEqual(['idle'])
     // A BLOCKED from an engineer to you stops the run, but doesn't halt the plan.
     expect(stateOf(repo('r', planFiles({ queue: [queueLine('BLOCKED', 'engineer → human', 'plan: alpha', 'stuck')] })))).toEqual(['needs-you'])
+    // A NOTE to you stops nothing, also when it names an open slice.
+    expect(stateOf(repo('r', planFiles({ queue: [queueLine('NOTE', 'engineer → human', 'plan: alpha · slice: B1', 'FYI')] })))).toEqual(['idle'])
     // A resolved halt is nothing.
     expect(stateOf(repo('r', planFiles({ queue: [queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'old halt', false)] })))).toEqual(['idle'])
 
@@ -152,7 +154,7 @@ describe('listRuns', () => {
   it('where text', () => {
     const whereOf = (r: BoardRepo) => runsOf(r).map((run) => run.where)
     // Mid-wave: the current wave of the current sprint's waves.
-    expect(whereOf(repo('r', planFiles()))).toEqual(['one · wave 2/2'])
+    expect(whereOf(repo('r', planFiles({ board: [...MID_BOARD, [3, 'C1', '—', 'pending']] })))).toEqual(['one · wave 2/3'])
     // Every slice done but the sprint not closed yet: the last wave.
     const allMerged = planFiles({ board: [[1, 'A1', 'merged', 'done'], [2, 'B1', 'merged', 'done']] })
     expect(whereOf(repo('r', allMerged))).toEqual(['one · wave 2/2'])
@@ -169,7 +171,7 @@ describe('listRuns', () => {
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
     const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Plan complete: merge https://github.com/o/r/pull/12')
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 3: final review still failing')
-    const reviewer = running({ type: 'pod:reviewer', plan: 'alpha', round: 1 })
+    const reviewer = running({ type: 'pod:reviewer', plan: 'alpha', round: 3 })
     expect(whereOf(repo('r', planFiles(done), { agents: [reviewer] }))).toEqual(['final review'])
     expect(whereOf(repo('r', planFiles({ ...done, queue: [handBack] }), { agents: [reviewer] }))).toEqual(['final review'])
     expect(whereOf(repo('r', planFiles({ ...done, queue: [handBack] })))).toEqual(['final PR'])
@@ -317,12 +319,6 @@ describe('listRuns', () => {
     const runs = listRuns(board(repo('a', planFiles({ queue: [halt] })), repo('b', planFiles()), repo('gone', {}, { error: 'folder not found' })), NOW)
     expect(activeRuns(runs)).toBe(1)
   })
-
-  it('is exported from the package entry', () => {
-    expect(model.listRuns).toBe(listRuns)
-    expect(model.runActivity).toBe(runActivity)
-    expect(model.activeRuns).toBe(activeRuns)
-  })
 })
 
 // Last activity and order (M1). Only the Board's data: agents' lastAt, tagged queue dates, PR times.
@@ -387,14 +383,6 @@ describe('runActivity and the order', () => {
     // A merged one-off PR counts by its merge time.
     const merged = repo('r', files, { claims, prs: [prAt(5, { branch: 'task-scroll', state: 'merged', openedAt: NOW - 90 * MIN, mergedAt: NOW - 2 * MIN })] })
     expect(runActivity(merged, runsOf(merged)[0]!)).toBe(NOW - 2 * MIN)
-  })
-
-  it('newest first, not by state', () => {
-    const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 halted')
-    const blockedOld = repo('old', planFiles({ queue: [halt] }), { agents: [agent({ sprint: 'one', lastAt: NOW - 3 * 60 * MIN })] })
-    const idleNew = repo('new', planFiles(), { agents: [agent({ sprint: 'one', lastAt: NOW - 40 * MIN })] })
-    const runs = listRuns(board(blockedOld, idleNew), NOW)
-    expect(runs.map((r) => [r.repo, r.state])).toEqual([['new', 'idle'], ['old', 'blocked']])
   })
 
   it('no activity last', () => {

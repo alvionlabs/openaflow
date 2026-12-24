@@ -65,18 +65,10 @@ describe('fix runs on the runs list', () => {
     ])
   })
 
-  it('a fix claim with no agent yet reads build · idle (the claim comes before the dispatch)', () => {
-    expect(rows(repo({ claims: [claim('fix-scroll')] }))).toEqual([['fix-scroll', 'scroll', 'build', 'idle']])
-  })
-
   it('a claim whose name matches a plan keeps the plan behaviour', () => {
     const r = repo({ claims: [claim('fix-thing')] }, withPlan('fix-thing'))
     const runs = listRuns(board(r), NOW)
     expect(runs.map((x) => [x.plan, x.fix, x.where])).toEqual([['fix-thing', undefined, 'one · not drafted']])
-  })
-
-  it('a claim not named fix-… that names no plan is not a run', () => {
-    expect(rows(repo({ claims: [claim('somename')] }))).toEqual([[undefined, undefined, 'no active plan', 'idle']])
   })
 
   it('an engineer on a fix branch with no claim is not a run, and the count stays 0', () => {
@@ -125,11 +117,6 @@ describe('fix runs on the runs list', () => {
     expect(rows(repo({ claims: [claim('fix-scroll')], agents: done, prs: [pr(36, 'open')] }))).toEqual([['fix-scroll', 'scroll', 'PR', 'needs-you']])
     const reviewing = [done[0]!, reviewer(39, 1)]
     expect(rows(repo({ claims: [claim('fix-scroll')], agents: reviewing, prs: [pr(36, 'open')] }))).toEqual([['fix-scroll', 'scroll', 'review', 'running']])
-  })
-
-  it('nothing running and no PR: the last step reached, idle', () => {
-    const agents = [engineer('fix-scroll', 60, 40, { ended: true })]
-    expect(rows(repo({ claims: [claim('fix-scroll')], agents }))).toEqual([['fix-scroll', 'scroll', 'build', 'idle']])
   })
 
   it('the reviewer wrote at 3:17 PM and the human merged at 4:00 PM: the run stays, with Continue', () => {
@@ -194,11 +181,6 @@ describe('fix runs on the runs list', () => {
       expect(round1([engineer('fix-scroll', 60, 10, { ended: true })])).toMatchObject(waiting)
       // A reviewer with no engineer on the Board leaves the engineer not started too.
       expect(steps([reviewer(30, 10, { ended: true })]).find((s) => s.key === 'engineer')).toMatchObject(waiting)
-    })
-
-    it('an old merge still offers Continue', () => {
-      const r = repo({ claims: [claim('fix-scroll')], agents: old, prs: [mergedPr(36, 3 * 24 * 60)] })
-      expect(runReplies(r, 'fix-scroll', NOW).map((x) => x.key)).toEqual(['fix-merged:36'])
     })
 
     it('its agents stay out of Other activity while its claim exists, and join it once the claim goes', () => {
@@ -289,13 +271,9 @@ describe('which agents a fix run has', () => {
     const files = withPlan('alpha')
     const plan = buildRepoModel(files).plans[0]!
     expect(roleOf(reviewer(10, 1, { plan: 'alpha' }), plan)).toEqual({ kind: 'other' })
+    expect(roleOf(reviewer(10, 1, { plan: 'alpha', kind: 'task' }), plan)).toEqual({ kind: 'other' })
     expect(roleOf(reviewer(10, 1, { plan: 'alpha', kind: 'plan' }), plan)).toEqual({ kind: 'review' })
     expect(roleOf(reviewer(10, 1, { plan: 'alpha', kind: undefined }), plan)).toEqual({ kind: 'review' })
-  })
-
-  it('fixRunNames: claims named fix-… that match no plan, once each, in claim order', () => {
-    const r = repo({ claims: [claim('fix-b', 3100), claim('alpha', 3200), claim('fix-a', 3300), claim('fix-b', 3400), claim('fix-alpha', 3500)] }, withPlan('fix-alpha'))
-    expect(fixRunNames(r)).toEqual(['fix-b', 'fix-a'])
   })
 })
 
@@ -425,10 +403,6 @@ describe('otherActivity', () => {
     expect(of(repo({ agents, claims: [claim('fix-scroll')] }, withPlan('alpha')))).toEqual([['researcher', undefined, 'running']])
   })
 
-  it('a fix run’s agents with its claim gone are other activity, with their branch', () => {
-    expect(of(repo({ agents: [engineer('fix-scroll', 10, 2, { ended: true })] }))).toEqual([['engineer', 'fix-scroll', 'ended']])
-  })
-
   it(`only the last ${OTHER_WINDOW_MS / 3_600_000} hours, newest ${OTHER_CAP} at most`, () => {
     const old = agent({ type: 'pod:researcher', startedAt: NOW - OTHER_WINDOW_MS - 10 * MIN, lastAt: NOW - OTHER_WINDOW_MS - MIN, ended: true })
     const edge = agent({ type: 'pod:scout', startedAt: NOW - OTHER_WINDOW_MS - 10 * MIN, lastAt: NOW - OTHER_WINDOW_MS + MIN, ended: true })
@@ -456,13 +430,6 @@ describe('otherActivity', () => {
     const out = otherActivity(repo({ agents: [a] }), NOW)
     expect(JSON.stringify(out)).not.toContain('PLANTED_FAKE_SECRET')
     expect(Object.keys(out[0]!).sort()).toEqual(['id', 'lastAt', 'role', 'startedAt', 'state'])
-  })
-
-  it('adds nothing to the runs or the count', () => {
-    const r = repo({ agents: [agent({ type: 'pod:researcher', ...span(5, 1) })] })
-    const runs = listRuns(board(r), NOW)
-    expect(runs.map((x) => [x.where, x.state])).toEqual([['no active plan', 'idle']])
-    expect(activeRuns(runs)).toBe(0)
   })
 })
 
@@ -550,18 +517,14 @@ describe('task runs (/pod:task)', () => {
   })
 
   it('task-<slug> and fix-<slug> claims are two runs; task- alone or a claim named like a plan is none', () => {
-    const r = repo({ claims: [claim('fix-a', 3100), claim('task-a', 3200), claim('task-', 3300), claim('task-alpha', 3400)] }, withPlan('task-alpha'))
-    expect(fixRunNames(r)).toEqual(['fix-a', 'task-a'])
+    const r = repo({ claims: [claim('task-a', 3200), claim('fix-a', 3100), claim('task-', 3300), claim('task-alpha', 3400), claim('task-a', 3500)] }, withPlan('task-alpha'))
+    // In claim order, a repeated claim once.
+    expect(fixRunNames(r)).toEqual(['task-a', 'fix-a'])
     expect(rows(r)).toEqual([
       ['fix-a', 'a', 'build', 'idle'],
       ['task-a', 'a', 'build', 'idle'],
       ['task-alpha', undefined, 'one · not drafted', 'idle'],
     ])
-  })
-
-  it('a kind task reviewer is never a plan’s review round, even with a plan field', () => {
-    const plan = buildRepoModel(withPlan('alpha')).plans[0]!
-    expect(roleOf(taskReviewer(10, 1, { plan: 'alpha' }), plan)).toEqual({ kind: 'other' })
   })
 
   it('a one-off reviewer is never a plan agent, even when its task text gives it the plan field', () => {

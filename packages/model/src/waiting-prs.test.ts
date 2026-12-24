@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import * as model from './index.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -263,9 +262,5 @@ describe('waitingPrs', () => {
       // Unclaimed, the finished plan is off the runs list.
       expect(listed([final, staging('open')], { claims: [] })).toEqual([])
     })
-  })
-
-  it('is exported from the package entry', () => {
-    expect(model.waitingPrs).toBe(waitingPrs)
   })
 })

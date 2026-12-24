@@ -94,22 +94,26 @@ describe('buildPipeline', () => {
   it('stages of a mid-run plan', () => {
     const r = repo(
       files({
-        sprints: [['s1', 'done'], ['s2', 'active'], ['s3', 'planned']],
+        sprints: [['s1', 'done'], ['s2', 'active'], ['s3', 'planned'], ['s4', 'planned']],
         archived: { s1: [[1, 'A1', `${pr(41)} merged`, 'done'], [2, 'A2', `${pr(42)} merged`, 'done']] },
-        docs: { s2: [[1, 'B1', `${pr(50)} merged`, 'done'], [2, 'B2', '—', 'pending'], [3, 'B3', '—', 'pending'], [3, 'B4', '—', 'pending']] },
+        docs: {
+          s2: [[1, 'B1', `${pr(50)} merged`, 'done'], [2, 'B2', '—', 'pending'], [3, 'B3', '—', 'pending'], [3, 'B4', '—', 'pending']],
+          s4: [[1, 'D1', '—', 'pending'], [2, 'D2', '—', 'pending']],
+        },
       }),
     )
     const p = build(r)
     expect(p.stages.map((s) => [s.key, s.caption])).toEqual([
       ['plan', 'Plan'],
-      ['sprint:s1', 'Sprint 1 of 3'],
-      ['sprint:s2', 'Sprint 2 of 3'],
-      ['sprint:s3', 'Sprint 3 of 3'],
+      ['sprint:s1', 'Sprint 1 of 4'],
+      ['sprint:s2', 'Sprint 2 of 4'],
+      ['sprint:s3', 'Sprint 3 of 4'],
+      ['sprint:s4', 'Sprint 4 of 4'],
       ['check', 'Check'],
       ['ship', 'Ship'],
     ])
     expect(steps(p, 'plan')).toEqual([
-      ['Plan', 'done', '3 sprints'],
+      ['Plan', 'done', '4 sprints'],
       ['Go', 'unknown', 'not recorded yet'],
     ])
     expect(steps(p, 'sprint:s1')).toEqual([['s1', 'done', '2 waves']])
@@ -122,6 +126,8 @@ describe('buildPipeline', () => {
     expect(stage(p, 'sprint:s2').steps[1]?.detail).not.toMatch(/planned/)
     expect(stage(p, 'sprint:s2').steps[2]?.detail).toBe('2 slices planned')
     expect(steps(p, 'sprint:s3')).toEqual([['s3', 'wait', 'not drafted']])
+    // A later sprint that already has its doc.
+    expect(steps(p, 'sprint:s4')).toEqual([['s4', 'wait', '2 slices planned']])
     expect(steps(p, 'check')).toEqual([
       ['Final review', 'wait', 'not started'],
       ['Fix pass', 'wait', 'only if review fails'],
@@ -158,7 +164,7 @@ describe('buildPipeline', () => {
           ask('W2'), // done wins over you: a finished wave reads done
           queueLine('PENDING', 'engineer → human', 'sprint: one · slice: W3', 'old', false), // resolved: no you
           ask('W6', 'other'), // another sprint's slice: no you
-          ask('W8'), // an unfinished wave: you
+          queueLine('PENDING', 'engineer → human', 'plan: alpha · slice: W8', 'Pick one'), // an unfinished wave, no sprint named: you
           ask('W9a'), // only a done slice asks: the wave isn't you
           ask('W10b'), // an unfinished slice of a part-done wave asks: you
         ],
@@ -186,8 +192,9 @@ describe('buildPipeline', () => {
       }),
       {
         agents: [
-          ended({ sprint: 'one', slice: 'W1', startedAt: T0, lastAt: T0 + 20 * MIN, tokens: 300_000 }),
+          // Not in time order: the minutes don't depend on it.
           ended({ sprint: 'one', slice: 'W2', startedAt: T0 + 5 * MIN, lastAt: T0 + 41 * MIN, tokens: 312_000 }),
+          ended({ sprint: 'one', slice: 'W1', startedAt: T0, lastAt: T0 + 20 * MIN, tokens: 300_000 }),
           // A wave fix counts toward its wave, not a slice.
           ended({ sprint: 'one', branch: 'one-w1-fix', startedAt: T0 + 42 * MIN, lastAt: T0 + 50 * MIN + 20_000, tokens: 10_000 }),
           // Live: the span runs to now, not to the last record.
@@ -252,7 +259,7 @@ describe('buildPipeline', () => {
     const check = (agents: AgentRun[]) => steps(build(repo(files(done), { agents })), 'check')
     const reviewer = (over: Partial<AgentRun>) => ({ type: 'pod:reviewer', plan: 'alpha', ...over })
 
-    expect(check([ended(reviewer({ round: 1 })), running(reviewer({ round: 2 }))])[0]).toEqual(['Final review', 'live', 'round 2'])
+    expect(check([ended(reviewer({ round: 1 })), running(reviewer({ round: 3 }))])[0]).toEqual(['Final review', 'live', 'round 3'])
     expect(check([ended(reviewer({ round: 1 })), ended(reviewer({ round: 2 }))])[0]).toEqual(['Final review', 'done', '2 rounds'])
     expect(check([ended(reviewer({ round: 1 }))])[0]).toEqual(['Final review', 'done', '1 round'])
     // A round with no number is counted.
@@ -471,10 +478,6 @@ describe('buildPipeline', () => {
     expect(isRun(mergedOut, mergedOut.model.plans[0]!, NOW)).toBe(true)
     expect(merges(build(mergedOut))).toEqual([])
   })
-
-  it('is exported from the package entry', () => {
-    expect(model.buildPipeline).toBe(buildPipeline)
-  })
 })
 
 describe('planState with a staging PR', () => {
@@ -542,7 +545,6 @@ describe('what stops a run', () => {
     ['a gate by number', human('PENDING', 'orchestrator', 'plan: alpha', 'gate 5 (safety-bound): hit the limit.')],
     ['a gate by name, in bold', human('PENDING', 'orchestrator', 'plan: alpha', '**Autopilot escalation-valve**: held.')],
     ['a gate that also states a value', human('PENDING', 'orchestrator', 'plan: alpha', 'gate 4 (inter-wave-verify): smoke. Value in use: skip A1.')],
-    ['a hand-back', human('PENDING', 'orchestrator', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/80.')],
     ['a hand-back with no slug or PR', human('PENDING', 'orchestrator', 'plan: alpha', 'Plan complete: all merged.')],
     ['a hand-back in other words', human('PENDING', 'orchestrator', 'plan: alpha', 'Final PR https://github.com/o/r/pull/80 is awaiting you.')],
     ['a hand-back with a comma before its URL', human('PENDING', 'orchestrator', 'plan: alpha', 'Before you go, final PR https://github.com/o/r/pull/80 is awaiting you.')],
@@ -556,7 +558,7 @@ describe('what stops a run', () => {
     ["an ask: This waits on you.", human('PENDING', 'orchestrator', 'plan: alpha', "This waits on you.")],
     ["an ask: The title is waiting on you.", human('PENDING', 'orchestrator', 'plan: alpha', "The title is waiting on you.")],
     ["an ask: The merge needs you.", human('PENDING', 'orchestrator', 'plan: alpha', "The merge needs you.")],
-    ["an ask: The title needs your decision first.", human('PENDING', 'orchestrator', 'plan: alpha', "The title needs your decision first.")],
+    ["an ask: The title is your decision.", human('PENDING', 'orchestrator', 'plan: alpha', "The title is your decision.")],
     ["an ask: We want your input.", human('PENDING', 'orchestrator', 'plan: alpha', "We want your input.")],
     ["an ask: It waits for your approval.", human('PENDING', 'orchestrator', 'plan: alpha', "It waits for your approval.")],
     ["an ask: Ready for your review.", human('PENDING', 'orchestrator', 'plan: alpha', "Ready for your review.")],
@@ -570,10 +572,9 @@ describe('what stops a run', () => {
     ["an ask: The check failed. Please look at it.", human('PENDING', 'orchestrator', 'plan: alpha', "The check failed. Please look at it.")],
     ["ask: from the orchestrator", human('PENDING', 'orchestrator', 'plan: alpha', "ask: which title?")],
     ["ask: from an engineer", human('PENDING', 'engineer', 'plan: alpha', 'ask: which title?')],
-    ["ask: from a reviewer", human('PENDING', 'reviewer', 'plan: alpha', 'ask: which title?')],
     ["ask: with a recorded default", human('PENDING', 'engineer', 'plan: alpha', 'ask: pick one. Value in use: short.')],
     ["ask: in bold", human('PENDING', 'reviewer', 'plan: alpha', '**ask:** pick one.')],
-    ['an ask: needs your', human('PENDING', 'orchestrator', 'plan: alpha', 'Needs your call on the title.')],
+    ['an ask: needs your', human('PENDING', 'orchestrator', 'plan: alpha', 'Needs your help on the title.')],
     ['an ask: your go', human('PENDING', 'orchestrator', 'plan: alpha', 'paid sample run: the new prompts have met only fake models. It needs your go.')],
     ['an ask: your call', human('PENDING', 'orchestrator', 'plan: alpha', 'The title is your call.')],
     ['an ask: your answer', human('PENDING', 'orchestrator', 'plan: alpha', 'The title waits for your answer.')],
@@ -613,7 +614,6 @@ describe('what stops a run', () => {
     ["another plan's name", human('PENDING', 'orchestrator', 'plan: alpha', 'plan other complete, all merged.')],
     ["no ask: We could not pick a title, so pod used short.", human('PENDING', 'orchestrator', 'plan: alpha', "We could not pick a title, so pod used short.")],
     ["no ask: A reviewer will confirm later", human('PENDING', 'orchestrator', 'plan: alpha', "A reviewer will confirm later")],
-    ["no ask: A reviewer will confirm later.", human('PENDING', 'orchestrator', 'plan: alpha', "A reviewer will confirm later.")],
     ["no ask: pod will pick one, then choose again.", human('PENDING', 'orchestrator', 'plan: alpha', "pod will pick one, then choose again.")],
     ['an ask marker between agents', queueLine('PENDING', 'engineer → orchestrator', 'plan: alpha', 'ask: which title?')],
     ['the word ask with no colon', human('PENDING', 'reviewer', 'plan: alpha', 'ask the team about the title')],

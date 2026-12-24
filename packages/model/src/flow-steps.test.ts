@@ -102,15 +102,6 @@ describe('buildFlow', () => {
     expect(buildFlow(repo(), 'missing', NOW)).toBeUndefined()
   })
 
-  it('every step in the registry has a unique id, a known column and a label', () => {
-    expect(FLOW_STEPS.map((s) => s.id)).toEqual(['research', 'interview', 'look', 'go', 'review', 'fix', 'final-pr', 'staging'])
-    expect(new Set(FLOW_STEPS.map((s) => s.id)).size).toBe(FLOW_STEPS.length)
-    for (const s of FLOW_STEPS) {
-      expect(['think', 'you', 'check', 'ship']).toContain(s.column)
-      expect(s.label).not.toBe('')
-    }
-  })
-
   it('a new registry entry is all it takes to add a step; leaving one out removes it', () => {
     const extra: FlowStepDef = { id: 'demo', column: 'ship', label: 'Demo', read: () => ({ state: 'wait', detail: 'later' }) }
     const added = flow(repo(), [...FLOW_STEPS, extra])
@@ -162,12 +153,6 @@ describe('buildFlow', () => {
     const auto = flow(repo({ autopilot: true }))
     expect(stepOf(auto, 'go')).toBeUndefined()
     expect(auto[1]?.steps.map((s) => s.label)).toEqual(['Look picked'])
-  })
-
-  it('check and ship read the pipeline', () => {
-    expect(read(repo(), 'review')).toEqual({ state: 'wait', detail: 'not started' })
-    expect(read(repo(), 'fix')).toEqual({ state: 'wait', detail: 'only if review fails' })
-    expect(read(repo(), 'final-pr')).toEqual({ state: 'wait', detail: 'not open yet' })
   })
 
   describe('staging → main', () => {

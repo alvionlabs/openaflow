@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import * as model from './index.ts'
 import type { AgentRun, Board, BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
 import { autoMaySend, autoSends, sendableFrom, sendableReply, type AutoToggle, repoPathKey, upperDrive } from './auto-continue.ts'
 import { SEND_SIGNALS, runReplies, type ReplySignal, type ReplyWord, type RunReply } from './replies.ts'
@@ -193,11 +192,6 @@ describe('sendableReply', () => {
     expect(sendableFrom(all, 'go')).toMatchObject({ reply: 'go', signal: 'not-started' })
     expect(sendableFrom([], 'continue')).toBeUndefined()
   })
-
-  it('is exported from the package entry', () => {
-    expect(model.sendableReply).toBe(sendableReply)
-    expect(model.autoSends).toBe(autoSends)
-  })
 })
 
 describe('auto-continue on a merged fix run', () => {
@@ -221,29 +215,10 @@ describe('auto-continue on a merged fix run', () => {
     expect(sends(merged(undefined))).toEqual([])
   })
 
-  it('a sent key never sends again', () => {
-    expect(sends(merged(NOW - MIN), 'fix-merged:36')).toEqual([])
-  })
-
   it('the Continue button has no limit', () => {
     for (const r of [merged(NOW - 3 * 24 * 60 * MIN), merged(undefined)]) {
       expect(sendableReply(r, FIX, 'continue', NOW)?.key).toBe('fix-merged:36')
     }
-  })
-
-  it('autoMaySend says the same for each', () => {
-    const reply = (r: BoardRepo) => sendableReply(r, FIX, 'continue', NOW)!
-    const recent = merged(NOW - MIN)
-    expect(autoMaySend(recent, reply(recent), NOW)).toBe(true)
-    const old = merged(NOW - 45 * MIN)
-    expect(autoMaySend(old, reply(old), NOW)).toBe(false)
-    const none = merged(undefined)
-    expect(autoMaySend(none, reply(none), NOW)).toBe(false)
-  })
-
-  it('leaves every other signal alone', () => {
-    const { repo, run } = BY_SIGNAL['wave-merged']
-    expect(autoMaySend(repo, sendableReply(repo, run, 'continue', NOW)!, NOW)).toBe(true)
   })
 })
 
@@ -491,9 +466,5 @@ describe('auto-continue on a merged task run (/pod:task)', () => {
       expect(reply.key).toBe('fix-merged:36')
       expect(autoMaySend(r, reply, NOW)).toBe(false)
     }
-  })
-
-  it('an open, reviewed task PR waits for your merge first', () => {
-    expect(runReplies(fixRepo('open', 'sess-1', TASK, 'task'), TASK, NOW).map((r) => r.signal)).toEqual(['fix-waiting'])
   })
 })

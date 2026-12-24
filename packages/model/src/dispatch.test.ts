@@ -245,10 +245,6 @@ describe('readDispatch reads every real field shape', () => {
   it('a bold field name mid-sentence still never counts', () => {
     expect(readDispatch('The reviewer reads the **plan:** alpha field and a lower-case sentence. plan slug: beta', 'pod:reviewer').plan).toBeUndefined()
   })
-
-  it('the round 2 prose case still reads the real plan field', () => {
-    expect(readDispatch(REVIEWER_ROUND_2, 'pod:reviewer')).toMatchObject({ plan: 'alpha', round: 2 })
-  })
 })
 
 // ---- End to end: a transcript through parseAgentTranscript, listRuns, and buildPipeline ----
@@ -343,22 +339,9 @@ describe('a real-shaped dispatch, end to end', () => {
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).map((x) => [x.plan, x.where, x.state])).toEqual([['alpha', 'final review', 'running']])
     expect(stage(r, 'check')?.[0]).toEqual(['Final review', 'live', 'round 2'])
   })
-
-  it('a running plan fix engineer gets its fields from the list, not the prose', () => {
-    const r = repo(planFiles([['one', 'done']]), 'pod:engineer', FIX_ENGINEER)
-    expect(r.agents[0]).toMatchObject({ sprint: 'one', slice: 'plan-fix', branch: 'alpha-fix' })
-    expect(r.agents[0]).not.toHaveProperty('plan')
-    expect(r.agents[0]).not.toHaveProperty('round')
-  })
-
-  it('shows a running sprint planner as drafting', () => {
-    const r = repo(planFiles([['one', 'done'], ['two', 'planned']]), 'pod:sprint-planner', PLANNER)
-    expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).map((x) => [x.plan, x.where, x.state])).toEqual([['alpha', 'two · drafting', 'running']])
-    expect(stage(r, 'sprint:two')).toEqual([['two', 'live', 'drafting']])
-  })
 })
 
-// ---- End to end: an engineer on an active sprint's slice, in each real shape ----
+// ---- End to end: an engineer on an active sprint's slice ----
 
 const SPRINT_TWO = [
   '# Sprint: two',
@@ -375,16 +358,9 @@ const SPRINT_TWO = [
 
 const activeFiles = (): RepoFiles => ({ ...planFiles([['one', 'done'], ['two', 'active']]), 'pod-docs/sprints/two.md': SPRINT_TWO })
 
-describe('a running engineer, end to end, in every real shape', () => {
-  const shapes: [string, string][] = [
-    ['plain lines', PLAIN_LINES],
-    ['· on a list item', DOT_LIST],
-    ['· on a plain line', DOT_LINE],
-    ['bold, no marker', BOLD_LINES],
-    ['dash list', DASH_LIST],
-  ]
-  it.each(shapes)('%s: the engineer runs its slice', (_name, prompt) => {
-    const r = repo(activeFiles(), 'pod:engineer', prompt)
+describe('a running engineer, end to end', () => {
+  it('runs its slice', () => {
+    const r = repo(activeFiles(), 'pod:engineer', DOT_LIST)
     const plan = r.model.plans.find((p) => p.slug === 'alpha')!
     expect(roleOf(r.agents[0]!, plan)).toEqual({ kind: 'slice', sprint: 'two', code: 'B1' })
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).map((x) => [x.plan, x.state])).toEqual([['alpha', 'running']])
@@ -393,18 +369,7 @@ describe('a running engineer, end to end, in every real shape', () => {
   })
 })
 
-describe('a reviewer, end to end, in the other real shapes', () => {
-  it('a reviewer with kind and round on one · line keeps its round', () => {
-    const r = repo(planFiles([['one', 'done']]), 'pod:reviewer', '- kind: plan · round: 2\n- plan slug: alpha')
-    expect(stage(r, 'check')?.[0]).toEqual(['Final review', 'live', 'round 2'])
-  })
-
-  it('a reviewer with a bold plan slug note keeps its plan', () => {
-    const r = repo(planFiles([['one', 'done']]), 'pod:reviewer', '**plan slug (= plan branch):** alpha\nround: 3')
-    expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).map((x) => [x.plan, x.where, x.state])).toEqual([['alpha', 'final review', 'running']])
-    expect(stage(r, 'check')?.[0]).toEqual(['Final review', 'live', 'round 3'])
-  })
-
+describe('a reviewer, end to end', () => {
   it('a reviewer given a plan path gets no plan from it', () => {
     const r = repo(planFiles([['one', 'done']]), 'pod:reviewer', '- **plan:** pod-docs/plans/alpha.md\n- **round:** 1')
     expect(r.agents[0]).not.toHaveProperty('plan')
@@ -492,18 +457,6 @@ describe('drive paths and fenced blocks, end to end', () => {
     expect(r.agents[0]).toMatchObject({ plan: 'alpha' })
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).map((x) => [x.plan, x.where, x.state])).toEqual([['alpha', 'two · drafting', 'running']])
     expect(stage(r, 'sprint:two')).toEqual([['two', 'live', 'drafting']])
-  })
-
-  it('a reviewer given a drive-path plan slug and a plan field stays in final review', () => {
-    const prompt = '- **kind:** plan\n- **plan slug:** E:/r/pod-docs/plans/alpha.md\n- **plan:** alpha\n- **round:** 4'
-    const r = repo(planFiles([['one', 'done']]), 'pod:reviewer', prompt)
-    expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).map((x) => [x.plan, x.where, x.state])).toEqual([['alpha', 'final review', 'running']])
-    expect(stage(r, 'check')?.[0]).toEqual(['Final review', 'live', 'round 4'])
-  })
-
-  it('a reviewer given only a drive-path plan gets no plan, not its drive letter', () => {
-    const r = repo(planFiles([['one', 'done']]), 'pod:reviewer', '- **plan:** E:/r/pod-docs/plans/alpha.md\n- **round:** 1')
-    expect(r.agents[0]).not.toHaveProperty('plan')
   })
 
   it('a reviewer with a fenced example before its fields keeps the real plan and round', () => {

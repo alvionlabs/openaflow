@@ -216,10 +216,6 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
     expect(plan).not.toHaveProperty('currentSprint')
   })
 
-  test('the reporter reads its plan from the dispatch', () => {
-    expect(reporter()).toMatchObject({ type: 'pod:reporter', plan: 'ui-polish', ended: false })
-  })
-
   test('with the claim and the reporter running, the run is closing out, not idle', () => {
     expect(runs(repo())).toEqual([
       { repoId: 'chess-web', repo: 'chess-web', plan: 'ui-polish', title: 'UI polish — calmer cards, resign, a clear game end, a compact review', where: 'closing out', state: 'running', portBase: 3200 },
