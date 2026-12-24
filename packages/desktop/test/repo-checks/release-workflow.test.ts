@@ -220,9 +220,12 @@ describe('release.yml', () => {
       expect(push.written).toBe(`tag=v${version}\n`)
     }, 90_000)
 
-    // The input and a dispatch's branch name are data: they fail the tag check and never run as a command.
-    test.concurrent('runs no input as a command', async () => {
-      const run = await runTagStep(job, { TAG: BAD, EVENT: 'workflow_dispatch', DISPATCH_TAG: BAD })
+    // The input, a dispatch's branch name, and a pushed tag are data: they fail the tag check and never run as a command.
+    test.concurrent.each([
+      { TAG: BAD, EVENT: 'workflow_dispatch', DISPATCH_TAG: BAD },
+      { TAG: BAD, EVENT: 'push', DISPATCH_TAG: '' },
+    ])('runs no input as a command: $EVENT', async (env) => {
+      const run = await runTagStep(job, env)
       expect(run.output).not.toMatch(RAN)
       expect(run.status, run.output).not.toBe(0)
       expect(run.written, run.output).toBe('')

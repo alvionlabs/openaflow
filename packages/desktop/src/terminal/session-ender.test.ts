@@ -461,6 +461,9 @@ describe.runIf(process.platform === 'linux')('real processes', () => {
 
   const gone = (pid: number) => readStat(proc, pid)?.startTime !== started.get(pid)
 
+  // A test that times out never reaches its own clean-up of the clock.
+  afterEach(() => vi.useRealTimers())
+
   test('real tree ends', async () => {
     const marker = randomUUID()
     leader = spawn(process.execPath, [join(dir, 'tree.mjs'), 'leader', join(dir, 'out.jsonl')], {

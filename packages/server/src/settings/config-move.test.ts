@@ -51,6 +51,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  // Here, not in a test: a test that times out never reaches its own `finally`.
+  vi.useRealTimers()
   await rm(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -165,19 +167,16 @@ describe('moveOldConfig', () => {
     await writeOld()
     const { fn } = failing((s) => s === join(from, 'auto-continue.json'), 'EBUSY')
     vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
-    try {
-      const at = Date.now()
-      let done = false
-      const moved = moveOldConfig({ from, to, copyFile: fn, ...io() }).finally(() => (done = true))
-      while (!done) {
-        await new Promise((r) => setImmediate(r))
-        if (vi.getTimerCount() > 0) await vi.advanceTimersToNextTimerAsync()
-      }
-      expect(await moved).toBe('failed')
-      expect(Date.now() - at).toBe(2000)
-    } finally {
-      vi.useRealTimers()
+    const at = Date.now()
+    let done = false
+    const moved = moveOldConfig({ from, to, copyFile: fn, ...io() }).finally(() => (done = true))
+    // The fake clock moves only here, so retries that never end stop at 10 s of it.
+    while (!done && Date.now() - at < 10_000) {
+      await new Promise((r) => setImmediate(r))
+      if (vi.getTimerCount() > 0) await vi.advanceTimersToNextTimerAsync()
     }
+    expect(Date.now() - at).toBe(2000)
+    expect(await moved).toBe('failed')
   })
 
   test('an unreadable resume log is skipped and logged, and the copy still succeeds', async () => {
