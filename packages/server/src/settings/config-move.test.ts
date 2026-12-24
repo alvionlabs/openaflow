@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { moveOldConfig } from './config-move.ts'
 
 /** A pid no process can have: the largest one `process.kill` takes. The pid of an ended child can be reused while the suite runs. */
@@ -51,6 +51,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  // Here, not in a test: a test that times out never reaches its own `finally`.
+  vi.useRealTimers()
   await rm(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -164,11 +166,17 @@ describe('moveOldConfig', () => {
   test('the default retries wait about 2 s in all before a busy needed file fails', async () => {
     await writeOld()
     const { fn } = failing((s) => s === join(from, 'auto-continue.json'), 'EBUSY')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
     const at = Date.now()
-    expect(await moveOldConfig({ from, to, copyFile: fn, ...io() })).toBe('failed')
-    const took = Date.now() - at
-    expect(took).toBeGreaterThanOrEqual(1500)
-    expect(took).toBeLessThan(4000)
+    let done = false
+    const moved = moveOldConfig({ from, to, copyFile: fn, ...io() }).finally(() => (done = true))
+    // The fake clock moves only here, so retries that never end stop at 10 s of it.
+    while (!done && Date.now() - at < 10_000) {
+      await new Promise((r) => setImmediate(r))
+      if (vi.getTimerCount() > 0) await vi.advanceTimersToNextTimerAsync()
+    }
+    expect(Date.now() - at).toBe(2000)
+    expect(await moved).toBe('failed')
   })
 
   test('an unreadable resume log is skipped and logged, and the copy still succeeds', async () => {

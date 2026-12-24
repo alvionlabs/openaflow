@@ -495,6 +495,13 @@ describe('view files', () => {
     expect(await readRepoFiles(repoDir)).toEqual({ 'pod-docs/design-drafts/a.png': '' })
   })
 
+  const sparse = async (rel: string, size: number) => {
+    await write(rel, '')
+    const handle = await open(join(repoDir, rel), 'r+')
+    await handle.truncate(size)
+    await handle.close()
+  }
+
   test('view file guards: size caps, 5 MB for .md, .html, .css, .js and 20 MB for images', async () => {
     // Every doc type, one byte over 5 MB and at exactly 5 MB, in each view folder.
     const expected: Record<string, string> = {}
@@ -502,13 +509,13 @@ describe('view files', () => {
       // `.HTML` gets its own names: on a case-insensitive disk `at-cap.HTML` is `at-cap.html`.
       for (const ext of ['.md', '.html', '.css', '.js', '.HTML']) {
         const tag = ext === '.HTML' ? '-upper' : ''
-        await write(`pod-docs/${folder}/over${tag}${ext}`, Buffer.alloc(MAX_DOC_BYTES + 1))
-        await write(`pod-docs/${folder}/at-cap${tag}${ext}`, Buffer.alloc(MAX_DOC_BYTES))
+        await sparse(`pod-docs/${folder}/over${tag}${ext}`, MAX_DOC_BYTES + 1)
+        await sparse(`pod-docs/${folder}/at-cap${tag}${ext}`, MAX_DOC_BYTES)
         expected[`pod-docs/${folder}/at-cap${tag}${ext}`] = ''
       }
     }
-    await write('pod-docs/design-drafts/at-cap.png', Buffer.alloc(MAX_VIEW_BYTES))
-    await write('pod-docs/design-drafts/over-cap.png', Buffer.alloc(MAX_VIEW_BYTES + 1))
+    await sparse('pod-docs/design-drafts/at-cap.png', MAX_VIEW_BYTES)
+    await sparse('pod-docs/design-drafts/over-cap.png', MAX_VIEW_BYTES + 1)
     await write('pod-docs/research/empty.html', '')
     expected['pod-docs/design-drafts/at-cap.png'] = ''
     expected['pod-docs/research/empty.html'] = ''

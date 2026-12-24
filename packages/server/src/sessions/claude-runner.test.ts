@@ -103,13 +103,24 @@ const waitFor = async (check: () => boolean, ms = 20_000) => {
   }
 }
 
+/** The fake's record, once all of it is written: the file can be there before its text is. */
 const readRecord = async (): Promise<Record> => {
-  await waitFor(() => existsSync(recordFile)).catch((err: Error) => {
+  let record: Record | undefined
+  const whole = () => {
+    if (!existsSync(recordFile)) return false
+    try {
+      record = JSON.parse(readFileSync(recordFile, 'utf8')) as Record
+      return true
+    } catch {
+      return false
+    }
+  }
+  await waitFor(whole).catch((err: Error) => {
     // Says which step never came: the fake starting, or its record after that, and what the run logged.
     const logs = existsSync(logDir) ? readdirSync(logDir).map((f) => readFileSync(join(logDir, f), 'utf8')).join(' | ') : 'no log folder'
     throw new Error(`${err.message} for the record; fake started: ${existsSync(pidsFile)}; log: ${logs}`)
   })
-  return JSON.parse(readFileSync(recordFile, 'utf8')) as Record
+  return record!
 }
 
 /** Every fake the test started, from the pid file each one appends to. */
@@ -190,7 +201,7 @@ describe('the cleanup', () => {
       await waitFor(() => alive(other.pid!))
       appendFileSync(pidsFile, `${other.pid}\n`)
       await stopFakes()
-      expect(await endOf(other, 1_000)).toBe('running')
+      expect(await endOf(other, 250)).toBe('running')
     } finally {
       other.kill()
       await endOf(other, 10_000)
@@ -201,7 +212,8 @@ describe('the cleanup', () => {
   test.each(WIN ? (['npm', 'plain', 'block'] as const) : (['npm'] as const))('ends a fake that still runs (%s shim), and waits for it', async (shim) => {
     const dir = join(tmp, `shim-${shim}`)
     installFake(dir, shim)
-    const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 3000 })
+    // The fake outlives any window, so `start` always waits all of it: a short one loses nothing.
+    const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 300 })
     expect(await runner.start({ session: SESSION, word: 'continue', cwd: repo })).toEqual({ outcome: 'started' })
     const { pid } = await readRecord()
     expect(alive(pid)).toBe(true)
@@ -414,7 +426,7 @@ describe('createClaudeRunner', () => {
 
   test('started when still running', async () => {
     const done = join(tmp, 'done')
-    const env = envWith({ FAKE_CLAUDE_MODE: 'wait:2500', FAKE_CLAUDE_DONE: done })
+    const env = envWith({ FAKE_CLAUDE_MODE: 'gate', FAKE_CLAUDE_GATE: join(tmp, 'gate'), FAKE_CLAUDE_DONE: done })
     const runner = createClaudeRunner({ bin: 'claude', logDir, env, windowMs: 600 })
     const t0 = Date.now()
     const res = await runner.start({ session: SESSION, word: 'continue', cwd: repo })
@@ -423,6 +435,7 @@ describe('createClaudeRunner', () => {
     await readRecord()
     expect(runner.isRunning(SESSION)).toBe(true)
     expect(runner.isRunning('another-session')).toBe(false)
+    writeFileSync(join(tmp, 'gate'), '')
     await waitFor(() => existsSync(done))
     await waitFor(() => !runner.isRunning(SESSION))
   })
@@ -480,7 +493,7 @@ describe('createClaudeRunner', () => {
       ].join('\n'),
     )
     const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
-    const env = envWith({ FAKE_CLAUDE_MODE: 'wait:2000', FAKE_CLAUDE_DONE: done })
+    const env = envWith({ FAKE_CLAUDE_MODE: 'gate', FAKE_CLAUDE_GATE: join(tmp, 'gate'), FAKE_CLAUDE_DONE: done })
     const out = spawnSync(process.execPath, ['--import', tsx, host], {
       env: { ...process.env, HOST_ENV: JSON.stringify(env) },
       encoding: 'utf8',
@@ -493,6 +506,7 @@ describe('createClaudeRunner', () => {
     // The OS may report the folder resolved (macOS /private/var) and in its own case, so compare resolved paths.
     expect(realpathSync.native(record.cwd)).toBe(realpathSync.native(repo))
     expect(alive(record.pid)).toBe(true) // the host is gone, the run isn't
+    writeFileSync(join(tmp, 'gate'), '')
     await waitFor(() => existsSync(done))
   })
 

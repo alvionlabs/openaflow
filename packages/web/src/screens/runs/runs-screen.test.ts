@@ -455,11 +455,12 @@ describe('sidebar', () => {
     expect(headerOf(html)).not.toMatch(/wave board/i)
   })
 
-  it('shows lost · retrying beside the title only while lost', () => {
+  it('shows retrying beside the logo only while lost', () => {
     const repo = chess([onlyQueue()])
     const lost = sideOf(render({ repo, stream: 'lost' }).html)
-    expect(text(lost)).toMatch(/^\s*OpenAFlow\s+lost · retrying\s+Runs/)
-    expect(statusesIn(lost)[0]).toEqual({ word: 'lost · retrying', tone: 's-bad' })
+    expect(lost).toMatch(/<svg[^>]*aria-label="OpenAFlow"/)
+    expect(text(lost)).toMatch(/^\s*retrying\s+Runs/)
+    expect(statusesIn(lost)[0]).toEqual({ word: 'retrying', tone: 's-bad' })
     expect(sideOf(render({ repo, stream: 'live' }).html)).not.toMatch(/retrying/)
   })
 

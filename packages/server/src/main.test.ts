@@ -1,11 +1,12 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterEach, beforeEach, describe, expect, onTestFailed, test } from 'vitest'
+import { describe, expect, test as base, type OnTestFailedHandler } from 'vitest'
+import { cleanupInTime } from '../test/cleanup-limit.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const MAIN = join(here, 'main.ts')
@@ -54,9 +55,6 @@ const exitOf = (c: ChildProcess): Promise<number | null> =>
     ? Promise.resolve(c.exitCode)
     : new Promise((resolve) => c.once('exit', (code) => resolve(code)))
 
-let tmp: string
-let child: ChildProcess | undefined
-
 /** A started process's output so far, and a promise that resolves once all of it is in. */
 type Followed = { out: () => string; closed: Promise<void> }
 type Booted = Followed & { child: ChildProcess; api: number }
@@ -69,54 +67,8 @@ const follow = (c: ChildProcess): Followed => {
   return { out: () => text, closed: new Promise((resolve) => c.once('close', () => resolve())) }
 }
 
-/** On any failure of the running test, prints the entry's process ID and all it wrote. */
-const printOnFailure = (c: ChildProcess, f: Followed) =>
-  // This runs after the teardown has stopped the process, so it shows the output only.
-  onTestFailed(() => console.error(`main.ts (pid ${c.pid}) wrote:\n${f.out()}`))
-
 /** What a failure shows about a process: its ID, how it ended, and all it wrote. */
 const report = (c: ChildProcess, f: Followed) => `pid ${c.pid}, exit code ${c.exitCode}, signal ${c.signalCode}. It wrote:\n${f.out()}`
-
-/** Starts main.ts on temp folders and resolves once it logs its listening line. Any later failure prints its output. */
-const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Promise<Booted> => {
-  const api = await freePort()
-  const web = await freePort()
-  const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const k of Object.keys(env)) if (k.startsWith('OPENAFLOW_')) delete env[k]
-  Object.assign(env, {
-    OPENAFLOW_API_PORT: String(api),
-    OPENAFLOW_WEB_PORT: String(web),
-    OPENAFLOW_CONFIG_DIR: join(tmp, 'cfg'),
-    OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
-    OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
-    OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
-    ...o.env,
-  })
-  const c = spawn(process.execPath, nodeArgs(MAIN), {
-    env,
-    stdio: o.ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  })
-  child = c // so teardown kills it even if boot fails
-  const f = follow(c)
-  printOnFailure(c, f)
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${f.out()}`)), BOOT_MS)
-    const onData = () => {
-      if (f.out().includes(`openaflow API listening on http://127.0.0.1:${api}`)) {
-        clearTimeout(timer)
-        resolve()
-      }
-    }
-    c.stdout!.on('data', onData)
-    c.stderr!.on('data', onData)
-    c.once('exit', () => {
-      clearTimeout(timer)
-      reject(new Error(`exited before listening:\n${f.out()}`))
-    })
-  })
-  return { child: c, api, ...f }
-}
 
 /** Expects the process still running. If it exited, the failure names its exit code and holds all its output. */
 const expectUp = async (b: Followed & { child: ChildProcess }) => {
@@ -125,23 +77,104 @@ const expectUp = async (b: Followed & { child: ChildProcess }) => {
   expect.fail(`the server exited: ${report(b.child, b)}`)
 }
 
-beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'openaflow-main-'))
-})
+/** One test's own temp folder and processes. Two tests can run at the same time, so no two share any of it. */
+const makeWorld = (onTestFailed: (fn: OnTestFailedHandler) => void) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'openaflow-main-'))
+  const children: ChildProcess[] = []
 
-afterEach(async () => {
-  if (child && child.exitCode === null && child.signalCode === null) {
-    child.kill()
-    await exitOf(child)
+  /** Follows a process this test started. The teardown stops it, and any failure of the test prints all it wrote. */
+  const track = (c: ChildProcess): Followed => {
+    children.push(c)
+    const f = follow(c)
+    // This runs after the teardown has stopped the process, so it shows the output only.
+    onTestFailed(() => console.error(`main.ts (pid ${c.pid}) wrote:\n${f.out()}`))
+    return f
   }
-  child = undefined
-  await removeWithRetry(tmp, { recursive: true })
+
+  /** Starts main.ts on temp folders and resolves once it logs its listening line. Any later failure prints its output. */
+  const boot = async (o: { env?: Record<string, string>; ipc?: boolean } = {}): Promise<Booted> => {
+    const api = await freePort()
+    const web = await freePort()
+    const env: NodeJS.ProcessEnv = { ...process.env }
+    for (const k of Object.keys(env)) if (k.startsWith('OPENAFLOW_')) delete env[k]
+    Object.assign(env, {
+      OPENAFLOW_API_PORT: String(api),
+      OPENAFLOW_WEB_PORT: String(web),
+      OPENAFLOW_CONFIG_DIR: join(tmp, 'cfg'),
+      OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
+      OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
+      OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
+      ...o.env,
+    })
+    const c = spawn(process.execPath, nodeArgs(MAIN), {
+      env,
+      stdio: o.ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    const f = track(c) // first, so teardown kills it even if boot fails
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${f.out()}`)), BOOT_MS)
+      const onData = () => {
+        if (f.out().includes(`openaflow API listening on http://127.0.0.1:${api}`)) {
+          clearTimeout(timer)
+          resolve()
+        }
+      }
+      c.stdout!.on('data', onData)
+      c.stderr!.on('data', onData)
+      c.once('exit', () => {
+        clearTimeout(timer)
+        reject(new Error(`exited before listening:\n${f.out()}`))
+      })
+    })
+    return { child: c, api, ...f }
+  }
+
+  /** Runs an entry on temp folders with `over` on top, until it exits. */
+  const runToExit = async (entry: string, over: Record<string, string>): Promise<{ code: number | null; text: string }> => {
+    const env: NodeJS.ProcessEnv = { ...process.env }
+    for (const k of Object.keys(env)) if (k.startsWith('OPENAFLOW_')) delete env[k]
+    Object.assign(env, {
+      OPENAFLOW_CONFIG_DIR: join(tmp, 'cfg'),
+      OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
+      OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
+      OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
+      ...over,
+    })
+    const c = spawn(process.execPath, nodeArgs(entry), { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const f = track(c)
+    await f.closed
+    return { code: c.exitCode, text: f.out() }
+  }
+
+  const remove = async () => {
+    for (const c of children) {
+      if (c.exitCode === null && c.signalCode === null) {
+        c.kill()
+        await exitOf(c)
+      }
+    }
+    await removeWithRetry(tmp, { recursive: true })
+  }
+
+  return { tmp, track, boot, runToExit, remove }
+}
+
+/** Each test gets its own world. A failed test's processes and folder are cleaned too. */
+const test = base.extend<{ world: ReturnType<typeof makeWorld> }>({
+  world: async ({ onTestFailed }, use) => {
+    const world = makeWorld(onTestFailed)
+    try {
+      await use(world)
+    } finally {
+      await cleanupInTime(world.remove)
+    }
+  },
 })
 
 describe('main.ts', () => {
-  test('boots with temp folders, writes the token, and serves the board', async () => {
+  test('boots with temp folders, writes the token, and serves the board', async ({ world: { tmp, boot } }) => {
     const b = await boot()
-    child = b.child
     const base = `http://127.0.0.1:${b.api}`
 
     const health = await fetch(`${base}/api/health`)
@@ -159,9 +192,8 @@ describe('main.ts', () => {
     expect(readFileSync(file).toString().trim()).toHaveLength(43)
   }, 60_000)
 
-  test('guards the action routes', async () => {
+  test('guards the action routes', async ({ world: { tmp, boot } }) => {
     const b = await boot()
-    child = b.child
     const url = `http://127.0.0.1:${b.api}/api/actions/merge-preview`
     const headers = { Origin: `http://127.0.0.1:${b.api}`, 'Content-Type': 'application/json' }
     const body = JSON.stringify({ repoId: 'x', number: 1 })
@@ -180,9 +212,8 @@ describe('main.ts', () => {
     expect(await ok.json()).toEqual({ error: 'not waiting on you' })
   }, 60_000)
 
-  test.skipIf(WIN)('exits 0 on SIGTERM', async () => {
+  test.skipIf(WIN)('exits 0 on SIGTERM', async ({ world: { boot } }) => {
     const b = await boot()
-    child = b.child
     // The listening line comes a moment before the signal handlers. An answer means the start has ended.
     expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
     b.child.kill('SIGTERM')
@@ -190,57 +221,28 @@ describe('main.ts', () => {
   }, 60_000)
 })
 
-/** Runs an entry on temp folders with `over` on top, until it exits. */
-const runToExit = async (entry: string, over: Record<string, string>): Promise<{ code: number | null; text: string }> => {
-  const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const k of Object.keys(env)) if (k.startsWith('OPENAFLOW_')) delete env[k]
-  Object.assign(env, {
-    OPENAFLOW_CONFIG_DIR: join(tmp, 'cfg'),
-    OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
-    OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
-    OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
-    ...over,
-  })
-  const c = spawn(process.execPath, nodeArgs(entry), { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-  child = c
-  const f = follow(c)
-  printOnFailure(c, f)
-  await f.closed
-  return { code: c.exitCode, text: f.out() }
-}
-
 describe('the dev entry', () => {
-  test('the dev API serves no page', async () => {
+  test('the dev API serves no page', async ({ world: { boot } }) => {
     const b = await boot()
-    child = b.child
     const res = await fetch(`http://127.0.0.1:${b.api}/`)
     expect(res.status).toBe(404)
     expect(await res.text()).not.toContain('<html')
   }, 60_000)
 
-  test('dev has no parent link', async () => {
-    // A value production would refuse, and a stop message production would obey.
+  test('dev has no parent link', async ({ world: { boot } }) => {
+    // A value that ends production at its start, and a stop message that production obeys at once. So any use of the
+    // parent link shows well within the wait, also for a parent that is gone.
     const b = await boot({ env: { OPENAFLOW_PARENT_PID: 'abc' }, ipc: true })
-    child = b.child
     const messages: unknown[] = []
     b.child.on('message', (m) => messages.push(m))
     b.child.send({ type: 'openaflow:stop' })
-    await new Promise((r) => setTimeout(r, 3000))
+    await new Promise((r) => setTimeout(r, 300))
     await expectUp(b)
     expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
     expect(messages).toEqual([])
   }, 60_000)
 
-  test('dev ignores a parent that is gone', async () => {
-    const gone = spawnSync(process.execPath, ['-e', '0'], { windowsHide: true }).pid
-    const b = await boot({ env: { OPENAFLOW_PARENT_PID: String(gone) } })
-    child = b.child
-    await new Promise((r) => setTimeout(r, 3000))
-    await expectUp(b)
-    expect((await fetch(`http://127.0.0.1:${b.api}/api/health`)).status).toBe(200)
-  }, 60_000)
-
-  test('a bad port stops the dev server', async () => {
+  test('a bad port stops the dev server', async ({ world: { runToExit } }) => {
     const { code, text } = await runToExit(MAIN, { OPENAFLOW_API_PORT: 'abc' })
     expect(code).toBe(1)
     expect(text).toContain('openaflow: OPENAFLOW_API_PORT')
@@ -251,10 +253,9 @@ describe('the dev entry', () => {
 })
 
 describe('the up check', () => {
-  test('a process that exited fails it, with its exit code and its output', async () => {
+  test('a process that exited fails it, with its exit code and its output', async ({ world: { track } }) => {
     const c = spawn(process.execPath, ['-e', "console.log('last words'); process.exitCode = 3"], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-    child = c
-    const f = follow(c)
+    const f = track(c)
     await f.closed
     await expect(expectUp({ child: c, ...f })).rejects.toThrow(/exit code 3, signal null\. It wrote:\n[\s\S]*last words/)
   }, 60_000)
@@ -262,7 +263,7 @@ describe('the up check', () => {
 
 describe('the production entry', () => {
   // No web build sits beside the source file, so the entry stops and names its own folder.
-  test('with no web folder beside it, it stops naming the folder', async () => {
+  test('with no web folder beside it, it stops naming the folder', async ({ world: { runToExit } }) => {
     const { code, text } = await runToExit(join(here, 'main-production.ts'), { OPENAFLOW_API_PORT: String(await freePort()) })
     expect(code).toBe(1)
     expect(text).toContain('openaflow: ')

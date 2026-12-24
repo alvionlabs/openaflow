@@ -109,11 +109,17 @@ describe('electron-builder config', () => {
     expect((c.publish as { provider?: string }).provider).toBe('github')
   })
 
+  test('the Linux window and its .desktop file share one name', () => {
+    expect((manifest() as Manifest & { desktopName?: string }).desktopName).toBe('openaflow.desktop')
+    expect(config({ platform: 'linux' }).linux?.syncDesktopName).toBe(true)
+  })
+
   test('package target per platform', () => {
     expect(packageTarget('win32')).toEqual({ platform: 'win32', target: 'nsis' })
     expect(packageTarget('linux')).toEqual({ platform: 'linux', target: 'AppImage' })
     // Each target is the one the config names for that system.
     expect(config({ platform: 'win32' }).win?.target).toEqual([{ target: packageTarget('win32').target, arch: ['x64'] }])
+    expect(config({ platform: 'linux' }).linux?.icon).toBe('build/icons')
     expect(config({ platform: 'linux' }).linux?.target).toEqual([{ target: packageTarget('linux').target, arch: ['x64'] }])
     for (const other of ['darwin', 'freebsd', 'aix'] as const) {
       expect(() => packageTarget(other), other).toThrow(new RegExp(`Windows and Linux only, not ${other}`))
