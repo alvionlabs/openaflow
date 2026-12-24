@@ -217,7 +217,7 @@ const RAN = new Set<StepState>(['done', 'live', 'you', 'blocked'])
 /**
  * The flow's path. The main path runs through every step but the optional ones, in order (a fix run's
  * Engineer → Round 1 → Round 2 → PR, the real order of events): down inside a column, across to a later
- * one. An optional step is a dashed detour from its review step into it and on to the next main step.
+ * one. An optional step is a detour of optional edges from its review step into it and on to the next main step.
  * Walked (drawn in the text color): the main path up to and into the current step (all of it when none is
  * current; only up to the review step while the fix pass runs); a detour only once its step ran.
  */
