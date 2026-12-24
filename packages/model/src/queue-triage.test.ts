@@ -158,11 +158,6 @@ describe('done entries', () => {
     const merged = repo([pr(21, 'merged')])
     expect(doneReason(merged, entry(merged, GATE7_OLD))).toBe('staging PR #21 merged')
   })
-
-  it('an entry that matches no rule is not done', () => {
-    const r = repo([pr(21, 'merged')])
-    for (const line of [DECISION, PLAIN]) expect(doneReason(r, entry(r, line)), line).toBeUndefined()
-  })
 })
 
 describe('value in use', () => {
@@ -190,7 +185,8 @@ describe('value in use', () => {
 
 describe('triage', () => {
   it('done wins over a value in use', () => {
-    const r = repo()
+    // A merged PR settles neither of the last two: they are no gate and no hand-back.
+    const r = repo([pr(21, 'merged')])
     expect(triage(r, entry(r, DONE_WITH_VALUE))).toEqual({ done: 'plan old is archived' })
     expect(triage(r, entry(r, DECISION))).toEqual({ keep: 'white' })
     expect(triage(r, entry(r, PLAIN))).toEqual({})
