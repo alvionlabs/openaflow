@@ -53,10 +53,8 @@ You also get a built-in Claude Code terminal, and alerts when a run needs you, a
 
 You choose who merges the waves:
 
-- **You do.** pod stops after each wave, so you can look at the PR and merge it.
-- **Autopilot does.** pod merges each wave and stops when something looks risky.
-
-The final PR to `main` is always yours to merge.
+- **You do.** pod stops after each wave, so you can look at the PR and merge it. You merge the final PR too.
+- **Autopilot does.** pod merges each wave for you, and stops when something looks risky.
 
 For more, see the [pod documentation](https://github.com/iamphduc/claude-pod#readme).
 
