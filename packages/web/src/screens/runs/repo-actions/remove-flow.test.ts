@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
-import { REMOVE_ERRORS, confirmView, createRemoveFlow, hashAfterRemove, moreName, navigateAfterRemove, removeTarget, repoOfRun, type Post, type RemoveState, type RemoveTarget } from './remove-flow.ts'
+import { INITIAL, REMOVE_ERRORS, confirmView, createRemoveFlow, hashAfterRemove, moreName, navigateAfterRemove, reduce, removeTarget, repoOfRun, type Post, type RemoveEvent, type RemoveState, type RemoveTarget } from './remove-flow.ts'
 
 const A: RemoveTarget = { repoId: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', alsoClaimed: false, runs: 2, returnTo: 'run-menu-trigger' }
 const B: RemoveTarget = { repoId: 'rb', name: 'beta-repo', path: 'C:/code/beta-repo', alsoClaimed: false, runs: 1, returnTo: 'run-menu-trigger' }
@@ -96,14 +96,19 @@ describe('remove flow', () => {
     expect(t.removed).toEqual([A])
   })
 
-  it('a reply for a confirm that was closed and opened again is dropped', async () => {
-    const t = setup()
-    t.flow.open(A)
-    t.flow.remove()
-    await t.answer(0, refused('config unwritable', 500))
-    t.flow.cancel()
-    t.flow.open(B)
-    expect(t.flow.state()).toMatchObject({ kind: 'confirm', target: B })
+  it('a reply for a confirm that was closed and opened again is dropped', () => {
+    // The flow gets one reply per request, so the late second one goes straight to the reducer.
+    const late: RemoveEvent = { type: 'removed', seq: 1, reply: ok }
+    const steps = (s: RemoveState, ...events: RemoveEvent[]) => events.reduce(reduce, s)
+    const refusal: RemoveEvent = { type: 'removed', seq: 1, reply: refused('config unwritable', 500) }
+    const again = steps(INITIAL, { type: 'open', target: A }, { type: 'remove' }, refusal, { type: 'cancel' }, { type: 'open', target: B })
+    expect(again).toMatchObject({ kind: 'confirm', target: B })
+    expect(reduce(again, late)).toBe(again)
+    // Also once B's own remove runs: only the reply to that request ends it.
+    const removing = steps(again, { type: 'remove' })
+    expect(removing).toMatchObject({ kind: 'removing', seq: 2, target: B })
+    expect(reduce(removing, late)).toBe(removing)
+    expect(reduce(removing, { ...late, seq: 2 }).kind).toBe('idle')
   })
 })
 
