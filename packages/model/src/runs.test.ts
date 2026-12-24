@@ -115,6 +115,8 @@ describe('listRuns', () => {
     expect(stateOf(repo('r', planFiles({ queue: [engineerBlocked] })))).toEqual(['idle'])
     // A BLOCKED from an engineer to you stops the run, but doesn't halt the plan.
     expect(stateOf(repo('r', planFiles({ queue: [queueLine('BLOCKED', 'engineer → human', 'plan: alpha', 'stuck')] })))).toEqual(['needs-you'])
+    // A NOTE to you stops nothing, also when it names an open slice.
+    expect(stateOf(repo('r', planFiles({ queue: [queueLine('NOTE', 'engineer → human', 'plan: alpha · slice: B1', 'FYI')] })))).toEqual(['idle'])
     // A resolved halt is nothing.
     expect(stateOf(repo('r', planFiles({ queue: [queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'old halt', false)] })))).toEqual(['idle'])
 

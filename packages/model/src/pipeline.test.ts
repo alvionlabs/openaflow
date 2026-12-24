@@ -94,22 +94,26 @@ describe('buildPipeline', () => {
   it('stages of a mid-run plan', () => {
     const r = repo(
       files({
-        sprints: [['s1', 'done'], ['s2', 'active'], ['s3', 'planned']],
+        sprints: [['s1', 'done'], ['s2', 'active'], ['s3', 'planned'], ['s4', 'planned']],
         archived: { s1: [[1, 'A1', `${pr(41)} merged`, 'done'], [2, 'A2', `${pr(42)} merged`, 'done']] },
-        docs: { s2: [[1, 'B1', `${pr(50)} merged`, 'done'], [2, 'B2', '—', 'pending'], [3, 'B3', '—', 'pending'], [3, 'B4', '—', 'pending']] },
+        docs: {
+          s2: [[1, 'B1', `${pr(50)} merged`, 'done'], [2, 'B2', '—', 'pending'], [3, 'B3', '—', 'pending'], [3, 'B4', '—', 'pending']],
+          s4: [[1, 'D1', '—', 'pending'], [2, 'D2', '—', 'pending']],
+        },
       }),
     )
     const p = build(r)
     expect(p.stages.map((s) => [s.key, s.caption])).toEqual([
       ['plan', 'Plan'],
-      ['sprint:s1', 'Sprint 1 of 3'],
-      ['sprint:s2', 'Sprint 2 of 3'],
-      ['sprint:s3', 'Sprint 3 of 3'],
+      ['sprint:s1', 'Sprint 1 of 4'],
+      ['sprint:s2', 'Sprint 2 of 4'],
+      ['sprint:s3', 'Sprint 3 of 4'],
+      ['sprint:s4', 'Sprint 4 of 4'],
       ['check', 'Check'],
       ['ship', 'Ship'],
     ])
     expect(steps(p, 'plan')).toEqual([
-      ['Plan', 'done', '3 sprints'],
+      ['Plan', 'done', '4 sprints'],
       ['Go', 'unknown', 'not recorded yet'],
     ])
     expect(steps(p, 'sprint:s1')).toEqual([['s1', 'done', '2 waves']])
@@ -122,6 +126,8 @@ describe('buildPipeline', () => {
     expect(stage(p, 'sprint:s2').steps[1]?.detail).not.toMatch(/planned/)
     expect(stage(p, 'sprint:s2').steps[2]?.detail).toBe('2 slices planned')
     expect(steps(p, 'sprint:s3')).toEqual([['s3', 'wait', 'not drafted']])
+    // A later sprint that already has its doc.
+    expect(steps(p, 'sprint:s4')).toEqual([['s4', 'wait', '2 slices planned']])
     expect(steps(p, 'check')).toEqual([
       ['Final review', 'wait', 'not started'],
       ['Fix pass', 'wait', 'only if review fails'],
@@ -158,7 +164,7 @@ describe('buildPipeline', () => {
           ask('W2'), // done wins over you: a finished wave reads done
           queueLine('PENDING', 'engineer → human', 'sprint: one · slice: W3', 'old', false), // resolved: no you
           ask('W6', 'other'), // another sprint's slice: no you
-          ask('W8'), // an unfinished wave: you
+          queueLine('PENDING', 'engineer → human', 'plan: alpha · slice: W8', 'Pick one'), // an unfinished wave, no sprint named: you
           ask('W9a'), // only a done slice asks: the wave isn't you
           ask('W10b'), // an unfinished slice of a part-done wave asks: you
         ],
@@ -186,8 +192,9 @@ describe('buildPipeline', () => {
       }),
       {
         agents: [
-          ended({ sprint: 'one', slice: 'W1', startedAt: T0, lastAt: T0 + 20 * MIN, tokens: 300_000 }),
+          // Not in time order: the minutes don't depend on it.
           ended({ sprint: 'one', slice: 'W2', startedAt: T0 + 5 * MIN, lastAt: T0 + 41 * MIN, tokens: 312_000 }),
+          ended({ sprint: 'one', slice: 'W1', startedAt: T0, lastAt: T0 + 20 * MIN, tokens: 300_000 }),
           // A wave fix counts toward its wave, not a slice.
           ended({ sprint: 'one', branch: 'one-w1-fix', startedAt: T0 + 42 * MIN, lastAt: T0 + 50 * MIN + 20_000, tokens: 10_000 }),
           // Live: the span runs to now, not to the last record.
