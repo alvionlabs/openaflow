@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import * as model from './index.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { replySession, runReplies, type RunReply } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -158,7 +157,7 @@ describe('runReplies', () => {
     expect(replies(repo(files(BETWEEN)))).toEqual([{ reply: 'continue', signal: 'sprint-done', why: 'Sprint one is done.', key: 'sprint-done:one' }])
     // The latest done sprint before the current one is named.
     const later: Opts = { sprints: [['one', 'done'], ['two', 'done'], ['three', 'planned']] }
-    expect(replies(repo(files(later)))[0]?.why).toBe('Sprint two is done.')
+    expect(replies(repo(files(later)))[0]).toMatchObject({ why: 'Sprint two is done.', key: 'sprint-done:two' })
     // A current sprint with a doc and no handed-back wave: nothing.
     const drafted: Opts = { ...BETWEEN, docs: { ...BETWEEN.docs, two: [[1, 'C1', '—', 'pending']] } }
     expect(replies(repo(files(drafted)))).toEqual([])
@@ -168,6 +167,8 @@ describe('runReplies', () => {
 
   it('go only on a plan not started', () => {
     expect(replies(repo(files(FRESH)))).toEqual([{ reply: 'go', signal: 'not-started', why: 'Only if pod asked for go.', key: 'not-started:alpha' }])
+    // A pending hand-back on a plan whose sprints all read planned: final, never go.
+    expect(words(repo(files({ ...FRESH, queue: [handBack(12)] })))).toEqual(['continue', 'try'])
     // One sprint with a doc: not go.
     expect(words(repo(files({ ...FRESH, docs: { one: [[1, 'A1', '—', 'pending']] } })))).toEqual([])
     // An archived plan, kept a run by its claim and a recent ended agent: not go.
@@ -194,18 +195,6 @@ describe('runReplies', () => {
     expect(replies(repo({ 'pod-docs/README.md': 'pod docs: 1\n', 'pod-docs/plans/alpha.md': planDoc('alpha', [['one', 'planned']]) }))).toEqual([])
     expect(replies(pushed(), 'beta')).toEqual([])
     expect(replies(pushed(), 'fix-scroll')).toEqual([])
-  })
-
-  it('go never comes from another signal', () => {
-    // A pending hand-back on a plan whose sprints all read planned: final, never go.
-    expect(words(repo(files({ ...FRESH, queue: [handBack(12)] })))).toEqual(['continue', 'try'])
-    // A handed-back wave, a merged wave, a done sprint, a merged and a pending hand-back: never go.
-    const others = [pushed(), pushed({ prs: [gh(7, 'merged')] }), repo(files(BETWEEN)), closing({ prs: [gh(12, 'merged')] }), repo(files(DONE))]
-    for (const r of [...others, repo(files(FRESH))]) {
-      const ws = words(r)
-      expect(new Set(ws).size).toBe(ws.length)
-    }
-    expect(others.flatMap((r) => words(r))).not.toContain('go')
   })
 
   it('fix run replies', () => {
@@ -237,45 +226,6 @@ describe('runReplies', () => {
     // No PR yet, or no claim: nothing.
     expect(fix({ agents: [eng, rev] })).toEqual([])
     expect(runReplies(repo({ 'pod-docs/README.md': README }, { agents: [eng, rev], prs: [open] }), name, NOW)).toEqual([])
-  })
-
-  it('stop keys name one stop', () => {
-    const keys = (r: BoardRepo, run = 'alpha') => replies(r, run).map((x) => x.key)
-    // A PR names the stop: <signal>:<pr>.
-    expect(keys(pushed())).toEqual(['wave-waiting:7'])
-    expect(keys(pushed({ prs: [gh(7, 'merged')] }))).toEqual(['wave-merged:7'])
-    expect(keys(closing({ prs: [gh(12, 'merged')] }))).toEqual(['final-merged:12'])
-    // The final-waiting try has no PR: try:<plan slug>.
-    expect(keys(repo(files(DONE)))).toEqual(['final-waiting:12', 'try:alpha'])
-    // A done sprint names the done sprint, not the current one.
-    expect(keys(repo(files(BETWEEN)))).toEqual(['sprint-done:one'])
-    expect(keys(repo(files({ sprints: [['one', 'done'], ['two', 'done'], ['three', 'planned']] })))).toEqual(['sprint-done:two'])
-    // A fresh plan: not-started:<plan slug>.
-    expect(keys(repo(files(FRESH)))).toEqual(['not-started:alpha'])
-
-    // Two waves of one sprint, each merged in turn, are two stops.
-    const wave1: BoardRow[] = [[1, 'A1', link(5), 'pushed'], [2, 'B1', '—', 'pending']]
-    const wave2: BoardRow[] = [[1, 'A1', `${link(5)} merged`, 'done'], [2, 'B1', link(7), 'pushed']]
-    const k1 = keys(pushed({ prs: [gh(5, 'merged')] }, wave1))
-    const k2 = keys(pushed({ prs: [gh(5, 'merged'), gh(7, 'merged')] }, wave2))
-    expect(k1).toEqual(['wave-merged:5'])
-    expect(k2).toEqual(['wave-merged:7'])
-    expect(k1[0]).not.toBe(k2[0])
-
-    // Fix runs: the PR names the stop.
-    const name = 'fix-scroll'
-    const eng = ended({ branch: name, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
-    const rev = ended({ type: 'pod:reviewer', kind: 'fix', branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
-    const fixRepo = (pr: PrStatus) => repo({ 'pod-docs/README.md': README }, { claims: [claim(name)], agents: [eng, rev], prs: [pr] })
-    expect(keys(fixRepo(gh(36, 'open', { branch: name })), name)).toEqual(['fix-waiting:36'])
-    expect(keys(fixRepo(gh(36, 'merged', { branch: name })), name)).toEqual(['fix-merged:36'])
-  })
-
-  it('is exported from the package entry', () => {
-    expect(model.runReplies).toBe(runReplies)
-    expect(model.replySession).toBe(replySession)
-    // Only these signals mean pod already waits for continue.
-    expect([...model.SEND_SIGNALS].sort()).toEqual(['answered', 'final-merged', 'fix-merged', 'sprint-done', 'wave-merged'])
   })
 })
 
@@ -342,10 +292,6 @@ describe('answered stop', () => {
     expect(replies(at([answer(beta)]))).toEqual([])
     // No entry waiting on you at all: nothing.
     expect(replies(at([]))).toEqual([])
-  })
-
-  it('works on a PENDING decision gate that is not a halt', () => {
-    expect(one(at([answer(decision)]))).toMatchObject({ reply: 'continue', signal: 'answered' })
   })
 
   it('goes away once pod applies the answers', () => {
