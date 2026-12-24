@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
-import { hashFor, moveAfterRemoval, SETTINGS_HASH, type View } from '../../selection.ts'
+import { hashFor, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
 import { Status } from '../../components/Status.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { onTabRequest } from '../../open-tab.ts'
-import { returnFocus } from '../../components/dialog-focus.ts'
 import { Logo } from '../../theme/Logo.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
@@ -25,29 +24,12 @@ import { LogTab } from './log/LogTab.tsx'
 import { NextStepCard } from './flow/NextStepCard.tsx'
 import { WorkflowContext } from './sessions/NewSessionForm.tsx'
 import { focusOnArrival } from './header/open-focus.ts'
-import {
-  INITIAL as FORGET_IDLE,
-  createForgetFlow,
-  forgetTarget,
-  forgetView,
-  hashAfterForget,
-  navigateAfterForget,
-  type ForgetState,
-} from './repo-actions/forget-flow.ts'
+import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
-import {
-  INITIAL as REMOVE_IDLE,
-  confirmView as removeView,
-  createRemoveFlow,
-  hashAfterRemove,
-  moreButtonId,
-  navigateAfterRemove,
-  removeTarget,
-  repoOfRun,
-  type RemoveState,
-} from './repo-actions/remove-flow.ts'
+import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
+import { useRemovalConfirm } from './repo-actions/use-removal-confirm.ts'
 import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
@@ -155,11 +137,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
 
-  // Remove repo, from the header's ⋯ or a sidebar card's ⋯: both open the one confirm dialog.
-  // After a removal the page moves on when the open run's repo left.
-  const [removeState, setRemoveState] = useState<RemoveState>(REMOVE_IDLE)
-  const latest = useRef({ planFallback, navigate, selected, view, agent, onSettings: settings !== undefined })
-  latest.current = { planFallback, navigate, selected, view, agent, onSettings: settings !== undefined }
+  const latest = useRef({ selected, view, agent })
+  latest.current = { selected, view, agent }
   const shownKey = useRef(runKey)
   shownKey.current = runKey
   // Open terminal and a started New session ask for the Terminal tab. It is stored, not applied to this row only: the
@@ -178,74 +157,15 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     [],
   )
   useEffect(() => setFocusAsk((ask) => (keepFocusAsk(ask, runKey) ? ask : undefined)), [runKey])
-  const removeFlow = useMemo(
-    () =>
-      createRemoveFlow(setRemoveState, (target, after) => {
-        // `after` was planned when Remove was pressed: the new Board may have reached the page first, and
-        // the user may have opened another run meanwhile, which stays.
-        const go = moveAfterRemoval(navigateAfterRemove(latest.current.selected, target, after), latest.current.onSettings)
-        if (go !== undefined) latest.current.navigate?.(go)
-        latest.current.planFallback?.(undefined)
-      }),
-    [],
-  )
-  useEffect(() => removeFlow.cancel(), [runKey, removeFlow])
-  // A failed or cancelled remove leaves no fallback behind.
-  useEffect(() => {
-    if (removeState.kind !== 'removing') latest.current.planFallback?.(undefined)
-  }, [removeState.kind])
-  /** Remove pressed: plan where the page goes from the runs and the selection now, before the Board changes. */
-  const pressRemove = () => {
-    if (removeState.kind !== 'confirm' && removeState.kind !== 'error') return
-    const after = hashAfterRemove(runs, selected, removeState.target)
-    planFallback?.(after)
-    removeFlow.remove(after)
-  }
   const repos = board?.repos ?? []
   const workflow = board?.workflow
   const workflowContext = useMemo(() => ({ repos, ...(workflow ? { workflow } : {}) }), [board])
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
 
-  // Forget this run, from the header's ⋯ only, when forgetCheck allows it. The dialog keeps the target taken at open.
-  const [forgetState, setForgetState] = useState<ForgetState>(FORGET_IDLE)
-  const forgetFlow = useMemo(
-    () =>
-      createForgetFlow(setForgetState, (target, after) => {
-        const go = moveAfterRemoval(navigateAfterForget(latest.current.selected, target, after), latest.current.onSettings)
-        if (go !== undefined) latest.current.navigate?.(go)
-        latest.current.planFallback?.(undefined)
-      }),
-    [],
-  )
-  // A run change cancels: when the new Board comes first, the page has already moved to the planned run.
-  useEffect(() => forgetFlow.cancel(), [runKey, forgetFlow])
-  useEffect(() => {
-    if (forgetState.kind !== 'forgetting') latest.current.planFallback?.(undefined)
-  }, [forgetState.kind])
-  const pressForget = () => {
-    if (forgetState.kind !== 'confirm' && forgetState.kind !== 'error') return
-    const after = hashAfterForget(runs, selected, forgetState.target)
-    planFallback?.(after)
-    forgetFlow.forget(after)
-  }
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
-  // One confirm dialog on the screen: at most one of the two is open, since the dialog makes the page inert.
-  const removing = removeView(removeState)
-  const forgetting = forgetView(forgetState)
-  const dialog = removing
-    ? { key: 'remove', view: removing, onConfirm: pressRemove, onCancel: () => removeFlow.cancel() }
-    : forgetting
-      ? { key: 'forget', view: forgetting, onConfirm: pressForget, onCancel: () => forgetFlow.cancel() }
-      : undefined
-  // The dialog sends focus to its ⋯ button; when that left with its card, focus falls to the header's ⋯.
-  const dialogOpen = dialog !== undefined
-  const wasOpen = useRef(false)
-  useEffect(() => {
-    if (wasOpen.current && !dialogOpen) setTimeout(() => returnFocus(MENU_TRIGGER_ID, document), 0)
-    wasOpen.current = dialogOpen
-  }, [dialogOpen])
+  const removal = useRemovalConfirm({ runs, selected, onSettings: settings !== undefined, planFallback, navigate })
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
   // another run since the press.
@@ -288,8 +208,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       key={runKey}
       portBase={selected?.portBase}
       newSession={repo}
-      {...(toForget ? { forget: { onPick: () => forgetFlow.open(toForget) } } : {})}
-      {...(toRemove ? { remove: { onPick: () => removeFlow.open(toRemove) } } : {})}
+      {...(toForget ? { forget: { onPick: () => removal.openForget(toForget) } } : {})}
+      {...(toRemove ? { remove: { onPick: () => removal.openRemove(toRemove) } } : {})}
     />
   )
   // Auto-continue (plan and fix runs), in the header's progress row. Keyed by run, so a failed save's message stays
@@ -323,7 +243,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             removable={(r) => sideTarget(r) !== undefined}
             onRemove={(r) => {
               const t = sideTarget(r)
-              if (t) removeFlow.open(t)
+              if (t) removal.openRemove(t)
             }}
             auto={(r) => switchView(r, board)?.on === true}
           />
@@ -446,7 +366,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
           </MainColumn>
         )}
       </div>
-      {dialog && <ConfirmDialog key={dialog.key} {...dialog.view} onConfirm={dialog.onConfirm} onCancel={dialog.onCancel} />}
+      {removal.dialog && <ConfirmDialog key={removal.dialog.key} {...removal.dialog.view} onConfirm={removal.dialog.onConfirm} onCancel={removal.dialog.onCancel} />}
       {quitting !== undefined && <QuitOverlay count={quitting} />}
       {picking && <AddRepoDialog repoPaths={board?.repos.map((r) => r.path) ?? []} onClose={closePicker} />}
     </div>

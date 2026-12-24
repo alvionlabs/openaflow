@@ -40,7 +40,7 @@ OpenAFlow (repo `alvionlabs/openaflow`) is a local web app that shows every pod 
   - `files/`: the Files tab (a plan run's files, grouped).
   - `terminal/`: the Terminal tab and its xterm view.
   - `sessions/`: New session (the dialog, the form, and its flow), Resume and Dismiss on the Terminal tab's stop bar, and the `workflow missing` words.
-  - `repo-actions/`: Add repo, Merge, Remove repo, Forget, and Auto-continue with Continue and Go (`resume-flow`).
+  - `repo-actions/`: Add repo, Merge, Remove repo, Forget (`useRemovalConfirm` runs the last two and their one confirm dialog), and Auto-continue with Continue and Go (`resume-flow`).
 
 - `pty-host` (packages/pty-host) — `@openaflow/pty-host`: the terminal host, run by the desktop app in a second `utilityProcess`. It owns each pty (`node-pty`, pinned to `1.2.0-beta.18`) and a headless xterm buffer per session, and talks to the main process by message (`src/protocol.ts`, which the desktop package imports as `@openaflow/pty-host/protocol`). Its one workspace import is `@openaflow/model`, for `PAGE_BEAT_MS` alone (a devDependency, because the bundle inlines what it uses); `test/one-page-beat.test.ts` at the repo root parses every package's `src/`, `scripts/`, and `test/` with `oxc-parser` (oxlint's parser, a root devDependency) and fails on a second binding of `PAGE_BEAT_MS`, or on a file that does not parse. `pnpm build` bundles it into `dist/pty-host.cjs`, with xterm inside and `node-pty` outside, because node-pty loads its native binary from its own folder. It never imports `electron`. See `pod-docs/feature-details/terminal-host.md`.
 
