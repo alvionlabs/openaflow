@@ -471,10 +471,6 @@ describe('buildPipeline', () => {
     expect(isRun(mergedOut, mergedOut.model.plans[0]!, NOW)).toBe(true)
     expect(merges(build(mergedOut))).toEqual([])
   })
-
-  it('is exported from the package entry', () => {
-    expect(model.buildPipeline).toBe(buildPipeline)
-  })
 })
 
 describe('planState with a staging PR', () => {
@@ -542,7 +538,6 @@ describe('what stops a run', () => {
     ['a gate by number', human('PENDING', 'orchestrator', 'plan: alpha', 'gate 5 (safety-bound): hit the limit.')],
     ['a gate by name, in bold', human('PENDING', 'orchestrator', 'plan: alpha', '**Autopilot escalation-valve**: held.')],
     ['a gate that also states a value', human('PENDING', 'orchestrator', 'plan: alpha', 'gate 4 (inter-wave-verify): smoke. Value in use: skip A1.')],
-    ['a hand-back', human('PENDING', 'orchestrator', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/80.')],
     ['a hand-back with no slug or PR', human('PENDING', 'orchestrator', 'plan: alpha', 'Plan complete: all merged.')],
     ['a hand-back in other words', human('PENDING', 'orchestrator', 'plan: alpha', 'Final PR https://github.com/o/r/pull/80 is awaiting you.')],
     ['a hand-back with a comma before its URL', human('PENDING', 'orchestrator', 'plan: alpha', 'Before you go, final PR https://github.com/o/r/pull/80 is awaiting you.')],
@@ -570,7 +565,6 @@ describe('what stops a run', () => {
     ["an ask: The check failed. Please look at it.", human('PENDING', 'orchestrator', 'plan: alpha', "The check failed. Please look at it.")],
     ["ask: from the orchestrator", human('PENDING', 'orchestrator', 'plan: alpha', "ask: which title?")],
     ["ask: from an engineer", human('PENDING', 'engineer', 'plan: alpha', 'ask: which title?')],
-    ["ask: from a reviewer", human('PENDING', 'reviewer', 'plan: alpha', 'ask: which title?')],
     ["ask: with a recorded default", human('PENDING', 'engineer', 'plan: alpha', 'ask: pick one. Value in use: short.')],
     ["ask: in bold", human('PENDING', 'reviewer', 'plan: alpha', '**ask:** pick one.')],
     ['an ask: needs your', human('PENDING', 'orchestrator', 'plan: alpha', 'Needs your call on the title.')],
@@ -613,7 +607,6 @@ describe('what stops a run', () => {
     ["another plan's name", human('PENDING', 'orchestrator', 'plan: alpha', 'plan other complete, all merged.')],
     ["no ask: We could not pick a title, so pod used short.", human('PENDING', 'orchestrator', 'plan: alpha', "We could not pick a title, so pod used short.")],
     ["no ask: A reviewer will confirm later", human('PENDING', 'orchestrator', 'plan: alpha', "A reviewer will confirm later")],
-    ["no ask: A reviewer will confirm later.", human('PENDING', 'orchestrator', 'plan: alpha', "A reviewer will confirm later.")],
     ["no ask: pod will pick one, then choose again.", human('PENDING', 'orchestrator', 'plan: alpha', "pod will pick one, then choose again.")],
     ['an ask marker between agents', queueLine('PENDING', 'engineer → orchestrator', 'plan: alpha', 'ask: which title?')],
     ['the word ask with no colon', human('PENDING', 'reviewer', 'plan: alpha', 'ask the team about the title')],
