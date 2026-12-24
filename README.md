@@ -1,9 +1,8 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-white.svg">
-    <img src="docs/brand/logo.svg" alt="OpenAFlow" width="320">
-  </picture>
-</h1>
+<p align="center">
+  <img src="docs/brand/app-icon.svg" alt="" width="96" height="96">
+</p>
+
+<h1 align="center">OpenAFlow</h1>
 
 <p align="center">The desktop app for running teams of Claude Code agents.</p>
 

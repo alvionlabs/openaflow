@@ -85,6 +85,6 @@ describe('the brand', () => {
 
   test('the page title and the sidebar say OpenAFlow', () => {
     expect(readFileSync(join(ROOT, 'packages/web/index.html'), 'utf8')).toContain('<title>OpenAFlow</title>')
-    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toMatch(/^<h1[^>]*>[\s\S]*?<img [^>]*alt="OpenAFlow"[\s\S]*?<\/h1>/)
+    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toMatch(/<h1[^>]*>OpenAFlow<\/h1>/)
   })
 })
