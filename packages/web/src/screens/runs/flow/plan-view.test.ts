@@ -179,14 +179,15 @@ describe('plan view', () => {
     const repo = chess(() => {}, {
       agents: [
         agent('late', NOW - 2 * H, { plan: 'sparring-ladder' }),
-        agent('early', NOW - 50 * H, { sprint: 'ladder' }),
+        // Before the autopilot stamp, 2 days ago, so only this agent can give the time.
+        agent('early', NOW - 75 * H, { sprint: 'ladder' }),
         // No start time: passed over.
         agent('untimed', undefined, { plan: 'sparring-ladder' }),
         // Another plan's agent never counts.
         agent('other', NOW - 900 * H, { plan: 'board-feel' }),
       ],
     })
-    expect(runHeader(runOf(repo, 'sparring-ladder'), repo, NOW)?.meta).toBe('chess-web · Plan · started 2 days ago')
+    expect(runHeader(runOf(repo, 'sparring-ladder'), repo, NOW)?.meta).toBe('chess-web · Plan · started 3 days ago')
   })
 
   describe('run header: started falls back from the agents to the stamp to the Generated date', () => {
@@ -251,13 +252,6 @@ describe('plan view', () => {
 
     it('no agent, no stamp, and no Generated date: no started part', () => {
       expect(meta(chess(noStamp()))).toBe('chess-web · Plan')
-    })
-
-    it('the Board passes its window through runHeader; missing means 30 days', () => {
-      const repo = chess(() => {}, { agents: [agent('a', NOW - 10 * D)] })
-      expect(meta(repo)).toBe('chess-web · Plan · started 10 days ago')
-      // A 10-day window puts that start at the edge: the same start, as a date.
-      expect(meta(repo, 10)).toBe(`chess-web · Plan · started ${dayOf(NOW - 10 * D)}`)
     })
   })
 

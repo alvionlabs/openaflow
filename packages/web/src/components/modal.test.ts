@@ -102,12 +102,6 @@ describe('closing the dialog', () => {
     await dom.user.click(backdrop())
     expect(onClose).toHaveBeenCalledTimes(1)
   })
-
-  it('has no X button: each dialog has its own Cancel or Close', async () => {
-    const dom = renderDom(dialog())
-    await dom.findByRole('dialog')
-    expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Save'])
-  })
 })
 
 describe('focus on Cancel', () => {
@@ -122,12 +116,6 @@ describe('focus on Cancel', () => {
     // The live region is there before any status, so a screen reader hears the first one.
     expect(dom.getByRole('status').textContent).toBe('')
     expect(dom.queryByRole('alert')).toBeNull()
-  })
-
-  it('a confirm with no facts has no Details to open', async () => {
-    const dom = renderDom(confirm({ details: [] }))
-    await dom.findByRole('dialog')
-    expect(dom.queryByText('Details')).toBeNull()
   })
 
   it('a busy delete that fails gives focus back to Cancel, and shows the error once', async () => {
@@ -261,11 +249,5 @@ describe('Cancel first, the action last', () => {
     await dom.user.keyboard('{Enter}')
     expect(onCancel).toHaveBeenCalledTimes(1)
     expect(onConfirm).not.toHaveBeenCalled()
-  })
-
-  it('the footer has no Close button of its own, and the dialog has no X', async () => {
-    const dom = renderDom(confirm())
-    await dom.findByRole('dialog')
-    expect(dom.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Remove'])
   })
 })

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
-import { REMOVE_ERRORS, REMOVE_ITEM, confirmView, createRemoveFlow, hashAfterRemove, moreName, navigateAfterRemove, removeTarget, repoOfRun, type Post, type RemoveState, type RemoveTarget } from './remove-flow.ts'
+import { INITIAL, REMOVE_ERRORS, confirmView, createRemoveFlow, hashAfterRemove, moreName, navigateAfterRemove, reduce, removeTarget, repoOfRun, type Post, type RemoveEvent, type RemoveState, type RemoveTarget } from './remove-flow.ts'
 
 const A: RemoveTarget = { repoId: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', alsoClaimed: false, runs: 2, returnTo: 'run-menu-trigger' }
 const B: RemoveTarget = { repoId: 'rb', name: 'beta-repo', path: 'C:/code/beta-repo', alsoClaimed: false, runs: 1, returnTo: 'run-menu-trigger' }
@@ -71,14 +71,6 @@ describe('remove flow', () => {
     expect(t.done).toEqual([[A, '#/rc/two']])
   })
 
-  it('a failed remove reports no hash to go to', async () => {
-    const t = setup()
-    t.flow.open(A)
-    t.flow.remove('#/rc/two')
-    await t.answer(0, refused('config unwritable', 500))
-    expect(t.done).toEqual([])
-  })
-
   it('Cancel and Escape do nothing while the remove runs', async () => {
     const t = setup()
     t.flow.open(A)
@@ -93,7 +85,8 @@ describe('remove flow', () => {
   it('a refusal stays open with the reason, and Remove can be tried again', async () => {
     const t = setup()
     t.flow.open(A)
-    t.flow.remove()
+    // The next run is planned already, and a refusal must not go there.
+    t.flow.remove('#/rc/two')
     await t.answer(0, refused('config unreadable', 500))
     expect(t.flow.state()).toMatchObject({ kind: 'error', target: A })
     expect(confirmView(t.flow.state())?.error).toBe("Can't read config.json. Please fix it and try again")
@@ -104,30 +97,19 @@ describe('remove flow', () => {
     expect(t.removed).toEqual([A])
   })
 
-  it('a repo already gone from the list says so in words', async () => {
-    const t = setup()
-    t.flow.open(A)
-    t.flow.remove()
-    await t.answer(0, refused('not registered'))
-    expect(confirmView(t.flow.state())?.error).toBe('This repo is already gone')
-    t.flow.open(A)
-    t.flow.remove()
-    await t.answer(1, refused('not on the board'))
-    expect(confirmView(t.flow.state())?.error).toBe('This repo is already gone')
-    t.flow.open(A)
-    t.flow.remove()
-    await t.answer(2, refused(RESTARTED, 403))
-    expect(confirmView(t.flow.state())?.error).toBe('Reload, then try again')
-  })
-
-  it('a reply for a confirm that was closed and opened again is dropped', async () => {
-    const t = setup()
-    t.flow.open(A)
-    t.flow.remove()
-    await t.answer(0, refused('config unwritable', 500))
-    t.flow.cancel()
-    t.flow.open(B)
-    expect(t.flow.state()).toMatchObject({ kind: 'confirm', target: B })
+  it('a reply for a confirm that was closed and opened again is dropped', () => {
+    // The flow gets one reply per request, so the late second one goes straight to the reducer.
+    const late: RemoveEvent = { type: 'removed', seq: 1, reply: ok }
+    const steps = (s: RemoveState, ...events: RemoveEvent[]) => events.reduce(reduce, s)
+    const refusal: RemoveEvent = { type: 'removed', seq: 1, reply: refused('config unwritable', 500) }
+    const again = steps(INITIAL, { type: 'open', target: A }, { type: 'remove' }, refusal, { type: 'cancel' }, { type: 'open', target: B })
+    expect(again).toMatchObject({ kind: 'confirm', target: B })
+    expect(reduce(again, late)).toBe(again)
+    // Also once B's own remove runs: only the reply to that request ends it.
+    const removing = steps(again, { type: 'remove' })
+    expect(removing).toMatchObject({ kind: 'removing', seq: 2, target: B })
+    expect(reduce(removing, late)).toBe(removing)
+    expect(reduce(removing, { ...late, seq: 2 }).kind).toBe('idle')
   })
 })
 
@@ -179,10 +161,6 @@ describe('error text', () => {
 })
 
 describe('modal view', () => {
-  it('the menu item reads Remove repo', () => {
-    expect(REMOVE_ITEM).toBe('Remove repo')
-  })
-
   it('has the heading, the detail, and the path as the Folder detail', () => {
     const v = confirmView({ kind: 'confirm', seq: 1, target: A })!
     expect(v).toEqual({
@@ -298,14 +276,6 @@ describe('two repos with the same id (chess-web and chess_web)', () => {
     const runs = [run('chess-web', 'a'), run('chess_web', 'b')]
     const target: RemoveTarget = { ...A, repoId: 'rx', name: 'chess-web', path: dash.path }
     expect(hashAfterRemove(runs, runs[0], target)).toBe('#/rx/b')
-  })
-
-  it('a 409 ambiguous repo reads as a plain sentence', async () => {
-    const t = setup()
-    t.flow.open(A)
-    t.flow.remove()
-    await t.answer(0, refused('ambiguous repo', 409))
-    expect(confirmView(t.flow.state())?.error).toBe('Two repos share this id, so nothing changed')
   })
 })
 

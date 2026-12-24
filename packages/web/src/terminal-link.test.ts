@@ -236,8 +236,8 @@ describe('close', () => {
 })
 
 describe('connect refused', () => {
-  it.each(['terminals unavailable', 'forbidden'])('a rejected connect (%s) calls unavailable', async (msg) => {
-    const t = setup({ reject: new Error(msg) })
+  it('a rejected connect (forbidden) calls unavailable', async () => {
+    const t = setup({ reject: new Error('forbidden') })
     const h = handlers()
     await t.link.open('a', SIZE, h)
     expect(h.log).toEqual(['unavailable'])

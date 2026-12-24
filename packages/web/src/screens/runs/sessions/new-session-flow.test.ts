@@ -18,7 +18,6 @@ import {
   createNewSessionFlow,
   createTypedLines,
   skillItems,
-  textLabel,
   type NewSessionInput,
   type NewSessionState,
 } from './new-session-flow.ts'
@@ -164,6 +163,7 @@ describe('new session flow', () => {
       [fail(409, 'too many sessions'), 'Ten sessions are open. End one, then try again'],
       [fail(409, 'claude not found'), "Can't find Claude Code on this computer"],
       [fail(409, 'no terminal host'), "The terminals aren't running. Restart the app and try again"],
+      [fail(409, 'workflow missing'), "The app doesn't have this repo's workflow. Please reinstall it"],
       [fail(404, 'not a repo'), "This repo isn't on the board anymore"],
       [fail(502, 'start failed: spawn EACCES'), "The session didn't start. Please try again"],
       [fail(504, 'terminals unavailable'), "The terminals didn't answer. Please try again"],
@@ -218,12 +218,6 @@ describe('new session flow', () => {
     await plain.reply(ok())
     expect(plain.typed.line(session())).toBeUndefined()
     vi.useRealTimers()
-  })
-
-  it('the form words', () => {
-    expect(textLabel('plan')).toBe('What to build')
-    expect(textLabel('idea')).toBe('What to build')
-    expect(textLabel('plain')).toBe('Message (optional)')
   })
 
   it('wrapper errors offer settings', async () => {
@@ -540,14 +534,6 @@ describe('new session flow', () => {
     s.flow.start(input())
     expect(s.flow.state().kind).toBe('starting')
     warn.mockRestore()
-    vi.useRealTimers()
-  })
-
-  it('start errors for the workflow', async () => {
-    const t = setup()
-    t.flow.start(input())
-    await t.reply(fail(409, 'workflow missing'))
-    expect(t.flow.state()).toEqual({ kind: 'idle', error: "The app doesn't have this repo's workflow. Please reinstall it" })
     vi.useRealTimers()
   })
 })

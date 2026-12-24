@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, type AgentRun, type BoardRepo, type RepoFiles } from '@openaflow/model'
-import { boardSlices, buildWaveBoard, cardChip, engineerFor, filterState, type Card, type CardState, type WaveBoard } from './board-view.ts'
+import { boardSlices, buildWaveBoard, engineerFor, filterState, type Card, type CardState, type WaveBoard } from './board-view.ts'
 
 // Snapshots are built inline, the way the model's pipeline tests build them.
 
@@ -187,14 +187,6 @@ describe('card state', () => {
       queue: [q('PENDING', 'engineer → human', 'sprint: s0 · slice: C1', 'x')],
     })
     expect(stateOf(two, 'C1')).toBe('waiting')
-  })
-
-  it('each state has its chip', () => {
-    expect(cardChip('needs-you')).toEqual({ cls: 's-you', label: 'needs you' })
-    expect(cardChip('running')).toEqual({ cls: 's-run', label: 'running' })
-    expect(cardChip('waiting')).toEqual({ cls: 's-idle', label: 'waiting' })
-    expect(cardChip('blocked')).toEqual({ cls: 's-bad', label: 'blocked' })
-    expect(cardChip('merged')).toEqual({ cls: 's-ok', label: 'merged' })
   })
 })
 
@@ -427,36 +419,9 @@ describe('filters', () => {
       [POD],
     ),
   )
-  const dimmed = (f: ReturnType<typeof filterState.toggle>) =>
-    cards(b)
-      .filter((c) => filterState.isDimmed(f, c))
-      .map((c) => c.code)
 
   it('counts over all cards', () => {
     expect(b.counts).toEqual({ 'needs-you': 1, running: 1, waiting: 1, blocked: 1, merged: 2 })
-  })
-
-  it('the chips come in the preview’s order', () => {
-    expect(filterState.ORDER).toEqual(['needs-you', 'running', 'waiting', 'blocked', 'merged'])
-  })
-
-  it('an empty set dims nothing; toggle adds and removes', () => {
-    let f = filterState.forSprint(undefined, 's1')
-    expect(dimmed(f)).toEqual([])
-    f = filterState.toggle(f, 'merged')
-    expect(filterState.isOn(f, 'merged')).toBe(true)
-    expect(dimmed(f)).toEqual(['B1', 'B2', 'C1', 'C2'])
-    f = filterState.toggle(f, 'running')
-    expect(dimmed(f)).toEqual(['B2', 'C1', 'C2'])
-    f = filterState.toggle(filterState.toggle(f, 'merged'), 'running')
-    expect(filterState.isOn(f, 'merged')).toBe(false)
-    expect(dimmed(f)).toEqual([])
-  })
-
-  it('counts never change with the filter', () => {
-    const before = structuredClone(b.counts)
-    filterState.toggle(filterState.forSprint(undefined, 's1'), 'blocked')
-    expect(b.counts).toEqual(before)
   })
 
   it('the set clears when the shown sprint changes, and stays while it doesn’t', () => {

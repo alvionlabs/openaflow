@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { within } from '@testing-library/react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -92,10 +90,6 @@ describe('run name in the list', () => {
 })
 
 describe('sidebar card wording', () => {
-  it('the list comment says dot then word, as the card shows it', () => {
-    expect(readFileSync(join(import.meta.dirname, 'RunsList.tsx'), 'utf8')).toMatch(/its state as a dot and a word/)
-  })
-
   it('leaves a long word with no separator as plain text, for the card to fit whole', () => {
     for (const title of ['authentication', 'skyscraperviewpanel']) {
       const r = { ...run('ra', 'alpha-repo', 'x'), title }

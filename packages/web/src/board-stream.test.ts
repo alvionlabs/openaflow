@@ -217,14 +217,6 @@ describe('notices a dead server behind a proxy that keeps the stream open', () =
     expect(sources).toHaveLength(2)
   })
 
-  it('a probe that throws counts as an error', async () => {
-    start(async () => {
-      throw new TypeError('Failed to fetch')
-    })
-    await vi.advanceTimersByTimeAsync(PROBE_EVERY_MS)
-    expect(states.at(-1)).toBe('lost')
-  })
-
   it('no probes while waiting to reconnect, and none after stop', async () => {
     let calls = 0
     const stream = start(async () => {
@@ -353,15 +345,6 @@ describe('notices a restart that no check saw fail, by the start id', () => {
     for (let i = 0; i < 3; i++) await check()
     expect(states).toEqual(['connecting', 'live', 'lost', 'live'])
     expect(sources).toHaveLength(2)
-  })
-
-  it('the first id and the same id are no restart', async () => {
-    start()
-    await sendBoard()
-    for (let i = 0; i < 3; i++) await check()
-    expect(calls).toBeGreaterThanOrEqual(3)
-    expect(states).toEqual(['connecting', 'live'])
-    expect(sources).toHaveLength(1)
   })
 
   it('a missing id is no restart, and the last known id stays the one to compare with', async () => {

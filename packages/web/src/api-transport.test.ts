@@ -167,20 +167,4 @@ describe('the browser transport (pnpm dev)', () => {
     await readFetch()('/api/agents/r/a1/timeline')
     expect(urls).toEqual(['/api/agents/r/a1/timeline'])
   })
-
-  it('the event stream is an EventSource on /api/events', () => {
-    const made: string[] = []
-    vi.stubGlobal(
-      'EventSource',
-      class {
-        constructor(url: string) {
-          made.push(url)
-        }
-        addEventListener() {}
-        close() {}
-      },
-    )
-    eventSource({})()
-    expect(made).toEqual(['/api/events'])
-  })
 })

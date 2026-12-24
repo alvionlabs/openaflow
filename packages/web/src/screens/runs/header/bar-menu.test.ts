@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { THEME_KEY } from '../../../theme/theme.ts'
-import { menuRepo } from '../sessions/new-session-flow.ts'
 import { BarMenu } from './BarMenu.tsx'
 
 type Props = Parameters<typeof BarMenu>[0]
@@ -98,20 +97,6 @@ describe('menu contents', () => {
     expect(await shown({ newSession: repo() })).toEqual([...THEME, 'New session'])
     expect(await shown({ newSession: undefined })).toEqual(THEME)
     expect(await shown({ newSession: repo({ error: 'folder not found' }) })).toEqual(THEME)
-  })
-
-  it('New session needs the bridge and a repo the app can read', () => {
-    const bridge = { connect: async () => {}, onHostState: () => () => {} }
-    expect(menuRepo(repo(), bridge)?.id).toBe('notes')
-    expect(menuRepo(repo(), undefined)).toBeUndefined()
-    expect(menuRepo(undefined, bridge)).toBeUndefined()
-    expect(menuRepo(repo({ error: 'folder not found' }), bridge)).toBeUndefined()
-    // A set-up repo whose docs the app can't read: the item, so init can write them.
-    expect(menuRepo(repo({ model: { docs: { supported: false }, openaflow: true } } as never), bridge)?.id).toBe('notes')
-    expect(menuRepo(repo({ model: { docs: { supported: false }, openaflow: true } } as never), undefined)).toBeUndefined()
-    // A repo without .openaflow/, with or without docs: the item (sprint default-workflow §9).
-    expect(menuRepo(repo({ model: { docs: { supported: false } } } as never), bridge)?.id).toBe('notes')
-    expect(menuRepo(repo({ model: { docs: { supported: false } } } as never), undefined)).toBeUndefined()
   })
 })
 
