@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import type { TerminalBridge, TerminalHostRead, TerminalHostState } from '../../../desktop-bridge.ts'
-import { BANNER_NOTE, BANNER_TITLE, overlayView, overlayWords, shownAfter, watchBanner, watchOverlay } from './host-banner.ts'
+import { overlayView, shownAfter, watchBanner, watchOverlay } from './host-banner.ts'
 
 /** A fake shell bridge: `emit` plays a host state event, `read` settles the load-time read. */
 function fake(read?: () => Promise<TerminalHostRead>) {
@@ -22,11 +22,6 @@ function fake(read?: () => Promise<TerminalHostRead>) {
 const later = () => new Promise<void>((r) => setTimeout(r, 0))
 
 describe('banner', () => {
-  it('has the draft words', () => {
-    expect(BANNER_TITLE).toBe('Terminals are not responding.')
-    expect(BANNER_NOTE).toBe('Your sessions may still run. The app keeps trying.')
-  })
-
   it('shows on unresponsive and hides on ready and restarted', () => {
     expect(shownAfter(false, 'unresponsive')).toBe(true)
     expect(shownAfter(true, 'ready')).toBe(false)
@@ -108,11 +103,6 @@ describe('banner', () => {
 })
 
 describe('overlay', () => {
-  it('says how many sessions end', () => {
-    expect(overlayWords(1)).toBe('Ending 1 session…')
-    expect(overlayWords(3)).toBe('Ending 3 sessions…')
-  })
-
   it('is a status with no buttons', () => {
     expect(overlayView(1)).toEqual({ role: 'status', text: 'Ending 1 session…' })
     expect(overlayView(3)).toEqual({ role: 'status', text: 'Ending 3 sessions…' })

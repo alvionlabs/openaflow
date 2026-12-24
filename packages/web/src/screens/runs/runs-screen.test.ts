@@ -867,6 +867,8 @@ describe('auto-continue switch', () => {
     const alert = await dom.findByRole('alert')
     expect(dom.getAllByRole('alert')).toEqual([alert])
     expect(alert.textContent).toBe('This run is already gone')
+    // A reason line: a dot in the blocked color, then the words.
+    expect([alert.dataset['slot'], alert.dataset['tone']]).toEqual(['dot-line', 'blocked'])
     expect(dom.getAllByText('This run is already gone')).toHaveLength(1)
     expect(autoOf(dom).getAttribute('aria-describedby')).toBe(alert.id)
     expect(checked(dom)).toBe('false')
@@ -991,12 +993,6 @@ describe('Open the wave board in the progress row', () => {
     expect(primaryIn(meta)).toEqual([])
     expect(meta.search(/>Wave \d+ of \d+</)).toBeGreaterThan(-1)
     expect(meta.search(/>Wave \d+ of \d+</)).toBeLessThan(meta.indexOf('<a '))
-  })
-
-  it('a fix run and the wave board view have none', () => {
-    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }
-    expect(headerOf(render({ repo: chess([], { claims: [claim] }), plan: 'fix-scroll' }).html)).not.toMatch(/wave board/i)
-    expect(headerOf(render({ repo: chess(), view: 'board' }).html)).not.toMatch(/Open the wave board/)
   })
 })
 

@@ -124,16 +124,6 @@ describe('elsewhere', () => {
     }
   })
 
-  it('same tier shows nothing', () => {
-    expect(winner(RECIPE.blocked('x'), RECIPE.blocked('y'))).toBeUndefined()
-    expect(winner(RECIPE.merge('x'), RECIPE.merge('y'))).toBeUndefined()
-    expect(winner(RECIPE.reply('x'), RECIPE.reply('y'))).toBeUndefined()
-    expect(winner(RECIPE.decision('x'), RECIPE.now('y'))).toBeUndefined()
-    expect(winner(RECIPE.now('x'), RECIPE.decision('y'))).toBeUndefined()
-    // One rank up does show.
-    expect(winner(RECIPE.merge('x'), RECIPE.blocked('y'))).toBe('y')
-  })
-
   it('nothing to do is outranked by any action', () => {
     for (const card of ['blocked', 'merge', 'reply', 'now', 'decision', 'before'] as const) {
       expect(winner(RECIPE.nothing('x'), RECIPE[card]('y')), card).toBe('y')

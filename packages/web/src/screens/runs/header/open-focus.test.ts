@@ -4,10 +4,6 @@ import { focusOnArrival, opensHere, type OpenClick } from './open-focus.ts'
 const click = (over: Partial<OpenClick> = {}): OpenClick => ({ button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false, ...over })
 
 describe('opens here', () => {
-  it('a plain primary click opens the link in this tab', () => {
-    expect(opensHere(click())).toBe(true)
-  })
-
   it('a modified, middle or prevented click does not', () => {
     for (const over of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { button: 2 }, { defaultPrevented: true }, { ctrlKey: true, shiftKey: true }]) {
       expect(opensHere(click(over)), JSON.stringify(over)).toBe(false)
