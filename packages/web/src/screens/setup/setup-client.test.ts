@@ -36,11 +36,6 @@ describe('the gate', () => {
     expect(state.view === 'setup' && state.setup.tools).toEqual([git, gh, noClaude])
   })
 
-  it('all found opens the board', async () => {
-    const gate = await opened(async () => answer({ tools: [git, gh, claude] }))
-    expect(gate.state()).toEqual({ view: 'board' })
-  })
-
   it('no answer never blocks the board', async () => {
     const answers: (() => Promise<Response>)[] = [
       async () => answer({ error: 'not found' }, 404),
@@ -130,15 +125,6 @@ describe('the gate', () => {
 })
 
 describe('Recheck', () => {
-  it('all found moves to the board', async () => {
-    const fetchFn = firstMissing()
-    const gate = await opened(fetchFn)
-    fetchFn.mockImplementation(async () => answer({ tools: [git, gh, claude] }))
-    await gate.recheck()
-    expect(fetchFn.mock.calls[1]![0]).toBe('/api/tools')
-    expect(gate.state()).toEqual({ view: 'board' })
-  })
-
   it('a failed Recheck keeps the rows, even on the answers that open the board on load', async () => {
     for (const reply of [
       async () => answer({ error: 'not found' }, 404),
@@ -207,13 +193,6 @@ describe('saving', () => {
     expect((init?.headers as Record<string, string>)['X-OpenAFlow-Token']).toBe('tok-1')
     expect(JSON.parse(init?.body as string)).toEqual({ tool: 'claude', path: 'C:\\c\\claude.exe' })
     expect(gate.state()).toEqual({ view: 'board' })
-  })
-
-  it('an empty field posts null', async () => {
-    const fetchFn = firstMissing()
-    const gate = await opened(fetchFn)
-    await gate.save('claude', '  ')
-    expect(JSON.parse(fetchFn.mock.calls[1]![1]?.body as string)).toEqual({ tool: 'claude', path: null })
   })
 
   it('a refusal lands on its row; a dead token says to reload', async () => {

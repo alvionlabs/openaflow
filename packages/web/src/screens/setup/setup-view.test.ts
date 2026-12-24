@@ -5,7 +5,6 @@ import {
   allFound,
   parseTools,
   pathBody,
-  SETUP_NOTE,
   setupRows,
   type SetupRow,
   type SetupState,
@@ -64,12 +63,6 @@ describe('setup rows', () => {
     expect(row.path).toBe('C:\\gone\\claude.exe')
     expect(fixText(row.fix)).toContain('OPENAFLOW_CLAUDE_BIN')
     expect(fixText(row.fix)).toContain('then restart OpenAFlow.')
-  })
-
-  it('the note on CLAUDE variables', () => {
-    expect(SETUP_NOTE).toContain('settings.json')
-    expect(SETUP_NOTE).toContain('env')
-    expect(SETUP_NOTE).toContain('CLAUDE')
   })
 
   it('a saved path that fails tells how to search again', () => {

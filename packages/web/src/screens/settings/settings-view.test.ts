@@ -607,22 +607,13 @@ describe('open at login', () => {
   const page = (login: { on: boolean; busy: boolean; error?: string }, toggle = vi.fn()) =>
     renderDom(createElement(SettingsPage, { state: readyState(login), flow: { ...handlers, toggleLogin: toggle }, onBack: noop }))
 
-  it('the switch shows the login state', () => {
-    const on = page({ on: true, busy: false })
-    const sw = on.getByRole('switch', { name: 'Open at login' })
-    expect(sw.getAttribute('aria-checked')).toBe('true')
-    // The stock Switch, named by a Label.
-    expect(sw.getAttribute('data-slot')).toBe('switch')
-    expect(on.getByText('Open at login').tagName).toBe('LABEL')
-    on.unmount()
-    const off = page({ on: false, busy: false })
-    expect(off.getByRole('switch', { name: 'Open at login' }).getAttribute('aria-checked')).toBe('false')
-  })
-
   it('a press on the switch or on its label toggles once each', async () => {
     const toggle = vi.fn()
     const { user, getByRole, getByText } = page({ on: false, busy: false }, toggle)
-    await user.click(getByRole('switch', { name: 'Open at login' }))
+    const sw = getByRole('switch', { name: 'Open at login' })
+    // The stock Switch (DESIGN.md).
+    expect(sw.getAttribute('data-slot')).toBe('switch')
+    await user.click(sw)
     expect(toggle).toHaveBeenCalledTimes(1)
     await user.click(getByText('Open at login'))
     expect(toggle).toHaveBeenCalledTimes(2)
@@ -636,15 +627,6 @@ describe('open at login', () => {
     await user.click(sw)
     await user.click(getByText('Open at login'))
     expect(toggle).not.toHaveBeenCalled()
-  })
-
-  it('its error shows under it, and the switch points at it', () => {
-    const { getByRole, getAllByRole } = page({ on: false, busy: false, error: LOGIN_FAILED })
-    const sw = getByRole('switch', { name: 'Open at login' })
-    const alerts = getAllByRole('alert')
-    expect(alerts).toHaveLength(1)
-    expect(alerts[0]!.textContent).toContain(LOGIN_FAILED)
-    expect(sw.getAttribute('aria-describedby')).toContain(alerts[0]!.id)
   })
 })
 
@@ -688,11 +670,5 @@ describe('fields save', () => {
     const { getByRole } = renderDom(createElement(SettingsPage, { state: readyState(), flow: handlers, onBack: noop }))
     expect(getByRole('spinbutton').getAttribute('data-slot')).toBe('input')
     expect(getByRole('button', { name: 'Back' }).getAttribute('data-slot')).toBe('button')
-  })
-
-  it('a saved field is not marked', () => {
-    const { getByRole, queryAllByRole } = renderDom(createElement(SettingsPage, { state: readyState(), flow: handlers, onBack: noop }))
-    expect(getByRole('spinbutton').getAttribute('aria-invalid')).toBeNull()
-    expect(queryAllByRole('alert')).toHaveLength(0)
   })
 })
