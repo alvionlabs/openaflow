@@ -18,10 +18,7 @@ import { Label } from '../../../components/ui/Label.tsx'
 import { folderBridge } from '../../../desktop-bridge.ts'
 import { canAdd, createAddRepoFlow, pathHint, type AddRepoFlow, type AddRepoState } from './add-repo-flow.ts'
 
-/** `repoPaths` is kept for the opener; the dialog doesn't use it. */
-type Props = { repoPaths: string[]; onClose: () => void }
-
-export function AddRepoDialog({ onClose }: Props) {
+export function AddRepoDialog({ onClose }: { onClose: () => void }) {
   const [state, setState] = useState<AddRepoState | undefined>(undefined)
   // Closing is read from the state, so the parent hears of it after the dialog is gone.
   const [flow] = useState(() => createAddRepoFlow({ pick: folderBridge(), post: (p) => postRepo(p), setupRepo: (path) => postAction('setup-workflow', { path }), onClose: () => {} }, setState))

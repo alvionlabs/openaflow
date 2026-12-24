@@ -334,7 +334,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       </div>
       {removal.dialog && <ConfirmDialog key={removal.dialog.key} {...removal.dialog.view} onConfirm={removal.dialog.onConfirm} onCancel={removal.dialog.onCancel} />}
       {quitting !== undefined && <QuitOverlay count={quitting} />}
-      {picking && <AddRepoDialog repoPaths={board?.repos.map((r) => r.path) ?? []} onClose={closePicker} />}
+      {picking && <AddRepoDialog onClose={closePicker} />}
     </div>
   )
   // The New session form (card and ⋯ dialog) reads the Board's bundle and repos here, for its workflow lines.
