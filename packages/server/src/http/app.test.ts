@@ -196,11 +196,11 @@ describe('add repo route', () => {
     const res = await post(JSON.stringify({ path: repo + '/' }))
     expect(res.status).toBe(201)
     expect(await res.json()).toEqual({ path: normalizeRepoPath(repo, platform), openaflow: false, podDocs: false })
-    const text = await readUntil(events, (t) => boardEvents(t).some((b) => b.repos.length === 1))
-    expect(boardEvents(text).at(-1)!.repos[0]!.path).toBe(normalizeRepoPath(repo, platform))
-    // The board route has it at once too.
+    // The board has it at once. Read before the wait for the event: the file watcher adds it later in any case.
     const board = (await (await app.request('/api/board', { headers: HOST })).json()) as Board
     expect(board.repos.map((r) => r.source)).toEqual(['registered'])
+    const text = await readUntil(events, (t) => boardEvents(t).some((b) => b.repos.length === 1))
+    expect(boardEvents(text).at(-1)!.repos[0]!.path).toBe(normalizeRepoPath(repo, platform))
   })
 
   test('add repo reports openaflow', async () => {
