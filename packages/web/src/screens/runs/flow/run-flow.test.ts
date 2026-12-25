@@ -354,7 +354,7 @@ describe('run flow', () => {
     const board = boardOf(chess([onlyQueue()]), chess([onlyQueue()], { id: 'other', name: 'other-web' }))
     const runs = listRuns(board, NOW)
     const screen = (id: string) =>
-      createElement(RunsScreen, { board, stream: 'live', runs, selected: runs.find((r) => r.repoId === id && r.plan === PLAN)!, view: 'pipeline', slice: undefined, now: NOW, storage: undefined })
+      createElement(RunsScreen, { board, stream: 'live', runs, selected: runs.find((r) => r.repoId === id && r.plan === PLAN)!, view: 'pipeline', slice: undefined, now: NOW, storage: window.localStorage })
     const dom = renderDom(screen('chess'))
     const fold = () => shown(dom).fold
     const foldButton = () => dom.getByRole('region', { name: 'Run flow' }).querySelector('button')!
@@ -374,6 +374,18 @@ describe('run flow', () => {
     expect(fold()).toBe('false')
     dom.rerender(screen('chess'))
     expect(fold()).toBe('false')
+    // The canvas's height is one for all runs, and it is saved.
+    pointers()
+    page.to(900)
+    const heights = () => [handleOf(dom).getAttribute('aria-valuenow'), document.getElementById(handleOf(dom).getAttribute('aria-controls')!)!.style.height]
+    expect(heights()).toEqual(['400', '400px'])
+    fireEvent.pointerDown(handleOf(dom), { button: 0, clientY: 0 })
+    fireEvent.pointerMove(handleOf(dom), { clientY: 120 })
+    fireEvent.pointerUp(handleOf(dom))
+    expect(heights()).toEqual(['520', '520px'])
+    dom.rerender(screen('other'))
+    expect(heights()).toEqual(['520', '520px'])
+    expect(localStorage.getItem(HEIGHT_KEY)).toBe('520')
   })
 
   it('a resize keeps the flow open when the taller canvas brings a scroll bar that makes the column narrow', () => {
