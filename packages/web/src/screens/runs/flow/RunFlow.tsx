@@ -99,6 +99,12 @@ function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHe
   const wide = useWide(frameRef)
   const [chosen, setChosen] = useState(false)
   const open = wide || chosen
+  // A resize counts as the reader's choice to open the flow. A taller canvas can bring the page's scroll bar, which can
+  // make this column narrow: the flow would then fold away under the pointer.
+  const keepOpen = (set: (height: number) => void) => (height: number) => {
+    setChosen(true)
+    set(height)
+  }
   const summary = flowSummary(columns)
   return (
     <Collapsible
@@ -120,7 +126,7 @@ function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHe
         </CollapsibleTrigger>
       )}
       <CollapsibleContent className="min-w-0">
-        <FlowDiagram columns={columns} canvas={canvas} />
+        <FlowDiagram columns={columns} canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }} />
       </CollapsibleContent>
     </Collapsible>
   )

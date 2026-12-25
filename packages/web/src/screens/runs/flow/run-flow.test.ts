@@ -161,6 +161,13 @@ function measuredPage(px: number, scrollBar: () => number = () => 0, boxOf: (el:
 /** The flow with the page's saved canvas height, as the run screen gives it. */
 const Flow = ({ stages }: { stages: Stage[] }) => createElement(RunFlow, { stages, canvas: useCanvasHeight(window.localStorage) })
 
+/** The canvas's handle, and what a drag of it needs: jsdom has no pointer capture. */
+const handleOf = (dom: Dom) => dom.getByRole('separator', { name: 'Resize the run flow canvas' })
+function pointers() {
+  vi.stubGlobal('PointerEvent', MouseEvent)
+  Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, hasPointerCapture: () => false })
+}
+
 /** What the flow shows: how many steps, how many paths, and its flow summary's button. */
 function shown(dom: Dom) {
   const flow = dom.getByRole('region', { name: 'Run flow' })
@@ -367,6 +374,43 @@ describe('run flow', () => {
     expect(fold()).toBe('false')
     dom.rerender(screen('chess'))
     expect(fold()).toBe('false')
+  })
+
+  it('a resize keeps the flow open when the taller canvas brings a scroll bar that makes the column narrow', () => {
+    pointers()
+    // 394 px. A canvas over 410 px makes the page scroll, and the bar takes 15 px.
+    const bar = () => (Number(document.querySelector('[role="separator"]')?.getAttribute('aria-valuenow')) > 410 ? 15 : 0)
+    const page = measuredPage(394, bar)
+    const layOut = () => page.to(394 - bar())
+    const resizes: [name: string, resize: (dom: Dom) => void, height: string][] = [
+      [
+        'a drag',
+        (dom) => {
+          fireEvent.pointerDown(handleOf(dom), { button: 0, clientY: 0 })
+          fireEvent.pointerMove(handleOf(dom), { clientY: 20 })
+          layOut()
+          fireEvent.pointerMove(handleOf(dom), { clientY: 120 })
+          fireEvent.pointerUp(handleOf(dom))
+        },
+        '520',
+      ],
+      ['a key', (dom) => void fireEvent.keyDown(handleOf(dom), { key: 'ArrowDown' }), '416'],
+    ]
+    for (const [name, resize, height] of resizes) {
+      localStorage.clear()
+      const dom = renderDom(createElement(Flow, { stages: stages() }))
+      expect(shown(dom), name).toMatchObject({ steps: STEPS, fold: undefined })
+      resize(dom)
+      layOut()
+      expect(shown(dom), name).toMatchObject({ steps: STEPS, fold: 'true' })
+      expect([handleOf(dom).getAttribute('aria-valuenow'), localStorage.getItem(HEIGHT_KEY)], name).toEqual([height, height])
+      // Back to 400 px: the bar goes, and the flow is still open.
+      fireEvent.doubleClick(handleOf(dom))
+      layOut()
+      expect(shown(dom).steps, `${name}, reset`).toBe(STEPS)
+      dom.unmount()
+      layOut()
+    }
   })
 
   it('the scroll bar that the open flow brings does not make it open and fold in a loop', () => {
@@ -654,11 +698,9 @@ describe('run flow canvas', () => {
 
   it('the handle resizes the canvas, and the view keeps what it shows', async () => {
     const page = laidOut(1000)
-    // jsdom has no pointer capture. A lost pointer still ends the drag.
-    vi.stubGlobal('PointerEvent', MouseEvent)
-    Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, hasPointerCapture: () => false })
+    pointers()
     let dom = renderDom(flowAt(1))
-    const handle = () => dom.getByRole('separator', { name: 'Resize the run flow canvas' })
+    const handle = () => handleOf(dom)
     const height = () => handle().getAttribute('aria-valuenow')
     const drag = (by: number, end: 'pointerUp' | 'pointerCancel' = 'pointerUp') => {
       fireEvent.pointerDown(handle(), { button: 0, clientY: 500 })
