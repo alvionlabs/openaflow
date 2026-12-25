@@ -27,7 +27,7 @@ A local app that shows every [pod](https://github.com/iamphduc/claude-pod) run a
 
 One developer running pod on their own machine, in one or more repos: first the author, then friends, then the public. No accounts, no cloud, no team sharing.
 
-**Out of scope for now:** hosting, multi-user access, mobile app (a phone ping comes in phase 3), editing plans or sprint docs from the board, any non-pod agent workflow.
+**Out of scope for now:** hosting, multi-user access, mobile app (a phone ping comes in phase 3), editing plans or sprint docs from the board. Any workflow is the goal. For now, only pod works, so don't build support for others yet.
 
 ## Look
 
