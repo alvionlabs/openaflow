@@ -306,8 +306,11 @@ describe('sessions in the Claude project folder two repos share', () => {
   })
 
   test('the Board carries no cwd', async () => {
+    await engineer({ session: 'sess-u', cwd: underscore })
     const s = await setup()
-    expect(s.board().repos.flatMap((r) => r.agents).every((a) => !('cwd' in a))).toBe(true)
+    const agents = s.board().repos.flatMap((r) => r.agents)
+    expect(agents).toHaveLength(1)
+    expect(agents[0]).not.toHaveProperty('cwd')
   })
 })
 
