@@ -5,7 +5,7 @@ Status: parked
 ## The idea
 An optional Windows add-on. It is not a terminal host: `node-pty` runs Claude Code. The Job Object only ends the processes that Claude Code starts (for example, a dev server) when the app quits.
 
-Today one hidden `powershell.exe` helper, a child of main, holds one job per session. It compiles C# with `Add-Type` (`packages/desktop/src/windows-jobs.ts`). The idea moves the jobs into the pty host and calls the Win32 functions through [koffi](https://koffi.dev/), an FFI library with prebuilt binaries.
+Today one hidden `powershell.exe` helper, a child of main, holds one job per session. It compiles C# with `Add-Type` (`packages/desktop/src/terminal/windows-jobs.ts`). The idea moves the jobs into the pty host and calls the Win32 functions through [koffi](https://koffi.dev/), an FFI library with prebuilt binaries.
 
 The spike branch `spike/terminal-host-windows` (last commit `c0c4e79`, 2026-11-13, now deleted) tested this on Windows 11:
 

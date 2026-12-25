@@ -1,6 +1,6 @@
 # OpenAFlow: master plan
 
-_Written: 2026-10-18 · Updated: 2026-11-02 · Status: phases 1 and 2 built (pod plans `board-read`, `board-actions`); next is the Windows app (plan `windows-app`) · Design: [docs/design/preview.html](design/preview.html) ([published preview](https://claude.ai/artifact/H2xCmKqGwKRvvUyqCnx6P8))_
+_Written: 2026-10-18 · Updated: 2026-11-02 · Status: phases 1 and 2 and the Windows app built, with a terminal for Claude Code sessions (plan `terminal-host`); no release yet · Design: [docs/design/preview.html](design/preview.html) ([published preview](https://claude.ai/artifact/H2xCmKqGwKRvvUyqCnx6P8))_
 
 This is the long-range plan. Each phase below is built as one or more pod plans (`/pod:ship` or `/pod:plan`), because a pod plan holds at most four sprints. Start each pod plan from this file: paste its phase section into the plan interview as the brief.
 
@@ -166,7 +166,7 @@ Verification: run it against the four existing pod repos and one live `/pod:code
 - Action log in the UI, and the security token and host check.
 - Verification: in a scratch repo running `/pod:code`, merge a wave PR and answer a `PENDING` from the board; the next wave starts with that answer in use.
 
-### Ship on Windows (pod plan `windows-app`, 4 sprints; next)
+### Ship on Windows (pod plan `windows-app`, 4 sprints; built, not released)
 
 Planned in [pod-docs/plans/windows-app.md](../pod-docs/plans/windows-app.md). The evidence is in [pod-docs/research/windows-desktop-app.md](../pod-docs/research/windows-desktop-app.md).
 

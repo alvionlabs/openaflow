@@ -3,7 +3,7 @@
 Status: parked
 
 ## The idea
-Make the Reload banner look good when it is pinned. PR #159 pins it to the top of the main column with `position: sticky` (`alert-banner.css`). It works: when the page scrolls, the banner stays in view. But the human found it does not look good (2026-11-22, in the browser build, on Settings scrolled down). It reads as a box that floats over the scrolled content, inside the 720 px column, and the page shows beside it and above it.
+Make the Reload banner look good when it is pinned. PR #159 pins it to the top of the main column with `position: sticky` (`AlertBanner.tsx`). It works: when the page scrolls, the banner stays in view. But the human found it does not look good (2026-11-22, in the browser build, on Settings scrolled down). It reads as a box that floats over the scrolled content, inside the 720 px column, and the page shows beside it and above it.
 
 Directions to draw and compare:
 - A full-width bar across the top of the window.

@@ -60,7 +60,7 @@ stops with an error. `OPENAFLOW_WEB_PORT` has no effect in production.
 The build is in `packages/server/dist/app`: `server.mjs`, with every dependency
 inside, and `web/`. You can move that folder anywhere and run `node server.mjs`.
 
-Every setting is an `OPENAFLOW_*` environment variable. The full list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). To keep a dev run off your real config, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders, as `AGENTS.md` shows.
+The server reads its options from `OPENAFLOW_*` environment variables. The list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). To keep a dev run off your real config, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders, as `AGENTS.md` shows.
 
 ## Verify
 
@@ -68,8 +68,9 @@ Every setting is an `OPENAFLOW_*` environment variable. The full list, with defa
 pnpm verify
 ```
 
-This runs `pnpm typecheck`, then `pnpm test` (Vitest), then `pnpm build`. CI
-runs the same command on Windows only; macOS and Linux aren't checked.
+This runs `pnpm lint`, `pnpm typecheck`, the workflow build, `pnpm test`
+(Vitest), and `pnpm build`. CI runs the same command on Windows and Linux;
+macOS isn't checked.
 
 ## Layout
 
@@ -77,6 +78,8 @@ runs the same command on Windows only; macOS and Linux aren't checked.
 - `packages/server`: Hono API server: finds repos, watches their files, and serves the board.
 - `packages/web`: React and Vite web app: the interface the desktop app shows.
 - `packages/desktop`: Electron shell: window, tray, toasts, installer, and updates.
+- `packages/pty-host`: the terminal host, which runs the Claude Code sessions.
+- `packages/hooks-plugin`: the Claude Code plugin that reports a session's events.
 - `packages/workflow`: fetches the pinned claude-pod release and builds the workflow plugin the app ships.
 
 ## License

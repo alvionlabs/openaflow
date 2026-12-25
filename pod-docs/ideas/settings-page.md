@@ -3,7 +3,7 @@
 Status: built — sprint settings (plan terminal-host), PR #150 and PR #153
 
 ## The idea
-A settings page in the desktop app. Its first setting is the one that starts OpenAFlow when you sign in to Windows. PR #88 took it out of the tray menu, and `createLoginItem` in `packages/desktop/src/login-item.ts` is kept for this page.
+A settings page in the desktop app. Its first setting is the one that starts OpenAFlow when you sign in to Windows. PR #88 took it out of the tray menu, and `createLoginItem` in `packages/desktop/src/login/login-item.ts` is kept for this page.
 
 Label research on 2026-11-05: `Open at login` is the most common wording in apps on macOS and Linux, and Electron's API calls it `openAtLogin`. Windows' own word is **Startup** (Settings > Apps > Startup). The human found `Start at login` confusing, because OpenAFlow has no login of its own.
 

@@ -950,3 +950,8 @@ Consequences: v0.1.0 needs a new install note. Start from the old one in git his
 Context: the first new README had the same structure as T3 Code's. We compared more than 30 READMEs of popular tools.
 Decision: the README opens with one dark banner (logo, headline, app screenshot), and shows three features as text beside a close-up. The headline is "Run a team of Claude Code agents. Step in when they need you." The images are the same on light and dark pages, and use made-up repos. Drawn options: [readme-choices.html](design-drafts/readme-choices.html).
 Options not chosen: an icon above a plain screenshot (too close to T3 Code); a moving demo (harder to retake when the app changes); a text list of features (nothing to look at); three small cards in a row (the images are too small).
+
+## 2026-12-24 — Dialog buttons sit 24 px below the last part (human)
+Context: `DESIGN.md` asked for at least 24 px, but every dialog had 16 px, the stock gap. The options are drawn in `pod-docs/design-drafts/dialog-button-space-choices.html`.
+Decision: 24 px (option b). The other parts are 16 px apart, so the extra space sets the buttons apart. The app changes to match in its own task.
+Consequences: `features.md` holds no sizes, colors, or gaps. They go in `DESIGN.md`, so a value has one place and can't go stale in a second one.
