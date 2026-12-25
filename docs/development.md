@@ -60,7 +60,7 @@ stops with an error. `OPENAFLOW_WEB_PORT` has no effect in production.
 The build is in `packages/server/dist/app`: `server.mjs`, with every dependency
 inside, and `web/`. You can move that folder anywhere and run `node server.mjs`.
 
-Every setting is an `OPENAFLOW_*` environment variable. The full list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). To keep a dev run off your real config, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders, as `CLAUDE.md` shows.
+Every setting is an `OPENAFLOW_*` environment variable. The full list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). To keep a dev run off your real config, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders, as `AGENTS.md` shows.
 
 ## Verify
 
