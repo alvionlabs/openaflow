@@ -87,6 +87,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+// Not stock: `mt-2`. With the parent's `gap-4` it puts the buttons 24 px below the last part (DESIGN.md "Forms and errors").
 function DialogFooter({
   className,
   showCloseButton = false,
@@ -99,7 +100,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
         className
       )}
       {...props}
