@@ -4,6 +4,7 @@ import { request } from 'node:http'
 import { createServer, Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { repoPathKey } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
@@ -879,6 +880,34 @@ describe('setup routes', () => {
     // Use reads the same bundle: the version is already the bundled one.
     const use = await post('use-workflow-version', { repoId: board.repos[0]!.id, name: 'claude-pod' })
     expect({ status: use.status, body: JSON.parse(use.text) }).toEqual({ status: 409, body: { error: 'already current' } })
+  })
+})
+
+describe('remove repo', () => {
+  test('a remove takes the repo off the list and drops its auto-continue switch', async () => {
+    const [gone, kept] = [join(tmp, 'gone'), join(tmp, 'kept')]
+    await mkdir(gone)
+    await mkdir(kept)
+    await mkdir(cfg, { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: gone }, { path: kept }] }))
+    // The key a switch is saved with, as the server makes it from the Board: lower case where the file system ignores case.
+    const key = (path: string) => repoPathKey({ path, caseless: process.platform === 'win32' || process.platform === 'darwin' })
+    await writeFile(join(cfg, 'auto-continue.json'), JSON.stringify({ runs: [gone, kept].map((p) => ({ path: key(p), run: 'alpha' })) }))
+    const { started } = await startProduction()
+    const token = await pageToken(started.port)
+    type B = { repos: { id: string; path: string }[] }
+    const board = async () => (JSON.parse((await send(started.port, '/api/board')).text) as B).repos
+    const id = (await board()).find((r) => r.path === gone)!.id
+    const res = await send(started.port, '/api/actions/remove-repo', {
+      method: 'POST',
+      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
+      body: JSON.stringify({ repoId: id }),
+    })
+    expect({ status: res.status, body: JSON.parse(res.text) as unknown }).toEqual({ status: 200, body: { outcome: 'removed', path: gone, logged: true } })
+    expect((await board()).map((r) => r.path)).toEqual([kept])
+    expect((JSON.parse(readFileSync(join(cfg, 'config.json'), 'utf8')) as { repos: unknown }).repos).toEqual([{ path: kept }])
+    // Else the app could send `continue` by itself once the repo is added again.
+    expect(JSON.parse(readFileSync(join(cfg, 'auto-continue.json'), 'utf8'))).toEqual({ runs: [{ path: key(kept), run: 'alpha' }] })
   })
 })
 
