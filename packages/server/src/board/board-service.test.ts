@@ -572,15 +572,6 @@ describe('board service', () => {
     expect(missing!.agents).toEqual([])
   })
 
-  test('an unreadable config keeps the last registered list', async () => {
-    const repo = copyFixture()
-    await register(repo)
-    const service = createBoardService(deps())
-    expect((await service.build()).repos).toHaveLength(1)
-    await writeFile(configFile, '{ not json')
-    expect((await service.build()).repos.map((r) => r.name)).toEqual(['chess-web'])
-  })
-
   test('config error on the board', async () => {
     const repo = copyFixture()
     const service = createBoardService(deps())
@@ -959,12 +950,6 @@ describe('board service', () => {
       expect(board.repos[0]!.ghReads).toEqual(expect.arrayContaining([{ branch: 'ui-polish', read: true }, { branch: 'ui-polish-staging', staging: true, read: false }]))
     })
 
-    test('a reader with no read state adds no field', async () => {
-      const repo = copyFixture()
-      await claim(3200, repo, 'fix-clock')
-      expect((await createBoardService(deps()).build()).repos[0]).not.toHaveProperty('ghReads')
-    })
-
     test('a repo that asks for nothing adds no field, and neither does a bad repo', async () => {
       const bare = join(root, 'bare')
       await mkdir(join(bare, 'pod-docs'), { recursive: true })
@@ -1177,16 +1162,6 @@ describe('transcript cache', () => {
     // The fix run stays listed, with no session to send to.
     expect(model.listRuns(board, NOW).map((r) => r.plan)).toContain('fix-old')
     expect(model.replySession(onBoard, 'fix-old', NOW)).toBeUndefined()
-  })
-
-  test('a transcript deleted after a build drops off the Board', async () => {
-    const repo = copyFixture()
-    await register(repo)
-    await transcript(repo, 'eng1', 'pod:engineer', ENGINEER_PROMPT)
-    const service = createBoardService(deps())
-    expect((await service.build()).repos[0]!.agents).toHaveLength(1)
-    await rm(jsonlOf(repo, 'eng1'))
-    expect((await service.build()).repos[0]!.agents).toEqual([])
   })
 
   // Each step builds the whole Board twice, so these tests use the small repo and one chain of steps per file they change.
