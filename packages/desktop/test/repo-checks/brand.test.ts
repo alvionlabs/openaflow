@@ -28,6 +28,7 @@ const currentFiles = () => [
   ...filesUnder('packages/server/scripts', CODE),
   join(ROOT, 'packages/web/index.html'),
   join(ROOT, 'packages/web/vite.config.ts'),
+  join(ROOT, 'AGENTS.md'),
   join(ROOT, 'package.json'),
   ...filesUnder('.github/workflows', /\.ya?ml$/),
   ...['README.md', 'CLAUDE.md', 'DESIGN.md', 'docs/design/preview.html'].map((f) => join(ROOT, f)),
