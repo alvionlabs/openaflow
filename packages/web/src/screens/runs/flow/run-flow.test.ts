@@ -600,9 +600,13 @@ describe('run flow canvas', () => {
     const page = laidOut(1000)
     const dom = renderDom(flowAt(1))
     expect(middleOf(dom, 'Wave 1')).toEqual(CENTER)
-    // A Board refresh with the same steps.
-    dom.rerender(flowAt(1))
-    expect(middleOf(dom, 'Wave 1')).toEqual(CENTER)
+    // A Board refresh that adds steps after the current one: the flow no longer fits, and the view still doesn't move.
+    const short = renderDom(createElement(RunFlow, { stages: sprint('done', 'live') }))
+    const before = middleOf(short, 'Wave 0')
+    short.rerender(createElement(RunFlow, { stages: sprint('done', 'live', 'wait', 'wait', 'wait', 'wait') }))
+    middleOf(short, 'Wave 5')
+    expect(middleOf(short, 'Wave 0')).toEqual(before)
+    short.unmount()
     // The next step starts, and the box gets narrower.
     dom.rerender(flowAt(2))
     expect(middleOf(dom, 'Wave 2')).toEqual(CENTER)
