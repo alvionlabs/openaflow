@@ -43,7 +43,9 @@
     // A later override that sets the same rule replaces it, so the -view override must stay last and repeat every ban.
     // test/oxlint-bans.test.ts fails on a reorder or a ban that is not repeated.
 
-    // (c) Web: only the API clients and the transport itself talk to the API transport.
+    // (c) Web: only the API clients and the transport itself talk to the API transport, and only the canvas folder imports
+    // React Flow, so a switch to another library changes that folder alone. Each of the two exceptions first turns the
+    // rule off, which clears both bans, then sets the other ban again.
     {
       "files": ["packages/web/src/**"],
       "rules": {
@@ -51,7 +53,8 @@
           "error",
           {
             "patterns": [
-              { "group": ["**/api-transport", "**/api-transport.*"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." },
+              { "group": ["@xyflow/**"], "message": "Only the canvas folder (screens/runs/flow/canvas) imports React Flow. Everything else uses FlowCanvas and its types." }
             ]
           }
         ]
@@ -67,6 +70,38 @@
         "packages/web/src/api-transport.test.ts"
       ],
       "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": [
+        "packages/web/src/**/*-client.ts",
+        "packages/web/src/**/*-client.test.ts",
+        "packages/web/src/api-transport.ts",
+        "packages/web/src/api-transport.test.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["@xyflow/**"], "message": "Only the canvas folder (screens/runs/flow/canvas) imports React Flow. Everything else uses FlowCanvas and its types." }
+            ]
+          }
+        ]
+      }
+    },
+    { "files": ["packages/web/src/screens/runs/flow/canvas/**"], "rules": { "no-restricted-imports": "off" } },
+    {
+      "files": ["packages/web/src/screens/runs/flow/canvas/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "Only *-client.ts files and api-transport.ts may import api-transport. Put the API call in a client file." }
+            ]
+          }
+        ]
+      }
     },
     // (b) Desktop: only the Electron glue (*-main.ts and src/main.ts) imports electron or electron-updater.
     // Not covered here: `require('electron')` (the rule sees import, import type, and import()). no-electron.test.ts
@@ -245,7 +280,8 @@
                 "message": "-view.ts files are pure view-models: no Node built-ins."
               },
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
-              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." }
+              { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["@xyflow/**"], "message": "-view.ts files are pure view-models: no React Flow." }
             ]
           }
         ]
@@ -275,6 +311,7 @@
               },
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["@xyflow/**"], "message": "-view.ts files are pure view-models: no React Flow." },
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
               { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
               { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." }
@@ -307,6 +344,7 @@
               },
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["@xyflow/**"], "message": "-view.ts files are pure view-models: no React Flow." },
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
               { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
               { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
@@ -341,6 +379,7 @@
               },
               { "group": ["electron/**", "electron-updater/**"], "message": "-view.ts files are pure view-models: no Electron." },
               { "group": ["**/api-transport", "**/api-transport.*"], "message": "-view.ts files are pure view-models: no API transport." },
+              { "group": ["@xyflow/**"], "message": "-view.ts files are pure view-models: no React Flow." },
               { "group": ["**/http/**"], "message": "Server domain folders don't import http/. Put the shared code in a domain folder, and let http/ import it." },
               { "group": ["@openaflow/server", "@openaflow/server/*"], "message": "Server domain folders don't import their own package by name: its doors (link, testing) import the root wiring." },
               { "regex": "^[.][.]/(start-server|main|main-production|link|testing)([.][cm]?[jt]s)?$", "message": "Server domain folders don't import the root wiring (start-server, main, main-production, link, testing): it imports http/." },
