@@ -1,13 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Stage, StepState } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
 import { Ban, Check, ChevronDown, Circle, CircleAlert, type LucideIcon } from 'lucide-react'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
-import { backPath, downPath, headPath, stepPath, type Box } from '../../board/geometry.ts'
-import { useDrawnEdges, type EdgePaths } from '../../board/use-drawn-edges.ts'
-import { flowEdges, flowStages, flowSummary, type FlowEdge, type FlowMark, type FlowStage } from './plan-view.ts'
-import '../../../theme/plain/connectors.css'
+import { FlowCanvas, type CanvasNode } from './canvas/FlowCanvas.tsx'
+import { flowEdges, flowStages, flowSummary, type FlowMark, type FlowStage, type FlowStep } from './plan-view.ts'
+import { useFlowLayout } from './use-flow-layout.ts'
 
 type Props = { stages: Stage[] }
 
@@ -82,7 +81,7 @@ function useWide(ref: RefObject<HTMLElement | null>): boolean {
 
 /** The run's flow; nothing for a run with no steps. */
 export function RunFlow({ stages }: Props) {
-  // Stable across renders of the same stages, so drawing the edges doesn't loop.
+  // Stable across renders of the same stages, so measuring the cards doesn't loop.
   const columns = useMemo(() => flowStages(stages), [stages])
   return columns.length === 0 ? null : <FlowFrame columns={columns} />
 }
@@ -118,81 +117,113 @@ function FlowFrame({ columns }: { columns: FlowStage[] }) {
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-180')} />
         </CollapsibleTrigger>
       )}
-      {/*
-        The columns scroll sideways in this box when they don't fit, so it takes focus for the keyboard. It is `relative`
-        to hold the steps' screen-reader words, which would widen the page. The 4 px inside is room for the focus rings,
-        and the same margin outside keeps the steps on the column's edges.
-      */}
-      <CollapsibleContent className="relative -m-1 min-w-0 overflow-x-auto p-1" tabIndex={0}>
-        <FlowGrid columns={columns} />
+      <CollapsibleContent className="min-w-0">
+        <FlowDiagram columns={columns} />
       </CollapsibleContent>
     </Collapsible>
   )
 }
 
-/** An edge's paths: down inside a stage, across to a later one, or back to an earlier one, each with its arrowhead. */
-function flowRoute(edge: FlowEdge, from: Box, to: Box, origin: Box): EdgePaths {
-  switch (edge.kind) {
-    case 'down':
-      return { path: downPath(from, to, origin), head: headPath((to.left + to.right) / 2 - origin.left, to.top - origin.top, 'down') }
-    case 'back':
-      return { path: backPath(from, to, origin), head: headPath(to.right - origin.left, to.top + (to.bottom - to.top) / 3 - origin.top, 'left') }
-    case 'across':
-      return { path: stepPath(from, to, origin), head: headPath(to.left - origin.left, (to.top + to.bottom) / 2 - origin.top, 'right') }
-  }
+const stepClass = (s: FlowStep) =>
+  // As high as a title and two detail lines, so most cards are equal. `relative` holds the screen-reader word.
+  cn('relative grid min-h-21 min-w-0 grid-cols-[1rem_minmax(0,1fr)] content-start gap-x-2 gap-y-1 rounded-md border bg-card px-4 py-3', s.highlight && borderClass[s.state])
+
+const stepData = (s: FlowStep) => ({ 'data-state': s.state, 'data-highlight': s.highlight ? '' : undefined, 'data-dim': s.dim ? '' : undefined })
+
+function StepContent({ step }: { step: FlowStep }) {
+  return (
+    <>
+      <Mark mark={step.mark} state={step.state} />
+      {/* Dim by color, not opacity, so the text stays readable. */}
+      <span className={cn('min-w-0 text-sm font-medium wrap-anywhere', step.dim ? 'text-muted-foreground' : 'text-foreground')}>
+        {step.label}
+        <span className="sr-only"> ({step.word})</span>
+      </span>
+      <span className="col-start-2 min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{step.detail}</span>
+    </>
+  )
 }
+
+const captionClass = 'font-mono text-xs font-medium tracking-wider wrap-anywhere text-muted-foreground uppercase'
+
+/** A stage's name is a node of the canvas too. A step's key holds a stage key and a colon, so the two never clash. */
+const captionId = (stage: FlowStage) => `stage ${stage.key}`
+
+/**
+ * The flow, twice. The browser lays the stages out as one grid, which nobody sees: screen readers read it as an ordered
+ * list, and the canvas takes each card's place and size from it. The canvas draws the same cards for the eye.
+ */
+function FlowDiagram({ columns }: { columns: FlowStage[] }) {
+  const { gridRef, nodeRef, layout } = useFlowLayout(columns)
+  return (
+    <div className="relative">
+      {/* Clear, not `hidden` or `invisible`, which screen readers skip. The box cuts off what is wider than the column. */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-0">
+        <FlowGrid columns={columns} gridRef={gridRef} nodeRef={nodeRef} />
+      </div>
+      {/* Its stages are the ones that `nodes` was measured from. */}
+      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} />
+    </div>
+  )
+}
+
+const NONE: never[] = []
+
+function StepCanvas({ columns, nodes }: { columns: FlowStage[]; nodes: CanvasNode[] }) {
+  // Walked edges go last, so they sit on top.
+  const edges = useMemo(
+    () =>
+      flowEdges(columns)
+        .sort((x, y) => Number(x.walked) - Number(y.walked))
+        .map((e) => ({ ...e, id: `${e.from}>${e.to}` })),
+    [columns]
+  )
+  const renderNode = useMemo(() => {
+    const content = new Map<string, ReactNode>()
+    for (const stage of columns) {
+      content.set(captionId(stage), <div className={captionClass}>{stage.caption}</div>)
+      for (const step of stage.steps) {
+        content.set(
+          step.key,
+          <div data-slot="canvas-step" {...stepData(step)} className={cn(stepClass(step), 'h-full')}>
+            <StepContent step={step} />
+          </div>
+        )
+      }
+    }
+    return (id: string) => content.get(id)
+  }, [columns])
+  return <FlowCanvas label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} />
+}
+
+type GridProps = { columns: FlowStage[]; gridRef: RefObject<HTMLDivElement | null>; nodeRef: (id: string) => (el: HTMLElement | null) => void }
 
 /**
  * One grid: a heading row, then row i holds every column's i-th step card. The columns share the rows (subgrid), so the
- * cards in a row share one height. A column is at least 152 px wide, with 32 px between cards both ways for the edges.
- * One path joins the steps in order (down inside a column, across to the next column's first card), measured from the
- * cards on the page (`useDrawnEdges`). The panel mounts it on each opening.
+ * cards in a row share one height. A column is 188 px wide, with 32 px between cards both ways for the edges: five
+ * columns fill the widest canvas at 100%.
  */
-function FlowGrid({ columns }: { columns: FlowStage[] }) {
-  // Walked edges go last, so they sit on top.
-  const edges = useMemo(() => flowEdges(columns).sort((x, y) => Number(x.walked) - Number(y.walked)), [columns])
-  const { frameRef, nodeRef, drawn, size } = useDrawnEdges(edges, flowRoute)
+function FlowGrid({ columns, gridRef, nodeRef }: GridProps) {
   const rows = Math.max(0, ...columns.map((c) => c.steps.length))
   const gridStyle = { '--flow-cols': columns.length, '--flow-rows': rows } as CSSProperties
   return (
     <div
-      className="relative grid min-w-[calc(var(--flow-cols)*9.5rem+(var(--flow-cols)-1)*2rem)] grid-cols-[repeat(var(--flow-cols),minmax(9.5rem,1fr))] grid-rows-[auto_repeat(var(--flow-rows),auto)] gap-8"
+      className="grid w-max grid-cols-[repeat(var(--flow-cols),11.75rem)] grid-rows-[auto_repeat(var(--flow-rows),auto)] gap-8"
       data-slot="flow-grid"
       style={gridStyle}
-      ref={frameRef}
+      ref={gridRef}
     >
-      <svg className="pointer-events-none absolute inset-0 overflow-visible" data-slot="flow-edges" aria-hidden="true" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
-        {drawn.map((e) => (
-          <g key={e.key}>
-            <path d={e.path} data-walked={e.walked ? '' : undefined} data-optional={e.optional ? '' : undefined} />
-            <path d={e.head} data-walked={e.walked ? '' : undefined} />
-          </g>
-        ))}
-      </svg>
       <ol className="contents">
         {columns.map((col) => (
           <li key={col.key} className="row-span-full grid min-w-0 grid-rows-subgrid">
             {/* 16 px above its first card: it gives back half the row gap. */}
-            <h2 className="-mb-4 font-mono text-xs font-medium tracking-wider wrap-anywhere text-muted-foreground uppercase">{col.caption}</h2>
+            <h2 ref={nodeRef(captionId(col))} className={cn('-mb-4', captionClass)}>
+              {col.caption}
+            </h2>
             <ol className="row-[2/-1] grid grid-rows-subgrid">
               {col.steps.map((s) => (
-                <li
-                  key={s.key}
-                  ref={nodeRef(s.key)}
-                  data-slot="flow-step"
-                  data-state={s.state}
-                  data-highlight={s.highlight ? '' : undefined}
-                  data-dim={s.dim ? '' : undefined}
-                  // As high as a title and two detail lines, so most cards are equal. `relative` holds the screen-reader word.
-                  className={cn('relative grid min-h-21 min-w-0 grid-cols-[1rem_minmax(0,1fr)] content-start gap-x-2 gap-y-1 rounded-md border bg-card px-4 py-3', s.highlight && borderClass[s.state])}
-                >
-                  <Mark mark={s.mark} state={s.state} />
-                  {/* Dim by color, not opacity, so the text stays readable. */}
-                  <span className={cn('min-w-0 text-sm font-medium wrap-anywhere', s.dim ? 'text-muted-foreground' : 'text-foreground')}>
-                    {s.label}
-                    <span className="sr-only"> ({s.word})</span>
-                  </span>
-                  <span className="col-start-2 min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{s.detail}</span>
+                <li key={s.key} ref={nodeRef(s.key)} data-slot="flow-step" {...stepData(s)} className={stepClass(s)}>
+                  <StepContent step={s} />
                 </li>
               ))}
             </ol>

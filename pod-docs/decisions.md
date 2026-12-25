@@ -955,3 +955,12 @@ Options not chosen: an icon above a plain screenshot (too close to T3 Code); a m
 Context: `DESIGN.md` asked for at least 24 px, but every dialog had 16 px, the stock gap. The options are drawn in `pod-docs/design-drafts/dialog-button-space-choices.html`.
 Decision: 24 px (option b). The other parts are 16 px apart, so the extra space sets the buttons apart. The app changes to match in its own task.
 Consequences: `features.md` holds no sizes, colors, or gaps. They go in `DESIGN.md`, so a value has one place and can't go stale in a second one.
+
+## 2026-12-24 — The run flow is a canvas, with React Flow (human)
+Context: a long run pushed the Next step card off the window, and the human plans an edit mode for the flow later. The options are drawn in [run-flow-canvas-choices.html](design-drafts/run-flow-canvas-choices.html).
+Decision: the run flow becomes a view-only canvas that you pan and zoom.
+- **Place (1 b):** a framed box in the shared column, 400 px high at most. Not chosen: a, no canvas (the Next step card goes off the window); c, a 480 px band from the sidebar to the window's edge (it breaks the shared column); d, a canvas that fills the main area (it suits the edit mode, which gets its own screen).
+- **Zoom buttons (2 b):** a bar at the bottom left, with the zoom level. Not chosen: a, a column at the bottom left (no zoom level, and it covers more height); c, the bar at the top right (it covers the stage names).
+- **First view of a long run (3 b):** the current step at 100%. Not chosen: a, the whole flow (the text is too small to read).
+- **Library:** React Flow (`@xyflow/react`). It is MIT, its nodes are React components, so the step cards stay ours, and it can drag and connect nodes when the edit mode comes. Not chosen: tldraw (it needs a license key in production).
+Consequences: only `FlowCanvas` knows React Flow, and Oxlint bans the import elsewhere, so a switch to another library changes one folder. We build no general adapter. React Flow's small credit label stays.

@@ -15,7 +15,8 @@ export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
 /** `optional`: a step that only runs if an earlier one fails (Fix pass); the edges into and out of it are dashed. */
 export type FlowStep = { key: string; label: string; detail: string; state: StepState; word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
 export type FlowStage = { key: string; caption: string; steps: FlowStep[] }
-export type FlowSummary = { label: string; detail: string; mark: FlowMark; word: string; state: StepState }
+/** `key`: the step it names. */
+export type FlowSummary = { key: string; label: string; detail: string; mark: FlowMark; word: string; state: StepState }
 
 const WORDS: Record<StepState, string> = {
   done: 'done',
@@ -73,7 +74,7 @@ function currentIndex(states: StepState[]): number {
 export function flowSummary(columns: FlowStage[]): FlowSummary | undefined {
   const steps = columns.flatMap((c) => c.steps)
   const step = steps[currentIndex(steps.map((s) => s.state))] ?? steps.at(-1)
-  return step && { label: step.label, detail: step.detail, mark: step.mark, word: step.word, state: step.state }
+  return step && { key: step.key, label: step.label, detail: step.detail, mark: step.mark, word: step.word, state: step.state }
 }
 
 /**

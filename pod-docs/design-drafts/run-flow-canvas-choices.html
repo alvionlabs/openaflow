@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run flow canvas: choices</title>
+<style>
+@font-face{font-family:Geist;font-weight:400;src:url(../../packages/web/public/fonts/geist-400.woff2)}
+@font-face{font-family:Geist;font-weight:500;src:url(../../packages/web/public/fonts/geist-500.woff2)}
+@font-face{font-family:Geist;font-weight:600;src:url(../../packages/web/public/fonts/geist-600.woff2)}
+@font-face{font-family:"Geist Mono";font-weight:400;src:url(../../packages/web/public/fonts/geist-mono-400.woff2)}
+@font-face{font-family:"Geist Mono";font-weight:500;src:url(../../packages/web/public/fonts/geist-mono-500.woff2)}
+:root{color-scheme:light dark;--pg:light-dark(#fafafa,#161616);--tx:light-dark(#171717,#ededed);--mu:light-dark(#5c5c5c,#a8a8a8);--ln:light-dark(#d4d4d4,#404040)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--pg);color:var(--tx);font:16px/1.5 Geist,"Segoe UI",sans-serif;padding:32px}
+body>h1{font-size:28px;line-height:1.2}
+.page-p{color:var(--mu);max-width:80ch;margin-top:8px}
+.q{margin-top:56px}
+.q>h2{font-size:21px;line-height:1.3}
+.opts{display:grid;gap:32px 24px;margin-top:20px;align-items:start}
+.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,640px),1fr))}
+.three{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.opt{min-width:0}
+.opt h3{font-size:17px;font-weight:600}
+.cap{color:var(--mu);font-size:14px;margin:2px 0 10px}
+.tag{font-size:12px;font-weight:500;border:1px solid var(--ln);border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+.tag.rec{background:var(--tx);color:var(--pg);border-color:var(--tx)}
+.why{margin-top:16px;max-width:90ch}
+.reply{margin-top:56px;border-top:1px solid var(--ln);padding-top:20px;font-size:18px}
+.reply code{font:500 18px "Geist Mono",monospace}
+.fit{overflow:hidden}
+
+/* The product, in its dark theme */
+.app{--background:#000;--foreground:#ededed;--card:#0f0f0f;--raised:#1a1a1a;--muted:#a1a1a1;--border:#262626;--line:#404040;--running:#52a8ff;--ready:#3ecf72;--faint:#737373;
+ color-scheme:dark;background:var(--background);color:var(--foreground);font:14px/1.55 Geist,sans-serif;position:relative;overflow:hidden;border:1px solid var(--line)}
+.mono{font-family:"Geist Mono",monospace}
+.screen{width:1360px;height:900px;display:grid;grid-template-columns:260px 1fr}
+.side{background:var(--card);border-right:1px solid var(--border);padding:20px 16px}
+.side b{font-size:16px;font-weight:600;display:block;margin-bottom:24px}
+.sc{border:1px solid var(--border);border-radius:8px;background:#000;padding:10px 12px;margin-top:8px}
+.sc.on{background:var(--raised)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+.st i{width:8px;height:8px;border-radius:50%;background:var(--running)}
+.st.idle i{background:#8f8f8f}
+.mu{color:var(--muted);font-size:13px}
+.main{position:relative;overflow:hidden;padding:32px 24px;min-width:0}
+.hd{margin-bottom:24px}
+.hd h4{font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-.02em}
+.next{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:24px;margin-top:24px}
+.eyebrow{font:500 12px "Geist Mono",monospace;letter-spacing:.05em;color:var(--muted);text-transform:uppercase}
+.next h5{font-size:20px;line-height:1.25;font-weight:600;margin:16px 0 8px}
+.tabs{display:flex;gap:24px;margin-top:24px;border-bottom:1px solid var(--border);padding-bottom:8px;color:var(--muted);font-weight:500}
+.canvas{position:relative;overflow:hidden;cursor:grab;touch-action:none;background-color:#000;user-select:none}
+.canvas:active{cursor:grabbing}
+.box{border:1px solid var(--border);border-radius:10px}
+.world{position:absolute;left:0;top:0;transform-origin:0 0;width:1128px;height:816px}
+.static .world{position:relative}
+.world svg.e{position:absolute;inset:0;overflow:visible;fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.world .w{stroke:var(--foreground)}
+.world .o{stroke-dasharray:4 4}
+.capn{position:absolute;top:0}
+.step{position:absolute;width:200px;height:84px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px 16px;display:grid;grid-template-columns:16px 1fr;gap:4px 8px;align-content:start}
+.step.live{border-color:var(--running)}
+.step b{font-weight:500;line-height:20px}
+.step.dim b{color:var(--muted)}
+.step small{grid-column:2;font:12px/1.4 "Geist Mono",monospace;color:var(--muted)}
+.step svg,.ctl svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.step svg{margin-top:2px}
+.ctl{position:absolute;display:flex;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:3px;z-index:2;cursor:default}
+.ctl.v{flex-direction:column}
+.ctl button{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}
+.ctl button:hover{background:#202020}
+.ctl span{font:12px "Geist Mono",monospace;width:44px;text-align:center;color:var(--muted)}
+.bl{left:12px;bottom:12px}.tr{right:12px;top:12px}
+.rf{position:absolute;right:6px;bottom:4px;font-size:10px;color:var(--muted);z-index:2}
+.phone{width:375px;padding:16px}
+.fold{display:flex;align-items:center;gap:8px;min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--card);padding:8px 12px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--running);margin:2px}
+</style>
+
+<h1>Run flow canvas: choices</h1>
+<p class="page-p">These choices set how the run flow looks as a view-only canvas on the run screen. The sample is a long run: five sprints, now in Sprint 3, Wave 2. Every canvas on this page works: drag to pan, and use Ctrl + wheel or the buttons to zoom.</p>
+
+<section class="q"><h2>1. Where does the canvas sit on the run screen?</h2>
+<p class="page-p">This decides how much room the flow gets, and whether the Next step card stays in view. Each drawing is one 1360 × 900 app window.</p>
+<div class="opts two">
+<div class="opt"><h3>a. No canvas <span class="tag">now</span></h3><p class="cap">The flow shows whole. A long run pushes the Next step card off the window.</p><div class="fit" data-screen="a"></div></div>
+<div class="opt"><h3>b. Framed box <span class="tag rec">recommended</span></h3><p class="cap">A 400 px high box, as wide as the other content. The rest of the page stays as it is.</p><div class="fit" data-screen="b"></div></div>
+<div class="opt"><h3>c. Wide band</h3><p class="cap">480 px high, from the sidebar to the window's edge. More room, but it breaks the shared column.</p><div class="fit" data-screen="c"></div></div>
+<div class="opt"><h3>d. Full canvas</h3><p class="cap">The canvas fills the main area. The Next step card and the tabs move to a 360 px panel.</p><div class="fit" data-screen="d"></div></div>
+</div>
+<p class="why"><b>Why b:</b> the Next step card stays in view, and nothing else on the page moves. Look d suits the later edit mode, which gets its own screen.</p>
+<div class="opts three"><div class="opt"><h3>Same in all</h3><p class="cap">In a main column under 384 px, the flow stays one line, as now.</p>
+<div class="app phone"><div class="fold"><i class="dot"></i><span style="flex:1">Wave 2 · 2 engineers · 18 min so far</span><span class="mu">⌄</span></div></div></div></div>
+</section>
+
+<section class="q"><h2>2. Where do the zoom buttons go?</h2>
+<p class="page-p">The buttons are zoom in, zoom out, fit the whole flow, and go to the current step. This is new, so there is no current option.</p>
+<div class="opts three">
+<div class="opt"><h3>a. Column, bottom left</h3><p class="cap">Narrow and quiet. No zoom level.</p><div class="app canvas box" data-c="v" style="height:300px"></div></div>
+<div class="opt"><h3>b. Bar, bottom left <span class="tag rec">recommended</span></h3><p class="cap">One row, with the zoom level.</p><div class="app canvas box" data-c="h" style="height:300px"></div></div>
+<div class="opt"><h3>c. Bar, top right</h3><p class="cap">The same row, near the run header.</p><div class="app canvas box" data-c="t" style="height:300px"></div></div>
+</div>
+<p class="why"><b>Why b:</b> it shows the zoom level, and it covers less of the canvas height than a column. The top stays free for the stage names.</p>
+</section>
+
+<section class="q"><h2>3. What does a long run show first?</h2>
+<p class="page-p">A short run always opens whole. This is only for a run that is too tall to read when it all fits. This is new, so there is no current option.</p>
+<div class="opts two">
+<div class="opt"><h3>a. The whole flow</h3><p class="cap">You see every step, but the text is too small to read.</p><div class="fit" data-open="fit"></div></div>
+<div class="opt"><h3>b. The current step <span class="tag rec">recommended</span></h3><p class="cap">Full size, centered on the step in progress. Press Fit to see the rest.</p><div class="fit" data-open="cur"></div></div>
+</div>
+<p class="why"><b>Why b:</b> you can read what runs now without a click.</p>
+</section>
+
+<p class="reply">Reply: <code>1 b, 2 b, 3 b</code></p>
+
+<script>
+const I={check:'<path d="M20 6 9 17l-5-5"/>',circle:'<circle cx="12" cy="12" r="10"/>',minus:'<path d="M5 12h14"/>',plus:'<path d="M5 12h14M12 5v14"/>',
+fit:'<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',cur:'<path d="M2 12h3M19 12h3M12 2v3M12 19v3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>'}
+const svg=(n,s='')=>`<svg viewBox="0 0 24 24" style="${s}">${I[n]}</svg>`
+const cols=[['Think',[['Research','2 researchers · 9 min','d'],['Plan interview','grilled with grilling','d']]],['You',[['Look picked','calm cards','d'],['Replied go','plan approved','d']]],
+['Sprint 3 of 5',[['Sprint 1','3 waves','d'],['Sprint 2','2 waves','d'],['Wave 1','PR #41 merged','d'],['Wave 2','2 engineers · 18 min so far','l'],['Wave 3','waiting','w'],['Sprint 4','waiting','w'],['Sprint 5','waiting','w']]],
+['Check',[['Final review','after the sprints','w'],['Fix pass','if needed','w']]],['Ship',[['Final PR','after the review','w']]]]
+const X=c=>c*232,Y=r=>36+r*116
+function world(){let h='',grey='',walk='',last=null
+ const p=(d,w,o)=>{const s=`<path class="${w?'w':''} ${o?'o':''}" d="${d}"/>`;w?walk+=s:grey+=s}
+ const down=(c,r,w,o)=>{const x=X(c)+100,y=Y(r+1);p(`M${x} ${Y(r)+84}L${x} ${y}`,w,o);p(`M${x-4} ${y-5}L${x} ${y}L${x+4} ${y-5}`,w)}
+ const across=(c,r,w)=>{const x1=X(c)+200,x2=X(c+1),y1=Y(r)+42,y2=Y(0)+42,m=x1+16
+  p(y1===y2?`M${x1} ${y1}L${x2} ${y2}`:`M${x1} ${y1}L${m-6} ${y1}Q${m} ${y1} ${m} ${y1-6}L${m} ${y2+6}Q${m} ${y2} ${m+6} ${y2}L${x2} ${y2}`,w);p(`M${x2-5} ${y2-4}L${x2} ${y2}L${x2-5} ${y2+4}`,w)}
+ cols.forEach(([cap,steps],c)=>{h+=`<div class="capn eyebrow" style="left:${X(c)}px">${cap}</div>`
+  steps.forEach(([l,d,s],r)=>{h+=`<div class="step ${s==='l'?'live':s==='w'?'dim':''}" style="left:${X(c)}px;top:${Y(r)}px">${s==='d'?svg('check','color:var(--ready)'):s==='l'?svg('circle','color:var(--running);fill:currentColor'):svg('circle','color:var(--faint)')}<b>${l}</b><small>${d}</small></div>`
+   if(r<steps.length-1)down(c,r,c<2||(c===2&&r<3),c===3)})
+  if(c<4)across(c,c===3?0:steps.length-1,c<2)})
+ return `<div class="world"><svg class="e" width="1128" height="816">${grey}${walk}</svg>${h}</div>`}
+const btn=(a,n,t)=>`<button data-a="${a}" title="${t}" aria-label="${t}">${svg(n)}</button>`
+const ctl=k=>{const o=btn('out','minus','Zoom out'),i=btn('in','plus','Zoom in'),e=btn('fit','fit','Fit the whole flow')+btn('cur','cur','Go to the current step')
+ return k==='v'?`<div class="ctl v bl">${i}${o}${e}</div>`:`<div class="ctl ${k==='t'?'tr':'bl'}">${o}<span></span>${i}${e}</div>`}
+const fill=k=>world()+ctl(k)+'<span class="rf">React Flow</span>'
+function run(el,open){const w=el.querySelector('.world'),lab=el.querySelector('.ctl span');let x=0,y=0,k=1
+ const W=()=>el.clientWidth,H=()=>el.clientHeight
+ const draw=()=>{w.style.transform=`translate(${x}px,${y}px) scale(${k})`;if(lab)lab.textContent=Math.round(k*100)+'%'
+  const g=k<.6?40:20;el.style.backgroundImage=`radial-gradient(circle,#404040 1px,transparent 1.2px)`;el.style.backgroundSize=`${g*k}px ${g*k}px`;el.style.backgroundPosition=`${x}px ${y}px`}
+ const cur=()=>{k=1;x=W()/2-(X(2)+100);y=H()/2-(Y(3)+42);draw()}
+ const fit=()=>{k=Math.min((W()-48)/1128,(H()-48)/816,1);x=(W()-1128*k)/2;y=(H()-816*k)/2;draw()}
+ const zoom=(f,px,py)=>{const n=Math.min(2,Math.max(.25,k*f));x=px-(px-x)*n/k;y=py-(py-y)*n/k;k=n;draw()}
+ const ratio=()=>el.getBoundingClientRect().width/el.offsetWidth
+ el.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const b=el.getBoundingClientRect(),r=ratio();zoom(e.deltaY<0?1.1:1/1.1,(e.clientX-b.left)/r,(e.clientY-b.top)/r)},{passive:false})
+ el.addEventListener('pointerdown',e=>{if(e.target.closest('.ctl'))return;el.setPointerCapture(e.pointerId);let a=e.clientX,b=e.clientY
+  const mv=v=>{const r=ratio();x+=(v.clientX-a)/r;y+=(v.clientY-b)/r;a=v.clientX;b=v.clientY;draw()}
+  const up=()=>{el.removeEventListener('pointermove',mv)}
+  el.addEventListener('pointermove',mv);el.addEventListener('pointerup',up,{once:true});el.addEventListener('pointercancel',up,{once:true})})
+ el.querySelectorAll('button').forEach(b=>b.onclick=()=>({in:()=>zoom(1.2,W()/2,H()/2),out:()=>zoom(1/1.2,W()/2,H()/2),fit,cur})[b.dataset.a]())
+ open==='fit'?fit():cur()}
+const side=`<div class="side"><b>OpenAFlow</b><div class="mu">Runs</div><div class="sc on"><div class="row"><span>Export to CSV</span><span class="st"><i></i>running</span></div><div class="mu">shop-app</div></div><div class="sc"><div class="row"><span>Fix login</span><span class="st idle"><i></i>idle</span></div><div class="mu">shop-app</div></div></div>`
+const hd=`<div class="hd"><div class="row"><h4>Export to CSV</h4><span class="st"><i></i>running</span></div><div class="mu">shop-app · plan · Sprint 3 of 5</div></div>`
+const next=`<div class="next"><div class="row"><span class="eyebrow">Next step</span><span class="st"><i></i>running</span></div><h5>Wave 2 is in progress</h5><p class="mu" style="font-size:14px">Two engineers are at work. You have nothing to do now.</p></div>`
+const tabs=`<div class="tabs"><span>Waiting</span><span>Log</span><span>Files</span></div>`
+const cv=(s,c='')=>`<div class="canvas ${c}" style="${s}">${fill('h')}</div>`
+const body={a:`<div class="main">${hd}<div class="static" style="width:1052px"><div style="zoom:.9326">${world()}</div></div>${next}${tabs}</div>`,
+b:`<div class="main">${hd}${cv('height:400px','box')}${next}${tabs}</div>`,
+c:`<div class="main">${hd}${cv('height:480px;margin:0 -24px;border:solid var(--border);border-width:1px 0')}${next}${tabs}</div>`,
+d:`<div class="main" style="padding:0;display:flex;flex-direction:column"><div style="padding:32px 24px 0">${hd}</div><div style="flex:1;display:flex;min-height:0;border-top:1px solid var(--border)">${cv('flex:1')}<div style="width:360px;border-left:1px solid var(--border);padding:0 16px">${next}${tabs}</div></div></div>`}
+document.querySelectorAll('[data-screen]').forEach(e=>{e.innerHTML=`<div class="app screen" data-w="1360">${side}${body[e.dataset.screen]}</div>`})
+document.querySelectorAll('[data-open]').forEach(e=>{e.innerHTML=`<div class="app canvas box" data-w="1052" style="width:1052px;height:400px">${fill('h')}</div>`})
+document.querySelectorAll('[data-c]').forEach(e=>{e.innerHTML=fill(e.dataset.c)})
+const size=()=>document.querySelectorAll('[data-w]').forEach(e=>{e.style.zoom=Math.min(1,e.parentElement.clientWidth/e.dataset.w)})
+size();addEventListener('resize',size)
+document.querySelectorAll('.canvas').forEach(e=>run(e,e.parentElement.dataset.open))
+</script>
+</html>
