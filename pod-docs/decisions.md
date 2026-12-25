@@ -939,3 +939,14 @@ _Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For 
 Context: the app still had its placeholder icon and a triangle in the sidebar, and the Linux app had Electron's default icon.
 Decision: all logos come from the `alvionlabs/brand` repo. The sidebar shows `logo-small.svg` at 20 px, in the text color. `icon-512.png` stays the source of every app and tray icon. The sidebar's lost status is `retrying`, so it fits beside the logo at the default width; the banner still says `lost · retrying`.
 Options not chosen: `lost · retrying` in the sidebar (it wraps under the logo and moves the list down); a smaller logo (the brand rules allow no less than 20 px).
+
+## 2026-12-24 — No install note before the first release (human)
+Context: `docs/install.md` told people to download a release, but no release exists yet. Parts of it were also out of date: it said running `claude` sessions survive an update.
+Decision: remove `docs/install.md` and its test. The README's **Get started** gives the build-from-source steps.
+Options not chosen: keep the note and correct it (nobody can follow it before a release).
+Consequences: v0.1.0 needs a new install note. Start from the old one in git history: the unsigned-app warnings on Windows, FUSE 2 and the sandbox limit on Linux, the log and config paths, and the uninstall steps.
+
+## 2026-12-24 — README look: branded banner and feature close-ups (human)
+Context: the first new README had the same structure as T3 Code's. We compared more than 30 READMEs of popular tools.
+Decision: the README opens with one dark banner (logo, headline, app screenshot), and shows three features as text beside a close-up. The headline is "Run a team of Claude Code agents. Step in when they need you." The images are the same on light and dark pages, and use made-up repos. Drawn options: [readme-choices.html](design-drafts/readme-choices.html).
+Options not chosen: an icon above a plain screenshot (too close to T3 Code); a moving demo (harder to retake when the app changes); a text list of features (nothing to look at); three small cards in a row (the images are too small).
