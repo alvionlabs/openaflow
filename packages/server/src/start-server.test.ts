@@ -641,12 +641,19 @@ describe('hosted sessions', () => {
     // Every record listed: no sweep.
     await seed()
     const all = fakeMain()
-    await start(await env(), { webDir }, all.link)
+    const last = await start(await env(), { webDir }, all.link)
     await until(() => all.sent.some((m) => m.op === 'list'))
     all.answer({ op: 'list', req: all.sent.find((m) => m.op === 'list')!.req, sessions: [{ id: M, pid: 5, live: true, startedAt: 1 }, { id: M2, pid: 6, live: true, startedAt: 1 }] })
     await until(() => states()[1] === 'live')
     await new Promise((r) => setTimeout(r, 300))
     expect(all.sent.filter((m) => m.op === 'sweep')).toEqual([])
+
+    // The terminal host crashed: main names the sessions it lost, and they end on the Board and in the file.
+    all.answer({ op: 'lost', ids: [M, M2] })
+    type B = { repos: { hosted?: { state: string; stopReason?: string }[] }[] }
+    const hosted = async () => (JSON.parse((await send(last.started.port, '/api/board')).text) as B).repos[0]!.hosted!.map((h) => h.stopReason ?? h.state)
+    await expect.poll(hosted, { timeout: 10_000 }).toEqual(['terminals restarted', 'terminals restarted', 'ended'])
+    await expect.poll(states, { timeout: 10_000 }).toEqual(['stopped', 'stopped', 'ended'])
   })
 
   test('sweep uses the stop each session started with', async () => {
