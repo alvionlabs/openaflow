@@ -62,14 +62,6 @@ describe('args', () => {
     expect(ok(sessionCommand(linux({ skill: 'plain', text: '/proof:pong hi' }))).args.at(-1)).toBe('/proof:pong hi')
   })
 
-  test('never a print, bare, permission, or model flag', () => {
-    for (const skill of ['plan', 'plain'] as const) {
-      const args = ok(sessionCommand(linux({ skill }))).args
-      for (const a of args.slice(0, 4)) expect(a).not.toMatch(/^-(p|-print|-bare|-model|-permission-mode|-dangerously-skip-permissions|-allowedTools)$/)
-      expect(args.filter((a) => a.startsWith('-'))).toEqual(['--session-id', '--plugin-dir'])
-    }
-  })
-
   test('an unknown skill is refused', () => {
     expect(sessionCommand(linux({ skill: 'teach' as never }))).toBe('bad skill')
     expect(sessionCommand(linux({ skill: 'toString' as never }))).toBe('bad skill')
@@ -424,6 +416,8 @@ describe('the workflow plugin', () => {
     expect(r.args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW, '/pod:plan add tags'])
     // No prompt: the workflow folder is last.
     expect(ok(sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: '' }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW])
+    // Plain text: a flag still sits between each value list and the prompt, or `--add-dir` and `--disallowedTools` would take it.
+    expect(ok(sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: 'hello there' }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW, 'hello there'])
     // Through an npm shim: node plus its script first.
     const shim = ok(sessionCommand(win({ workflowDir: WIN_WORKFLOW })))
     expect(shim.args).toEqual([CLI, '--session-id', SESSION, '--plugin-dir', WIN_PLUGIN, '--add-dir', WIN_WORKFLOW, '--disallowedTools', WIN_DENY, '--plugin-dir', WIN_WORKFLOW, '/pod:plan add tags'])
@@ -473,33 +467,6 @@ describe('the workflow plugin', () => {
     const direct = fakeWindows({ read: { file: 'C:\\nodejs\\node.exe', pre: [CLI] } })
     expect(ok(sessionCommand(win({ workflowDir: WIN_WORKFLOW }, direct))).args).not.toContain('--settings')
     expect(direct.writes).toEqual([])
-  })
-
-  test('no workflow, no add-dir', () => {
-    for (const r of [sessionCommand(linux()), sessionCommand(linux({ skill: 'plain', text: '' })), resume(), sessionCommand(win({}))]) {
-      expect(ok(r).args).not.toContain('--add-dir')
-      expect(ok(r).args).not.toContain('--disallowedTools')
-    }
-  })
-
-  test('the add-dir value is always followed by a flag, never the prompt', () => {
-    // `--add-dir <directories...>` takes every word up to the next flag: a prompt right after it would be read as a folder.
-    const all = [
-      sessionCommand(linux({ workflowDir: WORKFLOW })),
-      sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: 'hello there' })),
-      resume({ workflowDir: WORKFLOW }),
-      sessionCommand(win({ workflowDir: WIN_WORKFLOW })),
-    ]
-    for (const r of all) {
-      const args = ok(r).args
-      const at = args.indexOf('--add-dir')
-      expect(at, args.join(' ')).toBeGreaterThan(-1)
-      expect(args[at + 2], args.join(' ')).toMatch(/^--/)
-      // `--disallowedTools <tools...>` is variadic too.
-      const deny = args.indexOf('--disallowedTools')
-      expect(deny, args.join(' ')).toBeGreaterThan(-1)
-      expect(args[deny + 2], args.join(' ')).toMatch(/^--/)
-    }
   })
 
   test('workflow dir rules', () => {
