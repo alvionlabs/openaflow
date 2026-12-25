@@ -3,7 +3,7 @@
 One line per issue file in this folder.
 
 - [action-token-leak](action-token-leak.md) — Any program on the PC can read the action token · Applies to: —
-- [agent-browser-git-bash](agent-browser-git-bash.md) — agent-browser hangs from Git Bash on Windows · Applies to: —
+- [agent-browser-git-bash](agent-browser-git-bash.md) — agent-browser hangs now and then on Windows · Applies to: —
 - [branch-names-differ-only-by-case](branch-names-differ-only-by-case.md) — Slice and wave branch names can differ only by case · Applies to: —
 - [caseless-repo-test-skips-on-linux](caseless-repo-test-skips-on-linux.md) — The caseless repo test skips on Linux · Applies to: —
 - [claude-runner-test-failed-once](claude-runner-test-failed-once.md) — A claude-runner test failed once with no known cause · Applies to: —
@@ -14,7 +14,6 @@ One line per issue file in this folder.
 - [drive-letter-case](drive-letter-case.md) — A drive letter's case splits one repo in a case-sensitive folder · Applies to: —
 - [fix-run-cannot-show-its-blocked](fix-run-cannot-show-its-blocked.md) — A fix run can't show its own BLOCKED · Applies to: —
 - [leftover-run-cannot-be-removed](leftover-run-cannot-be-removed.md) — A leftover fix run can't be removed in the app · Applies to: —
-- [no-pnpm-on-linux-machine](no-pnpm-on-linux-machine.md) — pnpm is not on PATH on the Linux dev machine · Applies to: —
 - [question-in-other-words-reads-calm](question-in-other-words-reads-calm.md) — A question in other words doesn't stop a run · Applies to: —
 - [question-on-archived-plan-shows-nowhere](question-on-archived-plan-shows-nowhere.md) — A question on an archived plan shows on no board · Applies to: —
 - [quit-leftover-processes](quit-leftover-processes.md) — Quit can leave a program running on Windows · Applies to: —

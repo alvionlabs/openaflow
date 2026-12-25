@@ -60,7 +60,7 @@ flowchart TD
 
 - **The run in the toast's `launch`, not a table in memory.** A toast outlives the app run, and a file of ids would need its own cleanup. Trade-off: the shell writes the toast's XML itself, so it must escape the text and drop what XML can't hold: control characters, U+FFFE, U+FFFF, and a surrogate with no partner. One of these makes Windows refuse the whole toast, and the log reads `toast sent`, then `toast failed`.
 - **One rule set.** `attention.ts` imports `nextStepItems`, `hashFor`, and `runName` from `@openaflow/model`, and the web page builds its card from the same `nextStepItems`. Turned down: a copy of the rules, and the shell importing web's own modules. Trade-off: the card's words (titles and details) live in the model; only the chips stay in web.
-- **`fetch`, not `EventSource`.** The main process has no `EventSource`, and `/api/events` needs only a loopback `Host`. So the shell never holds the token.
+- **`fetch`, not `EventSource`.** The main process has no `EventSource`, and one can't send the token header that `/api/events` needs in the desktop app.
 - **Only three tiers.** `pending` entries aren't urgent enough to interrupt. Trade-off: a pending decision never toasts.
 - **Each item gets one try.** It is marked seen before its send, so a send that throws can't repeat on every tick.
 - **A summary over 3 new items.** Agent default, so a burst doesn't fill the screen.

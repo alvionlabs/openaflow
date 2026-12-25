@@ -2,7 +2,7 @@
 
 ## What it is
 
-`packages/workflow` (`@openaflow/workflow`) makes the default workflow that the app ships: claude-pod's plugin at one pinned release, with its state folder renamed from `pod-docs` to `.openaflow/workflows/claude-pod/state`. It has no runtime exports. It owns the lock, the `pnpm bump-workflow <tag>` command, and the workflow build that `pnpm build` runs. The app bundle (`packages/desktop`), the workflow resolver, and the session start use its output; see [desktop.md](desktop.md), [server.md](server.md), and [hosted-sessions.md](hosted-sessions.md). The contract is in `pod-docs/sprints/default-workflow.md`, §1 and §2.
+`packages/workflow` (`@openaflow/workflow`) makes the default workflow that the app ships: claude-pod's plugin at one pinned release, with its state folder renamed from `pod-docs` to `.openaflow/workflows/claude-pod/state`. It has no runtime exports. It owns the lock, the `pnpm bump-workflow <tag>` command, and the workflow build that `pnpm build` runs. The app bundle (`packages/desktop`), the workflow resolver, and the session start use its output; see [desktop.md](desktop.md), [server.md](server.md), and [hosted-sessions.md](hosted-sessions.md). The contract is in `pod-docs/sprints/archive/default-workflow.md`, §1 and §2.
 
 ## How it works
 

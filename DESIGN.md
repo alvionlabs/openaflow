@@ -118,6 +118,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
   - An item that removes something in a menu: `DropdownMenuItem` with `variant="destructive"` (see **Menus**).
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
   - Smaller: the same variant with `size="sm"`. Icon only: `size="icon"` or `size="icon-sm"`, with an `aria-label`.
+- A button is 32 px tall, or 28 px with `size="sm"` or `size="icon-sm"`, at every width.
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
 - Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
@@ -247,7 +248,6 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Accepted misfits
 
-- The run header's buttons are 32 px in a narrow main column too, not 44 px.
 - The tab bar has no line across its full width.
 - The urgent banner's Open run shows a gray fill on hover.
 
@@ -270,7 +270,7 @@ Decided on 2026-11-13 in the Add repo dialog ([choices](pod-docs/design-drafts/a
 - Keep the submit button off only while the same input would fail again, such as a path that is already added. After an error where a retry can work, keep it on.
 - Open a form with its field first. A picker button fills the field; it never submits by itself.
 - Put a picker button, such as **Browse…**, on the same row as its field, at the right. On a narrow screen it may wrap under the field.
-- In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group.
+- In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group, in every dialog too.
 - Show facts in a dialog as a labelled list (muted label, mono value in `--foreground`) under an open Details disclosure (`Facts`), never as unlabelled lines.
 - A dialog that removes something opens with focus on Cancel.
 - After a failed delete, focus returns to Cancel.

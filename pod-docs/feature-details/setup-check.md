@@ -8,7 +8,7 @@ The production page first asks which tools the server can find. If `git`, `gh`, 
 
 ```mermaid
 flowchart TD
-  L[Page load] --> A[GET /api/tools with the page token]
+  L[Page load] --> A[GET /api/tools with the session token]
   A --> B{Answer}
   B -->|all found| O[Board, and its stream starts]
   B -->|a tool not found| S[Setup check, no way past it]
@@ -44,7 +44,7 @@ flowchart TD
 - **The finder merges the registry `Path`, and doesn't trust the inherited one.** A stale `PATH` on a Start-menu launch was an inference in the plan, so the design doesn't rest on it.
 - **The check never runs a tool.** So a check shows no window. Trade-off: a broken tool reads `found`.
 - **A slow or failed check opens the board.** A hung check must not lock anyone out. Trade-off: a check over 5 s shows the board with a tool missing.
-- **No setup row for pod.** [Agent default](../decisions.md#2026-11-03--pod-in-the-setup-check-agent-default--override-anytime). The install note and the no-runs states give pod's install step instead.
+- **No setup row for pod.** [Agent default](../decisions.md#2026-11-03--pod-in-the-setup-check-agent-default--override-anytime). The app ships claude-pod, so pod needs no install.
 - **Recheck's `gh` delay is accepted.** [Agent default](../decisions.md#2026-11-03--recheck-and-the-boards-gh-field-agent-default--override-anytime). The Board's `gh` field can read `missing` for up to 30 s after a Recheck finds it.
 
 ## Watch out
@@ -56,7 +56,6 @@ flowchart TD
 - Keep `SystemRoot` in any stripped env: without it, the registry read counts as empty, and `listen` fails in a `utilityProcess`.
 - The bundle's tests can find a real `gh` through the registry or a known folder, even with an empty `Path`. Seed `tool-paths.json` with fakes.
 - Not run: `missing` rows from the real finder, because this machine always finds its tools. They were seen with a stubbed reply.
-- The sidebar card of a repo with no pod reads `update pod`. The model can't tell no pod from an older pod (queue, someday).
 
 ## History
 
