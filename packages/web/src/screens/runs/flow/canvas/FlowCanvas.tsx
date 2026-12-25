@@ -1,8 +1,8 @@
-import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/base.css'
 import { backPath, downPath, headPath, stepPath, type Box } from '../../../board/geometry.ts'
-import { canvasHeight, openingView, stepView, wholeView, type CanvasNode, type Size, type View } from './canvas-view.ts'
+import { openingMode, viewOf, wholeView, type CanvasNode, type Size, type View } from './canvas-view.ts'
 import { ZoomBar } from './ZoomBar.tsx'
 import '../../../../theme/plain/connectors.css'
 
@@ -14,6 +14,9 @@ export type { CanvasNode } from './canvas-view.ts'
 export type CanvasEdge = { id: string; from: string; to: string; kind: 'down' | 'across' | 'back'; walked: boolean; optional: boolean }
 
 type Props = {
+  id: string
+  /** The box's height with its border. */
+  height: number
   /** The name that a screen reader says for the canvas. */
   label: string
   nodes: readonly CanvasNode[]
@@ -34,11 +37,11 @@ const MIN_ZOOM = 0.25
 const duration = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MOVE_MS)
 
 /**
- * A view-only canvas with a dot grid: drag to pan, and Ctrl and the wheel to zoom. The box takes the width it gets and
- * is as high as the flow, up to 400 px. It draws nothing until it has a width and nodes.
+ * A view-only canvas with a dot grid: drag to pan, and Ctrl and the wheel to zoom. The box takes the width it gets.
+ * It draws nothing until it has a width and nodes.
  */
 export function FlowCanvas(props: Props) {
-  const { label, nodes } = props
+  const { id, height, nodes } = props
   const boxRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -62,13 +65,13 @@ export function FlowCanvas(props: Props) {
   }, [])
 
   const ready = width > 0 && nodes.length > 0
-  const height = ready ? canvasHeight(nodes, width) : 0
   return (
-    <div className="rounded-lg border bg-background" data-slot="flow-canvas">
-      <div ref={boxRef} className="relative rounded-[inherit]" style={{ height }}>
+    <div id={id} className="rounded-lg border bg-background" data-slot="flow-canvas" style={{ height }}>
+      <div ref={boxRef} className="relative h-full rounded-[inherit]">
         {ready && (
           <ReactFlowProvider>
-            <Surface {...props} label={label} size={{ width, height }} />
+            {/* Inside the 1 px border. */}
+            <Surface {...props} size={{ width, height: height - 2 }} />
           </ReactFlowProvider>
         )}
       </div>
@@ -76,38 +79,43 @@ export function FlowCanvas(props: Props) {
   )
 }
 
-/** What the view shows. `opening` and `step` follow the current step, `whole` stays on the whole flow, and `own` is where the user left it. */
-type Mode = 'opening' | 'step' | 'whole' | 'own'
+/**
+ * What the view shows: the current step, the whole flow, or what the user moved it to (`own`). `opening`: the canvas
+ * chose it, so it chooses again when the next step starts, or when the box gets much wider or narrower than `width`, the
+ * one it last chose for. A new height never makes it choose, or the view would jump during a drag of the handle.
+ */
+type Showing = { mode: 'step' | 'whole' | 'own'; opening: boolean; width: number }
 
-function viewOf(mode: Mode, nodes: readonly CanvasNode[], focusId: string | undefined, size: Size): View | undefined {
-  if (mode === 'own') return undefined
-  if (mode === 'whole') return wholeView(nodes, size)
-  const node = nodes.find((n) => n.id === focusId)
-  return mode === 'step' && node ? stepView(node, size) : openingView(nodes, focusId, size)
-}
+const OWN: Showing = { mode: 'own', opening: false, width: 0 }
+/** More than a scroll bar takes: a drag of the handle can make the page's own one come and go. */
+const MUCH_PX = 20
 
 function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { size: Size }) {
   const flow = useReactFlow()
-  const mode = useRef<Mode>('opening')
   const lastMove = useRef<unknown>(null)
-  const [opening] = useState(() => openingView(nodes, focusId, size))
+  const [first] = useState(() => openingMode(nodes, focusId, size))
+  const [opening] = useState(() => viewOf(first, nodes, focusId, size))
+  const showing = useRef<Showing>({ mode: first, opening: true, width: size.width })
   const [zoom, setZoom] = useState(opening.zoom)
 
-  const show = (view: View | undefined, ms: number) => {
-    if (view) void flow.setViewport(view, { duration: ms })
-  }
-  const pick = (next: Mode) => {
-    mode.current = next
-    show(viewOf(next, nodes, focusId, size), duration())
+  const show = (view: View, ms: number) => void flow.setViewport(view, { duration: ms })
+  const pick = (mode: 'step' | 'whole') => {
+    showing.current = { mode, opening: false, width: size.width }
+    show(viewOf(mode, nodes, focusId, size), duration())
   }
 
-  // Only a new current step or a new width moves the view. A Board refresh changes neither.
-  const last = useRef({ focusId, width: size.width })
-  useEffect(() => {
-    const stepped = last.current.focusId !== focusId
-    if (!stepped && last.current.width === size.width) return
-    last.current = { focusId, width: size.width }
-    show(viewOf(mode.current, nodes, focusId, size), stepped ? duration() : 0)
+  // Only a new current step or a new size moves the view. A Board refresh changes neither. Before the paint, so the view
+  // keeps up with a drag of the handle.
+  const last = useRef({ focusId, ...size })
+  useLayoutEffect(() => {
+    const was = last.current
+    const stepped = was.focusId !== focusId
+    if (!stepped && was.width === size.width && was.height === size.height) return
+    last.current = { focusId, ...size }
+    const { opening, width } = showing.current
+    if (opening && (stepped || Math.abs(size.width - width) > MUCH_PX)) showing.current = { mode: openingMode(nodes, focusId, size), opening, width: size.width }
+    const { mode } = showing.current
+    if (mode !== 'own') show(viewOf(mode, nodes, focusId, size), stepped ? duration() : 0)
   })
 
   const flowNodes = useMemo(() => nodes.map(toFlowNode), [nodes])
@@ -118,12 +126,12 @@ function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { s
     // Alt and an arrow goes back in the browser.
     if (!arrow || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
     e.preventDefault()
-    mode.current = 'own'
+    showing.current = OWN
     const at = flow.getViewport()
     show({ ...at, x: at.x + arrow[0] * ARROW_PX, y: at.y + arrow[1] * ARROW_PX }, 0)
   }
   const zoomBy = (change: typeof flow.zoomIn) => {
-    mode.current = 'own'
+    showing.current = OWN
     void change({ duration: duration() })
   }
 
@@ -146,7 +154,7 @@ function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { s
           onViewportChange={(v) => setZoom(v.zoom)}
           onMove={(e) => {
             // No event, or the last one again, is a move of ours: d3 holds a wheel event for a moment after it.
-            if (e && e !== lastMove.current) mode.current = 'own'
+            if (e && e !== lastMove.current) showing.current = OWN
             lastMove.current = e
           }}
           // The page keeps the plain wheel. Ctrl and the wheel counts as a pinch.

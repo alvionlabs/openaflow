@@ -19,6 +19,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Run flow | The diagram of a run: steps joined by edges | `RunFlow` |
 | Run flow canvas | The framed box with a dot grid that shows the run flow. You pan and zoom it, and change nothing in it | `FlowCanvas` |
 | Zoom bar | The zoom level and the four view buttons, at the canvas's bottom left | `ZoomBar` |
+| Canvas handle | Resizes the run flow canvas | `CanvasHandle` |
 | Stage | One column of the run flow | `FlowStage` |
 | Step | One node of the run flow | `FlowStep` |
 | Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `CanvasEdge`, `DrawnEdge` |
@@ -45,10 +46,11 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - Sidebar run items are separate cards with a small gap, not one bordered box with divider rows.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
 - Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current step.
-- The run flow sits in the run flow canvas: a box as wide as the shared column, with the page color, a thin border, and a dot grid. The box is as high as the flow at 100% zoom, up to 400 px.
+- The run flow sits in the run flow canvas: a box as wide as the shared column, with the page color, a thin border, and a dot grid.
+- The run flow canvas is 400 px high for every run, so the Next step card stays in the same place. The canvas handle on its bottom edge resizes it from 300 to 600 px. The height is one for all runs, and each browser keeps it. The handle lies on the border and below it, never over the canvas.
 - On the canvas, a stage is 188 px wide, at every width of the page, and steps sit 32 px apart. So five stages fit the 1120 px column at 100%.
 - The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current step. The whole flow never sits under the zoom bar.
-- The canvas follows the current step until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current step never moves the view.
+- The canvas follows the current step until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current step never moves the view. While the canvas gets higher or lower, the view keeps what it shows: the current step in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
 - Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
 - When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.

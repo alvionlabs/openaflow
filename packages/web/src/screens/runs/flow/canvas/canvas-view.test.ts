@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canvasHeight, openingView, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
+import { openingMode, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
 
 const node = (id: string, x: number, y: number, width = 188, height = 84): CanvasNode => ({ id, x, y, width, height })
 /** Where a node shows in the box, in screen px. */
@@ -9,6 +9,7 @@ const flow = (height: number, x = 400) => [node('first', 0, 0), node('now', x, h
 
 describe('the opening view', () => {
   const size = { width: 1000, height: 398 }
+  const openingView = (nodes: CanvasNode[], focusId: string | undefined, s: Size) => viewOf(openingMode(nodes, focusId, s), nodes, focusId, s)
 
   it('shows the whole flow at 75% zoom or more, else the current step at 100%', () => {
     // 350 px of the box are free: 466 px of flow fits at 75.1%, and 467 px at 74.9%.
@@ -30,18 +31,15 @@ describe('the opening view', () => {
     const covered = (nodes: CanvasNode[], v: View, s: Size) => nodes.some((n) => shown(n, v).left < ZOOM_BAR.width && shown(n, v).bottom > s.height - ZOOM_BAR.height)
     // The last one has a step at the bottom left, where the zoom bar is.
     for (const nodes of [flow(84), flow(200), flow(3000), flow(200, 880), [...flow(200, 880), node('left', 0, 116)]]) {
-      for (const width of [300, 442, 1000]) {
-        const s = { width, height: canvasHeight(nodes, width) }
-        expect(s.height).toBeLessThanOrEqual(398)
+      for (const [width, height] of [[300, 298], [300, 398], [442, 398], [1000, 298], [1000, 598]] as const) {
+        const s = { width, height }
         const v = wholeView(nodes, s)
         for (const n of nodes) {
           const at = shown(n, v)
-          expect(Math.min(at.left, at.top, width - at.right, s.height - at.bottom), `${n.id} at ${width}`).toBeGreaterThan(0)
+          expect(Math.min(at.left, at.top, width - at.right, s.height - at.bottom), `${n.id} at ${width} x ${height}`).toBeGreaterThan(0)
         }
-        expect(covered(nodes, v, s), `${nodes.length} nodes at ${width}`).toBe(false)
+        expect(covered(nodes, v, s), `${nodes.length} nodes at ${width} x ${height}`).toBe(false)
       }
     }
-    // The box is as high as a short flow, with 24 px around it.
-    expect(canvasHeight(flow(200), 1000)).toBe(248)
   })
 })

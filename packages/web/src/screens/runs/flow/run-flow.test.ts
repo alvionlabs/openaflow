@@ -10,6 +10,7 @@ import { elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Par
 import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
+import { HEIGHT_KEY, useCanvasHeight } from './canvas-height.ts'
 import { RunFlow } from './RunFlow.tsx'
 import { flowEdges, flowStages } from './plan-view.ts'
 
@@ -157,6 +158,9 @@ function measuredPage(px: number, scrollBar: () => number = () => 0, boxOf: (el:
   }
 }
 
+/** The flow with the page's saved canvas height, as the run screen gives it. */
+const Flow = ({ stages }: { stages: Stage[] }) => createElement(RunFlow, { stages, canvas: useCanvasHeight(window.localStorage) })
+
 /** What the flow shows: how many steps, how many paths, and its flow summary's button. */
 function shown(dom: Dom) {
   const flow = dom.getByRole('region', { name: 'Run flow' })
@@ -253,7 +257,7 @@ describe('run flow', () => {
     for (const stages of [plan, fix]) {
       const edges = flowEdges(flowStages(stages))
       keys = flowStages(stages).flatMap((c) => c.steps.map((s) => s.key))
-      const dom = renderDom(createElement(RunFlow, { stages }))
+      const dom = renderDom(createElement(Flow, { stages }))
       const paths = [...dom.container.querySelectorAll('[data-slot="flow-edge"] path')]
       expect(paths).toHaveLength(2 * edges.length)
       // The canvas draws each step once, with the look that the list gives it. The list alone is for screen readers.
@@ -292,13 +296,13 @@ describe('run flow', () => {
     const whole = { steps: STEPS, fold: undefined }
     // No ResizeObserver, so no measure.
     vi.stubGlobal('ResizeObserver', undefined)
-    const none = renderDom(createElement(RunFlow, { stages: stages() }))
+    const none = renderDom(createElement(Flow, { stages: stages() }))
     expect(shown(none)).toMatchObject(whole)
     none.unmount()
     // Measured: the whole flow starts at 384 px. A box with no width (not laid out yet) is no measure.
     for (const px of [384, 1120, 0]) {
       const page = measuredPage(px)
-      const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+      const dom = renderDom(createElement(Flow, { stages: stages() }))
       expect(shown(dom), `${px} px`).toMatchObject(whole)
       page.tell()
       expect(shown(dom), `${px} px, told`).toMatchObject(whole)
@@ -306,14 +310,14 @@ describe('run flow', () => {
     }
     // A narrow flow whose box goes away for a moment stays narrow.
     const page = measuredPage(383)
-    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    const dom = renderDom(createElement(Flow, { stages: stages() }))
     page.to(0)
     expect(shown(dom).fold).toBe('false')
   })
 
   it('narrow: the flow summary opens and closes the panel', async () => {
     measuredPage(383)
-    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    const dom = renderDom(createElement(Flow, { stages: stages() }))
     const fold = dom.getByRole('button')
     // Folded to its current step, with its mark and its state in words.
     expect(shown(dom)).toMatchObject({ steps: 0, fold: 'false' })
@@ -335,7 +339,7 @@ describe('run flow', () => {
     dom.unmount()
     // A fix run folds too: its first waiting step.
     const fix = buildFixPipeline(chess([], { claims: [{ portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }] }), 'fix-scroll', NOW)!
-    expect(renderDom(createElement(RunFlow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
+    expect(renderDom(createElement(Flow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
   })
 
   it('a width change and a run change', async () => {
@@ -370,7 +374,7 @@ describe('run flow', () => {
     let dom: Dom | undefined
     const bar = () => (dom && shown(dom).steps > 0 ? 15 : 0)
     const page = measuredPage(390, bar)
-    dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    dom = renderDom(createElement(Flow, { stages: stages() }))
     const seen: unknown[] = []
     for (let i = 0; i < 6; i++) {
       page.to(390 - bar())
@@ -387,7 +391,7 @@ describe('run flow', () => {
     dom.unmount()
     // A page that scrolls anyway keeps its bar, so 384 px of flow is enough.
     const long = measuredPage(383, () => 15)
-    dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    dom = renderDom(createElement(Flow, { stages: stages() }))
     expect(shown(dom).fold).toBe('false')
     long.to(384)
     expect(shown(dom).fold).toBeUndefined()
@@ -398,7 +402,7 @@ describe('run flow', () => {
     // What React Flow reads when it measures a card, and jsdom lacks.
     for (const side of ['offsetWidth', 'offsetHeight'] as const) vi.spyOn(HTMLElement.prototype, side, 'get').mockReturnValue(188)
     vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1 })
-    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    const dom = renderDom(createElement(Flow, { stages: stages() }))
     expect(shown(dom).paths).toBe(0)
     await dom.user.click(dom.getByRole('button'))
     const paths = 2 * flowEdges(flowStages(stages())).length
@@ -592,7 +596,7 @@ describe('run flow canvas', () => {
     }
     return { x: Math.round(x), y: Math.round(y), zoom: Math.round(zoom * 100) }
   }
-  const flowAt = (now: number) => createElement(RunFlow, { stages: at(now) })
+  const flowAt = (now: number) => createElement(Flow, { stages: at(now) })
   const CENTER = { x: 500, y: 199, zoom: 100 }
   const press = (dom: Dom, name: string) => dom.user.click(dom.getByRole('button', { name }))
 
@@ -601,9 +605,9 @@ describe('run flow canvas', () => {
     const dom = renderDom(flowAt(1))
     expect(middleOf(dom, 'Wave 1')).toEqual(CENTER)
     // A Board refresh that adds steps after the current one: the flow no longer fits, and the view still doesn't move.
-    const short = renderDom(createElement(RunFlow, { stages: sprint('done', 'live') }))
+    const short = renderDom(createElement(Flow, { stages: sprint('done', 'live') }))
     const before = middleOf(short, 'Wave 0')
-    short.rerender(createElement(RunFlow, { stages: sprint('done', 'live', 'wait', 'wait', 'wait', 'wait') }))
+    short.rerender(createElement(Flow, { stages: sprint('done', 'live', 'wait', 'wait', 'wait', 'wait') }))
     middleOf(short, 'Wave 5')
     expect(middleOf(short, 'Wave 0')).toEqual(before)
     short.unmount()
@@ -637,7 +641,7 @@ describe('run flow canvas', () => {
   it('a short flow opens whole, and the zoom bar shows and changes the zoom', async () => {
     laidOut(1000)
     // Two columns, 408 px wide and centered.
-    const dom = renderDom(createElement(RunFlow, { stages: sprint('done', 'live') }))
+    const dom = renderDom(createElement(Flow, { stages: sprint('done', 'live') }))
     expect(middleOf(dom, 'Wave 0')).toMatchObject({ x: 296 + 94, zoom: 100 })
     const bar = dom.getByRole('group', { name: 'Zoom' })
     expect(bar.textContent).toBe('100%')
@@ -646,6 +650,60 @@ describe('run flow canvas', () => {
     await press(dom, 'Fit the whole flow')
     expect(bar.textContent).toBe('100%')
     expect(middleOf(dom, 'Wave 0')).toMatchObject({ x: 296 + 94, zoom: 100 })
+  })
+
+  it('the handle resizes the canvas, and the view keeps what it shows', async () => {
+    const page = laidOut(1000)
+    // jsdom has no pointer capture. A lost pointer still ends the drag.
+    vi.stubGlobal('PointerEvent', MouseEvent)
+    Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, hasPointerCapture: () => false })
+    let dom = renderDom(flowAt(1))
+    const handle = () => dom.getByRole('separator', { name: 'Resize the run flow canvas' })
+    const height = () => handle().getAttribute('aria-valuenow')
+    const drag = (by: number, end: 'pointerUp' | 'pointerCancel' = 'pointerUp') => {
+      fireEvent.pointerDown(handle(), { button: 0, clientY: 500 })
+      fireEvent.pointerMove(handle(), { clientY: 500 + by })
+      expect(localStorage.getItem(HEIGHT_KEY), 'saved only at the end').not.toBe(height())
+      fireEvent[end](handle(), { clientY: 500 + by })
+      expect(localStorage.getItem(HEIGHT_KEY)).toBe(height())
+      // The drag is over.
+      fireEvent.pointerMove(handle(), { clientY: 0 })
+    }
+    // Every run starts at 400 px. The current step stays in the middle.
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['400', CENTER])
+    drag(100)
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['500', { ...CENTER, y: 249 }])
+    // So tall that the whole flow would fit at more than 75%: the view doesn't jump to it.
+    drag(5000, 'pointerCancel')
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['600', { ...CENTER, y: 299 }])
+    // The taller page gets a scroll bar, which takes 16 px of the width.
+    page.to(984)
+    expect(middleOf(dom, 'Wave 1')).toEqual({ x: 492, y: 299, zoom: 100 })
+    page.to(1000)
+    fireEvent.doubleClick(handle())
+    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['400', '400'])
+    handle().focus()
+    await dom.user.keyboard('{ArrowUp}')
+    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['384', '384'])
+    // A view that you moved stays.
+    await press(dom, 'Zoom in')
+    const moved = middleOf(dom, 'Wave 1')
+    drag(100)
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['484', moved])
+    // The next load has the same height.
+    dom.unmount()
+    dom = renderDom(flowAt(1))
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['484', { ...CENTER, y: 241 }])
+    dom.unmount()
+    // A whole flow stays fitted, also when that makes it smaller than 75%.
+    localStorage.clear()
+    dom = renderDom(createElement(Flow, { stages: sprint('done', 'done', 'live') }))
+    expect(middleOf(dom, 'Wave 2').zoom).toBe(100)
+    drag(-200)
+    expect(middleOf(dom, 'Wave 2').zoom).toBeLessThan(75)
+    // A much narrower window: the canvas chooses again, so the text is readable.
+    page.to(600)
+    expect(middleOf(dom, 'Wave 2')).toEqual({ x: 300, y: 149, zoom: 100 })
   })
 
   it('the plain wheel is the page\'s, Ctrl and the wheel is the canvas\'s, and a click does nothing', async () => {

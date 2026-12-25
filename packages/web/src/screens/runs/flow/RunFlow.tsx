@@ -4,11 +4,13 @@ import { cva } from 'class-variance-authority'
 import { Ban, Check, ChevronDown, Circle, CircleAlert, type LucideIcon } from 'lucide-react'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
+import { CanvasHandle } from './CanvasHandle.tsx'
+import type { CanvasHeight } from './canvas-height.ts'
 import { FlowCanvas, type CanvasNode } from './canvas/FlowCanvas.tsx'
 import { flowEdges, flowStages, flowSummary, type FlowMark, type FlowStage, type FlowStep } from './plan-view.ts'
 import { useFlowLayout } from './use-flow-layout.ts'
 
-type Props = { stages: Stage[] }
+type Props = { stages: Stage[]; canvas: CanvasHeight }
 
 /** A step's mark, as its Lucide icon. The running dot is a filled circle. */
 const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle }
@@ -80,10 +82,10 @@ function useWide(ref: RefObject<HTMLElement | null>): boolean {
 }
 
 /** The run's flow; nothing for a run with no steps. */
-export function RunFlow({ stages }: Props) {
+export function RunFlow({ stages, canvas }: Props) {
   // Stable across renders of the same stages, so measuring the cards doesn't loop.
   const columns = useMemo(() => flowStages(stages), [stages])
-  return columns.length === 0 ? null : <FlowFrame columns={columns} />
+  return columns.length === 0 ? null : <FlowFrame columns={columns} canvas={canvas} />
 }
 
 /**
@@ -92,7 +94,7 @@ export function RunFlow({ stages }: Props) {
  * which of the two shows. The reader's choice lasts while the run is shown: the caller keys the flow by run, so each run
  * starts folded.
  */
-function FlowFrame({ columns }: { columns: FlowStage[] }) {
+function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHeight }) {
   const frameRef = useRef<HTMLElement>(null)
   const wide = useWide(frameRef)
   const [chosen, setChosen] = useState(false)
@@ -118,7 +120,7 @@ function FlowFrame({ columns }: { columns: FlowStage[] }) {
         </CollapsibleTrigger>
       )}
       <CollapsibleContent className="min-w-0">
-        <FlowDiagram columns={columns} />
+        <FlowDiagram columns={columns} canvas={canvas} />
       </CollapsibleContent>
     </Collapsible>
   )
@@ -153,7 +155,7 @@ const captionId = (stage: FlowStage) => `stage ${stage.key}`
  * The flow, twice. The browser lays the stages out as one grid, which nobody sees: screen readers read it as an ordered
  * list, and the canvas takes each card's place and size from it. The canvas draws the same cards for the eye.
  */
-function FlowDiagram({ columns }: { columns: FlowStage[] }) {
+function FlowDiagram({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHeight }) {
   const { gridRef, nodeRef, layout } = useFlowLayout(columns)
   return (
     <div className="relative">
@@ -162,14 +164,16 @@ function FlowDiagram({ columns }: { columns: FlowStage[] }) {
         <FlowGrid columns={columns} gridRef={gridRef} nodeRef={nodeRef} />
       </div>
       {/* Its stages are the ones that `nodes` was measured from. */}
-      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} />
+      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} height={canvas.height} />
+      <CanvasHandle {...canvas} controls={CANVAS_ID} />
     </div>
   )
 }
 
 const NONE: never[] = []
+const CANVAS_ID = 'run-flow-canvas'
 
-function StepCanvas({ columns, nodes }: { columns: FlowStage[]; nodes: CanvasNode[] }) {
+function StepCanvas({ columns, nodes, height }: { columns: FlowStage[]; nodes: CanvasNode[]; height: number }) {
   // Walked edges go last, so they sit on top.
   const edges = useMemo(
     () =>
@@ -193,7 +197,7 @@ function StepCanvas({ columns, nodes }: { columns: FlowStage[]; nodes: CanvasNod
     }
     return (id: string) => content.get(id)
   }, [columns])
-  return <FlowCanvas label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} />
+  return <FlowCanvas id={CANVAS_ID} height={height} label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} />
 }
 
 type GridProps = { columns: FlowStage[]; gridRef: RefObject<HTMLDivElement | null>; nodeRef: (id: string) => (el: HTMLElement | null) => void }
