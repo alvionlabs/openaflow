@@ -49,7 +49,7 @@ flowchart TD
 
 ## Watch out
 
-- `SETUP_NOTE` says resumed runs drop `CLAUDE*` variables set only in a shell, but three stay. `docs/install.md` is correct. Following the note still works (queue, someday).
+- `SETUP_NOTE` says resumed runs drop `CLAUDE*` variables set only in a shell, but three stay. Following the note still works (queue, someday).
 - `reg.exe` prints in the console code page, so a non-ASCII registry folder can read wrong. A typed path still works (queue, before hosting).
 - Saving an empty field clears the saved path. That's the only way back to the search. The field also strips the quotes of Copy as path.
 - A dead mapped drive on `Path` blocks the server during a check, because the finder uses sync stats.

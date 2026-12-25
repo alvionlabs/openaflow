@@ -1,35 +1,94 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-white.svg">
-    <img src="docs/brand/logo.svg" alt="OpenAFlow" width="320">
-  </picture>
-</h1>
+<p align="center">
+  <a href="https://openaflow.com"><img src="docs/images/banner.webp" width="100%" alt="OpenAFlow: Run a team of Claude Code agents. Step in when they need you."></a>
+</p>
 
-OpenAFlow is a Windows desktop app for [pod](https://github.com/iamphduc/claude-pod) runs. Pod is a plugin for Claude Code that builds a plan with agents, wave by wave. OpenAFlow shows every pod run across your repos in one window, and tells you when a run needs you.
+<p align="center">
+  <a href="https://openaflow.com"><strong>Website</strong></a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="docs/development.md">Development</a> ·
+  <a href="https://github.com/alvionlabs/openaflow/issues">Issues</a>
+</p>
 
-## What it does
+<p align="center">
+  <a href="https://github.com/alvionlabs/openaflow/actions/workflows/pod-ci.yml"><img alt="CI status" src="https://github.com/alvionlabs/openaflow/actions/workflows/pod-ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Platforms: Windows and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey.svg">
+</p>
 
-- **Shows each run:** its stage, the current wave's slices, and each agent's live activity.
-- **Tells you what needs you:** a blocked agent, a PR to merge, or a question to answer. A toast appears, and the tray icon shows a dot, also when the window is closed.
-- **Lets you act from the app:** merge a PR, answer a question, or send `continue` to the run's Claude session.
-- **Can continue for you:** turn on Auto-continue for a run, and the app sends `continue` when pod waits for it.
+OpenAFlow is a desktop app for [pod](https://github.com/iamphduc/claude-pod), a Claude Code plugin that turns an idea into a plan and builds it with parallel agents. You approve the plan, and the app tells you when a run needs you.
 
-OpenAFlow runs on your computer only. It reads your repos and Claude's session files. It writes inside a repo only in these cases:
+## What you get
 
-- **Set up a repo:** when you add a repo that has no `.openaflow/` and no `pod-docs/`, OpenAFlow creates `.openaflow/workflows/claude-pod/` with a `workflow.json` and the workflow's state folder at once, and shows a short line that says so. The new folder shows in `git status`. When the repo has `pod-docs/`, OpenAFlow asks first, because its `pod-docs/` runs no longer show on the board after setup. New session also offers setup in a repo that isn't set up. You can say no to the question and the offer; a repo without `.openaflow/` still works. Sessions in a set-up repo use the claude-pod version that comes with the app. A repo without `.openaflow/` starts sessions as before, with the claude-pod you installed.
-- **Use a version:** when a set-up repo pins another claude-pod version than the app has, **Use** changes the `version` in its `workflow.json`.
-- **Answer a question:** your answer goes on the question's line in the run's handoff queue.
+<table>
+  <tr>
+    <td width="40%">
+      <h3>See every run</h3>
+      <p>The pod runs from all the repos you add, in one window.</p>
+    </td>
+    <td width="60%"><img src="docs/images/runs.webp" alt="Three runs from three repos. Two are running, and one needs you."></td>
+  </tr>
+  <tr>
+    <td width="40%">
+      <h3>Know your next step</h3>
+      <p>Merge a PR, answer a question, or continue. You do it in the app.</p>
+    </td>
+    <td width="60%"><img src="docs/images/next-step.webp" alt="A Next step card that asks you to merge PR #18."></td>
+  </tr>
+  <tr>
+    <td width="40%">
+      <h3>Follow the agents</h3>
+      <p>See what each agent builds, and what it waits for.</p>
+    </td>
+    <td width="60%"><img src="docs/images/wave-board.webp" alt="The wave board: cards for each piece of work, joined by dependency lines."></td>
+  </tr>
+</table>
 
-## Install
+You also get a built-in Claude Code terminal, and alerts when a run needs you, also when the window is closed. The app runs on your computer and uses your own logins.
 
-Windows only for now. Linux and macOS come later.
+## How it works
 
-Follow [the install note](docs/install.md). It covers the download, the warning that Windows shows for an unsigned app, the tools you need (`git`, `gh`, `claude`, and pod), and how to uninstall.
+1. **Plan.** pod asks you questions and writes a plan. It builds nothing until you approve the plan.
+2. **Build.** Agents build the plan in waves. The agents in a wave work at the same time, and each wave becomes one PR.
+3. **Review.** pod opens a final PR for the whole plan. One agent reviews it, and another fixes the blocking problems.
 
-## Develop
+You choose who merges the waves:
 
-To build or change OpenAFlow, see [docs/development.md](docs/development.md).
+- **You do.** pod stops after each wave, so you can look at the PR and merge it. You merge the final PR too.
+- **Autopilot does.** pod merges each wave for you, and stops when something looks risky.
 
-## License
+For more, see the [pod documentation](https://github.com/iamphduc/claude-pod#readme).
 
-[MIT](LICENSE).
+## Get started
+
+> [!NOTE]
+> There is no download yet, so build the app from source. It runs on Windows and Linux (x64).
+
+**1. Get the tools.** Install [Node.js](https://nodejs.org/) 22.13 or later, [pnpm](https://pnpm.io/installation), [Git](https://git-scm.com/downloads), [GitHub CLI](https://cli.github.com/), and [Claude Code](https://code.claude.com/docs/en/setup). Sign in to GitHub CLI and Claude Code.
+
+**2. Build and open the app.**
+
+```sh
+git clone https://github.com/alvionlabs/openaflow.git
+cd openaflow
+pnpm install
+pnpm build
+pnpm desktop
+```
+
+**3. Ship your first idea.** Select **Add repo** and add a Git repo, then select it in the sidebar. Under **Start with**, select **ship**. Type what you want to build, then select **New session**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan. For a small change, pod offers to skip the plan and make one PR.
+
+<details>
+<summary><strong>What does OpenAFlow write in my repo?</strong></summary>
+
+The agents change your code, as in any Claude Code session. The app itself writes only this:
+
+- **The `.openaflow/` folder**, when you add or set up a repo, or change its workflow version. It holds the workflow's version and its plans. If the repo has a `pod-docs/` folder, the app asks first, because runs in `pod-docs/` leave the board after setup.
+- **Your answers**, when you answer or close a question. They go in the run's question list, `handoff-queue.md`.
+
+</details>
+
+## Contributing
+
+Found a bug or have an idea? [Open an issue](https://github.com/alvionlabs/openaflow/issues). To change the code, read the [development guide](docs/development.md).
+
+OpenAFlow is open source under the [MIT License](LICENSE).

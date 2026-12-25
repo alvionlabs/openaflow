@@ -1,7 +1,7 @@
 # Develop OpenAFlow
 
 The browser version of the board is for development. You and the agents run it
-to see and check the UI. Users run the desktop app; see [the install note](install.md).
+to see and check the UI. Users run the desktop app; see [Get started](../README.md#get-started).
 
 ## Requirements
 
