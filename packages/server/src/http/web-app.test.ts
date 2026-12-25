@@ -94,7 +94,7 @@ test('a missing file is 404, not the page', async () => {
 })
 
 test('API paths never get the page', async () => {
-  for (const path of ['/api', '/api/', '/api/nope', '/api/index.html', '/api?x=1']) {
+  for (const path of ['/api', '/api/', '/api/nope', '/api/fs/folders', '/api/index.html', '/api?x=1']) {
     await expect404(await app.request(path))
     await expect404(await app.request(path, { method: 'POST' }))
   }

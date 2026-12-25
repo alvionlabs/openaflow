@@ -120,7 +120,7 @@ function actionGuarded() {
   return { app, reached: () => reached }
 }
 
-const act = (app: Hono, headers: Record<string, string>, method = 'POST', body: string | undefined = '{}') =>
+const act = (app: Hono, headers: Record<string, string>, method = 'POST', body: string | Uint8Array<ArrayBuffer> = '{}') =>
   app.request('http://127.0.0.1:3040/api/actions/x', { method, headers, ...(method === 'GET' || method === 'HEAD' ? {} : { body }) })
 
 describe('action guard', () => {
@@ -165,7 +165,8 @@ describe('action guard', () => {
       expect((await act(app, { ...GOOD, 'content-type': type })).status, type).toBe(200)
     }
     const { 'content-type': _, ...noType } = GOOD
-    expect((await act(app, noType)).status).toBe(415)
+    // Bytes, because a string body gets `text/plain` by itself.
+    expect((await act(app, noType, 'POST', new TextEncoder().encode('{}'))).status).toBe(415)
     for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'application/jsonx', 'application/json-patch+json']) {
       expect((await act(app, { ...GOOD, 'content-type': type })).status, type).toBe(415)
     }
