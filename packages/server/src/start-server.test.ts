@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { createServer, type Server } from 'node:net'
+import { createServer, Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
 import { readSessionToken } from './http/session-token.ts'
@@ -106,6 +106,7 @@ let tmp: string
 let cfg: string
 let webDir: string
 let logs: string[]
+let listens: MockInstance<Server['listen']>
 const running: Array<{ started: Started; exited: Promise<number> }> = []
 const holders: Server[] = []
 
@@ -133,6 +134,14 @@ const holdPort = (): Promise<number> =>
       resolve((server.address() as { port: number }).port)
     })
   })
+
+/** The addresses the started servers really listen on, for `port`. `beforeEach` watches each `listen`. */
+const boundOn = (port: number): string[] =>
+  listens.mock.contexts
+    .map((s) => (s as Server).address())
+    .filter((a) => a !== null && typeof a === 'object')
+    .filter((a) => a.port === port)
+    .map((a) => a.address)
 
 const closeServer = (server: Server) => new Promise<void>((resolve) => server.close(() => resolve()))
 
@@ -224,6 +233,7 @@ beforeEach(async () => {
   const keep = (...args: unknown[]) => void logs.push(args.join(' '))
   vi.spyOn(console, 'log').mockImplementation(keep)
   vi.spyOn(console, 'error').mockImplementation(keep)
+  listens = vi.spyOn(Server.prototype, 'listen')
   spies.watcherStarts = 0
   spies.watcherCloses = 0
   spies.autoStarts = 0
@@ -248,6 +258,8 @@ describe('dev', () => {
     const web = await freePort()
     const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(api), OPENAFLOW_WEB_PORT: String(web) }))
     expect(started.port).toBe(api)
+    // No other machine can reach it: a program there could write any Host header, so the guards don't stop it.
+    expect(boundOn(api)).toEqual(['127.0.0.1'])
 
     const token = (await readFile(join(cfg, 'session-token'), 'utf8')).trim()
     expect(token).toHaveLength(43)
@@ -414,6 +426,7 @@ describe('production', () => {
     expect(page.text).not.toContain('openaflow-token')
     expect(started.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(page.text).not.toContain(started.token)
+    expect(boundOn(started.port)).toEqual(['127.0.0.1'])
 
     for (const path of ['/api/board', '/api/events', '/api/agents/x/a1/timeline', '/api/tools', '/api/settings', '/api/sessions/00000000-0000-4000-8000-000000000000/screen']) {
       const none = await send(started.port, path)
@@ -432,6 +445,7 @@ describe('production', () => {
 
   test('without the parent flag, production keeps the page token and open reads, as a plain pnpm start', async () => {
     const { started } = await startProduction()
+    expect(boundOn(started.port)).toEqual(['127.0.0.1'])
     expect(started.token).toBeUndefined()
     expect(await pageToken(started.port)).toHaveLength(43)
     expect((await send(started.port, '/api/board')).status).toBe(200)
@@ -468,6 +482,7 @@ describe('production', () => {
     const { started } = await start(envFor(), { webDir, preferredPort: busy })
     expect(started.port).not.toBe(busy)
     expect(started.port).toBeGreaterThan(0)
+    expect(boundOn(started.port)).toEqual(['127.0.0.1'])
 
     expect((await send(started.port, '/')).status).toBe(200)
     const atPreferred = await send(started.port, '/', { host: `127.0.0.1:${busy}` })
