@@ -53,6 +53,15 @@ describe('the real .oxlintrc.json', () => {
     expect(result.probes).toBeGreaterThanOrEqual(15)
   })
 
+  test('only the canvas folder may import React Flow', () => {
+    const web = 'packages/web/src'
+    const canvas = `${web}/screens/runs/flow/canvas`
+    const banned = [`${web}/screens/runs/flow/RunFlow.tsx`, `${web}/screens/board/WaveBoard.tsx`, `${web}/board-client.ts`, `${web}/screens/board/board-view.ts`]
+    const hasBan = (file: string) => expectedBans(config, file).some((b) => b.hits('@xyflow/react') && b.hits('@xyflow/react/base.css'))
+    expect(files).toEqual(expect.arrayContaining(banned))
+    expect([...banned, `${canvas}/FlowCanvas.tsx`].filter((file) => !hasBan(file))).toEqual([`${canvas}/FlowCanvas.tsx`])
+  })
+
   // The config with one change, for the two ways a ban drops: a ban missing from the override that wins, and a reorder.
   const viewIndex = () => {
     const i = (config.overrides ?? []).findIndex((o) => o.files.length === 1 && o.files[0] === 'packages/*/src/**/*-view.ts')

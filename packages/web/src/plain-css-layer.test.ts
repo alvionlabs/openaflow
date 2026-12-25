@@ -10,6 +10,7 @@ const store = `${src.replace(/packages\/web\/src\/$/, '')}node_modules/.pnpm`
 const PLAIN = [
   `${src}theme/plain/connectors.css`,
   `${store}/@xterm+xterm@6.0.0/node_modules/@xterm/xterm/css/xterm.css`,
+  `${store}/@xyflow+react@13.1.0_react@19.3.1/node_modules/@xyflow/react/dist/base.css`,
   // A stray file, anywhere under src/: with no layer it would beat every class. css-files.test.ts fails on it too.
   `${src}theme/plain.css`,
   `${src}theme/base.css`,

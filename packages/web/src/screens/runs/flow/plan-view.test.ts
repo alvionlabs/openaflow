@@ -127,7 +127,7 @@ describe('plan view', () => {
   it('flow summary: the current step with its mark', () => {
     const cols = (states: Step['state'][]) => flowStages([stage('s', 'S', states.map((st, i) => step(`s${i}`, st, `Step ${i}`)))])
     // The first blocked, needs-you or running step wins, even after a waiting one.
-    expect(flowSummary(cols(['done', 'wait', 'you', 'blocked']))).toEqual({ label: 'Step 2', detail: 's2 detail', mark: 'alert', word: 'needs you', state: 'you' })
+    expect(flowSummary(cols(['done', 'wait', 'you', 'blocked']))).toEqual({ key: 's:s2', label: 'Step 2', detail: 's2 detail', mark: 'alert', word: 'needs you', state: 'you' })
     expect(flowSummary(cols(['done', 'live']))).toMatchObject({ label: 'Step 1', mark: 'dot', state: 'live' })
     // Else the first waiting step; skipped and unknown ones are passed over.
     expect(flowSummary(cols(['done', 'skipped', 'unknown', 'wait', 'wait']))).toMatchObject({ label: 'Step 3', state: 'wait' })

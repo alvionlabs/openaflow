@@ -14,6 +14,7 @@ import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
 import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
+import { useCanvasHeight } from './flow/canvas-height.ts'
 import { RunFlow } from './flow/RunFlow.tsx'
 import { MainColumn } from './MainColumn.tsx'
 import { Notice } from './Notice.tsx'
@@ -86,6 +87,7 @@ const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files:
 export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [picking, setPicking] = useState(false)
+  const canvas = useCanvasHeight(store.current)
   const [sideWidth, setSideWidth] = useState(() => readWidth(store.current))
   // The desktop app's terminal bridge is there or not for the page's life; the browser build has none.
   const [bridge] = useState(() => terminalBridge())
@@ -277,7 +279,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 {header && (
                   <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
-                <RunFlow key={`flow:${runKey}`} stages={stages} />
+                <RunFlow key={`flow:${runKey}`} stages={stages} canvas={canvas} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}

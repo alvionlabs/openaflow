@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildFixPipeline, buildFlow, buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildFlow, buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary, type Stage, type StepState } from '@openaflow/model'
+import { fireEvent } from '@testing-library/dom'
 import { act, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture } from '@openaflow/model/testing'
@@ -9,6 +10,7 @@ import { elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Par
 import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
+import { HEIGHT_KEY, useCanvasHeight } from './canvas-height.ts'
 import { RunFlow } from './RunFlow.tsx'
 import { flowEdges, flowStages } from './plan-view.ts'
 
@@ -111,9 +113,9 @@ const lookOf = (step: Step) => ({ state: step.state, highlight: step.highlight, 
 
 /**
  * A page that measures: the flow is `px` wide until `to` changes it, as a sidebar drag does. `scrollBar` is the width of
- * the page's scroll bar. jsdom lays nothing out, so the size of every box is given here.
+ * the page's scroll bar. jsdom lays nothing out, so the size of every box is given here: by `boxOf`, else the flow's width.
  */
-function measuredPage(px: number, scrollBar: () => number = () => 0) {
+function measuredPage(px: number, scrollBar: () => number = () => 0, boxOf: (el: Element) => DOMRect | undefined = () => undefined) {
   let width = px
   const watching = new Map<object, { tell: ResizeObserverCallback; on: Set<Element> }>()
   vi.stubGlobal(
@@ -125,12 +127,17 @@ function measuredPage(px: number, scrollBar: () => number = () => 0) {
       observe(el: Element) {
         watching.get(this)!.on.add(el)
       }
+      unobserve(el: Element) {
+        watching.get(this)?.on.delete(el)
+      }
       disconnect() {
         watching.delete(this)
       }
     },
   )
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, width, 40))
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return boxOf(this) ?? new DOMRect(0, 0, width, 40)
+  })
   vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => window.innerWidth - scrollBar())
   /** The browser's answer to a layout: every observer still watching hears the width. */
   const tell = () =>
@@ -151,13 +158,23 @@ function measuredPage(px: number, scrollBar: () => number = () => 0) {
   }
 }
 
+/** The flow with the page's saved canvas height, as the run screen gives it. */
+const Flow = ({ stages }: { stages: Stage[] }) => createElement(RunFlow, { stages, canvas: useCanvasHeight(window.localStorage) })
+
+/** The canvas's handle, and what a drag of it needs: jsdom has no pointer capture. */
+const handleOf = (dom: Dom) => dom.getByRole('separator', { name: 'Resize the run flow canvas' })
+function pointers() {
+  vi.stubGlobal('PointerEvent', MouseEvent)
+  Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, hasPointerCapture: () => false })
+}
+
 /** What the flow shows: how many steps, how many paths, and its flow summary's button. */
 function shown(dom: Dom) {
   const flow = dom.getByRole('region', { name: 'Run flow' })
   return {
     steps: flow.querySelectorAll('[data-slot="flow-step"]').length,
-    paths: flow.querySelectorAll('[data-slot="flow-edges"] path').length,
-    fold: flow.querySelector('button')?.getAttribute('aria-expanded'),
+    paths: flow.querySelectorAll('[data-slot="flow-edge"] path').length,
+    fold: flow.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded'),
   }
 }
 
@@ -172,8 +189,6 @@ describe('run flow', () => {
     const { html, run } = render({ repo: chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }) })
     const flow = flowOf(html)
     expect(flow.captions).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
-    // No arrow icons: an SVG layer draws the path between the cards (filled in from the page's layout).
-    expect(partIn(flow.markup, 'flow-edges')).toMatchObject({ tag: 'svg', attrs: { 'aria-hidden': 'true' } })
     // A grid: one row of headings, then row i holds every column's i-th card (3 at most here: the sprint's waves).
     expect(flow.grid).toBe('--flow-cols:5;--flow-rows:3')
     const labels = ['Research', 'Plan interview', 'Look picked', 'Replied go', 'Wave 1', 'Wave 2', 'Wave 3', 'Final review', 'Fix pass', 'Final PR']
@@ -242,19 +257,21 @@ describe('run flow', () => {
     // jsdom lays nothing out: the box of the step in column c, row r is 100 by 40 at (200c, 100r).
     const boxes = new Map([plan, fix].flatMap((stages) => flowStages(stages).flatMap((c, col) => c.steps.map((s, row) => [s.key, new DOMRect(200 * col, 100 * row, 100, 40)] as const))))
     let keys: string[] = []
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      const at = [...document.querySelectorAll('[data-slot="flow-step"]')].indexOf(this)
-      return at < 0 ? new DOMRect(0, 0, 1000, 500) : boxes.get(keys[at]!)!
-    })
+    measuredPage(1000, undefined, (el) => boxes.get(keys[[...document.querySelectorAll('[data-slot="flow-step"]')].indexOf(el)]!))
     const planned = flowEdges(flowStages(plan))
     expect(planned.some((e) => e.walked) && planned.some((e) => !e.walked) && planned.some((e) => e.optional)).toBe(true)
     const kinds = new Set<string>()
     for (const stages of [plan, fix]) {
       const edges = flowEdges(flowStages(stages))
       keys = flowStages(stages).flatMap((c) => c.steps.map((s) => s.key))
-      const dom = renderDom(createElement(RunFlow, { stages }))
-      const paths = [...dom.container.querySelectorAll('[data-slot="flow-edges"] path')]
+      const dom = renderDom(createElement(Flow, { stages }))
+      const paths = [...dom.container.querySelectorAll('[data-slot="flow-edge"] path')]
       expect(paths).toHaveLength(2 * edges.length)
+      // The canvas draws each step once, with the look that the list gives it. The list alone is for screen readers.
+      const looks = (slot: string) => [...dom.container.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`)].map((e) => [e.textContent, { ...e.dataset, slot: '' }])
+      expect(looks('canvas-step')).toEqual(looks('flow-step'))
+      expect(dom.container.querySelector('[data-slot="canvas-step"]')!.closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(dom.container.querySelector('[data-slot="flow-step"]')!.closest('[aria-hidden="true"]')).toBeNull()
       const having = (mark: string) => paths.filter((p) => p.hasAttribute(mark)).length
       // A walked edge marks its head too; an optional one is marked on the line only.
       expect(having('data-walked')).toBe(2 * edges.filter((e) => e.walked).length)
@@ -286,13 +303,13 @@ describe('run flow', () => {
     const whole = { steps: STEPS, fold: undefined }
     // No ResizeObserver, so no measure.
     vi.stubGlobal('ResizeObserver', undefined)
-    const none = renderDom(createElement(RunFlow, { stages: stages() }))
+    const none = renderDom(createElement(Flow, { stages: stages() }))
     expect(shown(none)).toMatchObject(whole)
     none.unmount()
     // Measured: the whole flow starts at 384 px. A box with no width (not laid out yet) is no measure.
     for (const px of [384, 1120, 0]) {
       const page = measuredPage(px)
-      const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+      const dom = renderDom(createElement(Flow, { stages: stages() }))
       expect(shown(dom), `${px} px`).toMatchObject(whole)
       page.tell()
       expect(shown(dom), `${px} px, told`).toMatchObject(whole)
@@ -300,14 +317,14 @@ describe('run flow', () => {
     }
     // A narrow flow whose box goes away for a moment stays narrow.
     const page = measuredPage(383)
-    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    const dom = renderDom(createElement(Flow, { stages: stages() }))
     page.to(0)
     expect(shown(dom).fold).toBe('false')
   })
 
   it('narrow: the flow summary opens and closes the panel', async () => {
     measuredPage(383)
-    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    const dom = renderDom(createElement(Flow, { stages: stages() }))
     const fold = dom.getByRole('button')
     // Folded to its current step, with its mark and its state in words.
     expect(shown(dom)).toMatchObject({ steps: 0, fold: 'false' })
@@ -329,7 +346,7 @@ describe('run flow', () => {
     dom.unmount()
     // A fix run folds too: its first waiting step.
     const fix = buildFixPipeline(chess([], { claims: [{ portBase: 3100, repoPath: '/c', plan: 'fix-scroll' }] }), 'fix-scroll', NOW)!
-    expect(renderDom(createElement(RunFlow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
+    expect(renderDom(createElement(Flow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
   })
 
   it('a width change and a run change', async () => {
@@ -337,7 +354,7 @@ describe('run flow', () => {
     const board = boardOf(chess([onlyQueue()]), chess([onlyQueue()], { id: 'other', name: 'other-web' }))
     const runs = listRuns(board, NOW)
     const screen = (id: string) =>
-      createElement(RunsScreen, { board, stream: 'live', runs, selected: runs.find((r) => r.repoId === id && r.plan === PLAN)!, view: 'pipeline', slice: undefined, now: NOW, storage: undefined })
+      createElement(RunsScreen, { board, stream: 'live', runs, selected: runs.find((r) => r.repoId === id && r.plan === PLAN)!, view: 'pipeline', slice: undefined, now: NOW, storage: window.localStorage })
     const dom = renderDom(screen('chess'))
     const fold = () => shown(dom).fold
     const foldButton = () => dom.getByRole('region', { name: 'Run flow' }).querySelector('button')!
@@ -357,6 +374,55 @@ describe('run flow', () => {
     expect(fold()).toBe('false')
     dom.rerender(screen('chess'))
     expect(fold()).toBe('false')
+    // The canvas's height is one for all runs, and it is saved.
+    pointers()
+    page.to(900)
+    const heights = () => [handleOf(dom).getAttribute('aria-valuenow'), document.getElementById(handleOf(dom).getAttribute('aria-controls')!)!.style.height]
+    expect(heights()).toEqual(['400', '400px'])
+    fireEvent.pointerDown(handleOf(dom), { button: 0, clientY: 0 })
+    fireEvent.pointerMove(handleOf(dom), { clientY: 120 })
+    fireEvent.pointerUp(handleOf(dom))
+    expect(heights()).toEqual(['520', '520px'])
+    dom.rerender(screen('other'))
+    expect(heights()).toEqual(['520', '520px'])
+    expect(localStorage.getItem(HEIGHT_KEY)).toBe('520')
+  })
+
+  it('a resize keeps the flow open when the taller canvas brings a scroll bar that makes the column narrow', () => {
+    pointers()
+    // 394 px. A canvas over 410 px makes the page scroll, and the bar takes 15 px.
+    const bar = () => (Number(document.querySelector('[role="separator"]')?.getAttribute('aria-valuenow')) > 410 ? 15 : 0)
+    const page = measuredPage(394, bar)
+    const layOut = () => page.to(394 - bar())
+    const resizes: [name: string, resize: (dom: Dom) => void, height: string][] = [
+      [
+        'a drag',
+        (dom) => {
+          fireEvent.pointerDown(handleOf(dom), { button: 0, clientY: 0 })
+          fireEvent.pointerMove(handleOf(dom), { clientY: 20 })
+          layOut()
+          fireEvent.pointerMove(handleOf(dom), { clientY: 120 })
+          fireEvent.pointerUp(handleOf(dom))
+        },
+        '520',
+      ],
+      ['a key', (dom) => void fireEvent.keyDown(handleOf(dom), { key: 'ArrowDown' }), '416'],
+    ]
+    for (const [name, resize, height] of resizes) {
+      localStorage.clear()
+      const dom = renderDom(createElement(Flow, { stages: stages() }))
+      expect(shown(dom), name).toMatchObject({ steps: STEPS, fold: undefined })
+      resize(dom)
+      layOut()
+      expect(shown(dom), name).toMatchObject({ steps: STEPS, fold: 'true' })
+      expect([handleOf(dom).getAttribute('aria-valuenow'), localStorage.getItem(HEIGHT_KEY)], name).toEqual([height, height])
+      // Back to 400 px: the bar goes, and the flow is still open.
+      fireEvent.doubleClick(handleOf(dom))
+      layOut()
+      expect(shown(dom).steps, `${name}, reset`).toBe(STEPS)
+      dom.unmount()
+      layOut()
+    }
   })
 
   it('the scroll bar that the open flow brings does not make it open and fold in a loop', () => {
@@ -364,7 +430,7 @@ describe('run flow', () => {
     let dom: Dom | undefined
     const bar = () => (dom && shown(dom).steps > 0 ? 15 : 0)
     const page = measuredPage(390, bar)
-    dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    dom = renderDom(createElement(Flow, { stages: stages() }))
     const seen: unknown[] = []
     for (let i = 0; i < 6; i++) {
       page.to(390 - bar())
@@ -381,29 +447,25 @@ describe('run flow', () => {
     dom.unmount()
     // A page that scrolls anyway keeps its bar, so 384 px of flow is enough.
     const long = measuredPage(383, () => 15)
-    dom = renderDom(createElement(RunFlow, { stages: stages() }))
+    dom = renderDom(createElement(Flow, { stages: stages() }))
     expect(shown(dom).fold).toBe('false')
     long.to(384)
     expect(shown(dom).fold).toBeUndefined()
   })
 
-  it('edges after opening', async () => {
+  it('the canvas is there once the flow is open', async () => {
     const page = measuredPage(300)
-    const dom = renderDom(createElement(RunFlow, { stages: stages() }))
-    const paths = 2 * flowEdges(flowStages(stages())).length
-    // Folded from the start: nothing to draw.
+    // What React Flow reads when it measures a card, and jsdom lacks.
+    for (const side of ['offsetWidth', 'offsetHeight'] as const) vi.spyOn(HTMLElement.prototype, side, 'get').mockReturnValue(188)
+    vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1 })
+    const dom = renderDom(createElement(Flow, { stages: stages() }))
     expect(shown(dom).paths).toBe(0)
     await dom.user.click(dom.getByRole('button'))
+    const paths = 2 * flowEdges(flowStages(stages())).length
     expect(shown(dom).paths).toBe(paths)
-    const size = () => dom.getByRole('region', { name: 'Run flow' }).querySelector('[data-slot="flow-edges"]')!.getAttribute('width')
-    expect(size()).toBe('300')
-    // The box changed while it was folded, then again while it is open: each time the edges follow it.
-    await dom.user.click(dom.getByRole('button'))
-    page.to(320)
-    await dom.user.click(dom.getByRole('button'))
-    expect(size()).toBe('320')
-    page.to(340)
-    expect(size()).toBe('340')
+    // It then measures them. The edges stay.
+    page.tell()
+    expect(shown(dom).paths).toBe(paths)
   })
 
   it('a fix run shows Build, Review and Ship, with no wave board link', () => {
@@ -551,5 +613,167 @@ describe('hosted cards', () => {
     // Prompted: gone.
     const done = bare({ hosted: [session({ marker, prompted: true })] })
     expect(cardOf(inDesktop(() => render({ repo: done, run: rowOf(done) }).html)).text).not.toMatch(/in the terminal\./)
+  })
+})
+
+describe('run flow canvas', () => {
+  /** A Sprint column of `states`, then a Ship column. Six steps are too tall to read whole, so the canvas opens on the current step. */
+  const sprint = (...states: StepState[]): Stage[] => [
+    { key: 'sprint', caption: 'Sprint', steps: states.map((state, i) => ({ key: `w${i}`, label: `Wave ${i}`, detail: 'one line', state })) },
+    { key: 'ship', caption: 'Ship', steps: [{ key: 'pr', label: 'Final PR', detail: 'one line', state: 'wait' }] },
+  ]
+  /** Six steps with step `now` running. */
+  const at = (now: number) => sprint(...[0, 1, 2, 3, 4, 5].map((i): StepState => (i < now ? 'done' : i === now ? 'live' : 'wait')))
+
+  /** A page `px` wide that lays the list out as the browser does: 188 by 84 cards, 32 px apart, under a 16 px heading. */
+  function laidOut(px: number) {
+    const page = measuredPage(px, undefined, (el) => {
+      const column = el.closest('[data-slot="flow-grid"] > ol > li')
+      if (!column || el === column) return undefined
+      const x = 220 * [...column.parentElement!.children].indexOf(column)
+      return el.matches('li') ? new DOMRect(x, 32 + 116 * [...el.parentElement!.children].indexOf(el), 188, 84) : new DOMRect(x, 0, 188, 16)
+    })
+    // Reduced motion: the view is there at once.
+    const media = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => Object.assign(media(query), { matches: query.includes('reduced-motion') }))
+    return page
+  }
+
+  /** The middle of a step's card in the canvas, and the zoom, from every transform above it. */
+  function middleOf(dom: Dom, label: string) {
+    const card = [...dom.container.querySelectorAll('[data-slot="canvas-step"]')].find((e) => e.textContent!.startsWith(label))
+    expect(card, `${label} in the canvas`).toBeDefined()
+    let [x, y, zoom] = [94, 42, 1]
+    for (let el = card!.parentElement; el; el = el.parentElement) {
+      const [, dx, dy, k] = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\)(?: scale\(([\d.]+)\))?/.exec(el.style.transform) ?? []
+      if (dx === undefined) continue
+      const by = Number(k ?? 1)
+      ;[x, y, zoom] = [x * by + Number(dx), y * by + Number(dy), zoom * by]
+    }
+    return { x: Math.round(x), y: Math.round(y), zoom: Math.round(zoom * 100) }
+  }
+  const flowAt = (now: number) => createElement(Flow, { stages: at(now) })
+  const CENTER = { x: 500, y: 199, zoom: 100 }
+  const press = (dom: Dom, name: string) => dom.user.click(dom.getByRole('button', { name }))
+
+  it('follows the current step until you move the view, and again after Go to the current step', async () => {
+    const page = laidOut(1000)
+    const dom = renderDom(flowAt(1))
+    expect(middleOf(dom, 'Wave 1')).toEqual(CENTER)
+    // A Board refresh that adds steps after the current one: the flow no longer fits, and the view still doesn't move.
+    const short = renderDom(createElement(Flow, { stages: sprint('done', 'live') }))
+    const before = middleOf(short, 'Wave 0')
+    short.rerender(createElement(Flow, { stages: sprint('done', 'live', 'wait', 'wait', 'wait', 'wait') }))
+    middleOf(short, 'Wave 5')
+    expect(middleOf(short, 'Wave 0')).toEqual(before)
+    short.unmount()
+    // The next step starts, and the box gets narrower.
+    dom.rerender(flowAt(2))
+    expect(middleOf(dom, 'Wave 2')).toEqual(CENTER)
+    page.to(800)
+    expect(middleOf(dom, 'Wave 2')).toEqual({ ...CENTER, x: 400 })
+    // Each way to move the view stops the following.
+    const canvas = dom.getByRole('group', { name: 'Run flow canvas' })
+    const moves = [
+      () => { canvas.focus(); return dom.user.keyboard('{ArrowRight}') },
+      () => press(dom, 'Zoom in'),
+      () => press(dom, 'Fit the whole flow'),
+      () => fireEvent.wheel(dom.container.querySelector('[data-slot="canvas-step"]')!, { deltaY: 100, ctrlKey: true, clientX: 10, clientY: 10 }),
+    ]
+    for (const [i, move] of moves.entries()) {
+      const before = middleOf(dom, 'Wave 2')
+      await move()
+      const moved = middleOf(dom, 'Wave 2')
+      expect(moved, `move ${i}`).not.toEqual(before)
+      dom.rerender(flowAt(3))
+      expect(middleOf(dom, 'Wave 2'), `move ${i}, next step`).toEqual(moved)
+      await press(dom, 'Go to the current step')
+      expect(middleOf(dom, 'Wave 3'), `move ${i}, back`).toEqual({ ...CENTER, x: 400 })
+      dom.rerender(flowAt(2))
+      expect(middleOf(dom, 'Wave 2'), `move ${i}, follows`).toEqual({ ...CENTER, x: 400 })
+    }
+  })
+
+  it('a short flow opens whole, and the zoom bar shows and changes the zoom', async () => {
+    laidOut(1000)
+    // Two columns, 408 px wide and centered.
+    const dom = renderDom(createElement(Flow, { stages: sprint('done', 'live') }))
+    expect(middleOf(dom, 'Wave 0')).toMatchObject({ x: 296 + 94, zoom: 100 })
+    const bar = dom.getByRole('group', { name: 'Zoom' })
+    expect(bar.textContent).toBe('100%')
+    await press(dom, 'Zoom out')
+    expect(bar.textContent).toBe('83%')
+    await press(dom, 'Fit the whole flow')
+    expect(bar.textContent).toBe('100%')
+    expect(middleOf(dom, 'Wave 0')).toMatchObject({ x: 296 + 94, zoom: 100 })
+  })
+
+  it('the handle resizes the canvas, and the view keeps what it shows', async () => {
+    const page = laidOut(1000)
+    pointers()
+    let dom = renderDom(flowAt(1))
+    const handle = () => handleOf(dom)
+    const height = () => handle().getAttribute('aria-valuenow')
+    const drag = (by: number, end: 'pointerUp' | 'pointerCancel' = 'pointerUp') => {
+      fireEvent.pointerDown(handle(), { button: 0, clientY: 500 })
+      fireEvent.pointerMove(handle(), { clientY: 500 + by })
+      expect(localStorage.getItem(HEIGHT_KEY), 'saved only at the end').not.toBe(height())
+      fireEvent[end](handle(), { clientY: 500 + by })
+      expect(localStorage.getItem(HEIGHT_KEY)).toBe(height())
+      // The drag is over.
+      fireEvent.pointerMove(handle(), { clientY: 0 })
+    }
+    // Every run starts at 400 px. The current step stays in the middle.
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['400', CENTER])
+    drag(100)
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['500', { ...CENTER, y: 249 }])
+    // So tall that the whole flow would fit at more than 75%: the view doesn't jump to it.
+    drag(5000, 'pointerCancel')
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['600', { ...CENTER, y: 299 }])
+    // The taller page gets a scroll bar, which takes 16 px of the width.
+    page.to(984)
+    expect(middleOf(dom, 'Wave 1')).toEqual({ x: 492, y: 299, zoom: 100 })
+    page.to(1000)
+    fireEvent.doubleClick(handle())
+    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['400', '400'])
+    handle().focus()
+    await dom.user.keyboard('{ArrowUp}')
+    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['384', '384'])
+    // A view that you moved stays.
+    await press(dom, 'Zoom in')
+    const moved = middleOf(dom, 'Wave 1')
+    drag(100)
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['484', moved])
+    // The next load has the same height.
+    dom.unmount()
+    dom = renderDom(flowAt(1))
+    expect([height(), middleOf(dom, 'Wave 1')]).toEqual(['484', { ...CENTER, y: 241 }])
+    dom.unmount()
+    // A whole flow stays fitted, also when that makes it smaller than 75%.
+    localStorage.clear()
+    dom = renderDom(createElement(Flow, { stages: sprint('done', 'done', 'live') }))
+    expect(middleOf(dom, 'Wave 2').zoom).toBe(100)
+    drag(-200)
+    expect(middleOf(dom, 'Wave 2').zoom).toBeLessThan(75)
+    // A much narrower window: the canvas chooses again, so the text is readable.
+    page.to(600)
+    expect(middleOf(dom, 'Wave 2')).toEqual({ x: 300, y: 149, zoom: 100 })
+  })
+
+  it('the plain wheel is the page\'s, Ctrl and the wheel is the canvas\'s, and a click does nothing', async () => {
+    laidOut(1000)
+    const dom = renderDom(flowAt(1))
+    expect(middleOf(dom, 'Wave 1')).toEqual(CENTER)
+    const card = dom.container.querySelector('[data-slot="canvas-step"]')!
+    // `fireEvent` gives false when the page's own answer (scroll, or zoom with Ctrl) was stopped.
+    expect(fireEvent.wheel(card, { deltaY: 100 })).toBe(true)
+    fireEvent.click(card)
+    fireEvent.dblClick(card)
+    // A zoom by double-click would take 250 ms.
+    await new Promise((done) => setTimeout(done, 300))
+    expect(middleOf(dom, 'Wave 1')).toEqual(CENTER)
+    expect(fireEvent.wheel(card, { deltaY: 100, ctrlKey: true })).toBe(false)
+    expect(middleOf(dom, 'Wave 1').zoom).toBeLessThan(100)
+    expect(fireEvent.wheel(dom.getByRole('button', { name: 'Zoom in' }), { deltaY: 100, ctrlKey: true })).toBe(false)
   })
 })
