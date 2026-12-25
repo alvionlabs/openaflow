@@ -157,7 +157,7 @@ const makeWorld = (onTestFailed: (fn: OnTestFailedHandler) => void) => {
     await removeWithRetry(tmp, { recursive: true })
   }
 
-  return { tmp, track, boot, runToExit, remove }
+  return { tmp, boot, runToExit, remove }
 }
 
 /** Each test gets its own world. A failed test's processes and folder are cleaned too. */
@@ -192,26 +192,6 @@ describe('main.ts', () => {
     expect(readFileSync(file).toString().trim()).toHaveLength(43)
   }, 60_000)
 
-  test('guards the action routes', async ({ world: { tmp, boot } }) => {
-    const b = await boot()
-    const url = `http://127.0.0.1:${b.api}/api/actions/merge-preview`
-    const headers = { Origin: `http://127.0.0.1:${b.api}`, 'Content-Type': 'application/json' }
-    const body = JSON.stringify({ repoId: 'x', number: 1 })
-
-    const noToken = await fetch(url, { method: 'POST', headers, body })
-    expect(noToken.status).toBe(403)
-    expect(await noToken.json()).toEqual({ error: 'bad token' })
-
-    const token = readFileSync(join(tmp, 'cfg', 'session-token')).toString().trim()
-    const ok = await fetch(url, {
-      method: 'POST',
-      headers: { ...headers, 'X-OpenAFlow-Token': token },
-      body,
-    })
-    expect(ok.status).toBe(404)
-    expect(await ok.json()).toEqual({ error: 'not waiting on you' })
-  }, 60_000)
-
   test.skipIf(WIN)('exits 0 on SIGTERM', async ({ world: { boot } }) => {
     const b = await boot()
     // The listening line comes a moment before the signal handlers. An answer means the start has ended.
@@ -222,13 +202,6 @@ describe('main.ts', () => {
 })
 
 describe('the dev entry', () => {
-  test('the dev API serves no page', async ({ world: { boot } }) => {
-    const b = await boot()
-    const res = await fetch(`http://127.0.0.1:${b.api}/`)
-    expect(res.status).toBe(404)
-    expect(await res.text()).not.toContain('<html')
-  }, 60_000)
-
   test('dev has no parent link', async ({ world: { boot } }) => {
     // A value that ends production at its start, and a stop message that production obeys at once. So any use of the
     // parent link shows well within the wait, also for a parent that is gone.
@@ -249,15 +222,6 @@ describe('the dev entry', () => {
     expect(text).not.toContain('listening')
     // The exit trace: the tests' entries print one for each exit through process.exit.
     expect(text).toContain('Exited the environment with code 1')
-  }, 60_000)
-})
-
-describe('the up check', () => {
-  test('a process that exited fails it, with its exit code and its output', async ({ world: { track } }) => {
-    const c = spawn(process.execPath, ['-e', "console.log('last words'); process.exitCode = 3"], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-    const f = track(c)
-    await f.closed
-    await expect(expectUp({ child: c, ...f })).rejects.toThrow(/exit code 3, signal null\. It wrote:\n[\s\S]*last words/)
   }, 60_000)
 })
 

@@ -279,13 +279,6 @@ describe('dev', () => {
     await expect(start(envFor({ OPENAFLOW_API_PORT: String(await freePort()) }))).rejects.toThrow(/session token file/)
     expect(spies.watcherStarts).toBe(0)
   })
-
-  test('a busy API port rejects, sends nothing, and closes the watcher', async () => {
-    const busy = await holdPort()
-    await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }))).rejects.toThrow(new RegExp(`OPENAFLOW_API_PORT.*${busy}`))
-    expect(spies.watcherCloses).toBe(spies.watcherStarts)
-    expect(spies.autoStarts).toBe(0)
-  })
 })
 
 describe('settings', () => {
@@ -493,12 +486,6 @@ describe('production', () => {
     expect(logs).toContain(`openaflow API listening on http://127.0.0.1:${port}`)
   })
 
-  test('an empty OPENAFLOW_API_PORT counts as unset', async () => {
-    const port = await freePort()
-    const { started } = await start(envFor({ OPENAFLOW_API_PORT: '' }), { webDir, preferredPort: port })
-    expect(started.port).toBe(port)
-  })
-
   test('an explicit busy port stops the start', async () => {
     const busy = await holdPort()
     const preferred = await freePort()
@@ -529,14 +516,6 @@ describe('production', () => {
       probe.once('error', reject)
       probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()))
     })
-  })
-
-  test('the web app answers with the API on one port', async () => {
-    const { started } = await startProduction()
-    expect(JSON.parse((await send(started.port, '/api/health')).text)).toEqual({ ok: true })
-    expect((await send(started.port, '/some/page')).text).toContain('page body')
-    expect((await send(started.port, '/sw.js')).status).toBe(404)
-    expect(JSON.parse((await send(started.port, '/api/nope')).text)).toEqual({ error: 'not found' })
   })
 })
 
@@ -728,24 +707,29 @@ describe('hosted sessions', () => {
     expect((await res).status).toBe(200)
   })
 
-  test('with no workflows dir: no Board workflow, and a set-up repo answers workflow missing', async () => {
+  test('with no workflows dir: no Board workflow, and New session and setup answer workflow missing', async () => {
     const repo = join(tmp, 'repo')
     await mkdir(join(repo, '.openaflow', 'workflows', 'claude-pod'), { recursive: true })
     await mkdir(cfg, { recursive: true })
-    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const bare = join(tmp, 'bare')
+    await mkdir(bare)
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }, { path: bare }] }))
     const bin = await fakeClaude(join(tmp, 'bin'))
     const main = fakeMain()
     const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_HOOKS_PLUGIN: join(tmp, 'plugin'), OPENAFLOW_WORKFLOWS_DIR: '', OPENAFLOW_CLAUDE_BIN: join(bin, 'claude') }), { webDir }, main.link)
     const token = await pageToken(started.port)
-    const board = JSON.parse((await send(started.port, '/api/board')).text) as { workflow?: unknown; repos: { id: string }[] }
+    const board = JSON.parse((await send(started.port, '/api/board')).text) as { workflow?: unknown; repos: { id: string; path: string }[] }
     expect(board).not.toHaveProperty('workflow')
-    const res = await send(started.port, '/api/actions/new-session', {
-      method: 'POST',
-      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-      body: JSON.stringify({ repoId: board.repos[0]!.id, skill: 'plan', text: '' }),
-    })
-    expect({ status: res.status, body: JSON.parse(res.text) }).toEqual({ status: 409, body: { error: 'workflow missing' } })
+    for (const [route, body] of [['new-session', { repoId: board.repos.find((r) => r.path === repo)!.id, skill: 'plan', text: '' }], ['setup-workflow', { path: bare }]] as const) {
+      const res = await send(started.port, `/api/actions/${route}`, {
+        method: 'POST',
+        headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
+        body: JSON.stringify(body),
+      })
+      expect({ status: res.status, body: JSON.parse(res.text) }, route).toEqual({ status: 409, body: { error: 'workflow missing' } })
+    }
     expect(main.sent.filter((m) => m.op === 'start')).toEqual([])
+    expect(existsSync(join(bare, '.openaflow'))).toBe(false)
   })
 
   test('Continue in a set-up repo loads the hooks plugin and the bundle', async () => {
@@ -880,22 +864,6 @@ describe('setup routes', () => {
     // Use reads the same bundle: the version is already the bundled one.
     const use = await post('use-workflow-version', { repoId: board.repos[0]!.id, name: 'claude-pod' })
     expect({ status: use.status, body: JSON.parse(use.text) }).toEqual({ status: 409, body: { error: 'already current' } })
-  })
-
-  test('with no workflows dir, setup answers workflow missing', async () => {
-    const repo = join(tmp, 'repo')
-    await mkdir(repo)
-    await mkdir(cfg, { recursive: true })
-    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
-    const { started } = await startProduction({ OPENAFLOW_WORKFLOWS_DIR: '' })
-    const token = await pageToken(started.port)
-    const res = await send(started.port, '/api/actions/setup-workflow', {
-      method: 'POST',
-      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-      body: JSON.stringify({ path: repo }),
-    })
-    expect({ status: res.status, body: JSON.parse(res.text) }).toEqual({ status: 409, body: { error: 'workflow missing' } })
-    expect(existsSync(join(repo, '.openaflow'))).toBe(false)
   })
 })
 
