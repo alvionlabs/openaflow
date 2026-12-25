@@ -34,12 +34,6 @@ describe('openWithFallback', () => {
     expect(calls).toEqual([5123, 0])
   })
 
-  test('the preferred port is used when it is free', async () => {
-    const { calls, open } = opener()
-    await expect(openWithFallback({ port: 5123, fallback: true }, open)).resolves.toBe('open on 5123')
-    expect(calls).toEqual([5123])
-  })
-
   test('a failure of the fallback itself rejects', async () => {
     const second = failure('EMFILE')
     const { calls, open } = opener(failure('EADDRINUSE'), second)

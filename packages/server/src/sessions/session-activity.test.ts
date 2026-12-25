@@ -81,6 +81,18 @@ describe('session activity', () => {
     touch(subagent('agent-a.jsonl'), 60_000)
     expect(idle()).toBe(true)
 
+    // A fresh file in a subfolder counts too, though every folder above it is old.
+    const nested = (ageMs: number) => {
+      touch(subagent('deep/agent-b.jsonl'), ageMs)
+      utimesSync(subagent('deep'), old, old)
+      utimesSync(join(project, SESSION, 'subagents'), old, old)
+    }
+    nested(120_000)
+    expect(idle()).toBe(true)
+    nested(10_000)
+    expect(idle()).toBe(false)
+    nested(120_000)
+
     // The main file fresh with the subagents old is busy as well.
     touch(main(), 5_000)
     expect(idle()).toBe(false)
@@ -109,14 +121,21 @@ describe('session activity', () => {
     expect(source).not.toMatch(/readFile|openSync|\bopen\(|createReadStream/)
   })
 
-  test('a stat that throws is busy', () => {
+  test('a file or folder that cannot be read is busy', () => {
     touch(main(), 120_000)
-    const fs: StatFs = {
-      statSync: () => {
-        throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
-      },
-      readdirSync: () => [],
+    touch(subagent('agent-a.jsonl'), 120_000)
+    const old = (NOW - 120_000) / 1000
+    utimesSync(join(project, SESSION, 'subagents'), old, old)
+    /** The real file calls, but one path throws `code`. */
+    const failing = (path: string, code: string): StatFs => {
+      const check = (p: string) => {
+        if (p === path) throw Object.assign(new Error(code), { code })
+      }
+      return { statSync: (p) => (check(p), statSync(p)), readdirSync: (p) => (check(p), readdirSync(p)) }
     }
-    expect(idle(fs)).toBe(false)
+    expect(idle(failing('none', 'EACCES'))).toBe(true)
+    for (const path of [main(), join(project, SESSION, 'subagents'), subagent('agent-a.jsonl')]) {
+      for (const code of ['EACCES', 'EBUSY']) expect(idle(failing(path, code)), `${code} ${path}`).toBe(false)
+    }
   })
 })

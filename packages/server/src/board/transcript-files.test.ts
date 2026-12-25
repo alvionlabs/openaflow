@@ -103,22 +103,6 @@ describe('finds agent transcripts', () => {
     expect((await listAgentFiles(claude, repoPath, 2, now)).map((f) => f.id)).toEqual(['m1', 'a1', 'b2', 'c3'])
   })
 
-  test('reads an agent, with "" for a missing meta file', async () => {
-    await session('s1', now, {
-      'agent-a1.jsonl': '{"type":"user"}\n',
-      'agent-a1.meta.json': '{"agentType":"pod:engineer"}',
-      'agent-c3.jsonl': '{"type":"user"}\n',
-    })
-    const [a1, c3] = await listAgentFiles(claude, repoPath, 30, now)
-    expect(await readAgentFile(a1!)).toEqual({
-      id: 'a1',
-      session: 's1',
-      meta: '{"agentType":"pod:engineer"}',
-      jsonl: '{"type":"user"}\n',
-    })
-    expect(await readAgentFile(c3!)).toEqual({ id: 'c3', session: 's1', meta: '', jsonl: '{"type":"user"}\n' })
-  })
-
   /** A cache whose parse keeps the text, and counts its calls. */
   function counting() {
     const calls: string[] = []

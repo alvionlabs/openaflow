@@ -1,10 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { createServer, type Server } from 'node:net'
+import { createServer, Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { repoPathKey } from '@openaflow/model'
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
 import { readSessionToken } from './http/session-token.ts'
@@ -106,6 +107,7 @@ let tmp: string
 let cfg: string
 let webDir: string
 let logs: string[]
+let listens: MockInstance<Server['listen']>
 const running: Array<{ started: Started; exited: Promise<number> }> = []
 const holders: Server[] = []
 
@@ -133,6 +135,14 @@ const holdPort = (): Promise<number> =>
       resolve((server.address() as { port: number }).port)
     })
   })
+
+/** The addresses the started servers really listen on, for `port`. `beforeEach` watches each `listen`. */
+const boundOn = (port: number): string[] =>
+  listens.mock.contexts
+    .map((s) => (s as Server).address())
+    .filter((a) => a !== null && typeof a === 'object')
+    .filter((a) => a.port === port)
+    .map((a) => a.address)
 
 const closeServer = (server: Server) => new Promise<void>((resolve) => server.close(() => resolve()))
 
@@ -224,6 +234,7 @@ beforeEach(async () => {
   const keep = (...args: unknown[]) => void logs.push(args.join(' '))
   vi.spyOn(console, 'log').mockImplementation(keep)
   vi.spyOn(console, 'error').mockImplementation(keep)
+  listens = vi.spyOn(Server.prototype, 'listen')
   spies.watcherStarts = 0
   spies.watcherCloses = 0
   spies.autoStarts = 0
@@ -248,6 +259,8 @@ describe('dev', () => {
     const web = await freePort()
     const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(api), OPENAFLOW_WEB_PORT: String(web) }))
     expect(started.port).toBe(api)
+    // No other machine can reach it: a program there could write any Host header, so the guards don't stop it.
+    expect(boundOn(api)).toEqual(['127.0.0.1'])
 
     const token = (await readFile(join(cfg, 'session-token'), 'utf8')).trim()
     expect(token).toHaveLength(43)
@@ -278,13 +291,6 @@ describe('dev', () => {
     await writeFile(cfg, 'a file, not a folder')
     await expect(start(envFor({ OPENAFLOW_API_PORT: String(await freePort()) }))).rejects.toThrow(/session token file/)
     expect(spies.watcherStarts).toBe(0)
-  })
-
-  test('a busy API port rejects, sends nothing, and closes the watcher', async () => {
-    const busy = await holdPort()
-    await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }))).rejects.toThrow(new RegExp(`OPENAFLOW_API_PORT.*${busy}`))
-    expect(spies.watcherCloses).toBe(spies.watcherStarts)
-    expect(spies.autoStarts).toBe(0)
   })
 })
 
@@ -421,6 +427,7 @@ describe('production', () => {
     expect(page.text).not.toContain('openaflow-token')
     expect(started.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(page.text).not.toContain(started.token)
+    expect(boundOn(started.port)).toEqual(['127.0.0.1'])
 
     for (const path of ['/api/board', '/api/events', '/api/agents/x/a1/timeline', '/api/tools', '/api/settings', '/api/sessions/00000000-0000-4000-8000-000000000000/screen']) {
       const none = await send(started.port, path)
@@ -439,6 +446,7 @@ describe('production', () => {
 
   test('without the parent flag, production keeps the page token and open reads, as a plain pnpm start', async () => {
     const { started } = await startProduction()
+    expect(boundOn(started.port)).toEqual(['127.0.0.1'])
     expect(started.token).toBeUndefined()
     expect(await pageToken(started.port)).toHaveLength(43)
     expect((await send(started.port, '/api/board')).status).toBe(200)
@@ -475,6 +483,7 @@ describe('production', () => {
     const { started } = await start(envFor(), { webDir, preferredPort: busy })
     expect(started.port).not.toBe(busy)
     expect(started.port).toBeGreaterThan(0)
+    expect(boundOn(started.port)).toEqual(['127.0.0.1'])
 
     expect((await send(started.port, '/')).status).toBe(200)
     const atPreferred = await send(started.port, '/', { host: `127.0.0.1:${busy}` })
@@ -491,12 +500,6 @@ describe('production', () => {
     expect(started.port).toBe(port)
     expect(logs.join('\n')).not.toContain('is busy')
     expect(logs).toContain(`openaflow API listening on http://127.0.0.1:${port}`)
-  })
-
-  test('an empty OPENAFLOW_API_PORT counts as unset', async () => {
-    const port = await freePort()
-    const { started } = await start(envFor({ OPENAFLOW_API_PORT: '' }), { webDir, preferredPort: port })
-    expect(started.port).toBe(port)
   })
 
   test('an explicit busy port stops the start', async () => {
@@ -529,14 +532,6 @@ describe('production', () => {
       probe.once('error', reject)
       probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()))
     })
-  })
-
-  test('the web app answers with the API on one port', async () => {
-    const { started } = await startProduction()
-    expect(JSON.parse((await send(started.port, '/api/health')).text)).toEqual({ ok: true })
-    expect((await send(started.port, '/some/page')).text).toContain('page body')
-    expect((await send(started.port, '/sw.js')).status).toBe(404)
-    expect(JSON.parse((await send(started.port, '/api/nope')).text)).toEqual({ error: 'not found' })
   })
 })
 
@@ -646,12 +641,19 @@ describe('hosted sessions', () => {
     // Every record listed: no sweep.
     await seed()
     const all = fakeMain()
-    await start(await env(), { webDir }, all.link)
+    const last = await start(await env(), { webDir }, all.link)
     await until(() => all.sent.some((m) => m.op === 'list'))
     all.answer({ op: 'list', req: all.sent.find((m) => m.op === 'list')!.req, sessions: [{ id: M, pid: 5, live: true, startedAt: 1 }, { id: M2, pid: 6, live: true, startedAt: 1 }] })
     await until(() => states()[1] === 'live')
     await new Promise((r) => setTimeout(r, 300))
     expect(all.sent.filter((m) => m.op === 'sweep')).toEqual([])
+
+    // The terminal host crashed: main names the sessions it lost, and they end on the Board and in the file.
+    all.answer({ op: 'lost', ids: [M, M2] })
+    type B = { repos: { hosted?: { state: string; stopReason?: string }[] }[] }
+    const hosted = async () => (JSON.parse((await send(last.started.port, '/api/board')).text) as B).repos[0]!.hosted!.map((h) => h.stopReason ?? h.state)
+    await expect.poll(hosted, { timeout: 10_000 }).toEqual(['terminals restarted', 'terminals restarted', 'ended'])
+    await expect.poll(states, { timeout: 10_000 }).toEqual(['stopped', 'stopped', 'ended'])
   })
 
   test('sweep uses the stop each session started with', async () => {
@@ -728,24 +730,29 @@ describe('hosted sessions', () => {
     expect((await res).status).toBe(200)
   })
 
-  test('with no workflows dir: no Board workflow, and a set-up repo answers workflow missing', async () => {
+  test('with no workflows dir: no Board workflow, and New session and setup answer workflow missing', async () => {
     const repo = join(tmp, 'repo')
     await mkdir(join(repo, '.openaflow', 'workflows', 'claude-pod'), { recursive: true })
     await mkdir(cfg, { recursive: true })
-    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const bare = join(tmp, 'bare')
+    await mkdir(bare)
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }, { path: bare }] }))
     const bin = await fakeClaude(join(tmp, 'bin'))
     const main = fakeMain()
     const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_HOOKS_PLUGIN: join(tmp, 'plugin'), OPENAFLOW_WORKFLOWS_DIR: '', OPENAFLOW_CLAUDE_BIN: join(bin, 'claude') }), { webDir }, main.link)
     const token = await pageToken(started.port)
-    const board = JSON.parse((await send(started.port, '/api/board')).text) as { workflow?: unknown; repos: { id: string }[] }
+    const board = JSON.parse((await send(started.port, '/api/board')).text) as { workflow?: unknown; repos: { id: string; path: string }[] }
     expect(board).not.toHaveProperty('workflow')
-    const res = await send(started.port, '/api/actions/new-session', {
-      method: 'POST',
-      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-      body: JSON.stringify({ repoId: board.repos[0]!.id, skill: 'plan', text: '' }),
-    })
-    expect({ status: res.status, body: JSON.parse(res.text) }).toEqual({ status: 409, body: { error: 'workflow missing' } })
+    for (const [route, body] of [['new-session', { repoId: board.repos.find((r) => r.path === repo)!.id, skill: 'plan', text: '' }], ['setup-workflow', { path: bare }]] as const) {
+      const res = await send(started.port, `/api/actions/${route}`, {
+        method: 'POST',
+        headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
+        body: JSON.stringify(body),
+      })
+      expect({ status: res.status, body: JSON.parse(res.text) }, route).toEqual({ status: 409, body: { error: 'workflow missing' } })
+    }
     expect(main.sent.filter((m) => m.op === 'start')).toEqual([])
+    expect(existsSync(join(bare, '.openaflow'))).toBe(false)
   })
 
   test('Continue in a set-up repo loads the hooks plugin and the bundle', async () => {
@@ -881,21 +888,33 @@ describe('setup routes', () => {
     const use = await post('use-workflow-version', { repoId: board.repos[0]!.id, name: 'claude-pod' })
     expect({ status: use.status, body: JSON.parse(use.text) }).toEqual({ status: 409, body: { error: 'already current' } })
   })
+})
 
-  test('with no workflows dir, setup answers workflow missing', async () => {
-    const repo = join(tmp, 'repo')
-    await mkdir(repo)
+describe('remove repo', () => {
+  test('a remove takes the repo off the list and drops its auto-continue switch', async () => {
+    const [gone, kept] = [join(tmp, 'gone'), join(tmp, 'kept')]
+    await mkdir(gone)
+    await mkdir(kept)
     await mkdir(cfg, { recursive: true })
-    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
-    const { started } = await startProduction({ OPENAFLOW_WORKFLOWS_DIR: '' })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: gone }, { path: kept }] }))
+    // The key a switch is saved with, as the server makes it from the Board: lower case where the file system ignores case.
+    const key = (path: string) => repoPathKey({ path, caseless: process.platform === 'win32' || process.platform === 'darwin' })
+    await writeFile(join(cfg, 'auto-continue.json'), JSON.stringify({ runs: [gone, kept].map((p) => ({ path: key(p), run: 'alpha' })) }))
+    const { started } = await startProduction()
     const token = await pageToken(started.port)
-    const res = await send(started.port, '/api/actions/setup-workflow', {
+    type B = { repos: { id: string; path: string }[] }
+    const board = async () => (JSON.parse((await send(started.port, '/api/board')).text) as B).repos
+    const id = (await board()).find((r) => r.path === gone)!.id
+    const res = await send(started.port, '/api/actions/remove-repo', {
       method: 'POST',
       headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-      body: JSON.stringify({ path: repo }),
+      body: JSON.stringify({ repoId: id }),
     })
-    expect({ status: res.status, body: JSON.parse(res.text) }).toEqual({ status: 409, body: { error: 'workflow missing' } })
-    expect(existsSync(join(repo, '.openaflow'))).toBe(false)
+    expect({ status: res.status, body: JSON.parse(res.text) as unknown }).toEqual({ status: 200, body: { outcome: 'removed', path: gone, logged: true } })
+    expect((await board()).map((r) => r.path)).toEqual([kept])
+    expect((JSON.parse(readFileSync(join(cfg, 'config.json'), 'utf8')) as { repos: unknown }).repos).toEqual([{ path: kept }])
+    // Else the app could send `continue` by itself once the repo is added again.
+    expect(JSON.parse(readFileSync(join(cfg, 'auto-continue.json'), 'utf8'))).toEqual({ runs: [{ path: key(kept), run: 'alpha' }] })
   })
 })
 

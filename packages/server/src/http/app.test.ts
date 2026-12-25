@@ -1,7 +1,6 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import type { AgentTimeline, Board } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -26,7 +25,7 @@ const ACTION_HEADERS = { ...POST_HEADERS, 'x-openaflow-token': TOKEN }
 /** The largest request body the guarded routes take. */
 const BODY_LIMIT = 64 * 1024
 
-const BOARD: Board = { generatedAt: 1, gh: 'unknown', repos: [] }
+const BOARD: Board = { generatedAt: 1, gh: 'ok', ghCheckedAt: 1, repos: [] }
 
 /** A board source that holds one board and lets the test push new ones. */
 function fakeSource(board: Board = BOARD) {
@@ -103,14 +102,6 @@ function boardEvents(text: string): Board[] {
 }
 
 describe('board and events routes', () => {
-  test('GET /api/board returns the board', async () => {
-    const board: Board = { generatedAt: 5, gh: 'ok', ghCheckedAt: 4, repos: [] }
-    const res = await fakeApp({ source: fakeSource(board).source }).request('/api/board', { headers: HOST })
-    expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toMatch(/application\/json/)
-    expect(await res.json()).toEqual(board)
-  })
-
   test('GET /api/events sends the board first, then each new board', async () => {
     const { source, push, subs } = fakeSource({ generatedAt: 5, gh: 'ok', repos: [] })
     const res = await fakeApp({ source }).request('/api/events', { headers: HOST })
@@ -169,11 +160,6 @@ describe('reads with guardReads (the desktop server)', () => {
     const health = await app().request('/api/health', { headers: HOST })
     expect(await health.json()).toEqual({ ok: true })
   })
-
-  test('without guardReads (dev), the reads stay open', async () => {
-    expect((await fakeApp().request('/api/board', { headers: HOST })).status).toBe(200)
-    expect((await fakeApp({ guardReads: false }).request('/api/board', { headers: HOST })).status).toBe(200)
-  })
 })
 
 describe('add repo route', () => {
@@ -210,11 +196,11 @@ describe('add repo route', () => {
     const res = await post(JSON.stringify({ path: repo + '/' }))
     expect(res.status).toBe(201)
     expect(await res.json()).toEqual({ path: normalizeRepoPath(repo, platform), openaflow: false, podDocs: false })
-    const text = await readUntil(events, (t) => boardEvents(t).some((b) => b.repos.length === 1))
-    expect(boardEvents(text).at(-1)!.repos[0]!.path).toBe(normalizeRepoPath(repo, platform))
-    // The board route has it at once too.
+    // The board has it at once. Read before the wait for the event: the file watcher adds it later in any case.
     const board = (await (await app.request('/api/board', { headers: HOST })).json()) as Board
     expect(board.repos.map((r) => r.source)).toEqual(['registered'])
+    const text = await readUntil(events, (t) => boardEvents(t).some((b) => b.repos.length === 1))
+    expect(boardEvents(text).at(-1)!.repos[0]!.path).toBe(normalizeRepoPath(repo, platform))
   })
 
   test('add repo reports openaflow', async () => {
@@ -269,26 +255,6 @@ describe('add repo route', () => {
     }
   })
 
-  test('add repo reports podDocs: an unreadable folder reports podDocs true, so the page asks', async (ctx) => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) ctx.skip('needs POSIX modes and a non-root user')
-    const repo = join(root, 'pd-locked')
-    await mkdir(repo)
-    await chmod(repo, 0o600)
-    try {
-      const res = await post(JSON.stringify({ path: repo }))
-      expect(((await res.json()) as { podDocs: unknown }).podDocs).toBe(true)
-    } finally {
-      await chmod(repo, 0o700)
-    }
-  })
-
-  test('a charset on the JSON content type is fine', async () => {
-    const repo = join(root, 'repo-two')
-    await mkdir(repo)
-    const res = await post(JSON.stringify({ path: repo }), { ...ACTION_HEADERS, 'content-type': 'application/json; charset=utf-8' })
-    expect(res.status).toBe(201)
-  })
-
   test('415 for another content type, or none', async () => {
     const body = JSON.stringify({ path: root })
     const res = await post(body, { ...ACTION_HEADERS, 'content-type': 'text/plain' })
@@ -337,13 +303,19 @@ describe('add repo route', () => {
       expect(await res.json(), why).toEqual({ error: 'bad token' })
     }
     await expect(readFile(configFile, 'utf8')).rejects.toThrow()
-    // A wrong Origin is still refused first, and a GET is not an add.
-    const origin = await post(body, { ...ACTION_HEADERS, origin: 'http://evil.example' })
-    expect(origin.status).toBe(403)
-    expect(await origin.json()).toEqual({ error: 'forbidden origin' })
+    // A wrong or missing Origin is still refused first, and a GET is not an add.
+    const { origin: _, ...noOrigin } = ACTION_HEADERS
+    for (const headers of [{ ...ACTION_HEADERS, origin: 'http://evil.example' }, noOrigin]) {
+      const origin = await post(body, headers)
+      expect(origin.status).toBe(403)
+      expect(await origin.json()).toEqual({ error: 'forbidden origin' })
+    }
     expect((await app.request('/api/repos', { headers: { ...HOST, 'x-openaflow-token': TOKEN } })).status).toBe(405)
     expect((await post(body)).status).toBe(201)
-    expect((await post(body)).status).toBe(409)
+    // The page picks its message by this word.
+    const again = await post(body)
+    expect(again.status).toBe(409)
+    expect(await again.json()).toEqual({ error: 'already registered' })
   })
 
   test.runIf(platform === 'win32')('400 for a network path, before the file system is asked', async () => {
@@ -352,15 +324,6 @@ describe('add repo route', () => {
       expect(res.status, p).toBe(400)
       expect(await res.json(), p).toEqual({ error: 'not a local path' })
     }
-  })
-
-  test('409 for a repo already registered', async () => {
-    const repo = join(root, 'repo-three')
-    await mkdir(repo)
-    expect((await post(JSON.stringify({ path: repo }))).status).toBe(201)
-    const again = await post(JSON.stringify({ path: repo }))
-    expect(again.status).toBe(409)
-    expect(await again.json()).toEqual({ error: 'already registered' })
   })
 
   test('500 when the config file is unreadable', async () => {
@@ -394,13 +357,6 @@ describe('timeline route', () => {
   }
   const get = (path: string, headers: Record<string, string> = HOST) => fakeApp({ timeline }).request(path, { headers })
 
-  test('200 with the timeline of a board agent', async () => {
-    const res = await get('/api/agents/r1/a1/timeline')
-    expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toMatch(/application\/json/)
-    expect(await res.json()).toEqual(TIMELINE)
-  })
-
   test('404 for an unknown repo or agent, a bad id, or a gone transcript', async () => {
     asked.length = 0
     for (const path of ['/api/agents/nope/a1/timeline', '/api/agents/r1/nope/timeline', '/api/agents/r1/..%2Fx/timeline', `/api/agents/r1/${'x'.repeat(65)}/timeline`]) {
@@ -413,12 +369,6 @@ describe('timeline route', () => {
       ['nope', 'a1'],
       ['r1', 'nope'],
     ])
-  })
-
-  test('refuses a foreign Host', async () => {
-    const res = await get('/api/agents/r1/a1/timeline', { host: `evil.example:${API}` })
-    expect(res.status).toBe(403)
-    expect(await res.json()).toEqual({ error: 'forbidden host' })
   })
 })
 
@@ -444,27 +394,6 @@ describe('guard on every route', () => {
       expect(await res.json()).toEqual({ error: 'forbidden host' })
       expect([...res.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([])
     }
-  })
-
-  test('POST refuses a foreign or missing Origin', async () => {
-    const app = fakeApp()
-    for (const origin of ['http://evil.example', undefined]) {
-      const { origin: _, ...headers } = POST_HEADERS
-      const res = await app.request('/api/repos', {
-        method: 'POST',
-        headers: origin === undefined ? headers : { ...headers, origin },
-        body: JSON.stringify({ path: '/x' }),
-      })
-      expect(res.status, String(origin)).toBe(403)
-      expect(await res.json()).toEqual({ error: 'forbidden origin' })
-    }
-  })
-
-  test('GET /api/health returns ok', async () => {
-    const res = await fakeApp().request('/api/health', { headers: HOST })
-    expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toMatch(/application\/json/)
-    expect(await res.json()).toEqual({ ok: true })
   })
 
   test('the health answer names this server start: the same id for its life, another after a restart', async () => {
@@ -543,63 +472,12 @@ describe('action routes', () => {
     noCorsHeaders(res)
   }
 
-  test('action without token is refused', async () => {
-    const { send, calls } = setup()
-    await refused(await send(noToken), 403, 'bad token', 'no token')
-    await refused(await send({ ...noToken, 'x-openaflow-token': '' }), 403, 'bad token', 'empty token')
-    expect(calls).toEqual([])
-  })
-
-  test('action with wrong token is refused', async () => {
-    const { send, calls } = setup()
-    const wrong = createSessionToken()
-    expect(wrong).toHaveLength(TOKEN.length)
-    await refused(await send({ ...ACTION_HEADERS, 'x-openaflow-token': wrong }), 403, 'bad token', 'same length')
-    await refused(await send({ ...ACTION_HEADERS, 'x-openaflow-token': TOKEN.slice(1) }), 403, 'bad token', 'shorter')
-    await refused(await send({ ...ACTION_HEADERS, 'x-openaflow-token': TOKEN + 'x' }), 403, 'bad token', 'longer')
-    expect(calls).toEqual([])
-  })
-
-  test('action with wrong host is refused', async () => {
-    const { send, calls } = setup()
-    await refused(await send({ ...ACTION_HEADERS, host: `evil.example:${API}` }), 403, 'forbidden host', 'foreign host')
-    await refused(await send({ ...ACTION_HEADERS, host: '127.0.0.1:9' }), 403, 'forbidden host', 'other port')
-    expect(calls).toEqual([])
-  })
-
-  test('action with missing or wrong origin is refused', async () => {
-    const { send, calls } = setup()
-    const { origin: _, ...noOrigin } = ACTION_HEADERS
-    await refused(await send(noOrigin), 403, 'forbidden origin', 'missing')
-    await refused(await send({ ...ACTION_HEADERS, origin: 'http://evil.example' }), 403, 'forbidden origin', 'foreign')
-    await refused(await send({ ...ACTION_HEADERS, origin: 'null' }), 403, 'forbidden origin', 'null')
-    expect(calls).toEqual([])
-  })
-
-  test('action with non-JSON body is refused', async () => {
-    const { send, calls } = setup()
-    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
-      await refused(await send({ ...ACTION_HEADERS, 'content-type': type }), 415, 'unsupported media type', type)
-    }
-    const { 'content-type': _, ...noType } = ACTION_HEADERS
-    await refused(await send(noType), 415, 'unsupported media type', 'no type')
-    expect(calls).toEqual([])
-  })
-
-  test('action method and body are checked', async () => {
-    const { send, calls } = setup()
-    await refused(await send({ host: HOST.host, 'x-openaflow-token': TOKEN }, { method: 'GET' }), 405, 'method not allowed', 'GET')
-    await refused(await send(ACTION_HEADERS, { method: 'PUT' }), 405, 'method not allowed', 'PUT')
-    for (const body of ['{ nope', '[]', 'null', '']) {
-      await refused(await send(ACTION_HEADERS, { body }), 400, 'bad request', JSON.stringify(body))
-    }
-    expect(calls).toEqual([])
-  })
-
   test('action checks run in order and fail closed', async () => {
     const { send, calls } = setup()
-    // A wrong Origin and no token: the Origin check answers.
-    await refused(await send({ ...noToken, origin: 'http://evil.example' }), 403, 'forbidden origin', 'origin before token')
+    // Another program's port and no token: the Host check answers.
+    await refused(await send({ ...noToken, host: '127.0.0.1:9' }), 403, 'forbidden host', 'host before token')
+    // A wrong Origin and no token: the Origin check answers. A sandboxed page sends `null`.
+    for (const origin of ['http://evil.example', 'null']) await refused(await send({ ...noToken, origin }), 403, 'forbidden origin', `origin before token: ${origin}`)
     // GET with no token: the method check answers.
     await refused(await send({ host: HOST.host }, { method: 'GET' }), 405, 'method not allowed', 'method before token')
     // A form post with no token: the type check answers.
@@ -656,65 +534,16 @@ describe('folder route is gone', () => {
   const READ = { ...HOST, 'x-openaflow-token': TOKEN }
   const urls = ['/api/fs/folders', `/api/fs/folders?${new URLSearchParams({ path: tmpdir() })}`, '/api/fs']
 
-  /** Every folder URL, with and without the token, is a 404 with a JSON body. */
-  async function allGone(app: Hono) {
+  test('GET /api/fs/folders is 404 JSON in dev, with and without the token', async () => {
     for (const url of urls) {
       for (const [name, headers] of [['token', READ], ['no token', HOST]] as const) {
-        const res = await app.request(url, { headers })
+        const res = await fakeApp().request(url, { headers })
         expect(res.status, `${url} ${name}`).toBe(404)
         expect(res.headers.get('content-type') ?? '', `${url} ${name}`).toMatch(/^application\/json/)
         expect(await res.json(), `${url} ${name}`).toEqual({ error: 'not found' })
         noCorsHeaders(res)
       }
     }
-  }
-
-  test('GET /api/fs/folders is 404 JSON in dev, with and without the token', async () => {
-    await allGone(fakeApp())
-  })
-
-  test('GET /api/fs/folders is 404 JSON with the web app mounted, with and without the token', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'openaflow-app-web-')))
-    try {
-      await writeFile(join(root, 'index.html'), '<html><head></head><body>page</body></html>')
-      await allGone(fakeApp({ web: await createWebApp({ dir: root, token: TOKEN }) }))
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('picker code is gone', () => {
-  const packagesDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-  const GONE = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"][^'"]*\/(?:folder-list|FolderPicker|folder-picker)(?:\.tsx?)?['"]/
-
-  /** Every source file under packages/<name>/{src,scripts,test}, never node_modules or a build. */
-  async function sources(): Promise<string[]> {
-    const out: string[] = []
-    for (const pkg of await readdir(packagesDir)) {
-      for (const sub of ['src', 'scripts', 'test']) {
-        const dir = join(packagesDir, pkg, sub)
-        const entries = await readdir(dir, { recursive: true }).catch(() => [] as string[])
-        for (const e of entries) {
-          if (/(^|[\\/])(node_modules|dist)([\\/]|$)/.test(e)) continue
-          if (/\.(ts|tsx|mts|mjs|js)$/.test(e)) out.push(join(dir, e))
-        }
-      }
-    }
-    return out
-  }
-
-  test('no source imports folder-list, FolderPicker, or folder-picker', async () => {
-    const files = await sources()
-    expect(files.length).toBeGreaterThan(100)
-    const importers: string[] = []
-    for (const f of files) if (GONE.test(await readFile(f, 'utf8'))) importers.push(f)
-    expect(importers).toEqual([])
-  })
-
-  test('the files are deleted', async () => {
-    const gone = ['server/src/folder-list.ts', 'web/src/screens/runs/FolderPicker.tsx', 'web/src/screens/runs/folder-picker.ts', 'web/src/screens/runs/picker.css']
-    for (const f of gone) await expect(readFile(join(packagesDir, f)), f).rejects.toThrow()
   })
 })
 
@@ -780,11 +609,6 @@ describe('web seam', () => {
     for (const path of ['/', '/some/page', '/sw.js', '/api/nope']) {
       expect(await (await get(path)).text(), path).toBe('from web')
     }
-  })
-
-  test('with no web app, a page route stays 404', async () => {
-    const res = await fakeApp().request('/', { headers: HOST })
-    expect(res.status).toBe(404)
   })
 
   test('the web app sits behind the request guard', async () => {

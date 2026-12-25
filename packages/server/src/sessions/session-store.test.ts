@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, statSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,6 +47,8 @@ describe('session store', () => {
     await store.add(record(M1))
     expect((await saved()).sessions).toEqual([record(M1)])
     expect((await saved()).v).toBe(1)
+    // It names the human's repos: no other user may read it. Windows has no such mode.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
     // started: live with the pid.
     await store.started(M1, 4242)
     expect((await saved()).sessions).toEqual([record(M1, { state: 'live', pid: 4242 })])

@@ -44,6 +44,8 @@ describe('action log', () => {
     await expect(stat(file)).rejects.toThrow()
 
     expect(await log.append(entry(7, { result: 'failed', message: 'not mergeable' }))).toBe(true)
+    // It names the human's repos: no other user may read it. Windows has no such mode.
+    if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600)
     t = 2000
     expect(await log.append(entry(8))).toBe(true)
     const lines = (await readFile(file, 'utf8')).split('\n')

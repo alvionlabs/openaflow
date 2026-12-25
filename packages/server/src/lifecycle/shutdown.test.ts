@@ -73,17 +73,6 @@ describe('createShutdown', () => {
     expect(f.calls.slice(-2)).toEqual(['watcher.close', 'exit 0'])
   })
 
-  test('a second signal quits at once with code 1', async () => {
-    const f = fakes({ work: new Promise<void>(() => {}), workSize: 1 })
-    const stop = createShutdown(f.deps)
-    stop()
-    await vi.advanceTimersByTimeAsync(0)
-    stop()
-    expect(f.calls.at(-1)).toBe('exit 1')
-    await vi.advanceTimersByTimeAsync(DRAIN_CAP_MS)
-    expect(f.calls).not.toContain('exit 0')
-  })
-
   test('releases after the drain', async () => {
     let finish!: () => void
     const work = new Promise<void>((r) => (finish = r))
@@ -126,6 +115,7 @@ describe('createShutdown', () => {
     expect(f.calls.at(-1)).toBe('exit 1')
     await vi.advanceTimersByTimeAsync(DRAIN_CAP_MS)
     expect(f.calls).not.toContain('release')
+    expect(f.calls).not.toContain('exit 0')
   })
 
   test('a watcher that fails to close still exits 0', async () => {

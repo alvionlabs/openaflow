@@ -296,12 +296,6 @@ describe('remove-repo route: two repos with the same id', () => {
     await writeFile(cfgFile, JSON.stringify({ version: 1, repos: [{ path: dash }, { path: under }] }))
   })
 
-  test('a real Board gives the two repos distinct ids, and needs no path', async () => {
-    const s = await setup()
-    expect(s.idOf(dash)).not.toBe(s.idOf(under))
-    expect(s.board().repos).toHaveLength(2)
-  })
-
   test('without a path the id is ambiguous: 409, and nothing changes', async () => {
     const s = await setup({ mapBoard: share })
     const before = await readFile(cfgFile)

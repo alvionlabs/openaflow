@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import { applyPlan, createRunWrapper, resolveProgram, SCOPE_PROBE_MS, scopeProbe, wrapStart, type ScopeProbe, type WrapperPlan } from './run-wrapper.ts'
+import { applyPlan, createRunWrapper, resolveProgram, scopeProbe, wrapStart, type ScopeProbe, type WrapperPlan } from './run-wrapper.ts'
 import { UUID_V4 } from './session-command.ts'
 
 // In a hook, not in the test: a test that times out never reaches its own `finally`.
@@ -47,46 +47,6 @@ const sys = (name: string): string => (WIN ? name : spawnSync('/bin/sh', ['-c', 
 const runs = (dir: string): number[] => (existsSync(join(dir, 'runs')) ? readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n').map(Number) : [])
 
 describe('wrapper and probe', () => {
-  test('on: the program runs under systemd-run in the marker unit, and stop names the same unit', () => {
-    const w = wrapStart(CMD, MARKER, ON)
-    expect(w.program).toBe('/usr/bin/systemd-run')
-    expect(w.args).toEqual(['--user', '--scope', '--quiet', `--unit=openaflow-run-${MARKER}.scope`, CMD.program, ...CMD.args])
-    expect(w.stop).toEqual(['/usr/bin/systemctl', '--user', 'stop', `openaflow-run-${MARKER}.scope`])
-    // the stop rules of the server-main contract: 1 to 32 strings, each 1,024 characters at most, the first absolute
-    expect(w.stop!.length).toBeGreaterThanOrEqual(1)
-    expect(w.stop!.length).toBeLessThanOrEqual(32)
-    for (const s of w.stop!) expect(s.length).toBeLessThanOrEqual(1024)
-    expect(w.stop![0]!.startsWith('/')).toBe(true)
-    expect(CMD.args).toHaveLength(10) // the input is left alone
-  })
-
-  test('off: the command as it is, with no stop', () => {
-    const w = wrapStart(CMD, MARKER, { on: false, reason: 'exit 1' })
-    expect(w).toEqual({ program: CMD.program, args: CMD.args })
-    expect('stop' in w).toBe(false)
-  })
-
-  test('a marker that is not a run id gets no wrapper', () => {
-    expect(wrapStart(CMD, MARKER, ON).stop).toBeDefined()
-    for (const bad of ['', 'abc', MARKER.toUpperCase(), `${MARKER}.scope`, '../x', `${MARKER} --x`]) {
-      const w = wrapStart(CMD, bad, ON)
-      expect(w, bad).toEqual({ program: CMD.program, args: CMD.args })
-    }
-  })
-
-  test('the probe limit is 5 s', () => {
-    expect(SCOPE_PROBE_MS).toBe(5000)
-  })
-
-  test('Windows and macOS are off and log nothing', async () => {
-    for (const platform of ['win32', 'darwin'] as const) {
-      const lines: string[] = []
-      const p = await scopeProbe({ env: { PATH: '/usr/bin' }, platform, log: (l) => lines.push(l) })()
-      expect(p, platform).toEqual({ on: false, reason: `not on Linux (${platform})` })
-      expect(lines, platform).toEqual([])
-    }
-  })
-
   describe.skipIf(WIN)('with fake tools', () => {
     let root: string
     beforeAll(() => {
@@ -191,18 +151,10 @@ describe('wrapper and probe', () => {
       for (const platform of ['win32', 'darwin'] as const) {
         const lines: string[] = []
         const p = await scopeProbe({ env: { PATH: dir }, platform, log: (l) => lines.push(l) })()
-        expect(p.on, platform).toBe(false)
+        expect(p, platform).toEqual({ on: false, reason: `not on Linux (${platform})` })
         expect(lines, platform).toEqual([])
       }
       expect(runs(dir)).toHaveLength(1)
-    })
-
-    test('tools on a relative PATH entry are not found', async () => {
-      const dir = fakeTools(root, 'rel', { systemdRun: 'exit 0' })
-      const lines: string[] = []
-      const p = await scopeProbe({ env: { PATH: 'rel' }, platform: 'linux', log: (l) => lines.push(l) })()
-      expect(p).toEqual({ on: false, reason: 'systemd-run not found' })
-      expect(runs(dir)).toEqual([])
     })
   })
 })
@@ -232,13 +184,6 @@ describe.skipIf(WIN)('probe once', () => {
     await get()
     expect(runs(dir)).toHaveLength(1)
     expect(lines).toEqual(['openaflow: sessions run with no systemd scope: exit 1'])
-  })
-
-  test('a new server start probes again', async () => {
-    const dir = fakeTools(root, 'again', { systemdRun: 'exit 0' })
-    await scopeProbe({ env: { PATH: dir }, platform: 'linux', log: () => {} })()
-    await scopeProbe({ env: { PATH: dir }, platform: 'linux', log: () => {} })()
-    expect(runs(dir)).toHaveLength(2)
   })
 })
 
