@@ -18,6 +18,8 @@ export function turnNow(repo: Pick<BoardRepo, 'agents'>, s: HostedSession, now: 
   if (!s.turn) return undefined
   if (s.turn.state !== 'ended') return s.turn.state
   if (s.turn.why !== 'done' || STOP_LISTS_PROVED) return 'stopped'
+  // A program that got no prompt has nothing that could still run.
+  if (s.turn.atStart && !s.prompted) return 'stopped'
   const writes = repo.agents.flatMap((a) => (a.lastAt !== undefined && s.sessions.includes(a.session) ? [a.lastAt] : []))
   return now - Math.max(s.turn.at, ...writes) < STOP_QUIET_MS ? 'working' : 'stopped'
 }

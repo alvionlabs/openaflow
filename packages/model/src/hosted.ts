@@ -37,18 +37,25 @@ function listedRuns(repo: BoardRepo, now: number): string[] {
 }
 
 /**
- * The plan or one-off run a session joins: the listed run it named (`plans`), or whose agents hold one of its `sessions`.
- * With several, the one it touched last: the newest such agent's `lastAt` (none is oldest) or its name's `at`, then run
- * order. `undefined`: the repo row.
+ * When the session last touched the run: the newest `lastAt` (none is oldest) of the run's agents that hold one of its
+ * `sessions`, or the time it named the run (`plans`). `undefined`: it never did.
+ */
+export function touchedAt(repo: BoardRepo, session: HostedSession, run: string, now: number): number | undefined {
+  const held = runAgents(repo, run, now).filter((a) => a.session !== '' && session.sessions.includes(a.session))
+  const named = (session.plans ?? []).filter((p) => p.slug === run)
+  if (held.length === 0 && named.length === 0) return undefined
+  return Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY), ...named.map((p) => p.at))
+}
+
+/**
+ * The plan or one-off run a session joins: of the listed runs, the one it touched last (`touchedAt`), then run order.
+ * `undefined`: the repo row.
  */
 export function joinedRun(repo: BoardRepo, session: HostedSession, now: number): string | undefined {
-  const ids = new Set(session.sessions)
   let best: { run: string; at: number } | undefined
   for (const run of listedRuns(repo, now)) {
-    const held = runAgents(repo, run, now).filter((a) => a.session !== '' && ids.has(a.session))
-    const named = (session.plans ?? []).filter((p) => p.slug === run)
-    if (held.length === 0 && named.length === 0) continue
-    const at = Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY), ...named.map((p) => p.at))
+    const at = touchedAt(repo, session, run, now)
+    if (at === undefined) continue
     if (!best || at > best.at) best = { run, at }
   }
   return best?.run

@@ -2,7 +2,7 @@
 // pod-docs/sprints/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
 
 import { createHash } from 'node:crypto'
-import type { SessionTurn } from '@openaflow/model'
+import type { SessionTurn, TurnStart } from '@openaflow/model'
 
 export type HookEvent = {
   at: number
@@ -27,6 +27,10 @@ export type HookState = {
   turn?: SessionTurn
   /** Every plan a line named, in time order: the slug, and which session said it. Missing when none did. */
   plans?: { slug: string; session: string; at: number }[]
+  /** Every prompt of the file, in time order, with no duplicate rule. No `hash`: the line was cut. */
+  prompts: { at: number; session: string; hash?: string }[]
+  /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
+  questions: { from: number; to?: number }[]
 }
 
 /** One line with what the turn and the plans need. It stays in this file: it holds a path. */
@@ -112,7 +116,14 @@ const parseLine = (line: string): Line | undefined => {
 
 /** The tools that ask you something: the call itself is the question. */
 const ASKING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+const asks = (e: HookEvent) => e.event === 'PermissionRequest' || (e.event === 'PreToolUse' && ASKING_TOOLS.has(e.tool ?? ''))
+/** A line that says nothing about its agent: a note names none, and a compact can come in the middle of a turn. */
+const saysNothing = (e: HookEvent) => e.event === 'Notification' || (e.event === 'SessionStart' && e.source === 'compact')
 const MAIN = ''
+
+const STARTS = new Set<unknown>(['startup', 'resume', 'clear'] satisfies TurnStart[])
+/** A source the app doesn't know reads as a new session: the kind that gets the fewest words typed. */
+const startOf = (e: HookEvent): TurnStart => (STARTS.has(e.source) ? (e.source as TurnStart) : 'startup')
 
 /**
  * The turn after one session's lines, in time order: the newest line that says something wins. `at` is the newest line's
@@ -122,6 +133,8 @@ const MAIN = ''
 function readTurn(lines: readonly Line[]): SessionTurn | undefined {
   let at: number | undefined
   let ended: 'done' | 'error' | 'interrupted' | undefined = 'done'
+  // Set from a session's start until a prompt or work comes after it.
+  let atStart: TurnStart | undefined
   // The agents that wait for an answer. An agent's own next line ends its question; the turn's end ends them all.
   const asking = new Set<string>()
   const end = (why: typeof ended) => {
@@ -129,16 +142,15 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
     asking.clear()
   }
   const apply = ({ event: e, agent = MAIN, workLeft }: Line) => {
-    // It names no agent, so it ends no question.
-    if (e.event === 'Notification') return
-    // A compact can come in the middle of a turn.
-    if (e.event === 'SessionStart' && e.source === 'compact') return
+    if (saysNothing(e)) return
     asking.delete(agent)
-    if (e.event === 'SessionStart') end('done')
-    else if (e.event === 'UserPromptSubmit') ended = undefined
+    if (e.event === 'SessionStart') {
+      end('done')
+      atStart = startOf(e)
+    } else if (e.event === 'UserPromptSubmit') ended = undefined
     else if (e.event === 'PermissionRequest' || e.event === 'PreToolUse') {
       ended = undefined
-      if (e.event === 'PermissionRequest' || ASKING_TOOLS.has(e.tool ?? '')) asking.add(agent)
+      if (asks(e)) asking.add(agent)
     } else if (agent !== MAIN) return // A subagent's end isn't the turn's.
     else if (e.event === 'Stop' && workLeft) ended = undefined
     else if (e.event === 'Stop') end('done')
@@ -151,12 +163,36 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
     if ((e.event === 'Notification' && e.kind === 'idle_prompt') || e.event === 'SessionEnd') continue
     const before: typeof ended = ended
     apply(line)
+    if (ended === undefined) atStart = undefined
     if (at === undefined || ended === undefined || ended !== before) at = e.at
   }
   if (at === undefined) return undefined
   if (asking.size > 0) return { state: 'asks', at }
-  return ended ? { state: 'ended', why: ended, at } : { state: 'working', at }
+  return ended ? { state: 'ended', why: ended, at, ...(atStart ? { atStart } : {}) } : { state: 'working', at }
 }
+
+/** The questions of every session of the file, from its lines in time order. */
+function readQuestions(lines: readonly Line[]): HookState['questions'] {
+  const all: HookState['questions'] = []
+  const open = new Map<string, HookState['questions'][number]>()
+  for (const { event: e, agent = MAIN, workLeft } of lines) {
+    if (saysNothing(e)) continue
+    const endsAll = e.event === 'SessionStart' || e.event === 'SessionEnd' || (agent === MAIN && (e.event === 'StopFailure' || e.event === 'Interrupt' || (e.event === 'Stop' && !workLeft)))
+    for (const [of, question] of open) {
+      if (!endsAll && of !== agent) continue
+      question.to = e.at
+      open.delete(of)
+    }
+    if (!asks(e)) continue
+    const question = { from: e.at }
+    all.push(question)
+    open.set(agent, question)
+  }
+  return all
+}
+
+const readPrompts = (lines: readonly Line[]): HookState['prompts'] =>
+  lines.flatMap(({ event: e }) => (e.event === 'UserPromptSubmit' ? [{ at: e.at, session: e.session, ...(e.promptHash === undefined ? {} : { hash: e.promptHash }) }] : []))
 
 /** The plans the lines named. A plan file counts only in the repo: the folder the file's first session started in. */
 function readPlans(lines: readonly Line[]): NonNullable<HookState['plans']> {
@@ -195,5 +231,5 @@ export const readHookState = (text: string): HookState => {
   const session = live?.session
   const turn = session === undefined ? undefined : readTurn(lines.filter((l) => l.event.session === session))
   const plans = readPlans(lines)
-  return { ...(live ? { live } : {}), events, ...(turn ? { turn } : {}), ...(plans.length > 0 ? { plans } : {}) }
+  return { ...(live ? { live } : {}), events, ...(turn ? { turn } : {}), ...(plans.length > 0 ? { plans } : {}), prompts: readPrompts(lines), questions: readQuestions(lines) }
 }
