@@ -58,6 +58,13 @@ The human agreed to these five questions on 2026-12-26. The app can't look back 
 
 - All five belong in the summary, which is always kept. So the summary holds the counts and the stop reasons, and doesn't need the event list after 30 days.
 - "Better or worse" is a hint, not a proof: runs differ in size, and a few runs are too few to compare.
+- The app doesn't compare runs for the user in the first version. It saves the data, and a finished run only says which instructions it used.
+
+A first draft of the history screen showed two more things to save:
+- **The result of each step** (research, each wave, the review, the final PR), in the summary. Without it, the app must read the plan files again to draw a finished run's flow, and they can change.
+- **The text of the instructions that a run used,** not only a version code. Then a click on a step in an old run shows the right text. Each text is saved once and shared by every run that used it.
+
+The human reviews the history screen again before it is built.
 
 ## Size, and what is kept
 Measured on 39 past pod sessions: 22,072 tool calls. At about 150 bytes per event, and three events per tool call, all of them would take about 10 MB. The largest session would take about 1 MB. The transcripts of the same sessions take 539 MB.
