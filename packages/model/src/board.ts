@@ -100,7 +100,10 @@ export type StopReason = 'terminals restarted' | 'app closed'
 export type SessionTurn =
   | { state: 'working'; at: number }
   | { state: 'asks'; at: number }
-  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number }
+  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
+
+/** The turn is a session's start, and no prompt came after it: a new session, a resumed one, or an empty one after `/clear`. */
+export type TurnStart = 'startup' | 'resume' | 'clear'
 
 /**
  * One session the app started in its terminal host, from the session store and its hook state file.

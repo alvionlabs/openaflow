@@ -21,6 +21,13 @@ describe('turnNow', () => {
     const agents = [agent('A', T + 30_000), agent('B', T - 5), agent('Z', T + 50_000), agent('B')]
     expect(read(session(done), T + 30_000 + STOP_QUIET_MS - 1, agents)).toBe('working')
     expect(read(session(done), T + 30_000 + STOP_QUIET_MS, agents)).toBe('stopped')
+    // A start with no prompt yet has nothing that could still run. After a /clear, work from before it can.
+    const startOf = (atStart: 'startup' | 'resume' | 'clear'): SessionTurn => ({ ...done, atStart } as SessionTurn)
+    for (const atStart of ['startup', 'resume'] as const) {
+      expect(read(session(startOf(atStart), { prompted: false }), T, agents), atStart).toBe('stopped')
+    }
+    expect(read(session(startOf('clear')), T + STOP_QUIET_MS - 1)).toBe('working')
+    expect(read(session(startOf('clear')), T + STOP_QUIET_MS)).toBe('stopped')
     // An error and an interrupt stop at once, also with an agent at work.
     expect(read(session({ state: 'ended', why: 'error', at: T }), T, agents)).toBe('stopped')
     expect(read(session({ state: 'ended', why: 'interrupted', at: T }), T, agents)).toBe('stopped')
