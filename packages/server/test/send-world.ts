@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildRepoModel, repoPathKey, type AutoToggle, type Board, type BoardRepo, type NewActionEntry, type PrStatus, type SendTrouble } from '@openaflow/model'
+import { buildRepoModel, repoPathKey, type AutoToggle, type AutoToggleView, type Board, type BoardRepo, type NewActionEntry, type PrStatus, type SendTrouble } from '@openaflow/model'
 import { createAutoContinueStore, type AutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { createIdleCheck } from '../src/sessions/session-activity.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
@@ -84,6 +84,8 @@ function fakeHost() {
   return Object.assign(host, { terminals })
 }
 
+const blockedField = (blocked: AutoToggleView['blocked']) => (blocked ? { blocked } : {})
+
 export type SendWorld = ReturnType<typeof sendWorld>
 
 /** The world at a stop: the session got `/pod:code alpha`, and its turn ended 5 minutes ago with quiet transcripts. */
@@ -133,14 +135,14 @@ export function sendWorld(o: RepoOpts = {}) {
     subscribers: new Set<(b: Board) => void>(),
     /** What the send path and the check say of themselves on the Board. */
     troubles: async (): Promise<SendTrouble[]> => [],
-    isHeldByDraft: (_path: string, _run: string) => false,
+    blockedOf: (_path: string, _run: string): AutoToggleView['blocked'] => undefined,
     toggles: undefined as (() => AutoToggle[]) | undefined,
     async rebuild() {
       world.rebuilds++
       const hosted = await Promise.all(records.map(async (r) => ({ ...hostedSession(r, await hooks.read(r.marker)), ...(r.state === 'live' ? {} : { resume: 'ok' as const }) })))
       const sendTrouble = await world.troubles()
       const repo: BoardRepo = { ...world.repo, hosted, ...(sendTrouble.length > 0 ? { sendTrouble } : {}) }
-      const autoContinue = (world.toggles ?? world.store.list)().flatMap(({ path, ...t }) => (path === repoPathKey(repo) ? [{ repoId: repo.id, ...t, ...(world.isHeldByDraft(path, t.run) ? { blocked: 'draft' as const } : {}) }] : []))
+      const autoContinue = (world.toggles ?? world.store.list)().flatMap(({ path, ...t }) => (path === repoPathKey(repo) ? [{ repoId: repo.id, ...t, ...blockedField(world.blockedOf(path, t.run)) }] : []))
       world.board = { generatedAt: now(), gh: 'ok', repos: [repo], autoContinue }
       // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot, as the watcher's.
       for (const fn of [...world.subscribers]) fn(world.board)

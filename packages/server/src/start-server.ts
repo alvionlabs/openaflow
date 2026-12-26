@@ -157,7 +157,7 @@ export async function startServer(
     gh,
     actions: log.recent,
     autoContinue: () => (sendPath ?? { toggles: store.list }).toggles(),
-    isHeldByDraft: (path, run) => auto.isHeldByDraft(path, run),
+    blockedOf: (path, run) => auto.blockedOf(path, run),
     sendTroubles: async () => (await sendPath?.troubles()) ?? [],
     hosted,
     workflow: () => workflows.bundled(),
@@ -296,8 +296,10 @@ export async function startServer(
   console.log(`openaflow config: ${configFile}`)
 
   // After the bind: a server that can't start holds no file and sends no `continue` to anyone's run.
-  // A second server on this folder stays off until it restarts, also after the first exits.
-  if (owner.take()) auto.start()
+  // Only a server that can type takes the file: one with no terminal host would keep the desktop's from sending.
+  // A second one that can type stays off until it restarts, also after the first exits.
+  if (sendPath && owner.take()) auto.start()
+  else auto.standDown()
   // After the bind, never awaited: main forks the terminal host only after this server's first ready.
   // Then main ends whatever the sessions it set to `stopped · app closed` left, with each one's scope stop.
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))

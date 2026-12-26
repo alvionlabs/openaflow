@@ -200,9 +200,12 @@ const start = async (env: Record<string, string>, production?: Production, termi
 }
 
 /** A production server on a port the test owns. */
-const startProduction = async (over: Record<string, string> = {}) => {
+/** The desktop's server: it has a terminal host, whose main process answers nothing here. */
+const silentMain: ParentChannel = { onMessage: () => {}, send: () => {} }
+
+const startProduction = async (over: Record<string, string> = {}, terminals?: ParentChannel) => {
   const port = await freePort()
-  return start(envFor({ OPENAFLOW_API_PORT: String(port), ...over }), { webDir })
+  return start(envFor({ OPENAFLOW_API_PORT: String(port), ...over }), { webDir }, terminals)
 }
 
 const pageToken = async (port: number): Promise<string> => {
@@ -914,35 +917,47 @@ describe('the owner file', () => {
   })
 
   test('both modes use the owner file', async () => {
-    // Dev first: it takes the file and starts the check.
+    const repo = join(tmp, 'repo')
+    await mkdir(join(repo, 'pod-docs'), { recursive: true })
+    await writeFile(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await mkdir(cfg, { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const toggle = { run: 'alpha' }
+    const caseless = process.platform === 'win32' || process.platform === 'darwin'
+    await writeFile(join(cfg, 'auto-continue.json'), JSON.stringify({ runs: [{ path: repoPathKey({ path: repo, caseless }), ...toggle }] }))
+    const onBoard = async (port: number) => (JSON.parse((await send(port, '/api/board')).text) as { autoContinue: object[] }).autoContinue
+
+    // With no terminal host, neither mode can type: each leaves the file to a server that can, and its Board says so.
     const dev = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_WEB_PORT: String(await freePort()) }))
+    const plain = await startProduction()
+    expect(existsSync(ownerFile())).toBe(false)
+    expect(spies.autoStarts).toBe(0)
+    for (const { port } of [dev.started, plain.started]) await expect.poll(() => onBoard(port)).toEqual([expect.objectContaining({ ...toggle, blocked: 'no sender' })])
+
+    // The desktop's server takes it beside them, and starts the check.
+    const desktop = await startProduction({}, silentMain)
     const held = JSON.parse(await readFile(ownerFile(), 'utf8')) as { pid: number; id: string }
     expect(held.pid).toBe(process.pid)
     expect(spies.autoStarts).toBe(1)
+    expect((await onBoard(desktop.started.port))[0]).not.toHaveProperty('blocked')
     expect(logs.join('\n')).not.toContain('auto-continue')
 
-    // Production on the same folder keeps serving, and starts no check.
-    const prod = await startProduction()
+    // A second one on the same folder keeps serving, and starts no check.
+    const prod = await startProduction({}, silentMain)
+    await expect.poll(() => onBoard(prod.started.port)).toEqual([expect.objectContaining({ blocked: 'no sender' })])
     expect(spies.autoStarts).toBe(1)
     expect(JSON.parse(await readFile(ownerFile(), 'utf8'))).toEqual(expect.objectContaining({ id: held.id }))
     expect(logs.filter((l) => l.includes(String(process.pid)) && l.includes(cfg))).toHaveLength(1)
     expect((await send(prod.started.port, '/api/health')).status).toBe(200)
 
-    // The second's stop leaves the first's file; the first's stop removes it.
-    prod.started.stop()
-    expect(await prod.exited).toBe(0)
+    // The others' stops leave the first's file; the first's stop removes it.
+    for (const { started, exited } of [prod, dev, plain]) {
+      started.stop()
+      expect(await exited).toBe(0)
+    }
     expect(existsSync(ownerFile())).toBe(true)
-    dev.started.stop()
-    expect(await dev.exited).toBe(0)
-    expect(existsSync(ownerFile())).toBe(false)
-    running.splice(0)
-
-    // Production alone takes it too.
-    const again = await startProduction()
-    expect(existsSync(ownerFile())).toBe(true)
-    expect(spies.autoStarts).toBe(2)
-    again.started.stop()
-    expect(await again.exited).toBe(0)
+    desktop.started.stop()
+    expect(await desktop.exited).toBe(0)
     expect(existsSync(ownerFile())).toBe(false)
     running.splice(0)
   })
@@ -950,7 +965,7 @@ describe('the owner file', () => {
 
 describe('stop', () => {
   test('stop uses the shared shutdown', async () => {
-    const entry = await startProduction()
+    const entry = await startProduction({}, silentMain)
     expect(spies.autoStarts).toBe(1)
     const { port } = entry.started
     entry.started.stop()
@@ -987,7 +1002,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
   }
 
   /** A production server on the given env as it is: startProduction would put OPENAFLOW_CONFIG_DIR back. */
-  const startOwn = async (env: Record<string, string>) => start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir })
+  const startOwn = async (env: Record<string, string>) => start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, silentMain)
 
   const repoNames = async (port: number) => {
     const { text } = await send(port, '/api/board')

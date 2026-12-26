@@ -27,7 +27,7 @@ async function serve(o: Partial<AutoContinueDeps> = {}, over: Partial<SendPathDe
     ...o,
   })
   w.troubles = path.troubles
-  w.isHeldByDraft = auto.isHeldByDraft
+  w.blockedOf = auto.blockedOf
   w.toggles = path.toggles
   await w.rebuild()
 }
@@ -236,10 +236,18 @@ describe('automatic check', () => {
 
   test('sends only with the toggle on, as the owner, and with a terminal host', async () => {
     let owns = false
+    const blocked = () => w.board.autoContinue![0]!.blocked
     await serve({ owner: () => owns })
+    expect(blocked()).toBeUndefined()
     await quiet()
     expect(w.host.writes).toEqual([])
+    // The Board says so, for the tray: nothing sends for this stop.
+    expect(blocked()).toBe('no sender')
+    w.transcript(NOW)
     owns = true
+    await quiet()
+    expect(blocked()).toBeUndefined()
+    w.transcript(NOW - 5 * MIN)
     await w.store.set(PATH, 'alpha', false)
     await w.rebuild()
     await quiet()
@@ -247,8 +255,12 @@ describe('automatic check', () => {
     await w.store.set(PATH, 'alpha', true)
     await w.rebuild()
 
+    w.logged.length = 0
     await serve({ send: undefined })
     await quiet()
+    auto.standDown()
+    await auto.settled()
+    expect(blocked()).toBe('no sender')
     expect([w.host.writes, w.logged, w.store.list()]).toEqual([[], [], [{ path: PATH, run: 'alpha' }]])
 
     await serve({ owner: () => owns })
