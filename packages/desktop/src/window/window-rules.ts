@@ -1,8 +1,6 @@
 // The window's rules: its options, what a close does, where a link goes, and when the window opens, moves,
 // or comes up. window-main.ts is the glue. The rules are in pod-docs/feature-details/desktop.md.
 
-import { APP_NAME } from '../app/shell-config.ts'
-
 export const DEFAULT_WIDTH = 1280
 export const DEFAULT_HEIGHT = 800
 export const MIN_WIDTH = 800
@@ -12,13 +10,13 @@ const BACKGROUND = '#000000'
 
 export type WindowBounds = { x?: number; y?: number; width: number; height: number }
 
-/** `preload` is the bundled preload-main.ts, `dist/preload.cjs`. It is the page's one bridge: `window.openaflow.pickFolder()`. */
-export function windowOptions(bounds: WindowBounds, preload: string) {
+/** `title`: this version's name. `preload` is the bundled preload-main.ts, `dist/preload.cjs`. It is the page's one bridge: `window.openaflow.pickFolder()`. */
+export function windowOptions(bounds: WindowBounds, preload: string, title: string) {
   return {
     ...bounds,
     minWidth: MIN_WIDTH,
     minHeight: MIN_HEIGHT,
-    title: APP_NAME,
+    title,
     show: false,
     backgroundColor: BACKGROUND,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload },

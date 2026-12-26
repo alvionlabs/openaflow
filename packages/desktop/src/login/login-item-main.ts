@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { BridgeCaller } from '../window/folder-bridge.ts'
+import type { AppIdentity } from '../app/shell-config.ts'
 import type { AutostartFs } from './login-autostart.ts'
 import { createLoginBridge, LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginItemFor, repairLoginItem } from './login-item.ts'
 
@@ -29,9 +30,10 @@ function callerOf(e: IpcMainInvokeEvent): BridgeCaller<BrowserWindow> {
 }
 
 /** Once per app, at start: a second handle on one channel throws. */
-export function startLoginItem(o: { env: NodeJS.ProcessEnv; origin(): string | undefined; appWindow(): BrowserWindow | undefined }): void {
+export function startLoginItem(o: { app: AppIdentity; env: NodeJS.ProcessEnv; origin(): string | undefined; appWindow(): BrowserWindow | undefined }): void {
   const log = (message: string) => console.error(message)
   const place = {
+    app: o.app,
     platform: process.platform,
     packaged: app.isPackaged,
     appPath: app.getAppPath(),

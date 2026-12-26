@@ -9,6 +9,7 @@ Read `DESIGN.md` before any UI change. It holds all design rules.
 ## Desktop app and browser version
 
 - Users run the desktop app (`packages/desktop`). You can't see its window.
+- `pnpm desktop:dev` builds and starts OpenAFlow Dev, the desktop app from source. The user tests changes in it.
 - To see and test the UI, run the browser version: `pnpm dev`, or `pnpm start` after `pnpm build`. Set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to a test folder first, and give `pnpm start` its own `OPENAFLOW_API_PORT`.
 - A run from source is always OpenAFlow Dev. It never opens the data of OpenAFlow or OpenAFlow Nightly. Without the variables, it uses Dev's own folders, which the user also uses, and it reads the user's real `~/.claude`.
 

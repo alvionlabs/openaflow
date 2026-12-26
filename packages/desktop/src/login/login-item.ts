@@ -53,6 +53,8 @@ export const linuxProgram = (o: { packaged: boolean; execPath: string; env: Reco
   o.packaged && o.env.APPIMAGE !== undefined && o.env.APPIMAGE !== '' ? o.env.APPIMAGE : o.execPath
 
 export type LoginPlatform = LoginPlace & {
+  /** This version of the app: its autostart file and the name in it are its own. */
+  app: { name: string; fileName: string }
   platform: NodeJS.Platform
   execPath: string
   env: Record<string, string | undefined>
@@ -62,7 +64,7 @@ export type LoginPlatform = LoginPlace & {
 }
 
 const linuxAutostart = (o: LoginPlatform) =>
-  createAutostart({ fs: o.fs, dir: autostartDir(o.env, o.home), program: linuxProgram(o), args: loginArgs(o) })
+  createAutostart({ app: o.app, fs: o.fs, dir: autostartDir(o.env, o.home), program: linuxProgram(o), args: loginArgs(o) })
 
 export function loginItemFor(o: LoginPlatform & { api: LoginApi }): LoginItem {
   if (o.platform !== 'linux') return createLoginItem(o)

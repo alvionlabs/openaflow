@@ -21,6 +21,7 @@ import {
   type Harness,
   type LifeWorld,
 } from '../electron-harness.ts'
+import { IDENTITIES } from '../../src/app/shell-config.ts'
 import { hooksPluginDir } from '../../src/terminal/pty-host-launch.ts'
 
 // The settings in the real Electron app (sprint settings §9): the page's scrollback for new sessions, a changed run
@@ -278,9 +279,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
     await inWorld((w) =>
       withApp(w, async (h) => {
         await ready(h, w)
-        const file = join(w.dir, 'autostart', 'openaflow.desktop')
-        const { exec, appPath } = await h.app.evaluate(({ app }) => ({ exec: process.execPath, appPath: app.getAppPath() }))
-        const entry = ['[Desktop Entry]', 'Type=Application', 'Name=OpenAFlow', `Exec="${exec}" "${appPath}" "--hidden"`, 'X-GNOME-Autostart-enabled=true']
+        const file = join(w.dir, 'autostart', `${IDENTITIES.dev.fileName}.desktop`)
+        const { exec, appPath, title } = await h.app.evaluate(({ app, BrowserWindow }) => ({ exec: process.execPath, appPath: app.getAppPath(), title: BrowserWindow.getAllWindows()[0]?.getTitle() }))
+        // The page's own title says OpenAFlow. The window keeps this version's name.
+        expect(title).toBe('OpenAFlow Dev')
+        const entry = ['[Desktop Entry]', 'Type=Application', 'Name=OpenAFlow Dev', `Exec="${exec}" "${appPath}" "--hidden"`, 'X-GNOME-Autostart-enabled=true']
         expect(await bridgeCall(h.page)).toBe(false)
         expect(await bridgeCall(h.page, true)).toBe(true)
         expect(readFileSync(file, 'utf8').split('\n').filter(Boolean)).toEqual(entry)

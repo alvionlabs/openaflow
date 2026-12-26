@@ -2,7 +2,10 @@
 // No `node:` import: the fs comes in, so the tests use a fake and the sandboxed preload may import login-item.ts.
 // Paths are POSIX strings. The rules are in pod-docs/sprints/settings.md §7.
 
-export const AUTOSTART_FILE = 'openaflow.desktop'
+type AppFile = { name: string; fileName: string }
+
+/** Each version of the app has its own entry, so one never turns off or repairs another's. */
+export const autostartFile = (app: AppFile): string => `${app.fileName}.desktop`
 
 /** The calls the autostart file needs. `readFile` and `remove` throw an error with `code: 'ENOENT'` for no file. */
 export type AutostartFs = {
@@ -33,8 +36,8 @@ const execWord = (word: string) => `"${word.replace(/["`$\\]/g, '\\$&')}"`.repla
 /** The value of the `Exec=` key: the program, then the args, each quoted. */
 export const execValue = (program: string, args: readonly string[]): string => [program, ...args].map(execWord).join(' ')
 
-export const desktopEntry = (exec: string): string =>
-  ['[Desktop Entry]', 'Type=Application', 'Name=OpenAFlow', `Exec=${exec}`, 'X-GNOME-Autostart-enabled=true', ''].join('\n')
+export const desktopEntry = (name: string, exec: string): string =>
+  ['[Desktop Entry]', 'Type=Application', `Name=${name}`, `Exec=${exec}`, 'X-GNOME-Autostart-enabled=true', ''].join('\n')
 
 const isMissing = (err: unknown) => (err as { code?: unknown } | null)?.code === 'ENOENT'
 
@@ -58,14 +61,15 @@ function ownProgram(value: string, args: readonly string[]): string | undefined 
   return program.startsWith('/') && execWord(program) === word ? program : undefined
 }
 
-export function createAutostart(o: { fs: AutostartFs; dir: string; program: string; args: readonly string[] }) {
-  const file = join(o.dir, AUTOSTART_FILE)
+export function createAutostart(o: { app: AppFile; fs: AutostartFs; dir: string; program: string; args: readonly string[] }) {
+  const fileName = autostartFile(o.app)
+  const file = join(o.dir, fileName)
   const exec = execValue(o.program, o.args)
   /** Writes a temp file beside it, then renames it. Throws when that fails. */
   const save = (text: string) => {
     o.fs.mkdir(o.dir)
     // Not `.desktop`, so a desktop that watches the folder never reads a half-written entry.
-    const temp = join(o.dir, `.${AUTOSTART_FILE}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`)
+    const temp = join(o.dir, `.${fileName}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`)
     try {
       o.fs.writeFile(temp, text, 0o644)
       o.fs.rename(temp, file)
@@ -105,11 +109,11 @@ export function createAutostart(o: { fs: AutostartFs; dir: string; program: stri
         }
         return
       }
-      save(desktopEntry(exec))
+      save(desktopEntry(o.app.name, exec))
     },
     /**
      * Points an on entry of the app's own at this program, when it names another one: an update moves the AppImage.
-     * Own: a `Name=OpenAFlow` line and one `Exec=` line, of one absolute program and these args. A missing, turned-off,
+     * Own: a `Name=` line with the app's name and one `Exec=` line, of one absolute program and these args. A missing, turned-off,
      * or foreign file stays as it is. Answers the old program when it rewrote. Throws when the read or the write fails.
      */
     repair(): string | undefined {
@@ -117,7 +121,7 @@ export function createAutostart(o: { fs: AutostartFs; dir: string; program: stri
       if (text === undefined) return undefined
       const parts = text.split(/(\r?\n)/)
       const lines = parts.filter((_, i) => i % 2 === 0)
-      if (lines.includes(`Exec=${exec}`) || turnedOff(lines) || !lines.includes('Name=OpenAFlow')) return undefined
+      if (lines.includes(`Exec=${exec}`) || turnedOff(lines) || !lines.includes(`Name=${o.app.name}`)) return undefined
       const execAt = parts.flatMap((l, i) => (i % 2 === 0 && l.slice(0, Math.max(l.indexOf('='), 0)).trim() === 'Exec' ? [i] : []))
       if (execAt.length !== 1) return undefined
       const at = execAt[0]!

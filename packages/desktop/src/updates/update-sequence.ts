@@ -2,7 +2,8 @@
 // updater-main.ts. The rules are in pod-docs/feature-details/installer-and-updates.md.
 
 import { HIDDEN_FLAG } from '../login/login-item.ts'
-import { APP_NAME } from '../app/shell-config.ts'
+import type { Channel } from '@openaflow/server/link'
+import type { AppIdentity } from '../app/shell-config.ts'
 
 export const FIRST_CHECK_MS = 30_000
 export const RECHECK_MS = 6 * 60 * 60_000
@@ -16,12 +17,16 @@ export const RELEASE_REPO = { owner: 'alvionlabs', repo: 'openaflow' } as const
 /** Where a user gets a new version by hand, when the app can't update itself. */
 export const RELEASES_URL = `https://github.com/${RELEASE_REPO.owner}/${RELEASE_REPO.repo}/releases`
 
-/** The error box's text after the server failed for good. It names the check only when a check runs. */
-export function failureText(error: string, willCheck: boolean): string {
-  const next = willCheck
-    ? `${APP_NAME} checks for an update before it closes. You can also get the latest version from ${RELEASES_URL}`
-    : `Get the latest version from ${RELEASES_URL}`
-  return `The server stopped and could not restart.\n\n${error}\n\n${next}`
+/** The error box's text after the server failed for good. It names the check only when a check runs. `build`: a Nightly's build line. */
+export function failureText(error: string, willCheck: boolean, app: Pick<AppIdentity, 'channel' | 'name'>, build?: string): string {
+  const next = {
+    release: willCheck
+      ? `${app.name} checks for an update before it closes. You can also get the latest version from ${RELEASES_URL}`
+      : `Get the latest version from ${RELEASES_URL}`,
+    nightly: `${app.name} doesn't update itself. Package it again, or go back to the last good file.`,
+    dev: `${app.name} runs from the project folder. Build it again with pnpm desktop:dev.`,
+  }[app.channel]
+  return `The server stopped and could not restart.\n\n${error}\n\n${next}${build === undefined ? '' : `\n\n${build}`}`
 }
 
 /** A fresh start shows the window, so a login start's flag goes. */
@@ -42,6 +47,8 @@ export type UpdaterPort = {
 
 export type UpdateFlowOptions = {
   packaged: boolean
+  /** Only the release updates itself. */
+  channel: Channel
   platform: NodeJS.Platform
   /** The `APPIMAGE` env var: the AppImage's own path, which its runtime sets. On Linux the updater can only replace that file. */
   appImage: string | undefined
@@ -243,6 +250,11 @@ export function createUpdateFlow(o: UpdateFlowOptions): UpdateFlow {
     start() {
       if (!o.packaged || started) return
       started = true
+      // The feed holds releases only, and a release is another app.
+      if (o.channel !== 'release') {
+        o.log(`${LOG} off: only a release updates itself`)
+        return
+      }
       // A packaged Linux app outside an AppImage, such as linux-unpacked: electron-updater has no file to replace.
       if (o.platform === 'linux' && !o.appImage) {
         o.log(`${LOG} off: not started from an AppImage`)

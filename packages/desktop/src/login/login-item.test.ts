@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
+import { IDENTITIES } from '../app/shell-config.ts'
 import type { AutostartFs } from './login-autostart.ts'
-import { autostartDir, AUTOSTART_FILE, execValue } from './login-autostart.ts'
+import { autostartDir, execValue } from './login-autostart.ts'
 import {
   createLoginBridge,
   createLoginItem,
@@ -59,7 +60,7 @@ const fakeFs = (files: Record<string, string> = {}) => {
 
 const DIR = '/tmp/autostart'
 const FILE = `${DIR}/openaflow.desktop`
-const LINUX = { platform: 'linux' as const, packaged: true, appPath: '/opt/OpenAFlow/resources/app.asar', execPath: '/opt/OpenAFlow/openaflow', home: '/home/u' }
+const LINUX = { app: IDENTITIES.release, platform: 'linux' as const, packaged: true, appPath: '/opt/OpenAFlow/resources/app.asar', execPath: '/opt/OpenAFlow/openaflow', home: '/home/u' }
 const linuxItem = (fs: ReturnType<typeof fakeFs>, more: Partial<Parameters<typeof loginItemFor>[0]> = {}) =>
   loginItemFor({ ...LINUX, env: { OPENAFLOW_AUTOSTART_DIR: DIR }, fs, api: fakeApi(), ...more })
 const entry = (exec: string) => `[Desktop Entry]\nType=Application\nName=OpenAFlow\nExec=${exec}\nX-GNOME-Autostart-enabled=true\n`
@@ -114,12 +115,12 @@ describe('login item', () => {
     for (const platform of ['win32', 'darwin'] as const) {
       const fs = fakeFs()
       const api = fakeApi()
-      const unpackaged = loginItemFor({ platform, packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\Users\\u', fs, api })
+      const unpackaged = loginItemFor({ app: IDENTITIES.release, platform, packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\Users\\u', fs, api })
       expect(unpackaged.set(true)).toBe(true)
       expect(api.set).toHaveBeenLastCalledWith({ openAtLogin: true, args: [APP, '--hidden'] })
       expect(api.get).toHaveBeenLastCalledWith({ args: [APP, '--hidden'] })
       const packedApi = fakeApi()
-      const packaged = loginItemFor({ platform, packaged: true, appPath: APP, execPath: 'E:\\OpenAFlow.exe', env: { APPIMAGE: '/x.AppImage' }, home: 'C:\\Users\\u', fs, api: packedApi })
+      const packaged = loginItemFor({ app: IDENTITIES.release, platform, packaged: true, appPath: APP, execPath: 'E:\\OpenAFlow.exe', env: { APPIMAGE: '/x.AppImage' }, home: 'C:\\Users\\u', fs, api: packedApi })
       expect(packaged.set(true)).toBe(true)
       expect(packedApi.set).toHaveBeenLastCalledWith({ openAtLogin: true, args: ['--hidden'] })
       // Windows and macOS never touch the autostart folder.
@@ -323,12 +324,27 @@ describe('login item', () => {
     expect(autostartDir({ XDG_CONFIG_HOME: 'x' }, '/home/u')).toBe('/home/u/.config/autostart')
     expect(autostartDir({ OPENAFLOW_AUTOSTART_DIR: './a', XDG_CONFIG_HOME: '' }, '/home/u')).toBe('/home/u/.config/autostart')
     expect(autostartDir({}, '/home/u')).toBe('/home/u/.config/autostart')
-    expect(AUTOSTART_FILE).toBe('openaflow.desktop')
 
     // The item writes in that folder.
     const fs = fakeFs()
     linuxItem(fs, { env: { XDG_CONFIG_HOME: '/cfg' } }).set(true)
     expect([...fs.store.keys()]).toEqual(['/cfg/autostart/openaflow.desktop'])
+  })
+
+  test('each version has its own autostart entry, and leaves the others alone', () => {
+    const release = entry(OWN_EXEC)
+    const fs = fakeFs({ [FILE]: release })
+    const env = { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: '/home/u/Apps/openaflow-nightly.AppImage' }
+    const nightly = { app: IDENTITIES.nightly, env }
+    repairLoginItem({ ...LINUX, ...nightly, fs })
+    const item = linuxItem(fs, nightly)
+    expect(item.isOn()).toBe(false)
+    expect(item.set(true)).toBe(true)
+    expect(fs.store.get(`${DIR}/openaflow-nightly.desktop`)).toContain('Name=OpenAFlow Nightly\n')
+    expect(linuxItem(fs, { app: IDENTITIES.dev }).set(true)).toBe(true)
+    expect(item.set(false)).toBe(false)
+    expect(fs.store.get(FILE)).toBe(release)
+    expect([...fs.store.keys()].sort()).toEqual([`${DIR}/openaflow-dev.desktop`, FILE])
   })
 
   test('answers what a read returns', () => {
@@ -352,7 +368,7 @@ describe('login item', () => {
     api.set.mockImplementation(() => {
       throw new Error('registry says no')
     })
-    const win = loginItemFor({ platform: 'win32', packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\', fs: fakeFs(), api })
+    const win = loginItemFor({ app: IDENTITIES.release, platform: 'win32', packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\', fs: fakeFs(), api })
     expect(bridgeOf(win).set(allowed, false)).toEqual({ on: true })
 
     // A read that throws, alone or after a write: `login item failed`.

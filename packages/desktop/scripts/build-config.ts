@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Configuration } from 'electron-builder'
 import manifest from '../package.json' with { type: 'json' }
-import { APP_ID, APP_NAME } from '../src/app/shell-config.ts'
+import { APP_ID, APP_NAME, IDENTITIES } from '../src/app/shell-config.ts'
 import { RELEASE_REPO } from '../src/updates/update-sequence.ts'
 
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -99,7 +99,8 @@ export function buildConfig(o: BuildOptions): Configuration {
     productName: APP_NAME,
     electronVersion: manifest.devDependencies.electron,
     directories: { output: o.output ?? 'release', buildResources: 'build' },
-    extraMetadata: { name: PACKAGED_NAME, version, main: 'dist/main.cjs' },
+    // package.json's own desktopName is Dev's.
+    extraMetadata: { name: PACKAGED_NAME, version, main: 'dist/main.cjs', desktopName: `${IDENTITIES.release.fileName}.desktop` },
     // The app holds no node_modules: every dependency is inside a bundle. The preload is the window's, beside main.cjs.
     files: ['dist/main.cjs', 'dist/preload.cjs', 'assets/**/*', 'package.json', '!node_modules/**/*'],
     extraResources: [

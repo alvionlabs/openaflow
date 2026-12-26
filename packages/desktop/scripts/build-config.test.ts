@@ -110,7 +110,9 @@ describe('electron-builder config', () => {
   })
 
   test('the Linux window and its .desktop file share one name', () => {
-    expect((manifest() as Manifest & { desktopName?: string }).desktopName).toBe('openaflow.desktop')
+    // package.json's own desktopName is Dev's, so a run from source doesn't show as the installed app.
+    expect((manifest() as Manifest & { desktopName?: string }).desktopName).toBe('openaflow-dev.desktop')
+    expect(config({ platform: 'linux' }).extraMetadata?.desktopName).toBe('openaflow.desktop')
     expect(config({ platform: 'linux' }).linux?.syncDesktopName).toBe(true)
   })
 

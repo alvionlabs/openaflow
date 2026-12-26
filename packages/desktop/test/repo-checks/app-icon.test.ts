@@ -3,10 +3,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { describe, expect, test } from 'vitest'
-import { APP_ICON_SIZES, LINUX_ICON_SIZES, renderAppIcon, renderLinuxIcons } from '../../scripts/make-app-icon.ts'
+import { IDENTITIES } from '../../src/app/shell-config.ts'
+import { APP_ICON_SIZES, LINUX_ICON_SIZES, PACKAGED_ICONS, renderAppIcon, renderLinuxIcons } from '../../scripts/make-app-icon.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const ICON = join(pkg, 'assets', 'icon.ico')
 const SOURCE = join(pkg, '..', 'web', 'public', 'icons', 'icon-512.png')
 
 type Entry = { size: number; bytes: Buffer }
@@ -31,22 +31,27 @@ const isStoredPng = (b: Buffer) => (b[b.indexOf('IDAT') + 4 + 2]! & 0b110) === 0
 describe('app icon', () => {
   test('icon sizes and repeatable bytes', () => {
     expect(APP_ICON_SIZES).toEqual([16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256])
-    expect(existsSync(ICON)).toBe(true)
-    const committed = readFileSync(ICON)
-    expect(parseIco(committed).map((e) => e.size)).toEqual([16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256])
-    expect(renderAppIcon().equals(committed)).toBe(true)
-    expect(renderAppIcon().equals(renderAppIcon())).toBe(true)
+    for (const { channel } of PACKAGED_ICONS) {
+      const file = join(pkg, IDENTITIES[channel].icons, 'icon.ico')
+      expect(existsSync(file), channel).toBe(true)
+      const committed = readFileSync(file)
+      expect(parseIco(committed).map((e) => e.size)).toEqual([16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256])
+      expect(renderAppIcon(channel).equals(committed), channel).toBe(true)
+      expect(renderAppIcon(channel).equals(renderAppIcon(channel)), channel).toBe(true)
+    }
   })
 
   test('the Linux icons have each size, and the script gives the same bytes', () => {
     expect(LINUX_ICON_SIZES).toEqual([16, 32, 48, 64, 128, 256, 512])
-    const icons = renderLinuxIcons()
-    expect(readdirSync(join(pkg, 'build', 'icons')).sort()).toEqual(Object.keys(icons).sort())
-    for (const size of LINUX_ICON_SIZES) {
-      const committed = readFileSync(join(pkg, 'build', 'icons', `${size}x${size}.png`))
-      expect(icons[`${size}x${size}.png`]!.equals(committed), `${size}`).toBe(true)
-      const png = PNG.sync.read(committed)
-      expect([png.width, png.height]).toEqual([size, size])
+    for (const { channel, linux } of PACKAGED_ICONS) {
+      const icons = renderLinuxIcons(channel)
+      expect(readdirSync(join(pkg, 'build', linux)).sort()).toEqual(Object.keys(icons).sort())
+      for (const size of LINUX_ICON_SIZES) {
+        const committed = readFileSync(join(pkg, 'build', linux, `${size}x${size}.png`))
+        expect(icons[`${size}x${size}.png`]!.equals(committed), `${channel} ${size}`).toBe(true)
+        const png = PNG.sync.read(committed)
+        expect([png.width, png.height]).toEqual([size, size])
+      }
     }
   })
 
@@ -55,7 +60,7 @@ describe('app icon', () => {
   })
 
   test('each image is an uncompressed BMP or a stored PNG', () => {
-    const entries = parseIco(renderAppIcon())
+    const entries = parseIco(renderAppIcon('release'))
     expect(entries).toHaveLength(14)
     for (const { size, bytes } of entries) {
       if (isPng(bytes)) {
@@ -75,7 +80,7 @@ describe('app icon', () => {
   test('the images come from the app icon', () => {
     const source = PNG.sync.read(readFileSync(SOURCE))
     const at = (x: number, y: number) => [...source.data.subarray((y * 512 + x) * 4, (y * 512 + x) * 4 + 4)]
-    const entries = parseIco(renderAppIcon())
+    const entries = parseIco(renderAppIcon('release'))
     expect(entries).toHaveLength(14)
 
     // The 256 image's corner is clear, and its upper area is the source's plain color.

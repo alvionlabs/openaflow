@@ -1,5 +1,7 @@
 import { STOP_MESSAGE } from '@openaflow/server/link'
 import { describe, expect, test, vi } from 'vitest'
+import type { Channel } from '@openaflow/server/link'
+import { IDENTITIES } from '../app/shell-config.ts'
 import { createServerHost, type ServerProcess } from '../server/server-host.ts'
 import {
   createUpdateFlow,
@@ -56,6 +58,7 @@ function deferred<T = void>() {
 function setup(
   o: {
     packaged?: boolean
+    channel?: Channel
     platform?: NodeJS.Platform
     appImage?: string | undefined
     firstCheckMs?: number
@@ -89,6 +92,7 @@ function setup(
   const answers: Answer[] = []
   const flow = createUpdateFlow({
     packaged: o.packaged ?? true,
+    channel: o.channel ?? 'release',
     platform: o.platform ?? 'win32',
     appImage: 'appImage' in o ? o.appImage : undefined,
     firstCheckMs: o.firstCheckMs,
@@ -917,13 +921,21 @@ describe('createUpdateFlow', () => {
         expect(t.flow.willCheck()).toBe(false)
       }
 
-      const checks = failureText('exit 1', true)
+      const checks = failureText('exit 1', true, IDENTITIES.release)
       expect(checks).toContain('exit 1')
       expect(checks).toContain('checks for an update')
       expect(checks).toContain(RELEASES_URL)
-      const none = failureText('exit 1', false)
+      const none = failureText('exit 1', false, IDENTITIES.release)
       expect(none).not.toMatch(/check/i)
       expect(none).toContain(RELEASES_URL)
+      // A release is another app than Nightly and Dev, so their boxes don't send the user there. Nightly's names its build.
+      const nightly = failureText('exit 1', false, IDENTITIES.nightly, 'OpenAFlow Nightly 0.1.0, commit 1a2b3c')
+      expect(nightly).toContain('commit 1a2b3c')
+      for (const text of [nightly, failureText('exit 1', false, IDENTITIES.dev)]) {
+        expect(text).toContain('exit 1')
+        expect(text).not.toContain(RELEASES_URL)
+        expect(text).not.toMatch(/checks for/)
+      }
     })
 
     test("a Restart now during the server's first launch stops it before ready, then installs", async () => {
@@ -983,6 +995,23 @@ describe('createUpdateFlow', () => {
         expect(t.checks()).toBe(0)
       }
     })
+  })
+
+  test('Nightly never asks the release feed: no updater, no check, also after the server failed', async () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const t = setup({ channel: 'nightly', platform, appImage: '/home/u/openaflow-nightly.AppImage' })
+      t.flow.start()
+      await t.clock.advance(RECHECK_MS * 3)
+      expect(t.flow.willCheck()).toBe(false)
+      let done = false
+      void t.flow.lastChance().then(() => (done = true))
+      await settle()
+      expect(done).toBe(true)
+      expect([t.made(), t.checks(), t.clock.count()]).toEqual([0, 0, 0])
+      expect(t.events).toEqual([])
+      expect(t.logs).toHaveLength(1)
+      expect(t.logs[0]).toContain('update off')
+    }
   })
 
   test('outside an AppImage the updater stays off', async () => {
