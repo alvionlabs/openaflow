@@ -871,7 +871,7 @@ describe('open report', () => {
     expect(reportLink(mergeHtml).attrs['href']).toBe(REPORT)
     // The outline link keeps its own border color (not the base's transparent one) and drops the page's underline.
     const outline = reportLink(mergeHtml).attrs['class']!.split(/\s+/)
-    expect(outline).toContain('border-border')
+    expect(outline).toContain('border-line')
     expect(outline).not.toContain('border-transparent')
     expect(outline).toContain('no-underline')
     expect(primaryIn(mergeHtml)).toEqual(['Merge'])

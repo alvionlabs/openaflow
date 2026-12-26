@@ -129,6 +129,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
   - Smaller: the same variant with `size="sm"`. Icon only: `size="icon"` or `size="icon-sm"`, with an `aria-label`.
 - A button is 32 px tall, or 28 px with `size="sm"` or `size="icon-sm"`, at every width.
+- On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](pod-docs/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
 - Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
