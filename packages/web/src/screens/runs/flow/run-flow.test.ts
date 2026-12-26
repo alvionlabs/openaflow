@@ -486,17 +486,6 @@ describe('run flow', () => {
     // The board view has Back to the run, not a link to itself.
     expect(headerOf(html)).not.toMatch(/Open the wave board/)
   })
-
-  it('an autopilot gate halt reads as a plain sentence with its PR as a link', () => {
-    const url = 'https://github.com/o/r/pull/9'
-    const halt = entry('BLOCKED', 'orchestrator → human', `plan: ${PLAN}`, `gate 3 auto-merge-fail: wave PR ${url} has no passing CI`)
-    const { html } = render({ repo: chess([onlyQueue(halt)]) })
-    const card = cardOf(html)
-    const title = partIn(card.html, 'next-title')
-    expect([title.tag, title.text]).toEqual(['h2', "Autopilot stopped: wave PR #9 couldn't merge"])
-    expect(elementsIn(title.html, 'a').map((a) => [a.text, a.attrs['href']])).toEqual([['PR #9', url]])
-    expect(card.text).not.toMatch(/auto-merge-fail/)
-  })
 })
 
 // Hosted sessions (terminal-tab N1): what the card draws in the desktop app (a terminal bridge on the page) and in the

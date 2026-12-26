@@ -703,10 +703,10 @@ describe('board service', () => {
         // Resolved: not the hand-back.
         '- `[2026-10-02 · PENDING · orchestrator → human · plan: p]` Final PR https://github.com/o/r/pull/30 awaiting you. **Resolution:** done',
         // The last pending orchestrator hand-back wins.
-        '- `[2026-10-03 · PENDING · orchestrator → human · plan: p]` Plan complete: final PR https://github.com/o/r/pull/20 is awaiting your merge. **Resolution:** pending',
+        '- `[2026-10-03 · PENDING · orchestrator → human · plan: p]` plan p complete — final PR https://github.com/o/r/pull/20, review pass, 0 open entries. **Resolution:** pending',
         // Not from the orchestrator.
         '- `[2026-10-04 · PENDING · engineer → orchestrator · plan: p]` See https://github.com/o/r/pull/40 hand-back. **Resolution:** pending',
-        // From the orchestrator but no hand-back words.
+        // From the orchestrator but no plan-complete entry.
         '- `[2026-10-04 · PENDING · orchestrator → human · plan: p]` Look at https://github.com/o/r/pull/41 when free. **Resolution:** pending',
         '',
       ].join('\n'),
@@ -728,7 +728,7 @@ describe('board service', () => {
     expect(vi.mocked(model.handBackPr)).toHaveBeenCalledWith(expect.objectContaining({ slug: 'p' }))
   })
 
-  test("refreshGh asks about a claimed archived plan's hand-back PR, and only while it's claimed", async () => {
+  test("refreshGh asks about an archived plan's final PR while its entry is pending, claimed or not", async () => {
     // chess-web's ui-polish close-out: archived, its hand-back links PR #91.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
     await register(repo)
@@ -737,7 +737,7 @@ describe('board service', () => {
     const unclaimed = fakeGh()
     const before = createBoardService(deps(unclaimed))
     await before.refreshGh(await before.build())
-    expect(unclaimed.refreshed).toEqual([{ repoPath: path, numbers: [] }])
+    expect(unclaimed.refreshed).toEqual([{ repoPath: path, numbers: [91] }])
 
     await claim(3200, repo, 'ui-polish')
     const gh = fakeGh({ 91: 'merged' })
@@ -870,16 +870,16 @@ describe('board service', () => {
     ])
   })
 
-  test('a pending gate 7 naming the staging PR keeps it found by branch: the staging Merge stays', async () => {
-    // As above, plus the gate 7 entry, which makes the server ask gh about #95 by number too.
+  test('a pending door entry naming the staging PR keeps it found by branch: the staging Merge stays', async () => {
+    // As above, plus a door entry on #95, which makes the server ask gh about #95 by number too.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
-    const gate7 =
-      '- `[2026-10-28 · PENDING · orchestrator → human · plan: ui-polish]` gate 7 (plan-complete): plan ui-polish merged to `ui-polish-staging` (final PR https://github.com/o/r/pull/91); review it and merge the staging PR https://github.com/o/r/pull/95 to `main` when ready. **Resolution:** pending'
-    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), `# Handoff Queue\n\n${gate7}\n`)
+    const door = '- `[2026-10-28 · PENDING · orchestrator → human · plan: ui-polish]` one-way door in PR #95 — ships the new store, undo: none. **Resolution:** pending'
+    const complete = '- `[2026-10-28 · PENDING · orchestrator → human · plan: ui-polish]` plan ui-polish complete — final PR https://github.com/o/r/pull/91, review pass **Resolution:** pending'
+    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), `# Handoff Queue\n\n${complete}\n${door}\n`)
     await claim(3200, repo, 'ui-polish')
     const final: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'ui-polish', base: 'ui-polish-staging' }
     const staging: PrStatus = { number: 95, state: 'open', checks: 'pass', checkedAt: NOW, branch: 'ui-polish-staging', base: 'main' }
-    // gh by number gives no branch: #91 (the gate 7's final PR, read as its hand-back) with its base, #95 bare.
+    // gh by number gives no branch: #91 (the hand-back) with its base, #95 bare.
     const byNumber: Record<number, PrStatus> = {
       91: { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, base: 'ui-polish-staging' },
       95: { number: 95, state: 'open', checks: 'pass', checkedAt: NOW, base: 'main' },
@@ -1307,27 +1307,25 @@ describe('finalPrBranches', () => {
   })
 })
 
-describe('livePrNumbers: the staging PR a pending gate 7 names', () => {
+describe('livePrNumbers: the PR a pending entry waits on', () => {
   const README = '# pod docs\n\npod docs: 2\n'
-  const archived = ['# Plan: old', '', '_Generated: 2026-10-18 · Status: archived · Grilled-with: grilling_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', ''].join('\n')
-  const gate7 = (resolution = 'pending', plan = ' · plan: old') =>
-    `- \`[2026-10-20 · PENDING · orchestrator → human${plan}]\` gate 7 (plan-complete): plan old merged to \`pod-staging\` (final PR https://github.com/o/r/pull/20); review it and merge the staging PR https://github.com/o/r/pull/21 to \`main\` when ready. **Resolution:** ${resolution}`
+  const archived = ['# Plan: old', '', '_Generated: 2026-10-18 · Status: archived_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', ''].join('\n')
+  const note = (body: string, resolution = 'pending', plan = ' · plan: old') => `- \`[2026-10-20 · PENDING · orchestrator → human${plan}]\` ${body} **Resolution:** ${resolution}`
+  const COMPLETE = 'plan old complete — final PR https://github.com/o/r/pull/20, review pass, 0 open entries sorted in the hand-back'
+  const DOOR = 'one-way door in PR #21 — drops the old table, undo: restore the dump'
   const numbers = (queue: string[]) =>
     livePrNumbers(
       model.buildRepoModel({ 'pod-docs/README.md': README, 'pod-docs/plans/archive/old.md': archived, 'pod-docs/handoff-queue.md': ['# Handoff Queue', '', ...queue, ''].join('\n') }),
     )
 
-  test('asked by number while the entry is pending, whatever the plan, once', () => {
-    // The archived, unclaimed plan gives nothing else; the gate 7 gives its staging PR, not its final PR.
-    expect(numbers([gate7()])).toEqual([21])
-    // An entry that joins no plan counts too; two entries naming the same PR ask once.
-    expect(numbers([gate7('pending', ''), gate7()])).toEqual([21])
-    // `#N` instead of a URL.
-    expect(numbers([gate7().replace('https://github.com/o/r/pull/21', '#22')])).toEqual([22])
+  test('the final PR and the door PR are asked by number while the entry is pending, whatever the plan, once', () => {
+    // The archived, unclaimed plan gives nothing else.
+    expect(numbers([note(COMPLETE), note(DOOR)])).toEqual([20, 21])
+    expect(numbers([note(DOOR, 'pending', ''), note(DOOR)])).toEqual([21])
   })
 
-  test('not once resolved, nor for an entry that names no staging PR', () => {
-    expect(numbers([gate7('2026-10-21 — merged')])).toEqual([])
-    expect(numbers([gate7().replace('the staging PR https://github.com/o/r/pull/21', 'the staging branch')])).toEqual([])
+  test('not once resolved, nor for a PR another note names', () => {
+    expect(numbers([note(COMPLETE, '2026-10-21 — final PR merged'), note(DOOR, '2026-10-21 — accepted, PR #21 merged')])).toEqual([])
+    expect(numbers([note('gate 7 (plan-complete): merge the staging PR https://github.com/o/r/pull/22'), note('PR #23 waits')])).toEqual([])
   })
 })

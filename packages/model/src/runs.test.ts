@@ -92,7 +92,7 @@ const stateOf = (r: BoardRepo) => runsOf(r).map((run) => run.state)
 describe('listRuns', () => {
   it('run state precedence', () => {
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 stopped the run')
-    const ask = queueLine('PENDING', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
+    const ask = queueLine('BLOCKED', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
 
     // Nothing going on → idle.
     expect(stateOf(repo('r', planFiles()))).toEqual(['idle'])
@@ -169,7 +169,7 @@ describe('listRuns', () => {
 
     // No current sprint: final review while a reviewer runs, final PR with a hand-back, else all sprints done.
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
-    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Plan complete: merge https://github.com/o/r/pull/12')
+    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass, 0 open entries')
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 3: final review still failing')
     const reviewer = running({ type: 'pod:reviewer', plan: 'alpha', round: 3 })
     expect(whereOf(repo('r', planFiles(done), { agents: [reviewer] }))).toEqual(['final review'])
@@ -180,7 +180,7 @@ describe('listRuns', () => {
 
   it('which plans are runs', () => {
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
-    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Final PR ready: https://github.com/o/r/pull/12')
+    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass')
 
     // Archived plans drop out, even with a sprint not done.
     const archived = repo('r', planFiles({ status: 'archived' }))
@@ -349,7 +349,7 @@ describe('runActivity and the order', () => {
     })
     expect(act(all)).toBe(NOW - 20 * MIN)
     // Another plan's agent and an unknown PR number don't count; the hand-back PR and the plan-branch PR do.
-    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Plan complete: merge https://github.com/o/r/pull/12')
+    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass, 0 open entries')
     const final = repo('r', planFiles({ queue: [handBack] }), {
       agents: [agent({ plan: 'beta', lastAt: NOW })],
       prs: [prAt(12, { openedAt: NOW - 40 * MIN }), prAt(99, { openedAt: NOW }), prAt(13, { branch: 'alpha', openedAt: NOW - 30 * MIN })],
@@ -490,7 +490,7 @@ describe('hosted sessions on the runs list', () => {
     const own = (over: Partial<AgentRun> = {}) => agent({ sprint: 'one', session: 'sess-own', lastAt: NOW - 40 * MIN, ...over })
     const waiting = () => unhooked({ sessionId: 'sess-own' })
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 stopped the run')
-    const ask = queueLine('PENDING', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
+    const ask = queueLine('BLOCKED', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
 
     // Idle and running runs rise to needs-you; the where stays.
     expect(stateOf(repo('r', planFiles(), { agents: [own()] }))).toEqual(['idle'])

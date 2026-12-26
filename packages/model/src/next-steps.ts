@@ -14,9 +14,9 @@
 
 import type { BoardRepo, HostedSession } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { SUPPORTED_DOCS_VERSION } from './formats.ts'
+import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { rowSessions, sessionView, shownSession } from './hosted.ts'
-import { haltGate, holdsRun, stopsRun } from './pipeline.ts'
+import { holdsRun, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -151,10 +151,14 @@ export type NextStepItem = {
   status: NextStatus
   /** One short line. */
   title: string
-  /** A part of `title` shown as a link (an autopilot halt's PR). */
+  /** A part of `title` shown as a link. */
   titleLink?: { text: string; href: string }
   /** One short line. */
   detail?: string
+  /** What to know before you merge this PR: plain sentences, one line each, under the detail. Never empty. */
+  warnings?: string[]
+  /** Merge is there, but it isn't the main button: the final review still fails. */
+  mergeSecondary?: true
   /** Queue items: the Waiting on you row. The page adds its chip, and a kind chip to a pending or blocked one. */
   entry?: EntryRow
   /** A pending entry that doesn't stop the run (`stopsRun`), or that joins no plan: it raises no banner and ranks as nothing. */
@@ -169,7 +173,7 @@ export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 export const NOTHING_TITLE = 'Nothing to do'
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
 export const PENDING_DETAIL = 'pod goes on with the value in use until you answer.'
-/** A gate or hand-back that holds nothing right now: an engineer works past it (`holdsRun`). */
+/** A plan-complete entry that holds nothing right now: an engineer works past it (`holdsRun`). */
 export const AT_WORK_DETAIL = 'An engineer is at work on this run. Answer when you can.'
 
 export const START_TITLE = 'No active plan'
@@ -220,15 +224,14 @@ function entryItem(e: QueueItem, row: EntryRow, key: string, repoId: string, sto
   const answer: NextAction = { kind: 'answer', repoId, line: row.line }
   const blocked = e.type === 'BLOCKED'
   // The title is the body without its kind prefix; the page shows the kind as a dot and word, as on the rows.
-  // Only an entry that holds the run reads as a halt: the title of a gate that doesn't is its own words.
-  const title = blocked || stops ? entryTitle(row.text) : { title: short(row.text) }
+  const title = short(row.text)
   if (isAnswerable(e)) {
     // A plan's own BLOCKED says what the run says (`planState`): blocked when halted, else needs you.
-    if (blocked) return { key, tier: 'blocked', status: joined && run.state !== 'blocked' ? 'needs-you' : 'blocked', ...title, detail: BLOCKED_DETAIL, entry: row, action: answer }
-    if (!stops) return { key, tier: 'pending', status: runStatus(run), goesOn: true, ...title, detail: lifted ? AT_WORK_DETAIL : PENDING_DETAIL, entry: row, action: answer }
-    return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), ...title, detail: BLOCKED_DETAIL, entry: row, action: answer }
+    if (blocked) return { key, tier: 'blocked', status: joined && run.state !== 'blocked' ? 'needs-you' : 'blocked', title, detail: BLOCKED_DETAIL, entry: row, action: answer }
+    if (!stops) return { key, tier: 'pending', status: runStatus(run), goesOn: true, title, detail: lifted ? AT_WORK_DETAIL : PENDING_DETAIL, entry: row, action: answer }
+    return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), title, detail: BLOCKED_DETAIL, entry: row, action: answer }
   }
-  return { key, tier: 'info', status: blocked ? 'blocked' : 'idle', ...title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
+  return { key, tier: 'info', status: blocked ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
 }
 
 function prDetail(pr: WaitingPr): string {
@@ -239,14 +242,43 @@ function prDetail(pr: WaitingPr): string {
   return `The ${pr.kind} PR is reviewed and waits for you.`
 }
 
-const prItem = (pr: WaitingPr, repoId: string): NextStepItem => ({
-  key: `pr:${pr.number}`,
-  tier: 'merge',
-  status: 'needs-you',
-  title: `Merge PR #${pr.number}`,
-  detail: prDetail(pr),
-  action: { kind: 'merge', repoId, number: pr.number },
-})
+export const CHECK_FAILED = 'A check failed.'
+export const REVIEW_FAILS = 'The final review still fails.'
+
+const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+/** What to know before you merge PR `n`: its pending door entries, wherever they are in the queue, and a check gh says failed. */
+function prWarnings(repo: BoardRepo, n: number): string[] {
+  const doors = repo.model.queue.flatMap((e) => {
+    const door = doorNote(e)
+    return door?.pr === n ? [`One-way door: ${asSentence(door.text)}`] : []
+  })
+  const failed = repo.prs.some((p) => p.number === n && p.checks === 'fail')
+  return [...new Set(doors), ...(failed ? [CHECK_FAILED] : [])]
+}
+
+function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined): NextStepItem {
+  const fails = pr.kind === 'final' && plan !== undefined && reviewStillFails(repo, plan)
+  const warnings = [...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
+  return {
+    key: `pr:${pr.number}`,
+    tier: 'merge',
+    status: 'needs-you',
+    title: `Merge PR #${pr.number}`,
+    detail: prDetail(pr),
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(fails ? { mergeSecondary: true as const } : {}),
+    action: { kind: 'merge', repoId: repo.id, number: pr.number },
+  }
+}
+
+/** A door entry whose PR gh doesn't say merged or closed: that PR is what you act on, so the entry never takes the card. */
+function doorWaits(repo: BoardRepo, e: QueueItem): boolean {
+  const door = doorNote(e)
+  if (door === undefined) return false
+  const state = repo.prs.find((p) => p.number === door.pr)?.state
+  return state !== 'merged' && state !== 'closed'
+}
 
 /** One item for the whole panel, worded by its first sendable row, else its first row. A hosted run's says to type it in the terminal. */
 function replyItem(panel: ReplyPanelView): NextStepItem | undefined {
@@ -351,9 +383,9 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   const items: NextStepItem[] = entries.map((e, i) => entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run))
   // An entry that joins no plan never heads a run; a repo row, with nowhere else to show it, keeps a real stop.
   const repoRow = run.plan === undefined
-  const unjoined = new Set(entries.flatMap((e, i) => (joined.has(e.line) || (repoRow && stops[i]) ? [] : [items[i]!.key])))
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || (repoRow && stops[i])) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
-  if (run.plan !== undefined) items.push(...waitingPrs(repo, now).filter((pr) => pr.run === run.plan).map((pr) => prItem(pr, repo.id)))
+  if (run.plan !== undefined) items.push(...waitingPrs(repo, now).filter((pr) => pr.run === run.plan).map((pr) => prItem(pr, repo, plan)))
   const panel = replyPanel(run, repo, now)
   const reply = panel && replyItem(panel)
   if (reply) items.push(reply)
@@ -361,9 +393,9 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   if (shown && sessionView(shown, now) === 'waiting') items.push(waitingItem(shown, run))
   // A stable sort: list order holds within a tier, and within a kind in the pending tier.
   const sorted = items.sort(byTier)
-  const first = sorted.find((i) => !unjoined.has(i.key))
+  const first = sorted.find((i) => !offCard.has(i.key))
   // The last plan-complete entry of the plan is its hand-back.
-  const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && isPlanComplete(e, plan))
+  const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && planComplete(e)?.slug === plan.slug)
   const done = (card: NextStepItem): NextStepItems['card'] => (plan && handBack !== undefined && handBack >= 0 ? withReport(card, run, repo, plan, keys[handBack]!) : card)
   if (first && ACTION_TIERS.has(first.tier)) return { card: done(first), rest: sorted.filter((i) => i !== first) }
   const view = shown && sessionView(shown, now)
@@ -373,20 +405,6 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   return { card: done(canStart(run, repo, shown) ? startCard(run, repo) : nothingCard(run, repo)), rest: sorted }
 }
 
-const FROM_ORCHESTRATOR = /^orchestrator\b/i
-const TO_HUMAN = /(?:→|->)\s*human\s*$/i
-/** `plan <slug> complete` (the slug may be in backticks) or `Plan complete`, at the body's start. */
-const PLAN_COMPLETE = /^plan(?:\s+`?([\w.-]+)`?)?\s+complete\b/i
-
-/** An entry from the orchestrator to you that says this plan is complete, or its gate 7 halt (§10). Only pending entries reach it (`waitingEntries`). */
-function isPlanComplete(e: QueueItem, plan: PlanModel): boolean {
-  const route = e.route.trim()
-  if (!FROM_ORCHESTRATOR.test(route) || !TO_HUMAN.test(route)) return false
-  if (haltGate(e.body) === 7) return true
-  const head = PLAN_COMPLETE.exec(e.body.replace(/\*/g, '').trim())
-  return head !== null && (head[1] === undefined || head[1] === plan.slug)
-}
-
 /** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */
 function withReport(card: NextStepItem, run: RunSummary, repo: BoardRepo, plan: PlanModel, handBackKey: string): NextStepItem {
   const file = runFiles(repo.model, plan).find((f) => f.kind === 'report')
@@ -394,51 +412,3 @@ function withReport(card: NextStepItem, run: RunSummary, repo: BoardRepo, plan: 
   const report = hashFor(run, 'file', file.path)
   return card.key === handBackKey ? { ...card, title: PLAN_DONE_TITLE, detail: PLAN_DONE_DETAIL, report } : { ...card, report }
 }
-
-export type GateTitle = { title: string; link?: { text: string; href: string } }
-
-const PR_URL = /https?:\/\/\S+?\/pull\/(\d+)/
-const PR_HASH = /#(\d+)\b/
-
-/** The entry's PR: from a pull URL (number and link), else `#N` (number only). */
-function entryPr(body: string): { number: number; href?: string } | undefined {
-  const url = PR_URL.exec(body)
-  if (url) return { number: Number(url[1]), href: url[0] }
-  const hash = PR_HASH.exec(body)
-  return hash ? { number: Number(hash[1]) } : undefined
-}
-
-/**
- * An autopilot halt (an entry that starts with its gate, the model's `haltGate`) as one plain sentence,
- * with its PR as a link when the entry gives a pull URL. Undefined when it isn't a halt, or gate 3 or 6
- * names no PR: the card then shows the entry's own text.
- */
-export function gateTitle(body: string): GateTitle | undefined {
-  const gate = haltGate(body)
-  if (gate === undefined) return undefined
-  const fixed: Record<number, string> = {
-    1: 'Autopilot stopped: a slice is blocked',
-    2: 'Autopilot stopped: the final review still fails',
-    4: 'Autopilot stopped: the wave check failed',
-    5: 'Autopilot stopped: it hit a safety limit',
-    7: 'Plan complete: review and merge the staging PR',
-  }
-  const plain = fixed[gate]
-  if (plain !== undefined) return { title: plain }
-  const pr = entryPr(body)
-  if (!pr) return undefined
-  const text = `PR #${pr.number}`
-  const link = pr.href === undefined ? {} : { link: { text, href: pr.href } }
-  if (gate === 6) return { title: `Autopilot held ${text} for you to merge`, ...link }
-  // Gate 3: the wave's PR or the final PR, when the entry says which.
-  const kind = /\bfinal\b/i.test(body) ? 'final ' : /\bwave\b/i.test(body) ? 'wave ' : ''
-  return { title: `Autopilot stopped: ${kind}${text} couldn't merge`, ...link }
-}
-
-/** The card's title for an entry: the halt's sentence, else the body cut to one line. */
-function entryTitle(body: string): Pick<NextStepItem, 'title' | 'titleLink'> {
-  const gate = gateTitle(body)
-  if (!gate) return { title: short(body) }
-  return gate.link ? { title: gate.title, titleLink: gate.link } : { title: gate.title }
-}
-

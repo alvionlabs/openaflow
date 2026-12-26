@@ -49,7 +49,7 @@ const SPRINT = [
   `| 2 | B2 | Title B2 | one-B2 | ${link(7)} | pushed | medium | — |`,
   '',
 ].join('\n')
-const QUEUE = `- \`[2026-10-21 · PENDING · orchestrator → human · plan: alpha]\` Plan complete: merge ${url(12)} **Resolution:** pending\n`
+const QUEUE = `- \`[2026-10-21 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR ${url(12)}, review pass, 0 open entries **Resolution:** pending\n`
 
 let root: string
 let repoPath: string

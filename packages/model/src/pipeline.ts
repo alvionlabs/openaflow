@@ -5,7 +5,7 @@
 // and halt. Pure. The rules and why are in pod-docs/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
-import { entryKind } from './entry-kind.ts'
+import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { agentState, IDLE_GAP_MS, STALE_MS } from './transcript.ts'
@@ -21,35 +21,25 @@ export type Pipeline = { stages: Stage[]; log: LogGroup[] }
 
 // ---- Shared join rules (the sprint's shared contract) ----
 
-/** pod's hand-back words: `plan <slug> complete`, `Plan complete`, `final PR`, `final merge`, `hand-back`. A bare `complete` or `awaiting` is any note. */
-const HAND_BACK = /^plan(?:\s+\S+)?\s+complete\b|\bfinal (?:PR|merge)\b|\bhand-?back\b/i
 const FROM_ORCHESTRATOR = /^orchestrator\b/i
 const WAVE_FIX = /^(.+)-w(\d+)-fix$/
 
-/** Markdown marks out: `**Someday:**` and a ticked `Value in use` read as their words. */
-const unmarked = (body: string) => body.replace(/[*`]/g, '').trim()
+/** The plan's hand-back: its last pending plan-complete entry (`planComplete`) that names this plan. */
+export const handBack = (plan: Pick<PlanModel, 'slug' | 'queue'>): PlanComplete | undefined =>
+  plan.queue.map((e) => planComplete(e)).findLast((c) => c?.slug === plan.slug)
 
-/** The kind an entry's body starts with (`entryKind`): `other` means it starts with no kind word. */
-const kindOf = (body: string) => entryKind(unmarked(body)).kind
-
-/** A default the entry records: `Value in use:`, `Default:`, `Default recorded:` with a value after it, or `agent default`. "off by default" records none. */
-const RECORDED_DEFAULT = /\b(?:value in use|default(?: recorded)?)\s*:\s*[^\s.!?]|\bagent default\b/i
-
-const isHandBack = (e: Pick<QueueItem, 'isPending' | 'route' | 'body'>) =>
-  e.isPending && FROM_ORCHESTRATOR.test(e.route.trim()) && HAND_BACK.test(unmarked(e.body)) && /\/pull\/\d+/.test(e.body) && kindOf(e.body) === 'other'
-
-/** The plan's hand-back PR: from the last pending orchestrator entry that hands back and links `/pull/<N>`, and is no kind note. */
-export function handBackPr(plan: Pick<PlanModel, 'queue'>): number | undefined {
-  const entry = plan.queue.filter(isHandBack).at(-1)
-  const n = entry && /\/pull\/(\d+)/.exec(entry.body)?.[1]
-  return n === undefined ? undefined : Number(n)
-}
+/** The plan's hand-back PR. */
+export const handBackPr = (plan: Pick<PlanModel, 'slug' | 'queue'>): number | undefined => handBack(plan)?.pr
 
 /** A hand-back still waiting on you: there is one, and `prs` doesn't say its PR merged. */
-export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'queue'>): number | undefined {
+export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'slug' | 'queue'>): number | undefined {
   const n = handBackPr(plan)
   return n !== undefined && repo.prs.find((p) => p.number === n)?.state !== 'merged' ? n : undefined
 }
+
+/** The final review still fails, by pod's own words in the hand-back, while its PR waits on you. */
+export const reviewStillFails = (repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'slug' | 'queue'>): boolean =>
+  pendingHandBack(repo, plan) !== undefined && handBack(plan)?.stillFailing === true
 
 /** A pending BLOCKED entry from the orchestrator halts the plan. */
 export const isHalted = (plan: Pick<PlanModel, 'queue'>) =>
@@ -60,107 +50,29 @@ export const isAutopilot = (plan: Pick<PlanModel, 'autopilot'>) => plan.autopilo
 
 const TO_HUMAN = /(?:→|->)\s*human\s*$/i
 
-/**
- * A halt entry starts with its gate (skills/autopilot/policy.md): gates 1–7, by number or by name, maybe in bold
- * or after `Autopilot`. `\b(?!-)` keeps a longer word (`safety-bounded`, `plan-complete-ish`) from reading as a gate name.
- */
-const PENDING_GATE =
-  /^\s*(?:\*\*)?(?:autopilot\s+)?(?:gate\s*[1-7]\b|(?:blocked-concern|plan-review-fail|auto-merge-fail|inter-wave-verify|safety-bound|escalation-valve|plan-complete)\b(?!-))/i
-
-/**
- * Autopilot stopped for you: halted (`isHalted`), or a pending PENDING from the orchestrator to you that starts
- * with a halt gate. The policy's gates 5–7 halt with PENDING (pod has filed gate 3 that way too), and gate 6
- * withholds a mergeable PR for you to merge; the orchestrator's other PENDING notes to you (`now: …`,
- * `someday: …`, an agent default, a note that names a gate mid-sentence) don't stop it. Run state
- * follows `isHalted` (BLOCKED → blocked) and `stopsRun` (needs-you).
- */
-const GATE_NAMES = ['blocked-concern', 'plan-review-fail', 'auto-merge-fail', 'inter-wave-verify', 'safety-bound', 'escalation-valve', 'plan-complete']
-
-/** The gate (1–7) an autopilot halt entry starts with, by its number or else its name; undefined when it isn't a halt. */
-export function haltGate(body: string): number | undefined {
-  const head = PENDING_GATE.exec(body)?.[0]
-  if (head === undefined) return undefined
-  const n = /gate\s*([1-7])\b/i.exec(head)?.[1]
-  if (n !== undefined) return Number(n)
-  const i = GATE_NAMES.findIndex((name) => head.toLowerCase().endsWith(name))
-  return i < 0 ? undefined : i + 1
-}
-
-export const isAutopilotStopped = (plan: Pick<PlanModel, 'queue'>) =>
-  isHalted(plan) ||
-  plan.queue.some(
-    (e) => e.isPending && e.type === 'PENDING' && FROM_ORCHESTRATOR.test(e.route.trim()) && TO_HUMAN.test(e.route.trim()) && PENDING_GATE.test(e.body),
-  )
-
-/** A hand-back in so many words: `plan <slug> complete`, or `Plan complete`; the word, if any, is checked against the plan. */
-const PLAN_COMPLETE = /^plan(?:\s+([\w.-]+))?\s+complete\b/i
-
-/** The orchestrator says this plan is complete: with no slug, or with the plan's own. */
-function saysPlanComplete(e: Pick<QueueItem, 'route' | 'body'>, plan: Pick<PlanModel, 'slug'> | undefined): boolean {
-  if (!FROM_ORCHESTRATOR.test(e.route.trim())) return false
-  const head = PLAN_COMPLETE.exec(unmarked(e.body))
-  return head !== null && (head[1] === undefined || head[1] === plan?.slug)
-}
-
 /** The entry names a slice of the plan that isn't done, under its sprint or none. */
 const namesOpenSlice = (e: Pick<QueueItem, 'slice' | 'sprint'>, plan: Pick<PlanModel, 'slug' | 'sprints'>) =>
   e.slice !== undefined &&
   plan.sprints.some((s) => (e.sprint === undefined || e.sprint === s.slug) && s.waves.some((w) => w.slices.some((x) => x.code === e.slice && !isSliceDone(x))))
 
-/** A gate (only the orchestrator files one, as `isAutopilotStopped` reads it) or a plan-complete hand-back. */
-const isGateOrHandBack = (e: Pick<QueueItem, 'isPending' | 'route' | 'body'>, plan: Pick<PlanModel, 'slug'> | undefined) =>
-  (FROM_ORCHESTRATOR.test(e.route.trim()) && haltGate(e.body) !== undefined) || saysPlanComplete(e, plan) || isHandBack(e)
-
-/** pod's `fix next:` note: `entryKind` has no group for it, but it says when it matters, like a kind word. */
-const FIX_NEXT = /^fix next\b[^:]*:/i
-
 /**
- * The words of an ask: `needs your …`, `needs you`, `waits on you`, `waiting on you`, `your go` (`call`, `answer`,
- * `decision`, `input`, `approval`, `review`, `ok`), a sentence that starts with `please`, `can you`, `could you`, `pick`,
- * `choose`, `decide`, `confirm` or `approve`, or a body that ends in `?`, with any closing punctuation. Word matching,
- * until `claude-pod` writes `ask:` (`isMarkedAsk`): a note in other words reads as no ask.
+ * The one rule for what stops a run: a BLOCKED to you, or the plan's own plan-complete entry (`planComplete`). Any
+ * other PENDING stays listed and answerable, whatever its words are, and pod goes on with it.
+ * An answer doesn't clear a stop: pod reads it when it resumes. With no `plan` (an entry that joins none), only a
+ * BLOCKED stops. Run state, the flow, the Log, the wave board, Next step and the banner all read this.
  */
-const ASKS = /\bneeds your\s+\S|\bneeds you\b|\bwait(?:s|ing) on you\b|\byour (?:go|call|answer|decision|input|approval|review|ok)\b|(?:^|[.!?]\s+)(?:please|can you|could you|pick|choose|decide|confirm|approve)\b|\?[\s)\]"'.!_]*$/i
-
-/** The explicit marker: `ask: …` on a plan's entry to you, from anyone, whatever else its text says. */
-const isMarkedAsk = (e: Pick<QueueItem, 'body'>, plan: unknown) => plan !== undefined && kindOf(e.body) === 'ask'
-
-/**
- * The orchestrator asks you in plain words: it asks (`ASKS`), with no kind word and no recorded default. It joins a
- * plan: one that joins none stays listed and stops nothing. An entry that names an open slice is the slice rule's.
- * A note that asks nothing (a one-way door, a concern kept while pod goes on) stops nothing: a door's real stop is its wave PR.
- */
-const isPlainAsk = (e: Pick<QueueItem, 'route' | 'body' | 'slice' | 'sprint'>, plan: Pick<PlanModel, 'slug' | 'sprints'> | undefined) => {
-  const text = unmarked(e.body)
-  return plan !== undefined && FROM_ORCHESTRATOR.test(e.route.trim()) && ASKS.test(text) && kindOf(e.body) === 'other' && !FIX_NEXT.test(text) && !RECORDED_DEFAULT.test(text) && !namesOpenSlice(e, plan)
-}
-
-/**
- * The one rule for what stops a run: a BLOCKED to you, the orchestrator's halt gate (`haltGate`, 7 included), a plan-complete
- * hand-back, an `ask:` entry on a plan (`isMarkedAsk`), an orchestrator's plain ask (`isPlainAsk`), or a PENDING to you that names an open slice of `plan` and records no default. Anything else (a
- * recorded default, `someday`, a bare `now`, any other note) stays listed and answerable, and pod goes on with it.
- * An answer doesn't clear a stop: pod reads it when it resumes. With no `plan` (an entry that joins none), the
- * slice rule has nothing to read. Run state, the flow, the Log, the wave board, Next step and the banner all read this.
- */
-export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug' | 'sprints'>): boolean {
+export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean {
   if (!e.isPending || !TO_HUMAN.test(e.route.trim())) return false
-  const type = e.type.trim().toUpperCase()
-  if (type === 'BLOCKED') return true
-  if (type !== 'PENDING') return false
-  const text = unmarked(e.body)
-  if (isGateOrHandBack(e, plan)) return true
-  if (isMarkedAsk(e, plan) || isPlainAsk(e, plan)) return true
-  if (RECORDED_DEFAULT.test(text) || kindOf(e.body) === 'someday') return false
-  return plan !== undefined && namesOpenSlice(e, plan)
+  return e.type.trim().toUpperCase() === 'BLOCKED' || (plan !== undefined && planComplete(e)?.slug === plan.slug)
 }
 
 /**
- * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a PENDING gate, hand-back, `ask:` or plain ask with an
- * engineer at work (`engineerAtWork`): `PENDING` only needs acknowledging, so a resumed autopilot goes on past it.
- * It stays listed and answerable. A BLOCKED always holds: pod must resolve it before it resumes.
+ * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry with an
+ * engineer at work (`engineerAtWork`): pod went on past it. It stays listed and answerable.
+ * A BLOCKED always holds: pod must resolve it before it resumes.
  */
 export const holdsRun = (repo: Pick<BoardRepo, 'agents'>, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !(e.type.trim().toUpperCase() === 'PENDING' && (isGateOrHandBack(e, plan) || isMarkedAsk(e, plan) || isPlainAsk(e, plan)) && engineerAtWork(repo, plan, now))
+  stopsRun(e, plan) && !(planComplete(e) !== undefined && engineerAtWork(repo, plan, now))
 
 /**
  * A stop on the plan as a whole: halted (`isHalted`), or an entry that holds the run and names no open slice.
@@ -266,31 +178,15 @@ function pushedHeld(repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, x:
   return isAutopilot(plan) || !repo.prs.some((p) => p.number === x.pr.number && p.state === 'merged')
 }
 
-const NAMED_PR = /\/pull\/(\d+)|#(\d+)\b/g
-
-/** A pending gate from the orchestrator to you that names one of these PRs: a real gate 3 or 6 is about its wave's PR. */
-const gateNamesPr = (plan: Pick<PlanModel, 'queue'>, prs: (number | undefined)[]) =>
-  plan.queue.some(
-    (e) =>
-      e.isPending &&
-      e.type === 'PENDING' &&
-      FROM_ORCHESTRATOR.test(e.route.trim()) &&
-      TO_HUMAN.test(e.route.trim()) &&
-      haltGate(e.body) !== undefined &&
-      [...e.body.matchAll(NAMED_PR)].some((m) => prs.includes(Number(m[1] ?? m[2]))),
-  )
-
 /**
  * Under autopilot, pod holds a pushed slice of the current sprint: it merges the PR or waits on its checks, so no
  * `continue` goes into that session, whatever the run reads. When pod has died (`pushedHeld` ends), `continue` returns.
- * Unless pod really stopped, so `continue` is how it resumes: a BLOCKED halt, or a gate naming that slice's PR. A stale
- * gate pod resumed past names no later wave's PR, and a real gate 5 is checked before a wave, with no pushed slice.
+ * Unless pod halted (a BLOCKED), so `continue` is how it resumes.
  */
 export function autopilotHoldsPushed(repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, now: number): boolean {
   if (!isAutopilot(plan) || isHalted(plan)) return false
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
-  const held = current?.waves.flatMap((w) => w.slices).filter((x) => !isSliceDone(x) && !isBlockedSlice(x) && pushedHeld(repo, plan, x, now)) ?? []
-  return held.length > 0 && !gateNamesPr(plan, held.map((x) => x.pr.number))
+  return current?.waves.some((w) => w.slices.some((x) => !isSliceDone(x) && !isBlockedSlice(x) && pushedHeld(repo, plan, x, now))) ?? false
 }
 
 /**
@@ -343,11 +239,11 @@ export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
 }
 
 /**
- * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is stopped
- * for you (`isAutopilotStopped`: the merge is then yours, or yours to override with); else `waveHandedPr`.
+ * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is halted
+ * (`isHalted`: the merge is then yours to override with); else `waveHandedPr`.
  */
 export function waveWaitingPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
-  if (isAutopilot(plan) && !isAutopilotStopped(plan)) return undefined
+  if (isAutopilot(plan) && !isHalted(plan)) return undefined
   return waveHandedPr(repo, plan, s, w, now)
 }
 
@@ -405,7 +301,7 @@ export function finalMerged(repo: Pick<BoardRepo, 'prs'>, plan: PlanModel): bool
 
 /**
  * The staging branch's open PR to main, once the plan's final PR merged; undefined with no staging
- * branch. An open one always counts and needs you: pod's gate 7 opens it, or reuses one an earlier plan
+ * branch. An open one always counts and needs you: pod can reuse one an earlier plan
  * left open (so its number can be below the final PR's). Only `open` counts: a closed or merged one
  * can't be shown to be this plan's.
  */
@@ -611,9 +507,11 @@ function checkSteps(ctx: Ctx): Step[] {
 
   const review: Step = liveReview
     ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${liveReview.a.round ?? reviews.indexOf(liveReview) + 1}` }
-    : reviews.length > 0
-      ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
-      : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
+    : reviewStillFails(ctx.repo, ctx.plan)
+      ? { key: 'review', label: 'Final review', state: 'blocked', detail: 'still failing' }
+      : reviews.length > 0
+        ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
+        : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
   const fix: Step =
     livePass >= 0
       ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${livePass + 1}` }

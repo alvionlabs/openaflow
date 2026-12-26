@@ -82,6 +82,39 @@ export function needsYou(entry: { type: string; route: string; isPending: boolea
   return arrow?.[1]?.trim().toLowerCase() === 'human'
 }
 
+// ---- Pod's queue sentences: the only two notes the board reads for their words ----
+
+type Note = { type: string; route: string; body: string; isPending: boolean }
+
+/** A pending PENDING from the orchestrator to you: the only entry that can hold one of pod's two sentences. */
+const isPodNote = (e: Note) => e.isPending && e.type.trim().toUpperCase() === 'PENDING' && /^orchestrator\b.*(?:→|->)\s*human\s*$/i.test(e.route.trim())
+
+/** The body with no backticks and no bold; a link gives its text or its URL. */
+const unmarked = (body: string, link: 'text' | 'url') =>
+  body
+    .replace(/\[([^\]]*)\]\(([^)]*)\)/g, link === 'text' ? '$1' : '$2')
+    .replace(/[*`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Pod's close-out entry: `plan <slug> complete — final PR <url>, review <pass | still failing>, …`. */
+export type PlanComplete = { slug: string; pr: number; stillFailing: boolean }
+
+export function planComplete(e: Note): PlanComplete | undefined {
+  if (!isPodNote(e)) return undefined
+  const m = /^plan ([\w.-]+) complete\s*[—–-]+\s*final PR [^\s,]*\/pull\/(\d+)[^\s,]*(?:,\s*review (still failing)\b)?/i.exec(unmarked(e.body, 'url'))
+  return m ? { slug: m[1]!, pr: Number(m[2]), stillFailing: m[3] !== undefined } : undefined
+}
+
+/** Pod's door entry: `one-way door in PR #<n> — <what>, undo: <how>`. `text` is what follows the dash. */
+export type DoorNote = { pr: number; text: string }
+
+export function doorNote(e: Note): DoorNote | undefined {
+  if (!isPodNote(e)) return undefined
+  const m = /^one-way door in PR #(\d+)\s*[—–-]+\s*(\S.*)$/i.exec(unmarked(e.body, 'text'))
+  return m ? { pr: Number(m[1]), text: m[2]! } : undefined
+}
+
 /** The plan doc lines the board reads beyond `parsePlan`. */
 export function planExtras(md: string): { portBase?: number; go: 'unknown' } {
   const portBase = firstIntegerLine(md, 'Port base:')
@@ -97,7 +130,7 @@ export type PlanLook = { kind: 'set' | 'none' | 'empty'; direction?: string }
  * `generated`: the metadata line's `Generated:` date, `YYYY-MM-DD` as written. `autopilotStartedAt`: the
  * plan doc's `<!-- autopilot-run: started=<ISO time> … -->` stamp, in ms.
  */
-export type PlanFacts = { grilledWith?: string; look?: PlanLook; researchLinks?: string[]; generated?: string; autopilotStartedAt?: number }
+export type PlanFacts = { look?: PlanLook; researchLinks?: string[]; generated?: string; autopilotStartedAt?: number }
 
 /** A `YYYY-MM-DD` that names a real day. */
 function isDay(text: string): boolean {
@@ -140,16 +173,12 @@ function section(md: string, title: string): string | undefined {
 const NO_UI = /^(?:none\b|n\/a\b|no ui\b|no visual\b)/i
 
 /**
- * The plan doc's `Grilled-with:` value (from its metadata line, up to ` · ` or the closing `_`), its
- * `## Look` section read as set (with the picked `direction X` if it names one), none (it says no UI),
+ * The plan doc's `## Look` section read as set (with the picked `direction X` if it names one), none (it says no UI),
  * or empty, and the research reports it links (`research/<slug>.md` or `.html`), each once.
  */
 export function planFacts(md: string): PlanFacts {
   const out: PlanFacts = {}
   const all = unfenced(md)
-  const meta = all.find((l) => /^_.*\bGrilled-with:/.test(l.trim()))
-  const grilled = meta && /\bGrilled-with:\s*([^·_]*)/.exec(meta)?.[1]?.trim()
-  if (grilled) out.grilledWith = grilled
   // `Generated:` opens the line (`_Generated:`) or follows a space; `_` is a word character, so no `\b`.
   const GENERATED = /(?:^_|\s)Generated:\s*([^\s·_]+)/
   const dated = all.find((l) => l.trim().startsWith('_') && GENERATED.test(l.trim()))
