@@ -76,10 +76,8 @@ function readResearch(ctx: FlowCtx): FlowReading {
   return { state: 'skipped', detail: 'no research' }
 }
 
-/** Done when the plan doc records `Grilled-with:`. pod records no question count, so the detail is the tool. */
-function readInterview({ plan }: FlowCtx): FlowReading {
-  return plan.grilledWith === undefined ? NOT_RECORDED : { state: 'done', detail: `grilled with ${plan.grilledWith}` }
-}
+/** Always done: pod writes the plan doc only after the interview. */
+const readInterview = (): FlowReading => ({ state: 'done', detail: 'plan written' })
 
 /** Done with a `## Look` that says something; skipped with no Look or one that says no UI; an empty Look proves nothing. */
 function readLook({ plan }: FlowCtx): FlowReading {

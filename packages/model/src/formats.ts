@@ -97,7 +97,7 @@ export type PlanLook = { kind: 'set' | 'none' | 'empty'; direction?: string }
  * `generated`: the metadata line's `Generated:` date, `YYYY-MM-DD` as written. `autopilotStartedAt`: the
  * plan doc's `<!-- autopilot-run: started=<ISO time> … -->` stamp, in ms.
  */
-export type PlanFacts = { grilledWith?: string; look?: PlanLook; researchLinks?: string[]; generated?: string; autopilotStartedAt?: number }
+export type PlanFacts = { look?: PlanLook; researchLinks?: string[]; generated?: string; autopilotStartedAt?: number }
 
 /** A `YYYY-MM-DD` that names a real day. */
 function isDay(text: string): boolean {
@@ -140,16 +140,12 @@ function section(md: string, title: string): string | undefined {
 const NO_UI = /^(?:none\b|n\/a\b|no ui\b|no visual\b)/i
 
 /**
- * The plan doc's `Grilled-with:` value (from its metadata line, up to ` · ` or the closing `_`), its
- * `## Look` section read as set (with the picked `direction X` if it names one), none (it says no UI),
+ * The plan doc's `## Look` section read as set (with the picked `direction X` if it names one), none (it says no UI),
  * or empty, and the research reports it links (`research/<slug>.md` or `.html`), each once.
  */
 export function planFacts(md: string): PlanFacts {
   const out: PlanFacts = {}
   const all = unfenced(md)
-  const meta = all.find((l) => /^_.*\bGrilled-with:/.test(l.trim()))
-  const grilled = meta && /\bGrilled-with:\s*([^·_]*)/.exec(meta)?.[1]?.trim()
-  if (grilled) out.grilledWith = grilled
   // `Generated:` opens the line (`_Generated:`) or follows a space; `_` is a word character, so no `\b`.
   const GENERATED = /(?:^_|\s)Generated:\s*([^\s·_]+)/
   const dated = all.find((l) => l.trim().startsWith('_') && GENERATED.test(l.trim()))

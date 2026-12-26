@@ -387,7 +387,7 @@ describe('buildRepoModel', () => {
     const files: RepoFiles = {
       'pod-docs/README.md': README,
       'pod-docs/plans/alpha.md': `${plan('Alpha', [])}\nThe human picked direction B.\n\nSee [it](../research/alpha-notes.md).\n`,
-      'pod-docs/plans/beta.md': plan('Beta', []).replace(' · Grilled-with: grilling', '').replace('## Look', ''),
+      'pod-docs/plans/beta.md': plan('Beta', []).replace('## Look', ''),
       'pod-docs/research/alpha.md': '# Research\n',
       'pod-docs/research/archive/old.md': '# Old\n',
       'pod-docs/research/notes.txt': 'x',
@@ -398,8 +398,7 @@ describe('buildRepoModel', () => {
     expect(repo.research).toEqual(['alpha'])
     expect(repo.staging).toBe('pod-staging')
     const [alpha, beta] = repo.plans
-    expect(alpha).toMatchObject({ grilledWith: 'grilling', look: { kind: 'set', direction: 'direction B' }, researchLinks: ['alpha-notes'] })
-    expect(beta).not.toHaveProperty('grilledWith')
+    expect(alpha).toMatchObject({ look: { kind: 'set', direction: 'direction B' }, researchLinks: ['alpha-notes'] })
     expect(beta).not.toHaveProperty('look')
     expect(beta).not.toHaveProperty('researchLinks')
     // No research folder and no decision: an empty list and no staging branch.
