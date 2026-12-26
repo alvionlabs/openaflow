@@ -173,7 +173,7 @@ How the tools work, for the next change to the configs:
 
 ## CI
 
-`.github/workflows/pod-ci.yml` runs on a PR into `main` (`unit` only) and on a push to `main` (every job). A newer push cancels the older run of the same PR, or of `main`. When `main` is red, fix it before the next merge. A PR into another branch, such as a wave PR, has zero checks, which is expected: the tests ran locally. A release counts only the run of a push to `main`. See [decisions/ci.md](decisions/ci.md), Decision 6:
+`.github/workflows/pod-ci.yml` runs on a PR into `main` (`unit` only) and on a push to `main` (every job). On a PR that changes only `pod-docs/`, `unit` skips the tests and passes (`decisions/ci.md`, Decision 7). A newer push cancels the older run of the same PR, or of `main`. When `main` is red, fix it before the next merge. A PR into another branch, such as a wave PR, has zero checks, which is expected: the tests ran locally. A release counts only the run of a push to `main`. See [decisions/ci.md](decisions/ci.md), Decision 6:
 
 - **unit** — `unit (windows-latest)` and `unit (ubuntu-latest)`, with Node 22 and pnpm (`pnpm/action-setup`): `pnpm install --frozen-lockfile` with no Electron binary, then `pnpm verify`, which runs `pnpm lint` first. No display, no packaging.
 

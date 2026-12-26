@@ -931,6 +931,8 @@ _Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For 
 
 ## 2026-12-23 — unit runs on PRs into main (human)
 
+_Partly replaced on 2026-12-26: on a PR that changes only `pod-docs/`, `unit` skips the tests. See [the 2026-12-26 entry](#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human)._
+
 - **Decision:** fast tests before the merge, slow tests after it. A PR into `main` runs `unit` on Windows and Linux, and a new push cancels that PR's older run. A push to `main` runs `unit` and `e2e` as before. A wave PR into a plan branch still runs nothing.
 - **Why:** common practice. GitHub then confirms the tests before the merge, and a Linux break in `unit` shows before it, not after.
 - **Release:** it still counts only the run of a push to `main`, never a PR's run.
@@ -999,3 +1001,33 @@ Consequences: three changes to the stock parts, each for a reason:
 - **Focus.** Both parts get our focus ring in place of the stock halo, as `DESIGN.md` says.
 
 Add the panel's name and rules to `DESIGN.md` when it is built. The panel names pod's version and the file it shows.
+
+## 2026-12-26 — The edit mode: simple Markdown, with a bar for unsaved changes (human)
+Context: step 4 of [workflows-in-openaflow](ideas/workflows-in-openaflow.md). **Edit** in the step panel opens this page. The design and the main options are drawn in [edit-mode-choices.html](design-drafts/edit-mode-choices.html).
+Decision: the page has two tabs, **Edit** and **Changes**, and no buttons at the top.
+- **Text:** one text field with the whole file, as Markdown. The user can also add, rename, move, and remove sections. Not chosen: one section at a time (the sections stay fixed); text beside a preview.
+- **Save and Discard:** a bar at the bottom shows "Unsaved changes", **Discard**, and **Save**, only while there is unsaved text. Discard asks first, and so does leaving the page. Not chosen: three buttons at the top (too many, the human); Save always at the top with a quiet Discard beside it, or with a Discard link under the text; saving while the user types (half a sentence could reach a new session).
+- **Changes:** the tab compares the text with pod's original: green lines are the user's, red lines are removed. Not chosen: the comparison inside a section; original and new side by side.
+- **Use original:** a button in the Changes tab puts the whole file back, and asks first. Not chosen: one button per section (there are no fixed sections); a list of earlier saves (git has the history).
+- **A risky change:** when the user changes a part that tells pod how to write its status, a note says that the board can show a wrong status. The user can still save. Not chosen: a question at each save; locked parts.
+Consequences:
+- The copy step (step 3) must keep pod's original text, or the Changes tab and Use original have nothing to compare with.
+- The step panel takes its sections from the user's file. A link from a step to a section can break when the user renames it, so it falls back to the top of the file.
+- New sessions use the text after a save. A running session keeps its own.
+- Build it from shadcn parts, as for the step panel. The bar is new: put it in `DESIGN.md` when it is built.
+
+## 2026-12-26 — A PR that changes only pod-docs/ skips the tests (human)
+
+- **Decision:** on a PR into `main` that changes only `pod-docs/`, both `unit` jobs start, skip every step after the gate, and pass. Every push to `main` still runs every job.
+- **Why:** docs-only PRs waited 157 to 241 s for `unit` on Windows. The ruleset `protected` requires both `unit` checks, so the workflow must still start.
+- **Full record:** [decisions/ci.md, Decision 7](decisions/ci.md#decision-7--a-pr-that-changes-only-pod-docs-skips-the-tests-2026-12-26-human).
+
+## 2026-12-26 — The workflow on/off switch: the app asks on the Next step card (human)
+Context: step 3 of [workflows-in-openaflow](ideas/workflows-in-openaflow.md). A repo can bring its own workflow, and a workflow can run commands, so it starts off. The options are drawn in [workflow-switch-choices.html](design-drafts/workflow-switch-choices.html).
+Decision:
+- **Where the app asks (1 a):** the repo's Next step card, "This repo brings its own workflow", with **Turn on** and **Read it first**. Not chosen: b, a dialog when the user adds the repo (easy to accept without reading); c, a line at the top.
+- **What the card shows (2 b):** the workflow's name, steps, and files, where it comes from, and each command that it runs by itself (its hooks). For a copy of pod, it says "The same as pod <version>", or how many files changed. Not chosen: a, one sentence; c, the full text of every file.
+- **Where to turn it off (3 a):** a **Workflows** list in Settings, with a switch for each repo's workflow. Not chosen: b, the ⋯ menu; c, a switch in the header (always in view, but rarely needed).
+- **After a change from outside:** when the files change outside OpenAFlow, such as in a `git pull`, the workflow turns off, and the card shows what changed, with **Turn on again** and **See all changes**. The user's own edits in OpenAFlow never turn it off.
+- **While it is off:** the user can read its steps. A new session is a plain Claude session.
+Consequences: a workflow that the user added in OpenAFlow is on from the start. The switch is saved on the user's machine, never in the repo. The facts can't prove that a workflow is safe: its instructions can also ask Claude to run commands, and those go through Claude Code's normal permission questions.
