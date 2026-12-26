@@ -43,6 +43,22 @@ describe('what blocks a send', () => {
     ['another word', 'changed', undefined, { word: 'go' }],
     ['a merge that is no longer on the Board', 'changed', (w) => void (w.board.repos[0] = { ...w.board.repos[0]!, prs: planAlpha({ prState: 'open' }).prs })],
     ['half-typed text', 'draft', (w) => w.host.press([NOW - 2 * MIN, 'text'])],
+    // An Enter that only picked from a menu leaves the text. Claude Code then writes a prompt line of its own.
+    ['a menu pick in the turn, then a background task that ended', 'draft', (w) => {
+      w.host.press([NOW - 7 * MIN, 'text'], [NOW - 6 * MIN, 'enter'])
+      w.hookLine(NOW - 5 * MIN + 1_000, 'UserPromptSubmit', { prompt: '<task-notification>\n<task-id>b1</task-id>' })
+      w.hookLine(NOW - 2 * MIN, 'Stop')
+    }],
+    ['a menu pick after the turn, then a wake-up', 'draft', (w) => {
+      w.host.press([NOW - 4.5 * MIN, 'text'], [NOW - 4 * MIN, 'enter'])
+      w.hookLine(NOW - 3 * MIN, 'UserPromptSubmit', { prompt: 'check the build' })
+      w.hookLine(NOW - 2 * MIN, 'Stop')
+    }],
+    ['nothing: a prompt that waited for the end of the turn', undefined, (w) => {
+      w.host.press([NOW - 9 * MIN, 'text'], [NOW - 8 * MIN, 'enter'])
+      w.hookLine(NOW - 5 * MIN + 1_000, 'UserPromptSubmit', { prompt: 'x' })
+      w.hookLine(NOW - 2 * MIN, 'Stop')
+    }],
   ]
   for (const on of [false, true]) {
     test(`each reason, with STOP_LISTS_PROVED ${on ? 'on' : 'off'}`, async () => {
@@ -136,7 +152,7 @@ describe('half-typed text', () => {
   const draft = (keys: K[], { starts = [], prompts = [], interrupts = [], questions = [] }: Hook = {}) =>
     hasDraft(keys.map(([at, kind]) => ({ at, kind })), {
       events: [...[1_000, ...starts].map((at) => ({ at, event: 'SessionStart', session: S })), ...interrupts.map((at) => ({ at, event: 'Interrupt', session: S }))],
-      prompts: prompts.map((at) => ({ at, session: S })),
+      prompts: prompts.map((at) => ({ at, session: S, enterFrom: 0 })),
       questions,
     })
   const T = 100_000

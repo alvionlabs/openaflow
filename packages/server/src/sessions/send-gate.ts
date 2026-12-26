@@ -3,7 +3,7 @@
 // The rules are sprint card-actions's shared contract §4 and §5; the why is in pod-docs/research/automatic-input.md.
 
 import { autoWillSend, runStep, turnNow, type Board, type BoardRepo, type HostedSession, type SendBlock, type SendWord } from '@openaflow/model'
-import type { HookState } from './hook-state.ts'
+import { sentPrompts, type HookState } from './hook-state.ts'
 import { hostedSession, type HookReader, type StoredSession } from './session-store.ts'
 import type { Key } from './terminal-channel.ts'
 
@@ -15,7 +15,7 @@ const KEY_JOIN_MS = 1_000
 export type SendAsk = { repoId: string; run: string; word: SendWord; key: string; marker: string; auto: boolean }
 /** What the terminal says of the input box. `wordLeft`: a send before this one may have left its word there. */
 export type InputBox = { keys: readonly Key[]; wordLeft: boolean }
-/** `prompts`: how many prompt lines the hook file held. */
+/** `prompts`: how many prompt lines of yours or the app's the hook file held (`sentPrompts`). */
 export type GateAnswer = { reason?: SendBlock; prompts: number }
 
 export type SendGateDeps = {
@@ -52,8 +52,10 @@ export function hasDraft(keys: readonly Key[], hook: Pick<HookState, 'events' | 
   }
 
   // A queued prompt's line comes long after its Enter: text typed since then stays.
-  const lastSent = Math.max(...starts, ...hook.prompts.map((p) => p.at))
-  const sent = keys.findLastIndex((k) => k.kind === 'enter' && k.at <= lastSent && !answers.has(k))
+  const lastStart = Math.max(...starts)
+  const prompts = sentPrompts(hook)
+  const wasSent = (k: Key) => k.at <= lastStart || prompts.some((p) => p.enterFrom <= k.at && k.at <= p.at)
+  const sent = keys.findLastIndex((k) => k.kind === 'enter' && wasSent(k) && !answers.has(k))
   return keys.some((k, i) => i > sent && !explained.has(k))
 }
 
@@ -72,7 +74,7 @@ export function createSendGate(d: SendGateDeps): (ask: SendAsk, box?: InputBox) 
     const records = d.sessions()
     const now = d.now()
 
-    const fail = (reason: SendBlock): GateAnswer => ({ reason, prompts: hook?.prompts.length ?? 0 })
+    const fail = (reason: SendBlock): GateAnswer => ({ reason, prompts: hook ? sentPrompts(hook).length : 0 })
     if (!onBoard || records.find((r) => r.marker === ask.marker)?.state !== 'live') return fail('closed')
     const hosted = (onBoard.hosted ?? []).flatMap((h) => {
       const record = records.find((r) => r.marker === h.marker)
@@ -94,6 +96,6 @@ export function createSendGate(d: SendGateDeps): (ask: SendAsk, box?: InputBox) 
       if (box.wordLeft || hasDraft(box.keys, hook)) return fail('draft')
       if (ask.auto && box.keys.some((k) => now - k.at < TYPING_WAIT_MS)) return fail('typing')
     }
-    return { prompts: hook.prompts.length }
+    return { prompts: sentPrompts(hook).length }
   }
 }
