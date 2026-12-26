@@ -3,6 +3,7 @@
 
 import { HIDDEN_FLAG } from '../login/login-item.ts'
 import type { Channel } from '@openaflow/server/link'
+import { ownAppImage, type AppImageFacts } from '../app/own-appimage.ts'
 import type { AppIdentity } from '../app/shell-config.ts'
 
 export const FIRST_CHECK_MS = 30_000
@@ -50,8 +51,8 @@ export type UpdateFlowOptions = {
   /** Only the release updates itself. */
   channel: Channel
   platform: NodeJS.Platform
-  /** The `APPIMAGE` env var: the AppImage's own path, which its runtime sets. On Linux the updater can only replace that file. */
-  appImage: string | undefined
+  /** Whether this process runs from an AppImage. On Linux, electron-updater deletes and replaces the file that `APPIMAGE` names. */
+  appImage: AppImageFacts
   /** Called once, at the start of a packaged app. */
   updater(): UpdaterPort
   ask(version: string): Promise<'restart' | 'later'>
@@ -256,7 +257,7 @@ export function createUpdateFlow(o: UpdateFlowOptions): UpdateFlow {
         return
       }
       // A packaged Linux app outside an AppImage, such as linux-unpacked: electron-updater has no file to replace.
-      if (o.platform === 'linux' && !o.appImage) {
+      if (o.platform === 'linux' && ownAppImage(o.appImage) === undefined) {
         o.log(`${LOG} off: not started from an AppImage`)
         return
       }

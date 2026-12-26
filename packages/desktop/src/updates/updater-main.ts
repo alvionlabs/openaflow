@@ -1,6 +1,7 @@
 // Glue: the real updater and the real box. The logic is in update-sequence.ts. The rules are in
 // pod-docs/feature-details/desktop.md.
 
+import { realpathSync } from 'node:fs'
 import { app, BrowserWindow, dialog } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { hideWindows } from '../window/hide-windows.ts'
@@ -73,7 +74,8 @@ export function startUpdater(ctx: ShellContext): UpdateFlow | undefined {
     packaged: app.isPackaged,
     channel: ctx.app.channel,
     platform: process.platform,
-    appImage: ctx.env.APPIMAGE,
+    // process.env, as electron-updater reads it.
+    appImage: { env: process.env, execPath: process.execPath, realPath: (path) => realpathSync.native(path) },
     updater: () => realUpdater(feed),
     ask,
     // Before the stop: the windows still show the Ending overlay while the sessions end.

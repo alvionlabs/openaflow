@@ -61,6 +61,7 @@ function setup(
     channel?: Channel
     platform?: NodeJS.Platform
     appImage?: string | undefined
+    execPath?: string
     firstCheckMs?: number
     stop?: () => Promise<unknown>
     updaterThrows?: boolean
@@ -94,7 +95,11 @@ function setup(
     packaged: o.packaged ?? true,
     channel: o.channel ?? 'release',
     platform: o.platform ?? 'win32',
-    appImage: 'appImage' in o ? o.appImage : undefined,
+    appImage: {
+      env: { APPIMAGE: o.appImage, APPDIR: '/tmp/.mount_openafX' },
+      execPath: o.execPath ?? '/tmp/.mount_openafX/openaflow',
+      realPath: (path) => path,
+    },
     firstCheckMs: o.firstCheckMs,
     updater: () => {
       made++
@@ -1016,8 +1021,10 @@ describe('createUpdateFlow', () => {
 
   test('outside an AppImage the updater stays off', async () => {
     // A packaged Linux app that runs from linux-unpacked or from an extracted AppImage: electron-updater can't replace it.
-    for (const appImage of [undefined, '']) {
-      const t = setup({ platform: 'linux', appImage })
+    // The last one runs from a terminal inside Nightly: APPIMAGE names Nightly's file, which an install would delete.
+    const inNightly = { appImage: '/home/u/openaflow-nightly.AppImage', execPath: '/opt/openaflow/openaflow' }
+    for (const place of [{ appImage: undefined }, { appImage: '' }, inNightly]) {
+      const t = setup({ platform: 'linux', ...place })
       t.flow.start()
       t.flow.start()
       await t.clock.advance(RECHECK_MS * 3)

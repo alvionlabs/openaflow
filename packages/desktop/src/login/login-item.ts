@@ -4,6 +4,7 @@
 // preload imports the channels and loginAnswerOf. The rules are in pod-docs/sprints/settings.md §7.
 
 import { senderAllowed, type BridgeCaller } from '../window/folder-bridge.ts'
+import { ownAppImage } from '../app/own-appimage.ts'
 import { autostartDir, createAutostart, type AutostartFs } from './login-autostart.ts'
 
 export const HIDDEN_FLAG = '--hidden'
@@ -48,9 +49,11 @@ export function createLoginItem(o: LoginPlace & { api: LoginApi; log?(message: s
   return readAfterWrite((on) => o.api.set(loginItemOptions(on, o)), () => o.api.get({ args: loginArgs(o) }).openAtLogin, o.log)
 }
 
-/** The autostart file's program: the AppImage when one runs packaged, else the executable (linux-unpacked, or Electron's). */
-export const linuxProgram = (o: { packaged: boolean; execPath: string; env: Record<string, string | undefined> }): string =>
-  o.packaged && o.env.APPIMAGE !== undefined && o.env.APPIMAGE !== '' ? o.env.APPIMAGE : o.execPath
+type LinuxPlace = { packaged: boolean; execPath: string; env: Record<string, string | undefined>; fs: Pick<AutostartFs, 'realPath'> }
+const appImageOf = (o: LinuxPlace) => (o.packaged ? ownAppImage({ env: o.env, execPath: o.execPath, realPath: (path) => o.fs.realPath(path) }) : undefined)
+
+/** The autostart file's program: the AppImage this app runs from when packaged, else the executable (linux-unpacked, or Electron's). */
+export const linuxProgram = (o: LinuxPlace): string => appImageOf(o) ?? o.execPath
 
 export type LoginPlatform = LoginPlace & {
   /** This version of the app: its autostart file and the name in it are its own. */
@@ -72,14 +75,12 @@ export function loginItemFor(o: LoginPlatform & { api: LoginApi }): LoginItem {
   return readAfterWrite((on) => file.write(on), () => file.isOn(), o.log)
 }
 
-const isAppImage = (o: LoginPlatform) => o.packaged && o.env.APPIMAGE !== undefined && o.env.APPIMAGE !== ''
-
 /**
  * At start on Linux, from an AppImage: an on autostart entry of the app's own that names another program (an update
  * moved the AppImage to a new versioned name) is pointed at this one. Never throws: a failure is logged.
  */
 export function repairLoginItem(o: LoginPlatform): void {
-  if (o.platform !== 'linux' || !isAppImage(o)) return
+  if (o.platform !== 'linux' || appImageOf(o) === undefined) return
   try {
     const old = linuxAutostart(o).repair()
     if (old !== undefined) o.log?.(`openaflow desktop: Open at login now starts ${linuxProgram(o)} (was ${old})`)

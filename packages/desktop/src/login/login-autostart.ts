@@ -15,6 +15,8 @@ export type AutostartFs = {
   writeFile(path: string, text: string, mode: number): void
   rename(from: string, to: string): void
   remove(path: string): void
+  /** The path with its links followed. Throws for a missing path. */
+  realPath(path: string): string
 }
 
 type Env = Record<string, string | undefined>
