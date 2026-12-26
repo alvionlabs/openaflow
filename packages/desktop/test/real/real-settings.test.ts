@@ -280,7 +280,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
       withApp(w, async (h) => {
         await ready(h, w)
         const file = join(w.dir, 'autostart', `${IDENTITIES.dev.fileName}.desktop`)
-        const { exec, appPath, title } = await h.app.evaluate(({ app, BrowserWindow }) => ({ exec: process.execPath, appPath: app.getAppPath(), title: BrowserWindow.getAllWindows()[0]?.getTitle() }))
+        const { exec, appPath, name, title } = await h.app.evaluate(({ app, BrowserWindow }) => ({ exec: process.execPath, name: app.getName(), appPath: app.getAppPath(), title: BrowserWindow.getAllWindows()[0]?.getTitle() }))
+        // Electron takes the data folder and the one-copy lock from this name.
+        expect(name).toBe('OpenAFlow Dev')
         // The page's own title says OpenAFlow. The window keeps this version's name.
         expect(title).toBe('OpenAFlow Dev')
         const entry = ['[Desktop Entry]', 'Type=Application', 'Name=OpenAFlow Dev', `Exec="${exec}" "${appPath}" "--hidden"`, 'X-GNOME-Autostart-enabled=true']

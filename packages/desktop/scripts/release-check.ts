@@ -16,6 +16,7 @@ import { LINUX_UPDATE_FILE } from './build-config.ts'
 import {
   appImagePlace,
   checkNoPodDocs,
+  checkReleaseFolders,
   checkWorkflowCopy,
   endAppImage,
   finishProof,
@@ -113,6 +114,7 @@ async function startAppImage(file: string): Promise<void> {
     await step('workflow copy', () => checkWorkflowCopy(resources, WORKFLOW_DIST))
     pid = (await step('launch', () => launchAppImage(file, place))).pid
     await step('health', () => waitForHealth(place, HEALTH_MS))
+    await step('folders', () => checkReleaseFolders(place.env.XDG_CONFIG_HOME!))
   } catch (err) {
     failure = err
   } finally {
