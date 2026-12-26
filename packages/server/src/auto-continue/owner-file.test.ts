@@ -95,7 +95,7 @@ describe('owner file', () => {
     expect(logs).toEqual([])
   })
 
-  test('losing the take-over race reads as another holder', () => {
+  test('losing the race to make the file reads as another holder, at start and at a later check', () => {
     holder(exitedPid())
     // Between this server's removal and its create, another server makes the file again.
     afterRemove.run = () => holder(2222, 'winner')
@@ -104,6 +104,21 @@ describe('owner file', () => {
     expect(read().id).toBe('winner')
     expect(logs).toHaveLength(1)
     expect(logs[0]).toContain('2222')
+
+    // An owner that finds a bad file removes it, and another server makes the file first.
+    rmSync(file)
+    logs = []
+    const loser = createOwnerFile({ dir, log })
+    expect(loser.take()).toBe(true)
+    writeFileSync(file, 'not json')
+    afterRemove.run = () => holder(3333, 'winner')
+    expect(loser.check()).toBe(false)
+    expect(read().id).toBe('winner')
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toContain('3333')
+    // Over for good, also once the file is free again.
+    rmSync(file)
+    expect(loser.check()).toBe(false)
   })
 
   test('the owner checks again', () => {

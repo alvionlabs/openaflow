@@ -117,7 +117,16 @@ describe('view link refusals', () => {
     const { origin: _origin, ...noOrigin } = ACTION_HEADERS
     expect((await link(a, ok, noOrigin)).status).toBe(403)
 
-    for (const bad of ['[]', '"x"', 'not json', { repoId: 'r1' }, { stateDir: 'pod-docs' }, { repoId: 1, stateDir: 'pod-docs' }, { repoId: 'r1', stateDir: null }, { ...ok, extra: 1 }]) {
+    // The method and the content type. The body goes as bytes: a text body with no type gets `text/plain` by itself.
+    const method = await a.request('/api/view', { headers: ACTION_HEADERS })
+    expect(method.status).toBe(405)
+    const { 'content-type': _type, ...noType } = ACTION_HEADERS
+    for (const headers of [{ ...ACTION_HEADERS, 'content-type': 'text/plain' }, noType]) {
+      const res = await a.request('/api/view', { method: 'POST', headers, body: new TextEncoder().encode(JSON.stringify(ok)) })
+      expect(res.status, 'content-type' in headers ? 'text/plain' : 'no type').toBe(415)
+    }
+
+    for (const bad of ['[]', 'null', '"x"', 'not json', { repoId: 'r1' }, { stateDir: 'pod-docs' }, { repoId: 1, stateDir: 'pod-docs' }, { repoId: 'r1', stateDir: null }, { ...ok, extra: 1 }]) {
       const res = await link(a, bad)
       expect(res.status, JSON.stringify(bad)).toBe(400)
       expect(await res.json()).toEqual({ error: 'bad request' })

@@ -2,9 +2,23 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { normalizeRepoPath } from './repo-paths.ts'
 import { addRepo, loadRepos, removeRepo } from './repos-config.ts'
+
+// A rename that fails with each of these codes in turn, then works, as when a Windows scanner holds the file for a moment.
+const disk = vi.hoisted(() => ({ renameErrors: [] as string[] }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>()
+  return {
+    ...real,
+    rename: async (from: string, to: string) => {
+      const code = disk.renameErrors.shift()
+      if (code !== undefined) throw Object.assign(new Error(code), { code })
+      return real.rename(from, to)
+    },
+  }
+})
 
 const platform = process.platform
 let root: string
@@ -14,6 +28,7 @@ let repoA: string
 let repoB: string
 
 beforeEach(async () => {
+  disk.renameErrors = []
   root = await mkdtemp(join(tmpdir(), 'openaflow-d1-repos-'))
   cfgDir = join(root, 'cfg', 'nested')
   file = join(cfgDir, 'config.json')
@@ -32,9 +47,14 @@ describe('addRepo rules', () => {
     expect(await loadRepos(file)).toEqual({ repos: [] })
   })
 
-  test('adds, reloads, and creates the config folder', async () => {
+  test('adds, reloads, and creates the config folder, also while a scanner holds the file', async () => {
     expect(await addRepo(file, repoA, platform)).toEqual({ path: normalizeRepoPath(repoA, platform) })
-    expect(await addRepo(file, repoB + '/', platform)).toEqual({ path: normalizeRepoPath(repoB, platform) })
+    // An error that isn't a scanner's is not tried again.
+    disk.renameErrors = ['ENOSPC']
+    await expect(addRepo(file, repoB, platform)).rejects.toThrow('ENOSPC')
+    expect(await loadRepos(file)).toEqual({ repos: [normalizeRepoPath(repoA, platform)] })
+    disk.renameErrors = ['EPERM', 'EBUSY', 'EACCES']
+    await expect(addRepo(file, repoB + '/', platform)).resolves.toEqual({ path: normalizeRepoPath(repoB, platform) })
     expect(await loadRepos(file)).toEqual({
       repos: [normalizeRepoPath(repoA, platform), normalizeRepoPath(repoB, platform)],
     })

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,20 @@ import { createToolFinder, type Hive, type ToolName, type ToolState } from './to
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>()
   return { ...real, statSync: vi.fn(real.statSync) }
+})
+
+// A rename that fails with each of these codes in turn, then works, as when a Windows scanner holds the file for a moment.
+const disk = vi.hoisted(() => ({ renameErrors: [] as string[] }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>()
+  return {
+    ...real,
+    rename: async (from: string, to: string) => {
+      const code = disk.renameErrors.shift()
+      if (code !== undefined) throw Object.assign(new Error(code), { code })
+      return real.rename(from, to)
+    },
+  }
 })
 
 const WIN = process.platform === 'win32'
@@ -62,6 +76,7 @@ const stateOf = (states: ToolState[], tool: ToolName) => states.find((s) => s.to
 const writeSettings = (value: unknown) => writeFileSync(settingsFile, typeof value === 'string' ? value : JSON.stringify(value))
 
 beforeEach(() => {
+  disk.renameErrors = []
   root = realpathSync(mkdtempSync(join(tmpdir(), 'tool-finder-')))
   pathDir = folder('on-path')
   settingsFile = join(folder('cfg'), 'tool-paths.json')
@@ -380,15 +395,6 @@ describe.runIf(WIN)('createToolFinder', () => {
     expect(stateOf(finder.states(), 'git')?.state).toBe('found')
   })
 
-  test('a save makes a missing config folder', async () => {
-    const chosen = folder('chosen')
-    plant(chosen, 'gh.exe')
-    const nested = join(root, 'not-yet', 'tool-paths.json')
-    const finder = createToolFinder({ env: envOf(), platform: 'win32', settingsFile: nested, readRegistryPath: noRegistry })
-    expect(await finder.setPath('gh', join(chosen, 'gh.exe'))).toHaveProperty('tools')
-    expect(JSON.parse(await readFile(nested, 'utf8'))).toEqual({ gh: join(chosen, 'gh.exe') })
-  })
-
   test('merges the child Path', async () => {
     const inherited = folder('inherited')
     const reg = folder('reg-entries')
@@ -418,6 +424,23 @@ describe.runIf(WIN)('createToolFinder', () => {
     expect(finder.states()).toEqual(ORDER.map((tool) => ({ tool, state: 'missing' })))
     expect(finder.path('gh')).toBeUndefined()
     expect(finder.env().Path).toBe(pathDir)
+  })
+})
+
+describe('createToolFinder on this system', () => {
+  test('a save makes a missing config folder, and works while a scanner holds the file', async () => {
+    const gh = join(folder('chosen'), WIN ? 'gh.exe' : 'gh')
+    writeFileSync(gh, '', { mode: 0o755 })
+    const nested = join(root, 'not-yet', 'tool-paths.json')
+    const finder = createToolFinder({ env: envOf(), settingsFile: nested, readRegistryPath: noRegistry })
+    disk.renameErrors = ['EPERM', 'EBUSY', 'EACCES']
+    expect(await finder.setPath('gh', gh)).toHaveProperty('tools')
+    expect(JSON.parse(await readFile(nested, 'utf8'))).toEqual({ gh })
+    // Another error isn't tried again: the file stays, with no temp file beside it.
+    disk.renameErrors = ['ENOSPC']
+    expect(await finder.setPath('gh', null)).toEqual({ error: 'settings unwritable' })
+    expect(JSON.parse(await readFile(nested, 'utf8'))).toEqual({ gh })
+    expect(readdirSync(join(root, 'not-yet'))).toEqual(['tool-paths.json'])
   })
 })
 

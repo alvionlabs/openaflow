@@ -6,6 +6,8 @@ import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp, type AppDeps, type BoardSource } from './app.ts'
 import { createBoardService } from '../board/board-service.ts'
+import { createScreenRoutes } from './routes/screen-routes.ts'
+import { createSettingsRead } from './routes/settings-routes.ts'
 import { createSessionToken } from './session-token.ts'
 import { createViewLinks } from './view-links.ts'
 import { createWebApp } from './web-app.ts'
@@ -260,7 +262,8 @@ describe('add repo route', () => {
     const res = await post(body, { ...ACTION_HEADERS, 'content-type': 'text/plain' })
     expect(res.status).toBe(415)
     const { 'content-type': _, ...noType } = ACTION_HEADERS
-    expect((await app.request('/api/repos', { method: 'POST', headers: noType, body })).status).toBe(415)
+    // As bytes: a text body with no type gets `text/plain` by itself.
+    expect((await app.request('/api/repos', { method: 'POST', headers: noType, body: new TextEncoder().encode(body) })).status).toBe(415)
   })
 
   test('413 for a body over 64 KB, and nothing is added', async () => {
@@ -373,23 +376,62 @@ describe('timeline route', () => {
 })
 
 describe('guard on every route', () => {
-  const routes: [string, string][] = [
-    ['GET', '/api/health'],
-    ['GET', '/api/board'],
-    ['GET', '/api/events'],
-    ['POST', '/api/repos'],
-    ['GET', '/api/agents/r1/a1/timeline'],
-    ['GET', '/api/nope'],
-  ]
+  let root: string
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), 'openaflow-app-guard-')))
+  })
+  afterEach(() => rm(root, { recursive: true, force: true }))
 
   test('every route refuses a foreign Host', async () => {
-    const app = fakeApp()
-    for (const [method, path] of routes) {
-      const res = await app.request(path, {
-        method,
-        headers: { ...POST_HEADERS, host: `evil.example:${API}` },
-        ...(method === 'POST' ? { body: '{}' } : {}),
-      })
+    const marker = '11111111-1111-4111-8111-111111111111'
+    await mkdir(join(root, 'screens'))
+    await writeFile(join(root, 'screens', `${marker}.txt`), 'text')
+    await writeFile(join(root, 'x.html'), 'x')
+    await writeFile(join(root, 'index.html'), '<html><head></head><body>page</body></html>')
+    const views = createViewLinks()
+    const app = createApp({
+      ports: [API, WEB],
+      token: TOKEN,
+      source: fakeSource().source,
+      addRepo: async () => ({ error: 'not a directory' }),
+      timeline: async () => TIMELINE,
+      tools: { check: async () => [], setPath: async () => ({ tools: [] }) },
+      screens: createScreenRoutes({
+        store: { list: () => [{ marker, repoPath: root, sessionId: marker, skill: 'plan', startedAt: 1, state: 'ended' }] },
+        configDir: root,
+      }),
+      settings: createSettingsRead({
+        store: { read: async () => ({ scrollback: 5000 }), change: async () => ({ scrollback: 5000 }) },
+        platform,
+        claude: () => undefined,
+        pluginDir: undefined,
+        workflowDir: () => undefined,
+      }),
+      views,
+      web: await createWebApp({ dir: root, token: TOKEN }),
+    })
+    // The status is the route's own answer to the same request from the app's Host, so only the Host can refuse it.
+    const routes: [string, string, number][] = [
+      ['GET', '/api/health', 200],
+      ['GET', '/api/board', 200],
+      ['GET', '/api/events', 200],
+      ['POST', '/api/repos', 400],
+      ['GET', '/api/agents/r1/a1/timeline', 200],
+      ['POST', '/api/view', 400],
+      ['GET', '/api/tools', 200],
+      ['GET', `/api/sessions/${marker}/screen`, 200],
+      ['GET', '/api/settings', 200],
+      ['GET', `/view/${views.idFor(root, false)}/x.html`, 200],
+      ['GET', '/', 200],
+      ['GET', '/some/page', 200],
+      ['GET', '/api/nope', 404],
+    ]
+    for (const [method, path, status] of routes) {
+      const send = (host: string) => app.request(path, { method, headers: { ...ACTION_HEADERS, host }, ...(method === 'POST' ? { body: '{}' } : {}) })
+      const own = await send(HOST.host)
+      await own.body?.cancel()
+      expect(own.status, `${method} ${path}`).toBe(status)
+      const res = await send(`evil.example:${API}`)
       expect(res.status, `${method} ${path}`).toBe(403)
       expect(await res.json()).toEqual({ error: 'forbidden host' })
       expect([...res.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([])

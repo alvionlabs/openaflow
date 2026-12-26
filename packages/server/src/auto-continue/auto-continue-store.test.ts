@@ -2,14 +2,29 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, w
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { repoPathKey } from '@openaflow/model'
 import { createAutoContinueStore } from './auto-continue-store.ts'
+
+// A rename that fails with each of these codes in turn, then works, as when a Windows scanner holds the file for a moment.
+const disk = vi.hoisted(() => ({ renameErrors: [] as string[] }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>()
+  return {
+    ...real,
+    rename: async (from: string, to: string) => {
+      const code = disk.renameErrors.shift()
+      if (code !== undefined) throw Object.assign(new Error(code), { code })
+      return real.rename(from, to)
+    },
+  }
+})
 
 let root: string
 let file: string
 
 beforeEach(async () => {
+  disk.renameErrors = []
   root = realpathSync(await mkdtemp(join(tmpdir(), 'openaflow-s1-store-')))
   file = join(root, 'cfg', 'auto-continue.json')
 })
@@ -190,15 +205,17 @@ describe('auto-continue store', () => {
     ])
   })
 
-  test('a failed write keeps the file and the toggles', async () => {
+  test('a failed write keeps the file and the toggles, and the next one works', async () => {
     const store = createAutoContinueStore({ file })
     await store.set('r1', 'alpha', true)
     const before = readFileSync(file, 'utf8')
 
+    let full = true
     const failing = createAutoContinueStore({
       file,
-      write: async () => {
-        throw new Error('disk full')
+      write: async (to, text) => {
+        if (full) throw new Error('disk full')
+        writeFileSync(to, text)
       },
     })
     await expect(failing.set('r1', 'beta', true)).rejects.toThrow('disk full')
@@ -206,9 +223,25 @@ describe('auto-continue store', () => {
     await expect(failing.saveKey('r1', 'alpha', 'k')).rejects.toThrow('disk full')
     expect(failing.list()).toEqual([{ path: 'r1', run: 'alpha' }])
     expect(readFileSync(file, 'utf8')).toBe(before)
+
+    // The same store saves again once the disk has room.
+    full = false
+    await expect(failing.set('r1', 'beta', true)).resolves.toBeUndefined()
+    expect(saved()).toEqual({ runs: [{ path: 'r1', run: 'alpha' }, { path: 'r1', run: 'beta' }] })
   })
 
-  test('a rename that fails leaves no temp file', async () => {
+  test('a rename is tried again while a scanner holds the file, and one that fails leaves no temp file', async () => {
+    const held = createAutoContinueStore({ file })
+    disk.renameErrors = ['EPERM', 'EBUSY', 'EACCES']
+    await expect(held.set('r1', 'alpha', true)).resolves.toBeUndefined()
+    expect(saved()).toEqual({ runs: [{ path: 'r1', run: 'alpha' }] })
+    // Another error isn't tried again.
+    disk.renameErrors = ['ENOSPC']
+    await expect(held.set('r1', 'beta', true)).rejects.toThrow('ENOSPC')
+    expect(saved()).toEqual({ runs: [{ path: 'r1', run: 'alpha' }] })
+    expect(readdirSync(join(root, 'cfg'))).toEqual(['auto-continue.json'])
+    rmSync(file)
+
     // A folder where the file should be: reads fail closed, and the rename over it fails.
     mkdirSync(file, { recursive: true })
     const store = createAutoContinueStore({ file })
