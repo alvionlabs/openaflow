@@ -260,7 +260,8 @@ describe('add repo route', () => {
     const res = await post(body, { ...ACTION_HEADERS, 'content-type': 'text/plain' })
     expect(res.status).toBe(415)
     const { 'content-type': _, ...noType } = ACTION_HEADERS
-    expect((await app.request('/api/repos', { method: 'POST', headers: noType, body })).status).toBe(415)
+    // As bytes: a text body with no type gets `text/plain` by itself.
+    expect((await app.request('/api/repos', { method: 'POST', headers: noType, body: new TextEncoder().encode(body) })).status).toBe(415)
   })
 
   test('413 for a body over 64 KB, and nothing is added', async () => {
