@@ -107,6 +107,16 @@ describe('the window on the screen', () => {
   })
 })
 
+// The app's own debug and DevTools ports are "any free port" to the OS. The harness picks the server's port before the
+// app starts, so a port that the OS can hand out may be taken when the server asks for it, and then no window comes.
+test("the server's port is one that the OS gives to nobody else", async () => {
+  const os = process.platform === 'linux' ? fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/).map(Number) : [49_152, 65_535]
+  await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)
+  const port = Number((launch.mock.calls[0]![0] as { env: Record<string, string> }).env.OPENAFLOW_API_PORT)
+  expect(port).toBeGreaterThan(1_023)
+  expect(port < os[0]! || port > os[1]!, `${port} is in ${os.join('-')}`).toBe(true)
+})
+
 describe('a failed launch', () => {
   test('leaves no harness folder and shows the launch error', async () => {
     await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)

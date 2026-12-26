@@ -4,7 +4,7 @@
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { connect, createServer } from 'node:net'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,7 @@ import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { killOwned, projectDirName, runningWith, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
+import { freePort } from './free-port.ts'
 import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.ts'
 
 /** The desktop package folder. */
@@ -47,16 +48,6 @@ export function packagedApp(env: NodeJS.ProcessEnv = process.env): string | unde
  * unpackaged run. Chromium and the app ignore it.
  */
 export const HARNESS_FLAG = '--openaflow-harness'
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
