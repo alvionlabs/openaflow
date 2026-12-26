@@ -94,6 +94,15 @@ export type StoredSessionState = 'starting' | 'live' | 'ended' | 'stopped'
 export type StopReason = 'terminals restarted' | 'app closed'
 
 /**
+ * What a session's newest hook lines say about its turn. `at`: when its newest line came. Turned into what it reads now
+ * by `turnNow` (session-turn.ts).
+ */
+export type SessionTurn =
+  | { state: 'working'; at: number }
+  | { state: 'asks'; at: number }
+  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number }
+
+/**
  * One session the app started in its terminal host, from the session store and its hook state file.
  * `marker` is the run marker (the host's session id); `sessionId` the id it started with.
  * `sessions`: `sessionId` first, then every other `SessionStart` session (after `/clear`), once each.
@@ -124,6 +133,10 @@ export type HostedSession = {
   scrollback?: number
   /** Claude Code refused the plugins the start loaded: the org's `disableSideloadFlags` managed setting. Only with state `ended`. */
   blocked?: 'sideload'
+  /** How the live session's turn stands. Absent: no hook line yet. */
+  turn?: SessionTurn
+  /** The plans this session named, by a pod command or a plan file, each once with its newest time, oldest first. */
+  plans?: { slug: string; at: number }[]
 }
 
 /**
