@@ -1,24 +1,12 @@
 import type { SendBlock } from '@openaflow/model'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 import { M, MERGED, MIN, NOW, planAlpha, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSendGate, hasDraft, type SendAsk } from './send-gate.ts'
 import type { HookState } from './hook-state.ts'
 import type { Key } from './terminal-channel.ts'
 
-const proved = vi.hoisted(() => ({ on: false }))
-// `STOP_LISTS_PROVED` on: a turn that ended normally reads stopped at once (session-turn.ts).
-vi.mock('@openaflow/model', async (original) => {
-  const real = await original<typeof import('@openaflow/model')>()
-  const turnNow: typeof real.turnNow = (repo, s, now) => {
-    const turn = real.turnNow(repo, s, now)
-    return proved.on && turn === 'working' && s.turn?.state === 'ended' ? 'stopped' : turn
-  }
-  return { ...real, turnNow }
-})
-
 let w: SendWorld
 afterEach(() => {
-  proved.on = false
   w?.remove()
 })
 
@@ -60,31 +48,24 @@ describe('what blocks a send', () => {
       w.hookLine(NOW - 2 * MIN, 'Stop')
     }],
   ]
-  for (const on of [false, true]) {
-    test(`each reason, with STOP_LISTS_PROVED ${on ? 'on' : 'off'}`, async () => {
-      proved.on = on
-      for (const [name, reason, change, over] of cases) {
-        w = sendWorld()
-        await w.rebuild()
-        change?.(w)
-        const answer = await createSendGate(w.deps())({ ...ASK, ...over }, { keys: w.host.keys, wordLeft: false })
-        expect(answer.reason, name).toBe(reason)
-        w.remove()
-      }
-    })
-  }
-
-  test('a stop 10 s ago waits, whatever the flag', async () => {
-    for (const on of [false, true]) {
-      proved.on = on
+  test('each reason', async () => {
+    for (const [name, reason, change, over] of cases) {
       w = sendWorld()
-      w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: 'x' })
-      w.hookLine(NOW - 10_000, 'Stop')
-      w.transcript(NOW - 10_000)
       await w.rebuild()
-      expect((await createSendGate(w.deps())(ASK)).reason).toBe('busy')
+      change?.(w)
+      const answer = await createSendGate(w.deps())({ ...ASK, ...over }, { keys: w.host.keys, wordLeft: false })
+      expect(answer.reason, name).toBe(reason)
       w.remove()
     }
+  })
+
+  test('a stop 10 s ago waits, though its turn reads stopped', async () => {
+    w = sendWorld()
+    w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: 'x' })
+    w.hookLine(NOW - 10_000, 'Stop')
+    w.transcript(NOW - 10_000)
+    await w.rebuild()
+    expect((await createSendGate(w.deps())(ASK)).reason).toBe('busy')
   })
 
   test('the first reason wins', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AgentRun, HostedSession, SessionTurn } from './board.ts'
-import { STOP_QUIET_MS, turnNow } from './session-turn.ts'
+import { turnNow } from './session-turn.ts'
 
 const T = 1_000_000
 const session = (turn?: SessionTurn, over: Partial<HostedSession> = {}): HostedSession => ({
@@ -14,20 +14,17 @@ const done: SessionTurn = { state: 'ended', why: 'done', at: T }
 describe('turnNow', () => {
   test('when a turn reads stopped', () => {
     const read = (s: HostedSession, now: number, agents: AgentRun[] = []) => turnNow({ agents }, s, now)
-    // The lists are not proved: a done turn needs 60 s with no hook line...
-    expect(read(session(done), T + STOP_QUIET_MS - 1)).toBe('working')
-    expect(read(session(done), T + STOP_QUIET_MS)).toBe('stopped')
-    // ...and no write by an agent of any session it held. Another session's agent, or one with no time, doesn't count.
-    const agents = [agent('A', T + 30_000), agent('B', T - 5), agent('Z', T + 50_000), agent('B')]
-    expect(read(session(done), T + 30_000 + STOP_QUIET_MS - 1, agents)).toBe('working')
-    expect(read(session(done), T + 30_000 + STOP_QUIET_MS, agents)).toBe('stopped')
-    // A start with no prompt yet has nothing that could still run. After a /clear, work from before it can.
+    // A done turn stops at once: a `Stop` with work left reads working (hook-state.ts), so nothing runs, whatever an
+    // agent's transcript says.
+    const agents = [agent('A', T + 30_000), agent('B')]
+    expect(read(session(done), T)).toBe('stopped')
+    expect(read(session(done), T + 30_000, agents)).toBe('stopped')
+    // So does a start, with a prompt before it or none.
     const startOf = (atStart: 'startup' | 'resume' | 'clear'): SessionTurn => ({ ...done, atStart } as SessionTurn)
     for (const atStart of ['startup', 'resume'] as const) {
       expect(read(session(startOf(atStart), { prompted: false }), T, agents), atStart).toBe('stopped')
     }
-    expect(read(session(startOf('clear')), T + STOP_QUIET_MS - 1)).toBe('working')
-    expect(read(session(startOf('clear')), T + STOP_QUIET_MS)).toBe('stopped')
+    expect(read(session(startOf('clear')), T)).toBe('stopped')
     // An error and an interrupt stop at once, also with an agent at work.
     expect(read(session({ state: 'ended', why: 'error', at: T }), T, agents)).toBe('stopped')
     expect(read(session({ state: 'ended', why: 'interrupted', at: T }), T, agents)).toBe('stopped')

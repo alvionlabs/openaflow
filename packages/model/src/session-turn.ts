@@ -4,10 +4,12 @@
 import type { BoardRepo, HostedSession } from './board.ts'
 
 /**
- * Whether a real session proved that a `Stop` line lists the background work and wake-ups that are left. Until then a
- * turn that ended normally also needs `STOP_QUIET_MS` with no activity before it reads stopped.
+ * A real session proved it on 2026-12-26, with Claude Code 2.1.358: a `Stop` line lists the background shells, the
+ * background subagents, and the wake-ups that are left, so a turn that ended normally reads stopped at once. `false` for a
+ * version that lists less: such a turn then also needs `STOP_QUIET_MS` with no activity. The send gate has its own quiet
+ * check, with both values.
  */
-export const STOP_LISTS_PROVED: boolean = false
+export const STOP_LISTS_PROVED: boolean = true
 export const STOP_QUIET_MS = 60_000
 
 export type TurnNow = 'working' | 'asks' | 'stopped'
