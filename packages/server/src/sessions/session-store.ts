@@ -307,7 +307,14 @@ export function createHookReader(dir: string, o: { readText?(file: string): Prom
 
 export type HookReader = ReturnType<typeof createHookReader>
 
-/** A stored record and its hook state as the Board's `HostedSession`. Hook events give ids only, never text. */
+/** The plans the record's sessions named, each once with its newest time, oldest first. */
+function plansOf(sessions: readonly string[], hook: HookState | undefined): NonNullable<HostedSession['plans']> {
+  const newest = new Map<string, number>()
+  for (const p of hook?.plans ?? []) if (sessions.includes(p.session)) newest.set(p.slug, Math.max(p.at, newest.get(p.slug) ?? p.at))
+  return [...newest].map(([slug, at]) => ({ slug, at })).sort((a, b) => a.at - b.at)
+}
+
+/** A stored record and its hook state as the Board's `HostedSession`. Hook events give ids, plan slugs, and times only, never text. */
 export function hostedSession(r: StoredSession, hook: HookState | undefined): HostedSession {
   const starts = (hook?.events ?? []).filter((e) => e.event === 'SessionStart' && e.session !== '')
   const sessions = [r.sessionId]
@@ -328,6 +335,9 @@ export function hostedSession(r: StoredSession, hook: HookState | undefined): Ho
   if (r.exitCode !== undefined) out.exitCode = r.exitCode
   if (r.typeYourself) out.typeYourself = true
   if (r.scrollback !== undefined) out.scrollback = r.scrollback
+  if (hook?.turn) out.turn = hook.turn
+  const plans = plansOf(sessions, hook)
+  if (plans.length > 0) out.plans = plans
   return out
 }
 
