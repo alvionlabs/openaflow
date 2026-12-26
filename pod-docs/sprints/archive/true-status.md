@@ -1,18 +1,16 @@
 # Sprint: True status
 
-_From plan: pod-docs/plans/run-from-board.md · Slug: true-status · Status: active · Generated: 2026-12-26_
-
-<!-- autopilot-run: started=2026-12-26T00:19:29-08:00 sprints=0 waves=1 -->
+_From plan: pod-docs/plans/run-from-board.md · Slug: true-status · Status: archived · Generated: 2026-12-26_
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Depends on |
 |------|-------|-------|--------|----|--------|------------|
-| 1 | P1 | Ship claude-pod v0.26.22 | true-status-P1 | — | pending | — |
-| 1 | S1 | Record and read how a session's turn ended | true-status-S1 | — | pending | — |
-| 1 | G1 | Read current pod's queue: no gates, no guesses | true-status-G1 | — | pending | — |
-| 2 | F1 | Show only runs of sessions started in OpenAFlow | true-status-F1 | — | pending | S1, G1 |
-| 3 | R1 | A stopped session makes its run need you | true-status-R1 | — | pending | S1, G1, F1 |
+| 1 | P1 | Ship claude-pod v0.26.22 | true-status-P1 | merged | done | — |
+| 1 | S1 | Record and read how a session's turn ended | true-status-S1 | merged | done | — |
+| 1 | G1 | Read current pod's queue: no gates, no guesses | true-status-G1 | merged | done | — |
+| 2 | F1 | Show only runs of sessions started in OpenAFlow | true-status-F1 | merged | done | S1, G1 |
+| 3 | R1 | A stopped session makes its run need you | true-status-R1 | merged | done | S1, G1, F1 |
 
 ## Real-session proof (orchestrator only, after the human says yes)
 
@@ -52,7 +50,7 @@ turn?: SessionTurn                      // absent: no hook line yet
 plans?: { slug: string; at: number }[]  // plans this session named, each once with its newest time
 ```
 
-- `at` is the time of the session's newest hook line. Only lines of the live session count (`liveSession`), so `/clear` starts fresh.
+- `at` is the time of the session's newest hook line. A `SessionEnd` line and the idle `Notification` don't move it, so one stop keeps one time (changed in R1: a closed terminal raised a second toast for the same stop). Only lines of the live session count (`liveSession`), so `/clear` starts fresh.
 - The newest event that says something wins. Order is by `at`, then file order, because lines can arrive out of order.
 - **working:** `UserPromptSubmit`, `PreToolUse`; also a `Stop` whose `background_tasks` or `session_crons` has an item. It stays working until a newer event.
 - **asks:** `PermissionRequest`, or `PreToolUse` of `AskUserQuestion` or `ExitPlanMode`. A later event of the same agent (`agent_id`; none is the main agent) ends it. Known limit: after an approval, it can read `asks` until that agent's next event.
@@ -219,3 +217,21 @@ export function isAppRun(repo: BoardRepo, run: string): boolean
 - **Hidden runs:** say in the wave 2 PR that runs from a normal terminal leave the board, this repo's own included. The release notes need the same line.
 - **linux-machine's 17 cases** need contract 8's records. Send it that section.
 - **Default taken here:** pod writes nothing at a safety limit. So the card says "at its limit" when autopilot's turn ended normally and no `BLOCKED`, PR, or question explains it.
+
+## Sprint summary
+
+- **Synced with merge-target:** after this sprint, in branch `run-from-board-sync`
+- **Slices shipped:** P1, S1, G1, F1, R1
+- **Queue entries:** resolved 1, deferred 11 (see the entries with `sprint: true-status` in [handoff-queue.md](../../handoff-queue.md)). For the next sprint: a run with only one app session gets no Continue and no automatic send
+- **Real-session proof:** not run, no answer from the human yet. `STOP_LISTS_PROVED` is `false`, so a normal stop shows after 60 quiet seconds
+- **Known issues:** the five in the notes are closed
+- **Slice log:**
+  - `P1`: sonnet · not checked: the Use button on screen, a real package · test-first yes · runtime: setup and the version move on a dev server · 4 NOTEs · time lost none
+  - `S1`: opus · not checked: a real `claude` session, Claude Code before 2.1.335 · test-first yes · runtime: handwritten events through the real recorder · 5 NOTEs · time lost none
+  - `G1`: opus · not checked: pressing Merge or Close in the page · test-first yes · runtime: door, failed review, halted, and question runs · 3 NOTEs · time lost none
+  - `F1`: opus · not checked: the install and update proofs · test-first yes · runtime: the mock repo with and without session records · 6 NOTEs · time lost none
+  - `R1`: opus · not checked: a real `claude` session, a real toast for a stop, the install and update proofs · test-first partly (most code came before its tests; 20 pieces checked by taking them out) · runtime: each stop card on a copy of the mock repo · 5 NOTEs · time lost none
+  - Wave 1 fix: pod v0.26.22 ships `known-issues/index.md`, so the list of empty template folders changed
+  - Wave 2 fix: a desktop test expected an automatic send for a run that Dismiss now hides
+  - No stalls
+- **Agent context at hand-back:** 1,660,520 for the engineers and 310,221 for the planner. This is each agent's final context size, not tokens billed

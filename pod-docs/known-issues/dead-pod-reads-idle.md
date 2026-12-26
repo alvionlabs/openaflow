@@ -1,7 +1,7 @@
 # A dead pod reads idle, and nothing says it died
 
 Severity: low
-Status: open · found 2026-11-03 · PR #81
+Status: fixed · found 2026-11-03 · PR #81 · fixed 2026-12-26 in plan run-from-board (PR https://github.com/alvionlabs/openaflow/pull/273): the card says that the run's Claude session has ended
 
 **Who it affects:** anyone whose autopilot session ends unexpectedly, such as a crash, with a pushed slice or an engineer in progress.
 

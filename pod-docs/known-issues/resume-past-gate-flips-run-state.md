@@ -1,7 +1,7 @@
 # A resume past an unanswered gate flips the run's state
 
 Severity: medium
-Status: open · found 2026-11-03 · PR #81
+Status: fixed · found 2026-11-03 · PR #81 · fixed 2026-12-26 in plan run-from-board (PR https://github.com/alvionlabs/openaflow/pull/264): pod writes no gates now, and a `PENDING` holds no run
 
 **Who it affects:** anyone who resumes `/pod:autopilot` without answering a `PENDING` gate.
 

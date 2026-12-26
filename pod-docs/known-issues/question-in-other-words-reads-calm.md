@@ -1,7 +1,7 @@
 # A question in other words doesn't stop a run
 
 Severity: medium
-Status: open · found 2026-11-03 · PR #81
+Status: closed · found 2026-11-03 · PR #81 · closed 2026-12-26 in plan run-from-board (PR https://github.com/alvionlabs/openaflow/pull/264): the board no longer guesses from words, and current pod goes on past a `PENDING`
 
 **Who it affects:** anyone whose plan waits on a plain question from the orchestrator.
 
