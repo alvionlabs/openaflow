@@ -1,4 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
@@ -10,7 +12,7 @@ const read = (name: string) => {
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
 }
 
-type Step = { name?: string; uses?: string; run?: string; if?: string; shell?: string; 'working-directory'?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
+type Step = { id?: string; name?: string; uses?: string; run?: string; if?: string; shell?: string; 'working-directory'?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
 type Job = { name?: string; if?: string; permissions?: unknown; 'runs-on'?: string; strategy?: { 'fail-fast'?: boolean; matrix?: Record<string, unknown> }; steps?: Step[] }
 type Workflow = { on?: Record<string, { branches?: string[] } | null>; permissions?: Record<string, string>; concurrency?: { group?: string; 'cancel-in-progress'?: boolean }; jobs?: Record<string, Job> }
 
@@ -21,7 +23,8 @@ const ci = () => parse(read('pod-ci.yml')) as Workflow
 // run it too, so never pull_request_target, no secret, and a read-only token.
 const expectTriggers = (flow: Workflow) => {
   expect(flow.on).toEqual({ pull_request: { branches: ['main'] }, push: { branches: ['main'] } })
-  expect(flow.permissions).toEqual({ contents: 'read' })
+  // pull-requests: unit's gate reads the PR's file list.
+  expect(flow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
   for (const [name, job] of Object.entries(flow.jobs ?? {})) expect(job, name).not.toHaveProperty('permissions')
   expect(read('pod-ci.yml')).not.toMatch(/secrets\./)
   expect(flow.concurrency).toEqual({ group: 'pod-ci-${{ github.ref }}', 'cancel-in-progress': true })
@@ -73,10 +76,26 @@ describe('pod-ci.yml', () => {
     expect(job?.['runs-on']).toBe('${{ matrix.os }}')
     expect(job?.strategy?.['fail-fast']).toBe(false)
     expect(job?.strategy?.matrix?.os).toEqual(['windows-latest', 'ubuntu-latest'])
-    const steps = job?.steps ?? []
+    const [gate, ...steps] = job?.steps ?? []
+    expect(gate?.id).toBe('gate')
+    expect(gate?.if).toBeUndefined()
     // Only pnpm verify: no display, no Electron binary, no sysctl.
     expect(steps.filter((s) => s.run !== undefined).map((s) => s.run)).toEqual(['pnpm install --frozen-lockfile', 'pnpm verify'])
-    expect(steps.filter((s) => s.if !== undefined)).toEqual([])
+    // Every later step waits for the gate, and runs when the gate gives no answer.
+    for (const s of steps) expect(s.if, s.uses ?? s.run).toBe("steps.gate.outputs.skip != 'true'")
+  })
+
+  test('the gate takes event values through env only', () => {
+    const gate = ci().jobs?.unit?.steps?.find((s) => s.id === 'gate')
+    expect(gate?.shell).toBe('bash')
+    expect(gate?.run).not.toContain('${{')
+    expect(gate?.env).toEqual({
+      GH_TOKEN: '${{ github.token }}',
+      EVENT: '${{ github.event_name }}',
+      REPO: '${{ github.repository }}',
+      PR: '${{ github.event.pull_request.number }}',
+      CHANGED: '${{ github.event.pull_request.changed_files }}',
+    })
   })
 
   test('the jobs are unit and the two halves of e2e', () => {
@@ -148,5 +167,67 @@ describe('pod-ci.yml', () => {
     for (const s of steps.filter(isPackaged)) expect(s.env?.OPENAFLOW_PACKAGED_APP).toBe('${{ github.workspace }}/${{ matrix.app }}')
     const include = (jobs?.['e2e-2']?.strategy?.matrix?.include ?? []) as { app: string }[]
     expect(include.map((m) => m.app)).toEqual(['packages/desktop/release/win-unpacked/OpenAFlow.exe', 'packages/desktop/release/linux-unpacked/openaflow'])
+  })
+})
+
+// unit always starts, because the ruleset on main requires both unit checks (pod-docs/decisions/ci.md, Decision 7).
+// The gate alone decides whether it tests. Its script runs here as GitHub runs it, with a fake gh that applies the
+// script's own --jq with jq. Git Bash by its full path: a bare `bash` on Windows can be WSL's.
+const BASH = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe') : 'bash'
+const hasJq = spawnSync(BASH, ['-c', 'command -v jq'], { windowsHide: true }).status === 0
+const FAKE_GH = `gh() {
+  printf '%s\\n' "$@" > args
+  jq -r "\${@: -1}" files.json | tr -d '\\r'
+  # A failed call has printed the pages before the failure.
+  [ -z "$GH_FAIL" ]
+}
+`
+
+type PrFile = { filename: string; previous_filename?: string }
+const runGate = (files: PrFile[], o: { event?: string; changed?: number; fail?: boolean } = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-gate-'))
+  try {
+    const script = ci().jobs?.unit?.steps?.find((s) => s.id === 'gate')?.run ?? ''
+    writeFileSync(join(dir, 'gate.sh'), FAKE_GH + script)
+    writeFileSync(join(dir, 'files.json'), JSON.stringify(files))
+    writeFileSync(join(dir, 'output'), '')
+    const env = { ...process.env, EVENT: o.event ?? 'pull_request', REPO: 'o/r', PR: '7', CHANGED: String(o.changed ?? files.length), GH_FAIL: o.fail ? '1' : '', GITHUB_OUTPUT: join(dir, 'output') }
+    const done = spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', 'gate.sh'], { cwd: dir, env, encoding: 'utf8', windowsHide: true })
+    expect(done.status, done.stderr).toBe(0)
+    return {
+      skip: readFileSync(join(dir, 'output'), 'utf8').includes('skip=true'),
+      log: done.stdout,
+      args: existsSync(join(dir, 'args')) ? readFileSync(join(dir, 'args'), 'utf8') : '',
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// A machine without jq skips this; CI has it, so there it never skips.
+describe.skipIf(!hasJq && !process.env.CI)('the docs-only gate of unit', () => {
+  const DOCS = [{ filename: 'pod-docs/decisions.md' }, { filename: 'pod-docs/ideas/a b.md' }]
+
+  test('skips a PR that changes only pod-docs/, and says so', () => {
+    const { skip, log, args } = runGate(DOCS)
+    expect(skip).toBe(true)
+    expect(log).toContain('Tests skipped')
+    // Every page of this PR's files.
+    expect(args.split('\n')).toEqual(expect.arrayContaining(['api', '--paginate', 'repos/o/r/pulls/7/files?per_page=100']))
+  })
+
+  test.each<[string, PrFile[], Parameters<typeof runGate>[1]?]>([
+    ['docs and code', [...DOCS, { filename: 'packages/web/src/main.tsx' }]],
+    ['a fixture with pod-docs/ in its path', [{ filename: 'packages/model/fixtures/x/pod-docs/a.md' }]],
+    ['a rename out of pod-docs/', [{ filename: 'README.md', previous_filename: 'pod-docs/a.md' }]],
+    ['a rename into pod-docs/', [{ filename: 'pod-docs/a.md', previous_filename: 'README.md' }]],
+    ['a move from pod-docs/ into a fixture', [{ filename: 'packages/model/fixtures/x/pod-docs/a.md', previous_filename: 'pod-docs/a.md' }]],
+    ['an API error', DOCS, { fail: true }],
+    ['fewer files read than the PR changes', DOCS, { changed: 3001 }],
+    ['more files read than the PR changes', [...DOCS, { filename: 'package.json' }], { changed: 2 }],
+    ['an empty list', [], { changed: 0 }],
+    ['a push', DOCS, { event: 'push' }],
+  ])('runs the tests for %s', (_, files, options) => {
+    expect(runGate(files, options).skip).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 # CI: what runs, when, and why
 
-_Owner: the human · Last changed: 2026-12-23 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human), and [decisions.md, 2026-12-23](../decisions.md#2026-12-23--unit-runs-on-prs-into-main-human)_
+_Owner: the human · Last changed: 2026-12-26 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--unit-runs-on-prs-into-main-human), and [decisions.md, 2026-12-26](../decisions.md#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human)_
 
 This file holds every CI decision in full, with the evidence. `decisions.md` keeps a short entry for each, linked here. Read this file before you propose a change to `.github/workflows/pod-ci.yml`.
 
@@ -12,11 +12,12 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Runs on | A PR into `main`, and a push to `main` (Decision 6) |
 | Doesn't run on | A PR into any other branch, such as a wave PR, and a push to any other branch |
 | Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only |
-| Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest` |
+| Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest`. When the PR changes only `pod-docs/`, both jobs skip the tests and pass (Decision 7) |
+| Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass |
 | Jobs on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
 | Time | On a PR, about as long as `unit` on Windows: 208 to 278 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
 | Cost | Free: the repo is public |
-| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub |
+| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub, and tests unless the PR changes only `pod-docs/` |
 | When `main` is red | Fix it before the next merge |
 | Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run of a push to `main` succeeded. A PR's run never counts |
 
@@ -91,6 +92,8 @@ _Partly replaced on 2026-11-22 by Decision 4: CI no longer runs on a push to `po
 - `unit` and `e2e` are the words most similar projects use: Hyper ("Run Unit Tests", "Run E2E Tests"), GitHub Desktop (`E2E Smoke`), and VS Code (`Electron-Unit`, `Agent-Host-E2E`). Anyone who reads the checks knows them.
 - `e2e` fits: the job drives the whole real app, from the window to the processes it ends.
 - The cost is small: no branch protection or ruleset requires these check names (the one ruleset, `protected`, is disabled and lists no checks). Only `pod-ci.yml`, `ci-workflow.test.ts` (which pins both names), and the docs that name the jobs change.
+
+_Note of 2026-12-26: the "disabled" line above is out of date. The ruleset `protected` is now active and requires the two `unit` checks (Decision 7)._
 
 **Accepted:** `unit` also runs the type check and the build. They are short steps around the unit tests, and the job's step names in the log show them.
 
@@ -174,6 +177,8 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 
 ## Decision 6 — `unit` runs on PRs into `main` (2026-12-23, human)
 
+_Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only `pod-docs/`, `unit` skips the tests._
+
 **Decision:**
 - A PR into `main` runs `unit` on Windows and Linux. A new push cancels that PR's older run.
 - A push to `main` runs everything, as in Decision 5.
@@ -196,6 +201,37 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 |---|---|
 | Nothing on PRs (Decision 5) | No one on GitHub confirms that the tests ran, and Linux breaks show only after the merge |
 | Everything on PRs | The desktop tests add most of the wait |
+
+## Decision 7 — a PR that changes only `pod-docs/` skips the tests (2026-12-26, human)
+
+**Decision:**
+- `unit (<os>)` starts on every PR into `main`, under the same name. Its first step, the gate, reads the PR's file list from the API. When every file is in `pod-docs/`, the job skips every later step, prints that it did, and passes.
+- A PR that changes any other file is tested, also when it changes `pod-docs/` too. The gate reads the whole PR, not the last push.
+- The gate skips only when it is sure. The tests run on a push, on an API error, or when the number of files read differs from the PR's `changed_files` (the API stops at 3,000 files). A rename counts both its names.
+- A push to `main` runs every job, because `release.yml` needs the run of its commit.
+- Docs outside `pod-docs/` are still tested. Tests read `README.md`, `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `docs/design/preview.html`, and `LICENSE`.
+- The workflow has `pull-requests: read`, to read the file list.
+
+**Why:** PRs that only picked a look in `pod-docs/` (#262 and #265) waited 157 to 241 s for `unit (windows-latest)`, and changed nothing that the app runs.
+
+**Accepted:**
+- One test reads part of `pod-docs/`: `brand.test.ts` looks for the app's old name in `codebase-structure.md`, `features.md`, `known-issues/`, `ideas/`, and `feature-details/`. A docs-only PR that writes the old name there passes, and only the push to `main` then fails.
+- A docs-only PR still waits for a runner to start on both systems.
+- The gate is logic in the workflow. A script in the repo would need a checkout first. `ci-workflow.test.ts` runs the gate's script with a fake `gh`.
+
+**For autopilot:** a PR into `main` that changes only `pod-docs/` has both `unit` checks, green in seconds. Wait for them, as for any PR.
+
+**Rejected:**
+
+| Option | Why not |
+|---|---|
+| `paths-ignore` on the `pull_request` trigger | The ruleset `protected` is active and requires both `unit` checks. A workflow that doesn't start never reports them, so the PR could never merge |
+| An `if` on the whole job | A skipped matrix job reports one check named `unit (${{ matrix.os }})`, not the two required names |
+| Remove the two required checks from the ruleset | A PR with code could then merge without a green `unit` |
+| Split the Windows tests over two machines | It hides the slow tests and doesn't solve the root cause |
+| Run Windows only after the merge | A Windows break then shows only on `main`, also for code changes |
+| Skip only the `pod-docs/` paths that no test reads | `ideas/` is one of the read paths, so #262 and #265 would still be tested |
+| Skip every `**/*.md` | `packages/model/fixtures/` holds `.md` test data, and a shipped workflow file can be Markdown |
 
 ## Evidence: our runs
 
@@ -250,6 +286,7 @@ The common words are **unit** for the fast layer and **e2e**, **smoke**, or **in
 
 Re-open these decisions only if one of these happens:
 - A macOS build ships. Then add macOS to both jobs.
+- A test or a build step starts to read more of `pod-docs/`.
 - CI minutes stop being free.
 - `main` is red so often, or for so long, that it blocks other work or a release.
 - A bug that only the `e2e` jobs catch costs more to fix after the merge than the wait that they would add to each PR.
@@ -268,3 +305,4 @@ Re-open these decisions only if one of these happens:
 - 2026-12-23 — The two flaky desktop tests of the trial runs are fixed, and the order rule for `real-terminal-tab` is gone (task `flaky-desktop-tests`).
 - 2026-12-23 — Decision 6: a PR into `main` runs `unit`; `e2e` stays on `main` (task `ci-pr-checks`).
 - 2026-12-23 — The packaged `real-resume` run is one test, `resume args` (task `fewer-desktop-tests`). `real-frame-links` takes about 11 s less on Linux. No file moved. The package step took 46 s and 73 s on Windows in two runs on `main` (51415271707 and 51281313570). With the shorter tests, half 2 is about 42 s shorter than half 1 for the first and 10 s for the second (an estimate). A move would save about 5 s. Look again after a few runs on `main`.
+- 2026-12-26 — Decision 7: a PR that changes only `pod-docs/` skips the tests in `unit` (task `ci-skip-docs`).

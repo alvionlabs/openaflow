@@ -109,6 +109,7 @@ flowchart LR
 - A Terminal focus request must never outlive its moment: a request left pending fires later, when a replay brings the host back or another run's live terminal shows, and sends your keys to Claude. Don't clear it on every run change either: the ⋯ New session changes the hash before the screen shows the row, so `focusRun` reads the hash at request time.
 - In `TerminalTab.tsx`, the stop bar and the terminal view are siblings: never give them the same key. With one key (the marker), Resume's move to a new marker left the old bar on the page, stuck on "Resuming…", with no warning in a production build. `real-terminal-tab` › ended and dismissed checks the bar leaves after Resume.
 - An element can't query itself. `main` is the `@container/main`, so its own padding reads `@container/app`. A dialog renders outside both, so a `/main` or `/app` class never applies in it.
+- **`NO_COLOR` alone doesn't make `gh`'s output plain.** `CLICOLOR_FORCE=1` in your environment beats it, and colored JSON reads as no PR. `createExec` sets `CLICOLOR_FORCE=0` over your value.
 
 ## History
 
@@ -231,3 +232,4 @@ flowchart LR
 - 2026-12-24 · task component-names · split, nothing on screen changed: `SidebarCard` (from `RunsList`), `ProgressStrip` (from `RunHeader`), and, from `RunsScreen`, `MainColumn`, `Notice`, `useRemovalConfirm` (Remove repo and Forget with their one confirm dialog), and `useOpenTab` (the open tab and the terminal focus request).
 - 2026-12-24 · task run-flow-canvas · changed: the run flow is a view-only canvas (`FlowCanvas`, React Flow) with a dot grid and a zoom bar, at most 400 px high, so a long run no longer pushes the Next step card off the window. It opens on the current step when the whole flow would be too small to read, and follows it. Stages are 188 px wide at every page width (they grew from 152 to 208 px). · [decision](../decisions.md#2026-12-24--the-run-flow-is-a-canvas-with-react-flow-human)
 - 2026-12-25 · task run-flow-canvas · changed: the canvas is 400 px high for every run, not as high as its flow, and a handle on its bottom edge resizes it from 300 to 600 px. The height is kept per browser. · [decision](../decisions.md#2026-12-24--the-run-flow-is-a-canvas-with-react-flow-human)
+- 2026-12-26 · task gh-forced-color · fixed: with `CLICOLOR_FORCE=1` in your environment, `gh` colored its JSON and the app read no PR states.
