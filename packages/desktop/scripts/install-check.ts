@@ -158,7 +158,7 @@ export function createRealConfigReader(dir: string): () => { files: string[] | n
 }
 
 /** The folder an installed app with no temp env would use. */
-const realConfigDir = () => dirname(configPath({ APPDATA: process.env.APPDATA }, 'win32', homedir()))
+const realConfigDir = () => dirname(configPath({ APPDATA: process.env.APPDATA }, 'win32', homedir(), 'release'))
 const updaterCacheDir = () => join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), UPDATER_CACHE_DIR)
 const startMenuDir = () => join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs')
 let readRealConfig: ReturnType<typeof createRealConfigReader> | undefined

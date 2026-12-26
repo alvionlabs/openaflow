@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createServer, Server } from 'node:net'
@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { repoPathKey } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest'
+import type { Channel } from './settings/channel.ts'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
 import { readSessionToken } from './http/session-token.ts'
@@ -188,12 +189,12 @@ const envFor = (over: Record<string, string> = {}): Record<string, string> => ({
   ...over,
 })
 
-/** Starts a server with a fake exit, and keeps it for teardown. The managed settings file is a temp one, never the machine's. */
-const start = async (env: Record<string, string>, production?: Production, terminals?: ParentChannel) => {
+/** Starts a server with a fake exit, and keeps it for teardown. It is the release's unless `channel` says another. The managed settings file is a temp one, never the machine's. */
+const start = async (env: Record<string, string>, production?: Production, terminals?: ParentChannel, channel: Channel = 'release') => {
   let exit = (_code: number) => {}
   const exited = new Promise<number>((resolve) => (exit = resolve))
   const managedSettings = join(tmp, 'managed-settings.json')
-  const started = await startServer(env, { exit: (code) => exit(code), managedSettings, ...(production ? { production } : {}), ...(terminals ? { terminals } : {}) })
+  const started = await startServer(env, { channel, exit: (code) => exit(code), managedSettings, ...(production ? { production } : {}), ...(terminals ? { terminals } : {}) })
   const entry = { started, exited }
   running.push(entry)
   return entry
@@ -1004,7 +1005,8 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
   }
 
   /** A production server on the given env as it is: startProduction would put OPENAFLOW_CONFIG_DIR back. */
-  const startOwn = async (env: Record<string, string>) => start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir })
+  const startOwn = async (env: Record<string, string>, channel: Channel = 'release') =>
+    start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, undefined, channel)
 
   const repoNames = async (port: number) => {
     const { text } = await send(port, '/api/board')
@@ -1021,16 +1023,47 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     expect(spies.autoStarts).toBe(1)
     expect(existsSync(join(oldDir(), 'auto-continue-owner.json'))).toBe(true)
     expect(logs.filter((l) => l.includes(oldDir()) && l.includes(newDir()))).toHaveLength(1)
-  })
-
-  test('the copy runs before the dev token file is written', async () => {
-    await writeOld()
-    const api = await freePort()
-    const { started } = await start(ownEnv({ OPENAFLOW_API_PORT: String(api), OPENAFLOW_WEB_PORT: String(await freePort()) }))
-    expect(await repoNames(started.port)).toEqual(['repo:registered'])
-    expect(existsSync(join(newDir(), 'session-token'))).toBe(true)
     // The board asks gh in the repo's folder: a real gh there could still hold it at teardown.
     expect(spies.ghCwds).toContain(join(tmp, 'repo'))
+  })
+
+  /** Every file under the folder, with its text and its time. */
+  const contentOf = (dir: string) =>
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name))
+      .sort()
+      .map((file) => [file, readFileSync(file, 'utf8'), statSync(file).mtimeMs])
+
+  test('Dev and Nightly open only their own data, and leave the release\'s and the old folder as they are', async () => {
+    const repo = await writeOld()
+    await mkdir(newDir(), { recursive: true })
+    await writeFile(join(newDir(), 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    await writeFile(join(newDir(), 'session-token'), 'the release token')
+    // The default claims folder, in a temp folder of the test: a real run holds a claim there.
+    const temp = join(tmp, 'os-temp')
+    const claimed = join(tmp, 'claimed')
+    await mkdir(join(claimed, 'pod-docs'), { recursive: true })
+    await writeFile(join(claimed, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await mkdir(join(temp, 'pod-ports'), { recursive: true })
+    await writeFile(join(temp, 'pod-ports', '3100'), `${claimed} task-x\n`)
+    const before = [contentOf(oldDir()), contentOf(newDir())]
+    const { OPENAFLOW_PORTS_DIR: _ports, ...env } = ownEnv()
+    for (const name of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(name, temp)
+    try {
+      const dev = await startOwn(env, 'dev')
+      expect(await repoNames(dev.started.port)).toEqual([])
+      const nightly = await startOwn(env, 'nightly')
+      expect(await repoNames(nightly.started.port)).toEqual(['claimed:claim'])
+      // `pnpm dev`: its token file is in Dev's folder, where the Vite page looks for it.
+      await start({ ...env, OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_WEB_PORT: String(await freePort()) }, undefined, undefined, 'dev')
+      expect(readSessionToken(liveConfigDir(env, process.platform, tmp, 'dev'))).toHaveLength(43)
+      await stopAll()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect([contentOf(oldDir()), contentOf(newDir())]).toEqual(before)
+    expect(readdirSync(base()).sort()).toEqual(['openaflow-server', 'openaflow-server-dev', 'openaflow-server-nightly', 'pod-board'])
   })
 
   test('an existing new folder is never overwritten', async () => {
@@ -1103,7 +1136,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     spies.copyFails = undefined
     const b = await startOwn(ownEnv())
     expect(existsSync(newDir())).toBe(false)
-    expect(liveConfigDir(ownEnv(), process.platform, tmp)).toBe(oldDir())
+    expect(liveConfigDir(ownEnv(), process.platform, tmp, 'release')).toBe(oldDir())
     const inUse = logs.filter((l) => l.includes('in use'))
     expect(inUse).toHaveLength(1)
     expect(inUse[0]).toContain(oldDir())
@@ -1124,25 +1157,6 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     const c = await startOwn(ownEnv())
     expect((await repoNames(c.started.port)).sort()).toEqual(['repo:registered', 'second:registered'])
     expect(existsSync(join(newDir(), 'config.json'))).toBe(true)
-  })
-
-  test('dev: after a failed copy the token file is in the old folder, where the dev page looks for it', async () => {
-    await writeOld()
-    spies.copyFails = togglesUnreadable
-    const { started } = await start(ownEnv({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_WEB_PORT: String(await freePort()) }))
-    expect(await repoNames(started.port)).toEqual(['repo:registered'])
-    expect(liveConfigDir(ownEnv(), process.platform, tmp)).toBe(oldDir())
-    expect(readSessionToken(liveConfigDir(ownEnv(), process.platform, tmp))).toHaveLength(43)
-    expect(existsSync(newDir())).toBe(false)
-  })
-
-  test('dev: after a copy the token file is in the new folder, where the dev page looks for it', async () => {
-    await writeOld()
-    await start(ownEnv({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_WEB_PORT: String(await freePort()) }))
-    // A copy that didn't happen says why here, with its error code.
-    expect(logs.filter((l) => /could not copy|in use|skipped/.test(l))).toEqual([])
-    expect(liveConfigDir(ownEnv(), process.platform, tmp)).toBe(newDir())
-    expect(readSessionToken(newDir())).toHaveLength(43)
   })
 
   test('a set OPENAFLOW_CONFIG_DIR never copies from the folder the server would pick', async () => {

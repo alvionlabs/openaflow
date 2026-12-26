@@ -49,7 +49,7 @@ pnpm start
 ```
 
 This serves the web app and the API on one port, on `127.0.0.1` only:
-`http://127.0.0.1:47800`. If that port is busy, the server takes a free one for
+`http://127.0.0.1:47802`. If that port is busy, the server takes a free one for
 this launch and logs it. The log line `openaflow API listening on
 http://127.0.0.1:<port>` shows the port in use. With no build, `pnpm start`
 fails with Node's own error.
@@ -60,7 +60,7 @@ stops with an error. `OPENAFLOW_WEB_PORT` has no effect in production.
 The build is in `packages/server/dist/app`: `server.mjs`, with every dependency
 inside, and `web/`. You can move that folder anywhere and run `node server.mjs`.
 
-The server reads its options from `OPENAFLOW_*` environment variables. The list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). To keep a dev run off your real config, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders, as `AGENTS.md` shows.
+The server reads its options from `OPENAFLOW_*` environment variables. The list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). A run from source is OpenAFlow Dev: it has its own config folder, `openaflow-server-dev`, and never opens the data of an installed OpenAFlow. For a test with empty data, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders.
 
 ## Verify
 

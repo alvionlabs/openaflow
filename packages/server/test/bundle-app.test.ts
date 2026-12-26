@@ -187,7 +187,7 @@ describe('the bundle, run alone', () => {
   })
 
   /** Copies the build out of the repo and starts it from another folder, with only its own temp settings. */
-  const spawnCopy = async (prepare?: (appDir: string) => void, o: { ipc?: boolean } = {}) => {
+  const spawnCopy = async (prepare?: (appDir: string) => void, o: { ipc?: boolean; args?: string[]; env?: NodeJS.ProcessEnv } = {}) => {
     expect(existsSync(join(builtDir, 'server.mjs'))).toBe(true)
     const appDir = join(tmp, 'app')
     cpSync(builtDir, appDir, { recursive: true })
@@ -213,9 +213,10 @@ describe('the bundle, run alone', () => {
       OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
       OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
       OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
+      ...o.env,
     })
     const stdio = o.ipc ? (['ignore', 'pipe', 'pipe', 'ipc'] as const) : (['ignore', 'pipe', 'pipe'] as const)
-    const c = spawn(process.execPath, [join(appDir, 'server.mjs')], { cwd, env, stdio: [...stdio], windowsHide: true })
+    const c = spawn(process.execPath, [join(appDir, 'server.mjs'), ...(o.args ?? [])], { cwd, env, stdio: [...stdio], windowsHide: true })
     child = c
     let text = ''
     c.stdout!.on('data', (d) => (text += String(d)))
@@ -226,7 +227,7 @@ describe('the bundle, run alone', () => {
   }
 
   /** Starts a copy and resolves once it logs its listening line. With `ipc`, a parent link, as the desktop's. */
-  const runCopy = async (o: { ipc?: boolean } = {}) => {
+  const runCopy = async (o: { ipc?: boolean; args?: string[]; env?: NodeJS.ProcessEnv } = {}) => {
     const run = await spawnCopy(undefined, o)
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`no listening line in ${BOOT_MS} ms:\n${run.out()}`)), BOOT_MS)
@@ -244,6 +245,21 @@ describe('the bundle, run alone', () => {
     })
     return run
   }
+
+  // The human runs Dev from a terminal inside Nightly, so an env var that named the version would reach Dev.
+  test('the version comes from the arguments, never from env: `pnpm start` is Dev, whatever it inherits', async () => {
+    const home = join(tmp, 'home')
+    const own = { OPENAFLOW_CONFIG_DIR: '', APPDATA: home, XDG_CONFIG_HOME: home, HOME: home }
+    const dev = await runCopy({ env: { ...own, OPENAFLOW_CHANNEL: 'nightly', CHANNEL: 'nightly' } })
+    const folder = (name: string) => join(process.platform === 'darwin' ? join(home, 'Library', 'Application Support') : home, name, 'config.json')
+    await expect.poll(dev.out).toContain(`openaflow config: ${folder('openaflow-server-dev')}`)
+    dev.c.kill()
+    await exitOf(dev.c)
+    await removeWithRetry(tmp)
+    mkdirSync(tmp)
+    const nightly = await runCopy({ args: ['--channel=nightly'], env: { ...own, OPENAFLOW_CHANNEL: 'dev', CHANNEL: 'dev' } })
+    await expect.poll(nightly.out).toContain(`openaflow config: ${folder('openaflow-server-nightly')}`)
+  }, RUN_MS)
 
   const tokenOf = async (base: string) => {
     const token = META.exec(await (await fetch(`${base}/`)).text())?.[1]

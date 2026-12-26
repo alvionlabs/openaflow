@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { appImageName, buildConfig, builderOptions, checkVersion, EXE_NAME, LINUX_UPDATE_FILE, packageTarget, parsePackageArgs, requireWorkflowDist, UPDATER_CACHE_DIR } from './build-config.ts'
 import { hooksPluginDir, workflowsRoot } from '../src/terminal/pty-host-launch.ts'
-import { CONFIG_DIR_NAME } from '@openaflow/server/link'
+import { CHANNELS } from '@openaflow/server/link'
 import { APP_ID, APP_NAME } from '../src/app/shell-config.ts'
 import { RELEASES_URL } from '../src/updates/update-sequence.ts'
 
@@ -40,8 +40,8 @@ describe('electron-builder config', () => {
     // NSIS's `--delete-app-data` removes %APPDATA%\<this name> and %APPDATA%\<product name>. Windows folder names
     // ignore case.
     const name = config().extraMetadata?.name as string
-    expect(name.toLowerCase()).not.toBe(CONFIG_DIR_NAME.toLowerCase())
-    expect(APP_NAME.toLowerCase()).not.toBe(CONFIG_DIR_NAME.toLowerCase())
+    expect(name.toLowerCase()).not.toBe(CHANNELS.release.configDirName.toLowerCase())
+    expect(APP_NAME.toLowerCase()).not.toBe(CHANNELS.release.configDirName.toLowerCase())
     expect(name).not.toMatch(/[@/\s]/)
     expect(UPDATER_CACHE_DIR).toBe(`${name}-updater`)
   })
