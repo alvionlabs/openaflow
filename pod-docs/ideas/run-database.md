@@ -1,0 +1,82 @@
+# Idea: A database for runs, fed by reported facts
+
+Status: parked
+
+## The idea
+The app gets a SQLite database on the user's machine. It holds each run's current state and its history. Pod and Claude Code report facts to it, so the app no longer works out a run's state from sentences.
+
+The database alone doesn't make the status right: it would store the same guesses. The two parts belong together.
+
+## Why now
+The human, 2026-12-26: "the more features we built into this, I feel like text from docs and signal from terminals are not reliable enough, and I feel like we need a database", and "with a database, we can check the history of our run".
+
+What the code shows:
+- **No record of a run.** The app rebuilds each run from plan tables, queue sentences, agent prompts, file times, and PRs. Which session belongs to which run is worked out too (`joinedRun`, on `true-status-F1`).
+- **The cost.** The history of the run rules in `packages/model` has more than 30 fixes for a wrong status. The board test on PR #260 found four more cases.
+- **Separate files.** Repos, sessions, auto-continue, actions, settings, and hook events each have their own file, and most have their own safe-save code. No change can cover two of them at once.
+- **More to remember.** Which workflow the user trusts, which instructions a session used, and what the app sent to Claude.
+
+## What reports the facts
+
+| Source | Trust | Use |
+|---|---|---|
+| Claude Code hooks | high: code sends them | a turn ended, an agent started or finished, a question is open |
+| GitHub | high | PR state |
+| A report command that the workflow calls | medium: Claude can forget it | a wave handed back, with its PR and reason; a sprint done; a safety limit reached |
+| Time ("quiet for 60 minutes") | low | only as a last resort |
+| Sentences in Markdown | lowest | no longer decide the state |
+
+- The report command takes fixed values, never a sentence. For example: `openaflow report wave-handed-back --plan meals --wave 2 --pr 41 --reason check-failed`.
+- It appends one line to the same folder as the hooks, so it works while the app is closed. Only the server reads that folder and writes the database.
+- A fact is missing → the app says "unknown". It doesn't guess.
+
+## What goes where
+
+| Stays | Moves to the database |
+|---|---|
+| Plans, sprints, decisions, and the queue: Markdown in the repo, shared with Git, and pod reads them to resume | Each run: its state, wave, PR, and sessions |
+| Workflow instructions: files that the user edits | Events: what happened, and when |
+| PR state: GitHub is the truth | The last PR state that the app saw |
+| Claude's transcripts: Claude Code owns them | Sent commands, auto-continue, trusted workflows, and the instruction version of each session |
+
+The database holds no prompt text, no tool input or output, and no secrets, as the board does today.
+
+## A run in the database
+- **One row per run,** with its current state. Several runs can be active, and a new run never replaces an old one.
+- **A list of events per run:** started, wave handed back, merged, stopped, resumed, finished. Tool calls aren't stored.
+
+## Size, and what is kept
+Measured on 39 past pod sessions: 22,072 tool calls. At about 150 bytes per event, and three events per tool call, all of them would take about 10 MB. The largest session would take about 1 MB. The transcripts of the same sessions take 539 MB.
+
+| Data | Kept |
+|---|---|
+| Run summary: name, dates, PRs, time, tokens, result (about 1 KB) | always |
+| Event list | 30 days after the run finishes |
+| Raw hook files, up to 64 KB per event | until the database has read them and the session is over |
+
+The human agreed with these times on 2026-12-26. A **Delete history** button in Settings can come later.
+
+## Which SQLite
+`node:sqlite`, which is built into Node, so there is no new dependency. Tested in Electron 45.2.1 (Node 24.22.1) on Linux: it works, and 100,000 inserts in one transaction took about 0.1 seconds. The Node 26 docs call it a release candidate, so one small module wraps it. Not tested: Windows, and the packaged app.
+
+## When
+After plan `run-from-board`, and before step 3 of [workflows-in-openaflow](workflows-in-openaflow.md). The hook work of that plan becomes the first source of facts. Step 3 is the first step that needs the database, for trusted workflows and instruction versions. There is no release yet, so no user data has to move.
+
+## Not chosen
+- **Only an event log** (the first proposal, 2026-12-25). It has no safe update of the current state, and each question reads the whole log again.
+- **Plans and sprints in the database.** Git can't merge them, a team can't share them, and pod couldn't read them to resume.
+- **Remove a run's data when it finishes.** The size doesn't need it, and the history and the cause of a wrong status would be lost.
+
+## Open questions
+1. **Who adds the report calls to pod?** The app's copy step can add them to its copy, or pod can have them itself ([claude-pod issue 212](https://github.com/iamphduc/claude-pod/issues/212) asks for a similar record). If the copy step adds them, a change in pod's text can break it.
+2. **How does the command reach Claude's shell on Windows, Linux, and macOS?** A plugin's `bin/` folder is one option. Not tested.
+3. **When does a run start?** With **New session**, or once a plan exists? One run can use several sessions, and one session can start several runs.
+4. **Two servers on one config folder** (dev and production): which one reads the hook folder?
+5. **What if a report and the Markdown disagree?** The proposal: the report wins for what is happening now, and the Markdown wins for what is planned.
+6. **What if the database is damaged or deleted?** The app must still start. What can it rebuild, and what is lost?
+
+## Why it's on hold
+It waits for plan `run-from-board`, and for a challenge of this proposal.
+
+## What would make it worth building
+The human wants it (2026-12-26). Plan it when `run-from-board` is done.

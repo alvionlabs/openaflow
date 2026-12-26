@@ -10,7 +10,7 @@ The user clicks a step in the run flow, reads its instructions, and changes them
 2. **Read.** A click on a step opens its instructions, from the shipped files. The look is [picked](../decisions.md#2026-12-25--the-step-panel-read-a-steps-instructions-beside-the-run-flow-human).
 3. **Copy.** The app copies pod into `.openaflow/`, with the on/off switch ([picked](../decisions.md#2026-12-26--the-workflow-onoff-switch-the-app-asks-on-the-next-step-card-human)). It also keeps pod's original text, which the edit mode compares with.
 4. **Edit.** The edit mode, with a frozen copy per session. The look is [picked](../decisions.md#2026-12-26--the-edit-mode-simple-markdown-with-a-bar-for-unsaved-changes-human).
-5. **Status events.** The rest of them. The session-stopped signal is in step 1.
+5. **Status events.** They grew into [run-database](run-database.md): reported facts, stored in a database. The human wants it before step 3. The session-stopped signal is in step 1.
 
 ## Step 1: who does what
 
