@@ -1,13 +1,12 @@
-// The auto-continue switch in the run bar, and the Continue and Go buttons in the Reply panel.
-// Two pure reducers with small drivers, like merge-flow.ts and answer-flow.ts. Each request is
-// sent only on a press, and each reply carries the number of the request it answers, so an
-// older one is dropped. The switch only ever posts auto-continue; only a press of Go sends go.
+// The auto-continue switch in the run bar, and the button that moves a stopped run on: Continue, Go, Resume autopilot, or
+// Resume. Each request is sent only on a press, and a reply for an older press is dropped. The switch only ever posts
+// auto-continue; a step's button only ever posts its own step.
 
-import type { Board, ResumeResult, RunSummary } from '@openaflow/model'
-import { postAction, type ActionReply } from '../../../actions-client.ts'
-import { outcomeChip } from '../log/action-log-view.ts'
-import type { Chip } from '../runs-view.ts'
-import { WORKFLOW_MISSING, WORKFLOW_MISSING_TEXT } from '../sessions/workflow-missing.ts'
+import { sendText, TROUBLE_TITLE, type Board, type ResumeSessionResult, type RunState, type RunStep, type RunSummary, type SendBlock, type SendResult, type SendWord } from '@openaflow/model'
+import { postAction, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
+import { START_ERRORS, type WrapperError } from '../sessions/new-session-flow.ts'
+import { resumeRefusal } from '../sessions/resume-session-flow.ts'
+import { refusalText, warnUnknown } from './remove-flow.ts'
 
 /** The run a request is for: its repo and its run (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`). */
 export type RunTarget = { repoId: string; run: string }
@@ -116,128 +115,140 @@ export function createToggleFlow(target: RunTarget, onChange: (s: ToggleState) =
   }
 }
 
-// Continue and Go
+// The step's button
 
-export type ResumeWord = 'continue' | 'go'
+/** The button's words for each word the app sends. */
+export const SEND_LABEL: Record<SendWord, string> = { continue: 'Continue', go: 'Go', autopilot: 'Resume autopilot' }
 
-export type ResumeState =
-  | { kind: 'idle'; seq: number }
-  | { kind: 'sending'; seq: number; word: ResumeWord }
-  | { kind: 'result'; seq: number; word: ResumeWord; result: ResumeResult }
-  | { kind: 'error'; seq: number; word: ResumeWord; message: string }
+/** How long the button stays off after a press that worked, when the Board never shows the run move on. */
+export const SEND_HOLD_MS = 60_000
 
-export type ResumeEvent =
-  | { type: 'press'; word: ResumeWord }
-  | { type: 'reply'; seq: number; reply: ActionReply<ResumeResult> }
-  | { type: 'close' }
-
-export const RESUME_INITIAL: ResumeState = { kind: 'idle', seq: 0 }
-
-export function reduceResume(s: ResumeState, e: ResumeEvent): ResumeState {
-  switch (e.type) {
-    case 'press':
-      // One send at a time: every button is off while one is in flight.
-      return s.kind === 'sending' ? s : { kind: 'sending', seq: s.seq + 1, word: e.word }
-    case 'reply':
-      if (s.kind !== 'sending' || e.seq !== s.seq) return s
-      return e.reply.ok
-        ? { kind: 'result', seq: s.seq, word: s.word, result: e.reply.data }
-        : { kind: 'error', seq: s.seq, word: s.word, message: e.reply.message }
-    case 'close':
-      return s.kind === 'idle' || s.kind === 'sending' ? s : { kind: 'idle', seq: s.seq }
-  }
-}
-
-export type ResumeFlow = {
-  state(): ResumeState
-  press(word: ResumeWord): void
-  close(): void
-}
-
+const MOVED_ON = 'The run has moved on. Check what it needs now'
 /**
- * `onSent`: each send's result goes to the owner (the Next step card's list) with the time. A `started` one then
- * leaves no result block: the flow goes to idle. A failed one keeps its block; a refused request isn't a result.
- * `now` is for tests.
+ * Why nothing was typed, and what to do. Short and warm, with no period at the end (DESIGN.md). `draft`: the app can't see
+ * the text go when you delete it, so it says to go on in the terminal, which always works.
  */
-export type ResumeHooks = { onSent?: (word: ResumeWord, at: number, result: ResumeResult) => void; now?: () => number }
-
-/** Runs the resume reducer and posts resume once per press. */
-export function createResumeFlow(target: RunTarget, onChange: (s: ResumeState) => void, post: Post = defaultPost, { onSent, now = Date.now }: ResumeHooks = {}): ResumeFlow {
-  let state = RESUME_INITIAL
-  const dispatch = (e: ResumeEvent) => {
-    const prev = state
-    state = reduceResume(state, e)
-    if (state === prev) return
-    if (onSent && state.kind === 'result') {
-      const { word, result } = state
-      if (result.outcome === 'started') state = { kind: 'idle', seq: state.seq }
-      onSent(word, now(), result)
-    }
-    onChange(state)
-    const s = state
-    if (s.kind === 'sending') {
-      void post<ResumeResult>('resume', { repoId: target.repoId, run: target.run, reply: s.word }).then((reply) => dispatch({ type: 'reply', seq: s.seq, reply }))
-    }
-  }
-  return {
-    state: () => state,
-    press: (word) => dispatch({ type: 'press', word }),
-    close: () => dispatch({ type: 'close' }),
-  }
+export const BLOCK_WORDS: Readonly<Record<SendBlock, string>> = {
+  unavailable: "The terminals didn't answer. Please try again",
+  closed: 'This session has ended. Resume it first',
+  asks: 'Claude asks you something. Answer it in the terminal first',
+  busy: 'Claude may still be working. Try again in a minute',
+  changed: MOVED_ON,
+  draft: "There may be text in the terminal's input box. Send your reply there",
+  typing: 'You just typed in the terminal. Try again in a moment',
 }
 
-export const RESUME_FAILED = "The session didn't start."
+/** The send route's refusals. Any other word shows the try-again text, and its exact cause goes to the console. */
+export const SEND_ERRORS: ReadonlyMap<string, string> = new Map([
+  ['bad request', START_ERRORS.get('bad request')!],
+  ['no terminal host', START_ERRORS.get('no terminal host')!],
+  ['not waiting on you', MOVED_ON],
+  ['send in progress', 'A send is already on its way. Please wait'],
+  [UNREACHABLE, START_ERRORS.get(UNREACHABLE)!],
+])
+
 export const NOT_LOGGED = 'Not saved to the action log.'
 
-/** The started line. A terminal already open on the session doesn't show what the board sent. */
-export function startedText(resume: string | undefined): string {
-  const base = "The session started again. A terminal open on it won't show the board's send"
-  return resume ? `${base}: run ${resume} to see it.` : `${base}.`
+/** What the last press came to, under the buttons: `needs-you` when nothing failed but the word didn't go, `blocked` for an error. */
+export type StepMessage = { tone: 'needs-you' | 'blocked'; text: string; wrapper?: WrapperError }
+
+/** `held`: the press worked, and the Board doesn't show it yet. `step`: the one pressed. */
+export type StepState = { kind: 'idle'; message?: StepMessage } | { kind: 'posting'; step: RunStep } | { kind: 'held'; step: RunStep; message?: StepMessage }
+export const STEP_IDLE: StepState = { kind: 'idle' }
+
+/** One step of one stop: a new stop, or the session coming back, gives another. */
+export const stepId = (step: RunStep | undefined): string =>
+  step === undefined ? '' : step.kind === 'send' ? ['send', step.send.word, step.send.key, step.send.marker].join('\n') : ['resume', step.marker, step.word].join('\n')
+
+/** A word Claude received: the text as it was typed, for the card's list. */
+export type Sent = { text: string; at: number; logged: boolean }
+
+export type StepFlow = {
+  state(): StepState
+  /** Posts the step once. Nothing while one is out, or held. */
+  press(step: RunStep): void
+  /** Each Board's step and run state: a change ends the hold, and drops the last message. */
+  board(step: RunStep | undefined, runState: RunState): void
+  /** The user went to another run: drops the answer and the wait. */
+  dispose(): void
 }
+export type StepDeps = { post?: Post; onSent?: (sent: Sent) => void; now?: () => number }
 
-/**
- * A failed send's words: `workflow missing` as New session and Resume say it; any other message as it came (a start's
- * own error, such as the tail of claude's stderr); none, the plain line.
- */
-function failedText(message: string | undefined): string {
-  const m = message?.trim()
-  if (m === WORKFLOW_MISSING) return WORKFLOW_MISSING_TEXT
-  return m || RESUME_FAILED
-}
-
-export const SEND_LABEL: Record<ResumeWord, string> = { continue: 'Continue', go: 'Go' }
-
-/** A send button's words: `Sending…` on the one in flight, else its word. Every button is off while `busy`. */
-export function sendLabel(view: ResumeView, send: ResumeWord): string {
-  return view.busy && view.word === send ? 'Sending…' : SEND_LABEL[send]
-}
-
-export type ResumeView = {
-  /** A request is in flight: every Continue and Go button is off. */
-  busy: boolean
-  /** The word last pressed, so the result shows under its row. */
-  word?: ResumeWord
-  status?: string
-  result?: { chip: Chip; words: string; note?: string }
-  /** The route's refusal or the action client's message. */
-  error?: string
-}
-
-/** What the panel shows for the buttons. `resume` is the session's `claude --resume <id>`. */
-export function resumeView(s: ResumeState, resume: string | undefined): ResumeView {
-  switch (s.kind) {
-    case 'idle':
-      return { busy: false }
-    case 'sending':
-      return { busy: true, word: s.word, status: `Sending ${s.word}…` }
-    case 'error':
-      return { busy: false, word: s.word, error: s.message }
-    case 'result': {
-      const r = s.result
-      const words = r.outcome === 'started' ? startedText(resume) : failedText(r.message)
-      const result: NonNullable<ResumeView['result']> = { chip: outcomeChip(r.outcome), words }
-      if (!r.logged) result.note = NOT_LOGGED
-      return { busy: false, word: s.word, result }
-    }
+function sendMessage(reply: ActionReply<SendResult>): StepMessage | undefined {
+  if (!reply.ok) {
+    warnUnknown('send', SEND_ERRORS, reply)
+    return { tone: 'blocked', text: refusalText(SEND_ERRORS, reply.message) }
   }
+  const { outcome, reason } = reply.data
+  if (outcome === 'sent') return undefined
+  if (outcome !== 'blocked') return { tone: 'needs-you', text: TROUBLE_TITLE[outcome] }
+  return { tone: 'needs-you', text: (reason && BLOCK_WORDS[reason]) ?? 'Nothing was sent. Please try again' }
+}
+
+/** Runs one run's step button: at most one request at a time, and one per stop until the Board moves on. */
+export function createStepFlow(target: RunTarget, onChange: (s: StepState) => void, { post = defaultPost, onSent, now = Date.now }: StepDeps = {}): StepFlow {
+  let state = STEP_IDLE
+  let seen: string | undefined
+  let seq = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const set = (s: StepState) => {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+    state = s
+    onChange(s)
+  }
+  /** `hold`: the press did something, so the button waits for the Board, unless that Board already came. */
+  const answered = (step: RunStep, from: string | undefined, hold: boolean, message: StepMessage | undefined) => {
+    const said = message ? { message } : {}
+    if (!hold || from !== seen) return set({ kind: 'idle', ...said })
+    set({ kind: 'held', step, ...said })
+    timer = setTimeout(() => set({ kind: 'idle', ...said }), SEND_HOLD_MS)
+  }
+  const { repoId, run } = target
+  const send = async (step: Extract<RunStep, { kind: 'send' }>, mine: number, from: string | undefined) => {
+    const { word, key } = step.send
+    const reply = await post<SendResult>('send', { repoId, run, word, key })
+    if (mine !== seq) return
+    if (reply.ok && reply.data.outcome === 'sent') onSent?.({ text: sendText(word, run) ?? word, at: now(), logged: reply.data.logged })
+    answered(step, from, reply.ok && reply.data.outcome !== 'blocked', sendMessage(reply))
+  }
+  const resume = async (step: Extract<RunStep, { kind: 'resume' }>, mine: number, from: string | undefined) => {
+    const reply = await post<ResumeSessionResult>('resume-session', { repoId, marker: step.marker })
+    if (mine === seq) answered(step, from, reply.ok, reply.ok ? undefined : { tone: 'blocked', ...resumeRefusal(reply) })
+  }
+
+  return {
+    state: () => state,
+    press(step) {
+      if (state.kind !== 'idle') return
+      const mine = ++seq
+      set({ kind: 'posting', step })
+      void (step.kind === 'send' ? send(step, mine, seen) : resume(step, mine, seen))
+    },
+    board(step, runState) {
+      const next = `${runState}\n${stepId(step)}`
+      if (next === seen) return
+      seen = next
+      if (state.kind === 'held' || (state.kind === 'idle' && state.message)) set(STEP_IDLE)
+    },
+    dispose() {
+      seq++
+      if (timer !== undefined) clearTimeout(timer)
+      timer = undefined
+      state = STEP_IDLE
+    },
+  }
+}
+
+export type StepView = { label: string; disabled: boolean; message?: StepMessage }
+
+/** What the button of `step` shows. A resume reads Resuming… until the session is back; a sent word is off, and the list names it. */
+export function stepView(s: StepState, step: RunStep): StepView {
+  const label = step.kind === 'send' ? SEND_LABEL[step.send.word] : 'Resume'
+  const message = s.kind !== 'posting' && s.message ? { message: s.message } : {}
+  if (s.kind === 'idle' || (s.kind === 'held' && stepId(s.step) !== stepId(step))) return { label, disabled: false, ...message }
+  const isIt = s.step.kind === step.kind
+  if (step.kind === 'resume') return { label: isIt ? 'Resuming…' : label, disabled: true, ...message }
+  return { label: isIt && s.kind === 'posting' ? 'Sending…' : label, disabled: true, ...message }
 }

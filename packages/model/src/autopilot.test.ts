@@ -183,7 +183,7 @@ describe('autopilot run, its session stopped', () => {
   it('merged while stopped', () => {
     const r = live({ state: 'ended', why: 'done', at }, 'merged')
     expect(run(r).state).toBe('needs-you')
-    expect(card(r)).toMatchObject({ key: 'reply:alpha', title: 'Send continue', detail: 'Open the terminal and type `continue`.' })
+    expect(card(r)).toMatchObject({ key: 'reply:alpha', title: 'Send continue', detail: 'PR #9 merged.', step: { kind: 'send', send: { word: 'continue' } } })
     // Pod went on: nothing to say.
     expect(runReplies(live({ state: 'working', at }, 'merged'), 'alpha', NOW)).toEqual([])
   })

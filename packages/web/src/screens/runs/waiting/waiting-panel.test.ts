@@ -112,35 +112,6 @@ describe('tab panels', () => {
   })
 })
 
-describe('a reply row that left the Board', () => {
-  it('keeps one empty row, for the last result', () => {
-    const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
-    const run = runOf(repo)
-    const reply = nextSteps(run, repo, NOW)!.rest.find((i) => i.tier === 'reply')!
-    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [reply] }))
-    dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
-    expect(partsIn(dom.container.innerHTML, 'wait-row').map((r) => r.html)).toEqual([''])
-  })
-
-  it('keeps the reason of a failed send', async () => {
-    const calls = requests()
-    const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
-    const run = runOf(repo)
-    const found = nextSteps(run, repo, NOW)!.rest.find((i) => i.tier === 'reply')!
-    if (found.action.kind !== 'reply') throw new Error('no reply')
-    const panel = found.action.panel
-    const reply: NextItem = { ...found, action: { kind: 'reply', panel: { ...panel, rows: panel.rows.map((r) => ({ ...r, send: 'continue' as const })) } } }
-    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [reply] }))
-    await dom.user.click(dom.getByRole('button', { name: 'Continue' }))
-    calls[0]!.answer(409, { error: 'session is busy' })
-    const reason = (await dom.findByRole('alert')).textContent
-    dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
-    expect(dom.getByRole('alert').textContent).toBe(reason)
-    await dom.user.click(dom.getByRole('button', { name: 'Close' }))
-    expect(dom.queryByRole('alert')).toBeNull()
-  })
-})
-
 describe('answer form', () => {
   it('shows the full entry text above the answer box when given', () => {
     const state = { kind: 'editing', seq: 1, target: { repoId: 'chess', line: 'x' }, text: '' } as const

@@ -28,6 +28,7 @@ import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
+import { useStepFlow } from './repo-actions/use-step-flow.ts'
 import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
 import { useRemovalConfirm } from './repo-actions/use-removal-confirm.ts'
 import { RunHeader } from './header/RunHeader.tsx'
@@ -36,6 +37,7 @@ import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
+import { useAskedSession } from './use-asked-session.ts'
 import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
@@ -107,9 +109,12 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const fixPipeline = repo && isFix && selected?.plan !== undefined ? buildFixPipeline(repo, selected.plan, now) : undefined
   const pipeline = repo && !isFix && selected?.plan !== undefined ? buildPipeline(repo, selected.plan, now) : undefined
   const header = runHeader(selected, repo, now, board?.transcriptDays)
-  const steps = nextSteps(selected, repo, now)
-  // The row's hosted session (the one the Next step card reads), and its Terminal tab: desktop app only.
-  const rowSession = repo && selected ? shownSession(rowSessions(repo, selected.plan, now)) : undefined
+  const toggle = board?.autoContinue?.find((t) => t.repoId === selected?.repoId && t.run === selected?.plan)
+  const steps = nextSteps(selected, repo, now, toggle)
+  const runKey = selected ? hashFor(selected) : 'none'
+  const { asked, openTerminal } = useAskedSession(runKey)
+  // The row's hosted session, or the one that Open terminal asked for, and its Terminal tab: desktop app only.
+  const rowSession = repo && selected ? shownSession(rowSessions(repo, selected.plan, now), asked) : undefined
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
@@ -122,7 +127,6 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const autoSwitch = switchView(selected, board)
   // The header's status: the same word and class as the selected run's card.
   const status = selected ? runChip(selected.state, selected.unsupported) : undefined
-  const runKey = selected ? hashFor(selected) : 'none'
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
   const urgent = urgentSlot ? elsewhere(runs, board, selected, now) : undefined
@@ -160,6 +164,9 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     if (navigate) navigate(hash)
     else window.location.hash = hash
   }
+  // One step at most, on the card or in the Waiting tab: held here, so a press lasts when the step moves between them.
+  const step = steps && [steps.card, ...steps.rest].find((i) => i.step)?.step
+  const control = useStepFlow(selected, step, go)
   /** Back on the settings page: its button leaves, so focus goes to the sidebar's Settings button. */
   const leaveSettings = () => {
     if (!settings) return
@@ -280,7 +287,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <RunFlow key={`flow:${runKey}`} stages={stages} canvas={canvas} />
-                {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} />}
+                {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} control={control} openTerminal={openTerminal} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
                 <Tabs value={shown ?? null} className="mt-10">
@@ -300,7 +307,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   </TabsList>
                   {shown && (
                     <TabsContent value={shown}>
-                      {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} />}
+                      {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} control={control} openTerminal={openTerminal} />}
                       {shown === 'log' && (
                         <LogTab
                           repo={repo}

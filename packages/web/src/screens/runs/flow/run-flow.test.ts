@@ -6,7 +6,7 @@ import { act, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
-import { elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
 import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
@@ -574,8 +574,8 @@ describe('hosted cards', () => {
   it("a hosted run's reply: the word in code and Open terminal, no Continue, Copy or Run it yourself", () => {
     const eng = { id: 'e1', session: 'sess-1', type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 3_600_000, lastAt: NOW - 2_400_000 }
     const outside = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [eng] })
-    // Outside the app: today's Continue.
-    expect(primaryIn(cardOf(inDesktop(() => render({ repo: outside }).html)).html)).toEqual(['Continue'])
+    // A chat outside the app: its word to copy, and nothing that sends.
+    expect(buttonsIn(cardOf(inDesktop(() => render({ repo: outside }).html)).html).map((b) => b.name)).toEqual(['Copy continue', 'Run it yourself'])
 
     const hosted = { ...outside, hosted: [session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'] })] }
     const desk = cardOf(inDesktop(() => render({ repo: hosted }).html))

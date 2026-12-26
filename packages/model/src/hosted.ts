@@ -68,8 +68,13 @@ export function rowSessions(repo: BoardRepo, run: string | undefined, now: numbe
 
 const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'
 
-/** The session a row shows: the newest `starting` or `live` by `startedAt`, else the newest. A tie goes to the later record. */
-export function shownSession(sessions: readonly HostedSession[]): HostedSession | undefined {
+/**
+ * The session a row shows: the newest `starting` or `live` by `startedAt`, else the newest. A tie goes to the later record.
+ * `asked`: the marker of the one the user asked for, which shows instead while the row still has it.
+ */
+export function shownSession(sessions: readonly HostedSession[], asked?: string): HostedSession | undefined {
+  const wanted = asked === undefined ? undefined : sessions.find((s) => s.marker === asked)
+  if (wanted) return wanted
   const newest = (xs: readonly HostedSession[]) => xs.reduce<HostedSession | undefined>((b, s) => (!b || s.startedAt >= b.startedAt ? s : b), undefined)
   return newest(sessions.filter(isOpen)) ?? newest(sessions)
 }
