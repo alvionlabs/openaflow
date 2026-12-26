@@ -983,3 +983,13 @@ Decision: `.openaflow/` is the home of every workflow, and pod is one of them. T
 - **Frozen copy per session:** a session, and its resume, keeps the instructions it started with. Not chosen: per plan (a user couldn't fix a bad instruction until the plan ends).
 - **Name:** the copy keeps the name `pod`, so `/pod:code` in an OpenAFlow session runs the copy, and in a normal terminal it runs the installed pod and writes `pod-docs/`. The run shows an "OpenAFlow" label. Not chosen: `openaflow-pod` (tested on Claude Code 2.1.358: both pods load, and `/pod:code` runs the one without the user's edits).
 Consequences: this replaces "OpenAFlow ships claude-pod" (2026-11-22) from step 3, and "Pin, not copy" (2026-11-23). A copy goes stale; the human accepts that, because users can edit it. Open: whether status events need a database (the proposal is an event log first). Parked: [same-name-plugins](ideas/same-name-plugins.md).
+
+## 2026-12-25 — The step panel: read a step's instructions beside the run flow (human)
+Context: step 2 of [workflows-in-openaflow](ideas/workflows-in-openaflow.md). The options are drawn in [step-panel-choices.html](design-drafts/step-panel-choices.html).
+Decision: a click on a step in the run flow opens a read-only panel.
+- **Place (1 a):** a panel over the right side, 480 px wide in the drawing. The flow and the Next step card stay behind it. Cost: at 1280 px it covers the last stages, so the user pans the flow to reach them. Not chosen: b, below the flow (it pushes the Next step card down); c, its own page (the flow is gone).
+- **Text (2 b):** a short summary, then the sections of the instructions, all closed at first. Not chosen: a, the full text at once (about 2,000 words for the engineer); c, the summary only.
+- **A wave (3 c):** two tabs. **Instructions** opens first, and **This run** holds the slices and the wave board link. A step with nothing to add has no tabs. Not chosen: a, instructions only; b, both in one column.
+- **Edit (4 a):** at the top, beside Close, once the edit mode exists. It opens its own page. Until then, the panel has no Edit button. Not chosen: b, at the bottom; c, in a ⋯ menu.
+- **Sections (5 b):** thin lines, the title at the left, and the arrow at the right. No card: a box inside the panel felt wrong to the human. Not chosen: a, the arrow at the left; c, no lines.
+Consequences: the look matches shadcn's Accordion, and the panel can be its Sheet. Neither is in `components/ui` yet. Take the versions for Base UI, and give the Accordion our focus ring in place of the stock halo, as `DESIGN.md` says. Add the panel's name and rules to `DESIGN.md` when it is built. The panel names pod's version and the file it shows.
