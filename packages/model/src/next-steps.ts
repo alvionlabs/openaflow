@@ -117,6 +117,9 @@ export const NO_WORKFLOW = "This repo has no workflow yet. Set it up to use the 
 /** A set-up repo with no readable docs (a bare `.openaflow/`, or a workflow with no state yet): New session runs init. */
 export const NO_STATE = "This repo's workflow has no docs yet. Start a New session with `init` to create them."
 
+/** Why a run you know of can be missing from the list. */
+export const ONLY_APP_RUNS = 'Only runs started in OpenAFlow show here, not runs from another terminal.'
+
 /** Why a run has no pipeline, and what to do about it. `repo` gives an unsupported repo's docs version and its `.openaflow/`. */
 export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
   if (r.state === 'error') return `Can't read this repo: ${r.where}. Check that the folder still exists.`
@@ -137,7 +140,7 @@ export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
         return NO_WORKFLOW
     }
   }
-  if (r.plan === undefined) return 'No active plan in this repo. A plan shows here once pod starts one.'
+  if (r.plan === undefined) return `No active plan in this repo. ${ONLY_APP_RUNS}`
   return `Can't find plan ${r.plan} in this repo's pod docs.`
 }
 
@@ -184,7 +187,7 @@ export const PENDING_DETAIL = 'pod goes on with the value in use until you answe
 export const AT_WORK_DETAIL = 'An engineer is at work on this run. Answer when you can.'
 
 export const START_TITLE = 'No active plan'
-export const START_DETAIL = 'Pick what to start, then describe it.'
+export const START_DETAIL = `${ONLY_APP_RUNS} Pick what to start, then describe it.`
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
 export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"

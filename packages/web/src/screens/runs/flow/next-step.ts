@@ -2,7 +2,7 @@
 // that waits on you. The rules are the model's (`nextStepItems`, next-steps.ts), which the desktop shell's toasts read
 // too; this file adds the page's chips and the card's terminal parts. Pure; the card and the tab only render these.
 
-import { nextStepItems, PLAN_DONE_TITLE, START_DETAIL, type BoardRepo, type NextStepItem, type RunSummary } from '@openaflow/model'
+import { nextStepItems, ONLY_APP_RUNS, PLAN_DONE_TITLE, START_DETAIL, type BoardRepo, type NextStepItem, type RunSummary } from '@openaflow/model'
 import { waitingRows, type WaitingRow } from '../waiting/queue-view.ts'
 import { kindChip } from '../waiting/waiting-tab.ts'
 import type { Chip } from '../runs-view.ts'
@@ -67,9 +67,11 @@ export function cardTerminal(card: NextItem, terminals: boolean): CardTerminal {
   const a = card.action
   if (a.kind === 'new-session') {
     // A start card with its own message (an unsupported repo's) keeps it; the browser then adds the desktop note.
+    // The browser has no form, so its own words say which runs show here, then where to start one.
     const own = card.detail !== undefined && card.detail !== START_DETAIL ? card.detail : undefined
     if (terminals) return { detail: own ?? START_DETAIL, form: true, openTerminal: false }
-    return own === undefined ? { detail: DESKTOP_START, form: false, openTerminal: false } : { detail: own, form: false, openTerminal: false, note: DESKTOP_START }
+    if (own !== undefined) return { detail: own, form: false, openTerminal: false, note: DESKTOP_START }
+    return { detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, form: false, openTerminal: false }
   }
   if (a.kind !== 'open-terminal' && !(a.kind === 'reply' && a.panel.hosted)) return { form: false, openTerminal: false }
   const detail = card.detail === undefined ? {} : { detail: card.detail }

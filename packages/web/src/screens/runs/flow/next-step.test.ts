@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
@@ -573,7 +573,8 @@ describe('hosted sessions', () => {
       action: { kind: 'new-session', repoId: 'notes' },
     })
     expect(START_TITLE).toBe('No active plan')
-    expect(START_DETAIL).toBe('Pick what to start, then describe it.')
+    // An empty repo row says why a run you know of isn't there.
+    expect(START_DETAIL).toMatch(/OpenAFlow.*another terminal/)
     // Ended or stopped: you can start another.
     for (const state of ['ended', 'stopped'] as const) {
       expect(rowSteps(bare({ hosted: [session({ state })] })).card.action, state).toEqual({ kind: 'new-session', repoId: 'notes' })
@@ -599,7 +600,8 @@ describe('hosted sessions', () => {
     // The desktop app shows the form; the browser build says to open the desktop app, with no form.
     const card = rowSteps(none).card
     expect(cardTerminal(card, true)).toEqual({ detail: START_DETAIL, form: true, openTerminal: false })
-    expect(cardTerminal(card, false)).toEqual({ detail: DESKTOP_START, form: false, openTerminal: false })
+    // The browser says it too, then where to start one.
+    expect(cardTerminal(card, false)).toEqual({ detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, form: false, openTerminal: false })
     expect(DESKTOP_START).toBe('Open the desktop app to start a session.')
   })
 
