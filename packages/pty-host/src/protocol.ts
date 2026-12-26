@@ -19,6 +19,10 @@ export type StartSpec = {
 
 export type SessionInfo = { id: string; pid: number; live: boolean; startedAt: number }
 
+/** One user key, as the host remembers it: when and what kind, never the text (card-actions §5). */
+export type KeyKind = 'enter' | 'esc' | 'digit' | 'text'
+export type Key = { at: number; kind: KeyKind }
+
 /** From the main process, on `process.parentPort`. `connect` carries a window's MessagePort in `ports[0]`. */
 export type MainToHost =
   | { type: 'start'; spec: StartSpec }
