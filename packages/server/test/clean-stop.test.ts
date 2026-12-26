@@ -6,7 +6,6 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test as base } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
-import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { bundleApp } from '../scripts/bundle-app.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
 import { cleanupInTime } from './cleanup-limit.ts'
@@ -19,7 +18,6 @@ import { alive, leftRunning, stopOwned } from './owned-pids.ts'
 const here = dirname(fileURLToPath(import.meta.url))
 const FAKE = join(here, '..', 'test', 'fake-claude.mjs')
 const WIN = process.platform === 'win32'
-const CASELESS = WIN || process.platform === 'darwin'
 const RUN_MS = 90_000
 const BOOT_MS = 30_000
 const SESSION = 'sess-1'
@@ -138,20 +136,13 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprint('| 1 | A1 | a | one-A1 | merged | done | high | — |'))
       writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), plan(['| one | goal | done | — |', '| two | goal | planned | — |']))
     }
-    /** Sprint one still at work: nothing is sendable. */
-    const writeWorking = () => {
-      writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprint('| 1 | A1 | a | one-A1 | — | in progress | — | — |'))
-      writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), plan(['| one | goal | active | — |', '| two | goal | planned | — |']))
-    }
-
     /** A registered repo, and one ended engineer of its session, quiet for two hours. */
-    const writeFixture = (stopped: boolean) => {
+    const writeFixture = () => {
       mkdirSync(join(repo, 'pod-docs', 'plans'), { recursive: true })
       mkdirSync(join(repo, 'pod-docs', 'sprints'), { recursive: true })
       writeFileSync(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
       writeFileSync(join(repo, 'pod-docs', 'handoff-queue.md'), '# Handoff Queue\n')
-      if (stopped) writeStopped()
-      else writeWorking()
+      writeStopped()
       writeFileSync(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
       writeAppSession(cfg, repo, ['alpha'])
 
@@ -175,11 +166,6 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
           .join('\n') + '\n',
       )
       for (const p of [mainFile, meta, agent, sub, join(project, SESSION)]) utimesSync(p, old, old)
-    }
-
-    const toggleOn = async () => {
-      const key = CASELESS ? repo.toLowerCase() : repo
-      await createAutoContinueStore({ file: join(cfg, 'auto-continue.json') }).set(key, 'alpha', true)
     }
 
     /** The bundle's env: a stripped Path, tool-paths.json naming fakes, and a fake claude that waits. */
@@ -311,7 +297,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       }
     }
 
-    return { pidsFile, cfg, otherPids, ownerFile, fakePids, writeStopped, writeFixture, toggleOn, startBundle, running, healthy, boardKnowsSession, actionLog, startHelper, stopTestProcesses, remove }
+    return { pidsFile, cfg, otherPids, ownerFile, fakePids, writeFixture, startBundle, running, healthy, boardKnowsSession, readyToken, actionLog, startHelper, stopTestProcesses, remove }
   }
 
   /** Each test gets its own world. A failed test's processes and folders are cleaned too. */
@@ -348,7 +334,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
   test.concurrent(
     'a dead parent stops the server and leaves the run',
     async ({ world: { ownerFile, fakePids, writeFixture, healthy, actionLog, startHelper } }) => {
-      writeFixture(true)
+      writeFixture()
       const port = await freePort()
       const helper = startHelper('watch', port)
       const server = await helper.serverPid()
@@ -387,25 +373,13 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
   test.concurrent(
     'one auto-continue owner',
-    async ({ world: { cfg, ownerFile, fakePids, writeStopped, writeFixture, toggleOn, running, healthy, boardKnowsSession } }) => {
-      writeFixture(false)
-      await toggleOn()
+    async ({ world: { cfg, ownerFile, running, healthy } }) => {
       const first = await running()
       const second = await running()
       // The line follows the listening line.
       await until("the holder's line", () => second.out().includes(`process ${first.c.pid}`), BOOT_MS, second.out)
       expect(second.out()).toContain(cfg)
       expect(first.out()).not.toContain(String(second.c.pid))
-      expect(fakePids()).toEqual([])
-      await boardKnowsSession(first)
-      await boardKnowsSession(second)
-
-      // Both see the same stop at the same moment, and both toggles are on: only the owner sends.
-      writeStopped()
-      await until('the fake to start', () => fakePids().length > 0, 30_000, first.out)
-      // Long enough for the other one's check on its new Board. `the second stays off until restart` waits past the tick.
-      await sleep(3_000)
-      expect(fakePids()).toHaveLength(1)
       expect(await healthy(second.base)).toBe(true)
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: first.c.pid })
     },
@@ -414,22 +388,17 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
   test.concurrent(
     'the second stays off until restart',
-    async ({ world: { ownerFile, fakePids, writeStopped, writeFixture, toggleOn, running, healthy, boardKnowsSession } }) => {
-      writeFixture(false)
-      await toggleOn()
+    async ({ world: { ownerFile, running, healthy } }) => {
       const first = await running()
       const second = await running()
-      await boardKnowsSession(second)
+      await until("the holder's line", () => second.out().includes(`process ${first.c.pid}`), BOOT_MS, second.out)
 
       first.c.send(STOP)
       expect(await exitOf(first.c)).toBe(0)
       expect(existsSync(ownerFile())).toBe(false)
-      expect(await healthy(second.base)).toBe(true)
 
-      // A stop is due now, with no owner running. The second looked only at its start. Past a 15 s tick (`AUTO_TICK_MS`).
-      writeStopped()
-      await sleep(17_000)
-      expect(fakePids()).toEqual([])
+      // No owner runs now. The second looked only at its start.
+      await sleep(3_000)
       expect(existsSync(ownerFile())).toBe(false)
       expect(await healthy(second.base)).toBe(true)
 
@@ -437,7 +406,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       expect(await exitOf(second.c)).toBe(0)
 
       const third = await running()
-      await until('the fake to start', () => fakePids().length === 1, 30_000, third.out)
+      await until('the owner file', () => existsSync(ownerFile()), BOOT_MS, third.out)
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: third.c.pid })
     },
     RUN_MS,
@@ -512,10 +481,13 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
   test.concurrent(
     'a stop leaves a resumed run alive',
-    async ({ world: { ownerFile, fakePids, writeFixture, toggleOn, running, actionLog } }) => {
-      writeFixture(true)
-      await toggleOn()
+    async ({ world: { ownerFile, fakePids, writeFixture, running, actionLog, boardKnowsSession, readyToken } }) => {
+      writeFixture()
       const r = await running()
+      await boardKnowsSession(r)
+      const headers = { Origin: r.base, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': readyToken(r) }
+      const board = (await (await fetch(`${r.base}/api/board`, { headers })).json()) as { repos: { id: string }[] }
+      void fetch(`${r.base}/api/actions/resume`, { method: 'POST', headers, body: JSON.stringify({ repoId: board.repos[0]!.id, run: 'alpha', reply: 'continue' }) }).catch(() => {})
       await until('the fake to start', () => fakePids().length === 1, 30_000, r.out)
       const [fake] = fakePids()
 

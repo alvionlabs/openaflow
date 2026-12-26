@@ -143,10 +143,10 @@ async function setup() {
     now: () => NOW,
     autoContinue: store.list,
   })
-  /** Every run of the Board started in the app. */
+  /** Every run of the Board started in the app, in a session whose turn ended. */
   const build = async (): Promise<Board> => {
     const b = await service.build()
-    return { ...b, repos: b.repos.map(withAppRuns) }
+    return { ...b, repos: b.repos.map(withAppRuns).map((r) => ({ ...r, hosted: r.hosted?.map((h) => ({ ...h, turn: { state: 'ended' as const, why: 'done' as const, at: NOW - 600_000 } })) })) }
   }
   let board: Board = await build()
   await service.refreshGh(board)
@@ -164,7 +164,17 @@ async function setup() {
     isRunning: () => false,
   }
   const resume = { board: source.board, rebuild, log, runner, store, idle: () => true, inFlight: new Set<string>(), now: () => NOW }
-  const auto = createAutoContinue({ ...resume, subscribe: () => () => {} })
+  /** The repo of each automatic send. */
+  const sends: string[] = []
+  const send = {
+    send: async (ask: { repoId: string }) => {
+      sends.push(board.repos.find((r) => r.id === ask.repoId)!.path)
+      return { outcome: 'sent' as const, logged: true }
+    },
+    retryOff: async () => {},
+    mayAuto: () => true,
+  }
+  const auto = createAutoContinue({ board: source.board, rebuild, send, now: () => NOW, subscribe: () => () => {} })
   const app = createApp({
     ports: [API, WEB],
     token: TOKEN,
@@ -180,7 +190,7 @@ async function setup() {
   const post = (path: string, body: unknown) => app.request(`/api/actions/${path}`, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) })
   /** The id of the repo at `path` on the current Board. */
   const idOf = (path: string) => board.repos.find((r) => r.path === path)!.id
-  return { app, post, idOf, board: () => board, rebuild, auto, store, starts, ghCwds, logged }
+  return { app, post, idOf, board: () => board, rebuild, auto, store, starts, sends, ghCwds, logged }
 }
 
 const queueOf = (path: string) => readFile(join(path, 'pod-docs', 'handoff-queue.md'), 'utf8')
@@ -225,7 +235,7 @@ describe('two repos whose paths differ only in a symbol', () => {
     expect(await res.json()).toEqual({ on: true })
     expect(s.store.list().map((t) => t.path)).toEqual([keyOf(underscore)])
     await s.auto.check()
-    expect(s.starts.map((x) => x.cwd)).toEqual([underscore])
+    expect(s.sends).toEqual([underscore])
   })
 
   test('remove-repo with only the id removes the targeted repo', async () => {
@@ -250,12 +260,11 @@ describe('two repos whose paths differ only in a symbol', () => {
 describe('sessions in the Claude project folder two repos share', () => {
   beforeEach(clearAgents)
 
-  test('resume and auto-continue pick the repo’s own session, not its sibling’s newer one', async () => {
+  test('resume picks the repo’s own session, not its sibling’s newer one', async () => {
     await engineer({ session: 'sess-u', cwd: underscore, age: 300 })
     await engineer({ session: 'sess-h', cwd: hyphen, age: 120, id: 'eng2' })
     const s = await setup()
-    await s.post('auto-continue', { repoId: s.idOf(underscore), run: 'alpha', on: true })
-    await s.auto.check()
+    await s.post('resume', { repoId: s.idOf(underscore), run: 'alpha', reply: 'continue' })
     expect(s.starts).toEqual([{ session: 'sess-u', word: 'continue', cwd: underscore }])
     s.starts.length = 0
     await s.post('resume', { repoId: s.idOf(hyphen), run: 'alpha', reply: 'continue' })
@@ -267,8 +276,6 @@ describe('sessions in the Claude project folder two repos share', () => {
     const s = await setup()
     expect(s.board().repos.find((r) => r.path === underscore)!.agents).toEqual([])
     expect(s.board().repos.find((r) => r.path === hyphen)!.agents.map((a) => a.session)).toEqual(['sess-h'])
-    await s.post('auto-continue', { repoId: s.idOf(underscore), run: 'alpha', on: true })
-    await s.auto.check()
     const res = await s.post('resume', { repoId: s.idOf(underscore), run: 'alpha', reply: 'continue' })
     expect(res.status).toBe(404)
     expect(s.starts).toEqual([])
@@ -281,13 +288,11 @@ describe('sessions in the Claude project folder two repos share', () => {
     expect(s.board().repos.find((r) => r.path === underscore)!.agents).toHaveLength(1)
   })
 
-  test('a transcript with no cwd stays listed and fails closed: no send, by hand or automatic', async () => {
+  test('a transcript with no cwd stays listed and fails closed: no send', async () => {
     await writeConfig(hyphen)
     await engineer({ session: 'sess-h', cwd: undefined })
     const s = await setup()
     expect(s.board().repos[0]!.agents.map((a) => a.session)).toEqual(['sess-h'])
-    await s.post('auto-continue', { repoId: s.idOf(hyphen), run: 'alpha', on: true })
-    await s.auto.check()
     const res = await s.post('resume', { repoId: s.idOf(hyphen), run: 'alpha', reply: 'continue' })
     expect(await res.json()).toEqual({ error: 'no session' })
     expect(s.starts).toEqual([])
@@ -374,8 +379,6 @@ describe('a session belongs to the folder it started in, not to where its agents
       await engineer({ session: 'sess-h', ...o })
       const s = await setup()
       expect(s.board().repos[0]!.agents.map((a) => a.sessionUnproven)).toEqual([true])
-      await s.post('auto-continue', { repoId: s.idOf(hyphen), run: 'alpha', on: true })
-      await s.auto.check()
       expect(await (await s.post('resume', { repoId: s.idOf(hyphen), run: 'alpha', reply: 'continue' })).json()).toEqual({ error: 'no session' })
       expect(s.starts).toEqual([])
     }
@@ -401,7 +404,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     await s.rebuild()
     expect(s.idOf(underscore)).toBe(plainId())
     await s.auto.check()
-    expect(s.starts).toEqual([])
+    expect(s.sends).toEqual([])
     expect(s.board().autoContinue).toEqual([])
   })
 
@@ -418,7 +421,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     await s.post('remove-repo', { repoId: s.idOf(underscore), path: underscore })
     expect(s.board().autoContinue).toEqual([{ repoId: plainId(), run: 'alpha' }])
     await s.auto.check()
-    expect(s.starts).toEqual([{ session: 'sess-h', word: 'continue', cwd: hyphen }])
+    expect(s.sends).toEqual([hyphen])
   })
 
   test('when the toggled repo leaves a clash, the sibling that takes the plain id gets nothing', async () => {
@@ -427,7 +430,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     await s.post('remove-repo', { repoId: s.idOf(hyphen), path: hyphen })
     expect(s.idOf(underscore)).toBe(plainId())
     await s.auto.check()
-    expect(s.starts).toEqual([])
+    expect(s.sends).toEqual([])
     expect(s.board().autoContinue).toEqual([])
   })
 
@@ -441,7 +444,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     await s.rebuild()
     expect(s.board().autoContinue).toEqual([])
     await s.auto.check()
-    expect(s.starts).toEqual([])
+    expect(s.sends).toEqual([])
   })
 
   test('a toggle stored with no path reads off and sends nothing, and pressing the switch saves a path', async () => {
@@ -450,7 +453,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     const s = await setup()
     expect(s.board().autoContinue).toEqual([])
     await s.auto.check()
-    expect(s.starts).toEqual([])
+    expect(s.sends).toEqual([])
     await s.post('auto-continue', { repoId: plainId(), run: 'alpha', on: true })
     expect((await saved()).runs).toEqual([{ path: keyOf(hyphen), run: 'alpha' }])
     expect(s.board().autoContinue).toEqual([{ repoId: plainId(), run: 'alpha' }])
@@ -466,7 +469,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     await s.rebuild()
     expect(s.board().autoContinue).toEqual([])
     await s.auto.check()
-    expect(s.starts).toEqual([])
+    expect(s.sends).toEqual([])
   })
 
   test('Remove forgets the toggle of a repo a port claim still lists too, so it stays off when the claim ends and the folder returns', async () => {
@@ -482,7 +485,7 @@ describe('an auto-continue toggle belongs to the repo at its path', () => {
     await s.rebuild()
     expect(s.board().autoContinue).toEqual([])
     await s.auto.check()
-    expect(s.starts).toEqual([])
+    expect(s.sends).toEqual([])
   })
 
   test('a repo whose claim ends and comes back keeps its toggle', async () => {

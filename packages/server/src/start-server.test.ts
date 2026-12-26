@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createServer, Server } from 'node:net'
@@ -589,6 +589,68 @@ describe('hosted sessions', () => {
     main.answer({ op: 'list', req: list.req, sessions: [] })
     await until(async () => (await hosted())?.[0]?.state === 'stopped')
     expect((await hosted())![0]!.stopReason).toBe('app closed')
+  })
+
+  test('a press types the word into its live session, and Auto-continue the next one', async () => {
+    const repo = join(tmp, 'repo')
+    const docs = join(repo, 'pod-docs')
+    const at = Date.now() - 600_000
+    await mkdir(join(docs, 'plans'), { recursive: true })
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    await writeFile(join(docs, 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await writeFile(join(docs, 'handoff-queue.md'), '')
+    const plan = (one: string) => ['# Plan: alpha', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | goal | ${one} | — |`, '| two | goal | planned | — |', ''].join('\n')
+    await writeFile(join(docs, 'plans', 'alpha.md'), plan('planned'))
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    await writeFile(join(cfg, 'sessions.json'), JSON.stringify({ v: 1, sessions: [{ marker: M, repoPath: repo, sessionId: S, skill: 'plan', startedAt: at, state: 'live', pid: 5 }] }))
+    const hook = (when: number, event: string, over: Record<string, unknown> = {}) =>
+      appendFileSync(join(cfg, 'hooks', `${M}.jsonl`), JSON.stringify({ v: 1, at: when, payload: { hook_event_name: event, session_id: S, ...over } }) + '\n')
+    hook(at, 'SessionStart', { source: 'startup' })
+    hook(at, 'UserPromptSubmit', { prompt: '/pod:code alpha' })
+    hook(at, 'Stop')
+    const project = join(tmp, 'claude', 'projects', projectDirName(repo))
+    await mkdir(project, { recursive: true })
+    const file = join(project, `${S}.jsonl`)
+    await writeFile(file, '{}\n')
+    utimesSync(file, new Date(at), new Date(at))
+
+    // Main and the host: they answer each request, and Claude writes its prompt line after the Enter.
+    const main = fakeMain()
+    const typed: string[] = []
+    let midSend: unknown
+    const { send: push } = main.link
+    main.link.send = (m) => {
+      push(m)
+      const { op, req, text } = m as Record<string, string>
+      if (op === 'list') setImmediate(() => main.answer({ op: 'list', req, sessions: [{ id: M, pid: 5, live: true, startedAt: 1 }] }))
+      if (op === 'keys') setImmediate(() => main.answer({ op: 'keys', req, keys: [], seq: 0 }))
+      if (op !== 'type' && op !== 'enter') return
+      typed.push(op === 'type' ? text! : '\r')
+      if (op === 'enter') hook(Date.now(), 'UserPromptSubmit', { prompt: typed.at(-2) })
+      if (text !== 'continue') return void setImmediate(() => main.answer({ op: 'input-done', req }))
+      // A file changes in the middle of the automatic send: the watcher builds a Board.
+      void writeFile(join(docs, 'handoff-queue.md'), '# Changed\n')
+        .then(() => new Promise((r) => setTimeout(r, 1_500)))
+        .then(async () => void (midSend = (await board()).autoContinue))
+        .then(() => main.answer({ op: 'input-done', req }))
+    }
+    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()) }), { webDir }, main.link)
+    const headers = { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await pageToken(started.port) }
+    const act = async (route: string, body: object) => (await send(started.port, `/api/actions/${route}`, { method: 'POST', headers, body: JSON.stringify({ repoId, run: 'alpha', ...body }) })).text
+    const board = async () => JSON.parse((await send(started.port, '/api/board')).text) as { repos: { id: string }[]; autoContinue: unknown }
+    const repoId = (await board()).repos[0]!.id
+    expect(JSON.parse(await act('send', { word: 'go', key: 'not-started:alpha' }))).toEqual({ outcome: 'sent', logged: true })
+    expect(typed).toEqual(['go', '\r'])
+
+    // The sprint is done and the turn over: the check sends `continue` by itself.
+    await writeFile(join(docs, 'plans', 'alpha.md'), plan('done'))
+    hook(Date.now() - 61_000, 'Stop')
+    await writeFile(join(cfg, 'hooks', `${M}.jsonl`), readFileSync(join(cfg, 'hooks', `${M}.jsonl`), 'utf8').replaceAll(/"at":\d+/g, `"at":${at}`))
+    await act('auto-continue', { on: true })
+    await expect.poll(() => typed, { timeout: 10_000 }).toEqual(['go', '\r', 'continue', '\r'])
+    // It shows the stop as still due; the Board with the result has the stop's key.
+    expect(midSend).toEqual([{ repoId, run: 'alpha' }])
+    await expect.poll(async () => (await board()).autoContinue, { timeout: 10_000 }).toEqual([{ repoId, run: 'alpha', lastKey: 'sprint-done:one' }])
   })
 
   test('sweep after reconcile', async () => {
