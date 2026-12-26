@@ -80,9 +80,12 @@ describe('reads a view file', () => {
 
 describe('links out of the folder', () => {
   test('a junction (Windows) or folder symlink (POSIX) to a folder outside: its files are refused', async () => {
-    await put('outside/secret.html', 'secret')
-    await symlink(join(root, 'outside'), join(folder, 'out'), process.platform === 'win32' ? 'junction' : 'dir')
-    expect(await readViewFile(folder, ['out', 'secret.html'])).toBeUndefined()
+    // The second is a sibling whose name starts with the folder's own name.
+    for (const [name, outside] of [['out', 'outside'], ['private', 'repo/pod-docs-private']] as const) {
+      await put(`${outside}/secret.html`, 'secret')
+      await symlink(join(root, ...outside.split('/')), join(folder, name), process.platform === 'win32' ? 'junction' : 'dir')
+      expect(await readViewFile(folder, [name, 'secret.html']), outside).toBeUndefined()
+    }
   })
 
   test('a file symlink to a file outside is refused', async (ctx) => {
