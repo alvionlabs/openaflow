@@ -1,0 +1,49 @@
+# Measurement only. Never merged.
+name: profile
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  profile:
+    name: profile ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: win-baseline, os: windows-latest }
+          - { name: win-temp-on-d, os: windows-latest, temp: 'D:\t' }
+          - { name: win-threads, os: windows-latest, args: --pool=threads }
+          - { name: linux-baseline, os: ubuntu-latest }
+    env:
+      PROFILE_DIR: ${{ github.workspace }}/profile-out
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" }
+      - name: Set the temp folder
+        if: matrix.temp
+        shell: bash
+        run: |
+          mkdir -p /d/t
+          echo 'TEMP=D:\t' >> "$GITHUB_ENV"
+          echo 'TMP=D:\t' >> "$GITHUB_ENV"
+      - run: node profile/micro.mjs
+      - run: pnpm lint
+        if: endsWith(matrix.name, 'baseline')
+      - run: pnpm typecheck
+        if: endsWith(matrix.name, 'baseline')
+      - run: pnpm --filter @openaflow/workflow build
+      - name: tests
+        shell: bash
+        run: mkdir -p profile-out && pnpm vitest run --config profile/vitest.config.ts --reporter=default --reporter=./profile/reporter.mjs ${{ matrix.args }}
+      - run: pnpm build
+        if: always() && endsWith(matrix.name, 'baseline')
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "profile-${{ matrix.name }}", path: profile-out }
