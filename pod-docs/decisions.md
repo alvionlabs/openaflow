@@ -660,6 +660,8 @@ _Partly replaced on 2026-12-23: CI runs on a push to `main` and on no PR, with o
 
 ## 2026-11-22 — OpenAFlow ships claude-pod as its default workflow (human)
 
+_To be replaced: the app stops shipping claude-pod once it copies workflows into the repo. See the [2026-12-25 entry](#2026-12-25--workflows-are-copied-into-openaflow-and-users-can-read-and-edit-them-human)._
+
 _Open points settled on 2026-11-23: see the 2026-11-23 entry below._
 
 - **Decision:** OpenAFlow ships claude-pod as the user's default workflow. claude-pod's own repo stays the one source: OpenAFlow pins a tagged claude-pod release and its build fetches it (for example a git submodule or a release download). An update in OpenAFlow is a version bump, done when the human asks.
@@ -678,6 +680,8 @@ _Open points settled on 2026-11-23: see the 2026-11-23 entry below._
 - **From:** session of 2026-11-22.
 
 ## 2026-11-23 — OpenAFlow and claude-pod are separate; workflows live in `.openaflow/workflows/` (human)
+
+_"Pin, not copy" is replaced by the [2026-12-25 entry](#2026-12-25--workflows-are-copied-into-openaflow-and-users-can-read-and-edit-them-human)._
 
 - **Decision:** OpenAFlow reuses claude-pod's workflow and nothing else. Each repo keeps everything OpenAFlow-related in one `.openaflow/`. `.openaflow/workflows/<name>/` holds one workflow: `workflow.json` (`source`, `version`) and `state/`. Both are committed, so a team shares one workflow and version. claude-pod is the first workflow. Plain claude-pod still writes `pod-docs/` on its own.
 - **Pin, not copy:** the repo commits only `workflow.json`. The workflow's skills and agents ship in the app (`resources/workflows/claude-pod`) and load with `--plugin-dir`, beside the hooks plugin. When the repo pins another version than the app ships, New session shows a notice with **Use <version>**, which rewrites `workflow.json`; sessions are not blocked.
@@ -965,3 +969,17 @@ Decision: the run flow becomes a view-only canvas that you pan and zoom.
 - **First view of a long run (3 b):** the current step at 100%. Not chosen: a, the whole flow (the text is too small to read).
 - **Library:** React Flow (`@xyflow/react`). It is MIT, its nodes are React components, so the step cards stay ours, and it can drag and connect nodes when the edit mode comes. Not chosen: tldraw (it needs a license key in production).
 Consequences: only `FlowCanvas` knows React Flow, and Oxlint bans the import elsewhere, so a switch to another library changes one folder. We build no general adapter. React Flow's small credit label stays.
+
+## 2026-12-25 — Workflows are copied into `.openaflow/`, and users can read and edit them (human)
+Context: the human wants to click a step in the run flow, read its instructions (such as the engineer's), and change them in a separate edit mode. Discussed in [PR #260](https://github.com/alvionlabs/openaflow/pull/260). Research: [workflow-edit-mode.md](research/workflow-edit-mode.md).
+Decision: `.openaflow/` is the home of every workflow, and pod is one of them. The app copies a workflow's instructions into the repo, shows the flow from that copy, and saves edits to it.
+- **Order:** (1) the board reads the latest pod, and the app ships it; (2) click a step to read its instructions, from the shipped files; (3) copy pod into `.openaflow/`, with the on/off switch; (4) edit mode; (5) status events, except the session-stopped signal, which is in step 1 because current pod often writes nothing when autopilot stops. The details, and who does what in step 1, are in [workflows-in-openaflow](ideas/workflows-in-openaflow.md). Reading comes before the copy because it needs no copy, and it shows the user something useful sooner.
+- **Edit mode:** the user edits the instruction text, in a mode apart from the view. Not chosen: only on/off switches for steps (they don't let the user change what a step does).
+- **Full copy, committed in the repo.** `workflow.json` keeps the source version and commit. Not chosen: a small file of changes over pod's default (it suits switches, not free text).
+- **Source:** from step 3, the app downloads pod when the user adds the workflow, and no longer ships it.
+- **Pod version:** the latest while the app is in development, pinned, so a new pod release can't break the app by itself.
+- **No update feature for now.** A copy stays on its version, and users update it themselves.
+- **On/off switch:** a workflow from a cloned repo is off until the user turns it on, because a plugin's hooks can run commands. The switch is saved on the user's machine, never in the repo. A workflow that changes in a `git pull` turns off again and shows what changed.
+- **Frozen copy per session:** a session, and its resume, keeps the instructions it started with. Not chosen: per plan (a user couldn't fix a bad instruction until the plan ends).
+- **Name:** the copy keeps the name `pod`, so `/pod:code` in an OpenAFlow session runs the copy, and in a normal terminal it runs the installed pod and writes `pod-docs/`. The run shows an "OpenAFlow" label. Not chosen: `openaflow-pod` (tested on Claude Code 2.1.358: both pods load, and `/pod:code` runs the one without the user's edits).
+Consequences: this replaces "OpenAFlow ships claude-pod" (2026-11-22) from step 3, and "Pin, not copy" (2026-11-23). A copy goes stale; the human accepts that, because users can edit it. Open: whether status events need a database (the proposal is an event log first). Parked: [same-name-plugins](ideas/same-name-plugins.md).
