@@ -88,13 +88,14 @@ describe('settings store', () => {
 
     // A failed rename: the change rejects, the old file stays, and no temp file is left.
     const before = await readFile(file, 'utf8')
-    const failing = store({ rename: async () => Promise.reject(Object.assign(new Error('nope'), { code: 'EACCES' })) })
-    await expect(failing.change({ scrollback: 900 })).rejects.toThrow()
+    let failures = 1
+    const failsOnce = store({ rename: async (from, to) => (failures-- > 0 ? Promise.reject(Object.assign(new Error('nope'), { code: 'EACCES' })) : rename(from, to)) })
+    await expect(failsOnce.change({ scrollback: 900 })).rejects.toThrow('nope')
     expect(await readFile(file, 'utf8')).toBe(before)
     expect(readdirSync(dir)).toEqual(['settings.json'])
-    // The queue goes on after a failure.
-    const after = store({ rename })
-    expect(await after.change({ scrollback: 901 })).toEqual({ scrollback: 901, stopCommand: '', runWrapper: 'w' })
+    // The same store's queue goes on after a failure.
+    await expect(failsOnce.change({ scrollback: 901 })).resolves.toEqual({ scrollback: 901, stopCommand: '', runWrapper: 'w' })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ v: 1, scrollback: 901, stopCommand: '', runWrapper: 'w' })
 
     // A change on a file that can't be read starts from defaults and replaces it.
     await writeFile(file, '{bad')
