@@ -13,10 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: win-baseline, os: windows-latest }
-          - { name: win-temp-on-d, os: windows-latest, temp: 'D:\t' }
-          - { name: win-threads, os: windows-latest, args: --pool=threads }
-          - { name: linux-baseline, os: ubuntu-latest }
+          - { name: c1, os: windows-latest }
+          - { name: d1, os: windows-latest, temp: 'D:\t' }
+          - { name: c2, os: windows-latest }
+          - { name: d2, os: windows-latest, temp: 'D:\t' }
+          - { name: c3, os: windows-latest }
+          - { name: d3, os: windows-latest, temp: 'D:\t' }
     env:
       PROFILE_DIR: ${{ github.workspace }}/profile-out
     steps:
