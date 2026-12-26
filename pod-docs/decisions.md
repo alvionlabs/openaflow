@@ -1013,3 +1013,13 @@ Consequences:
 - The step panel takes its sections from the user's file. A link from a step to a section can break when the user renames it, so it falls back to the top of the file.
 - New sessions use the text after a save. A running session keeps its own.
 - Build it from shadcn parts, as for the step panel. The bar is new: put it in `DESIGN.md` when it is built.
+
+## 2026-12-26 — The workflow on/off switch: the app asks on the Next step card (human)
+Context: step 3 of [workflows-in-openaflow](ideas/workflows-in-openaflow.md). A repo can bring its own workflow, and a workflow can run commands, so it starts off. The options are drawn in [workflow-switch-choices.html](design-drafts/workflow-switch-choices.html).
+Decision:
+- **Where the app asks (1 a):** the repo's Next step card, "This repo brings its own workflow", with **Turn on** and **Read it first**. Not chosen: b, a dialog when the user adds the repo (easy to accept without reading); c, a line at the top.
+- **What the card shows (2 b):** the workflow's name, steps, and files, where it comes from, and each command that it runs by itself (its hooks). For a copy of pod, it says "The same as pod <version>", or how many files changed. Not chosen: a, one sentence; c, the full text of every file.
+- **Where to turn it off (3 a):** a **Workflows** list in Settings, with a switch for each repo's workflow. Not chosen: b, the ⋯ menu; c, a switch in the header (always in view, but rarely needed).
+- **After a change from outside:** when the files change outside OpenAFlow, such as in a `git pull`, the workflow turns off, and the card shows what changed, with **Turn on again** and **See all changes**. The user's own edits in OpenAFlow never turn it off.
+- **While it is off:** the user can read its steps. A new session is a plain Claude session.
+Consequences: a workflow that the user added in OpenAFlow is on from the start. The switch is saved on the user's machine, never in the repo. The facts can't prove that a workflow is safe: its instructions can also ask Claude to run commands, and those go through Claude Code's normal permission questions.
