@@ -92,10 +92,11 @@ afterEach(async () => {
   list.fake = undefined
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
-  // Through the handle only, and only while it runs: the handle keeps the ID ours.
+  // Through the handle only, and only while it runs: the handle keeps the ID ours. The frozen main ignores
+  // SIGTERM, so a failed test would leave it running.
   for (const c of held) {
     if (c.exitCode === null && c.signalCode === null) {
-      c.kill()
+      c.kill('SIGKILL')
       await endOf(c, 10_000)
     }
   }
