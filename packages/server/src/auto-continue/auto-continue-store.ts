@@ -19,6 +19,11 @@ export type AutoContinueStore = {
    */
   saveKey(path: string, run: string, key: string): Promise<boolean>
   /**
+   * Undoes `saveKey` of `key`, whose send typed nothing: the toggle is as `before` again. `false` when it has another key
+   * by now; throws when the save fails, and nothing changes.
+   */
+  putBack(path: string, run: string, key: string, before: AutoToggle): Promise<boolean>
+  /**
    * Marks the send of `key` failed, so the stop raises an item again. Only while `key` is still the toggle's `lastKey`: a later
    * send's key isn't marked. `false` when there is nothing to mark; throws when the save fails, and nothing changes.
    */
@@ -64,6 +69,10 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
     },
     saveKey: (path, run, key) =>
       update((current) => (current.some((t) => same(t, path, run)) ? current.map((t) => (same(t, path, run) ? saved(t, key) : t)) : undefined)),
+    putBack: (path, run, key, before) =>
+      update((current) =>
+        current.some((t) => same(t, path, run) && t.lastKey === key) ? current.map((t) => (same(t, path, run) ? { ...before } : t)) : undefined,
+      ),
     saveFailed: (path, run, key) =>
       update((current) =>
         current.some((t) => same(t, path, run) && t.lastKey === key && !t.lastFailed)

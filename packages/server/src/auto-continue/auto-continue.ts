@@ -1,12 +1,12 @@
-// The automatic check: on each new Board and every 15 s, sends `continue` to each toggled run
-// whose stop is new and whose session is idle. Shares the in-flight sessions with the resume
-// route, so the two never start a second run on one session. The rules and why are in
-// pod-docs/feature-details/resume.md.
+// The automatic check: on each new Board and every 15 s, sends `continue` to each toggled run whose stop is new, through
+// the one send path (sessions/send-path.ts). The rules and why are in pod-docs/research/automatic-input.md.
+// `runResume` and `isResuming` are the old `/resume` route's.
 
-import { autoSends, isHostedSession, repoPathKey, type Board, type BoardRepo, type NewActionEntry, type ResumeResult } from '@openaflow/model'
+import { autoDue, isHostedSession, repoPathKey, type Board, type BoardRepo, type NewActionEntry, type ResumeResult } from '@openaflow/model'
 import type { AutoContinueStore } from './auto-continue-store.ts'
 import type { ClaudeRunner, ResumeWord, StartResult } from '../sessions/claude-runner.ts'
 import type { WorkflowResolver } from '../repos/workflow-resolver.ts'
+import type { SendPath } from '../sessions/send-path.ts'
 
 /** How often the check runs with no new Board: idle depends on time passing. */
 export const AUTO_TICK_MS = 15_000
@@ -21,7 +21,7 @@ export type ResumeDeps = {
   store: AutoContinueStore
   /** The session's files have been quiet for a minute (session-activity.ts). */
   idle(repo: BoardRepo, session: string): boolean
-  /** Sessions with a resume request starting now, shared by the route and the check. */
+  /** Sessions with a resume request starting now. */
   inFlight: Set<string>
   /** The bundled workflow a set-up repo's run loads. With none, a set-up repo's run fails as `workflow missing`. */
   workflows?: Pick<WorkflowResolver, 'forRepo'>
@@ -84,63 +84,63 @@ export type AutoContinue = {
   stop(): void
   /** Resolves when every check started so far has finished. */
   settled(): Promise<void>
+  /** A send is due for this toggle, and half-typed text in the terminal holds it. */
+  isHeldByDraft(path: string, run: string): boolean
 }
 
-export function createAutoContinue(
-  d: ResumeDeps & {
-    subscribe(fn: (b: Board) => void): () => void
-    tickMs?: number
-    /** Whether this server may send now (owner-file.ts). With none, it may. */
-    owner?: () => boolean
-    /** Reports a check that threw; logs to the console unless a test passes one. */
-    onError?: (err: unknown) => void
-  },
-): AutoContinue {
+export type AutoContinueDeps = {
+  /** The current Board. */
+  board(): Board
+  rebuild(): Promise<void>
+  subscribe(fn: (b: Board) => void): () => void
+  /** The one send path. None (no terminal host): the check does nothing. */
+  send: Pick<SendPath, 'send' | 'retryOff' | 'mayAuto'> | undefined
+  now?: () => number
+  tickMs?: number
+  /** Whether this server may send now (owner-file.ts). With none, it may. */
+  owner?: () => boolean
+  /** Reports a check that threw; logs to the console unless a test passes one. */
+  onError?: (err: unknown) => void
+}
+
+export function createAutoContinue(d: AutoContinueDeps): AutoContinue {
   const onError = d.onError ?? ((err: unknown) => console.error('openaflow auto-continue:', err))
   const now = d.now ?? Date.now
   let unsubscribe: (() => void) | undefined
   let timer: ReturnType<typeof setInterval> | undefined
   const pending = new Set<Promise<void>>()
+  /** The toggles whose due send a draft holds. */
+  const held = new Set<string>()
+  const nameOf = (path: string, run: string) => `${path}\n${run}`
 
-  const idle = (repo: BoardRepo, session: string) => {
-    try {
-      return d.idle(repo, session)
-    } catch {
-      return false
-    }
+  async function checkNow(send: NonNullable<AutoContinueDeps['send']>): Promise<void> {
+    if (d.owner && !d.owner()) return
+    await send.retryOff()
+    const board = d.board()
+    const due = autoDue(board, now()).filter((s) => send.mayAuto(s))
+    const nameFor = (s: { repoId: string; run: string }) => nameOf(repoPathKey(board.repos.find((r) => r.id === s.repoId)!), s.run)
+    const wanted = new Set(due.map(nameFor))
+    let isNew = false
+    for (const name of held) if (!wanted.has(name)) isNew = held.delete(name)
+    await Promise.all(
+      due.map(async (s) => {
+        const { repoId, run, word, key, marker } = s
+        const result = await send.send({ repoId, run, word, key, marker, auto: true })
+        if (result === 'in progress') return
+        const isDraft = result.reason === 'draft'
+        if (isDraft === held.has(nameFor(s))) return
+        if (isDraft) held.add(nameFor(s))
+        else held.delete(nameFor(s))
+        isNew = true
+      }),
+    )
+    if (isNew) await d.rebuild()
   }
 
   function check(): Promise<void> {
-    let board: Board
-    let due: ReturnType<typeof autoSends>
-    try {
-      if (d.owner && !d.owner()) return Promise.resolve()
-      board = d.board()
-      due = autoSends(board, d.store.list(), now(), idle).filter((s) => !isResuming(d, s.session))
-    } catch (err) {
-      // From a timer, a throw here would crash the server.
-      onError(err)
-      return Promise.resolve()
-    }
-    // Held at once, before anything waits, so a check or a request that comes next skips them.
-    for (const s of due) d.inFlight.add(s.session)
-    const done = Promise.all(
-      due.map(async (s) => {
-        try {
-          const repo = board.repos.find((r) => r.id === s.repoId)!
-          // The key first: a failed save sends nothing, and the next check tries again.
-          const saved = await settle(() => d.store.saveKey(repoPathKey(repo), s.run, s.key))
-          if (saved !== true) return
-          const result = await runResume(d, { repo, run: s.run, session: s.session, word: 'continue', auto: true })
-          // A failed start raises the stop again as its own item, with a toast (attention.ts). A failed save of the mark
-          // leaves it quiet, as before.
-          if (result.outcome === 'failed') await settle(() => d.store.saveFailed(repoPathKey(repo), s.run, s.key))
-          await settle(d.rebuild)
-        } finally {
-          d.inFlight.delete(s.session)
-        }
-      }),
-    ).then(() => {})
+    if (!d.send) return Promise.resolve()
+    // From a timer, a throw here would crash the server.
+    const done = checkNow(d.send).catch(onError)
     pending.add(done)
     void done.finally(() => pending.delete(done))
     return done
@@ -163,6 +163,7 @@ export function createAutoContinue(
     settled: async () => {
       while (pending.size > 0) await Promise.all(pending)
     },
+    isHeldByDraft: (path, run) => held.has(nameOf(path, run)),
   }
 }
 

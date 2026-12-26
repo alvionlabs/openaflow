@@ -32,6 +32,8 @@ import { createIdleCheck } from './sessions/session-activity.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
 import { createStopPath, guardOutput, linkParent, processAlive, type ParentChannel } from './lifecycle/parent-link.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
+import { createSendRoutes } from './http/routes/send-routes.ts'
+import { createSendPath } from './sessions/send-path.ts'
 import { createSessionRoutes } from './http/routes/session-routes.ts'
 import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } from './http/routes/settings-routes.ts'
 import { createSettingsStore } from './settings/settings-store.ts'
@@ -158,28 +160,23 @@ export async function startServer(
     platform,
     gh,
     actions: log.recent,
-    autoContinue: store.list,
+    autoContinue: () => (sendPath ?? { toggles: store.list }).toggles(),
+    isHeldByDraft: (path, run) => auto.isHeldByDraft(path, run),
+    sendTroubles: async () => (await sendPath?.troubles()) ?? [],
     hosted,
     workflow: () => workflows.bundled(),
     sideload: () => blocksSideload(managedSettings),
   })
   const watcher = createBoardWatcher({ service, ...settings, poll: env.OPENAFLOW_POLL === '1' })
 
-  // The resume route and the automatic check share one set of sessions being resumed.
-  const resume = {
-    board: () => watcher.board(),
-    rebuild: () => watcher.rebuild(),
-    log,
-    runner,
-    store,
-    idle: createIdleCheck({ claudeDir: settings.claudeDir, now: Date.now }),
-    inFlight: new Set<string>(),
-    workflows,
-    pluginDir,
-  }
+  const idle = createIdleCheck({ claudeDir: settings.claudeDir, now: Date.now })
+  const boardNow = { board: () => watcher.board(), rebuild: () => watcher.rebuild() }
+  const resume = { ...boardNow, log, runner, store, idle, inFlight: new Set<string>(), workflows, pluginDir }
   sessions.onChange(() => void watcher.rebuild())
+  // The send route and the automatic check share the one send path. Only a terminal channel can type.
+  const sendPath = terminals ? createSendPath({ ...boardNow, terminals, sessions: sessions.list, hooks: hosted.hooks, idle, now: Date.now, log, store }) : undefined
   const owner = createOwnerFile({ dir: configDir })
-  const auto = createAutoContinue({ ...resume, subscribe: (fn) => watcher.subscribe(fn), owner: owner.check })
+  const auto = createAutoContinue({ ...boardNow, subscribe: (fn) => watcher.subscribe(fn), send: sendPath, owner: owner.check })
 
   // Every action is counted while it runs, so Ctrl+C can wait for it.
   const work = createWorkTracker()
@@ -215,6 +212,7 @@ export async function startServer(
         .route('/', createAnswerRoutes({ board: () => watcher.board(), rebuild: () => watcher.rebuild(), log }))
         .route('/', createSettingsActions(settingsDeps()))
         .route('/', createResumeRoutes(resume))
+        .route('/', createSendRoutes({ board: () => watcher.board(), send: sendPath, now: Date.now }))
         .route(
           '/',
           createRemoveRepoRoutes({
@@ -310,7 +308,7 @@ export async function startServer(
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))
 
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, server: bound.server, work, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 

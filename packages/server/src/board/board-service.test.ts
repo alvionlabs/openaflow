@@ -173,17 +173,18 @@ describe('board service', () => {
 
   test('carries auto-continue toggles', async () => {
     let toggles: model.AutoToggle[] = []
-    const withToggles = createBoardService({ ...deps(), autoContinue: () => toggles })
+    let key = ''
+    const withToggles = createBoardService({ ...deps(), autoContinue: () => toggles, isHeldByDraft: (path, run) => path === key && run === 'fix-scroll' })
     expect((await withToggles.build()).autoContinue).toEqual([])
     const repo = copyFixture()
     await register(repo)
-    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one' }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true }, { path: '/not/on/the/board', run: 'alpha' }]
+    key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
+    toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true }, { path: '/not/on/the/board', run: 'alpha' }]
     // Read on every build, under the repo's id now, with the stop it last sent. A repo that isn't on the Board reads off.
     const id = repoId(repo, platform, caseless)
     expect((await withToggles.build()).autoContinue).toEqual([
-      { repoId: id, run: 'alpha', lastKey: 'sprint-done:one' },
-      { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true },
+      { repoId: id, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] },
+      { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true, blocked: 'draft' },
     ])
     expect(await createBoardService(deps()).build()).not.toHaveProperty('autoContinue')
   })
@@ -269,6 +270,12 @@ describe('board service', () => {
     // A new hook line is on the next build.
     await appendFile(join(hooks, `${M2}.jsonl`), row(4, { hook_event_name: 'SessionStart', session_id: S, source: 'startup' }) + '\n')
     expect((await service.build()).repos.find((r) => r.name === 'a')!.hosted![0]!.hooked).toBe(true)
+    // A send that went wrong is on the repo of its session only, and leaves the Board with it.
+    let troubles: model.SendTrouble[] = [{ run: 'alpha', marker: M1, at: NOW, word: 'continue', outcome: 'left' }]
+    const sends = createBoardService({ ...deps(), hosted: { list: store.list, hooks: createHookReader(hooks) }, sendTroubles: async () => troubles })
+    expect((await sends.build()).repos.map((r) => [r.name, r.sendTrouble])).toEqual([['a', troubles], ['b', undefined], ['gone', undefined]])
+    troubles = []
+    expect((await sends.build()).repos.some((r) => 'sendTrouble' in r)).toBe(false)
     // With no store, no repo has the field.
     expect((await createBoardService(deps()).build()).repos.every((r) => !('hosted' in r))).toBe(true)
   })

@@ -67,6 +67,21 @@ describe('auto-continue store', () => {
     expect(store.list()).toEqual([{ path: '/r1', run: 'alpha' }])
   })
 
+  test('putBack undoes a saved key, on disk too, but not one that changed since', async () => {
+    const store = createAutoContinueStore({ file })
+    await store.set('/r', 'alpha', true)
+    await store.saveKey('/r', 'alpha', 'answered:alpha:1:a')
+    const [before] = store.list()
+    await store.saveKey('/r', 'alpha', 'answered:alpha:1:b')
+    expect(await store.putBack('/r', 'alpha', 'answered:alpha:1:b', before!)).toBe(true)
+    expect(store.list()).toEqual([before])
+    expect(saved()).toEqual({ runs: [before] })
+    // The switch went off and on, or another stop had its send: nothing to undo.
+    await store.set('/r', 'alpha', true)
+    expect(await store.putBack('/r', 'alpha', 'answered:alpha:1:b', before!)).toBe(false)
+    expect(store.list()).toEqual([{ path: '/r', run: 'alpha' }])
+  })
+
   test('a toggle with no path reads off', () => {
     put(JSON.stringify({ runs: [{ repoId: 'old', run: 'alpha' }, { path: '/r', run: 'alpha' }, { path: 7, run: 'beta' }] }))
     expect(createAutoContinueStore({ file }).list()).toEqual([{ path: '/r', run: 'alpha' }])
