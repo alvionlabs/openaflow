@@ -21,7 +21,7 @@ import { Hono, type Context } from 'hono'
 import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
-import { hostedSession, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
+import { hostedSession, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
 import type { SettingsStore } from '../../settings/settings-store.ts'
 import { NoAnswer, type TerminalChannel } from '../../sessions/terminal-channel.ts'
 import type { WorkflowResolver } from '../../repos/workflow-resolver.ts'
@@ -283,7 +283,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     const start = await startSettings(scope)
     if ('error' in start) return c.json({ error: start.error }, 409)
     const held = new Map(await Promise.all(deps.store.list().map(async (r) => [r.marker, hostedSession(r, await deps.hooks.read(r.marker)).sessions] as const)))
-    const liveSession = hostedSession(first, await deps.hooks.read(first.marker)).liveSession
+    const { liveSession, plans } = hostedSession(first, await deps.hooks.read(first.marker))
     const facts = await resumeFacts(repo.path, liveSession, deps.claudeDir)
 
     // From here to the store's add, nothing waits: a second press sees this one's record.
@@ -324,6 +324,8 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       startedAt: deps.now(),
       state: 'starting',
       resumedFrom: old.marker,
+      // The old hook file is deleted below, and a run with no agent yet is on the board only by its name.
+      ...(plans ? { plans: plans.slice(-PLANS_MAX) } : {}),
       ...used(start.scrollback, w),
     })
     const base = { action: 'resume-session', repoId: repo.id, repo: repo.name, target: targetOf(old.skill, marker) } as const

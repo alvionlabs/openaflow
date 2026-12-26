@@ -32,7 +32,13 @@ export type StoredSession = {
   scrollback?: number
   /** The stop command its start used, filled with its marker: main runs it when it ends or sweeps the session. */
   stop?: string[]
+  /** The plans that the sessions this one resumes named, oldest first: their hook file is gone. At most `PLANS_MAX`. */
+  plans?: StoredPlan[]
 }
+
+export type StoredPlan = { slug: string; at: number }
+/** How many plans a resumed record keeps, the newest ones. */
+export const PLANS_MAX = 20
 
 export type SessionsFile = { v: 1; sessions: StoredSession[] }
 
@@ -74,10 +80,12 @@ const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 const isStop = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length >= 1 && v.length <= 32 && v.every((s) => typeof s === 'string' && s.length <= 1024) && path.isAbsolute(v[0] as string)
 
+const isPlan = (v: unknown): v is StoredPlan => isRecord(v) && typeof v.slug === 'string' && /^[\w-]+$/.test(v.slug) && isTime(v.at)
+
 /** One stored record, or `undefined` for one that breaks a rule. Unknown keys are dropped. */
 function readRecord(v: unknown): StoredSession | undefined {
   if (!isRecord(v)) return undefined
-  const { marker, repoPath, sessionId, skill, startedAt, state, pid, endedAt, exitCode, stopReason, typeYourself, resumedFrom, scrollback, stop } = v
+  const { marker, repoPath, sessionId, skill, startedAt, state, pid, endedAt, exitCode, stopReason, typeYourself, resumedFrom, scrollback, stop, plans } = v
   if (typeof marker !== 'string' || !UUID_V4.test(marker) || typeof sessionId !== 'string' || !UUID_V4.test(sessionId)) return undefined
   if (typeof repoPath !== 'string' || repoPath === '' || !isSkillId(skill) || !isTime(startedAt) || !STATES.has(state)) return undefined
   if (pid !== undefined && !(Number.isSafeInteger(pid) && (pid as number) > 0)) return undefined
@@ -95,6 +103,8 @@ function readRecord(v: unknown): StoredSession | undefined {
   // The same for what its start used.
   if (isScrollback(scrollback)) out.scrollback = scrollback
   if (isStop(stop)) out.stop = [...stop]
+  const named = Array.isArray(plans) ? plans.filter(isPlan).map(({ slug, at }) => ({ slug, at })) : []
+  if (named.length > 0) out.plans = named.slice(-PLANS_MAX)
   return out
 }
 
@@ -307,10 +317,11 @@ export function createHookReader(dir: string, o: { readText?(file: string): Prom
 
 export type HookReader = ReturnType<typeof createHookReader>
 
-/** The plans the record's sessions named, each once with its newest time, oldest first. */
-function plansOf(sessions: readonly string[], hook: HookState | undefined): NonNullable<HostedSession['plans']> {
+/** The plans the record took on at a Resume, and those its sessions named, each once with its newest time, oldest first. */
+function plansOf(r: StoredSession, sessions: readonly string[], hook: HookState | undefined): StoredPlan[] {
   const newest = new Map<string, number>()
-  for (const p of hook?.plans ?? []) if (sessions.includes(p.session)) newest.set(p.slug, Math.max(p.at, newest.get(p.slug) ?? p.at))
+  const named = (hook?.plans ?? []).filter((p) => sessions.includes(p.session))
+  for (const p of [...(r.plans ?? []), ...named]) newest.set(p.slug, Math.max(p.at, newest.get(p.slug) ?? p.at))
   return [...newest].map(([slug, at]) => ({ slug, at })).sort((a, b) => a.at - b.at)
 }
 
@@ -336,7 +347,7 @@ export function hostedSession(r: StoredSession, hook: HookState | undefined): Ho
   if (r.typeYourself) out.typeYourself = true
   if (r.scrollback !== undefined) out.scrollback = r.scrollback
   if (hook?.turn) out.turn = hook.turn
-  const plans = plansOf(sessions, hook)
+  const plans = plansOf(r, sessions, hook)
   if (plans.length > 0) out.plans = plans
   return out
 }
