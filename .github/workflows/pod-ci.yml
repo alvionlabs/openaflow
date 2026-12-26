@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: read
+  # For the gate of unit: it reads the PR's file list.
+  pull-requests: read
 
 # A newer push cancels the older run of the same PR, or of main. The group holds github.ref, which is
 # refs/pull/<number>/merge for a PR and refs/heads/main for main, so a PR's run never cancels main's or another PR's.
@@ -22,6 +24,9 @@ concurrency:
 
 jobs:
   # Named unit and e2e (pod-docs/decisions/ci.md, Decision 3). Linux: see pod-docs/decisions.md (2026-11-14).
+  # A PR that changes only pod-docs/ skips every step after the gate, so the job passes in seconds (Decision 7). Don't
+  # use paths-ignore for this: the ruleset on main requires both unit checks, and a workflow that doesn't start never
+  # reports them.
   unit:
     name: unit (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -30,17 +35,40 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     steps:
+      # Skips only when every file of the PR is surely in pod-docs/. A push, an API error, or a list that is not
+      # complete (the API stops at 3,000 files) runs the tests. A rename counts both its names.
+      - name: Check for a docs-only PR
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: |
+          [ "$EVENT" = pull_request ] || exit 0
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | [.filename, .previous_filename // .filename] | @tsv') || exit 0
+          [ "$(grep -c '' <<<"$files")" = "$CHANGED" ] || exit 0
+          [ "$(grep -c $'^pod-docs/.*\tpod-docs/' <<<"$files")" = "$CHANGED" ] || exit 0
+          echo '::notice::Tests skipped: this PR changes only pod-docs/.'
+          echo 'skip=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
+        if: steps.gate.outputs.skip != 'true'
       # Version comes from packageManager in package.json.
       - uses: pnpm/action-setup@v6
+        if: steps.gate.outputs.skip != 'true'
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip != 'true'
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.gate.outputs.skip != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: pnpm verify
+        if: steps.gate.outputs.skip != 'true'
 
   # The real Electron app, on a push to main only, in two halves that run side by side and take about the same time on
   # Windows. Each file runs in one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts

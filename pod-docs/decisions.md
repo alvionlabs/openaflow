@@ -931,6 +931,8 @@ _Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For 
 
 ## 2026-12-23 — unit runs on PRs into main (human)
 
+_Partly replaced on 2026-12-26: on a PR that changes only `pod-docs/`, `unit` skips the tests. See [the 2026-12-26 entry](#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human)._
+
 - **Decision:** fast tests before the merge, slow tests after it. A PR into `main` runs `unit` on Windows and Linux, and a new push cancels that PR's older run. A push to `main` runs `unit` and `e2e` as before. A wave PR into a plan branch still runs nothing.
 - **Why:** common practice. GitHub then confirms the tests before the merge, and a Linux break in `unit` shows before it, not after.
 - **Release:** it still counts only the run of a push to `main`, never a PR's run.
@@ -1013,3 +1015,10 @@ Consequences:
 - The step panel takes its sections from the user's file. A link from a step to a section can break when the user renames it, so it falls back to the top of the file.
 - New sessions use the text after a save. A running session keeps its own.
 - Build it from shadcn parts, as for the step panel. The bar is new: put it in `DESIGN.md` when it is built.
+
+## 2026-12-26 — A PR that changes only pod-docs/ skips the tests (human)
+
+- **Decision:** on a PR into `main` that changes only `pod-docs/`, both `unit` jobs start, skip every step after the gate, and pass. Every push to `main` still runs every job.
+- **Why:** docs-only PRs waited 157 to 241 s for `unit` on Windows. The ruleset `protected` requires both `unit` checks, so the workflow must still start.
+- **Full record:** [decisions/ci.md, Decision 7](decisions/ci.md#decision-7--a-pr-that-changes-only-pod-docs-skips-the-tests-2026-12-26-human).
+
