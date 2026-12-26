@@ -17,15 +17,19 @@ const OUTCOME_CLS: Record<ActionEntry['result'], ChipClass> = {
   dismissed: 's-ok',
   created: 's-ok',
   updated: 's-ok',
+  sent: 's-ok',
   queued: 's-run',
   'auto-merge': 's-run',
   stale: 's-you',
   unconfirmed: 's-you',
   changed: 's-you',
+  blocked: 's-you',
   failed: 's-bad',
+  left: 's-bad',
+  differs: 's-bad',
 }
 
-/** merged, answered, closed, kept, started, removed, dismissed, created, and updated → ok; queued and auto-merge → run; stale, unconfirmed, and changed → you; failed → bad. */
+/** merged, answered, closed, kept, started, removed, dismissed, created, updated, and sent → ok; queued and auto-merge → run; stale, unconfirmed, changed, and blocked → you; failed, left, and differs → bad. */
 export const outcomeChip = (result: ActionEntry['result']): Chip => ({ cls: OUTCOME_CLS[result], label: result })
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -40,10 +44,10 @@ function when(at: number, now: number): string {
   return today ? clock : `${MONTHS[d.getMonth()]} ${d.getDate()} ${clock}`
 }
 
-/** `auto` marks a resume the automatic check sent; its `target` then ends in ` · auto`, so the list shows it. */
+/** `auto` marks a resume or send that the automatic check sent; its `target` then ends in ` · auto`, so the list shows it. */
 export type ActionLogRow = { key: string; time: string; repo: string; target: string; auto: boolean; chip: Chip }
 
-const isAuto = (e: ActionEntry): boolean => e.action === 'resume' && e.auto
+const isAuto = (e: ActionEntry): boolean => (e.action === 'resume' || e.action === 'send') && e.auto
 
 const SESSION_WORDS: Partial<Record<ActionEntry['action'], string>> = {
   'new-session': 'New session',

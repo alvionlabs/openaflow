@@ -216,6 +216,23 @@ describe('action log', () => {
     ])
   })
 
+  test('send entries', async () => {
+    const base = { action: 'send', repoId: 'id-r', repo: 'r' } as const
+    const sends: NewActionEntry[] = [
+      { ...base, target: 'alpha · continue', word: 'continue', result: 'sent', auto: true },
+      { ...base, target: 'alpha · go', word: 'go', result: 'blocked', auto: false, message: 'draft' },
+      { ...base, target: 'alpha · /pod:autopilot alpha', word: 'autopilot', result: 'left', auto: false },
+      { ...base, target: 'alpha · continue', word: 'continue', result: 'differs', auto: false },
+      { ...base, target: 'alpha · continue', word: 'continue', result: 'unconfirmed', auto: true },
+    ]
+    const log = createActionLog({ file, now: () => 7 })
+    for (const e of sends) expect(await log.append(e)).toBe(true)
+    // Another action's result, a word the app never types, and no auto are bad lines.
+    const bad = [{ result: 'started' }, { word: 'try' }, { auto: undefined }].map((over) => ({ at: 8, ...sends[0]!, ...over }))
+    await writeFile(file, (await readFile(file, 'utf8')) + bad.map((e) => JSON.stringify(e)).join('\n') + '\n')
+    expect(createActionLog({ file, now: () => 9 }).recent()).toEqual(sends.map((e) => ({ at: 7, ...e })).reverse())
+  })
+
   test('an append that fails reports false and keeps the list', async () => {
     // The log's folder is a file, so the append can't write.
     await writeFile(join(root, 'blocker'), '')
