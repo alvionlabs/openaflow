@@ -115,8 +115,20 @@ describe('the turn', () => {
     // Lines out of order: the time decides, then the place in the file.
     expect(turn(stop(3000), tool(2000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 3000 })
     expect(turn(tool(3000, 'Bash'), stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
-    // A subagent's end moves the time only. The close and the note that Claude is idle move nothing: the stop is the same one.
-    expect(turn(stop(2000), ev(3000, 'SubagentStop', { agent_id: 'x' }), ev(4000, 'SessionEnd'))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    // Once the turn ended, a late line moves nothing: it is the same stop. The same end again doesn't either.
+    const ends = [['done', stop(2000)], ['error', ev(2000, 'StopFailure')], ['interrupted', ev(2000, 'Interrupt')]] as const
+    const late = [ev(3000, 'SubagentStop', { agent_id: 'x' }), ev(3000, 'Notification', { notification_type: 'other' }), ev(3000, 'SessionEnd')]
+    for (const [why, end] of ends) {
+      for (const line of [...late, end.replace('2000', '3000')]) expect(turn(end, line), `${why}: ${line}`).toEqual({ state: 'ended', why, at: 2000 })
+      // What starts a new state does: a prompt, a question, another end, and a tool line, also of a subagent that still works.
+      expect(turn(end, late[0]!, ev(4000, 'UserPromptSubmit'))).toEqual({ state: 'working', at: 4000 })
+      expect(turn(end, tool(4000, 'Read', { agent_id: 'x' }))).toEqual({ state: 'working', at: 4000 })
+      expect(turn(end, ev(4000, 'PermissionRequest', { agent_id: 'x' }))).toEqual({ state: 'asks', at: 4000 })
+      const [other, next] = why === 'error' ? (['interrupted', 'Interrupt'] as const) : (['error', 'StopFailure'] as const)
+      expect(turn(end, ev(4000, next))).toEqual({ state: 'ended', why: other, at: 4000 })
+    }
+    // While it works, any line is activity.
+    expect(turn(stop(2000, [{ id: 'x' }]), late[0]!)).toEqual({ state: 'working', at: 3000 })
     // A close in the middle of a turn keeps that turn's own time.
     expect(turn(stop(2000), ev(3000, 'UserPromptSubmit'), ev(4000, 'SessionEnd'))).toEqual({ state: 'working', at: 3000 })
     expect(turn(stop(2000), ev(62_000, 'Notification', { notification_type: 'idle_prompt' }))).toEqual({ state: 'ended', why: 'done', at: 2000 })
