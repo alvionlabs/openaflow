@@ -123,8 +123,8 @@ describe('tab panels', () => {
     expect(halted.run.state).toBe('blocked')
     expect(chipOf(halted.html)).toEqual(['s-bad', 'blocked'])
     expect(waveOf(halted.html, 3)).toEqual(['s-bad', 'blocked'])
-    // A halt gate filed as PENDING, no agents.
-    const asks = logOf(chess([addQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'gate 5 (safety-bound): hit the limit'))]))
+    // A BLOCKED from an engineer to you, no agents.
+    const asks = logOf(chess([addQueue(entry('BLOCKED', 'engineer → human', `plan: ${PLAN}`, 'The rates file is missing.'))]))
     expect(asks.run.state).toBe('needs-you')
     expect(chipOf(asks.html)).toEqual(['s-you', 'needs you'])
     expect(waveOf(asks.html, 3)).toEqual(['s-you', 'needs you'])

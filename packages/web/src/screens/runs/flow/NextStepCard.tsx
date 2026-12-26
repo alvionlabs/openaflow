@@ -7,7 +7,7 @@ import { Status } from '../../../components/Status.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
-import { FileText } from 'lucide-react'
+import { FileText, TriangleAlert } from 'lucide-react'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { AnswerForm } from '../waiting/AnswerForm.tsx'
@@ -184,6 +184,17 @@ export function NextStepCard({ repo, run, card }: Props) {
           <p className={detailClass}>
             <CodeText text={detail} />
           </p>
+        )}
+        {card.warnings && (
+          <ul className="mt-3 grid max-w-[72ch] gap-1.5" data-slot="next-warnings">
+            {card.warnings.map((w) => (
+              <li key={w} className="flex gap-2 text-sm leading-normal">
+                {/* 2 px down: the mark's center sits on the first line's. */}
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-needs-you" />
+                <span className="min-w-0 wrap-anywhere">{w}</span>
+              </li>
+            ))}
+          </ul>
         )}
         {typeLine && (
           <p className={detailClass}>

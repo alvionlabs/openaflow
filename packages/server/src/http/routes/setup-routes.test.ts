@@ -55,7 +55,7 @@ async function makeBundle(version = BUNDLED) {
   await writeFile(join(template, 'README.md'), '# pod docs\n\npod docs: 2\n')
   await writeFile(join(template, 'handoff-queue.md'), '# Handoff Queue\n')
   await writeFile(join(template, 'plans', '.gitkeep'), '')
-  await writeFile(join(template, 'known-issues', 'README.md'), '# Known issues\n')
+  await writeFile(join(template, 'known-issues', 'index.md'), '# Known issues\n')
 }
 
 async function makeSetUp(repo: string, json: string) {
@@ -162,8 +162,6 @@ const KEEPS: Record<string, string> = {
   '/sprints/archive/.gitkeep': '',
   '/ideas': '<dir>',
   '/ideas/.gitkeep': '',
-  '/known-issues': '<dir>',
-  '/known-issues/.gitkeep': '',
   '/feature-details': '<dir>',
   '/feature-details/.gitkeep': '',
 }

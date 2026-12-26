@@ -104,7 +104,7 @@ const stateOf = (r: BoardRepo, code: string): CardState => card(wb(r), code).sta
 const POD: AgentRun = { id: 'pod', session: 's', type: 'pod:engineer', tokens: 0, ended: true, plan: 'alpha', lastAt: NOW - 10 * MIN }
 
 describe('card state', () => {
-  const askC1 = q('PENDING', 'engineer → human', 'sprint: s1 · slice: C1', 'keep undo after reload?')
+  const askC1 = q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: C1', 'keep undo after reload?')
 
   it('blocked beats needs-you', () => {
     expect(stateOf(one([{ wave: 1, code: 'C1', status: 'blocked' }], { queue: [askC1] }), 'C1')).toBe('blocked')
@@ -113,7 +113,7 @@ describe('card state', () => {
 
   it('merged beats needs-you (done beats you)', () => {
     const r = one([{ wave: 1, code: 'C1', status: 'done', pr: pr(4), confidence: 'high' }, { wave: 1, code: 'C2' }], {
-      queue: [askC1, q('PENDING', 'engineer → human', 'sprint: s1 · slice: C2', 'x')],
+      queue: [askC1, q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: C2', 'x')],
     })
     expect(stateOf(r, 'C1')).toBe('merged')
     // A done card keeps its merged meta, not the entry's line.
@@ -175,9 +175,9 @@ describe('card state', () => {
 
   it('needs-you only from an entry naming this slice, with this sprint or none', () => {
     const rows = [{ wave: 1, code: 'C1' }]
-    expect(stateOf(one(rows, { queue: [q('PENDING', 'engineer → human', 'plan: alpha · slice: C1', 'x')] }), 'C1')).toBe('needs-you')
-    expect(stateOf(one(rows, { queue: [q('PENDING', 'engineer → human', 'sprint: s1 · slice: C2', 'x')] }), 'C1')).toBe('waiting')
-    expect(stateOf(one(rows, { queue: [q('PENDING', 'engineer → human', 'sprint: s1 · slice: C1', 'x', false)] }), 'C1')).toBe('waiting')
+    expect(stateOf(one(rows, { queue: [q('BLOCKED', 'engineer → human', 'plan: alpha · slice: C1', 'x')] }), 'C1')).toBe('needs-you')
+    expect(stateOf(one([...rows, { wave: 2, code: 'C2' }], { queue: [q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: C1', 'x')] }), 'C2')).toBe('waiting')
+    expect(stateOf(one(rows, { queue: [q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: C1', 'x', false)] }), 'C1')).toBe('waiting')
     expect(stateOf(one(rows, { queue: [q('NOTE', 'engineer → orchestrator', 'sprint: s1 · slice: C1', 'x')] }), 'C1')).toBe('waiting')
     // Another sprint of the same plan: the entry is the plan's, but names a different sprint.
     const two = repo({
@@ -278,16 +278,16 @@ describe('card meta', () => {
 
   it('needs-you → TYPE: body of the latest such entry, cut to 60 characters', () => {
     const queue = [
-      q('PENDING', 'engineer → human', 'sprint: s1 · slice: A1', 'older question'),
-      q('PENDING', 'engineer → human', 'sprint: s1 · slice: A1', 'keep undo after reload?'),
+      q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: A1', 'older question'),
+      q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: A1', 'keep undo after reload?'),
       q('NOTE', 'engineer → orchestrator', 'sprint: s1 · slice: A1', 'not for you'),
     ]
-    expect(card(wb(one([{ wave: 1, code: 'A1' }], { queue })), 'A1').meta).toBe('PENDING: keep undo after reload?')
-    const cut = card(wb(one([{ wave: 1, code: 'A1' }], { queue: [q('PENDING', 'engineer → human', 'plan: alpha · slice: A1', long)] })), 'A1').meta
-    expect(cut).toBe(`PENDING: ${'x'.repeat(50)}…`)
+    expect(card(wb(one([{ wave: 1, code: 'A1' }], { queue })), 'A1').meta).toBe('BLOCKED: keep undo after reload?')
+    const cut = card(wb(one([{ wave: 1, code: 'A1' }], { queue: [q('BLOCKED', 'engineer → human', 'plan: alpha · slice: A1', long)] })), 'A1').meta
+    expect(cut).toBe(`BLOCKED: ${'x'.repeat(50)}…`)
     expect(cut).toHaveLength(60)
     const exact = 'y'.repeat(51)
-    expect(card(wb(one([{ wave: 1, code: 'A1' }], { queue: [q('PENDING', 'engineer → human', 'plan: alpha · slice: A1', exact)] })), 'A1').meta).toBe(`PENDING: ${exact}`)
+    expect(card(wb(one([{ wave: 1, code: 'A1' }], { queue: [q('BLOCKED', 'engineer → human', 'plan: alpha · slice: A1', exact)] })), 'A1').meta).toBe(`BLOCKED: ${exact}`)
   })
 
   it('blocked → the latest pending BLOCKED entry naming it, else its status', () => {
@@ -415,7 +415,7 @@ describe('filters', () => {
         { wave: 3, code: 'C1' },
         { wave: 3, code: 'C2' },
       ],
-      { queue: [q('PENDING', 'engineer → human', 'sprint: s1 · slice: C2', 'x')] },
+      { queue: [q('BLOCKED', 'engineer → human', 'sprint: s1 · slice: C2', 'x')] },
       [POD],
     ),
   )

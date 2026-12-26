@@ -730,7 +730,7 @@ describe('urgent banner', () => {
     expect(partsIn(slot.html, 'urgent')).toHaveLength(1)
     expect(main.indexOf('data-slot="urgent"')).toBeLessThan(noticeAt(main))
     expect(noticeAt(main)).toBeLessThan(main.indexOf('<header'))
-    expect(slot.text).toBe('Blocked Autopilot stopped: a slice is blocked · other-web · Sparring ladder to Liem Open run')
+    expect(slot.text).toBe('Blocked Gate 1: T1 is blocked, the rates file is missing. · other-web · Sparring ladder to Liem Open run')
     expect(tagIn(slot.html, 'a').attrs).toMatchObject({ href: '#/other/sparring-ladder', 'aria-label': 'Open run Sparring ladder to Liem' })
     // X's own card is still the decision, with the page's one primary button.
     expect(cardOf(html).text).toMatch(/pick the port/)

@@ -65,7 +65,7 @@ const link = (n: number) => `[#${n}](https://github.com/o/r/pull/${n})`
 const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = {}): PrStatus => ({ number, state, checks: 'pass', checkedAt: NOW, ...over })
 const claim = (plan: string): Claim => ({ portBase: 3100, repoPath: '/r', plan })
 const handBack = (n: number) =>
-  `- \`[2026-10-22 · PENDING · orchestrator → human · plan: alpha]\` Plan complete: merge https://github.com/o/r/pull/${n} **Resolution:** pending`
+  `- \`[2026-10-22 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR https://github.com/o/r/pull/${n}, review pass, 0 open entries **Resolution:** pending`
 
 /** A pod halt, as the orchestrator writes it, and the same line with your answer at its end. */
 const HALT = '- `[2026-10-22 · BLOCKED · orchestrator → human · plan: alpha]` Halted at gate 1. **Resolution:** pending'

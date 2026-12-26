@@ -180,7 +180,7 @@ const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = 
 const claim = (plan: string): Claim => ({ portBase: 3100, repoPath: '/r', plan })
 const link = (n: number) => `[#${n}](https://github.com/o/r/pull/${n})`
 const handBack = (n: number) =>
-  `- \`[2026-10-22 · PENDING · orchestrator → human · plan: alpha]\` Plan complete: merge https://github.com/o/r/pull/${n} **Resolution:** pending`
+  `- \`[2026-10-22 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR https://github.com/o/r/pull/${n}, review pass, 0 open entries **Resolution:** pending`
 
 function planRepo(opts: Opts, extra: Partial<BoardRepo> = {}): BoardRepo {
   const files: Record<string, string> = {

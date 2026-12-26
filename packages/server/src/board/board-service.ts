@@ -10,7 +10,7 @@ import {
   handBackPr,
   parseAgentTranscript,
   stagingBranches,
-  stagingPrOf,
+  settlingPr,
   type ActionEntry,
   type AutoToggle,
   type AgentRun,
@@ -236,7 +236,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       .filter((pr): pr is PrStatus => pr !== undefined)
     const found = [...numbered.filter((p) => !byBranch.some((b) => b.number === p.number)), ...byBranch]
     // A staging branch's PR to main, once a plan reached its final PR (its base may name the branch). It
-    // replaces the same PR found by number (a pending gate 7 names it), which has no `branch`, so the staging
+    // replaces the same PR found by number, which has no `branch`, so the staging
     // rules still find it; a PR a fix or plan branch found stays as it is.
     const stagingHeads = stagingBranches({ model, claims: entry.claims, prs: found })
     const staging = stagingHeads
@@ -293,8 +293,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
 /**
  * The PRs the board asks gh about: per plan that isn't archived, the open PRs
  * of its current sprint's slices, plus its hand-back PR (the model's `handBackPr`). An archived plan a
- * claim names (pod archives it before the final merge) gives its hand-back PR too. Then the staging PR each
- * pending gate 7 entry names, so its merged state can make the entry Done (queue-triage.ts); once each, and
+ * claim names (pod archives it before the final merge) gives its hand-back PR too. Then the PR
+ * that settles each pending entry (`settlingPr`), so its merged state can make the entry Done; once each, and
  * only while the entry is pending (a merged PR is final in the gh cache, so it is asked once). In first-seen order.
  */
 export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = []): number[] {
@@ -313,8 +313,8 @@ export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = 
     if (handBack !== undefined) numbers.add(handBack)
   }
   for (const e of model.queue) {
-    const staging = e.isPending ? stagingPrOf(e) : undefined
-    if (staging !== undefined) numbers.add(staging)
+    const n = settlingPr(e)
+    if (n !== undefined) numbers.add(n)
   }
   return [...numbers]
 }

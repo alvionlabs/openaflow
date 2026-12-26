@@ -68,5 +68,79 @@ describe('readHookState', () => {
     expect(state.events[0]!.promptHash).toBe(createHash('sha256').update(prompt).digest('hex'))
     expect(JSON.stringify(state)).not.toContain('secret')
     expect(Object.keys(state.events[0]!)).not.toContain('prompt')
+    // Of a pod command, a plan file, and a question, only the slugs leave: no other word, path, or tool input.
+    const more = JSON.stringify(
+      readHookState(
+        text(
+          row(1, { hook_event_name: 'SessionStart', session_id: 'A', source: 'startup', cwd: '/home/secret/repo' }),
+          row(2, { hook_event_name: 'UserPromptSubmit', session_id: 'A', prompt: '/pod:code my-plan secret words' }),
+          row(3, { hook_event_name: 'PreToolUse', session_id: 'A', tool_name: 'Write', tool_input: { file_path: '/home/secret/repo/pod-docs/plans/tags.md', content: 'secret' } }),
+          row(4, { hook_event_name: 'PreToolUse', session_id: 'A', tool_name: 'AskUserQuestion', tool_input: { questions: ['secret?'] } }),
+          row(5, { hook_event_name: 'Stop', session_id: 'A', last_assistant_message: 'secret', background_tasks: [{ command: 'secret' }], session_crons: [{ prompt: 'secret' }] }),
+        ),
+      ),
+    )
+    expect(more).toContain('my-plan')
+    expect(more).toContain('tags')
+    expect(more).not.toContain('secret')
+  })
+})
+
+describe('the turn', () => {
+  type P = Record<string, unknown>
+  const ev = (at: number, name: string, more: P = {}) => row(at, { hook_event_name: name, session_id: 'A', ...more })
+  const tool = (at: number, name: string, more: P = {}) => ev(at, 'PreToolUse', { tool_name: name, ...more })
+  const stop = (at: number, tasks: unknown[] = [], crons: unknown[] = []) => ev(at, 'Stop', { background_tasks: tasks, session_crons: crons })
+  /** The turn after a start, a prompt at 1000, and these lines. */
+  const turn = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ev(1000, 'UserPromptSubmit'), ...rows)).turn
+
+  test('how the turn ended', () => {
+    expect(readHookState('').turn).toBeUndefined()
+    // Claude waits at an empty prompt.
+    expect(readHookState(text(start(5, 'A', 'startup'))).turn).toEqual({ state: 'ended', why: 'done', at: 5 })
+    expect(turn()).toEqual({ state: 'working', at: 1000 })
+    expect(turn(stop(2000))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    // Work or a wake-up left: it goes on by itself, until a newer stop has none.
+    expect(turn(stop(2000, [{ id: 't' }]))).toEqual({ state: 'working', at: 2000 })
+    expect(turn(stop(2000, [], [{ id: 'c' }]))).toEqual({ state: 'working', at: 2000 })
+    expect(turn(stop(2000, [{ id: 't' }]), stop(9000))).toEqual({ state: 'ended', why: 'done', at: 9000 })
+    expect(turn(ev(2000, 'StopFailure', { error: 'rate_limit' }))).toEqual({ state: 'ended', why: 'error', at: 2000 })
+    expect(turn(ev(2000, 'Interrupt', { source: 'user' }))).toEqual({ state: 'ended', why: 'interrupted', at: 2000 })
+    // A cut stop, or one with neither list, is done.
+    expect(turn(JSON.stringify({ v: 1, at: 2000, cut: true, event: 'Stop', session: 'A' }))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    expect(turn(ev(2000, 'Stop'))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    // Two stops within 2 s: the newer one counts, both ways.
+    expect(turn(stop(2000, [{ id: 't' }]), stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    expect(turn(stop(2000), stop(3000, [{ id: 't' }]))).toEqual({ state: 'working', at: 3000 })
+    // Lines out of order: the time decides, then the place in the file.
+    expect(turn(stop(3000), tool(2000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    expect(turn(tool(3000, 'Bash'), stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    // These lines move the time only. The note that Claude is idle moves nothing: it is no activity.
+    expect(turn(stop(2000), ev(3000, 'SubagentStop', { agent_id: 'x' }), ev(4000, 'SessionEnd'))).toEqual({ state: 'ended', why: 'done', at: 4000 })
+    expect(turn(stop(2000), ev(62_000, 'Notification', { notification_type: 'idle_prompt' }))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    // A compact in the middle of a turn, and a subagent's own API error, end nothing.
+    expect(turn(start(2000, 'A', 'compact'))).toEqual({ state: 'working', at: 2000 })
+    expect(turn(ev(2000, 'StopFailure', { agent_id: 'x' }))).toEqual({ state: 'working', at: 2000 })
+    // After /clear, only the new session's lines count.
+    expect(turn(start(2000, 'B', 'clear'), tool(3000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+  })
+
+  test('an open question', () => {
+    const asks = [ev(2000, 'PermissionRequest', { tool_name: 'Bash' }), tool(2000, 'AskUserQuestion'), tool(2000, 'ExitPlanMode')]
+    for (const ask of asks) {
+      expect(turn(ask)).toEqual({ state: 'asks', at: 2000 })
+      // Another agent at work, or the note about the prompt, doesn't answer it. The agent's own next line does.
+      expect(turn(ask, tool(3000, 'Read', { agent_id: 'x' }), ev(4000, 'Notification', { notification_type: 'permission_prompt' }))).toEqual({ state: 'asks', at: 4000 })
+      expect(turn(ask, tool(3000, 'Read'))).toEqual({ state: 'working', at: 3000 })
+      expect(turn(ask, stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    }
+    // A subagent's question: the main agent's next tool, or its stop with that agent left, keeps it open.
+    const sub = ev(2000, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
+    expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000 })
+    expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000 })
+    // A cut line says which agent it is from.
+    expect(turn(sub, JSON.stringify({ v: 1, at: 3000, cut: true, event: 'PreToolUse', session: 'A', agent: 'x', tool: 'Write' }))).toEqual({ state: 'working', at: 3000 })
+    expect(turn(sub, ev(3000, 'SubagentStop', { agent_id: 'x' }))).toEqual({ state: 'working', at: 3000 })
+    expect(turn(sub, ev(3000, 'Interrupt'))).toEqual({ state: 'ended', why: 'interrupted', at: 3000 })
   })
 })
