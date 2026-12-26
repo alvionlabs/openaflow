@@ -992,4 +992,10 @@ Decision: a click on a step in the run flow opens a read-only panel.
 - **A wave (3 c):** two tabs. **Instructions** opens first, and **This run** holds the slices and the wave board link. A step with nothing to add has no tabs. Not chosen: a, instructions only; b, both in one column.
 - **Edit (4 a):** at the top, beside Close, once the edit mode exists. It opens its own page. Until then, the panel has no Edit button. Not chosen: b, at the bottom; c, in a ⋯ menu.
 - **Sections (5 b):** thin lines, the title at the left, and the arrow at the right. No card: a box inside the panel felt wrong to the human. Not chosen: a, the arrow at the left; c, no lines.
-Consequences: the look matches shadcn's Accordion, and the panel can be its Sheet. Neither is in `components/ui` yet. Take the versions for Base UI, and give the Accordion our focus ring in place of the stock halo, as `DESIGN.md` says. Add the panel's name and rules to `DESIGN.md` when it is built. The panel names pod's version and the file it shows.
+- **Parts:** use shadcn as much as possible, and draw nothing from scratch (the human). The panel is shadcn's Sheet, the sections are its Accordion, and the tabs and buttons are the `Tabs` and `Button` we have. Take the Base UI versions of the two new ones into `components/ui`.
+Consequences: three changes to the stock parts, each for a reason:
+- **The flow stays usable.** The stock Sheet dims and blocks the page. Use `modal={false}` and `disablePointerDismissal`, and leave out its overlay, so the user can click the next step while the panel is open.
+- **Width.** The stock Sheet is at most 384 px wide. The drawing uses 480 px, because the instructions are long.
+- **Focus.** Both parts get our focus ring in place of the stock halo, as `DESIGN.md` says.
+
+Add the panel's name and rules to `DESIGN.md` when it is built. The panel names pod's version and the file it shows.
