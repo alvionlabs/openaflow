@@ -999,3 +999,17 @@ Consequences: three changes to the stock parts, each for a reason:
 - **Focus.** Both parts get our focus ring in place of the stock halo, as `DESIGN.md` says.
 
 Add the panel's name and rules to `DESIGN.md` when it is built. The panel names pod's version and the file it shows.
+
+## 2026-12-26 — The edit mode: simple Markdown, with a bar for unsaved changes (human)
+Context: step 4 of [workflows-in-openaflow](ideas/workflows-in-openaflow.md). **Edit** in the step panel opens this page. The design and the main options are drawn in [edit-mode-choices.html](design-drafts/edit-mode-choices.html).
+Decision: the page has two tabs, **Edit** and **Changes**, and no buttons at the top.
+- **Text:** one text field with the whole file, as Markdown. The user can also add, rename, move, and remove sections. Not chosen: one section at a time (the sections stay fixed); text beside a preview.
+- **Save and Discard:** a bar at the bottom shows "Unsaved changes", **Discard**, and **Save**, only while there is unsaved text. Discard asks first, and so does leaving the page. Not chosen: three buttons at the top (too many, the human); Save always at the top with a quiet Discard beside it, or with a Discard link under the text; saving while the user types (half a sentence could reach a new session).
+- **Changes:** the tab compares the text with pod's original: green lines are the user's, red lines are removed. Not chosen: the comparison inside a section; original and new side by side.
+- **Use original:** a button in the Changes tab puts the whole file back, and asks first. Not chosen: one button per section (there are no fixed sections); a list of earlier saves (git has the history).
+- **A risky change:** when the user changes a part that tells pod how to write its status, a note says that the board can show a wrong status. The user can still save. Not chosen: a question at each save; locked parts.
+Consequences:
+- The copy step (step 3) must keep pod's original text, or the Changes tab and Use original have nothing to compare with.
+- The step panel takes its sections from the user's file. A link from a step to a section can break when the user renames it, so it falls back to the top of the file.
+- New sessions use the text after a save. A running session keeps its own.
+- Build it from shadcn parts, as for the step panel. The bar is new: put it in `DESIGN.md` when it is built.
