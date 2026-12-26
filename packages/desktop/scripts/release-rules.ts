@@ -16,7 +16,8 @@ const TEST_FEED_TEXT = 'OPENAFLOW_UPDATE_TEST'
 const TEST_HOOKS_TEXT = '__openaflowTest'
 const RELEASE_TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/
 const INSTALLER = /^openaflow-setup-.*\.exe$/
-const APPIMAGE = /^openaflow-.*-x86_64\.AppImage$/
+/** A digit after the name, so never a Nightly's `openaflow-nightly-…`. */
+const APPIMAGE = /^openaflow-\d.*-x86_64\.AppImage$/
 
 /** Answers the version. Throws unless the tag is exactly `v<major>.<minor>.<patch>` and equals the package version. */
 export function tagVersion(tag: string, packageVersion: string): string {

@@ -62,6 +62,22 @@ inside, and `web/`. You can move that folder anywhere and run `node server.mjs`.
 
 The server reads its options from `OPENAFLOW_*` environment variables. The list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). A run from source is OpenAFlow Dev: it has its own config folder, `openaflow-server-dev`, and never opens the data of an installed OpenAFlow. For a test with empty data, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders.
 
+## Run the desktop app
+
+```sh
+pnpm desktop:dev
+```
+
+This builds everything and starts OpenAFlow Dev.
+
+To package OpenAFlow Nightly, the version for daily work:
+
+```sh
+pnpm package --channel=nightly
+```
+
+The file is in `packages/desktop/release/nightly`. Dev, Nightly, and an installed OpenAFlow can run at the same time. Each has its own data.
+
 ## Verify
 
 ```sh
