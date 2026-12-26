@@ -115,8 +115,10 @@ describe('the turn', () => {
     // Lines out of order: the time decides, then the place in the file.
     expect(turn(stop(3000), tool(2000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 3000 })
     expect(turn(tool(3000, 'Bash'), stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
-    // These lines move the time only. The note that Claude is idle moves nothing: it is no activity.
-    expect(turn(stop(2000), ev(3000, 'SubagentStop', { agent_id: 'x' }), ev(4000, 'SessionEnd'))).toEqual({ state: 'ended', why: 'done', at: 4000 })
+    // A subagent's end moves the time only. The close and the note that Claude is idle move nothing: the stop is the same one.
+    expect(turn(stop(2000), ev(3000, 'SubagentStop', { agent_id: 'x' }), ev(4000, 'SessionEnd'))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    // A close in the middle of a turn keeps that turn's own time.
+    expect(turn(stop(2000), ev(3000, 'UserPromptSubmit'), ev(4000, 'SessionEnd'))).toEqual({ state: 'working', at: 3000 })
     expect(turn(stop(2000), ev(62_000, 'Notification', { notification_type: 'idle_prompt' }))).toEqual({ state: 'ended', why: 'done', at: 2000 })
     // A compact in the middle of a turn, and a subagent's own API error, end nothing.
     expect(turn(start(2000, 'A', 'compact'))).toEqual({ state: 'working', at: 2000 })

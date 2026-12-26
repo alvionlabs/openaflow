@@ -127,9 +127,11 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
   for (const { event: e, agent = MAIN, workLeft } of lines) {
     // Claude Code writes this note after a minute with no activity, so it is no activity itself.
     if (e.event === 'Notification' && e.kind === 'idle_prompt') continue
+    // Nor is the close: after a stop, `at` still names that stop, so it isn't a new one.
+    if (e.event === 'SessionEnd') continue
     at = e.at
-    // These name no agent, so they end no question.
-    if (e.event === 'Notification' || e.event === 'SessionEnd') continue
+    // It names no agent, so it ends no question.
+    if (e.event === 'Notification') continue
     // A compact can come in the middle of a turn.
     if (e.event === 'SessionStart' && e.source === 'compact') continue
     asking.delete(agent)
