@@ -11,6 +11,7 @@ import {
   checkUpdateFile,
   INSTALLER_CEILING_BYTES,
   INSTALLER_FLOOR_BYTES,
+  checkStaticRuntime,
   pickAppImage,
   pickInstaller,
   runTag,
@@ -162,6 +163,12 @@ describe('the AppImage', () => {
     // A Nightly is another app: the release check must never pass one.
     expect(pickAppImage([name, 'openaflow-nightly-1.2.3-1a2b3c4d5e6f-x86_64.AppImage'])).toBe(name)
     expect(() => pickAppImage([name, 'openaflow-1.2.4-x86_64.AppImage'])).toThrow(/more than one AppImage.*1\.2\.3.*1\.2\.4/)
+  })
+
+  test('an AppImage whose runtime needs libfuse.so.2 does not pass', () => {
+    // What the old runtime prints, and what the static one holds.
+    expect(() => checkStaticRuntime(Buffer.from('\x7fELF..dlopen(): error loading libfuse.so.2'))).toThrow(/libfuse\.so\.2/)
+    expect(() => checkStaticRuntime(Buffer.from('\x7fELF..https://github.com/libfuse/libfuse FUSERMOUNT_PROG'))).not.toThrow()
   })
 
   test('latest-linux.yml is checked as latest.yml is, and its errors name it', () => {

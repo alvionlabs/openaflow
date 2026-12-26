@@ -99,6 +99,11 @@ export function pickAppImage(names: string[]): string {
   return only
 }
 
+/** The start of an AppImage is its runtime. The old one loads libfuse.so.2, so it starts only where that is installed. */
+export function checkStaticRuntime(head: Uint8Array): void {
+  if (Buffer.from(head).includes('libfuse.so.2')) throw new Error('its runtime needs libfuse.so.2, so it starts only where that is installed')
+}
+
 const TAG_FLAG = /^--(tag|event|dispatch-tag)=(.*)$/s
 
 /**

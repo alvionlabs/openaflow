@@ -155,6 +155,9 @@ export function buildConfig(o: BuildOptions): Configuration {
     // The window's app ID is package.json's desktopName, and syncDesktopName gives the .desktop file the same name, so a
     // Linux desktop links the window to its icon. electron-builder fills release/linux-unpacked first, then makes the AppImage from it. The pty proof uses the folder.
     linux: { target: [{ target: packageTarget('linux').target, arch: ['x64'] }], executableName: app.fileName, category: 'Development', icon: nightly ? 'build/icons-nightly' : 'build/icons', syncDesktopName: true },
+    // The static AppImage runtime. The default one needs libfuse.so.2, which new systems such as Fedora and Ubuntu 24.04 don't
+    // install: a plain start fails there, and so does Open at login.
+    toolsets: { appimage: '1.0.3' },
     appImage: { artifactName: `${app.fileName}-\${version}${nightly?.suffix ?? ''}-x86_64.\${ext}` },
     nsis: {
       oneClick: true,

@@ -104,6 +104,8 @@ describe('electron-builder config', () => {
       expect(appImageName(version)).toBe(`openaflow-${version}-x86_64.AppImage`)
     }
     expect(name).not.toMatch(/\s/)
+    // The default runtime needs libfuse.so.2. With none, a plain start and Open at login fail.
+    for (const o of [{}, { channel: 'nightly', build: { date: '2026-12-26T13:41:07.000Z' } }] as const) expect(config({ platform: 'linux', ...o }).toolsets?.appimage).toMatch(/^1\./)
     // electron-builder writes latest-linux.yml beside the AppImage when the config has a publish provider.
     expect(LINUX_UPDATE_FILE).toBe('latest-linux.yml')
     expect((c.publish as { provider?: string }).provider).toBe('github')
