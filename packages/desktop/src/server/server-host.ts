@@ -1,5 +1,5 @@
 // Runs the server process: start, ready, one restart, stop. The only kill here is `kill()` on the
-// server's own process. A resumed `claude` is detached, and nothing here reaches it. The rules are in
+// server's own process. The sessions run in the terminal host, and nothing here reaches them. The rules are in
 // pod-docs/feature-details/desktop.md.
 
 import { STOP_MESSAGE } from '@openaflow/server/link'

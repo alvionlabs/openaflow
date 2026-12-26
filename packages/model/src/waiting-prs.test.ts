@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withAppSession, withAppRuns } from '../test/load-fixture.ts'
-import { autoSends, repoPathKey } from './auto-continue.ts'
+import { autoDue } from './send.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { otherActivity } from './fix-runs.ts'
 import { waitingEntries } from './next-steps.ts'
@@ -110,10 +110,12 @@ describe('waitingPrs', () => {
     const queue = [queueLine('BLOCKED', 'reviewer → human', 'slice: task-scroll', 'Pick a scroll speed.'), queueLine('BLOCKED', 'orchestrator → human', 'sprint: gone', 'Check the npm cache.')]
     const at = (state: 'open' | 'merged', hosted: BoardRepo['hosted']): BoardRepo =>
       repo(files({ docs: { one: PUSHED }, queue }), { claims, agents, prs: [gh(7, state), gh(36, state, { branch: 'task-scroll' })], ...(hosted ? { hosted } : {}) })
+    /** Each app session's turn ended, so only a hidden run keeps Auto-continue quiet. */
+    const atRest = (r: BoardRepo): BoardRepo => ({ ...r, ...(r.hosted ? { hosted: r.hosted.map((h) => ({ ...h, turn: { state: 'ended' as const, why: 'done' as const, at: NOW - 5 * MIN } })) } : {}) })
     const asked = (r: BoardRepo) => ({
       prs: waitingPrs(r, NOW).map((w) => w.number),
       replies: ['alpha', 'task-scroll'].flatMap((run) => runReplies(r, run, NOW).map((x) => x.signal)),
-      sends: autoSends({ generatedAt: NOW, gh: 'ok', repos: [r] }, [{ path: repoPathKey(r), run: 'alpha' }], NOW, () => true).length,
+      sends: autoDue({ generatedAt: NOW, gh: 'ok', repos: [atRest(r)], autoContinue: [{ repoId: r.id, run: 'alpha' }] }, NOW).length,
       other: otherActivity(r, NOW).map((a) => a.role),
       entries: waitingEntries(r, { repoId: r.id, repo: r.name, where: '', state: 'idle' }).map((e) => e.body),
     })

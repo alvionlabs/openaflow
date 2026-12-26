@@ -180,7 +180,7 @@ function startPrompt(skill: SkillId, raw: string): string | undefined | 'bad tex
 }
 
 /**
- * The runner's `childEnv` (no credentials or Claude session state, absolute PATH entries only), minus every
+ * `childEnv` (no credentials or Claude session state, absolute PATH entries only), minus every
  * inherited `OPENAFLOW_*` and `TERM` in any case. The env every session starts from, before its own names.
  */
 export function sessionBaseEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Record<string, string> {
@@ -205,7 +205,7 @@ function sessionEnv(o: CommandBase): Record<string, string> {
 
 /**
  * `shimTarget`, told apart: it answers `undefined` both for a shim it can't read and for an npm shim with no
- * node to run its script. The second is `no node`. This repeats the runner's shim pattern; see the handoff queue.
+ * node to run its script. The second is `no node`. This repeats `shimTarget`'s pattern; see the handoff queue.
  */
 function readShimFile(file: string, env: NodeJS.ProcessEnv): ShimRead {
   const run = shimTarget(file, env)

@@ -60,19 +60,13 @@ export function attentionItems(board: Board, now: number): AttentionItem[] {
 
 /**
  * The reply's own stop key, or undefined when it isn't an item of its own: the reply that follows a merge the run already
- * lists, and a one-off run's merge that its toggle already sent for. The board won't send a stop again after its send
- * failed to start, so that stays an item, as `failed:<key>`.
+ * lists, and a one-off run's merge that its toggle already sent for.
  */
 function replyKey(toggle: AutoToggleView | undefined, item: NextStepItem, found: NextStepItem[], stop: RunReply | undefined): string | undefined {
   if (item.action.kind !== 'reply' || !stop) return undefined
   if (found.some((other) => other.action.kind === 'merge' && other.action.number === stop.pr)) return undefined
-  if (toggle?.lastKey === stop.key) {
-    // A send of this stop failed to start, on any run. The board won't retry that key, so the item stays until a send starts.
-    // Its own key, so it sends a toast even when this app run already showed the stop.
-    if (toggle.lastFailed) return `failed:${stop.key}`
-    // A fix run stays listed long after its merge. Sent already: a toast would only offer the same word again, into a session
-    // that may still be busy with it.
-    if (stop.signal === 'fix-merged') return undefined
-  }
+  // A one-off run stays listed long after its merge. Sent already: a toast would only offer the same word again, into a
+  // session that may still be busy with it.
+  if (stop.signal === 'fix-merged' && toggle?.lastKey === stop.key) return undefined
   return stop.key
 }
