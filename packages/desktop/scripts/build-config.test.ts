@@ -3,10 +3,10 @@ import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
-import { appImageName, buildConfig, builderOptions, checkVersion, EXE_NAME, LINUX_UPDATE_FILE, packageTarget, parsePackageArgs, requireWorkflowDist, UPDATER_CACHE_DIR } from './build-config.ts'
+import { appImageName, buildConfig, type BuildOptions, builderOptions, checkVersion, EXE_NAME, LINUX_UPDATE_FILE, packageTarget, parsePackageArgs, requireWorkflowDist, UPDATER_CACHE_DIR } from './build-config.ts'
 import { hooksPluginDir, workflowsRoot } from '../src/terminal/pty-host-launch.ts'
-import { CONFIG_DIR_NAME } from '@openaflow/server/link'
-import { APP_ID, APP_NAME } from '../src/app/shell-config.ts'
+import { CHANNELS } from '@openaflow/server/link'
+import { APP_ID, APP_NAME, IDENTITIES, readIdentity, type BuildInfo } from '../src/app/shell-config.ts'
 import { RELEASES_URL } from '../src/updates/update-sequence.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -14,7 +14,7 @@ type Manifest = { version: string; dependencies?: Record<string, string>; devDep
 const manifest = () => JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')) as Manifest
 const NOTICES = 'C:\\tmp\\THIRD-PARTY-NOTICES.txt'
 const NODE_PTY = join('C:', 'repo', 'node_modules', '.pnpm', 'node-pty@1.2.0-beta.18', 'node_modules', 'node-pty')
-const config = (o: { version?: string; output?: string; platform?: 'win32' | 'linux' } = {}) => buildConfig({ noticesFile: NOTICES, nodePtyDir: NODE_PTY, ...o })
+const config = (o: Partial<BuildOptions> = {}) => buildConfig({ noticesFile: NOTICES, nodePtyDir: NODE_PTY, ...o })
 
 describe('electron-builder config', () => {
   test("per-user NSIS with the shell's identity", () => {
@@ -40,8 +40,8 @@ describe('electron-builder config', () => {
     // NSIS's `--delete-app-data` removes %APPDATA%\<this name> and %APPDATA%\<product name>. Windows folder names
     // ignore case.
     const name = config().extraMetadata?.name as string
-    expect(name.toLowerCase()).not.toBe(CONFIG_DIR_NAME.toLowerCase())
-    expect(APP_NAME.toLowerCase()).not.toBe(CONFIG_DIR_NAME.toLowerCase())
+    expect(name.toLowerCase()).not.toBe(CHANNELS.release.configDirName.toLowerCase())
+    expect(APP_NAME.toLowerCase()).not.toBe(CHANNELS.release.configDirName.toLowerCase())
     expect(name).not.toMatch(/[@/\s]/)
     expect(UPDATER_CACHE_DIR).toBe(`${name}-updater`)
   })
@@ -104,13 +104,17 @@ describe('electron-builder config', () => {
       expect(appImageName(version)).toBe(`openaflow-${version}-x86_64.AppImage`)
     }
     expect(name).not.toMatch(/\s/)
+    // The default runtime needs libfuse.so.2. With none, a plain start and Open at login fail.
+    for (const o of [{}, { channel: 'nightly', build: { date: '2026-12-26T13:41:07.000Z' } }] as const) expect(config({ platform: 'linux', ...o }).toolsets?.appimage).toMatch(/^1\./)
     // electron-builder writes latest-linux.yml beside the AppImage when the config has a publish provider.
     expect(LINUX_UPDATE_FILE).toBe('latest-linux.yml')
     expect((c.publish as { provider?: string }).provider).toBe('github')
   })
 
   test('the Linux window and its .desktop file share one name', () => {
-    expect((manifest() as Manifest & { desktopName?: string }).desktopName).toBe('openaflow.desktop')
+    // package.json's own desktopName is Dev's, so a run from source doesn't show as the installed app.
+    expect((manifest() as Manifest & { desktopName?: string }).desktopName).toBe('openaflow-dev.desktop')
+    expect(config({ platform: 'linux' }).extraMetadata?.desktopName).toBe('openaflow.desktop')
     expect(config({ platform: 'linux' }).linux?.syncDesktopName).toBe(true)
   })
 
@@ -172,6 +176,57 @@ describe('electron-builder config', () => {
     }
   })
 
+  test('Nightly is an app of its own: nothing it installs, writes, or removes is the release\'s', () => {
+    const build = { commit: '1a2b3c4d5e6f7a8b9c0d', date: '2026-12-26T13:41:07.000Z' }
+    const release = config()
+    const nightly = config({ channel: 'nightly', build })
+    expect(nightly.appId).toBe(IDENTITIES.nightly.appId)
+    expect(nightly.productName).toBe('OpenAFlow Nightly')
+    expect(nightly.nsis?.shortcutName).toBe('OpenAFlow Nightly')
+    expect(nightly.linux?.executableName).toBe('openaflow-nightly')
+    expect(nightly.extraMetadata).toMatchObject({ desktopName: 'openaflow-nightly.desktop', main: 'dist/main.cjs' })
+
+    const names = [release, nightly].map((c) => String(c.extraMetadata?.name).toLowerCase())
+    // The NSIS templates end every process whose path starts with the install folder. With one name a prefix of the
+    // other, installing or removing that version would end the other one, and its sessions.
+    for (const [a, b] of [names, names.toReversed()]) expect(a!.startsWith(b!), `${a} ${b}`).toBe(false)
+    // `--delete-app-data` removes %APPDATA%\\<name> and %APPDATA%\\<product name>.
+    const kept = Object.values(CHANNELS).map((c) => c.configDirName)
+    for (const name of [...names, 'openaflow nightly', 'openaflow']) expect(kept).not.toContain(name)
+
+    // Its own icons, and only those.
+    for (const file of [nightly.win?.icon, nightly.nsis?.installerIcon, nightly.nsis?.uninstallerIcon]) expect(file).toBe('channel-icons/nightly/icon.ico')
+    expect(nightly.linux?.icon).toBe('build/icons-nightly')
+    expect(nightly.files).toContain('channel-icons/nightly/**/*')
+    expect(nightly.files).not.toContain('assets/**/*')
+    expect(JSON.stringify(release)).not.toMatch(/nightly/i)
+
+    // No feed in the package, so nothing in it can turn a Nightly into a release.
+    expect(nightly.publish).toBeNull()
+  })
+
+  test('the app reads its version and its build back from the package', () => {
+    const build = { commit: '1a2b3c4d5e6f7a8b9c0d', dirty: true as const, date: '2026-12-26T13:41:07.000Z' }
+    const nightly = readIdentity({ packaged: true, manifest: () => config({ channel: 'nightly', build }).extraMetadata })
+    expect(nightly.app).toBe(IDENTITIES.nightly)
+    expect(nightly.build).toMatch(/1a2b3c4d5e6f.*uncommitted.*2026-12-26/)
+    expect(readIdentity({ packaged: true, manifest: () => config().extraMetadata })).toEqual({ app: IDENTITIES.release })
+    expect(() => config({ channel: 'nightly' })).toThrow(/build/)
+  })
+
+  test('a Nightly file names its commit, so a new one never replaces the last good one, and never sits with a release', () => {
+    const date = '2026-12-26T13:41:07.000Z'
+    const names = (build: BuildInfo) => {
+      const c = config({ channel: 'nightly', build })
+      return [c.appImage?.artifactName, c.nsis?.artifactName].map((name, i) => name?.replace('${version}', '1.2.3').replace('${ext}', i === 0 ? 'AppImage' : 'exe'))
+    }
+    expect(names({ commit: '1a2b3c4d5e6f7a8b9c0d', date })).toEqual(['openaflow-nightly-1.2.3-1a2b3c4d5e6f-x86_64.AppImage', 'openaflow-nightly-setup-1.2.3-1a2b3c4d5e6f.exe'])
+    expect(new Set([{ commit: '1a2b3c4d5e6f7a8b9c0d', date }, { commit: '1a2b3c4d5e6f7a8b9c0d', dirty: true as const, date }, { date }].map((b) => names(b)[0])).size).toBe(3)
+    const output = (o: Partial<BuildOptions>) => config({ build: { date }, ...o }).directories?.output
+    expect(output({ channel: 'nightly' })).toBe('release/nightly')
+    expect(output({ channel: 'nightly', output: '/tmp/out' })).toBe('/tmp/out')
+  })
+
   test('publish config', () => {
     const c = config()
     expect(c.publish).toEqual({ provider: 'github', owner: 'alvionlabs', repo: 'openaflow', releaseType: 'release' })
@@ -213,6 +268,10 @@ describe('electron-builder config', () => {
     expect(parsePackageArgs(['--version=1.2.3', '--output=C:\\o'])).toEqual({ version: '1.2.3', output: 'C:\\o' })
     // pnpm passes a separator through from `pnpm package -- --version=...`.
     expect(parsePackageArgs(['--', '--version=1.2.3'])).toEqual({ version: '1.2.3' })
+    expect(parsePackageArgs(['--channel=nightly'])).toEqual({ channel: 'nightly' })
+    expect(parsePackageArgs(['--channel=release'])).toEqual({ channel: 'release' })
+    // Dev is never packaged. A typo must not package a release under the wrong name.
+    for (const bad of ['--channel=', '--channel=Nightly', '--channel=dev', '--channel']) expect(() => parsePackageArgs([bad]), bad).toThrow(/--channel=nightly/)
     expect(parsePackageArgs(['--test-feed'])).toEqual({ testFeed: true })
     expect(parsePackageArgs(['--test-hooks'])).toEqual({ testHooks: true })
     expect(parsePackageArgs(['--test-hooks', '--test-feed'])).toEqual({ testHooks: true, testFeed: true })

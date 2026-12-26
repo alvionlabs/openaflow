@@ -16,7 +16,8 @@ const TEST_FEED_TEXT = 'OPENAFLOW_UPDATE_TEST'
 const TEST_HOOKS_TEXT = '__openaflowTest'
 const RELEASE_TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/
 const INSTALLER = /^openaflow-setup-.*\.exe$/
-const APPIMAGE = /^openaflow-.*-x86_64\.AppImage$/
+/** A digit after the name, so never a Nightly's `openaflow-nightly-…`. */
+const APPIMAGE = /^openaflow-\d.*-x86_64\.AppImage$/
 
 /** Answers the version. Throws unless the tag is exactly `v<major>.<minor>.<patch>` and equals the package version. */
 export function tagVersion(tag: string, packageVersion: string): string {
@@ -96,6 +97,11 @@ export function pickAppImage(names: string[]): string {
   if (only === undefined) throw new Error('no AppImage in the output folder: run pnpm package first')
   if (images.length > 1) throw new Error(`more than one AppImage in the output folder: ${images.join(', ')}`)
   return only
+}
+
+/** The start of an AppImage is its runtime. The old one loads libfuse.so.2, so it starts only where that is installed. */
+export function checkStaticRuntime(head: Uint8Array): void {
+  if (Buffer.from(head).includes('libfuse.so.2')) throw new Error('its runtime needs libfuse.so.2, so it starts only where that is installed')
 }
 
 const TAG_FLAG = /^--(tag|event|dispatch-tag)=(.*)$/s

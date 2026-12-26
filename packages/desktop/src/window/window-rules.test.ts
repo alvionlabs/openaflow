@@ -31,8 +31,8 @@ const flowWith = (o: { hiddenStart?: boolean } = {}) => {
 
 describe('windowOptions', () => {
   test('window options with the preload', () => {
-    const o = windowOptions({ width: 1280, height: 800 }, PRELOAD)
-    expect(o).toMatchObject({ width: 1280, height: 800, minWidth: 800, minHeight: 600, show: false, backgroundColor: '#000000' })
+    const o = windowOptions({ width: 1280, height: 800 }, PRELOAD, 'OpenAFlow Dev')
+    expect(o).toMatchObject({ title: 'OpenAFlow Dev', width: 1280, height: 800, minWidth: 800, minHeight: 600, show: false, backgroundColor: '#000000' })
     // The page stays isolated and sandboxed. The preload is its one bridge, and it gives the page no Node.
     expect(o.webPreferences).toEqual({ contextIsolation: true, nodeIntegration: false, sandbox: true, preload: PRELOAD })
     // The normal Windows frame: nothing here changes it.
@@ -41,7 +41,7 @@ describe('windowOptions', () => {
   })
 
   test('a saved place carries through', () => {
-    expect(windowOptions({ x: -1000, y: 20, width: 900, height: 700 }, PRELOAD)).toMatchObject({ x: -1000, y: 20, width: 900, height: 700 })
+    expect(windowOptions({ x: -1000, y: 20, width: 900, height: 700 }, PRELOAD, 'OpenAFlow')).toMatchObject({ x: -1000, y: 20, width: 900, height: 700 })
   })
 })
 

@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { CONFIG_DIR_NAME, configPath, listenConfig, liveConfigDir, oldConfigDir, portFromEnv } from './config.ts'
+import { CHANNELS, type Channel } from './channel.ts'
+import { configPath as configPathOf, listenConfig, liveConfigDir, oldConfigDir as oldConfigDirOf, portFromEnv, type Env } from './config.ts'
+
+// The release's folders, unless a test names another version.
+const configPath = (env: Env, platform: NodeJS.Platform, home: string, channel: Channel = 'release') => configPathOf(env, platform, home, channel)
+const oldConfigDir = (env: Env, platform: NodeJS.Platform, home: string, channel: Channel = 'release') => oldConfigDirOf(env, platform, home, channel)
 
 // Temp folders only: APPDATA and XDG_CONFIG_HOME point into a fresh mkdtemp root.
 describe.runIf(process.platform === 'win32' || process.platform === 'linux')('liveConfigDir: the folder the server uses now', () => {
@@ -14,7 +19,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('li
       rmSync(base, { recursive: true, force: true })
     }
   }
-  const at = (env: Record<string, string>, base: string) => liveConfigDir(env, process.platform, base)
+  const at = (env: Record<string, string>, base: string, channel: Channel = 'release') => liveConfigDir(env, process.platform, base, channel)
 
   test('the new folder when it exists, and when neither exists', () =>
     withBase((base, env) => {
@@ -28,6 +33,17 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('li
     withBase((base, env) => {
       mkdirSync(join(base, 'pod-board'))
       expect(at(env, base)).toBe(join(base, 'pod-board'))
+    }))
+
+  // The old folder and `openaflow-server` hold the release's data.
+  test('Dev and Nightly use only their own folder, also while only the old one or the release\'s exists', () =>
+    withBase((base, env) => {
+      for (const name of [undefined, 'pod-board', 'openaflow-server']) {
+        if (name) mkdirSync(join(base, name))
+        expect(at(env, base, 'dev')).toBe(join(base, 'openaflow-server-dev'))
+        expect(at(env, base, 'nightly')).toBe(join(base, 'openaflow-server-nightly'))
+      }
+      expect(at({ ...env, OPENAFLOW_CONFIG_DIR: join(base, 'cfg') }, base, 'dev')).toBe(join(base, 'cfg'))
     }))
 
   test('an old path that is a file is no folder', () =>
@@ -119,9 +135,14 @@ describe('configPath per OS', () => {
   })
 })
 
-describe('the config folder name', () => {
-  test("is never the packaged app's name or its product name, which NSIS's --delete-app-data removes", () => {
-    expect(CONFIG_DIR_NAME).toBe('openaflow-server')
+describe('the config folder of each version', () => {
+  test('is its own on every OS, and OPENAFLOW_CONFIG_DIR still wins', () => {
+    expect(configPath({}, 'linux', '/home/me', 'nightly')).toBe('/home/me/.config/openaflow-server-nightly/config.json')
+    expect(configPath({}, 'linux', '/home/me', 'dev')).toBe('/home/me/.config/openaflow-server-dev/config.json')
+    expect(configPath({}, 'win32', 'C:\\Users\\me', 'dev')).toBe('C:\\Users\\me\\AppData\\Roaming\\openaflow-server-dev\\config.json')
+    for (const channel of Object.keys(CHANNELS) as Channel[]) {
+      expect(configPath({ OPENAFLOW_CONFIG_DIR: '/tmp/cfg' }, 'linux', '/home/me', channel)).toBe('/tmp/cfg/config.json')
+    }
   })
 })
 
@@ -134,6 +155,11 @@ describe('oldConfigDir: the folder before the rename, where a copy comes from', 
     expect(oldConfigDir({}, 'darwin', '/Users/me')).toBe('/Users/me/Library/Application Support/pod-board')
     expect(oldConfigDir({ XDG_CONFIG_HOME: '/x/cfg' }, 'linux', '/home/me')).toBe('/x/cfg/pod-board')
     expect(oldConfigDir({ XDG_CONFIG_HOME: 'cfg' }, 'linux', '/home/me')).toBe('/home/me/.config/pod-board')
+  })
+
+  test('is the release\'s only: Dev and Nightly never copy its data', () => {
+    expect(oldConfigDir({}, 'linux', '/home/me', 'dev')).toBeUndefined()
+    expect(oldConfigDir({}, 'linux', '/home/me', 'nightly')).toBeUndefined()
   })
 
   test('is none when OPENAFLOW_CONFIG_DIR is set, so a temp folder never copies from the real one', () => {
