@@ -485,6 +485,49 @@ describe('next step', () => {
   })
 })
 
+describe('merge warnings', () => {
+  const COMPLETE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review still failing, 0 open entries`)
+  const DOOR = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'one-way door in PR #78 — drops the rates table, undo: restore the dump')
+  const report: Edit = (f) => {
+    f[`pod-docs/reports/${PLAN}.html`] = ''
+  }
+  const markup = (repo: BoardRepo) => {
+    const run = runs(repo).find((r) => r.plan === PLAN)!
+    return renderToStaticMarkup(createElement(NextStepCard, { repo, run, card: steps(repo).card }))
+  }
+
+  it('merge is not the main button when the final review still fails, with and without a report', () => {
+    const bare = chess([manual, onlyQueue(COMPLETE)], { prs: [gh(80, 'open')] })
+    expect(cardButtons(steps(bare).card, false)).toEqual([{ kind: 'merge', primary: false, small: false }])
+    const withReport = chess([manual, report, onlyQueue(COMPLETE)], { prs: [gh(80, 'open')] })
+    expect(cardButtons(steps(withReport).card, false)).toMatchObject([
+      { kind: 'report', primary: true },
+      { kind: 'merge', primary: false },
+    ])
+    // review pass: Merge is the main button, as before.
+    const pass = chess([manual, report, onlyQueue(COMPLETE.replace('still failing', 'pass'))], { prs: [gh(80, 'open')] })
+    expect(cardButtons(steps(pass).card, false)).toMatchObject([
+      { kind: 'merge', primary: true },
+      { kind: 'report', primary: false },
+    ])
+  })
+
+  it('each warning is its own line on the card', () => {
+    const repo = chess([manual, t1Pushed, onlyQueue(DOOR)], { prs: [gh(78, 'open', { checks: 'fail' })] })
+    const html = markup(repo)
+    expect(elementsIn(html, 'li').map((li) => li.text)).toEqual(['One-way door: drops the rates table, undo: restore the dump.', 'A check failed.'])
+    expect(markup(chess([manual, t1Pushed, onlyQueue()], { prs: [gh(78, 'open')] }))).not.toContain('next-warnings')
+  })
+
+  it('a PR under a BLOCKED card keeps its warnings in its Waiting row', () => {
+    const repo = chess([t1Pushed, onlyQueue(HALT, DOOR)], { prs: [gh(78, 'open', { checks: 'fail' })] })
+    const s = steps(repo)
+    expect(s.card.tier).toBe('blocked')
+    const row = s.rest.find((i) => i.key === 'pr:78')
+    expect(row?.detail).toMatch(/One-way door: drops the rates table, undo: restore the dump\. A check failed\.$/)
+  })
+})
+
 // Hosted sessions (terminal-tab N1): the start card on a repo row, the waiting card, and a hosted run's reply.
 describe('hosted sessions', () => {
   const session = (over: Partial<HostedSession> = {}): HostedSession => ({

@@ -37,6 +37,10 @@ export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanMod
   return n !== undefined && repo.prs.find((p) => p.number === n)?.state !== 'merged' ? n : undefined
 }
 
+/** The final review still fails, by pod's own words in the hand-back, while its PR waits on you. */
+export const reviewStillFails = (repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'slug' | 'queue'>): boolean =>
+  pendingHandBack(repo, plan) !== undefined && handBack(plan)?.stillFailing === true
+
 /** A pending BLOCKED entry from the orchestrator halts the plan. */
 export const isHalted = (plan: Pick<PlanModel, 'queue'>) =>
   plan.queue.some((e) => e.isPending && e.type === 'BLOCKED' && FROM_ORCHESTRATOR.test(e.route.trim()))
@@ -503,9 +507,11 @@ function checkSteps(ctx: Ctx): Step[] {
 
   const review: Step = liveReview
     ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${liveReview.a.round ?? reviews.indexOf(liveReview) + 1}` }
-    : reviews.length > 0
-      ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
-      : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
+    : reviewStillFails(ctx.repo, ctx.plan)
+      ? { key: 'review', label: 'Final review', state: 'blocked', detail: 'still failing' }
+      : reviews.length > 0
+        ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
+        : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
   const fix: Step =
     livePass >= 0
       ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${livePass + 1}` }

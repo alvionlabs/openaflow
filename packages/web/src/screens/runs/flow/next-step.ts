@@ -52,7 +52,9 @@ export function nextSteps(run: RunSummary | undefined, repo: BoardRepo | undefin
     const kind = item.tier === 'info' || row.kind === 'other' ? {} : { kind: kindChip(row) }
     return { ...item, ...kind, entry: row }
   }
-  return { card: dress(steps.card), rest: steps.rest.map(dress) }
+  // A Waiting row draws one detail line and always a quiet Merge, so its warnings join that line.
+  const flat = ({ warnings, mergeSecondary: _, ...item }: NextItem): NextItem => (warnings ? { ...item, detail: [item.detail, ...warnings].join(' ') } : item)
+  return { card: dress(steps.card), rest: steps.rest.map((i) => flat(dress(i))) }
 }
 
 /**
@@ -106,12 +108,12 @@ export type CardButton =
 /**
  * The card's button row, in order (sprint file-viewer §10). The hand-back card (`PLAN_DONE_TITLE`, still an Answer):
  * Open report first, primary and small, then Answer small. Any other card: its own button stays primary, then Open
- * report small. A reply's own buttons are its panel's rows, so its row holds Open report alone. No report: today's buttons.
+ * report small. With `mergeSecondary`, Merge is never primary: Open report leads when there is one. A reply's own buttons are its panel's rows, so its row holds Open report alone. No report: today's buttons.
  */
 export function cardButtons(card: NextItem, terminals: boolean): CardButton[] {
   const a = card.action
   const own = a.kind === 'answer' || a.kind === 'merge' ? a.kind : cardTerminal(card, terminals).openTerminal ? 'open-terminal' : undefined
-  const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: true, small: false }]
+  const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: card.mergeSecondary !== true, small: false }]
   if (card.report === undefined) return ownButtons
   if (a.kind === 'answer' && card.title === PLAN_DONE_TITLE) {
     return [
@@ -119,5 +121,6 @@ export function cardButtons(card: NextItem, terminals: boolean): CardButton[] {
       { kind: 'answer', primary: false, small: true },
     ]
   }
+  if (card.mergeSecondary) return [{ kind: 'report', href: card.report, primary: true, small: true }, ...ownButtons.map((b) => ({ ...b, small: true }))]
   return [...ownButtons, { kind: 'report', href: card.report, primary: false, small: true }]
 }

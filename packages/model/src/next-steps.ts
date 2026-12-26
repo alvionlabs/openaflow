@@ -14,9 +14,9 @@
 
 import type { BoardRepo, HostedSession } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
+import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { rowSessions, sessionView, shownSession } from './hosted.ts'
-import { holdsRun, stopsRun } from './pipeline.ts'
+import { holdsRun, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -155,6 +155,10 @@ export type NextStepItem = {
   titleLink?: { text: string; href: string }
   /** One short line. */
   detail?: string
+  /** What to know before you merge this PR: plain sentences, one line each, under the detail. Never empty. */
+  warnings?: string[]
+  /** Merge is there, but it isn't the main button: the final review still fails. */
+  mergeSecondary?: true
   /** Queue items: the Waiting on you row. The page adds its chip, and a kind chip to a pending or blocked one. */
   entry?: EntryRow
   /** A pending entry that doesn't stop the run (`stopsRun`), or that joins no plan: it raises no banner and ranks as nothing. */
@@ -238,14 +242,43 @@ function prDetail(pr: WaitingPr): string {
   return `The ${pr.kind} PR is reviewed and waits for you.`
 }
 
-const prItem = (pr: WaitingPr, repoId: string): NextStepItem => ({
-  key: `pr:${pr.number}`,
-  tier: 'merge',
-  status: 'needs-you',
-  title: `Merge PR #${pr.number}`,
-  detail: prDetail(pr),
-  action: { kind: 'merge', repoId, number: pr.number },
-})
+export const CHECK_FAILED = 'A check failed.'
+export const REVIEW_FAILS = 'The final review still fails.'
+
+const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+/** What to know before you merge PR `n`: its pending door entries, wherever they are in the queue, and a check gh says failed. */
+function prWarnings(repo: BoardRepo, n: number): string[] {
+  const doors = repo.model.queue.flatMap((e) => {
+    const door = doorNote(e)
+    return door?.pr === n ? [`One-way door: ${asSentence(door.text)}`] : []
+  })
+  const failed = repo.prs.some((p) => p.number === n && p.checks === 'fail')
+  return [...new Set(doors), ...(failed ? [CHECK_FAILED] : [])]
+}
+
+function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined): NextStepItem {
+  const fails = pr.kind === 'final' && plan !== undefined && reviewStillFails(repo, plan)
+  const warnings = [...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
+  return {
+    key: `pr:${pr.number}`,
+    tier: 'merge',
+    status: 'needs-you',
+    title: `Merge PR #${pr.number}`,
+    detail: prDetail(pr),
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(fails ? { mergeSecondary: true as const } : {}),
+    action: { kind: 'merge', repoId: repo.id, number: pr.number },
+  }
+}
+
+/** A door entry whose PR gh doesn't say merged or closed: that PR is what you act on, so the entry never takes the card. */
+function doorWaits(repo: BoardRepo, e: QueueItem): boolean {
+  const door = doorNote(e)
+  if (door === undefined) return false
+  const state = repo.prs.find((p) => p.number === door.pr)?.state
+  return state !== 'merged' && state !== 'closed'
+}
 
 /** One item for the whole panel, worded by its first sendable row, else its first row. A hosted run's says to type it in the terminal. */
 function replyItem(panel: ReplyPanelView): NextStepItem | undefined {
@@ -350,9 +383,9 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   const items: NextStepItem[] = entries.map((e, i) => entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run))
   // An entry that joins no plan never heads a run; a repo row, with nowhere else to show it, keeps a real stop.
   const repoRow = run.plan === undefined
-  const offCard = new Set(entries.flatMap((e, i) => (joined.has(e.line) || (repoRow && stops[i]) ? [] : [items[i]!.key])))
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || (repoRow && stops[i])) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
-  if (run.plan !== undefined) items.push(...waitingPrs(repo, now).filter((pr) => pr.run === run.plan).map((pr) => prItem(pr, repo.id)))
+  if (run.plan !== undefined) items.push(...waitingPrs(repo, now).filter((pr) => pr.run === run.plan).map((pr) => prItem(pr, repo, plan)))
   const panel = replyPanel(run, repo, now)
   const reply = panel && replyItem(panel)
   if (reply) items.push(reply)

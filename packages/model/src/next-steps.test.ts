@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { loadFixture } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, PrStatus } from './board.ts'
 import { BLOCKED_DETAIL, emptyMessage, entryRows, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import { buildFlow } from './flow-steps.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRuns, type RunSummary } from './runs.ts'
 
@@ -99,6 +100,51 @@ describe('next step items', () => {
     expect(rows.map((r) => r.key)).toEqual(rows.map((r, i) => `${i}:${r.line}`))
     expect(rows.find((r) => r.line === PICK)).toMatchObject({ kind: 'decision', text: 'pick the step size.' })
     expect(entryRows(undefined, run)).toEqual([])
+  })
+})
+
+// Pod's own sentences (sprint true-status, contract 5): a door PR's warning, and a final review that still fails.
+describe('merge warnings', () => {
+  const orch = (body: string, fields = `plan: ${PLAN}`) => entry('PENDING', 'orchestrator → human', fields, body)
+  const DOOR = orch('one-way door in PR #78 — drops the `rates` table, undo: restore the dump, then run `git revert abc123`')
+  const complete = (review: string) => orch(`plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review ${review}, 0 open entries sorted in the hand-back`)
+  const card = (repo: BoardRepo) => nextStepItems(runOf(repo, PLAN), repo, NOW)!.card
+  const DOOR_TEXT = 'One-way door: drops the rates table, undo: restore the dump, then run git revert abc123.'
+
+  it('warnings on a merge card: the door text of that PR, and a failed check adds its own', () => {
+    const wave = (queue: string[], checks: PrStatus['checks']) => chess([manual, onlyQueue(...queue), t1Pushed], { prs: [{ ...gh(78, 'open'), checks }] })
+    expect(card(wave([DOOR], 'pass'))).toMatchObject({ key: 'pr:78', action: { kind: 'merge', number: 78 }, warnings: [DOOR_TEXT] })
+    expect(card(wave([DOOR], 'fail')).warnings).toEqual([DOOR_TEXT, 'A check failed.'])
+    // An entry with no plan still names its PR.
+    expect(card(wave([orch('**one-way door in PR `#78`** — drops the `rates` table, undo: restore the dump, then run `git revert abc123`', '')], 'fail')).warnings).toEqual([DOOR_TEXT, 'A check failed.'])
+    // Another PR's door, a resolved one, and checks still running warn of nothing.
+    const others = [DOOR.replace('#78', '#79'), DOOR.replace('**Resolution:** pending', '**Resolution:** 2026-10-20 — accepted, PR #78 merged')]
+    for (const checks of ['pass', 'pending', 'none'] as const) expect(card(wave(others, checks)), checks).not.toHaveProperty('warnings')
+  })
+
+  it('a door entry is never the card while its PR waits, stays answerable in the rest, and is the card once merged', () => {
+    // Under autopilot the open wave PR isn't yours to merge: still no main action on the door.
+    const auto = nextStepItems(runOf(chess([onlyQueue(DOOR), t1Pushed], { prs: [gh(78, 'open')] }), PLAN), chess([onlyQueue(DOOR), t1Pushed], { prs: [gh(78, 'open')] }), NOW)!
+    expect(auto.card.key).toBe('nothing')
+    expect(auto.rest).toMatchObject([{ key: `entry:${DOOR}`, action: { kind: 'answer' } }])
+    const merged = card(chess([onlyQueue(DOOR), t1Pushed], { prs: [gh(78, 'merged')] }))
+    expect(merged).toMatchObject({ key: `entry:${DOOR}`, entry: { done: 'PR #78 merged' } })
+  })
+
+  it('the final review still fails: a warning and a secondary Merge on the card, and a blocked step in the flow', () => {
+    const review = (repo: BoardRepo) => buildFlow(repo, PLAN, NOW)!.flatMap((c) => c.steps).find((s) => s.key === 'review')
+    const at = (words: string, state: PrStatus['state'] = 'open') => chess([manual, onlyQueue(complete(words))], { prs: [gh(80, state)] })
+    for (const words of ['still failing', '**still failing**']) {
+      expect(card(at(words))).toMatchObject({ key: 'pr:80', warnings: ['The final review still fails.'], mergeSecondary: true })
+      expect(review(at(words))).toMatchObject({ state: 'blocked', detail: 'still failing' })
+    }
+    const pass = at('pass')
+    expect(card(pass)).toMatchObject({ key: 'pr:80' })
+    expect(card(pass)).not.toHaveProperty('warnings')
+    expect(card(pass)).not.toHaveProperty('mergeSecondary')
+    expect(review(pass)?.state).not.toBe('blocked')
+    // Merged anyway: you took it, so nothing reads blocked.
+    expect(review(at('still failing', 'merged'))?.state).not.toBe('blocked')
   })
 })
 
