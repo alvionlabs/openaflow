@@ -1,6 +1,6 @@
 import { autoWillSend } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { MERGED, MIN, NOW, PATH, planAlpha, sendWorld, type SendWorld } from '../../test/send-world.ts'
+import { M, MERGED, MIN, NOW, PATH, planAlpha, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSendPath, type SendPath, type SendPathDeps } from '../sessions/send-path.ts'
 import { createAutoContinueStore } from './auto-continue-store.ts'
 import { AUTO_TICK_MS, createAutoContinue, type AutoContinue, type AutoContinueDeps } from './auto-continue.ts'
@@ -85,6 +85,27 @@ describe('automatic check', () => {
     await quiet()
     expect(w.host.writes).toEqual([...ONE, ...ONE])
     expect(w.logged).toEqual([entry('sent')])
+
+    // You press Continue after an API error, and the server goes down in the middle. The docs are as they were at the end
+    // of that turn: the sprint's stop had its word already.
+    auto.stop()
+    await world({ nextSprint: true })
+    await quiet()
+    const done = [{ path: PATH, run: 'alpha', lastKey: 'sprint-done:one' }]
+    expect([w.host.writes, w.store.list()]).toEqual([ONE, done])
+    w.hookLine(NOW + 1, 'StopFailure')
+    w.clock.now = NOW + 5 * MIN
+    await serve({}, { confirmMs: 60_000 })
+    const press = path.send({ repoId: 'id-r', run: 'alpha', word: 'continue', key: `stop:${M}:${NOW + 1}`, marker: M, auto: false })
+    await vi.waitFor(() => expect(w.host.writes).toEqual([...ONE, ...ONE]))
+    path.stop()
+    await press
+    w.hookLine(NOW + 6 * MIN, 'UserPromptSubmit', { prompt: 'continue' })
+    w.hookLine(NOW + 7 * MIN, 'Stop')
+    w.clock.now = NOW + 10 * MIN
+    await serve()
+    await quiet()
+    expect(w.host.writes).toEqual([...ONE, ...ONE])
 
     // A safety limit gets none, nor a stop that waits for `go`.
     for (const o of [{ autopilot: true }, { fresh: true }]) {

@@ -25,6 +25,8 @@ export function sendText(word: SendWord, run: string): string | undefined {
 
 /** `key` names the stop it answers: the reply's key, `stop:<marker>:<turn time>`, or `limit:<marker>:<turn time>`. */
 export type RunSend = { word: SendWord; key: string; marker: string }
+/** The word moves an interrupted or failed turn on: it answers no reply of pod's, so a toggle doesn't remember the key. */
+export const isTurnKey = (key: string): boolean => key.startsWith('stop:')
 /** `resume`: the session has closed; `word` is what it gets once it is back, by a press of its own. */
 export type RunStep = { kind: 'send'; send: RunSend } | { kind: 'resume'; marker: string; word: SendWord }
 

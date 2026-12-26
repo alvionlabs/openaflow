@@ -19,21 +19,21 @@ export const S = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 export const MERGED = 'wave-merged:7'
 export const PATH = '/r'
 
-type RepoOpts = { autopilot?: boolean; pr?: number; prState?: PrStatus['state']; fresh?: boolean }
+type RepoOpts = { autopilot?: boolean; pr?: number; prState?: PrStatus['state']; fresh?: boolean; nextSprint?: boolean }
 
-/** Plan alpha in sprint one, whose wave-1 PR merged. `fresh`: no sprint has started, so pod waits for `go`. */
-export function planAlpha({ autopilot, pr = 7, prState = 'merged', fresh }: RepoOpts = {}): BoardRepo {
+/** Plan alpha in sprint one, whose wave-1 PR merged. `fresh`: no sprint has started, so pod waits for `go`. `nextSprint`: sprint one is done, and two has no doc yet. */
+export function planAlpha({ autopilot, pr = 7, prState = 'merged', fresh, nextSprint }: RepoOpts = {}): BoardRepo {
   const mark = autopilot ? ['<!-- autopilot-run: started=2026-12-26T00:00:00Z sprints=1 waves=1 -->', ''] : []
   const files: Record<string, string> = {
     'pod-docs/README.md': '# pod docs\n\npod docs: 2\n',
     'pod-docs/handoff-queue.md': '',
-    'pod-docs/plans/alpha.md': ['# Plan: Alpha', '', '_Generated: 2026-12-01 · Status: active_', '', ...mark, '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | g | ${fresh ? 'planned' : 'active'} | — |`, ''].join('\n'),
+    'pod-docs/plans/alpha.md': ['# Plan: Alpha', '', '_Generated: 2026-12-01 · Status: active_', '', ...mark, '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | g | ${fresh ? 'planned' : nextSprint ? 'done' : 'active'} | — |`, ...(nextSprint ? ['| two | g | planned | one |'] : []), ''].join('\n'),
   }
-  if (!fresh) {
+  if (!fresh && !nextSprint) {
     const row = autopilot ? '| 1 | A1 | T | one-A1 | — | in progress | — |' : `| 1 | A1 | T | one-A1 | [#${pr}](https://github.com/o/r/pull/${pr}) | pushed | — |`
     files['pod-docs/sprints/one.md'] = ['# Sprint: one', '', '_From plan: pod-docs/plans/alpha.md · Slug: one · Status: active · Generated: 2026-12-01_', '', ...mark, '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Depends on |', '|---|---|---|---|---|---|---|', row, ''].join('\n')
   }
-  const prs: PrStatus[] = autopilot || fresh ? [] : [{ number: pr, state: prState, checks: 'pass', checkedAt: NOW }]
+  const prs: PrStatus[] = autopilot || fresh || nextSprint ? [] : [{ number: pr, state: prState, checks: 'pass', checkedAt: NOW }]
   return { id: 'id-r', name: 'r', path: PATH, source: 'registered', model: buildRepoModel(files), agents: [], prs, claims: [] }
 }
 

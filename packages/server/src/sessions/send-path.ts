@@ -3,7 +3,7 @@
 // contract §7; the why is in pod-docs/research/automatic-input.md.
 
 import { createHash } from 'node:crypto'
-import { repoPathKey, sendText, type AutoToggle, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'
+import { isTurnKey, repoPathKey, sendText, type AutoToggle, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'
 import { createSendGate, type SendAsk, type SendGateDeps } from './send-gate.ts'
 import { NoAnswer, type TerminalChannel } from './terminal-channel.ts'
 
@@ -160,7 +160,8 @@ export function createSendPath(d: SendPathDeps): SendPath {
     const toggle = d.store.list().find((t) => t.path === path && t.run === ask.run)
     // The Board can be a moment old: the toggle went off, or this stop had its send.
     if (auto && (!toggle || toggle.lastKey === key || toggle.answeredKeys?.includes(key))) return quiet('blocked', 'changed')
-    const saves = toggle !== undefined && word === 'continue'
+    // Any other key would take the place of the last reply's, and Auto-continue would answer that reply again.
+    const saves = toggle !== undefined && word === 'continue' && !isTurnKey(key)
     const putBack = async () => {
       if (saves) await settle(() => d.store.putBack(path, ask.run, key, toggle))
     }
