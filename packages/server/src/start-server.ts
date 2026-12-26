@@ -40,7 +40,7 @@ import { createSettingsStore } from './settings/settings-store.ts'
 import { createSetupRoutes } from './http/routes/setup-routes.ts'
 import { createHookReader, createSessionStore, followChannel, reconcileSessions, type StoredSession } from './sessions/session-store.ts'
 import { createSessionToken, writeSessionToken } from './http/session-token.ts'
-import { createShutdown, createWorkTracker } from './lifecycle/shutdown.ts'
+import { createResponseTracker, createShutdown, createWorkTracker } from './lifecycle/shutdown.ts'
 import { createTerminalChannel } from './sessions/terminal-channel.ts'
 import { createToolFinder } from './tools/tool-finder.ts'
 import { claudeDir, transcriptDays } from './board/transcript-files.ts'
@@ -175,6 +175,7 @@ export async function startServer(
 
   // Every action is counted while it runs, so Ctrl+C can wait for it.
   const work = createWorkTracker()
+  const responses = createResponseTracker()
   // One map of view ids per start, outside the app: a restart ends every id.
   const views = createViewLinks()
 
@@ -271,6 +272,7 @@ export async function startServer(
           resolve({ server, port: info.port })
         },
       )
+      server.on('request', responses.track)
       server.once('error', reject)
     })
 
@@ -305,7 +307,7 @@ export async function startServer(
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))
 
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 
