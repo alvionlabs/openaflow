@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -118,6 +119,26 @@ test("the server's port is one that the OS gives to nobody else", async () => {
 })
 
 describe('a failed launch', () => {
+  test("shows why: the app's log, main's stderr, and its windows", async () => {
+    const dir = mkdtempSync(join(base, 'openaflow-harness-'))
+    const stderr = new EventEmitter()
+    launch.mockResolvedValue({
+      process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn(), stderr }),
+      close: () => Promise.resolve(),
+      evaluate: async (read: (electron?: unknown) => unknown) => (read.length === 0 ? 2 ** 30 : read({ BrowserWindow: { getAllWindows: () => [{ isVisible: () => false }] } })),
+      firstWindow: async () => {
+        fs.writeFileSync(join(dir, 'shell', 'desktop.log'), 'openaflow: the server is out of luck\n')
+        stderr.emit('data', 'no X display today\n')
+        throw new Error('Timeout: no window')
+      },
+    })
+    const failed = await launchHarness({ dir }).catch((err: Error) => err.message)
+    expect(failed).toMatch(/^Timeout: no window\n/)
+    expect(failed).toContain('the server is out of luck')
+    expect(failed).toContain('no X display today')
+    expect(failed).toContain('1 window, 0 visible')
+  })
+
   test('leaves no harness folder and shows the launch error', async () => {
     await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)
     expect(launch).toHaveBeenCalledOnce()
