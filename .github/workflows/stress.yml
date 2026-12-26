@@ -1,0 +1,76 @@
+# Measurement only. Never merged.
+name: stress
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  stress:
+    name: ${{ matrix.port }} ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        port: [old, new]
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node node_modules/electron/install.js
+        working-directory: packages/desktop
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm build
+      - name: Put the old port pick back
+        if: matrix.port == 'old'
+        run: |
+          python3 - <<'P'
+          p='packages/desktop/test/free-port.ts'
+          s=open(p).read()
+          a=s.index('/** A free port on 127.0.0.1')
+          s=s[:a]+'''export const freePort = (): Promise<number> =>
+            new Promise((resolve, reject) => {
+              const server = createServer()
+              server.once('error', reject)
+              server.listen(0, '127.0.0.1', () => {
+                const { port } = server.address() as { port: number }
+                server.close(() => resolve(port))
+              })
+            })
+          '''
+          open(p,'w').write(s)
+          P
+          cat packages/desktop/test/free-port.ts
+      - name: loop
+        shell: bash
+        run: |
+          end=$((SECONDS + 600)); runs=0; failed=0
+          while [ $SECONDS -lt $end ]; do
+            runs=$((runs + 1))
+            if ! xvfb-run -a pnpm test:electron real-quit > out.log 2>&1; then
+              failed=$((failed + 1)); echo "::group::failure $failed in run $runs"; cat out.log; echo '::endgroup::'
+            fi
+          done
+          echo "STRESS port=${{ matrix.port }} runs=$runs failed=$failed"
+  windows:
+    name: windows-only files
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node node_modules/electron/install.js
+        working-directory: packages/desktop
+      - run: pnpm build
+      - run: pnpm test:electron real-toast
+      - run: pnpm test:electron real-exit
+        if: always()
+      - run: pnpm test:electron real-start real-quit
+        if: always()
