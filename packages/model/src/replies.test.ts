@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { replySession, runReplies, type RunReply } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -56,7 +57,7 @@ function files(opts: Opts = {}): RepoFiles {
 }
 
 function repo(f: RepoFiles, extra: Partial<BoardRepo> = {}): BoardRepo {
-  return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [], prs: [], claims: [], ...extra })
 }
 
 let seq = 0

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { BoardRepo } from './board.ts'
 import { buildPipeline, listRuns, parseAgentTranscript, readDispatch, roleOf } from './index.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -310,7 +311,7 @@ function planFiles(sprints: [string, string][]): RepoFiles {
   }
 }
 
-const repo = (files: RepoFiles, agentType: string, prompt: string): BoardRepo => ({
+const repo = (files: RepoFiles, agentType: string, prompt: string): BoardRepo => withAppRuns({
   id: 'id-r',
   name: 'r',
   path: '/r',

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { extractFile, listPackage } from '@electron/asar'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
+import { writeAppSession } from '@openaflow/model/testing'
 import { killOwned, projectDirName, stopOwned, tempToken } from '@openaflow/server/testing'
 import { EXE_NAME } from '../../scripts/build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, silentUninstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../../scripts/install-check.ts'
@@ -139,6 +140,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
     copyFileSync(FAKE, join(bin, 'fake-claude.mjs'))
     writeFileSync(join(bin, 'claude.cmd'), ['@ECHO off', 'SET dp0=%~dp0', '"%dp0%\\fake-claude.mjs" %*', ''].join('\r\n'))
     for (const name of ['git.exe', 'gh.exe']) writeFileSync(join(bin, name), '')
+    writeAppSession(configDir(), repo, ['alpha', 'three-sprints'])
     writeFileSync(join(configDir(), 'tool-paths.json'), JSON.stringify({ git: join(bin, 'git.exe'), gh: join(bin, 'gh.exe') }))
     pidsFile = join(place.root, 'fake-pids.txt')
     Object.assign(place.env, { OPENAFLOW_CLAUDE_BIN: join(bin, 'claude.cmd'), FAKE_CLAUDE_MODE: 'wait:600000', FAKE_CLAUDE_PIDS: pidsFile })

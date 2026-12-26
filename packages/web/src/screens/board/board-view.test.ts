@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, type AgentRun, type BoardRepo, type RepoFiles } from '@openaflow/model'
+import { withAppRuns } from '@openaflow/model/testing'
 import { boardSlices, buildWaveBoard, engineerFor, filterState, type CardState, type SliceCardView, type WaveBoardView } from './board-view.ts'
 
 // Snapshots are built inline, the way the model's pipeline tests build them.
@@ -68,7 +69,7 @@ function files({ sprints, docs = {}, archived = {}, queue = [] }: Docs): RepoFil
 }
 
 function repo(d: Docs, agents: AgentRun[] = []): BoardRepo {
-  return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files(d)), agents, prs: [], claims: [] }
+  return withAppRuns({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files(d)), agents, prs: [], claims: [] })
 }
 
 let seq = 0
@@ -164,7 +165,7 @@ describe('card state', () => {
     const autopilot = (queue: string[]): BoardRepo => {
       const f = files({ sprints: [['s1', 'active']], docs: { s1: rows }, queue })
       f['pod-docs/sprints/s1.md'] = f['pod-docs/sprints/s1.md']!.replace('## Status board', '<!-- autopilot-run: started=2026-10-18T10:00:00Z sprints=0 waves=1 -->\n\n## Status board')
-      return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [POD], prs: [], claims: [] }
+      return withAppRuns({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [POD], prs: [], claims: [] })
     }
     // Not halted: pod merges it, so the card is running, not yours.
     expect(stateOf(autopilot([]), 'B1')).toBe('running')

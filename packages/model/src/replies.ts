@@ -2,7 +2,7 @@
 // Pure. The rules and why are in pod-docs/feature-details/queue-and-replies.md.
 
 import type { AgentRun, BoardRepo } from './board.ts'
-import { fixPr, fixRunAgents, fixRunNames, fixWaitingPr } from './fix-runs.ts'
+import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
 import { autopilotHoldsPushed, handBackPr, isAutopilot, isBlockedSlice, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import type { PlanModel } from './run-model.ts'
@@ -43,13 +43,13 @@ const merged = (signal: ReplySignal, n: number, why = `PR #${n} merged.`): RunRe
 
 /**
  * The replies pod waits for on a run (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`), at most one per word.
- * None while pod works. A one-off run of either kind gives `fix-waiting` and `fix-merged`: the names are stored in
+ * None while pod works, and none on a run from another terminal. A one-off run of either kind gives `fix-waiting` and `fix-merged`: the names are stored in
  * auto-continue toggles (`lastKey`), so they stay as they are.
  */
 export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[] {
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return planReplies(repo, plan, now)
-  if (fixRunNames(repo).includes(run)) return fixReplies(repo, run, now)
+  if (listedFixRuns(repo).includes(run)) return fixReplies(repo, run, now)
   return []
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { autoSends, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { withAppRuns } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
 import { nextSteps } from './flow/next-step.ts'
@@ -85,7 +86,7 @@ const CLAIM = { portBase: 3000, repoPath: '/r', plan: PLAN }
 const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = {}): PrStatus => ({ number, state, checks: 'pass', checkedAt: NOW, ...over })
 
 function repoOf(queue: string[], extra: Partial<BoardRepo> = {}, rows?: Row[], sprintStatus?: string, autopilot?: boolean): BoardRepo {
-  return { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files(queue, rows, sprintStatus, autopilot)), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files(queue, rows, sprintStatus, autopilot)), agents: [], prs: [], claims: [], ...extra })
 }
 const runOf = (repo: BoardRepo): RunSummary => listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.plan === PLAN)!
 
@@ -546,7 +547,7 @@ describe('hosted sessions', () => {
     expect(views(halted)).toMatchObject(HALTED)
 
     // A session that joins no run waits on the repo row: needs-you there, the plan untouched.
-    const outside = { ...idle, hosted: [session({ sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
+    const outside = { ...idle, hosted: [...idle.hosted!, session({ sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
     expect(views(outside)).toMatchObject(IDLE)
     const row = repoRowOf(outside)!
     expect(row.where).toBe('session · waiting for you')
@@ -556,7 +557,7 @@ describe('hosted sessions', () => {
   it('a starting or live session on the repo row reads running in the sidebar and the card, with the running card', () => {
     const idle = repoOf([DECISION], { agents: [quiet(ENGINEER_QUIET_MS)] })
     for (const state of ['starting', 'live'] as const) {
-      const outside = { ...idle, hosted: [session({ state, hooked: true, sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
+      const outside = { ...idle, hosted: [...idle.hosted!, session({ state, hooked: true, sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
       // The plan keeps its own reading.
       expect(views(outside), state).toMatchObject(IDLE)
       const row = repoRowOf(outside)!

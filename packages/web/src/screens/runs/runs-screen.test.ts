@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../test/dom.ts'
 import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, tabsIn, type Element as Part } from '../../../test/markup.ts'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
@@ -50,7 +50,7 @@ const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = 
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const boardOf = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos, actions: [] })
 
@@ -100,7 +100,8 @@ const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.sour
 
 describe('runs screen', () => {
   it('card then closed tabs', () => {
-    const { html } = render({ repo: chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }) })
+    // Its session ended, so the terminal's own line under the card doesn't say `Live`.
+    const { html } = render({ repo: withAppSession(chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')], hosted: [] }), PLAN, { state: 'ended' }) })
     const card = cardOf(html)
     // The card: Merge as its one primary button, the only primary button on the page.
     expect(primaryIn(html)).toEqual(['Merge'])

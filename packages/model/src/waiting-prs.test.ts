@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { withAppSession, withAppRuns } from '../test/load-fixture.ts'
+import { autoSends, repoPathKey } from './auto-continue.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
+import { otherActivity } from './fix-runs.ts'
+import { waitingEntries } from './next-steps.ts'
+import { runReplies } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
@@ -56,7 +61,7 @@ function files(opts: Opts = {}): RepoFiles {
 }
 
 function repo(f: RepoFiles, extra: Partial<BoardRepo> = {}): BoardRepo {
-  return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [], prs: [], claims: [], ...extra })
 }
 
 let seq = 0
@@ -92,6 +97,38 @@ const pushed = (extra: Partial<BoardRepo> = {}, rows: BoardRow[] = PUSHED) => re
 const waves = (r: BoardRepo) => waitingPrs(r, NOW).filter((w) => w.kind === 'wave')
 
 describe('waitingPrs', () => {
+  it('a hidden run asks nothing', () => {
+    const claims = [claim('alpha'), claim('task-scroll')]
+    const agents = [
+      ended({ sprint: 'one', slice: 'B1', session: 'sess-plan' }),
+      ended({ branch: 'task-scroll', session: 'sess-task', startedAt: NOW - 60 * MIN, lastAt: NOW - 50 * MIN }),
+      ended({ type: 'pod:reviewer', kind: 'task', branch: 'task-scroll', session: 'sess-task' }),
+      // Tied to no run: from another terminal, and from an app session.
+      ended({ type: 'pod:scout', session: 'sess-plan' }),
+      ended({ type: 'pod:researcher', session: 'sess-app' }),
+    ]
+    const queue = [queueLine('BLOCKED', 'reviewer → human', 'slice: task-scroll', 'Pick a scroll speed.'), queueLine('BLOCKED', 'orchestrator → human', 'sprint: gone', 'Check the npm cache.')]
+    const at = (state: 'open' | 'merged', hosted: BoardRepo['hosted']): BoardRepo =>
+      repo(files({ docs: { one: PUSHED }, queue }), { claims, agents, prs: [gh(7, state), gh(36, state, { branch: 'task-scroll' })], ...(hosted ? { hosted } : {}) })
+    const asked = (r: BoardRepo) => ({
+      prs: waitingPrs(r, NOW).map((w) => w.number),
+      replies: ['alpha', 'task-scroll'].flatMap((run) => runReplies(r, run, NOW).map((x) => x.signal)),
+      sends: autoSends({ generatedAt: NOW, gh: 'ok', repos: [r] }, [{ path: repoPathKey(r), run: 'alpha' }], NOW, () => true).length,
+      other: otherActivity(r, NOW).map((a) => a.role),
+      entries: waitingEntries(r, { repoId: r.id, repo: r.name, where: '', state: 'idle' }).map((e) => e.body),
+    })
+    const app = withAppSession(repo({}), 'none', { sessionId: 'sess-app', plans: [] }).hosted
+    const cache = 'Check the npm cache.'
+    // An app session with work of its own shows neither run. An entry that names no run still shows.
+    expect(asked(at('open', app))).toEqual({ prs: [], replies: [], sends: 0, other: ['researcher'], entries: [cache] })
+    expect(asked(at('merged', app))).toEqual({ prs: [], replies: [], sends: 0, other: ['researcher'], entries: [cache] })
+    expect(asked(at('merged', undefined)).other).toEqual([])
+    // The same runs, named by an app session, ask for all of it.
+    const shown = (state: 'open' | 'merged') => withAppSession(withAppSession(at(state, app), 'alpha'), 'task-scroll')
+    expect(asked(shown('open'))).toMatchObject({ prs: [7, 36], replies: ['wave-waiting', 'fix-waiting'], sends: 0 })
+    expect(asked(shown('merged'))).toEqual({ prs: [], replies: ['wave-merged', 'fix-merged'], sends: 1, other: ['researcher'], entries: ['Pick a scroll speed.', cache] })
+  })
+
   it('final PR waits until merged', () => {
     const done = { sprints: [['one', 'done']] as SprintRow[], docs: { one: [[1, 'A1', 'merged', 'done']] as BoardRow[] }, queue: [handBack(12)] }
     expect(waitingPrs(repo(files(done)), NOW)).toEqual([{ kind: 'final', number: 12, run: 'alpha' }])
@@ -110,15 +147,14 @@ describe('waitingPrs', () => {
     const name = 'task-scroll'
     const eng = ended({ branch: name, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
     const rev = ended({ type: 'pod:reviewer', kind: 'task', branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 40 * MIN })
-    const r = { ...repo({}), claims: [claim(name)], model: buildRepoModel({ 'pod-docs/README.md': README }), agents: [eng, rev], prs: [gh(36, 'open', { branch: name })] }
+    const r = repo({ 'pod-docs/README.md': README }, { claims: [claim(name)], agents: [eng, rev], prs: [gh(36, 'open', { branch: name })] })
     expect(waitingPrs(r, NOW)).toEqual([{ kind: 'task', number: 36, url: 'https://github.com/o/r/pull/36', run: name }])
   })
 
   it('no-review task PR is waiting', () => {
     const name = 'task-scroll'
-    const base = { claims: [claim(name)], model: buildRepoModel({ 'pod-docs/README.md': README }) }
     const eng = ended({ branch: name, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
-    const task = (extra: Partial<BoardRepo>) => waitingPrs({ ...repo({}), ...base, ...extra }, NOW)
+    const task = (extra: Partial<BoardRepo>) => waitingPrs(repo({ 'pod-docs/README.md': README }, { claims: [claim(name)], ...extra }), NOW)
     const noReview = gh(36, 'open', { branch: name, reviewSkipped: true })
     // The body's `skipped (--no-review)` and an ended engineer with no reviewer → yours to merge, flagged.
     expect(task({ agents: [eng], prs: [noReview] })).toEqual([{ kind: 'task', number: 36, url: 'https://github.com/o/r/pull/36', run: name, reviewSkipped: true }])
@@ -132,11 +168,10 @@ describe('waitingPrs', () => {
 
   it('fix PR waits after review', () => {
     const name = 'fix-scroll'
-    const base = { claims: [claim(name)], model: buildRepoModel({ 'pod-docs/README.md': README }) }
     const eng = ended({ branch: name, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
     const rev = ended({ type: 'pod:reviewer', kind: 'fix', branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 40 * MIN })
     const open = gh(36, 'open', { branch: name })
-    const fix = (extra: Partial<BoardRepo>) => waitingPrs({ ...repo({}), ...base, ...extra }, NOW)
+    const fix = (extra: Partial<BoardRepo>) => waitingPrs(repo({ 'pod-docs/README.md': README }, { claims: [claim(name)], ...extra }), NOW)
 
     // Open and reviewed (the last agent to write is an ended reviewer) → waiting.
     expect(fix({ agents: [eng, rev], prs: [open] })).toEqual([{ kind: 'fix', number: 36, url: 'https://github.com/o/r/pull/36', run: name }])

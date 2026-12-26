@@ -4,8 +4,8 @@
 // pod-docs/feature-details/runs-and-pipeline.md.
 
 import type { BoardRepo, HostedSession } from './board.ts'
-import { fixRunNames } from './fix-runs.ts'
-import { isRun } from './pipeline.ts'
+import { isAppFixRun, listedFixRuns } from './fix-runs.ts'
+import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you. */
@@ -21,23 +21,34 @@ export const WAITING_AFTER_MS = 10_000
 export const isHostedSession = (repo: Pick<BoardRepo, 'hosted'>, id: string): boolean =>
   (repo.hosted ?? []).some((s) => s.sessions.includes(id))
 
+/**
+ * `run` (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`) came from a session started in OpenAFlow: one in
+ * `repo.hosted`, in any state, named the plan or holds the session of one of the run's agents. Any other run shows nowhere.
+ */
+export function isAppRun(repo: BoardRepo, run: string): boolean {
+  const plan = repo.model.plans.find((p) => p.slug === run)
+  return plan ? isAppPlan(repo, plan) : isAppFixRun(repo, run)
+}
+
 /** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, then one-off runs). */
 function listedRuns(repo: BoardRepo, now: number): string[] {
   if (repo.error !== undefined || !repo.model.docs.supported) return []
-  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...fixRunNames(repo)]
+  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo)]
 }
 
 /**
- * The plan or one-off run a session joins: the listed run whose agents hold one of its `sessions`. With several,
- * the run of the newest such agent (`lastAt`; none is oldest), then run order. `undefined`: the repo row.
+ * The plan or one-off run a session joins: the listed run it named (`plans`), or whose agents hold one of its `sessions`.
+ * With several, the one it touched last: the newest such agent's `lastAt` (none is oldest) or its name's `at`, then run
+ * order. `undefined`: the repo row.
  */
 export function joinedRun(repo: BoardRepo, session: HostedSession, now: number): string | undefined {
   const ids = new Set(session.sessions)
   let best: { run: string; at: number } | undefined
   for (const run of listedRuns(repo, now)) {
     const held = runAgents(repo, run, now).filter((a) => a.session !== '' && ids.has(a.session))
-    if (held.length === 0) continue
-    const at = Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY))
+    const named = (session.plans ?? []).filter((p) => p.slug === run)
+    if (held.length === 0 && named.length === 0) continue
+    const at = Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY), ...named.map((p) => p.at))
     if (!best || at > best.at) best = { run, at }
   }
   return best?.run

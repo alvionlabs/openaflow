@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { buildRepoModel, type AgentRun, type Board, type BoardRepo, type HostedSession, type NewActionEntry, type PrStatus, type RepoFiles, type ResumeResult } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { withAppRuns } from '@openaflow/model/testing'
 import { createApp } from '../app.ts'
 import { createAutoContinueStore, type AutoContinueStore } from '../../auto-continue/auto-continue-store.ts'
 import type { StartResult } from '../../sessions/claude-runner.ts'
@@ -472,7 +473,7 @@ const FIX = 'fix-scroll'
 function fixRepo(state: PrStatus['state']): BoardRepo {
   const eng = agent({ branch: FIX, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
   const rev = agent({ type: 'pod:reviewer', kind: 'fix', branch: FIX, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
-  return {
+  return withAppRuns({
     id: 'id-x',
     name: 'x',
     path: '/x',
@@ -481,7 +482,7 @@ function fixRepo(state: PrStatus['state']): BoardRepo {
     agents: [eng, rev],
     prs: [gh(36, state, { branch: FIX })],
     claims: [{ portBase: 3100, repoPath: '/x', plan: FIX }],
-  }
+  })
 }
 
 
@@ -569,7 +570,7 @@ function planRepo(stop: Stop, o: { session?: string; id?: string; path?: string;
     if (o.setUp.json !== undefined) files['.openaflow/workflows/claude-pod/workflow.json'] = JSON.stringify(o.setUp.json)
   }
   const session = o.session ?? 'sess-1'
-  return {
+  return withAppRuns({
     id: o.id ?? 'id-r',
     name: 'r',
     path: o.path ?? (o.id === undefined || o.id === 'id-r' ? '/r' : `/${o.id}`),
@@ -578,7 +579,7 @@ function planRepo(stop: Stop, o: { session?: string; id?: string; path?: string;
     agents: session === '' ? [] : [agent({ plan: 'alpha', session })],
     prs: stop.prs ?? [],
     claims: [],
-  }
+  })
 }
 
 const boardOf = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos })

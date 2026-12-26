@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { replyPanel, NO_SESSION } from './reply-panel.ts'
 import { runReplies, type ReplySignal } from './replies.ts'
@@ -39,7 +40,7 @@ const PATH = 'E:\\Projects\\some repo with a long folder name'
 
 function repo(agents: AgentRun[] = [], path = PATH): BoardRepo {
   const model = buildRepoModel({ 'pod-docs/README.md': README, 'pod-docs/plans/alpha.md': PLAN, 'pod-docs/sprints/one.md': SPRINT })
-  return { id: 'id-r', name: 'r', path, source: 'registered', model, agents, prs: [], claims: [] }
+  return withAppRuns({ id: 'id-r', name: 'r', path, source: 'registered', model, agents, prs: [], claims: [] })
 }
 
 const agent = (over: Partial<AgentRun>): AgentRun => ({ id: 'a1', session: 's', type: 'pod:engineer', tokens: 0, ended: true, plan: 'alpha', ...over })
@@ -190,14 +191,14 @@ function planRepo(opts: Opts, extra: Partial<BoardRepo> = {}): BoardRepo {
   }
   for (const [s, rows] of Object.entries(opts.docs ?? {})) files[`pod-docs/sprints/${s}.md`] = sprintDoc(s, rows)
   const a = agent({ session: 'sess-1', startedAt: NOW - 60 * MIN, lastAt: NOW - 40 * MIN })
-  return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files), agents: [a], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files), agents: [a], prs: [], claims: [], ...extra })
 }
 
 const FIX = 'fix-scroll'
 function fixRepo(state: PrStatus['state']): BoardRepo {
   const eng = agent({ id: 'e1', plan: undefined, branch: FIX, session: 'sess-1', startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
   const rev = agent({ id: 'r1', plan: undefined, type: 'pod:reviewer', kind: 'fix', branch: FIX, session: 'sess-1', startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
-  return {
+  return withAppRuns({
     id: 'id-r',
     name: 'r',
     path: '/r',
@@ -206,7 +207,7 @@ function fixRepo(state: PrStatus['state']): BoardRepo {
     agents: [eng, rev],
     prs: [gh(36, state, { branch: FIX })],
     claims: [claim(FIX)],
-  }
+  })
 }
 
 const HALT = '- `[2026-10-22 · BLOCKED · orchestrator → human · plan: alpha]` Halted at gate 1. **Resolution:** pending'

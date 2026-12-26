@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { forgetCheck } from './index.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -72,7 +73,7 @@ const runningEngineer = () => agent({ branch: 'fix-scroll', ...span(10, 1) })
 const mergedPr = (): PrStatus => ({ number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'fix-scroll', mergedAt: NOW - 60 * MIN })
 
 function repo(extra: Partial<BoardRepo> = {}, files: RepoFiles = NO_PLANS): BoardRepo {
-  return { id: 'id-web', name: 'web', path: '/r/web', source: 'both', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'id-web', name: 'web', path: '/r/web', source: 'both', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 
 describe('forgetCheck', () => {

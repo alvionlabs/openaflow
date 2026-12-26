@@ -205,6 +205,21 @@ export const isWaveRunning = (repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: Pla
 export const planAgentRunning = (repo: BoardRepo, plan: PlanModel, now: number) =>
   repo.agents.some((a) => isPlanAgent(a, plan) && isRunning(a, now))
 
+/** Every session id the app's sessions held, in any state. An agent of any other session came from another terminal. */
+export const appSessionIds = (repo: Pick<BoardRepo, 'hosted'>): Set<string> =>
+  new Set((repo.hosted ?? []).flatMap((s) => s.sessions).filter((id) => id !== ''))
+
+/** An app session, in any state, named `run` or holds the session of one of its agents (`isOwn`). The whole rule is `isAppRun`. */
+export function hasAppSession(repo: Pick<BoardRepo, 'hosted' | 'agents'>, run: string, isOwn: (a: AgentRun) => boolean): boolean {
+  if ((repo.hosted ?? []).some((s) => s.plans?.some((p) => p.slug === run))) return true
+  const ids = appSessionIds(repo)
+  return repo.agents.some((a) => ids.has(a.session) && isOwn(a))
+}
+
+/** The plan is a run of a session started in OpenAFlow. */
+export const isAppPlan = (repo: Pick<BoardRepo, 'hosted' | 'agents'>, plan: PlanModel): boolean =>
+  hasAppSession(repo, plan.slug, (a) => isPlanAgent(a, plan))
+
 /** A port claim names the plan. pod deletes it only on resume after the merge, so it can outlive the run. */
 const isClaimed = (repo: BoardRepo, plan: PlanModel) => repo.claims.some((c) => c.plan === plan.slug)
 
@@ -216,7 +231,8 @@ const planAgentRecent = (repo: BoardRepo, plan: PlanModel, now: number) =>
   repo.agents.some((a) => isPlanAgent(a, plan) && a.lastAt !== undefined && now - a.lastAt < STALE_MS)
 
 /**
- * A plan is a run while a claim names it and it isn't archived. A claimed archived plan is closing out
+ * Only an app run (`isAppPlan`) is a run: one from another terminal shows nowhere, claimed or not.
+ * An app run's plan is a run while a claim names it and it isn't archived. A claimed archived plan is closing out
  * (pod archives the plan before the final merge) while its hand-back entry is pending (merged or not: pod
  * waits for `continue` to clean up after the merge), it's halted, or one of its agents wrote recently; else
  * the claim is a leftover and the plan is finished. Unclaimed, a plan is a run
@@ -225,6 +241,7 @@ const planAgentRecent = (repo: BoardRepo, plan: PlanModel, now: number) =>
  */
 export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   if (repo.error !== undefined || !repo.model.docs.supported) return false
+  if (!isAppPlan(repo, plan)) return false
   const claimed = isClaimed(repo, plan)
   if (claimed && plan.status !== 'archived') return true
   if (plan.status === 'archived') {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { buildRepoModel, hashFor, listRuns, nextStepItems, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppSession, withAppRuns } from '@openaflow/model/testing'
 import { attentionItems } from './attention.ts'
 
 // Boards from the chess-web fixture: plan sparring-ladder, on wave 3 of sprint ladder (T1 pending).
@@ -50,7 +50,7 @@ const engineer = (over: Partial<AgentRun> = {}): AgentRun => ({
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const boardOf = (repos: BoardRepo[], extra: Partial<Board> = {}): Board => ({ generatedAt: NOW, gh: 'ok', repos, ...extra })
 const items = (...repos: BoardRepo[]) => attentionItems(boardOf(repos), NOW)
@@ -72,6 +72,15 @@ describe('attention items', () => {
     expect(ids(chess([manual, onlyQueue(PENDING, TO_ORCHESTRATOR)]))).toEqual([])
     // Beside a BLOCKED → human, they still don't count.
     expect(ids(chess([manual, onlyQueue(PENDING, BLOCKED, TO_ORCHESTRATOR)]))).toEqual([`chess\nentry:${BLOCKED}`])
+  })
+
+  test('a hidden run is silent', () => {
+    // A plan and a one-off run from another terminal, each with a stop.
+    const taskStop = entry('BLOCKED', 'reviewer → human', `slice: ${FIX}`, 'Pick a scroll speed.')
+    const hidden: BoardRepo = { ...chess([manual, onlyQueue(BLOCKED, taskStop)], { claims: [fixClaim], agents: [engineer(), fixEngineer] }), hosted: [] }
+    expect(ids(hidden)).toEqual([])
+    expect(ids(withAppSession(hidden, PLAN))).toEqual([`chess\nentry:${BLOCKED}`])
+    expect(ids(withAppSession(hidden, FIX))).toEqual([`chess\nentry:${taskStop}`])
   })
 
   test('items come from the card and the rest', () => {

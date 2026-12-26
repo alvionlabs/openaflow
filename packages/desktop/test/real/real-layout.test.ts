@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator } from 'playwright-core'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { writeAppSession } from '@openaflow/model/testing'
 import { projectDirName } from '@openaflow/server/testing'
 import { launchLife, LAUNCH_MS, lifeUntil, makeLifeWorld, packagedApp, removeWithRetry, type Harness, type LifeWorld } from '../electron-harness.ts'
 
@@ -49,6 +50,7 @@ function makeLayoutWorld(): LifeWorld {
     return { path: repo }
   })
   writeFileSync(join(w.cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: w.repo }, ...others] }))
+  writeAppSession(w.cfg, w.repo, ['side-by-side'])
   return w
 }
 
