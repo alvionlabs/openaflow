@@ -190,15 +190,17 @@ describe('auto-continue store', () => {
     ])
   })
 
-  test('a failed write keeps the file and the toggles', async () => {
+  test('a failed write keeps the file and the toggles, and the next one works', async () => {
     const store = createAutoContinueStore({ file })
     await store.set('r1', 'alpha', true)
     const before = readFileSync(file, 'utf8')
 
+    let full = true
     const failing = createAutoContinueStore({
       file,
-      write: async () => {
-        throw new Error('disk full')
+      write: async (to, text) => {
+        if (full) throw new Error('disk full')
+        writeFileSync(to, text)
       },
     })
     await expect(failing.set('r1', 'beta', true)).rejects.toThrow('disk full')
@@ -206,6 +208,11 @@ describe('auto-continue store', () => {
     await expect(failing.saveKey('r1', 'alpha', 'k')).rejects.toThrow('disk full')
     expect(failing.list()).toEqual([{ path: 'r1', run: 'alpha' }])
     expect(readFileSync(file, 'utf8')).toBe(before)
+
+    // The same store saves again once the disk has room.
+    full = false
+    await expect(failing.set('r1', 'beta', true)).resolves.toBeUndefined()
+    expect(saved()).toEqual({ runs: [{ path: 'r1', run: 'alpha' }, { path: 'r1', run: 'beta' }] })
   })
 
   test('a rename that fails leaves no temp file', async () => {
