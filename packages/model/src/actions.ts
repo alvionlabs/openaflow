@@ -2,6 +2,7 @@
 // times are epoch ms. The shapes are the sprint's shared contract (pod-docs/sprints/merge-actions.md).
 
 import type { PrStatus } from './board.ts'
+import type { SendWord } from './send.ts'
 
 /** A fresh read of a waiting PR, shown before you confirm a merge. */
 export type MergePreview = {
@@ -35,6 +36,19 @@ export type ResumeOutcome = 'started' | 'failed'
 
 /** What the resume route sends back. */
 export type ResumeResult = { outcome: ResumeOutcome; message?: string; logged: boolean }
+
+/**
+ * What came of one send into a live session. `sent`: Claude received exactly the word. `blocked`: nothing was typed.
+ * `left`: the word is in the input box, with no Enter. `differs`: Claude received another text, or a line that was cut.
+ * `unconfirmed`: no prompt line came.
+ */
+export type SendOutcome = 'sent' | 'blocked' | 'left' | 'differs' | 'unconfirmed'
+
+/** Why a send was blocked: the first check that failed, in this order. `typing`: an automatic send only. */
+export type SendBlock = 'unavailable' | 'closed' | 'asks' | 'busy' | 'changed' | 'draft' | 'typing'
+
+/** What the send route sends back. `reason` only with `blocked`. */
+export type SendResult = { outcome: SendOutcome; reason?: SendBlock; logged: boolean }
 
 export type RemoveRepoOutcome = 'removed' | 'failed'
 
@@ -75,6 +89,7 @@ export type UseWorkflowVersionResult = { outcome: 'updated'; logged: boolean }
  * One logged action. A merge's `target` is `PR #N`; an answer's is the queue entry's
  * `<date> · <TYPE> · <from → to>`, never the answer text or the body; a resolve's (Close or Keep) the same. A resume's is
  * `<run> · <word>`; `auto` marks one the automatic check sent. A remove-repo's is the repo's path.
+ * A send's is `<run> · <text>`, the app's own text and never the one Claude received; its `message` is a block's reason.
  * A forget-run's is `<run> · port base <N>`.
  * A new-session's and a dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.
  * A resume-session's is the same, with the new session's marker.
@@ -86,6 +101,7 @@ export type ActionEntry = { at: number; repoId: string; repo: string; target: st
   | { action: 'answer'; result: AnswerOutcome }
   | { action: 'resolve'; result: ResolveOutcome }
   | { action: 'resume'; result: ResumeOutcome; reply: 'continue' | 'go'; auto: boolean }
+  | { action: 'send'; result: SendOutcome; word: SendWord; auto: boolean }
   | { action: 'remove-repo'; result: RemoveRepoOutcome }
   | { action: 'forget-run'; result: ForgetRunOutcome }
   | { action: 'new-session'; result: NewSessionOutcome }

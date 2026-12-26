@@ -2,7 +2,7 @@
 // `electron` import: pty-host-main.ts is the glue. The rules are in pod-docs/sprints/host-core.md (§4) and
 // pod-docs/feature-details/desktop.md (Terminal host).
 
-import type { HostToMain, SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
+import type { HostToMain, InputRequest, Key, SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
 import { FLUSH_WAIT_MS } from '@openaflow/pty-host/protocol'
 import { hostLogLine } from './pty-host-launch.ts'
 
@@ -43,6 +43,10 @@ export type StarterEvent =
 export type StarterState = 'idle' | 'starting' | 'ready' | 'unresponsive' | 'failed' | 'stopped'
 export type StopResult = 'stopped' | 'killed' | 'not running'
 
+/** An input request without its number: the starter gives each its own, so a restarted server's never meets an old one. */
+export type InputAsk = InputRequest extends infer R ? (R extends InputRequest ? Omit<R, 'req'> : never) : never
+export type KeysAnswer = { keys: Key[]; seq: number }
+
 export type PtyHostStarter = {
   /** Forks the first host. Once; never after a stop. */
   start(): void
@@ -54,6 +58,12 @@ export type PtyHostStarter = {
   startSession(spec: StartSpec): Promise<{ pid: number }>
   snapshot(id: string): Promise<string | null>
   list(): Promise<SessionInfo[]>
+  /**
+   * `keys`, `type`, `enter`, or `release`: `keys` resolves with its answer, the others with nothing. Rejects with the
+   * host's word, or `terminals unavailable` with no ready host, at a crash, and at a stop. It never waits for a host:
+   * a new one holds none of the old sessions.
+   */
+  input(ask: InputAsk): Promise<KeysAnswer | undefined>
   /** Resolves once sent; the `exit` follows. */
   kill(id: string): Promise<void>
   /** Removes the session from a ready host, with no `exit`. With no ready host, nothing: no host holds it. */
@@ -80,6 +90,8 @@ const isRecord = (m: unknown): m is Record<string, unknown> => typeof m === 'obj
 const isSession = (s: unknown): s is SessionInfo =>
   isRecord(s) && typeof s.id === 'string' && typeof s.pid === 'number' && typeof s.live === 'boolean' && typeof s.startedAt === 'number'
 
+const isKeys = (m: Record<string, unknown>): m is KeysAnswer & Record<string, unknown> => Array.isArray(m.keys) && Number.isSafeInteger(m.seq)
+
 /** One forked host and what waits on its answers. */
 type Run = {
   proc: HostProcess
@@ -89,6 +101,7 @@ type Run = {
   starts: Map<string, Waiter<{ pid: number }>[]>
   snapshots: Map<string, Waiter<string | null>[]>
   lists: Waiter<SessionInfo[]>[]
+  inputs: Map<number, Waiter<KeysAnswer | undefined>>
 }
 
 export type StarterOptions = {
@@ -108,6 +121,7 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
   let run: Run | undefined
   let restartsLeft = MAX_RESTARTS
   let everReady = false
+  let inputReq = 0
   const live: string[] = []
   /** Starts asked for and not answered yet, by id: the count of calls. */
   const starting = new Map<string, number>()
@@ -155,6 +169,8 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
       map.clear()
     }
     for (const w of r.lists.splice(0)) w.reject(new Error(error))
+    for (const w of r.inputs.values()) w.reject(new Error(UNAVAILABLE))
+    r.inputs.clear()
   }
   /** Takes an id out of the live set; true if it was there. */
   const leave = (id: string) => {
@@ -225,6 +241,15 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
     for (const w of waiting.splice(0)) w.send(r)
   }
 
+  /** Ends the input request the answer names, once. */
+  const onInput = (r: Run, m: Record<string, unknown>) => {
+    const w = r.inputs.get(m.req as number)
+    if (w === undefined || (m.type === 'keys' && !isKeys(m))) return
+    r.inputs.delete(m.req as number)
+    if (m.type === 'input-failed') w.reject(new Error(typeof m.error === 'string' ? m.error : 'input failed'))
+    else w.resolve(isKeys(m) ? { keys: m.keys, seq: m.seq } : undefined)
+  }
+
   const onMessage = (r: Run, m: unknown) => {
     const line = hostLogLine(m)
     if (line !== undefined) o.log(line)
@@ -260,6 +285,8 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
       take(r.snapshots, m.id)?.resolve(m.text)
     } else if (m.type === 'list' && Array.isArray(m.sessions) && m.sessions.every(isSession)) {
       r.lists.shift()?.resolve((m as Extract<HostToMain, { type: 'list' }>).sessions)
+    } else if (m.type === 'keys' || m.type === 'input-done' || m.type === 'input-failed') {
+      onInput(r, m)
     }
   }
 
@@ -273,7 +300,7 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
       crash()
       return
     }
-    const r: Run = { proc, ready: false, starts: new Map(), snapshots: new Map(), lists: [] }
+    const r: Run = { proc, ready: false, starts: new Map(), snapshots: new Map(), lists: [], inputs: new Map() }
     run = r
     proc.onMessage((m) => onMessage(r, m))
     proc.onExit((code) => {
@@ -361,6 +388,13 @@ export function createPtyHostStarter(o: StarterOptions): PtyHostStarter {
       request((r, w) => {
         r.lists.push(w)
         post(r, { type: 'list' })
+      }),
+    input: (ask) =>
+      new Promise((resolve, reject) => {
+        if (!run?.ready || stopping) return reject(new Error(UNAVAILABLE))
+        const req = ++inputReq
+        run.inputs.set(req, { resolve, reject })
+        post(run, { ...ask, req })
       }),
     kill: (id) =>
       request<void>((r, w) => {

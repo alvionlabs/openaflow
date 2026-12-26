@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectDirName } from '../../sessions/session-paths.ts'
-import type { Board, NewActionEntry } from '@openaflow/model'
+import { listRuns, type Board, type NewActionEntry } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp } from '../app.ts'
@@ -558,6 +558,39 @@ describe('resume-session', () => {
     expect(await silent.post('resume-session', good(silent.idOf(repoA)))).toEqual({ status: 504, body: { error: 'terminals unavailable' } })
     expect(silent.logged.at(-1)).toMatchObject({ action: 'resume-session', result: 'failed', message: 'no answer' })
     await silent.settle()
+  })
+
+  test('resume keeps the named plans', async () => {
+    // The old session named the plan by its command, and no agent ran yet: only that name puts the run on the board.
+    await mkdir(join(repoA, 'pod-docs', 'plans'), { recursive: true })
+    await writeFile(join(repoA, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await writeFile(
+      join(repoA, 'pod-docs', 'plans', 'tags.md'),
+      '# Plan: Tags\n\n_Generated: 2026-12-01 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| one | g | planned | — |\n',
+    )
+    await conversation(repoA, LIVE)
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    const lines = [
+      { hook_event_name: 'SessionStart', session_id: LIVE, source: 'startup' },
+      { hook_event_name: 'UserPromptSubmit', session_id: LIVE, prompt: '/pod:code tags' },
+    ]
+    await writeFile(hookOf(OLD), lines.map((payload, i) => JSON.stringify({ v: 1, at: 10 + i, payload }) + '\n').join(''))
+    const s = await setup({ seed: [rec(OLD, repoA, 'ended', { sessionId: LIVE })] })
+    const runs = () => listRuns(s.board(), NOW).filter((r) => r.repoId === s.idOf(repoA)).map((r) => r.plan)
+    expect(runs()).toEqual(['tags'])
+    const res = await s.post('resume-session', { repoId: s.idOf(repoA), marker: OLD })
+    expect(res.status).toBe(200)
+    expect(existsSync(hookOf(OLD))).toBe(false)
+    expect(runs()).toEqual(['tags'])
+    // A second Resume takes them on again, and a restart reads them from the file.
+    await s.store.exited(String(res.body.marker), 0)
+    expect((await s.post('resume-session', { repoId: s.idOf(repoA), marker: res.body.marker })).status).toBe(200)
+    expect(runs()).toEqual(['tags'])
+    await s.settle()
+    const { sessions } = JSON.parse(readFileSync(join(cfg, 'sessions.json'), 'utf8')) as { sessions: StoredSession[] }
+    const again = await setup({ seed: sessions })
+    expect(listRuns(again.board(), NOW).map((r) => r.plan)).toContain('tags')
+    await again.settle()
   })
 
   test('resume edges', async () => {

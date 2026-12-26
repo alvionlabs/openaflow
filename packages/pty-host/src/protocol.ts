@@ -19,6 +19,16 @@ export type StartSpec = {
 
 export type SessionInfo = { id: string; pid: number; live: boolean; startedAt: number }
 
+/** One user key, as the host remembers it: when and what kind, never the text (card-actions §5). */
+export type KeyKind = 'enter' | 'esc' | 'digit' | 'text'
+export type Key = { at: number; kind: KeyKind }
+
+/** The only texts the app types into a session. The host checks them itself: it doesn't trust the server. */
+export const SEND_TEXT = /^(?:continue|go|\/pod:autopilot [A-Za-z0-9_][\w-]{0,99})$/
+
+/** Why the host did not do what an input request asked. */
+export type InputError = 'no session' | 'bad text' | 'typed' | 'busy' | 'not held'
+
 /** From the main process, on `process.parentPort`. `connect` carries a window's MessagePort in `ports[0]`. */
 export type MainToHost =
   | { type: 'start'; spec: StartSpec }
@@ -30,6 +40,17 @@ export type MainToHost =
   /** Save every session's screen file now. The host answers `flushed` once, within `FLUSH_WAIT_MS`. */
   | { type: 'flush' }
   | { type: 'shutdown' }
+  | InputRequest
+
+/** Each gets one answer with its `req`: `keys`, `input-done`, or `input-failed` (card-actions §6). */
+export type InputRequest =
+  | { type: 'keys'; req: number; id: string }
+  /** Writes the text and holds the user's input. `seq`: from the `keys` answer the sender decided on. */
+  | { type: 'type'; req: number; id: string; text: string; seq: number }
+  /** Writes one Enter, then, after `ENTER_GAP_MS`, the held input. */
+  | { type: 'enter'; req: number; id: string }
+  /** No Enter: writes the held input. */
+  | { type: 'release'; req: number; id: string }
 
 export type HostToMain =
   | { type: 'ready'; version: typeof PROTOCOL_VERSION }
@@ -41,6 +62,9 @@ export type HostToMain =
   | { type: 'list'; sessions: SessionInfo[] }
   | { type: 'snapshot'; id: string; text: string | null }
   | { type: 'flushed' }
+  | { type: 'keys'; req: number; id: string; keys: Key[]; seq: number }
+  | { type: 'input-done'; req: number; id: string }
+  | { type: 'input-failed'; req: number; id: string; error: string }
 
 /** From a window, on the MessagePort that `connect` gave the host. */
 export type WindowToHost =
@@ -60,7 +84,7 @@ export type HostToWindow =
   | { type: 'error'; id?: string; error: string }
 
 /** Main's message types. A window port that sends one gets `not allowed`. */
-export const MAIN_ONLY: ReadonlySet<string> = new Set(['start', 'kill', 'dispose', 'list', 'snapshot', 'connect', 'flush', 'shutdown'])
+export const MAIN_ONLY: ReadonlySet<string> = new Set(['start', 'kill', 'dispose', 'list', 'snapshot', 'connect', 'flush', 'shutdown', 'keys', 'type', 'enter', 'release'])
 
 /** How often the host tells main it is alive. Not the page's beat: that is `PAGE_BEAT_MS`. */
 export const BEAT_MS = 5_000
@@ -90,6 +114,14 @@ export const DEAD_PORT_MS = 150_000
 export const SCREEN_SAVE_MS = 10_000
 /** `flush` answers `flushed` within this, even when a write hangs. */
 export const FLUSH_WAIT_MS = 2_000
+
+/** The longest a `type` holds the user's input. Then it ends as `release` does, so a dead server never locks a terminal. */
+export const HOLD_MS = 3_000
+/**
+ * How long the held input waits after the app's Enter. Written at once, the two reach the program in one read (seen on
+ * Windows), and a program can take that as a paste, not as an Enter.
+ */
+export const ENTER_GAP_MS = 100
 
 /** A session ID: a run marker. */
 export const SESSION_ID = /^[a-z0-9-]{1,64}$/

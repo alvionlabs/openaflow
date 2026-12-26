@@ -47,8 +47,8 @@ describe('readHookState', () => {
   })
 
   test('bad and cut lines', () => {
-    expect(readHookState('')).toEqual({ events: [] })
-    expect(readHookState('\n\n')).toEqual({ events: [] })
+    expect(readHookState('')).toEqual({ events: [], prompts: [], questions: [] })
+    expect(readHookState('\n\n')).toEqual({ events: [], prompts: [], questions: [] })
     const good = start(1000, 'A', 'startup')
     const half = row(5000, { hook_event_name: 'Stop', session_id: 'A' }).slice(0, 30)
     const state = readHookState(
@@ -86,6 +86,40 @@ describe('readHookState', () => {
   })
 })
 
+test('prompts and questions', () => {
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
+  const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)
+  const cut = (at: number, event: string, more: Record<string, unknown> = {}) => JSON.stringify({ v: 1, at, cut: true, event, session: 'A', ...more })
+  const hash = (prompt: string) => createHash('sha256').update(prompt).digest('hex')
+  // Every prompt in time order, of any session, also two of the same within 2 s. A cut line has no hash.
+  const state = readHookState(text(says(3000, 'secret go'), says(1000, 'continue'), says(1500, 'continue'), says(5000, 'secret', 'B'), cut(4000, 'UserPromptSubmit')))
+  expect(state.prompts).toEqual([
+    { at: 1000, session: 'A', hash: hash('continue') },
+    { at: 1500, session: 'A', hash: hash('continue') },
+    { at: 3000, session: 'A', hash: hash('secret go') },
+    { at: 4000, session: 'A' },
+    { at: 5000, session: 'B', hash: hash('secret') },
+  ])
+  expect(JSON.stringify(state)).not.toContain('secret')
+
+  const questions = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ...rows)).questions
+  const ask = ev(2000, 'PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: ['secret?'] } })
+  const sub = ev(2500, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
+  const note = ev(3000, 'Notification', { notification_type: 'permission_prompt' })
+  expect(questions(ask)).toEqual([{ from: 2000 }])
+  // Its own agent's next line ends it. A note, or another agent's line, doesn't.
+  expect(questions(ask, note, ev(3500, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }))).toEqual([{ from: 2000 }])
+  expect(questions(ask, note, ev(4000, 'PreToolUse', { tool_name: 'Read' }))).toEqual([{ from: 2000, to: 4000 }])
+  expect(questions(ask, sub, ev(4000, 'PreToolUse', { tool_name: 'Read' }), cut(5000, 'PreToolUse', { agent: 'x', tool: 'Write' }))).toEqual([{ from: 2000, to: 4000 }, { from: 2500, to: 5000 }])
+  // The turn's end, a close, and a new session end them all; a stop with that agent still at work doesn't.
+  for (const end of [ev(4000, 'Stop'), ev(4000, 'Interrupt'), ev(4000, 'StopFailure'), ev(4000, 'SessionEnd'), start(4000, 'B', 'clear')]) {
+    expect(questions(sub, end), end).toEqual([{ from: 2500, to: 4000 }])
+  }
+  expect(questions(sub, ev(4000, 'Stop', { background_tasks: [{ id: 'x' }] }))).toEqual([{ from: 2500 }])
+  // One question right after another is two.
+  expect(questions(ask, ev(2010, 'PermissionRequest', { tool_name: 'AskUserQuestion' }))).toEqual([{ from: 2000, to: 2010 }, { from: 2010 }])
+})
+
 describe('the turn', () => {
   type P = Record<string, unknown>
   const ev = (at: number, name: string, more: P = {}) => row(at, { hook_event_name: name, session_id: 'A', ...more })
@@ -97,7 +131,13 @@ describe('the turn', () => {
   test('how the turn ended', () => {
     expect(readHookState('').turn).toBeUndefined()
     // Claude waits at an empty prompt.
-    expect(readHookState(text(start(5, 'A', 'startup'))).turn).toEqual({ state: 'ended', why: 'done', at: 5 })
+    for (const source of ['startup', 'resume', 'clear'] as const) {
+      expect(readHookState(text(start(5, 'A', source))).turn).toEqual({ state: 'ended', why: 'done', at: 5, atStart: source })
+    }
+    // A start with a source the app doesn't know, or none, reads as a new session. It stays one until a prompt or a tool comes.
+    expect(readHookState(text(start(5, 'A', 'other'), ev(9, 'StopFailure'))).turn).toEqual({ state: 'ended', why: 'error', at: 9, atStart: 'startup' })
+    // Resume of the same session after a stop: the stop keeps its time.
+    expect(turn(stop(2000), start(5000, 'A', 'resume'))).toEqual({ state: 'ended', why: 'done', at: 2000, atStart: 'resume' })
     expect(turn()).toEqual({ state: 'working', at: 1000 })
     expect(turn(stop(2000))).toEqual({ state: 'ended', why: 'done', at: 2000 })
     // Work or a wake-up left: it goes on by itself, until a newer stop has none.
@@ -136,7 +176,7 @@ describe('the turn', () => {
     expect(turn(start(2000, 'A', 'compact'))).toEqual({ state: 'working', at: 2000 })
     expect(turn(ev(2000, 'StopFailure', { agent_id: 'x' }))).toEqual({ state: 'working', at: 2000 })
     // After /clear, only the new session's lines count.
-    expect(turn(start(2000, 'B', 'clear'), tool(3000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    expect(turn(start(2000, 'B', 'clear'), tool(3000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 2000, atStart: 'clear' })
   })
 
   test('an open question', () => {
