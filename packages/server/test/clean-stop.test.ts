@@ -326,13 +326,13 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
   })
 
   // A fake or a helper's server ended, and Windows gave its ID to another program. A stand-in this test holds plays
-  // that program.
-  test.for(['fake', 'server'] as const)("the cleanup leaves alone a program that took a %s's ID", async (kind, { world: { pidsFile, otherPids, stopTestProcesses } }) => {
+  // that program, in both records.
+  test("the cleanup leaves alone a program that took a fake's or a server's ID", async ({ world: { pidsFile, otherPids, stopTestProcesses } }) => {
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
     try {
       await until('the stand-in', () => alive(other.pid!))
-      if (kind === 'fake') writeFileSync(pidsFile, `${other.pid}\n`)
-      else otherPids.push(other.pid!)
+      writeFileSync(pidsFile, `${other.pid}\n`)
+      otherPids.push(other.pid!)
       await stopTestProcesses()
       const end = await Promise.race([exitOf(other).then((code) => `exit ${code}, signal ${other.signalCode}`), sleep(250).then(() => 'running')])
       expect(end).toBe('running')
