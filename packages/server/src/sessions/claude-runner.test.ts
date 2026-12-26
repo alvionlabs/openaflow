@@ -194,31 +194,27 @@ describe('the cleanup', () => {
           new Promise<string>((resolve) => setTimeout(() => resolve('running'), ms)),
         ])
 
-  // A fake ended and Windows gave its ID to another program. A stand-in this test holds plays that program.
-  test('leaves alone a program that took the ID of a fake that ended', async () => {
+  // Each shim kind runs a copy of the fake in the test's temp folder, so the cleanup knows it as ours. Another fake
+  // ended, and Windows gave its ID to another program: a stand-in this test holds plays that program.
+  test.each(WIN ? (['npm', 'plain', 'block'] as const) : (['npm'] as const))('ends a fake that still runs (%s shim) and waits for it, and leaves alone a program that took the ID of an ended one', async (shim) => {
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
     try {
       await waitFor(() => alive(other.pid!))
       appendFileSync(pidsFile, `${other.pid}\n`)
+      const dir = join(tmp, `shim-${shim}`)
+      installFake(dir, shim)
+      // The fake outlives any window, so `start` always waits all of it: a short one loses nothing.
+      const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 300 })
+      expect(await runner.start({ session: SESSION, word: 'continue', cwd: repo })).toEqual({ outcome: 'started' })
+      const { pid } = await readRecord()
+      expect(alive(pid)).toBe(true)
       await stopFakes()
+      expect(alive(pid)).toBe(false)
       expect(await endOf(other, 250)).toBe('running')
     } finally {
       other.kill()
       await endOf(other, 10_000)
     }
-  })
-
-  // Each shim kind runs a copy of the fake in the test's temp folder, so the cleanup knows it as ours.
-  test.each(WIN ? (['npm', 'plain', 'block'] as const) : (['npm'] as const))('ends a fake that still runs (%s shim), and waits for it', async (shim) => {
-    const dir = join(tmp, `shim-${shim}`)
-    installFake(dir, shim)
-    // The fake outlives any window, so `start` always waits all of it: a short one loses nothing.
-    const runner = createClaudeRunner({ bin: join(dir, WIN ? 'claude.cmd' : 'claude'), logDir, env: envWith({ FAKE_CLAUDE_MODE: 'wait:600000' }), windowMs: 300 })
-    expect(await runner.start({ session: SESSION, word: 'continue', cwd: repo })).toEqual({ outcome: 'started' })
-    const { pid } = await readRecord()
-    expect(alive(pid)).toBe(true)
-    await stopFakes()
-    expect(alive(pid)).toBe(false)
   })
 })
 
