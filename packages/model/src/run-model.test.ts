@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import * as model from './index.ts'
 import { buildRepoModel, sliceDetail, type RepoFiles, type SprintModel } from './run-model.ts'
 
@@ -362,7 +363,7 @@ describe('buildRepoModel', () => {
       'pod-docs/handoff-queue.md': queue.join('\n'),
     })
     const stateOf = (queue: string[]) => {
-      const repo: model.BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files(queue)), agents: [], prs: [], claims: [] }
+      const repo = withAppRuns({ id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files(queue)), agents: [], prs: [], claims: [] })
       return { repo, states: model.listRuns({ generatedAt: 0, gh: 'ok', repos: [repo] }, 0).map((r) => r.state) }
     }
 

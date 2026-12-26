@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ActionEntry, GhStatus, MergePreview, MergeResult, NewActionEntry } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { withAppRuns } from '@openaflow/model/testing'
 import { createActionRoutes } from './action-routes.ts'
 import { createApp } from '../app.ts'
 import { createBoardService, type BoardService } from '../../board/board-service.ts'
@@ -156,16 +157,21 @@ async function setup(opts: { status?: GhStatus; append?: (e: Omit<ActionEntry, '
     now: () => NOW,
     actions: () => logged.map((e) => ({ at: NOW, ...e })),
   })
-  let board = await service.build()
+  /** Every run of the Board started in the app. */
+  const build = async () => {
+    const b = await service.build()
+    return { ...b, repos: b.repos.map(withAppRuns) }
+  }
+  let board = await build()
   await service.refreshGh(board)
-  board = await service.build()
+  board = await build()
   let rebuilds = 0
   const source = {
     board: () => board,
     subscribe: () => () => {},
     rebuild: async () => {
       rebuilds += 1
-      board = await service.build()
+      board = await build()
     },
   }
   const ghReader = opts.status === undefined ? reader : { status: () => opts.status!, forget: reader.forget }

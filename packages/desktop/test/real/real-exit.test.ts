@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { writeAppSession } from '@openaflow/model/testing'
 import { ownedPids, projectDirName, stopOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 
@@ -169,6 +170,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprintDoc)
     writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), planDoc)
     writeFileSync(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    writeAppSession(cfg, repo, ['alpha'])
     writeFileSync(join(cfg, 'tool-paths.json'), JSON.stringify({ git: join(bin, 'git.exe'), gh: join(bin, 'gh.exe') }))
 
     const project = join(tmp, 'claude', 'projects', projectDirName(repo))

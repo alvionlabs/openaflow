@@ -83,6 +83,23 @@ describe('join', () => {
     expect(rowSessions(oneOff, 'task-fix-x', NOW)).toEqual([task])
   })
 
+  it('join follows the newest work', () => {
+    const named = (...plans: [string, number][]) => hosted({ plans: plans.map(([slug, ago]) => ({ slug, at: NOW - ago * MIN })) })
+    // It named both plans: the one it named last.
+    const both = named(['alpha', 9], ['beta', 2])
+    const r = repoOf([], [both])
+    expect(joinedRun(r, both, NOW)).toBe('beta')
+    expect(rowSessions(r, 'beta', NOW)).toEqual([both])
+    expect(rowSessions(r, 'alpha', NOW)).toEqual([])
+    // An agent that wrote after the name wins, and one that wrote before it doesn't.
+    const work = (ago: number) => agent({ plan: 'alpha', session: 'sess-start', lastAt: NOW - ago * MIN })
+    expect(joinedRun(repoOf([work(1)], [both]), both, NOW)).toBe('alpha')
+    expect(joinedRun(repoOf([work(5)], [both]), both, NOW)).toBe('beta')
+    // The newest plan isn't on the list (it doesn't exist here): the next one takes it.
+    const gone = named(['alpha', 9], ['gone', 1])
+    expect(joinedRun(repoOf([], [gone]), gone, NOW)).toBe('alpha')
+  })
+
   it('join edges', () => {
     const s = hosted({ sessions: ['sess-start', 'sess-new'] })
     // Two runs hold its ids: the run of the newest agent wins, whichever id it holds.

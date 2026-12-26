@@ -6,7 +6,7 @@
 // pod-docs/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { isOneOffReviewKind, isPlanAgent, prByBranch, spend, type Stage, type Step, type StepState } from './pipeline.ts'
+import { appSessionIds, hasAppSession, isOneOffReviewKind, isPlanAgent, prByBranch, spend, type Stage, type Step, type StepState } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import { agentState } from './transcript.ts'
 
@@ -47,6 +47,19 @@ export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims'>): string[]
   const names = repo.claims.map((c) => c.plan).filter((n) => oneOffKind(n) !== undefined && !plans.has(n))
   return [...new Set(names)]
 }
+
+/**
+ * The one-off run is a run of a session started in OpenAFlow. It needs no claim, so a finished run's queue entries keep
+ * their answer.
+ */
+export function isAppFixRun(repo: BoardRepo, name: string): boolean {
+  const { engineers, reviewers } = matchFixAgents(repo, name)
+  const own = new Set([...engineers, ...reviewers])
+  return hasAppSession(repo, name, (a) => own.has(a))
+}
+
+/** The one-off runs the board lists, in claim order: `fixRunNames` from a session started in OpenAFlow. */
+export const listedFixRuns = (repo: BoardRepo): string[] => fixRunNames(repo).filter((name) => isAppFixRun(repo, name))
 
 /** The PR gh found by the run's head branch. */
 export const fixPr = (repo: BoardRepo, name: string): PrStatus | undefined => prByBranch(repo, name)
@@ -185,9 +198,9 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[]): FixRunSumma
   return run
 }
 
-/** The repo's fix runs, in claim order. A run is listed while its claim exists, also long after its PR merged: only cleanup frees the claim. */
+/** The repo's listed fix runs, in claim order. A run is listed while its claim exists, also long after its PR merged: only cleanup frees the claim. */
 export function fixRuns(repo: BoardRepo, now: number): FixRunSummary[] {
-  return fixRunNames(repo).map((name) => summary(repo, name, fixAgents(repo, name, now)))
+  return listedFixRuns(repo).map((name) => summary(repo, name, fixAgents(repo, name, now)))
 }
 
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`}`
@@ -265,13 +278,15 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number): Fi
 
 /**
  * The repo's agents tied to no run, newest first: not an agent of any plan in the repo, and not
- * one of a fix run's. Only those that wrote in the last OTHER_WINDOW_MS, OTHER_CAP at most.
+ * one of a fix run's, and from a session started in OpenAFlow. Only those that wrote in the last OTHER_WINDOW_MS, OTHER_CAP at most.
  * Each has its role (the type without `pod:`) and one dispatch field (branch, else plan, else sprint), never text.
  */
 export function otherActivity(repo: BoardRepo, now: number): OtherAgent[] {
+  const app = appSessionIds(repo)
   const fixIds = new Set(fixRunNames(repo).flatMap((n) => fixAgents(repo, n, now).map((x) => x.a.id)))
   return repo.agents
     .filter((a) => a.lastAt !== undefined && now - a.lastAt < OTHER_WINDOW_MS)
+    .filter((a) => app.has(a.session))
     .filter((a) => !fixIds.has(a.id) && !repo.model.plans.some((p) => isPlanAgent(a, p)))
     .sort((x, y) => (y.lastAt ?? 0) - (x.lastAt ?? 0))
     .slice(0, OTHER_CAP)

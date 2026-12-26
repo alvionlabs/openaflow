@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test as base } from 'vitest'
+import { writeAppSession } from '@openaflow/model/testing'
 import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { bundleApp } from '../scripts/bundle-app.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
@@ -152,6 +153,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       if (stopped) writeStopped()
       else writeWorking()
       writeFileSync(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+      writeAppSession(cfg, repo, ['alpha'])
 
       const project = join(tmp, 'claude', 'projects', projectDirName(repo))
       const sub = join(project, SESSION, 'subagents')

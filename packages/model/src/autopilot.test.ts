@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { BoardRepo, PrStatus } from './board.ts'
 import { buildPipeline, type Pipeline } from './pipeline.ts'
 import { runReplies } from './replies.ts'
@@ -51,7 +52,7 @@ function files({ sprints = [['one', 'active']], rows = [[1, 'F1', pr(9), 'pushed
   return out
 }
 
-const repo = (o: Opts, prs: PrStatus[] = []): BoardRepo => ({
+const repo = (o: Opts, prs: PrStatus[] = []): BoardRepo => withAppRuns({
   id: 'id-r',
   name: 'r',
   path: '/r',

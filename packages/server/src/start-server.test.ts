@@ -5,6 +5,7 @@ import { createServer, Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { repoPathKey } from '@openaflow/model'
+import { writeAppSession } from '@openaflow/model/testing'
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
@@ -756,8 +757,8 @@ describe('hosted sessions', () => {
   })
 
   test('Continue in a set-up repo loads the hooks plugin and the bundle', async () => {
-    // A set-up repo whose sprint `one` ended: `continue` is sendable. Its session ran outside the app (no
-    // sessions.json), so the resume route sends it with `claude -p`.
+    // A set-up repo whose sprint `one` ended: `continue` is sendable. An app session named
+    // the plan, and its engineer's own session ran outside the app, so the resume route sends it with `claude -p`.
     const repo = join(tmp, 'repo')
     const state = join(repo, '.openaflow', 'workflows', 'claude-pod', 'state')
     await mkdir(join(state, 'plans'), { recursive: true })
@@ -801,6 +802,7 @@ describe('hosted sessions', () => {
     for (const p of [join(project, `${session}.jsonl`), join(sub, 'agent-eng1.meta.json'), join(sub, 'agent-eng1.jsonl'), sub, join(project, session)]) await utimes(p, old, old)
     await mkdir(cfg, { recursive: true })
     await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    writeAppSession(cfg, repo, ['alpha'])
     const workflows = join(tmp, 'workflows')
     await mkdir(join(workflows, 'claude-pod', '.claude-plugin'), { recursive: true })
     await writeFile(join(workflows, 'claude-pod', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'pod', version: '0.11.10' }))

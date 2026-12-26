@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
@@ -80,7 +80,7 @@ const engineer = (over: Partial<AgentRun> = {}): AgentRun => ({
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const runs = (repo: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
 const runOf = (repo: BoardRepo, plan = PLAN): RunSummary => {
@@ -256,13 +256,13 @@ describe('next step', () => {
       detail: emptyMessage(brokenRun, broken),
       action: { kind: 'none' },
     })
-    const old: BoardRepo = { ...chess(), model: buildRepoModel(loadFixture('speak-out')) }
+    const old: BoardRepo = { ...chess([], { hosted: [] }), model: buildRepoModel(loadFixture('speak-out')) }
     const oldRun = runs(old)[0]!
     expect(oldRun.state).toBe('unsupported')
     // Without .openaflow/ it is the start card (setup start card), and the empty message is its detail.
     expect(nextSteps(oldRun, old, NOW)?.card.detail).toBe(emptyMessage(oldRun, old))
     // A set-up repo with no readable docs (a bare .openaflow/): the start card too, so init can run; its detail names init.
-    const bare: BoardRepo = { ...chess(), model: buildRepoModel({ '.openaflow/': '' }) }
+    const bare: BoardRepo = { ...chess([], { hosted: [] }), model: buildRepoModel({ '.openaflow/': '' }) }
     const bareRun = runs(bare)[0]!
     expect(bareRun.state).toBe('unsupported')
     expect(nextSteps(bareRun, bare, NOW)?.card).toMatchObject({ key: 'new-session', title: 'No active plan', detail: emptyMessage(bareRun, bare), action: { kind: 'new-session', repoId: 'chess' } })
@@ -272,7 +272,7 @@ describe('next step', () => {
     expect(nextSteps(runs(gone)[0]!, gone, NOW)?.card).toMatchObject({ key: 'nothing', action: { kind: 'none' } })
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     // A plan-less row is the place to start a session: the start card (N1), still calm.
-    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: 'No active plan', detail: 'Pick what to start, then describe it.' })
+    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: 'No active plan', detail: START_DETAIL })
 
     // No run, no repo, or another repo's run: nothing at all.
     expect(nextSteps(undefined, chess(), NOW)).toBeUndefined()

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { repoPathKey, type Board, type NewActionEntry } from '@openaflow/model'
+import { withAppRuns } from '@openaflow/model/testing'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createActionRoutes } from '../src/http/routes/action-routes.ts'
@@ -142,11 +143,16 @@ async function setup() {
     now: () => NOW,
     autoContinue: store.list,
   })
-  let board: Board = await service.build()
+  /** Every run of the Board started in the app. */
+  const build = async (): Promise<Board> => {
+    const b = await service.build()
+    return { ...b, repos: b.repos.map(withAppRuns) }
+  }
+  let board: Board = await build()
   await service.refreshGh(board)
-  board = await service.build()
+  board = await build()
   const rebuild = async () => {
-    board = await service.build()
+    board = await build()
   }
   const source = { board: () => board, subscribe: () => () => {}, rebuild }
   const starts: { session: string; word: string; cwd: string }[] = []

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildRepoModel, type AgentRun, type Board, type BoardRepo, type HostedSession, type NewActionEntry, type PrStatus, type RepoFiles } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { withAppRuns } from '@openaflow/model/testing'
 import { AUTO_TICK_MS, createAutoContinue, runResume } from './auto-continue.ts'
 import { createAutoContinueStore, type AutoContinueStore } from './auto-continue-store.ts'
 import type { StartResult } from '../sessions/claude-runner.ts'
@@ -533,7 +534,7 @@ function planRepo(stop: Stop, o: { session?: string; id?: string; path?: string;
   for (const [s, rows] of Object.entries(stop.docs ?? {})) files[`${dir}/sprints/${s}.md`] = sprintDoc(s, 'alpha', rows)
   if (o.setUp) Object.assign(files, { '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' })
   const session = o.session ?? 'sess-1'
-  return {
+  return withAppRuns({
     id: o.id ?? 'id-r',
     name: 'r',
     path: o.path ?? (o.id === undefined || o.id === 'id-r' ? '/r' : `/${o.id}`),
@@ -542,7 +543,7 @@ function planRepo(stop: Stop, o: { session?: string; id?: string; path?: string;
     agents: session === '' ? [] : [agent({ plan: 'alpha', session })],
     prs: stop.prs ?? [],
     claims: [],
-  }
+  })
 }
 
 const boardOf = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos })

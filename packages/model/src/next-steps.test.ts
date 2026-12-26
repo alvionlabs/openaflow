@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadFixture } from '../test/load-fixture.ts'
+import { loadFixture, withAppRuns } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, PrStatus } from './board.ts'
 import { BLOCKED_DETAIL, emptyMessage, entryRows, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
 import { buildFlow } from './flow-steps.ts'
@@ -38,7 +38,7 @@ const gh = (number: number, state: PrStatus['state']): PrStatus => ({ number, st
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const runOf = (repo: BoardRepo, plan: string | undefined): RunSummary => {
   const run = listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.plan === plan)

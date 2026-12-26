@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildFixPipeline, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { elementsIn, partsIn, statusesIn } from '../../../../test/markup.ts'
 import { LogTab } from './LogTab.tsx'
 
@@ -24,7 +24,7 @@ const addQueue = (...lines: string[]): Edit => (f) => {
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const runOf = (repo: BoardRepo, plan: string | undefined = PLAN): RunSummary => {
   const r = listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((x) => x.plan === plan)
@@ -87,7 +87,7 @@ describe('tab panels', () => {
 
     // A fix run's agent log: one block, headed Agents, its rows straight under it.
     const eng: AgentRun = { id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: false, branch: 'fix-scroll', startedAt: NOW - 10 * MIN, lastAt: NOW - MIN }
-    const fixRepo: BoardRepo = {
+    const fixRepo: BoardRepo = withAppRuns({
       id: 'web',
       name: 'web',
       path: '/r/web',
@@ -96,7 +96,7 @@ describe('tab panels', () => {
       agents: [eng],
       prs: [],
       claims: [{ portBase: 3100, repoPath: '/r/web', plan: 'fix-scroll' }],
-    }
+    })
     const fix = renderToStaticMarkup(createElement(LogTab, { repo: fixRepo, run: runOf(fixRepo, 'fix-scroll'), fixPipeline: buildFixPipeline(fixRepo, 'fix-scroll', NOW)!, now: NOW, actions: [] }))
     const agents = blocksIn(fix)
     expect(agents.map((b) => [b.title, b.named, b.status])).toEqual([['Agents', true, []]])
@@ -139,7 +139,7 @@ describe('tab panels', () => {
 
   it("the open agent's row", () => {
     const eng = (id: string, branch: string, startedAt: number): AgentRun => ({ id, session: 's', type: 'pod:engineer', tokens: 0, ended: true, branch, startedAt, lastAt: startedAt + MIN })
-    const repo: BoardRepo = {
+    const repo: BoardRepo = withAppRuns({
       id: 'web',
       name: 'web',
       path: '/r/web',
@@ -148,7 +148,7 @@ describe('tab panels', () => {
       agents: [eng('e1', 'fix-scroll', NOW - 20 * MIN), eng('e2', 'fix-scroll', NOW - 10 * MIN)],
       prs: [],
       claims: [{ portBase: 3100, repoPath: '/r/web', plan: 'fix-scroll' }],
-    }
+    })
     const run = runOf(repo, 'fix-scroll')
     const fixPipeline = buildFixPipeline(repo, 'fix-scroll', NOW)!
     const rows = (agent?: string) => {
@@ -172,7 +172,7 @@ describe('tab panels', () => {
     }
 
     // A plan: the slice log, then Other activity, then the Action log. No pipeline.
-    const repo = chess([], { agents: [other] })
+    const repo = withAppSession(chess([], { agents: [other] }), 'other', { sessionId: 's' })
     const run = runOf(repo)
     const pipeline = buildPipeline(repo, PLAN, NOW)!
     const action = { at: NOW - MIN, repoId: 'chess', repo: 'chess-web', target: 'PR #77', action: 'merge', result: 'merged' } as const
@@ -186,7 +186,7 @@ describe('tab panels', () => {
     // A fix run: the agent log, then Other activity and the Action log. No pipeline, no slice log.
     const files = { 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' }
     const eng: AgentRun = { id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: false, branch: 'fix-scroll', startedAt: NOW - 10 * MIN, lastAt: NOW - MIN }
-    const fixRepo: BoardRepo = {
+    const fixRepo: BoardRepo = withAppSession({
       id: 'web',
       name: 'web',
       path: '/r/web',
@@ -195,7 +195,7 @@ describe('tab panels', () => {
       agents: [eng, other],
       prs: [],
       claims: [{ portBase: 3100, repoPath: '/r/web', plan: 'fix-scroll' }],
-    }
+    }, 'fix-scroll', { sessionId: 's' })
     const fixRun = runOf(fixRepo, 'fix-scroll')
     const fixPipeline = buildFixPipeline(fixRepo, 'fix-scroll', NOW)!
     const fix = renderToStaticMarkup(createElement(LogTab, { repo: fixRepo, run: fixRun, fixPipeline, now: NOW, actions: [] }))
@@ -216,7 +216,7 @@ describe('tab panels', () => {
     expect(at(none, 'Action log')).toBeGreaterThan(none.indexOf('No agent has started'))
 
     // A /pod:task run with no agent yet: the note names a task.
-    const task = { ...idle, claims: [{ portBase: 3100, repoPath: '/r/web', plan: 'task-scroll' }] }
+    const task = withAppSession({ ...idle, claims: [{ portBase: 3100, repoPath: '/r/web', plan: 'task-scroll' }] }, 'task-scroll')
     const taskNone = renderToStaticMarkup(createElement(LogTab, { repo: task, run: runOf(task, 'task-scroll'), fixPipeline: buildFixPipeline(task, 'task-scroll', NOW)!, now: NOW, actions: [] }))
     expect(taskNone).toContain('No agent has started on this task yet.')
   })

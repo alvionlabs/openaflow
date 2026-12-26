@@ -4,7 +4,7 @@ import { buildFixPipeline, buildFlow, buildRepoModel, listRuns, type Board, type
 import { fireEvent } from '@testing-library/dom'
 import { act, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
 import { hashFor, type View } from '../../../selection.ts'
@@ -59,7 +59,7 @@ const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = 
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 /** T1's engineer at work, so wave 3 runs. */
 const T1_WORKS = { id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: false, sprint: 'ladder', slice: 'T1', startedAt: NOW - 10 * 60_000, lastAt: NOW - 60_000 }

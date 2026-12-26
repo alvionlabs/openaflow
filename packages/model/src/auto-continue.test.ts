@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { AgentRun, Board, BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
 import { autoMaySend, autoSends, sendableFrom, sendableReply, type AutoToggle, repoPathKey, upperDrive } from './auto-continue.ts'
 import { SEND_SIGNALS, runReplies, type ReplySignal, type ReplyWord, type RunReply } from './replies.ts'
@@ -84,7 +85,7 @@ const FRESH: Opts = { sprints: [['one', 'planned'], ['two', 'planned']] }
 
 /** A repo whose plan alpha has one ended agent in `session`. */
 function planRepo(opts: Opts, extra: Partial<BoardRepo> = {}, session = 'sess-1', id = 'id-r'): BoardRepo {
-  return {
+  return withAppRuns({
     id,
     name: 'r',
     path: '/r',
@@ -94,7 +95,7 @@ function planRepo(opts: Opts, extra: Partial<BoardRepo> = {}, session = 'sess-1'
     prs: [],
     claims: [],
     ...extra,
-  }
+  })
 }
 
 const FIX = 'fix-scroll'
@@ -102,7 +103,7 @@ const FIX = 'fix-scroll'
 function fixRepo(state: PrStatus['state'], session = 'sess-1', name = FIX, kind = 'fix'): BoardRepo {
   const eng = ended({ branch: name, session, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
   const rev = ended({ type: 'pod:reviewer', kind, branch: name, session, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
-  return {
+  return withAppRuns({
     id: 'id-r',
     name: 'r',
     path: '/r',
@@ -111,7 +112,7 @@ function fixRepo(state: PrStatus['state'], session = 'sess-1', name = FIX, kind 
     agents: [eng, rev],
     prs: [gh(36, state, { branch: name, ...(state === 'merged' ? { mergedAt: NOW - MIN } : {}) })],
     claims: [claim(name)],
-  }
+  })
 }
 
 /** One fixture per signal, each with the run it's on. */
@@ -422,7 +423,7 @@ describe('hosted sessions get no automatic send', () => {
     const t: AutoToggle[] = [{ path: '/r', run: 'alpha' }]
     const other = { ...planRepo(BETWEEN, {}, 'sess-1'), id: 'id-b', path: '/b', hosted: [hostedSession('live', ['sess-1'])] }
     expect(autoSends(board(repo, other), t, NOW, always)).toHaveLength(1)
-    expect(autoSends(board({ ...repo, hosted: [hostedSession('live', ['sess-9'])] }), t, NOW, always)).toHaveLength(1)
+    expect(autoSends(board({ ...repo, hosted: [...repo.hosted!, hostedSession('live', ['sess-9'])] }), t, NOW, always)).toHaveLength(1)
   })
 
   it('the next toggle on another session still sends', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildFlow, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type Claim, type PrStatus, type RunSummary, type Stage, type Step } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { flowEdges, flowStages, flowSummary, runHeader, startedAgo } from './plan-view.ts'
 
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -11,7 +11,7 @@ const LADDER = 'pod-docs/sprints/ladder.md'
 function chess(edit: (files: Record<string, string>) => void = () => {}, extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   edit(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 /** The same run started with /pod:code: no autopilot line, so the pipeline has a Go step. */
 const manual = (files: Record<string, string>) => {

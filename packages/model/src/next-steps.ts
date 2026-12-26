@@ -14,8 +14,9 @@
 
 import type { BoardRepo, HostedSession } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
+import { oneOffKind } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { rowSessions, sessionView, shownSession } from './hosted.ts'
+import { isAppRun, rowSessions, sessionView, shownSession } from './hosted.ts'
 import { holdsRun, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
@@ -64,7 +65,13 @@ const plain = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** The entries waiting on you for this run, in list order. */
+/** The entry names a one-off run (its `plan:`, or a `slice:` with no plan or sprint) that came from another terminal. */
+function isOfHiddenRun(repo: BoardRepo, e: QueueItem): boolean {
+  const name = e.plan ?? (e.sprint === undefined ? e.slice : undefined)
+  return name !== undefined && oneOffKind(name) !== undefined && !isAppRun(repo, name)
+}
+
+/** The entries waiting on you for this run, in list order. A hidden run's never show: a plan's join it, a one-off run's name it. */
 export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined): QueueItem[] {
   if (!repo || !selected || selected.repoId !== repo.id) return []
   const plans = repo.model.plans
@@ -72,7 +79,7 @@ export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary
   const own = selected.fix === undefined ? (plans.find((p) => p.slug === selected.plan)?.queue ?? []) : []
   // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
   const joined = new Set(plans.flatMap((p) => p.queue.map((e) => e.line)))
-  const unjoined = repo.model.queue.filter((e) => !joined.has(e.line))
+  const unjoined = repo.model.queue.filter((e) => !joined.has(e.line) && !isOfHiddenRun(repo, e))
   return [...own, ...unjoined].filter((e) => e.needsYou)
 }
 

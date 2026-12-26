@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { hashFor } from '../../../selection.ts'
 import { elsewhere, type Elsewhere } from './elsewhere.ts'
 import { nextSteps } from '../flow/next-step.ts'
@@ -39,7 +39,7 @@ const gh = (number: number, state: PrStatus['state']): PrStatus => ({ number, st
 function repoOf(id: string, edits: Edit[], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id, name: `${id}-web`, path: `/${id}`, source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id, name: `${id}-web`, path: `/${id}`, source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 
 // One recipe per card (pinned by the first case).

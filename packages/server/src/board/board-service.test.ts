@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { Board } from '@openaflow/model'
 import * as model from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { withAppRuns } from '@openaflow/model/testing'
 import { createAutoContinueStore } from '../auto-continue/auto-continue-store.ts'
 import { createBoardService, finalPrBranches, livePrNumbers, type BoardServiceDeps } from './board-service.ts'
 import { createGhReader, PR_CACHE_MS, type GhExec, type GhReader, type GhStatus, type PrStatus } from '../github/gh.ts'
@@ -121,6 +122,9 @@ function fakeGh(prs: Record<number, PrStatus['state']> = {}, status: GhStatus = 
 function deps(gh: GhReader = fakeGh()): BoardServiceDeps {
   return { configFile, portsDir, claudeDir, transcriptDays: 30, platform, gh, now: () => NOW }
 }
+
+/** The Board with every run started in the app, for a test of what else decides its rows. */
+const asApp = (b: model.Board): model.Board => ({ ...b, repos: b.repos.map(withAppRuns) })
 
 const ENGINEER_PROMPT = '- **sprint slug:** ladder\n- **slice code:** T1\n- **branch name:** ladder-T1\n'
 
@@ -475,6 +479,37 @@ describe('board service', () => {
     for (const h of board.repos.flatMap((r) => r.hosted ?? [])) expect('resume' in h).toBe(h.state === 'ended' || h.state === 'stopped')
   })
 
+  test("a dismissed session's run leaves", async () => {
+    const a = copyFixture('a')
+    await register(a)
+    // The engineer ran in `session-1`, which no app session holds: only the plan file it wrote names the run.
+    await transcript(a, 'eng1', 'pod:engineer', ENGINEER_PROMPT)
+    const hooks = join(root, 'config', 'hooks')
+    await mkdir(hooks, { recursive: true })
+    const id = (n: number) => `${n}${'1'.repeat(7)}-1111-4111-8111-111111111111`
+    const start = async (n: number) => {
+      const session = `${n}${'a'.repeat(7)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
+      const rows = [
+        { hook_event_name: 'SessionStart', session_id: session, source: 'startup' },
+        { hook_event_name: 'UserPromptSubmit', session_id: session, prompt: '/pod:autopilot sparring-ladder' },
+      ]
+      await writeFile(join(hooks, `${id(n)}.jsonl`), rows.map((payload, i) => JSON.stringify({ v: 1, at: NOW - 1000 + i, payload })).join('\n') + '\n')
+      await store.add({ marker: id(n), repoPath: normalizeRepoPath(a, platform), sessionId: session, skill: 'plan', startedAt: NOW - 1000, state: 'live' })
+    }
+    const store = createSessionStore({ file: join(root, 'config', 'sessions.json'), writable: true, now: () => NOW, log: () => {} })
+    const service = createBoardService({ ...deps(), hosted: { list: store.list, hooks: createHookReader(hooks) } })
+    const runs = async () => model.listRuns(await service.build(), NOW).map((r) => r.plan)
+    expect(await runs()).toEqual([undefined])
+    await start(1)
+    await start(2)
+    expect(await runs()).toEqual(['sparring-ladder'])
+    // Another app session of the same run keeps it.
+    await store.remove(id(1))
+    expect(await runs()).toEqual(['sparring-ladder'])
+    await store.remove(id(2))
+    expect(await runs()).toEqual([undefined])
+  })
+
   test('labels', async () => {
     const a = copyFixture('a')
     const b = copyFixture('b')
@@ -777,7 +812,7 @@ describe('board service', () => {
       ['eng1', 'fix-clock', undefined, undefined],
       ['rev1', 'fix-clock', 'fix', 95],
     ])
-    expect(model.listRuns(board, NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'fix-clock', where: 'review', state: 'running', portBase: 3200 })
+    expect(model.listRuns(asApp(board), NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'fix-clock', where: 'review', state: 'running', portBase: 3200 })
   })
 
   test('a /pod:task claim: refreshGh asks gh for its branch; the Board has its branch PR, its agents, and a task run', async () => {
@@ -799,7 +834,7 @@ describe('board service', () => {
       ['eng1', 'task-clock', undefined, undefined],
       ['rev1', 'task-clock', 'task', 95],
     ])
-    expect(model.listRuns(board, NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'task-clock', where: 'review', state: 'running', portBase: 3200 })
+    expect(model.listRuns(asApp(board), NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'task-clock', where: 'review', state: 'running', portBase: 3200 })
     expect(model.oneOffKind('task-clock')).toBe('task')
   })
 
@@ -1158,9 +1193,9 @@ describe('transcript cache', () => {
     expect(onBoard.agents).toEqual([])
     // The plan gets no session from it, so no send.
     const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    expect(model.autoSends(board, [{ path: key, run: 'sparring-ladder' }], NOW, () => true)).toEqual([])
+    expect(model.autoSends(asApp(board), [{ path: key, run: 'sparring-ladder' }], NOW, () => true)).toEqual([])
     // The fix run stays listed, with no session to send to.
-    expect(model.listRuns(board, NOW).map((r) => r.plan)).toContain('fix-old')
+    expect(model.listRuns(asApp(board), NOW).map((r) => r.plan)).toContain('fix-old')
     expect(model.replySession(onBoard, 'fix-old', NOW)).toBeUndefined()
   })
 
