@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoSends, buildFixPipeline, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
@@ -416,12 +416,10 @@ describe('under autopilot, while pod holds a pushed slice', () => {
   const ANSWERED = [`${ASK} **Answer (human):** the short one`, ANSWERED_DECISION]
   const ended = (ago: number) => engineer({ ended: true, lastAt: NOW - ago, active: [[NOW - ago - 30 * MIN, NOW - ago]] })
   const repo = (ago: number) => repoOf(ANSWERED, { agents: [ended(ago)], prs: [gh(9, 'open')] }, ROWS, undefined, true)
-  const sends = (r: BoardRepo) => autoSends({ generatedAt: NOW, gh: 'ok', repos: [r] }, [{ path: '/r', run: PLAN }], NOW, () => true)
 
-  it('an answered question and an answered decision offer no continue, and nothing is sent', () => {
+  it('an answered question and an answered decision offer no continue', () => {
     const r = repo(10 * MIN)
     expect(runReplies(r, PLAN, NOW)).toEqual([])
-    expect(sends(r)).toEqual([])
     expect(views(r).title).not.toBe('Send continue')
   })
 
@@ -437,7 +435,6 @@ describe('under autopilot, while pod holds a pushed slice', () => {
       const gate = tagged('PENDING', 'orchestrator → human', 'gate 6 (escalation-valve): wave PR #9 is withheld.')
       const r = fresh([`${gate} **Answer (human):** go on`], ROWS, 9)
       expect(replies(r)).toEqual([])
-      expect(sends(r)).toEqual([])
     })
 
     it('a BLOCKED halt with a pushed slice, answered: continue is offered', () => {
@@ -452,15 +449,12 @@ describe('a pushed slice', () => {
     [2, 'Q1', '—', 'pending'],
   ]
   const ended = (ago: number) => engineer({ ended: true, lastAt: NOW - ago, active: [[NOW - ago - 30 * MIN, NOW - ago]] })
-  const toggles = [{ path: '/r', run: PLAN }]
-  const sends = (repo: BoardRepo) => autoSends({ generatedAt: NOW, gh: 'ok', repos: [repo] }, toggles, NOW, () => true)
   const autopilot = (agents: AgentRun[], state: PrStatus['state'] = 'open', queue = [ANSWERED_DECISION]) => repoOf(queue, { agents, prs: [gh(9, state)] }, OPEN_PR, undefined, true)
 
-  it('under autopilot, while pod holds it: all six read running, with no continue and nothing sent', () => {
+  it('under autopilot, while pod holds it: all six read running, with no continue', () => {
     const repo = autopilot([ended(10 * MIN)])
     expect(views(repo)).toMatchObject(RUNNING)
     expect(runReplies(repo, PLAN, NOW)).toEqual([])
-    expect(sends(repo)).toEqual([])
   })
 
   it('under autopilot with its PR merged: still running while pod is alive, it records the merge itself', () => {
@@ -493,13 +487,10 @@ describe('a pushed slice', () => {
 })
 
 describe('the reply follows the running rule', () => {
-  const toggles = [{ path: '/r', run: PLAN }]
-
-  it('an answered decision and an engineer quiet 45 min: no reply, no auto send, all six read running', () => {
+  it('an answered decision and an engineer quiet 45 min: no reply, all six read running', () => {
     const repo = repoOf([ANSWERED_DECISION], { agents: [quiet(STALE_MS + 15 * MIN)] })
     expect(views(repo)).toMatchObject(RUNNING)
     expect(runReplies(repo, PLAN, NOW)).toEqual([])
-    expect(autoSends({ generatedAt: NOW, gh: 'ok', repos: [repo] }, toggles, NOW, () => true)).toEqual([])
   })
 
   it('a dead engineer: continue is offered once it has been quiet ENGINEER_QUIET_MS', () => {

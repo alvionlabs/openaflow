@@ -1198,10 +1198,9 @@ describe('transcript cache', () => {
     const board = await createBoardService(deps()).build()
     const onBoard = board.repos[0]!
     expect(onBoard.agents).toEqual([])
-    // The plan gets no session from it, so no send.
-    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    expect(model.autoSends(asApp(board), [{ path: key, run: 'sparring-ladder' }], NOW, () => true)).toEqual([])
-    // The fix run stays listed, with no session to send to.
+    // The plan gets no session from it.
+    expect(model.replySession(onBoard, 'sparring-ladder', NOW)).toBeUndefined()
+    // The fix run stays listed, with no session either.
     expect(model.listRuns(asApp(board), NOW).map((r) => r.plan)).toContain('fix-old')
     expect(model.replySession(onBoard, 'fix-old', NOW)).toBeUndefined()
   })
