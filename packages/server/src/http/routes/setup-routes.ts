@@ -47,7 +47,7 @@ const OPENAFLOW = '.openaflow'
  * AppImage stage too, and no setting changes that. So setup makes them, each with a `.gitkeep`, and a test checks the
  * list against the built workflow.
  */
-export const TEMPLATE_FOLDERS = ['plans', 'sprints/archive', 'ideas', 'known-issues', 'feature-details'] as const
+export const TEMPLATE_FOLDERS = ['plans', 'sprints/archive', 'ideas', 'feature-details'] as const
 
 /** Makes each `TEMPLATE_FOLDERS` folder under `state` with a `.gitkeep`; one the copy brought is kept as it is. */
 async function makeTemplateFolders(state: string): Promise<void> {
