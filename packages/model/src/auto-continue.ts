@@ -6,12 +6,11 @@ import { SEND_SIGNALS, type RunReply } from './replies.ts'
 
 /**
  * A run whose auto-continue toggle is on. `path` is its repo's `repoPathKey`, not its id: an id changes when
- * a clash with another repo forms or ends, and another repo can take it. `lastKey` is the stop it last sent for, and `lastFailed`
- * marks a send of that stop, by the check or a press, that failed to start; `answeredKeys` the
+ * a clash with another repo forms or ends, and another repo can take it. `lastKey` is the stop it last sent for; `answeredKeys` the
  * `answered` keys it sent (newest last, at most `ANSWERED_KEYS_MAX`), so a pod that never rewrites an
  * answered entry's Resolution doesn't get the same answers sent again after another stop.
  */
-export type AutoToggle = { path: string; run: string; lastKey?: string; lastFailed?: true; answeredKeys?: string[] }
+export type AutoToggle = { path: string; run: string; lastKey?: string; answeredKeys?: string[] }
 
 /**
  * A path with its leading win32 drive letter in upper case. A drive letter ignores case on every Windows file system, even
