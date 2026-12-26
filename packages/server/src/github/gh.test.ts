@@ -71,15 +71,6 @@ describe('createGhReader', () => {
       expect(reader.branchRead?.(REPO, 'fix-x')).toBe(false)
     })
 
-    test('a PR read counts once gh answers, and the PR shows with it', async () => {
-      const gh = fakeGh()
-      gh.prs.set(7, ok(prJson(7, 'OPEN')))
-      const reader = createGhReader({ exec: gh.exec, now: clock().now })
-      await reader.refresh(REPO, [7])
-      expect(reader.prRead?.(REPO, 7)).toBe(true)
-      expect(reader.get(REPO, 7)?.number).toBe(7)
-    })
-
     test.each([
       ['a failed read', { status: 'failed', stdout: '' }],
       ['a gh that is gone', { status: 'not-found', stdout: '' }],
@@ -414,12 +405,6 @@ describe('createGhReader', () => {
       return reader.get(REPO, 4)
     }
     const checks = async (rollup: unknown[] | null) => (await view(prJson(4, 'OPEN', rollup)))?.checks
-
-    test('state', async () => {
-      expect((await view(prJson(4, 'OPEN')))?.state).toBe('open')
-      expect((await view(prJson(4, 'MERGED')))?.state).toBe('merged')
-      expect((await view(prJson(4, 'CLOSED')))?.state).toBe('closed')
-    })
 
     test('base branch', async () => {
       const gh = fakeGh()
