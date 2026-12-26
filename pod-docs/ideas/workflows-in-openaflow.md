@@ -6,25 +6,33 @@ Status: parked
 The user clicks a step in the run flow, reads its instructions, and changes them in a separate edit mode. `.openaflow/` is the home of every workflow, and pod is one of them. The rules are in the [2026-12-25 decision](../decisions.md#2026-12-25--workflows-are-copied-into-openaflow-and-users-can-read-and-edit-them-human). This file holds the order of the work and what a plan needs to know.
 
 ## Order
-1. **Latest pod.** The board reads the latest pod correctly, and the app ships it.
+1. **Latest pod.** The board reads the latest pod correctly, with the session-stopped signal, and the app ships it.
 2. **Read.** A click on a step opens its instructions, from the shipped files.
 3. **Copy.** The app copies pod into `.openaflow/`, with the on/off switch.
 4. **Edit.** The edit mode, with a frozen copy per session.
-5. **Status events.** Earlier if step 1 shows that reading pod's text keeps breaking.
+5. **Status events.** The rest of them. The session-stopped signal is in step 1.
 
 ## Step 1: who does what
 
 | Work | Who | When |
 |---|---|---|
-| The board test: which screens are wrong with files from pod v0.26.21 | linux-machine | now |
+| The board test: which screens are wrong with files from pod v0.26.21 | linux-machine | done, [results](https://github.com/alvionlabs/openaflow/pull/260#issuecomment-8086471767) |
 | Raise the shipped pod version (`packages/workflow`) | windows-machine | now |
-| Fix how the board reads pod's files (`packages/model`) | windows-machine | after the board test's results |
+| Fix how the board reads pod's files (`packages/model`) | windows-machine | now |
+| Use the session-stopped signal for autopilot stops | windows-machine | now, with the board fixes |
 | One small real pod run, to confirm | the maintainer, with an agent | after the fixes |
 
-- The board test changes no app code. Its results go on [PR #260](https://github.com/alvionlabs/openaflow/pull/260).
 - Merge the version change together with the board fixes, not before. Until the fixes are in, the app can show a wrong status.
 
-**What the board test covers:** a wave that runs, a PR that waits for a merge, an autopilot run that stopped, a blocked engineer, and a finished plan. It compares each screen with what it should say. Its files come from pod's templates and rules, not from a real run, so the real run is still needed.
+**What the board test found** (17 cases, `main` at `d26c645a`, files as pod v0.26.21 writes them): `/pod:code`, `/pod:task`, and a normal plan end read correctly. Four things don't:
+1. Autopilot hands a wave PR back, and the app says "running", then "idle", with "Nothing to do".
+2. A one-way door PR under autopilot offers **Answer**, not **Merge**.
+3. Autopilot stops at a safety bound, and the app says "Nothing to do".
+4. A plan that ends with `review still failing` reads as reviewed.
+
+The files came from pod's templates and rules, not from a real run, so the real run is still needed.
+
+**The session-stopped signal** (the human, 2026-12-25): pod often writes nothing when autopilot stops, so files alone can't show it. The app reads Claude Code's `Stop` hook event too. An autopilot run is stopped when its session's turn ended **and** none of its agents is at work. The turn end alone isn't enough: Claude can end a turn while its agents work. It covers only sessions started in OpenAFlow. For pod in a normal terminal, the app guesses from the PR, its checks, and the agents. Not chosen: only the guess, because it misses a review thread, a refused merge, and a safety bound.
 
 ## What a plan needs to know
 **The shipped copy:**
@@ -48,7 +56,7 @@ The user clicks a step in the run flow, reads its instructions, and changes them
 **Folders today:** the board ignores `pod-docs/` in a repo that has `.openaflow/`. A repo without `.openaflow/` uses the installed pod and `pod-docs/`.
 
 ## Why it's on hold
-It needs a plan. Step 1 waits for the board test's results.
+It needs a plan.
 
 ## What would make it worth building
-The human chose this direction on 2026-12-25. Plan it once the board test's results are on PR #260.
+The human chose this direction on 2026-12-25. The board test's results are in, so step 1 can be planned now.
