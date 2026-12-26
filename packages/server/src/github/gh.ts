@@ -71,7 +71,8 @@ export const createExec =
         timeout: opts?.timeoutMs ?? GH_TIMEOUT_MS,
         windowsHide: true,
         shell: false,
-        env: { ...safeChildEnv(env), GH_PROMPT_DISABLED: '1', NO_COLOR: '1' },
+        // gh lets CLICOLOR_FORCE beat NO_COLOR, and a colored answer isn't JSON.
+        env: { ...safeChildEnv(env), GH_PROMPT_DISABLED: '1', NO_COLOR: '1', CLICOLOR_FORCE: '0' },
       },
       (err, stdout, stderr) => {
         const out = { stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }
