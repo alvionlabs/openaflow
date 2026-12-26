@@ -105,7 +105,7 @@ describe('stop log', () => {
     expect(shown(log, answerCard).at(-1)?.label).toBe('pod runs')
     expect(shown(log, replyCard('continue')).at(-1)?.label).toBe('Continue')
     // A later send that went wrong is no running pod.
-    expect(shown(log, { key: 't', tier: 'trouble', status: 'needs-you', title: 'Claude received other text', action: { kind: 'open-terminal' } }).at(-1)?.label).toBe('Claude received other text')
+    expect(shown(log, { key: 't', tier: 'trouble', status: 'needs-you', title: 'Claude received other text', action: { kind: 'open-terminal', marker: 'm' } }).at(-1)?.label).toBe('Claude received other text')
     // The whole text that was typed; not logged adds a note.
     expect(shown(logSent(EMPTY_LOG, sentAt('/pod:autopilot alpha', { logged: false })), answerCard)[0]).toEqual({ label: 'Sent /pod:autopilot alpha', time: '12:05', state: 'done', note: NOT_LOGGED })
     // After a merge: both, in order, and pod runs is the current item.

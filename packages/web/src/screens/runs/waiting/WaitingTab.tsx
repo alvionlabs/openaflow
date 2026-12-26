@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BoardRepo, RunSummary } from '@openaflow/model'
 import { terminalBridge } from '../../../desktop-bridge.ts'
-import { requestTab } from '../../../open-tab.ts'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '../../../components/ui/cn.ts'
 import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
@@ -11,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../co
 import { AnswerForm } from './AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, type AnswerState } from './answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
-import { codeParts, hostedRow, type NextItem } from '../flow/next-step.ts'
+import { codeParts, hostedRow, terminalOf, type NextItem } from '../flow/next-step.ts'
 import { NextStepButton, NextStepMessage } from '../flow/NextStepButton.tsx'
 import type { StepControl } from '../repo-actions/use-step-flow.ts'
 import { answerNote, type WaitingRow } from './queue-view.ts'
@@ -37,8 +36,8 @@ import {
 const rowClass = 'grid min-w-0 gap-3 border-b p-4 text-sm last:border-b-0'
 const detailClass = 'max-w-[72ch] wrap-anywhere text-muted-foreground'
 
-/** `control`: the run's step button, which the screen holds for the card and this tab. */
-type Props = { repo: BoardRepo; run: RunSummary; items: NextItem[]; control?: StepControl | undefined }
+/** `control`: the run's step button, which the screen holds for the card and this tab. `openTerminal`: opens the Terminal tab on an item's session. */
+type Props = { repo: BoardRepo; run: RunSummary; items: NextItem[]; control?: StepControl | undefined; openTerminal?: ((marker: string) => void) | undefined }
 
 /** Whether a text is, or while open would be, cut: its full height against two lines. `ref` goes on the element that shows it. */
 function useClamped(text: string): [clamped: boolean, ref: (el: HTMLElement | null) => (() => void) | undefined] {
@@ -139,7 +138,7 @@ function KindTag({ row }: { row: WaitingRow }) {
  * The Waiting tab: everything else that waits on you, each row with its one action at its right end (under
  * it in a narrow column). The urgent rows first, then the pending entries grouped by kind, Someday closed.
  */
-export function WaitingTab({ repo, run, items, control }: Props) {
+export function WaitingTab({ repo, run, items, control, openTerminal }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const [answer, setAnswer] = useState<AnswerState>(INITIAL)
   const flow = useMemo(() => createAnswerFlow(setAnswer), [])
@@ -195,6 +194,7 @@ export function WaitingTab({ repo, run, items, control }: Props) {
     // A row in the app's terminal: its step and Open terminal (the desktop note in the browser), never Copy or Run it yourself.
     const hosted = hostedRow(item, terminals)
     const step = hosted?.step
+    const terminal = terminalOf(item)
     return (
       <li key={item.key} className={rowClass} data-slot="wait-row">
         {/* The entry and its action: side by side with the action centered, or the action under it in a narrow column. */}
@@ -248,7 +248,7 @@ export function WaitingTab({ repo, run, items, control }: Props) {
           {hosted?.openTerminal && (
             <InlinePanelActions className="self-center">
               {step && control && <NextStepButton step={step} control={control} variant="outline" size="sm" />}
-              <Button variant="outline" size="sm" onClick={() => requestTab('terminal')}>
+              <Button variant="outline" size="sm" onClick={() => terminal !== undefined && openTerminal?.(terminal)}>
                 Open terminal
               </Button>
             </InlinePanelActions>

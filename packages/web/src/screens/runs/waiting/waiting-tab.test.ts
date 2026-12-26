@@ -208,20 +208,20 @@ describe('waiting tab', () => {
       detail: 'Open the terminal and type `continue`.',
       action: { kind: 'reply', panel: { target, rows: [{ key: 'continue', word: 'continue', why: 'why' }], ...(hosted ? { hosted } : {}) } },
     })
-    const waiting: NextItem = { key: 'waiting:m1', tier: 'pending', status: 'needs-you', goesOn: true, title: 'Claude waits for you in the terminal', detail: 'It may ask you to trust this folder.', action: { kind: 'open-terminal' } }
+    const waiting: NextItem = { key: 'waiting:m1', tier: 'pending', status: 'needs-you', goesOn: true, title: 'Claude waits for you in the terminal', detail: 'It may ask you to trust this folder.', action: { kind: 'open-terminal', marker: 'm1' } }
 
     // A hosted reply in the rest list and a waiting card: Open terminal, and the row's own words. The row draws no
     // reply panel (no Copy, no Run it yourself), which is what a `hostedRow` answer stands for.
-    for (const item of [reply({ word: 'continue', stopped: false }), reply({ word: 'continue', stopped: true }), waiting]) {
+    for (const item of [reply({ marker: 'm1', word: 'continue', stopped: false }), reply({ marker: 'm1', word: 'continue', stopped: true }), waiting]) {
       const view = hostedRow(item, true)
       expect(view, item.key).toEqual({ ...(item.detail === undefined ? {} : { detail: item.detail }), form: false, openTerminal: true })
     }
     // A stopped session that can resume keeps its own line.
-    const resumable = reply({ word: 'continue', stopped: true, resumable: true })
+    const resumable = reply({ marker: 'm1', word: 'continue', stopped: true, resumable: true })
     expect(hostedRow({ ...resumable, detail: "This run's terminal has stopped. Resume it in the Terminal tab, then type `continue`." }, true)?.detail).toContain('Resume it')
 
     // The browser has no terminal: the desktop note replaces the button.
-    for (const item of [reply({ word: 'continue', stopped: false }), waiting]) {
+    for (const item of [reply({ marker: 'm1', word: 'continue', stopped: false }), waiting]) {
       expect(hostedRow(item, false), item.key).toMatchObject({ openTerminal: false, note: DESKTOP_TERMINAL })
     }
 

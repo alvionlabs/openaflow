@@ -666,7 +666,7 @@ describe('hosted sessions', () => {
       goesOn: true,
       title: WAITING_TITLE,
       detail: WAITING_DETAIL,
-      action: { kind: 'open-terminal' },
+      action: { kind: 'open-terminal', marker: 'mark-1' },
     })
     expect(WAITING_TITLE).toBe('Claude waits for you in the terminal')
     expect(WAITING_DETAIL).toBe('It may ask you to trust this folder or to sign in. The app never answers for you.')
@@ -694,7 +694,7 @@ describe('hosted sessions', () => {
         status: 'running',
         title: 'A session runs in this repo\'s terminal',
         detail: 'It started with `/pod:plan`.',
-        action: { kind: 'open-terminal' },
+        action: { kind: 'open-terminal', marker: 'mark-1' },
       })
       expect(s.rest).toEqual([])
     }
@@ -746,7 +746,7 @@ describe('hosted sessions', () => {
       const card = steps(merged([held(over)])).card
       expect(card, JSON.stringify(over)).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: 'needs-you', title: 'Send continue', detail: 'Open the terminal and type `continue`.' })
       if (card.action.kind !== 'reply') throw new Error('not a reply')
-      expect(card.action.panel.hosted).toEqual({ word: 'continue', stopped: false })
+      expect(card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: false })
       // No `claude --resume` to copy: the session lives in the app's terminal.
       expect(card.action.panel.session).toBeUndefined()
       expect(cardTerminal(card, true)).toEqual({ detail: 'Open the terminal and type `continue`.', form: false, openTerminal: true })
@@ -770,7 +770,7 @@ describe('hosted sessions', () => {
       const card = steps(merged([held(over)])).card
       expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)
       if (card.action.kind !== 'reply') throw new Error('not a reply')
-      expect(card.action.panel.hosted).toEqual({ word: 'continue', stopped: true })
+      expect(card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true })
       expect(cardTerminal(card, true)).toMatchObject({ openTerminal: true })
     }
 
@@ -778,7 +778,7 @@ describe('hosted sessions', () => {
     const resumable = steps(merged([held({ state: 'ended', exitCode: 0, resume: 'ok' })])).card
     expect(resumable.detail).toBe("This run's terminal has stopped. Resume it, then send `continue`.")
     if (resumable.action.kind !== 'reply') throw new Error('not a reply')
-    expect(resumable.action.panel.hosted).toEqual({ word: 'continue', stopped: true, resumable: true })
+    expect(resumable.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true, resumable: true })
     expect(cardTerminal(resumable, true)).toMatchObject({ openTerminal: true, detail: resumable.detail, step: { kind: 'resume', marker: 'mark-1', word: 'continue' } })
     const stopped = steps(merged([held({ state: 'stopped', stopReason: 'app closed', resume: 'ok' })])).card
     expect(stopped.detail).toBe("This run's terminal has stopped. Resume it, then send `continue`.")
@@ -786,7 +786,7 @@ describe('hosted sessions', () => {
     for (const resume of ['no folder', 'no conversation', 'in use'] as const) {
       const card = steps(merged([held({ state: 'ended', exitCode: 0, resume })])).card
       expect(card.detail, resume).toBe(CANT_RESUME)
-      expect(card.action.kind === 'reply' && card.action.panel.hosted).toEqual({ word: 'continue', stopped: true })
+      expect(card.action.kind === 'reply' && card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true })
     }
     // A session still open never says to resume, whatever `resume` holds.
     const open = steps(merged([held({ state: 'live', resume: 'ok' })])).card
@@ -879,7 +879,7 @@ describe('open report', () => {
     expect(merge).toMatchObject({ key: 'pr:80', report: REPORT })
     expect(labels(merge)).toEqual(['merge primary', 'report sm'])
     // Open terminal (the waiting card) in the desktop app; the browser shows its note, so Open report is alone.
-    const waiting: NextItem = { key: 'waiting:m', tier: 'pending', status: 'needs-you', goesOn: true, title: WAITING_TITLE, action: { kind: 'open-terminal' }, report: REPORT }
+    const waiting: NextItem = { key: 'waiting:m', tier: 'pending', status: 'needs-you', goesOn: true, title: WAITING_TITLE, action: { kind: 'open-terminal', marker: 'm' }, report: REPORT }
     expect(labels(waiting)).toEqual(['open-terminal primary', 'report sm'])
     expect(labels(waiting, false)).toEqual(['report sm'])
     // A reply's own buttons are its panel's rows, and the calm card has none: Open report alone.

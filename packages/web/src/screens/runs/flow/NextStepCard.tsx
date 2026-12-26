@@ -6,14 +6,13 @@ import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { Status } from '../../../components/Status.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
-import { requestTab } from '../../../open-tab.ts'
 import { FileText, TriangleAlert } from 'lucide-react'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { AnswerForm } from '../waiting/AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, formView, type AnswerState } from '../waiting/answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
-import { cardButtons, cardTerminal, codeParts, hostedRow, type NextItem } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, terminalOf, type NextItem } from './next-step.ts'
 import { NewSessionForm, useNewSession } from '../sessions/NewSessionForm.tsx'
 import { TYPE_UNKNOWN, TYPED } from '../sessions/new-session-flow.ts'
 import { answerNote } from '../waiting/queue-view.ts'
@@ -26,8 +25,8 @@ import { EMPTY_LOG, cardDetail, cardPanel, focusAfterMerge, logMerged, logRunSta
 import { TriageButton, TriageError, TriageLine } from '../waiting/Triage.tsx'
 import { nextStatus } from '../runs-view.ts'
 
-/** `control`: the run's step button, which the screen holds for this card and the Waiting tab. */
-type Props = { repo: BoardRepo; run: RunSummary; card: NextItem; control?: StepControl | undefined }
+/** `control`: the run's step button, which the screen holds for this card and the Waiting tab. `openTerminal`: opens the Terminal tab on an item's session. */
+type Props = { repo: BoardRepo; run: RunSummary; card: NextItem; control?: StepControl | undefined; openTerminal?: ((marker: string) => void) | undefined }
 
 /** The muted lines under the title. */
 const detailClass = 'mt-2 max-w-[72ch] text-sm leading-normal wrap-anywhere text-muted-foreground'
@@ -38,7 +37,7 @@ const detailClass = 'mt-2 max-w-[72ch] text-sm leading-normal wrap-anywhere text
  * the item on. A stopped run's step is its main button, with Open terminal after it. A merged merge closes in place and
  * shows with a sent word in the "what happened" list under the title (stop-log.ts). Key it per run, so a run switch starts a new list.
  */
-export function NextStepCard({ repo, run, card, control }: Props) {
+export function NextStepCard({ repo, run, card, control, openTerminal }: Props) {
   const [answer, setAnswer] = useState<AnswerState>(INITIAL)
   const answerFlow = useMemo(() => createAnswerFlow(setAnswer), [])
   const [log, setLog] = useState<StopLog>(EMPTY_LOG)
@@ -84,10 +83,11 @@ export function NextStepCard({ repo, run, card, control }: Props) {
   const step = term.step
   const stops = stopView(log, card, step !== undefined && control !== undefined && stepView(control.state, step).disabled)
   // A reply for another terminal draws its panel. Its rows each say why, so its detail would only repeat the first one.
-  const panel = hostedRow(card, terminals) ? undefined : cardPanel(log, card)
+  const terminal = terminalOf(card)
+  const panel = terminal === undefined ? cardPanel(log, card) : undefined
   const detail = cardDetail(log, term.detail) ?? (panel ? undefined : card.detail)
-  // The line to type yourself, while the row's shown session is open and not yet prompted (new-session-flow.ts).
-  const shown = shownSession(rowSessions(repo, run.plan, Date.now()))
+  // The line to type yourself, while the card's session (else the row's) is open and not yet prompted (new-session-flow.ts).
+  const shown = shownSession(rowSessions(repo, run.plan, Date.now()), terminal)
   const typeLine = shown && TYPED.line(shown)
   // Merge hides while the card still names a PR the list shows merged: the Board hasn't caught up.
   const buttons = cardButtons(card, terminals).filter((b) => b.kind !== 'merge' || !stops.hideMerge)
@@ -140,7 +140,7 @@ export function NextStepCard({ repo, run, card, control }: Props) {
         if (b.kind === 'step') return control && <NextStepButton key="step" step={b.step} control={control} {...look} {...mark} />
         if (b.kind === 'open-terminal') {
           return (
-            <Button key="terminal" {...look} {...mark} onClick={() => requestTab('terminal')}>
+            <Button key="terminal" {...look} {...mark} onClick={() => terminal !== undefined && openTerminal?.(terminal)}>
               Open terminal
             </Button>
           )

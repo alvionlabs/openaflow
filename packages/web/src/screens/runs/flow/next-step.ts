@@ -60,8 +60,15 @@ export function nextSteps(run: RunSummary | undefined, repo: BoardRepo | undefin
   return { card: dress(steps.card), rest: steps.rest.map((i) => flat(dress(i))) }
 }
 
-/** The item lives in the app's terminal: a waiting, stop, trouble, or running card, or a reply to the run's own session. */
-const isInTerminal = (item: NextItem): boolean => item.action.kind === 'open-terminal' || (item.action.kind === 'reply' && (item.step !== undefined || item.action.panel.hosted !== undefined))
+/**
+ * The marker of the session an item talks about, which Open terminal opens: a waiting, stop, trouble, or running card's, or
+ * the one a reply goes to. Undefined for an item that doesn't live in the app's terminal.
+ */
+export function terminalOf({ action, step }: NextItem): string | undefined {
+  if (action.kind === 'open-terminal') return action.marker
+  if (action.kind !== 'reply') return undefined
+  return (step?.kind === 'send' ? step.send.marker : step?.marker) ?? action.panel.hosted?.marker
+}
 
 /**
  * What the card draws for a terminal: `detail` (in place of the item's), the New session `form`, the button of the run's
@@ -80,7 +87,7 @@ export function cardTerminal(card: NextItem, terminals: boolean): CardTerminal {
     if (own !== undefined) return { detail: own, form: false, openTerminal: false, note: DESKTOP_START }
     return { detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, form: false, openTerminal: false }
   }
-  if (!isInTerminal(card)) return { form: false, openTerminal: false }
+  if (terminalOf(card) === undefined) return { form: false, openTerminal: false }
   const detail = card.detail === undefined ? {} : { detail: card.detail }
   return terminals ? { ...detail, form: false, ...(card.step ? { step: card.step } : {}), openTerminal: true } : { ...detail, form: false, openTerminal: false, note: DESKTOP_TERMINAL }
 }
@@ -91,7 +98,7 @@ export function cardTerminal(card: NextItem, terminals: boolean): CardTerminal {
  * row: undefined.
  */
 export function hostedRow(item: NextItem, terminals: boolean): CardTerminal | undefined {
-  return isInTerminal(item) ? cardTerminal(item, terminals) : undefined
+  return terminalOf(item) === undefined ? undefined : cardTerminal(item, terminals)
 }
 
 /** `text` cut at its backticks: the parts between a pair show as code. An unpaired backtick stays text. */

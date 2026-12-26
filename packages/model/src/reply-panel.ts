@@ -25,7 +25,7 @@ export type ReplyPanelView = {
   rows: ReplyRowView[]
   session?: ReplySessionView
   noSession?: string
-  hosted?: { word: ReplyWord; stopped: boolean; resumable?: true }
+  hosted?: { marker: string; word: ReplyWord; stopped: boolean; resumable?: true }
 }
 
 /** Local `HH:MM`. */
@@ -68,7 +68,7 @@ export function replyPanel(run: RunSummary | undefined, repo: BoardRepo | undefi
   if (hosting) {
     const view = sessionView(hosting, now)
     const stopped = view === 'ended' || view === 'stopped'
-    return { target, rows, noSession: HOSTED_CHAT, hosted: { word: rows[0]!.word, stopped, ...(stopped && hosting.resume === 'ok' ? { resumable: true as const } : {}) } }
+    return { target, rows, noSession: HOSTED_CHAT, hosted: { marker: hosting.marker, word: rows[0]!.word, stopped, ...(stopped && hosting.resume === 'ok' ? { resumable: true as const } : {}) } }
   }
   if (!s) return { target, rows, noSession: NO_SESSION }
   const session: ReplySessionView = { line: `Session ${s.id}`, path: s.repoPath }

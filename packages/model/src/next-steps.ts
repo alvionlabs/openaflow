@@ -158,8 +158,8 @@ export type NextAction =
   | { kind: 'reply'; panel: ReplyPanelView }
   /** The start card: the New session form for this repo. */
   | { kind: 'new-session'; repoId: string }
-  /** The waiting, stop, trouble, and running cards: Open terminal on this row's Terminal tab. */
-  | { kind: 'open-terminal' }
+  /** The waiting, stop, trouble, and running cards: Open terminal, on the session `marker` that the card talks about. */
+  | { kind: 'open-terminal'; marker: string }
   | { kind: 'none' }
 export type NextStepItem = {
   /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
@@ -380,7 +380,7 @@ const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
       status: runStatus(run),
       title: TROUBLE_TITLE[t.outcome],
       detail: `${TROUBLE_DETAIL[t.outcome](sendText(t.word, t.run) ?? t.word)} ${AUTO_OFF}`,
-      action: { kind: 'open-terminal' },
+      action: { kind: 'open-terminal', marker: t.marker },
     }))
 
 /** What the run does, for a card that isn't asking you to stop anything. */
@@ -398,7 +398,7 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
   goesOn: true,
   title: WAITING_TITLE,
   detail: s.turn?.state === 'asks' ? ASKS_DETAIL : WAITING_DETAIL,
-  action: { kind: 'open-terminal' },
+  action: { kind: 'open-terminal', marker: s.marker },
 })
 
 /** The replies of a stop that your merge answered: pod hasn't gone on since. */
@@ -430,7 +430,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
     status: runStatus(run),
     title,
     detail: step?.kind === 'send' ? sendToGoOn(stepText(step, run.plan!)) : detail,
-    action: { kind: 'open-terminal' },
+    action: { kind: 'open-terminal', marker: session.marker },
     ...(step ? { step } : {}),
   })
   if (why === 'session-ended') {
@@ -473,7 +473,7 @@ const runningCard = (s: HostedSession, run: RunSummary): NextStepItem => {
     status: runStatus(run),
     title: RUNNING_TITLE,
     ...(s.typeYourself && !s.prompted ? {} : { detail: started }),
-    action: { kind: 'open-terminal' },
+    action: { kind: 'open-terminal', marker: s.marker },
   }
 }
 
