@@ -18,7 +18,7 @@ import { createBoardService } from './board/board-service.ts'
 import { portsDir } from './board/claims.ts'
 import { resolveBin } from './tools/bin-path.ts'
 import { claudeBin, createClaudeRunner } from './sessions/claude-runner.ts'
-import { readServerArgs, type Channel } from './settings/channel.ts'
+import { CHANNELS, readServerArgs, type Channel } from './settings/channel.ts'
 import { configPath, envValue, listenConfig, liveConfigDir, oldConfigDir, portFromEnv, type Env } from './settings/config.ts'
 import { moveOldConfig } from './settings/config-move.ts'
 import { createFoundGhExec, createGhReader, defaultGhExec } from './github/gh.ts'
@@ -80,11 +80,12 @@ async function pickConfigDir(env: Env, platform: NodeJS.Platform, channel: Chann
  * `terminals`: the parent channel to the desktop's main process (`linkParent`'s), which relays to the terminal host.
  * With none, the session routes answer `409 no terminal host` and `sessions.json` is only read.
  * `channel`: which version of the app this server belongs to. It picks the folders and the default port.
+ * `build`: a Nightly's build line, for the settings page.
  * `managedSettings`: Claude Code's managed settings file. Left out: the platform's own (`managedSettingsPath`).
  */
 export async function startServer(
   env: Env,
-  o: { channel: Channel; production?: Production; exit?: (code: number) => void; terminals?: ParentChannel | undefined; managedSettings?: string },
+  o: { channel: Channel; build?: string | undefined; production?: Production; exit?: (code: number) => void; terminals?: ParentChannel | undefined; managedSettings?: string },
 ): Promise<Started> {
   const platform = process.platform
   const { channel, production } = o
@@ -147,6 +148,7 @@ export async function startServer(
   const workflows = createWorkflowResolver({ root: envValue(env, 'OPENAFLOW_WORKFLOWS_DIR') })
   const managedSettings = o.managedSettings ?? managedSettingsPath(platform)
   const settingsDeps = (): SettingsRouteDeps => ({
+    app: { name: CHANNELS[channel].name, build: o.build },
     store: settingsStore,
     platform,
     ...(probe ? { probe } : {}),
@@ -338,7 +340,7 @@ function sweep(terminals: { sweep(s: { id: string; stop?: string[] }[]): void },
  */
 export async function runMain(o: { production?: Production; argv?: readonly string[] } = {}): Promise<void> {
   try {
-    const { channel } = readServerArgs(o.argv ?? [])
+    const { channel, build } = readServerArgs(o.argv ?? [])
     const stops = createStopPath()
     let link: ReturnType<typeof linkParent> | undefined
     if (o.production) {
@@ -348,7 +350,7 @@ export async function runMain(o: { production?: Production; argv?: readonly stri
     }
     // A parent on the link takes the token, so the page never holds it (the desktop app). A plain `pnpm start` has none.
     const production = o.production && link?.linked ? { ...o.production, tokenToParent: true } : o.production
-    const { port, stop, token } = await startServer(process.env, { channel, ...(production ? { production } : {}), terminals: link?.terminals })
+    const { port, stop, token } = await startServer(process.env, { channel, build, ...(production ? { production } : {}), terminals: link?.terminals })
     // Ready first: a stop that waited for the start then exits after it.
     link?.ready(port, token)
     stops.attach(stop)

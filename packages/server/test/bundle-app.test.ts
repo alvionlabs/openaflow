@@ -257,8 +257,11 @@ describe('the bundle, run alone', () => {
     await exitOf(dev.c)
     await removeWithRetry(tmp)
     mkdirSync(tmp)
-    const nightly = await runCopy({ args: ['--channel=nightly'], env: { ...own, OPENAFLOW_CHANNEL: 'dev', CHANNEL: 'dev' } })
+    const nightly = await runCopy({ args: ['--channel=nightly', '--build=commit 1a2b3c, packaged today'], env: { ...own, OPENAFLOW_CHANNEL: 'dev', CHANNEL: 'dev' } })
     await expect.poll(nightly.out).toContain(`openaflow config: ${folder('openaflow-server-nightly')}`)
+    // The build line reaches the settings page.
+    const settings = await fetch(`${nightly.base}/api/settings`, { headers: { 'X-OpenAFlow-Token': await tokenOf(nightly.base) } })
+    expect(await settings.json()).toMatchObject({ app: { name: 'OpenAFlow Nightly', build: 'commit 1a2b3c, packaged today' } })
   }, RUN_MS)
 
   const tokenOf = async (base: string) => {
