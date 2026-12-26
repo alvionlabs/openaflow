@@ -33,6 +33,7 @@ const goodSource = async () => {
   await put('evals/case.md', 'eval\n')
   await put('pod-flow/flow.md', 'flow\n')
   await put('.github/workflows/ci.yml', 'ci\n')
+  await put('.github/ISSUE_TEMPLATE/feedback.yml', 'form\n')
   await put('.gitignore', 'x\n')
 }
 
@@ -64,10 +65,11 @@ describe('transform', () => {
     await goodSource()
     await build()
     expect(await ls(dist)).toEqual(['claude-pod', STAMP_NAME])
-    expect(await ls(join(dist, 'claude-pod'))).toEqual(['.claude-plugin', 'LICENSE', 'agents', 'docs', 'skills'])
+    expect(await ls(join(dist, 'claude-pod'))).toEqual(['.claude-plugin', '.github', 'LICENSE', 'agents', 'docs', 'skills'])
     expect(await walk(join(dist, 'claude-pod'))).toEqual([
       '.claude-plugin/marketplace.json',
       '.claude-plugin/plugin.json',
+      '.github/ISSUE_TEMPLATE/feedback.yml',
       'LICENSE',
       'agents/engineer.md',
       'docs/how.md',
@@ -132,6 +134,12 @@ describe('transform', () => {
     await expect(build()).rejects.toThrow('LICENSE is missing in claude-pod v1.2.3')
     await rm(join(src, 'LICENSE'), { recursive: true })
     await put('LICENSE', 'MIT\n')
+
+    // the feedback skill reads its form from the plugin's own folder
+    await put('skills/feedback/SKILL.md', 'feedback\n')
+    await rm(join(src, '.github/ISSUE_TEMPLATE'), { recursive: true })
+    await expect(build()).rejects.toThrow('the feedback form is missing: .github/ISSUE_TEMPLATE/feedback.yml')
+    await put('.github/ISSUE_TEMPLATE/feedback.yml', 'form\n')
 
     await rm(join(src, 'agents'), { recursive: true })
     await expect(build()).rejects.toThrow('agents/ is missing in claude-pod v1.2.3')

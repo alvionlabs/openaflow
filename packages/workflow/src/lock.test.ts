@@ -80,8 +80,16 @@ describe('lock', () => {
     expect(text).toBe(
       `{\n  "repo": "${GOOD.repo}",\n  "tag": "${GOOD.tag}",\n  "commit": "${GOOD.commit}"\n}\n`,
     )
+  })
+
+  test('the committed lock pins the shipped pod', async () => {
     const lockFile = await readFile(new URL('../workflow.lock.json', import.meta.url), 'utf8')
     expect(formatLock(parseLock(lockFile))).toBe(lockFile)
+    expect(parseLock(lockFile)).toEqual({
+      repo: 'https://github.com/iamphduc/claude-pod.git',
+      tag: 'v0.26.22',
+      commit: '09bc5fb9fb22ba04ad3661d9f203a462d7fb8d30',
+    })
   })
 
   test('tagVersion drops the v and refuses a bad tag', () => {
