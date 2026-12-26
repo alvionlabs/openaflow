@@ -222,7 +222,7 @@ export function isAppRun(repo: BoardRepo, run: string): boolean
 
 - **Synced with merge-target:** after this sprint, in branch `run-from-board-sync`
 - **Slices shipped:** P1, S1, G1, F1, R1
-- **Queue entries:** resolved 1, deferred 11 (see the entries with `sprint: true-status` in [handoff-queue.md](../../handoff-queue.md)). For the next sprint: a run with only one app session gets no Continue and no automatic send
+- **Queue entries:** resolved 1, deferred 10 (see the entries with `sprint: true-status` in [handoff-queue.md](../../handoff-queue.md)). For the next sprint: a run with only one app session gets no Continue and no automatic send
 - **Real-session proof:** not run, no answer from the human yet. `STOP_LISTS_PROVED` is `false`, so a normal stop shows after 60 quiet seconds
 - **Known issues:** the five in the notes are closed
 - **Slice log:**
