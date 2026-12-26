@@ -171,7 +171,7 @@ describe('the pty host starter', () => {
     expect(waiting).toEqual({ done: true, error: 'terminal host exited' })
     expect(s.log).toHaveBeenCalledWith(expect.stringContaining('failed for good'))
 
-    for (const p of [s.starter.startSession(SPEC), s.starter.snapshot('z'), s.starter.list(), s.starter.kill('z')]) {
+    for (const p of [s.starter.startSession(SPEC), s.starter.snapshot('z'), s.starter.list(), s.starter.kill('z'), s.starter.input({ type: 'keys', id: 'z' })]) {
       await expect(p).rejects.toThrow(/^terminals unavailable$/)
     }
     expect(s.starter.connect({})).toBe(false)
@@ -279,13 +279,16 @@ describe('the pty host starter', () => {
     h.message(READY)
     h.message({ type: 'started', id: 'a', pid: 5 })
     const inFlight = track(s.starter.list())
+    const enter = track(s.starter.input({ type: 'enter', id: 'a' }))
     await settle()
 
     const stopped = track(s.starter.stop())
     // A second stop is the same stop.
     const again = track(s.starter.stop())
-    expect(h.types()).toEqual(['list', 'shutdown'])
+    expect(h.types()).toEqual(['list', 'enter', 'shutdown'])
     await settle()
+    expect(enter).toEqual({ done: true, error: 'terminals unavailable' })
+    await expect(s.starter.input({ type: 'enter', id: 'a' })).rejects.toThrow(/^terminals unavailable$/)
     expect(inFlight).toEqual({ done: true, error: 'terminals unavailable' })
     await vi.advanceTimersByTimeAsync(STOP_KILL_MS - 1)
     expect(h.kills).toBe(0)

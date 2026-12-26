@@ -1,12 +1,13 @@
 // The main side of the terminal link with the server: the server's `start`, `list`, and `dispose` go to the pty
-// host starter; its answers, each session's `exit`, and each host crash's `lost` go back. Its `stop`, `sweep`, and
-// `labels`, and what the starter reports, feed the session roster. No `electron` import: shell-main.ts wires it. The
-// rules are in pod-docs/sprints/terminal-tab.md (§2), pod-docs/sprints/session-life.md (§3), and
-// pod-docs/feature-details/desktop.md (Server terminal link).
+// host starter, and so do its input requests (`keys`, `type`, `enter`, `release`); the answers, each session's `exit`,
+// and each host crash's `lost` go back. Its `stop`, `sweep`, and `labels`, and what the starter reports, feed the
+// session roster. No `electron` import: shell-main.ts wires it. The rules are in pod-docs/sprints/terminal-tab.md (§2),
+// pod-docs/sprints/session-life.md (§3), pod-docs/sprints/card-actions.md (§6), and pod-docs/feature-details/desktop.md
+// (Server terminal link).
 
 import { isAbsolute } from 'node:path'
-import { SESSION_ID, type SessionInfo, type StartSpec } from '@openaflow/pty-host/protocol'
-import type { PtyHostStarter } from './pty-host-starter.ts'
+import { SESSION_ID, type Key, type SessionInfo, type StartSpec } from '@openaflow/pty-host/protocol'
+import type { InputAsk, PtyHostStarter } from './pty-host-starter.ts'
 import type { ServerHost } from '../server/server-host.ts'
 import type { SessionRoster } from './session-roster.ts'
 
@@ -26,13 +27,18 @@ export type ServerToMain =
   | { type: typeof TERMINAL_MESSAGE; op: 'labels'; labels: { id: string; label: string }[] }
   | { type: typeof TERMINAL_MESSAGE; op: 'list'; req: number }
   | { type: typeof TERMINAL_MESSAGE; op: 'dispose'; id: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'keys' | 'enter' | 'release'; req: number; id: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'type'; req: number; id: string; text: string; seq: number }
 
-/** To the server. Each `start` and `list` gets one answer; `exit` goes once per session; `lost` at each host crash. */
+/** To the server. Each message with a `req` gets one answer; `exit` goes once per session; `lost` at each host crash. */
 export type MainToServer =
   | { type: typeof TERMINAL_MESSAGE; op: 'started'; req: number; id: string; pid: number }
   | { type: typeof TERMINAL_MESSAGE; op: 'start-failed'; req: number; id: string; error: string }
   | { type: typeof TERMINAL_MESSAGE; op: 'list'; req: number; sessions: SessionInfo[] }
   | { type: typeof TERMINAL_MESSAGE; op: 'list-failed'; req: number; error: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'keys'; req: number; id: string; keys: Key[]; seq: number }
+  | { type: typeof TERMINAL_MESSAGE; op: 'input-done'; req: number; id: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'input-failed'; req: number; id: string; error: string }
   | { type: typeof TERMINAL_MESSAGE; op: 'exit'; id: string; exitCode: number }
   | { type: typeof TERMINAL_MESSAGE; op: 'lost'; ids: string[] }
 
@@ -104,6 +110,13 @@ function readOp(m: Record<string, unknown>): Op | { bad: string } {
   }
   if (op === 'list') return isReq(m.req) ? { op, req: m.req } : { bad: 'list with no request number' }
   if (op === 'dispose') return typeof m.id === 'string' ? { op, id: m.id } : { bad: 'dispose with no session id' }
+  if (op === 'keys' || op === 'type' || op === 'enter' || op === 'release') {
+    if (!isReq(m.req)) return { bad: `${op} with no request number` }
+    if (typeof m.id !== 'string') return { bad: `${op} with no session id` }
+    if (op !== 'type') return { op, req: m.req, id: m.id }
+    if (typeof m.text !== 'string' || !Number.isSafeInteger(m.seq)) return { bad: 'type with a bad text or sequence' }
+    return { op, req: m.req, id: m.id, text: m.text, seq: m.seq as number }
+  }
   // Only the op's name, cut short: the message itself may carry the user's text.
   return { bad: typeof op === 'string' ? `unknown op ${JSON.stringify(op.slice(0, 40))}` : 'no op' }
 }
@@ -111,7 +124,7 @@ function readOp(m: Record<string, unknown>): Op | { bad: string } {
 /** Relays until the returned function is called. */
 export function startTerminalRelay(o: {
   server: Pick<ServerHost, 'send' | 'onMessage'>
-  starter: Pick<PtyHostStarter, 'startSession' | 'list' | 'dispose' | 'onEvent' | 'state' | 'held'>
+  starter: Pick<PtyHostStarter, 'startSession' | 'list' | 'dispose' | 'input' | 'onEvent' | 'state' | 'held'>
   roster: Pick<SessionRoster, 'starting' | 'started' | 'ended' | 'setLabels' | 'lost' | 'sweep'>
   log(line: string): void
 }): TerminalRelay {
@@ -156,6 +169,14 @@ export function startTerminalRelay(o: {
     )
   }
 
+  const input = (req: number, ask: InputAsk, reply: (m: unknown) => void) => {
+    const { id } = ask
+    o.starter.input(ask).then(
+      (keys) => answer(reply, keys === undefined ? { op: 'input-done', req, id } : { op: 'keys', req, id, ...keys }),
+      (err: unknown) => answer(reply, { op: 'input-failed', req, id, error: errorText(err) }),
+    )
+  }
+
   /** The server's sweep, less every id main holds: live, waiting for its pid, or with a start in flight here. */
   const sweep = (sessions: { id: string; stop?: string[] }[]) => {
     const held = new Set([...o.starter.held(), ...starting.keys()])
@@ -176,7 +197,9 @@ export function startTerminalRelay(o: {
         (sessions) => answer(reply, { op: 'list', req: op.req, sessions }),
         (err: unknown) => answer(reply, { op: 'list-failed', req: op.req, error: errorText(err) }),
       )
-    } else {
+    } else if (op.op === 'type') input(op.req, { type: op.op, id: op.id, text: op.text, seq: op.seq }, reply)
+    else if (op.op === 'keys' || op.op === 'enter' || op.op === 'release') input(op.req, { type: op.op, id: op.id }, reply)
+    else {
       // The host ends a disposed session with no `exit`. From here the roster only sweeps its marker: its pid may
       // be another program's by the quit.
       o.starter.dispose(op.id)
