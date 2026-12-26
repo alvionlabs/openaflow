@@ -45,6 +45,20 @@ The database holds no prompt text, no tool input or output, and no secrets, as t
 - **One row per run,** with its current state. Several runs can be active, and a new run never replaces an old one.
 - **A list of events per run:** started, wave handed back, merged, stopped, resumed, finished. Tool calls aren't stored.
 
+## What the history must answer
+The human agreed to these five questions on 2026-12-26. The app can't look back at data that it didn't save, so they decide what to store from the first day.
+
+| Question | Data it needs |
+|---|---|
+| 1. What did this run build, and which PRs did it make? | the plan's name and goal, and each PR with its result |
+| 2. How long did it take, and how long did it wait for me? | the start and end, and each change between running and needs you |
+| 3. How many tokens did it use? | a total per run, from the transcripts, before Claude Code deletes them |
+| 4. Where did it stop, and why? | each stop with its reason |
+| 5. Which instructions did it use, and did my edit make runs better or worse? | the instruction version of each session, and counts to compare: stops, review fixes, blocked slices, and time |
+
+- All five belong in the summary, which is always kept. So the summary holds the counts and the stop reasons, and doesn't need the event list after 30 days.
+- "Better or worse" is a hint, not a proof: runs differ in size, and a few runs are too few to compare.
+
 ## Size, and what is kept
 Measured on 39 past pod sessions: 22,072 tool calls. At about 150 bytes per event, and three events per tool call, all of them would take about 10 MB. The largest session would take about 1 MB. The transcripts of the same sessions take 539 MB.
 
