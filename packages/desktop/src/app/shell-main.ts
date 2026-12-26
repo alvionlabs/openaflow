@@ -2,7 +2,9 @@
 // rules are in pod-docs/feature-details/desktop.md.
 
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { serverArgs } from '@openaflow/server/link'
 import { app, BrowserWindow, dialog, Menu } from 'electron'
 import { hideWindows } from '../window/hide-windows.ts'
 import { forkServer } from '../server/server-host-main.ts'
@@ -18,7 +20,7 @@ import { createSessionRoster } from '../terminal/session-roster.ts'
 import { createShellBus, type ShellBus } from './shell-bus.ts'
 import { startTerminalLink } from '../terminal/terminal-port-main.ts'
 import { startTerminalRelay } from '../terminal/terminal-relay.ts'
-import { APP_NAME, appIdFor, dataDirOverride } from './shell-config.ts'
+import { dataDirOverride, readIdentity, type AppIdentity } from './shell-config.ts'
 import { createLogFile, LOG_FILE, nodeLogFs, teeConsole } from './shell-log.ts'
 import { installTestHooks } from './test-hooks-main.ts'
 import { applyTestEnv, TEST_ENV_FILE } from '../updates/update-feed.ts'
@@ -34,6 +36,8 @@ declare const __OPENAFLOW_TEST_FEED__: boolean
 declare const __OPENAFLOW_TEST_HOOKS__: boolean
 
 export type ShellContext = {
+  /** Which version of the app this run is. */
+  app: AppIdentity
   host: ServerHost
   bus: ShellBus
   env: NodeJS.ProcessEnv
@@ -62,8 +66,6 @@ export type ShellOptions = {
   onFailed?(error: string): void
 }
 
-const showFailure = (error: string, willCheck: boolean) => dialog.showErrorBox(APP_NAME, failureText(error, willCheck))
-
 /** Returns `undefined` on a second launch, which starts no server and exits. */
 export function startShell(o: ShellOptions): ShellContext | undefined {
   if (__OPENAFLOW_TEST_FEED__ && app.isPackaged && !applyTestEnv(o.env, join(dirname(process.execPath), '..', TEST_ENV_FILE))) {
@@ -71,8 +73,12 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
     app.exit(1)
     return undefined
   }
-  app.setName(APP_NAME)
-  app.setAppUserModelId(appIdFor(app.isPackaged))
+  const { app: identity, build } = readIdentity({
+    packaged: app.isPackaged,
+    manifest: () => JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as unknown,
+  })
+  app.setName(identity.name)
+  app.setAppUserModelId(identity.appId)
   const dataDir = dataDirOverride(o.env)
   if (dataDir !== undefined) app.setPath('userData', dataDir)
   if (!app.requestSingleInstanceLock()) {
@@ -95,6 +101,7 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
     fork: () =>
       forkServer({
         entry,
+        args: serverArgs({ channel: identity.channel, build }),
         env: serverEnv(o.env, process.pid, place),
         onSpawn: (pid) => {
           serverPid = pid
@@ -157,6 +164,7 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
     },
   })
   const ctx: ShellContext = {
+    app: identity,
     host,
     bus,
     env: o.env,
@@ -173,7 +181,8 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
   host.onReady(() => ptyHost.start())
   host.onFailed((error) => {
     serverFailed = true
-    ;(o.onFailed ?? showFailure)(error, updater?.willCheck() ?? false)
+    if (o.onFailed) o.onFailed(error)
+    else dialog.showErrorBox(identity.name, failureText(error, updater?.willCheck() ?? false, identity, build))
     // The page has no server. The tray stays, so Quit still works while the update check runs.
     hideWindows(BrowserWindow.getAllWindows())
     void (updater?.lastChance() ?? Promise.resolve()).finally(() => app.quit())

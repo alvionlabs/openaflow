@@ -4,4 +4,4 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runMain } from './start-server.ts'
 
-await runMain({ production: { webDir: join(dirname(fileURLToPath(import.meta.url)), 'web') } })
+await runMain({ argv: process.argv.slice(2), production: { webDir: join(dirname(fileURLToPath(import.meta.url)), 'web') } })

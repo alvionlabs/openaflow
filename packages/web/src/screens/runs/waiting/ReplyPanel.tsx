@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { COPIED, COPIED_MS, COPY_FAILED, copyText, type CopyResult } from '../../../copy.ts'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { CopyButton } from '../../../components/CopyButton.tsx'
 import { DotLine } from '../../../components/DotLine.tsx'
 import { Eyebrow } from '../../../components/Eyebrow.tsx'
 import { InlinePanel } from '../../../components/InlinePanel.tsx'
@@ -8,7 +8,6 @@ import { ResultLine } from '../../../components/ResultLine.tsx'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
-import { Input } from '../../../components/ui/Input.tsx'
 import type { ReplyPanelView } from './reply-view.ts'
 import type { ResumeResult } from '@openaflow/model'
 import {
@@ -33,40 +32,6 @@ const textClass = 'min-w-0 flex-[1_1_14rem] text-[0.8125rem] wrap-anywhere @max-
 
 /** Marks a card's primary button, so focus can find it without reading a class (NextStepCard's `cardFocusRoot`). */
 export const PRIMARY_MARK = 'data-primary'
-
-/** A quiet Copy button. `Copied` for COPIED_MS; on a failed copy, the text shown selected to copy by hand. */
-function CopyButton({ text, what }: { text: string; what: string }) {
-  const [result, setResult] = useState<CopyResult | undefined>()
-  const fieldRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (result !== 'copied') return
-    const t = setTimeout(() => setResult(undefined), COPIED_MS)
-    return () => clearTimeout(t)
-  }, [result])
-  useEffect(() => {
-    if (result === 'failed') fieldRef.current?.select()
-  }, [result])
-
-  return (
-    <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @max-sm/main:w-full">
-      <Button variant="ghost" className="@max-sm/main:w-full" aria-label={`Copy ${what}`} onClick={() => void copyText(text).then(setResult)}>
-        {result === 'copied' ? COPIED : 'Copy'}
-      </Button>
-      {result === 'copied' && (
-        <span className="sr-only" role="status">
-          {COPIED}
-        </span>
-      )}
-      {result === 'failed' && (
-        <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="alert">
-          <Input ref={fieldRef} className="max-w-full min-w-0 flex-[1_1_12rem]" readOnly value={text} aria-label={what} onFocus={(e) => e.currentTarget.select()} />
-          <span className={noteClass}>{COPY_FAILED}</span>
-        </span>
-      )}
-    </span>
-  )
-}
 
 /** The result of the last Continue or Go, in place: its status, chip and words, or the error, with Close. */
 function ResumeOutcome({ view, flow }: { view: ResumeView; flow: ResumeFlow }) {

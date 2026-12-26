@@ -16,7 +16,7 @@ Two entries share one wiring. `startServer` holds it. `main.ts` runs dev, and `m
 | Page routes | Vite | The answer order below |
 | Framing headers | `frame-ancestors 'none'` and `X-Frame-Options: DENY` from Vite | On every web answer |
 
-**Port.** With `OPENAFLOW_API_PORT` unset or empty, the server tries 47800. On `EADDRINUSE` or `EACCES`, the OS picks a free port for this launch, and the log names it. With the variable set, a busy port stops the start.
+**Port.** With `OPENAFLOW_API_PORT` unset or empty, the server tries its version's port: 47802 for `pnpm start`, which is OpenAFlow Dev, 47801 for Nightly, and 47800 for the release ([server.md](server.md#how-it-works)). On `EADDRINUSE` or `EACCES`, the OS picks a free port for this launch, and the log names it. With the variable set, a busy port stops the start.
 
 **Answers, first match wins.** Every answer sits behind the request guard, and a real API route always wins.
 
@@ -58,10 +58,10 @@ Every web answer, a 404 too, sends `Content-Security-Policy: frame-ancestors 'no
 - A Node parent that forks the bundle with an IPC channel counts as a parent link: the page then holds no token and its reads get 403. Take the token from the ready message, as `bundle-app.test.ts` does.
 - A framed page passes the guards, because it holds its own token and sends its own `Origin`. Only the headers stop it.
 - `/sw.js` differs by mode: production answers 404 JSON, and dev's web port answers HTML from Vite.
-- Tests never bind 47800. Set `OPENAFLOW_API_PORT` or pass `preferredPort`.
+- Tests never bind a default port (47800 to 47802). Set `OPENAFLOW_API_PORT` or pass `preferredPort`.
 - `main-production.ts` run from source looks for `packages/server/src/web/` and exits 1. Never leave that folder behind.
 - `/api%2fnope` answers the page, because the router doesn't decode `%2f`. It leaks nothing.
-- Not proved: a real `EACCES` from Windows reserved ports, and the busy-47800 fallback through the bundle.
+- Not proved: a real `EACCES` from Windows reserved ports, and the busy-port fallback through the bundle.
 - Run it with temp `OPENAFLOW_CONFIG_DIR` and `OPENAFLOW_PORTS_DIR` in checks.
 
 ## History
@@ -71,3 +71,4 @@ Every web answer, a 404 too, sends `Content-Security-Policy: frame-ancestors 'no
 - 2026-11-03 · windows-app plan fix · every production web answer refuses framing · [PR #84](https://github.com/iamphduc/pod-board/pull/84)
 - 2026-11-03 · windows-app · final PR #83, verdict fix at round 2, with the `pnpm dev` framing gap open · [report](../reports/windows-app.html)
 - 2026-12-07 · task-action-token · with a parent link, the page holds no token, the ready message carries it, and every read but health needs it
+- 2026-12-26 · task-app-channels · changed: `pnpm start` runs as OpenAFlow Dev, with Dev's folders and port 47802. `--channel=<version>` picks another version.

@@ -6,6 +6,8 @@ export const SETTINGS_SCROLLBACK = { min: 100, max: 100_000, default: 5_000 } as
 
 /** `GET /api/settings` and `POST /api/actions/settings` answer this. */
 export type SettingsView = {
+  /** The version of the app that answers. `build`: only a Nightly has it, one line with its commit and its time. */
+  app?: { name: string; build?: string }
   scrollback: number
   /** Absent on Windows: no run wrapper and no stop command there. */
   wrapper?: {

@@ -1,10 +1,11 @@
 // Glue: Open at login's IPC, with the real fs and Electron's login item API. The rules are in login-item.ts and
 // login-autostart.ts.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { BridgeCaller } from '../window/folder-bridge.ts'
+import type { AppIdentity } from '../app/shell-config.ts'
 import type { AutostartFs } from './login-autostart.ts'
 import { createLoginBridge, LOGIN_GET_CHANNEL, LOGIN_SET_CHANNEL, loginItemFor, repairLoginItem } from './login-item.ts'
 
@@ -15,6 +16,7 @@ const nodeFs: AutostartFs = {
   writeFile: (path, text, mode) => writeFileSync(path, text, { mode }),
   rename: (from, to) => renameSync(from, to),
   remove: (path) => rmSync(path),
+  realPath: (path) => realpathSync.native(path),
 }
 
 /** The asking frame. One that navigated away or closed reads as no frame, which the bridge refuses. As in window-main.ts. */
@@ -29,9 +31,10 @@ function callerOf(e: IpcMainInvokeEvent): BridgeCaller<BrowserWindow> {
 }
 
 /** Once per app, at start: a second handle on one channel throws. */
-export function startLoginItem(o: { env: NodeJS.ProcessEnv; origin(): string | undefined; appWindow(): BrowserWindow | undefined }): void {
+export function startLoginItem(o: { app: AppIdentity; env: NodeJS.ProcessEnv; origin(): string | undefined; appWindow(): BrowserWindow | undefined }): void {
   const log = (message: string) => console.error(message)
   const place = {
+    app: o.app,
     platform: process.platform,
     packaged: app.isPackaged,
     appPath: app.getAppPath(),

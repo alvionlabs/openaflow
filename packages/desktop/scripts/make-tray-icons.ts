@@ -1,10 +1,13 @@
-// `pnpm --filter @openaflow/desktop exec tsx scripts/make-tray-icons.ts`: the tray's icons, from the app icon.
+// `pnpm --filter @openaflow/desktop icons` runs this and make-app-icon.ts. This one makes each version's tray icons, from
+// that version's source picture (ICON_SOURCES).
 // The output is committed. tray-assets.test.ts checks that this script gives those same bytes.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Channel } from '@openaflow/server/link'
 import { PNG } from 'pngjs'
+import { IDENTITIES } from '../src/app/shell-config.ts'
 import { readSource, shrink } from './make-app-icon.ts'
 
 const THIS_FILE = fileURLToPath(import.meta.url)
@@ -54,8 +57,8 @@ function addDot(png: PNG, color: string): void {
   }
 }
 
-export function renderTrayIcons(): Record<string, Buffer> {
-  const source = readSource()
+export function renderTrayIcons(channel: Channel): Record<string, Buffer> {
+  const source = readSource(channel)
   const color = darkNeedsYou(readFileSync(TOKENS, 'utf8'))
   const out: Record<string, Buffer> = {}
   for (const { name, size, dot } of TRAY_ICONS) {
@@ -69,8 +72,10 @@ export function renderTrayIcons(): Record<string, Buffer> {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === THIS_FILE) {
-  const assets = join(pkg, 'assets')
-  mkdirSync(assets, { recursive: true })
-  for (const [name, bytes] of Object.entries(renderTrayIcons())) writeFileSync(join(assets, name), bytes)
-  console.log(`openaflow: wrote the tray icons in ${assets}`)
+  for (const { channel, icons } of Object.values(IDENTITIES)) {
+    const folder = join(pkg, icons)
+    mkdirSync(folder, { recursive: true })
+    for (const [name, bytes] of Object.entries(renderTrayIcons(channel))) writeFileSync(join(folder, name), bytes)
+    console.log(`openaflow: wrote the tray icons in ${folder}`)
+  }
 }

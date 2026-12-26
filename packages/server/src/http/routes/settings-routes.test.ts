@@ -29,10 +29,10 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-function appOf(o: { platform?: NodeJS.Platform; probe?: ScopeProbe; failWrite?: boolean; workflowDir?: string } = {}) {
+function appOf(o: { platform?: NodeJS.Platform; probe?: ScopeProbe; failWrite?: boolean; workflowDir?: string; build?: string } = {}) {
   const lines: string[] = []
   const store = createSettingsStore({ file, log: (l) => lines.push(l), ...(o.failWrite ? { rename: async () => Promise.reject(new Error('disk full')) } : {}) })
-  const deps = { store, platform: o.platform ?? 'linux', claude: () => CLAUDE, pluginDir: PLUGIN, workflowDir: () => o.workflowDir, ...(o.probe ? { probe: async () => o.probe! } : {}) }
+  const deps = { app: { name: 'OpenAFlow Nightly', build: o.build }, store, platform: o.platform ?? 'linux', claude: () => CLAUDE, pluginDir: PLUGIN, workflowDir: () => o.workflowDir, ...(o.probe ? { probe: async () => o.probe! } : {}) }
   const app = createApp({
     ports: [PORT],
     token: TOKEN,
@@ -120,6 +120,13 @@ describe('settings routes', () => {
     expect(await failing.post({ scrollback: 900 })).toEqual({ status: 500, body: { error: 'not saved' } })
     expect(readFileSync(file, 'utf8')).toBe(before)
     expect((await failing.get()).body).toEqual(view)
+
+    // The page names the version it runs in. Only a Nightly has a build line, and a save keeps both.
+    expect(view.app).toEqual({ name: 'OpenAFlow Nightly' })
+    const nightly = appOf({ build: 'OpenAFlow Nightly 0.1.0, commit 1a2b3c' })
+    const app = { name: 'OpenAFlow Nightly', build: 'OpenAFlow Nightly 0.1.0, commit 1a2b3c' }
+    expect((await nightly.get()).body.app).toEqual(app)
+    expect((await nightly.post({ scrollback: 5000 })).body.app).toEqual(app)
   })
 
   test('preview', () => {
@@ -183,7 +190,7 @@ describe('settings routes', () => {
     expect(view(undefined)).not.toContain('--disallowedTools')
     // Through the route: the folder is read at each answer.
     let dir: string | undefined = WORKFLOW
-    const live = createSettingsRead({ store: createSettingsStore({ file, log: () => {} }), platform: 'linux', claude: () => CLAUDE, pluginDir: PLUGIN, workflowDir: () => dir })
+    const live = createSettingsRead({ app: { name: 'OpenAFlow' }, store: createSettingsStore({ file, log: () => {} }), platform: 'linux', claude: () => CLAUDE, pluginDir: PLUGIN, workflowDir: () => dir })
     const preview = async () => ((await (await live.request('/')).json()) as SettingsView).wrapper!.preview
     expect(await preview()).toContain(`--plugin-dir ${PLUGIN} --add-dir ${WORKFLOW} --disallowedTools "Edit(/${WORKFLOW}/**)" --plugin-dir ${WORKFLOW} `)
     dir = undefined
@@ -194,11 +201,11 @@ describe('settings routes', () => {
   test('windows has no wrapper', async () => {
     writeFileSync(file, JSON.stringify({ v: 1, scrollback: 250, runWrapper: 'wrap', stopCommand: 'stop' }))
     const a = appOf({ platform: 'win32' })
-    expect(await a.get()).toEqual({ status: 200, body: { scrollback: 250 } satisfies SettingsView })
+    expect(await a.get()).toEqual({ status: 200, body: { app: { name: 'OpenAFlow Nightly' }, scrollback: 250 } satisfies SettingsView })
     for (const body of [{ runWrapper: 'wrap' }, { stopCommand: null }, { scrollback: 300, runWrapper: null }]) {
       expect(await a.post(body), JSON.stringify(body)).toEqual({ status: 400, body: { error: 'bad request' } })
     }
-    expect(await a.post({ scrollback: 300 })).toEqual({ status: 200, body: { scrollback: 300 } })
+    expect(await a.post({ scrollback: 300 })).toEqual({ status: 200, body: { app: { name: 'OpenAFlow Nightly' }, scrollback: 300 } })
     // The stored texts stay, ignored.
     expect(onDisk()).toEqual({ v: 1, scrollback: 300, runWrapper: 'wrap', stopCommand: 'stop' })
   })

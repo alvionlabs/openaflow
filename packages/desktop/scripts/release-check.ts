@@ -7,7 +7,7 @@
 // through a cmd.exe or sh line. On a runner it then writes `tag=<tag>` to GITHUB_OUTPUT.
 // Each failure exits non-zero and names its step.
 
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +16,7 @@ import { LINUX_UPDATE_FILE } from './build-config.ts'
 import {
   appImagePlace,
   checkNoPodDocs,
+  checkReleaseFolders,
   checkWorkflowCopy,
   endAppImage,
   finishProof,
@@ -32,7 +33,7 @@ import {
   waitForHealth,
   withInstallLock,
 } from './install-check.ts'
-import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkUpdateFile, pickAppImage, pickInstaller, runTag, tagArgsFromEnv } from './release-rules.ts'
+import { checkAppImageSize, checkNoTestFeed, checkNoTestHooks, checkSize, checkStaticRuntime, checkUpdateFile, pickAppImage, pickInstaller, runTag, tagArgsFromEnv } from './release-rules.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** The built workflow the packaged copy must match, `.gitkeep` files and empty folders included. */
@@ -94,6 +95,19 @@ async function installAndStart(installer: string): Promise<void> {
   console.log(proofLastLine(diff ?? []))
 }
 
+/** More than either runtime's size: about 190 KB and 945 KB. The app's own bytes after it are compressed. */
+const RUNTIME_BYTES = 1024 * 1024
+
+function readHead(file: string, bytes: number): Uint8Array {
+  const fd = openSync(file, 'r')
+  try {
+    const head = Buffer.alloc(bytes)
+    return head.subarray(0, readSync(fd, head, 0, bytes, 0))
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /** Unpacks the AppImage and reads it, then starts it with temp folders, waits for health, and ends it. */
 async function startAppImage(file: string): Promise<void> {
   const place = appImagePlace(await step('port', () => freePort(Number(process.env.OPENAFLOW_PROOF_PORT ?? 0))))
@@ -101,6 +115,7 @@ async function startAppImage(file: string): Promise<void> {
   let pid: number | undefined
   let left: number[] = []
   try {
+    await step('runtime', () => checkStaticRuntime(readHead(file, RUNTIME_BYTES)))
     const resources = await step('unpack', () => unpackAppImage(file, place))
     const mainCjs = () => extractFile(join(resources, 'app.asar'), join('dist', 'main.cjs')).toString('utf8')
     await step('test feed', () => checkNoTestFeed(mainCjs()))
@@ -113,6 +128,7 @@ async function startAppImage(file: string): Promise<void> {
     await step('workflow copy', () => checkWorkflowCopy(resources, WORKFLOW_DIST))
     pid = (await step('launch', () => launchAppImage(file, place))).pid
     await step('health', () => waitForHealth(place, HEALTH_MS))
+    await step('folders', () => checkReleaseFolders(place.env.XDG_CONFIG_HOME!))
   } catch (err) {
     failure = err
   } finally {
