@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import { extractFile } from '@electron/asar'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
 import { writeAppSession } from '@openaflow/model/testing'
-import { projectDirName, stopOwned, tempToken } from '@openaflow/server/testing'
+import { stopOwned, tempToken } from '@openaflow/server/testing'
 import { EXE_NAME } from '../../scripts/build-config.ts'
 import { finishProof, launch, machineState, proofLastLine, proofPlace, refuseRealInstall, silentInstall, stateDiff, waitForHealth, withInstallLock, type MachineState, type ProofPlace } from '../../scripts/install-check.ts'
 import { APP_ID } from '../../src/app/shell-config.ts'
@@ -23,7 +23,6 @@ const DESKTOP = join(here, '..', '..')
 const ROOT = join(DESKTOP, '..', '..')
 /** The mock repo to copy. Its path is local to the maintainer's machine, so it comes from the env. */
 const MOCK = process.env.OPENAFLOW_MOCK_REPO ?? ''
-const FAKE = join(DESKTOP, '..', 'server', 'test', 'fake-claude.mjs')
 const SYS32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
 const POWERSHELL = join(SYS32, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
@@ -106,9 +105,6 @@ function startFeed(folder: string) {
   }
 }
 
-const planDoc = ['# Plan: alpha', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', '| two | goal | planned | — |', ''].join('\n')
-const sprintDoc = ['# Sprint: one', '', '_From plan: pod-docs/plans/alpha.md · Slug: one · Status: active · Generated: 2026-11-01_', '', '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', '|---|---|---|---|---|---|---|---|', '| 1 | A1 | a | one-A1 | merged | done | high | — |', ''].join('\n')
-
 describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && process.platform === 'win32')('the update proof', () => {
   let freeLock: () => void = () => {}
   let lockDone: Promise<void> = Promise.resolve()
@@ -118,12 +114,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   let feed: ReturnType<typeof startFeed> | undefined
   let builds: string
   let repo: string
-  let pidsFile: string
   let finished = false
   let appPid = 0
   let appOutput: () => string = () => ''
   let oldApps: number[] = []
-  let fake = 0
   let configBefore = ''
   let toolPathsBefore = ''
   let runBefore: string | null = null
@@ -131,7 +125,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   const base = () => `http://127.0.0.1:${place.port}`
   const exe = () => join(place.installDir, EXE_NAME)
   const configDir = () => place.env.OPENAFLOW_CONFIG_DIR!
-  const fakePids = () => (pidsFile && existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
   const board = <T,>() => installedBoard<T>(DEVTOOLS_PORT, base())
   const post = (path: string, body: unknown) => installedPost(DEVTOOLS_PORT, base(), path, body)
   // Windows keeps four parts: 0.1.0.0.
@@ -160,8 +153,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   }
 
   /**
-   * A recorded process is the proof's only while its command line holds the temp root's name: the fakes run from its
-   * `bin`, and the app from its `install`. The user's installed app holds no part of it.
+   * A recorded process is the proof's only while its command line holds the temp root's name: the app runs from its
+   * `install`. The user's installed app holds no part of it.
    */
   const token = () => tempToken(place.root)
 
@@ -172,50 +165,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
     appPid = 0
   }
 
-  const stopFakes = async () => {
-    const pids = fakePids()
-    if (pids.length > 0) await stopOwned(pids, token(), { ms: 60_000 })
-  }
-
-  /** A copy of the mock repo with one more plan, whose sprint stopped with an ended engineer, quiet for two hours. */
+  /** A copy of the mock repo, and files that exist, so all three tools read found. */
   const writeFixture = () => {
     repo = join(place.root, 'repos', 'mock-copy')
     cpSync(MOCK, repo, { recursive: true, filter: (from) => !from.endsWith('.board') })
-    writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), planDoc)
-    writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprintDoc)
-
-    const project = join(place.env.OPENAFLOW_CLAUDE_DIR!, 'projects', projectDirName(repo))
-    const sub = join(project, 'sess-1', 'subagents')
-    mkdirSync(sub, { recursive: true })
-    const old = new Date(Date.now() - 7_200_000)
-    const at = old.toISOString()
-    const mainFile = join(project, 'sess-1.jsonl')
-    writeFileSync(mainFile, JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'go' } }) + '\n')
-    const meta = join(sub, 'agent-eng1.meta.json')
-    writeFileSync(meta, JSON.stringify({ agentType: 'pod:engineer', description: 'Build A1' }))
-    const agent = join(sub, 'agent-eng1.jsonl')
-    writeFileSync(
-      agent,
-      [
-        { type: 'user', cwd: repo, timestamp: at, message: { role: 'user', content: '- **sprint slug:** one\n- **slice code:** A1\n- **branch name:** one-A1\n' } },
-        { type: 'assistant', cwd: repo, timestamp: at, message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'x.ts' } }] } },
-      ]
-        .map((l) => JSON.stringify(l))
-        .join('\n') + '\n',
-    )
-    for (const p of [mainFile, meta, agent, sub, join(project, 'sess-1')]) utimesSync(p, old, old)
-
-    // A shim whose node.exe sits beside it, so the fake is the shim's own process and never a real claude.
     const bin = join(place.root, 'bin')
     mkdirSync(bin)
-    copyFileSync(process.execPath, join(bin, 'node.exe'))
-    copyFileSync(FAKE, join(bin, 'fake-claude.mjs'))
-    writeFileSync(join(bin, 'claude.cmd'), ['@ECHO off', 'SET dp0=%~dp0', '"%dp0%\\fake-claude.mjs" %*', ''].join('\r\n'))
-    for (const name of ['git.exe', 'gh.exe']) writeFileSync(join(bin, name), '')
-    writeAppSession(configDir(), repo, ['alpha'])
+    for (const name of ['git.exe', 'gh.exe', 'claude.exe']) writeFileSync(join(bin, name), '')
+    writeAppSession(configDir(), repo, ['three-sprints'])
     writeFileSync(join(configDir(), 'tool-paths.json'), JSON.stringify({ git: join(bin, 'git.exe'), gh: join(bin, 'gh.exe') }))
-    pidsFile = join(place.root, 'fake-pids.txt')
-    Object.assign(place.env, { OPENAFLOW_CLAUDE_BIN: join(bin, 'claude.cmd'), FAKE_CLAUDE_MODE: 'wait:600000', FAKE_CLAUDE_PIDS: pidsFile })
+    place.env.OPENAFLOW_CLAUDE_BIN = join(bin, 'claude.exe')
   }
 
   beforeAll(async () => {
@@ -246,7 +205,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
 
   afterAll(async () => {
     try {
-      await stopFakes()
       await feed?.close()
       if (before && place && !finished) console.log(proofLastLine(await finishProof(place, before)))
     } finally {
@@ -341,7 +299,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   test(
     'older finds, asks, installs newer',
     async () => {
-      // The feed holds its answer until the app has a run and a login value to keep.
+      // The feed holds its answer until the app has a repo and a login value to keep.
       feed!.hold()
       // A DevTools port, so the proof's requests go through the page's preload, which adds the token.
       await startApp('restart', 1000, [devtoolsArg(DEVTOOLS_PORT)])
@@ -356,15 +314,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
       runBefore = (await machineState()).runValue
       expect(runBefore).toContain('--hidden')
 
-      // A real resume through the route, from the running older app.
-      await until('the session on the Board', async () =>
-        (await board<{ repos: { agents: { session: string }[] }[] }>()).repos.some((r) => r.agents.some((a) => a.session === 'sess-1')),
-      )
-      const now = await board<{ repos: { id: string }[] }>()
-      const res = await post('/api/actions/resume', { repoId: now.repos[0]!.id, run: 'alpha', reply: 'continue' })
-      expect(res.body).toMatchObject({ outcome: 'started' })
-      fake = fakePids()[0]!
-      expect(alive(fake)).toBe(true)
       appendFileSync(join(configDir(), 'keep-me.txt'), 'a file the update must leave\n')
 
       oldApps = (await machineState()).apps
@@ -393,12 +342,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
     RUN_MS + 120_000,
   )
 
-  test('an update never stops a run', async () => {
-    expect(fake).toBeGreaterThan(0)
-    expect(alive(fake)).toBe(true)
-    const listed = spawnSync(join(SYS32, 'tasklist.exe'), ['/FI', `PID eq ${fake}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
-    expect(listed.stdout.toLowerCase()).toContain('node.exe')
-
+  test('an update leaves no old app process', async () => {
     // No old app process stays, and the new one runs.
     const now = (await machineState()).apps
     expect(now.length).toBeGreaterThan(0)
@@ -437,7 +381,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_INSTALL === '1' && MOCK !== '' && proc
   test(
     'leaves nothing behind',
     async () => {
-      await stopFakes()
       await feed!.close()
       feed = undefined
       const diff = await finishProof(place, before!)

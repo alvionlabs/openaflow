@@ -1,5 +1,5 @@
-// The flags that load a set-up repo's bundled workflow in `claude`, for every run kind: a new hosted session, a hosted
-// Resume (session-command.ts), the `-p … --resume <id> continue` run (claude-runner.ts), and the settings preview.
+// The flags that load a set-up repo's bundled workflow in `claude`, in every command: a new hosted session, a hosted
+// Resume (session-command.ts), and the settings preview.
 //
 // `--add-dir` makes the workflow folder a working folder, so claude reads the workflow's own files with no prompt. It
 // also lets a session in `acceptEdits` mode edit them, and on Windows the per-user install folder is writable. So an
@@ -27,10 +27,9 @@ export function editDenyRule(dir: string, platform: NodeJS.Platform): string {
 
 /**
  * `--add-dir <dir> --disallowedTools <rule> --plugin-dir <dir>`. `deny: false` leaves the rule out (a path that can't
- * carry it); `quote` wraps each value (cmd.exe's line).
+ * carry it).
  */
-export function workflowFlags(dir: string, o: { platform: NodeJS.Platform; deny?: boolean; quote?: (w: string) => string }): string[] {
-  const q = o.quote ?? ((w: string) => w)
-  const deny = o.deny === false ? [] : ['--disallowedTools', q(editDenyRule(dir, o.platform))]
-  return ['--add-dir', q(dir), ...deny, '--plugin-dir', q(dir)]
+export function workflowFlags(dir: string, o: { platform: NodeJS.Platform; deny?: boolean }): string[] {
+  const deny = o.deny === false ? [] : ['--disallowedTools', editDenyRule(dir, o.platform)]
+  return ['--add-dir', dir, ...deny, '--plugin-dir', dir]
 }

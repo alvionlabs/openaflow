@@ -163,7 +163,7 @@ describe('parentChannel', () => {
     expect(seen).toEqual([{ type: 'openaflow:terminal', op: 'lost', ids: [] }])
     on.terminals!.send({ type: 'openaflow:terminal', op: 'list', req: 1 })
     expect(f.posted).toEqual([{ type: 'openaflow:terminal', op: 'list', req: 1 }])
-    // A resumed `claude -p` inherits OPENAFLOW_TERMINALS but has no parentPort: Node IPC or none gives no channel.
+    // A child process inherits OPENAFLOW_TERMINALS but has no parentPort: Node IPC or none gives no channel.
     expect(linkParent({ env: { OPENAFLOW_TERMINALS: '1' }, stops: createStopPath(), proc: fakeIpc().proc }).terminals).toBeUndefined()
     expect(linkParent({ env: { OPENAFLOW_TERMINALS: '1' }, stops: createStopPath(), proc: {} }).terminals).toBeUndefined()
     // Without the value, or with another one, no channel.

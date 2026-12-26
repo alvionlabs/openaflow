@@ -1,10 +1,9 @@
-import { autoWillSend, type BoardRepo, type HostedSession, type NewActionEntry } from '@openaflow/model'
+import { autoWillSend } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { M, MERGED, MIN, NOW, PATH, planAlpha, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
+import { MERGED, MIN, NOW, PATH, planAlpha, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSendPath, type SendPath, type SendPathDeps } from '../sessions/send-path.ts'
-import type { StartResult } from '../sessions/claude-runner.ts'
 import { createAutoContinueStore } from './auto-continue-store.ts'
-import { AUTO_TICK_MS, createAutoContinue, runResume, type AutoContinue, type AutoContinueDeps } from './auto-continue.ts'
+import { AUTO_TICK_MS, createAutoContinue, type AutoContinue, type AutoContinueDeps } from './auto-continue.ts'
 
 let w: SendWorld
 let path: SendPath
@@ -247,47 +246,5 @@ describe('automatic check', () => {
     await quiet()
     expect(errors.map((e) => (e as Error).message)).toEqual(['owner failed'])
     expect(w.host.writes).toEqual([])
-  })
-})
-
-// The old `/resume` route's start, until that route goes.
-describe('runResume', () => {
-  /** A fake runner: records each start. No real claude, ever. */
-  function fakeRunner() {
-    const starts: unknown[] = []
-    const start = async (r: unknown): Promise<StartResult> => (starts.push(r), { outcome: 'started' })
-    return { starts, start, isRunning: () => false }
-  }
-
-  test('with no resolver it refuses a set-up repo', async () => {
-    const runner = fakeRunner()
-    const repo = planAlpha()
-    const result = await runResume({ runner, log: { append: async () => true } }, { repo: { ...repo, model: { ...repo.model, openaflow: true } }, run: 'alpha', session: 'sess-1', word: 'go', auto: false })
-    expect(result).toEqual({ outcome: 'failed', message: 'workflow missing', logged: true })
-    expect(runner.starts).toEqual([])
-  })
-
-  test('refuses a hosted session', async () => {
-    const hostedIn = (state: HostedSession['state']): BoardRepo => ({
-      ...planAlpha(),
-      hosted: [{ marker: M, sessionId: S, liveSession: 'sess-new', sessions: [S, 'sess-new'], skill: 'plan', startedAt: NOW, state, hooked: true, prompted: true }],
-    })
-    for (const state of ['starting', 'live', 'ended', 'stopped'] as const) {
-      for (const word of ['continue', 'go'] as const) {
-        const runner = fakeRunner()
-        const logged: NewActionEntry[] = []
-        const log = { append: async (e: NewActionEntry) => (logged.push(e), true) }
-        const label = `${state} ${word}`
-        // The run's agent writes under the id the session got after /clear.
-        const result = await runResume({ runner, log }, { repo: hostedIn(state), run: 'alpha', session: 'sess-new', word, auto: false })
-        expect(result, label).toEqual({ outcome: 'failed', message: 'hosted session', logged: true })
-        expect(runner.starts, label).toEqual([])
-        expect(logged, label).toEqual([{ action: 'resume', repoId: 'id-r', repo: 'r', target: `alpha · ${word}`, result: 'failed', message: 'hosted session', reply: word, auto: false }])
-      }
-    }
-    // A session the app doesn't host, beside a hosted one in the same repo, still starts.
-    const runner = fakeRunner()
-    expect(await runResume({ runner, log: { append: async () => true } }, { repo: hostedIn('live'), run: 'alpha', session: 'sess-1', word: 'continue', auto: false })).toEqual({ outcome: 'started', logged: true })
-    expect(runner.starts).toHaveLength(1)
   })
 })

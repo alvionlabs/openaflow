@@ -1,7 +1,7 @@
 // `app.quit()` is the one way to quit. The first `before-quit` holds the quit until the server and the terminal host
 // have both stopped; their stops run together. With a live hosted session, the quit first asks, and a confirm ends
-// every session (the roster's `endAll`) before the stops. Nothing here ends a resumed `claude -p` run: the roster holds
-// hosted sessions only. The rules are in pod-docs/sprints/session-life.md (§8). No `electron` import: quit-main.ts
+// every session (the roster's `endAll`) before the stops. Nothing here ends a `claude` from
+// another terminal: the roster holds hosted sessions only. The rules are in pod-docs/sprints/session-life.md (§8). No `electron` import: quit-main.ts
 // shows the dialog.
 
 /** Main → every window: `{ count }`, the sessions a confirmed quit ends. */
