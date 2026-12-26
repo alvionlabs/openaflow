@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { withAppRuns } from '../test/load-fixture.ts'
-import type { BoardRepo, PrStatus } from './board.ts'
+import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
+import type { BoardRepo, PrStatus, SessionTurn } from './board.ts'
+import { nextStepItems } from './next-steps.ts'
 import { buildPipeline, type Pipeline } from './pipeline.ts'
 import { runReplies } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -152,6 +153,39 @@ describe('autopilot run, a PENDING note', () => {
     expect(step(build(r), 'one/wave-1')).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'live', detail: 'PR #9 · autopilot merges' })
     expect(waitingPrs(r, NOW)).toEqual([])
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]?.state).toBe('running')
+  })
+})
+
+describe('autopilot run, its session stopped', () => {
+  const at = NOW - 5 * 60_000
+  const door = `- \`[2026-10-25 · PENDING · orchestrator → human · plan: alpha · sprint: one]\` one-way door in PR #9 — drops the old table, undo: restore the dump **Resolution:** pending`
+  const live = (turn: SessionTurn, state: PrStatus['state'] = 'open', queue: string[] = []) =>
+    withAppSession({ ...repo({ sprintMarker: MARKER, queue }, [{ number: 9, state, checks: 'pass', checkedAt: NOW }]), hosted: undefined }, 'alpha', { sessionId: 's', turn })
+  const run = (r: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]!
+  const card = (r: BoardRepo) => nextStepItems(run(r), r, NOW)!.card
+
+  it('a stopped autopilot hands its PR over', () => {
+    for (const why of ['done', 'error', 'interrupted'] as const) {
+      const r = live({ state: 'ended', why, at }, 'open', [door])
+      expect(waitingPrs(r, NOW), why).toEqual([{ kind: 'wave', number: 9, run: 'alpha', sprint: 'one', wave: 1 }])
+      expect(step(build(r), 'one/wave-1'), why).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · autopilot stopped', merge: { number: 9 } })
+      expect(run(r).state, why).toBe('needs-you')
+      expect(card(r), why).toMatchObject({ key: 'pr:9', action: { kind: 'merge', number: 9 }, warnings: ['One-way door: drops the old table, undo: restore the dump.'] })
+    }
+    // While it works or asks, and in the 60 s after a turn that ended normally, the PR is pod's.
+    for (const turn of [{ state: 'working', at }, { state: 'asks', at }, { state: 'ended', why: 'done', at: NOW - 59_999 }] as const) {
+      const r = live(turn, 'open', [door])
+      expect(waitingPrs(r, NOW), turn.state).toEqual([])
+      expect(step(build(r), 'one/wave-1')?.detail, turn.state).toBe('PR #9 · autopilot merges')
+    }
+  })
+
+  it('merged while stopped', () => {
+    const r = live({ state: 'ended', why: 'done', at }, 'merged')
+    expect(run(r).state).toBe('needs-you')
+    expect(card(r)).toMatchObject({ key: 'reply:alpha', title: 'Send continue', detail: 'Open the terminal and type `continue`.' })
+    // Pod went on: nothing to say.
+    expect(runReplies(live({ state: 'working', at }, 'merged'), 'alpha', NOW)).toEqual([])
   })
 })
 

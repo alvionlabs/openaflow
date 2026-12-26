@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
@@ -244,7 +244,14 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   // A live session can't be dismissed.
   expect(await post(h, 'dismiss-session', { repoId, marker })).toEqual({ status: 409, body: { error: 'session is live' } })
 
-  // No `-p` send to a hosted session: a run joins it, and neither the reply route nor the automatic check sends.
+  // No `-p` send to a hosted session: a run joins it, and neither the reply route nor the automatic check sends. Its turn
+  // stopped on an API error, which reads stopped at once: a working session has no reply to refuse.
+  const stop = { hook_event_name: 'StopFailure', session_id: sessionId, error: 'rate_limit' }
+  appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: stop }) + '\n')
+  await until('the turn stopped', async () => {
+    const turn = (await hosted(h, w, marker))?.turn
+    return turn?.state === 'ended' && turn.why === 'error'
+  }, 15_000, h, w)
   joinToRun(w, sessionId)
   await until('plan alpha on the Board', async () => ((await repoOf(h, w))?.agents ?? []).some((a) => a.session === sessionId), 30_000, h, w)
   expect(await post(h, 'resume', { repoId, run: 'alpha', reply: 'continue' })).toEqual({ status: 409, body: { error: 'hosted session' } })

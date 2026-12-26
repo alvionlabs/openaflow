@@ -11,8 +11,8 @@ export {
   AT_WORK_DETAIL,
   BLOCKED_DETAIL,
   canOpenNewSession,
-  HOSTED_STOPPED,
   hostedResumable,
+  hostedStopped,
   NOTHING_TITLE,
   PENDING_DETAIL,
   PLAN_DONE_DETAIL,
@@ -79,7 +79,7 @@ export function cardTerminal(card: NextItem, terminals: boolean): CardTerminal {
 }
 
 /**
- * A hosted row in the Waiting tab's rest list (a hosted reply, or the waiting card): its words and Open terminal, or the
+ * A hosted row in the Waiting tab's rest list (a hosted reply, or the waiting or stop card): its words and Open terminal, or the
  * desktop note in the browser. Defined means the row draws no reply panel, so no Copy and no Run it yourself. Any other
  * row: undefined.
  */

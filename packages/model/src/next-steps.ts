@@ -6,7 +6,9 @@
 // listed but never takes a run's card (a repo row keeps a real stop as its card).
 // Hosted sessions (terminal-tab N1): a repo row with no open session gets the start card (the New session form);
 // a row whose shown session waits for you gets the waiting card (Open terminal), ranked as a pending entry pod goes on
-// without, so it raises no toast and no urgent banner; a repo row whose shown session is starting or live gets the
+// without, so it raises no toast and no urgent banner. Its session asking you something gives the same card, above all but a
+// BLOCKED. A run whose session stopped (`runTurn`) gets the stop card (Open terminal) when nothing else says how to go on,
+// in the reply tier, so it raises both; a repo row whose shown session is starting or live gets the
 // running card (Open terminal), in the nothing tier as the start card; a hosted run's reply says to type the word in the terminal.
 // Words only: the page adds its chips (web's next-step.ts).
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
@@ -14,16 +16,18 @@
 
 import type { BoardRepo, HostedSession } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { oneOffKind } from './fix-runs.ts'
+import { fixPr, oneOffKind } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { isAppRun, rowSessions, sessionView, shownSession } from './hosted.ts'
-import { holdsRun, reviewStillFails, stopsRun } from './pipeline.ts'
+import { finalMerged, holdsRun, isAutopilot, isHalted, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
+import { runReplies, type ReplySignal } from './replies.ts'
 import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
+import { runTurn } from './run-turn.ts'
 import { unsupportedCase, type RunSummary } from './runs.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -151,11 +155,11 @@ export type NextAction =
   | { kind: 'reply'; panel: ReplyPanelView }
   /** The start card: the New session form for this repo. */
   | { kind: 'new-session'; repoId: string }
-  /** The waiting and running cards: Open terminal on this row's Terminal tab. */
+  /** The waiting, stop, and running cards: Open terminal on this row's Terminal tab. */
   | { kind: 'open-terminal' }
   | { kind: 'none' }
 export type NextStepItem = {
-  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`; a repeated line gets `#2`, `#3`. */
+  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`; a repeated line gets `#2`, `#3`. */
   key: string
   tier: 'blocked' | 'merge' | 'reply' | 'pending' | 'info' | 'nothing'
   status: NextStatus
@@ -183,17 +187,36 @@ export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 export const NOTHING_TITLE = 'Nothing to do'
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
 export const PENDING_DETAIL = 'pod goes on with the value in use until you answer.'
-/** A plan-complete entry that holds nothing right now: an engineer works past it (`holdsRun`). */
-export const AT_WORK_DETAIL = 'An engineer is at work on this run. Answer when you can.'
+/** A plan-complete entry that holds nothing right now: pod works past it (`holdsRun`). */
+export const AT_WORK_DETAIL = 'Pod is at work on this run. Answer when you can.'
 
 export const START_TITLE = 'No active plan'
 export const START_DETAIL = `${ONLY_APP_RUNS} Pick what to start, then describe it.`
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
 export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
-export const HOSTED_STOPPED = "This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before."
+/** The waiting card while Claude asks a question or for permission, or shows a plan to approve. */
+export const ASKS_DETAIL = 'It has a question, a permission request, or a plan for you. The app never answers for you.'
+
+// The stop card: a run whose session stopped, with nothing else on the board that says how to go on.
+export const SESSION_ENDED_TITLE = "This run's Claude session has ended"
+export const ERROR_TITLE = 'Claude stopped on an API error'
+export const INTERRUPTED_TITLE = 'Claude was interrupted'
+export const LIMIT_TITLE = 'Autopilot stopped at its limit'
+export const READ_TERMINAL = 'Open the terminal and read its last message.'
+/** What to type in a terminal that is still open. */
+export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
+const resumeThenType = (word: string) => `Resume it in the Terminal tab, then type \`${word}\`.`
+/** The pod command that goes on with a plan, in its open session or a new one. */
+const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot' : 'code'} ${plan.slug}`
+/** Resume doesn't work: a plan goes on in a new session, because pod reads its place from the docs. */
+const cannotResume = (plan: PlanModel | undefined) =>
+  `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, start a New session with \`${planCommand(plan)}\`.` : ''}`
+
+/** A run's reply when its terminal has stopped and Resume doesn't work. */
+export const hostedStopped = (plan: PlanModel | undefined): string => `This run's terminal has stopped. ${cannotResume(plan)}`
 /** The same, when Resume works: `word` is what to type once the session is back. */
-export const hostedResumable = (word: string): string => `This run's terminal has stopped. Resume it in the Terminal tab, then type \`${word}\`.`
+export const hostedResumable = (word: string): string => `This run's terminal has stopped. ${resumeThenType(word)}`
 
 /** The plan-complete hand-back as the card, with a report to read. */
 export const PLAN_DONE_TITLE = 'The plan is done'
@@ -267,13 +290,14 @@ function prWarnings(repo: BoardRepo, n: number): string[] {
   return [...new Set(doors), ...(failed ? [CHECK_FAILED] : [])]
 }
 
-function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined): NextStepItem {
+/** While pod works on past the hand-back, the final PR can still be merged, and the item says what the run says: running. */
+function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run: RunSummary): NextStepItem {
   const fails = pr.kind === 'final' && plan !== undefined && reviewStillFails(repo, plan)
   const warnings = [...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
     key: `pr:${pr.number}`,
     tier: 'merge',
-    status: 'needs-you',
+    status: run.state === 'running' ? 'running' : 'needs-you',
     title: `Merge PR #${pr.number}`,
     detail: prDetail(pr),
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -291,12 +315,12 @@ function doorWaits(repo: BoardRepo, e: QueueItem): boolean {
 }
 
 /** One item for the whole panel, worded by its first sendable row, else its first row. A hosted run's says to type it in the terminal. */
-function replyItem(panel: ReplyPanelView): NextStepItem | undefined {
+function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined): NextStepItem | undefined {
   const row = panel.rows.find((r) => r.send !== undefined) ?? panel.rows[0]
   if (!row) return undefined
   if (panel.hosted) {
     const { word, stopped, resumable } = panel.hosted
-    const detail = stopped ? (resumable ? hostedResumable(word) : HOSTED_STOPPED) : `Open the terminal and type \`${word}\`.`
+    const detail = stopped ? (resumable ? hostedResumable(word) : hostedStopped(plan)) : typeInTerminal(word)
     return { key: `reply:${panel.target.run}`, tier: 'reply', status: 'needs-you', title: `Send ${word}`, detail, action: { kind: 'reply', panel } }
   }
   return {
@@ -323,9 +347,44 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
   status: run.state === 'blocked' ? 'blocked' : 'needs-you',
   goesOn: true,
   title: WAITING_TITLE,
-  detail: WAITING_DETAIL,
+  detail: s.turn?.state === 'asks' ? ASKS_DETAIL : WAITING_DETAIL,
   action: { kind: 'open-terminal' },
 })
+
+/** The replies of a stop that your merge answered: pod hasn't gone on since. */
+const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-merged', 'final-merged', 'fix-merged'])
+
+/**
+ * The stop card of a run whose session stopped (`runTurn`) before the run finished: why it stopped, and what to type.
+ * None when something else says how to go on: `held` (a BLOCKED, a plan-complete entry, or a PR handed back), a PR that
+ * merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a normal end that none of these
+ * explains is its safety limit, because pod writes nothing at one. The key names one stop, so it raises one toast.
+ */
+function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, now: number): NextStepItem | undefined {
+  if (run.plan === undefined || held) return undefined
+  const turn = runTurn(repo, run.plan, now)
+  if (turn?.state !== 'stopped') return undefined
+  if (plan ? finalMerged(repo, plan) : fixPr(repo, run.plan)?.state === 'merged') return undefined
+  const replies = runReplies(repo, run.plan, now)
+  if (replies.some((r) => MERGED_SIGNALS.has(r.signal))) return undefined
+  const autopilot = plan !== undefined && isAutopilot(plan)
+  const card = (title: string, detail: string): NextStepItem => ({
+    key: `stop:${turn.session.marker}:${turn.session.turn?.at ?? 0}`,
+    tier: 'reply',
+    status: runStatus(run),
+    title,
+    detail,
+    action: { kind: 'open-terminal' },
+  })
+  if (turn.why === 'session-ended') {
+    const word = autopilot ? planCommand(plan) : (replies[0]?.reply ?? 'continue')
+    return card(SESSION_ENDED_TITLE, turn.session.resume === 'ok' ? resumeThenType(word) : cannotResume(plan))
+  }
+  if (turn.why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
+  if (turn.why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
+  if (autopilot) return card(LIMIT_TITLE, typeInTerminal(planCommand(plan)))
+  return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
+}
 
 /**
  * A repo New session can open in (the start card and the ⋯ menu): one the app reads. A repo without `.openaflow/` gets
@@ -395,15 +454,24 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   const repoRow = run.plan === undefined
   const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || (repoRow && stops[i])) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
-  if (run.plan !== undefined) items.push(...waitingPrs(repo, now).filter((pr) => pr.run === run.plan).map((pr) => prItem(pr, repo, plan)))
-  const panel = replyPanel(run, repo, now)
-  const reply = panel && replyItem(panel)
+  const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
+  items.push(...prs.map((pr) => prItem(pr, repo, plan, run)))
+  const held = prs.length > 0 || (plan !== undefined && isHalted(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line))
+  const stop = stopItem(repo, run, plan, held, now)
+  const panel = stop ? undefined : replyPanel(run, repo, now)
+  const reply = stop ?? (panel && replyItem(panel, plan))
   if (reply) items.push(reply)
   const shown = shownSession(rowSessions(repo, run.plan, now))
-  if (shown && sessionView(shown, now) === 'waiting') items.push(waitingItem(shown, run))
+  const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
+  // Any session of the run that asks, not only the shown one; and one that works leaves nothing to wait for.
+  const waits = turn?.state === 'asks' ? turn.session : turn?.state !== 'working' && shown && sessionView(shown, now) === 'waiting' ? shown : undefined
+  const waiting = waits && waitingItem(waits, run)
+  if (waiting) items.push(waiting)
   // A stable sort: list order holds within a tier, and within a kind in the pending tier.
   const sorted = items.sort(byTier)
-  const first = sorted.find((i) => !offCard.has(i.key))
+  const head = sorted.find((i) => !offCard.has(i.key))
+  // Claude's question holds everything but a BLOCKED, so it is the card, before a PR or a note.
+  const first = waiting && waits?.turn?.state === 'asks' && head?.tier !== 'blocked' ? waiting : head
   // The last plan-complete entry of the plan is its hand-back.
   const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && planComplete(e)?.slug === plan.slug)
   const done = (card: NextStepItem): NextStepItems['card'] => (plan && handBack !== undefined && handBack >= 0 ? withReport(card, run, repo, plan, keys[handBack]!) : card)

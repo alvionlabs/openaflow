@@ -24,6 +24,7 @@ import {
   type StepState,
 } from './pipeline.ts'
 import type { PlanModel } from './run-model.ts'
+import { isRunStopped } from './run-turn.ts'
 
 export type FlowColumnKey = 'think' | 'you' | 'check' | 'ship'
 /** What a reader finds. `merge` is never set here: the Next step card owns Merge. */
@@ -67,7 +68,8 @@ const researchersOf = (ctx: FlowCtx): AgentRun[] => ctx.repo.agents.filter((a) =
 function readResearch(ctx: FlowCtx): FlowReading {
   const reports = new Set(ctx.repo.model.research ?? [])
   const links = ctx.plan.researchLinks ?? []
-  const agents = researchersOf(ctx).map((a) => ({ a, live: isRunning(a, ctx.now) }))
+  const stopped = isRunStopped(ctx.repo, ctx.plan.slug, ctx.now)
+  const agents = researchersOf(ctx).map((a) => ({ a, live: !stopped && isRunning(a, ctx.now) }))
   const { minutes } = spend(agents, ctx.now)
   const who = (soFar: boolean) => `${plural(agents.length, 'researcher')}${minutes === undefined ? '' : ` · ${minutes} min${soFar ? ' so far' : ''}`}`
   if (reports.has(ctx.plan.slug) || links.some((l) => reports.has(l))) return { state: 'done', detail: agents.length > 0 ? who(false) : 'report' }

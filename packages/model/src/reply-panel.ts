@@ -5,6 +5,7 @@ import { sendableReply } from './auto-continue.ts'
 import type { BoardRepo } from './board.ts'
 import { rowSessions, sessionView, shownSession } from './hosted.ts'
 import { replySession, runReplies, type ReplyWord } from './replies.ts'
+import { runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
 
 export const NO_SESSION = 'No pod session found for this run. Paste it in the chat that runs it.'
@@ -76,8 +77,10 @@ export function replyPanel(run: RunSummary | undefined, repo: BoardRepo | undefi
   })
   const target = { repoId: repo.id, run: plan }
   const holder = s && (repo.hosted ?? []).find((h) => h.sessions.includes(s.id))
-  if (holder) {
-    const hosting = shownSession(rowSessions(repo, plan, now)) ?? holder
+  const shown = shownSession(rowSessions(repo, plan, now))
+  // No agent yet, but the run's own session stopped in the app's terminal: that is the chat.
+  const hosting = holder ? (shown ?? holder) : !s && runTurn(repo, plan, now) ? shown : undefined
+  if (hosting) {
     const view = sessionView(hosting, now)
     const stopped = view === 'ended' || view === 'stopped'
     const word = (rows.find((r) => r.send !== undefined) ?? rows[0]!).word

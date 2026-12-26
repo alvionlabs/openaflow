@@ -114,7 +114,11 @@ const parseLine = (line: string): Line | undefined => {
 const ASKING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const MAIN = ''
 
-/** The turn after one session's lines, in time order: the newest line that says something wins. */
+/**
+ * The turn after one session's lines, in time order: the newest line that says something wins. `at` is the newest line's
+ * time while the turn is open. Once it ended, `at` stays the end's own time until a line changes the state, because it
+ * names that stop: a late line, or the same end again, is no new one.
+ */
 function readTurn(lines: readonly Line[]): SessionTurn | undefined {
   let at: number | undefined
   let ended: 'done' | 'error' | 'interrupted' | undefined = 'done'
@@ -124,25 +128,30 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
     ended = why
     asking.clear()
   }
-  for (const { event: e, agent = MAIN, workLeft } of lines) {
-    // Claude Code writes this note after a minute with no activity, so it is no activity itself.
-    if (e.event === 'Notification' && e.kind === 'idle_prompt') continue
-    at = e.at
-    // These name no agent, so they end no question.
-    if (e.event === 'Notification' || e.event === 'SessionEnd') continue
+  const apply = ({ event: e, agent = MAIN, workLeft }: Line) => {
+    // It names no agent, so it ends no question.
+    if (e.event === 'Notification') return
     // A compact can come in the middle of a turn.
-    if (e.event === 'SessionStart' && e.source === 'compact') continue
+    if (e.event === 'SessionStart' && e.source === 'compact') return
     asking.delete(agent)
     if (e.event === 'SessionStart') end('done')
     else if (e.event === 'UserPromptSubmit') ended = undefined
     else if (e.event === 'PermissionRequest' || e.event === 'PreToolUse') {
       ended = undefined
       if (e.event === 'PermissionRequest' || ASKING_TOOLS.has(e.tool ?? '')) asking.add(agent)
-    } else if (agent !== MAIN) continue // A subagent's end isn't the turn's.
+    } else if (agent !== MAIN) return // A subagent's end isn't the turn's.
     else if (e.event === 'Stop' && workLeft) ended = undefined
     else if (e.event === 'Stop') end('done')
     else if (e.event === 'StopFailure') end('error')
     else if (e.event === 'Interrupt') end('interrupted')
+  }
+  for (const line of lines) {
+    const { event: e } = line
+    // Claude Code writes this note after a minute with no activity, so it is no activity itself. Nor is the close.
+    if ((e.event === 'Notification' && e.kind === 'idle_prompt') || e.event === 'SessionEnd') continue
+    const before: typeof ended = ended
+    apply(line)
+    if (at === undefined || ended === undefined || ended !== before) at = e.at
   }
   if (at === undefined) return undefined
   if (asking.size > 0) return { state: 'asks', at }
