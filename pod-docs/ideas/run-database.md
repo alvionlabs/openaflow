@@ -56,6 +56,15 @@ Measured on 39 past pod sessions: 22,072 tool calls. At about 150 bytes per even
 
 The human agreed with these times on 2026-12-26. A **Delete history** button in Settings can come later.
 
+## Ready for a team later
+The human wants teammates to see each other's runs later, and wants to keep open that they continue each other's runs ([team-runs](team-runs.md)). Nothing of that is built now. These rules keep both possible:
+1. **Unique IDs.** A run and an event get an ID that is unique on every computer, not 1, 2, 3.
+2. **Origin.** Each event has the computer and the developer that it came from.
+3. **Add only.** An event is never changed. A correction is a new event. The clean-up after 30 days is the only delete.
+4. **The repo by its Git remote,** beside its local path. The path is different on each computer.
+5. **One owner at a time.** A run has one owner computer, and only that one changes its state. The owner is a field that an event can change, never part of the ID, so a handover stays possible.
+6. **A session belongs to a computer.** A run keeps a list of sessions, each with its computer, so a second computer can add its own.
+
 ## Which SQLite
 `node:sqlite`, which is built into Node, so there is no new dependency. Tested in Electron 45.2.1 (Node 24.22.1) on Linux: it works, and 100,000 inserts in one transaction took about 0.1 seconds. The Node 26 docs call it a release candidate, so one small module wraps it. Not tested: Windows, and the packaged app.
 
