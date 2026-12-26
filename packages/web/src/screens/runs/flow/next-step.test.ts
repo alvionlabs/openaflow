@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture } from '@openaflow/model/testing'
-import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, gateTitle, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { menuRepo } from '../sessions/new-session-flow.ts'
@@ -41,7 +41,7 @@ const T1_BLOCKED_2 = entry('BLOCKED', 'engineer → human', 'sprint: ladder · s
 const TO_ORCHESTRATOR = entry('BLOCKED', 'engineer → orchestrator', 'sprint: ladder · slice: T1', 'Tool missing.')
 const ANSWERED = `${entry('PENDING', 'engineer → human', 'sprint: ladder · slice: T1', 'Pick the step size.')} **Answer (human):** 50`
 const UNJOINED = entry('PENDING', 'orchestrator → human', '', 'Check the npm cache.')
-const HAND_BACK = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete: merge https://github.com/o/r/pull/80')
+const HAND_BACK = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`)
 
 const addQueue = (...lines: string[]): Edit => (f) => {
   f[QUEUE] = `${f[QUEUE]!.trimEnd()}\n${lines.join('\n')}\n`
@@ -325,11 +325,6 @@ describe('next step', () => {
     expect(s.card).toMatchObject({ key: entryKey(HALT), tier: 'blocked', status: 'blocked', action: { kind: 'answer', repoId: 'chess', line: HALT } })
     expect(order(s).slice(1)).toEqual(['merge pr:78', `pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`])
 
-    // Stopped by a PENDING gate (gate 6 withholds a PR for you): the plan's order puts the PR first, the halt after.
-    const GATE6 = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Gate 6: PR #78 is yours to merge.')
-    const gate = chess([t1Pushed, onlyQueue(GATE6)], { prs: [gh(78, 'open')] })
-    expect(order(steps(gate))).toEqual(['merge pr:78', `pending ${entryKey(GATE6)}`])
-
     // The halt answered: only the answered reply (a halted plan hides the rest), sendable once a session is safe.
     const answered = chess([t1Pushed, onlyQueue(`${HALT} **Answer (human):** rerun it`)], { prs: [gh(78, 'open')], agents: [engineer()] })
     expect(order(steps(answered))).toEqual(['merge pr:78', `reply reply:${PLAN}`, `info ${entryKey(`${HALT} **Answer (human):** rerun it`)}`])
@@ -461,10 +456,6 @@ describe('next step', () => {
     const plain = steps(chess([onlyQueue(T1_BLOCKED)])).card
     expect(plain.title).toBe("T1 can't reach the rates file.")
     expect(plain).not.toHaveProperty('kind')
-    // A gate halt keeps its sentence and has no kind.
-    const halt = steps(chess([onlyQueue(HALT)])).card
-    expect(halt.title).toBe('Autopilot stopped: a slice is blocked')
-    expect(halt).not.toHaveProperty('kind')
     // Merge, reply and nothing cards never carry a kind.
     const merge = steps(chess([manual, t1Pushed, onlyQueue()], { prs: [gh(78, 'open')] }))
     expect(merge.card.action.kind).toBe('merge')
@@ -491,58 +482,6 @@ describe('next step', () => {
       `pending ${entryKey(H1)}`,
     ])
     expect(twice.card.title).toBe("T1 can't reach the rates file.")
-  })
-})
-
-describe('gate titles', () => {
-  const URL = 'https://github.com/iamphduc/pod-trial/pull/9'
-  it('says each autopilot halt in a plain sentence', () => {
-    expect(gateTitle('gate 1 blocked-concern: T1 is blocked, the rates file is missing.')).toEqual({ title: 'Autopilot stopped: a slice is blocked' })
-    expect(gateTitle('gate 2 plan-review-fail: round 2 still fails')).toEqual({ title: 'Autopilot stopped: the final review still fails' })
-    expect(gateTitle(`gate 3 auto-merge-fail: wave PR ${URL} has no passing CI`)).toEqual({
-      title: "Autopilot stopped: wave PR #9 couldn't merge",
-      link: { text: 'PR #9', href: URL },
-    })
-    expect(gateTitle(`gate 3 auto-merge-fail: final PR ${URL} is behind`)).toEqual({
-      title: "Autopilot stopped: final PR #9 couldn't merge",
-      link: { text: 'PR #9', href: URL },
-    })
-    expect(gateTitle('gate 4 inter-wave-verify: the wave 2 check failed')).toEqual({ title: 'Autopilot stopped: the wave check failed' })
-    expect(gateTitle('gate 5 safety-bound: 6 hours')).toEqual({ title: 'Autopilot stopped: it hit a safety limit' })
-    expect(gateTitle(`gate 6 escalation-valve: ${URL} is mergeable`)).toEqual({
-      title: 'Autopilot held PR #9 for you to merge',
-      link: { text: 'PR #9', href: URL },
-    })
-    expect(gateTitle('gate 7 plan-complete: staging PR open')).toEqual({ title: 'Plan complete: review and merge the staging PR' })
-    // By name alone.
-    expect(gateTitle('safety-bound: 6 hours')).toEqual({ title: 'Autopilot stopped: it hit a safety limit' })
-  })
-
-  it('names a PR given as #N without a link, and leaves wave/final out when the entry says neither', () => {
-    expect(gateTitle('gate 3 auto-merge-fail: PR #78 has no passing CI')).toEqual({ title: "Autopilot stopped: PR #78 couldn't merge" })
-    expect(gateTitle('gate 6 escalation-valve: #12 waits')).toEqual({ title: 'Autopilot held PR #12 for you to merge' })
-  })
-
-  it('falls back to the cut text when the gate or its PR cannot be read', () => {
-    // Gates 3 and 6 need their PR.
-    expect(gateTitle('gate 3 auto-merge-fail: CI is red')).toBeUndefined()
-    expect(gateTitle('gate 6 escalation-valve: held')).toBeUndefined()
-    // Not a halt.
-    expect(gateTitle('Pick the step size.')).toBeUndefined()
-    expect(gateTitle('now: gate 3 later')).toBeUndefined()
-  })
-
-  it('the card uses the sentence for a gate entry; other entries keep their text', () => {
-    const halt = `- \`[2026-10-19 · BLOCKED · orchestrator → human · plan: ${PLAN}]\` gate 3 auto-merge-fail: wave PR ${URL} has no passing CI and more words that go on past the cut **Resolution:** pending`
-    const s = steps(chess([onlyQueue(halt)]))
-    expect(s.card.title).toBe("Autopilot stopped: wave PR #9 couldn't merge")
-    expect(s.card.titleLink).toEqual({ text: 'PR #9', href: URL })
-    // The full text stays on the entry, for the Waiting tab and the open Answer form.
-    expect(s.card.entry?.body).toContain('has no passing CI and more words')
-    // A non-gate entry keeps its own text and has no link.
-    const plain = steps(chess([onlyQueue(T1_BLOCKED)]))
-    expect(plain.card.title).toBe("T1 can't reach the rates file.")
-    expect(plain.card).not.toHaveProperty('titleLink')
   })
 })
 
@@ -824,7 +763,9 @@ describe('open report', () => {
   const withReport: Edit = (f) => {
     f[`pod-docs/reports/${PLAN}.html`] = ''
   }
-  const DONE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — read the report.`)
+  const DONE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`)
+  // The final PR merged and an engineer works on, so no Merge and no reply hides the hand-back.
+  const goneOn = { prs: [gh(80, 'merged')], agents: [engineer({ ended: false, lastAt: NOW })] }
   const noReport = ({ report: _report, ...card }: NextItem): NextItem => card
   const labels = (card: NextItem, terminals = true) => cardButtons(card, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}${b.small ? ' sm' : ''}`)
 
@@ -833,7 +774,7 @@ describe('open report', () => {
     const done = steps(chess([manual, withReport, onlyQueue(DONE, T1_BLOCKED)]))
     expect(done.card).toMatchObject({ tier: 'blocked', report: REPORT })
     expect(done.rest.filter((i) => 'report' in i)).toEqual([])
-    const handBack = steps(chess([manual, withReport, onlyQueue(DONE)])).card
+    const handBack = steps(chess([manual, withReport, onlyQueue(DONE)], goneOn)).card
     expect(handBack).toMatchObject({ title: 'The plan is done', detail: 'Read what it built.', report: REPORT, action: { kind: 'answer' } })
 
     // The hand-back card: Open report first, primary and small; Answer after it, small and not primary.
@@ -841,7 +782,7 @@ describe('open report', () => {
     expect(cardButtons(handBack, true)[0]).toMatchObject({ kind: 'report', href: REPORT })
     // Any other card: its own button stays primary, and Open report follows, small and not primary.
     expect(labels(done.card)).toEqual(['answer primary', 'report sm'])
-    const merge = steps(chess([manual, withReport, onlyQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete: merge https://github.com/o/r/pull/80'))], { prs: [gh(80, 'open')] })).card
+    const merge = steps(chess([manual, withReport, onlyQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`))], { prs: [gh(80, 'open')] })).card
     expect(merge).toMatchObject({ key: 'pr:80', report: REPORT })
     expect(labels(merge)).toEqual(['merge primary', 'report sm'])
     // Open terminal (the waiting card) in the desktop app; the browser shows its note, so Open report is alone.
@@ -849,10 +790,10 @@ describe('open report', () => {
     expect(labels(waiting)).toEqual(['open-terminal primary', 'report sm'])
     expect(labels(waiting, false)).toEqual(['report sm'])
     // A reply's own buttons are its panel's rows, and the calm card has none: Open report alone.
-    const reply = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: [engineer()] })).card
+    const reply = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { prs: [gh(80, 'merged')], agents: [engineer()] })).card
     expect(reply).toMatchObject({ tier: 'reply', report: REPORT })
     expect(labels(reply)).toEqual(['report sm'])
-    const calm = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: [engineer({ ended: false, lastAt: NOW })] })).card
+    const calm = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], goneOn)).card
     expect(calm).toMatchObject({ tier: 'nothing', report: REPORT })
     expect(labels(calm)).toEqual(['report sm'])
 
@@ -860,12 +801,13 @@ describe('open report', () => {
     // a reply's panel, then the link.
     const html = (repo: BoardRepo, card: NextItem) => renderToStaticMarkup(createElement(NextStepCard, { repo, run: runOf(repo), card }))
     const reportLink = (page: string) => elementsIn(page, 'a').find((l) => l.text === 'Open report')!
-    const handBackHtml = html(chess([manual, withReport, onlyQueue(DONE)]), handBack)
+    const handBackHtml = html(chess([manual, withReport, onlyQueue(DONE)], goneOn), handBack)
     // A link, not a button, with the document icon first; it is the one primary part on the hand-back card.
     expect(reportLink(handBackHtml).attrs['href']).toBe(REPORT)
     expect(reportLink(handBackHtml).html).toMatch(/^<svg[^>]*data-icon="inline-start"/)
     expect(primaryIn(handBackHtml)).toEqual(['Open report'])
-    expect(buttonsIn(handBackHtml).map((b) => b.name)).toEqual(['Answer'])
+    // Its PR merged, so Close is there too.
+    expect(buttonsIn(handBackHtml).map((b) => b.name)).toEqual(['Answer', 'Close'])
     expect(handBackHtml.indexOf('Open report')).toBeLessThan(handBackHtml.indexOf('>Answer<'))
     const mergeHtml = html(chess([manual, withReport], { prs: [gh(80, 'open')] }), merge)
     expect(reportLink(mergeHtml).attrs['href']).toBe(REPORT)
@@ -886,7 +828,7 @@ describe('open report', () => {
     const plain = steps(chess([manual, onlyQueue(DONE, T1_BLOCKED)])).card
     expect(plain).not.toHaveProperty('report')
     expect(labels(plain)).toEqual(['answer primary'])
-    expect(labels(steps(chess([manual, onlyQueue(DONE)])).card)).toEqual(['answer primary'])
+    expect(labels(steps(chess([manual, onlyQueue(DONE)], goneOn)).card)).toEqual(['answer primary'])
     expect(labels(noReport(merge))).toEqual(['merge primary'])
     expect(labels(noReport(waiting))).toEqual(['open-terminal primary'])
     expect(labels(noReport(reply))).toEqual([])

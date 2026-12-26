@@ -89,7 +89,7 @@ function readLook({ plan }: FlowCtx): FlowReading {
 
 /**
  * Left out with no staging branch. Waits until the final PR merges; then the staging branch's PR to
- * main (found by its head). An open one always counts and needs you: pod's gate 7 opens it, or reuses
+ * main (found by its head). An open one always counts and needs you: pod can reuse
  * one an earlier plan left open (so its number can be below the final PR's); `stagingPr` reads the same
  * rule for `waitingPrs`, so the Next step card offers its Merge. pod-staging is reused by every plan, so a
  * merged one counts as done only when gh's merge times show it merged after the final PR; a merged PR

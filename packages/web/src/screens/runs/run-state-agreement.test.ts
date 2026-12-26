@@ -21,13 +21,9 @@ const DEFAULT_ENTRY = tagged('PENDING', 'engineer → human', 'decision: the row
 const SOMEDAY = tagged('PENDING', 'reviewer → human', 'someday: cache the reply.')
 const UNTAGGED_NOW = entry('PENDING', 'engineer → human', '', 'now: two repos share one id, an unrelated PR.')
 
-const GATE5 = tagged('PENDING', 'orchestrator → human', 'gate 5 (safety-bound): hit the wave limit.')
-const GATE6 = tagged('PENDING', 'orchestrator → human', 'gate 6 (escalation-valve): the rule says hold it.')
-const GATE7 = tagged('PENDING', 'orchestrator → human', 'gate 7 (plan-complete): plan alpha is merged to staging.')
-const COMPLETE = tagged('PENDING', 'orchestrator → human', 'plan alpha complete — final PR https://github.com/o/r/pull/80, review pass.')
+const COMPLETE_WORDS = 'plan alpha complete — final PR https://github.com/o/r/pull/80, review pass, 0 open entries sorted in the hand-back'
+const COMPLETE = tagged('PENDING', 'orchestrator → human', COMPLETE_WORDS)
 const BLOCKED_TO_YOU = entry('BLOCKED', 'engineer → human', `plan: ${PLAN} · sprint: core · slice: P1`, 'P1 cannot reach the rates file.')
-const SLICE_ASK = entry('PENDING', 'engineer → human', `plan: ${PLAN} · sprint: core · slice: P1`, 'Needs your decision: which rates file?')
-const SLICE_WITH_DEFAULT = entry('PENDING', 'engineer → human', `plan: ${PLAN} · sprint: core · slice: P1`, 'decision: which rates file? Value in use: the old one.')
 
 type Row = [wave: number, code: string, pr: string, status: string]
 const WAVES: Row[] = [
@@ -123,7 +119,8 @@ const PUSHED: Row[] = [
   [2, 'Q1', '—', 'pending'],
 ]
 const ANSWERED_DECISION = `${DECISION} **Answer (human):** blue`
-const ANSWERED_ASK = `${SLICE_ASK} **Answer (human):** the new one`
+const ANSWERED_BLOCKED = `${BLOCKED_TO_YOU} **Answer (human):** the new one`
+const FINAL_MERGED = { prs: [gh(80, 'merged')] }
 
 describe('the views agree on what stops a run', () => {
   it('the bug: value-in-use decisions and an untagged now entry, engineer live, read running everywhere', () => {
@@ -142,22 +139,33 @@ describe('the views agree on what stops a run', () => {
     expect(v).toMatchObject(IDLE)
   })
 
-  it.each([
-    ['gate 5', GATE5],
-    ['gate 6', GATE6],
-  ])('a %s halt reads needs-you everywhere, beside a decision', (_n, halt) => {
-    expect(views(repoOf([DECISION, halt]))).toMatchObject(STOPPED)
-    // The same plan without the halt doesn't stop: only the halt made it.
-    expect(views(repoOf([DECISION]))).toMatchObject(IDLE)
-  })
-
-  it('a slice-naming ask with no default stops the run; the same ask with a default does not', () => {
-    expect(views(repoOf([SLICE_ASK]))).toMatchObject(STOPPED)
-    expect(views(repoOf([SLICE_WITH_DEFAULT]))).toMatchObject(IDLE)
-  })
-
-  it('a slice-naming ask with an engineer at work reads needs you in the flow, Log and board', () => {
-    expect(views(repoOf([SLICE_ASK], { agents: [engineer()] }))).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', next: 'Needs you', board: { you: 1 } })
+  it('only BLOCKED and plan complete stop a run', () => {
+    const slice = `plan: ${PLAN} · sprint: core · slice: P1`
+    const notes = [
+      tagged('PENDING', 'orchestrator → human', 'The paid sample run needs your go. Which title should we use?'),
+      ...['orchestrator', 'engineer', 'reviewer'].map((from) => tagged('PENDING', `${from} → human`, 'ask: which title?')),
+      entry('PENDING', 'engineer → human', slice, 'Needs your decision: which rates file?'),
+      entry('PENDING', 'orchestrator → human', slice, 'ask: which rates file?'),
+      tagged('PENDING', 'orchestrator → human', 'gate 5 (safety-bound): hit the wave limit.'),
+      tagged('PENDING', 'orchestrator → human', 'gate 7 (plan-complete): plan alpha is merged to staging.'),
+      tagged('PENDING', 'orchestrator → human', 'one-way door in PR #12 — drops the old table, undo: restore the dump'),
+      // Near pod's sentence, but another plan's, or with no final PR.
+      tagged('PENDING', 'orchestrator → human', COMPLETE_WORDS.replace('alpha', 'beta')),
+      tagged('PENDING', 'orchestrator → human', 'Plan complete. Please review the final PR https://github.com/o/r/pull/80.'),
+      tagged('PENDING', 'engineer → human', COMPLETE_WORDS),
+    ]
+    for (const note of notes) {
+      // DECISION holds the card or a row, so each note shows in the Waiting tab or on the card.
+      const live = views(repoOf([DECISION, note], { agents: [engineer()] }))
+      expect(live, note).toMatchObject(RUNNING)
+      expect(views(repoOf([DECISION, note])), note).toMatchObject(IDLE)
+      const listed = [live.steps.card, ...waitGroups(live.steps.rest).flatMap((g) => g.items)].find((i) => i.entry?.line === note.trim())
+      expect(listed?.action.kind, note).toBe('answer')
+    }
+    expect(views(repoOf([DECISION, BLOCKED_TO_YOU]))).toMatchObject(STOPPED)
+    for (const words of [COMPLETE_WORDS, COMPLETE_WORDS.replace('plan alpha complete', '**Plan `alpha` complete**')]) {
+      expect(views(repoOf([DECISION, tagged('PENDING', 'orchestrator → human', words)])), words).toMatchObject(STOPPED)
+    }
   })
 
   it('a BLOCKED to you reads needs-you, a BLOCKED between agents changes nothing', () => {
@@ -190,11 +198,8 @@ describe('the views agree on what stops a run', () => {
     expect(nextStatus(nextSteps(run, repo, NOW)!.card.status).label).toBe('Needs you')
   })
 
-  it.each([
-    ['gate 7', GATE7],
-    ['a plan-complete hand-back', COMPLETE],
-  ])('%s reads needs-you with every slice done', (_n, handBack) => {
-    const repo = repoOf([handBack], { claims: [CLAIM] }, [[1, 'P1', '#70', 'merged']], 'done')
+  it('a plan-complete hand-back reads needs-you with every slice done', () => {
+    const repo = repoOf([COMPLETE], { claims: [CLAIM] }, [[1, 'P1', '#70', 'merged']], 'done')
     const run = runOf(repo)
     expect(run.state).toBe('needs-you')
     expect(nextStatus(nextSteps(run, repo, NOW)!.card.status).label).toBe('Needs you')
@@ -219,10 +224,6 @@ describe('the views agree on what stops a run', () => {
     expect(v.next).toBe('Running')
     expect(v.title).toBe('the accent colour. Value in use: white.')
     expect(v.steps.card.detail).toBe('pod goes on with the value in use until you answer.')
-  })
-
-  it('a stopping PENDING on the card says the run is stopped, never that pod goes on', () => {
-    expect(views(repoOf([SLICE_ASK])).steps.card.detail).toBe('The run is stopped until you answer.')
   })
 })
 
@@ -251,12 +252,9 @@ describe('an untagged entry', () => {
   })
 
   const LOOSE_BLOCKED = entry('BLOCKED', 'orchestrator → human', '', 'gate 1 (blocked-concern): something is stuck.')
-  const LOOSE_GATE = entry('PENDING', 'orchestrator → human', '', 'gate 5 (safety-bound): hit the limit.')
 
-  it.each([
-    ['BLOCKED', LOOSE_BLOCKED],
-    ['halt gate', LOOSE_GATE],
-  ])('a real %s with no plan is only listed on a plan run, and its views keep reading the run', (_n, line) => {
+  it('a BLOCKED with no plan is only listed on a plan run, and its views keep reading the run', () => {
+    const line = LOOSE_BLOCKED
     const v = views(repoOf([line], { agents: [engineer()] }))
     expect(v).toMatchObject(RUNNING)
     expect(v.title).toBe('Nothing to do')
@@ -271,15 +269,13 @@ describe('an untagged entry', () => {
   }
 
   it('a repo row keeps it as its card', () => {
-    for (const line of [LOOSE_BLOCKED, LOOSE_GATE]) {
-      const { repo, row } = repoRow(line)
-      expect(row.plan).toBeUndefined()
-      expect(nextSteps(row, repo, NOW)!.card.entry?.line).toBe(line.trim())
-    }
+    const { repo, row } = repoRow(LOOSE_BLOCKED)
+    expect(row.plan).toBeUndefined()
+    expect(nextSteps(row, repo, NOW)!.card.entry?.line).toBe(LOOSE_BLOCKED.trim())
   })
 
-  it('a plan-less gate raises no banner from a repo row or a plan run', () => {
-    const { repo } = repoRow(LOOSE_GATE)
+  it('a note with no plan raises no banner from a repo row, nor a BLOCKED with none from a plan run', () => {
+    const { repo } = repoRow(UNTAGGED_NOW)
     const selected: BoardRepo = { ...repoOf([]), id: 'o', name: 'o', path: '/o' }
     const board = { generatedAt: NOW, gh: 'ok' as const, repos: [selected, repo] }
     const runs = listRuns(board, NOW)
@@ -305,129 +301,52 @@ describe('a stop reads first on the wave in progress', () => {
     ['an engineer quiet past ENGINEER_QUIET_MS', { agents: [quiet(ENGINEER_QUIET_MS)] }, undefined],
     ['an ended engineer', { agents: [engineer({ ended: true })] }, undefined],
     ['a pushed slice, its engineer ended', { agents: [engineer({ ended: true })] }, PUSHED],
-  ])('a PENDING gate with %s reads needs you in all six views', (_n, extra: Partial<BoardRepo>, rows: Row[] | undefined) => {
-    for (const gate of [GATE5, GATE6]) expect(views(repoOf([gate], extra, rows))).toMatchObject(STOPPED)
+  ])('a plan-complete entry with %s reads needs you in all six views', (_n, extra: Partial<BoardRepo>, rows: Row[] | undefined) => {
+    expect(views(repoOf([COMPLETE], extra, rows))).toMatchObject(STOPPED)
   })
 })
 
-describe('an engineer at work under a PENDING gate', () => {
+describe('an engineer at work past a plan-complete entry whose PR merged', () => {
   it.each([
     ['fresh', engineer()],
     ['quiet under ENGINEER_QUIET_MS', quiet(ENGINEER_QUIET_MS - MIN)],
   ])('%s: all six read running, and nothing says the run is stopped', (_n, agent) => {
-    for (const gate of [GATE5, GATE6]) {
-      const v = views(repoOf([gate], { agents: [agent] }))
-      expect(v).toMatchObject(RUNNING)
-      expect(v.title).not.toMatch(/autopilot|stopped/i)
-      expect(v.steps.card.detail).not.toMatch(/stopped/i)
-      // The gate stays listed and answerable.
-      expect(v.steps.card.entry?.line).toBe(gate.trim())
-      expect(v.steps.card.action.kind).toBe('answer')
-    }
+    const v = views(repoOf([COMPLETE], { agents: [agent], ...FINAL_MERGED }))
+    expect(v).toMatchObject(RUNNING)
+    expect(v.steps.card.detail).toBe('An engineer is at work on this run. Answer when you can.')
+    // The entry stays listed and answerable.
+    expect(v.steps.card.entry?.line).toBe(COMPLETE)
+    expect(v.steps.card.action.kind).toBe('answer')
   })
 
   it('offers no reply and raises no banner', () => {
-    const repo = repoOf([`${GATE5} **Answer (human):** go on`], { agents: [engineer()] })
+    const repo = repoOf([COMPLETE], { agents: [engineer()], ...FINAL_MERGED })
     expect(runReplies(repo, PLAN, NOW)).toEqual([])
     const selected: BoardRepo = { ...repoOf([]), id: 'o', name: 'o', path: '/o' }
-    const board = { generatedAt: NOW, gh: 'ok' as const, repos: [selected, repoOf([GATE5], { agents: [engineer()] })] }
+    const board = { generatedAt: NOW, gh: 'ok' as const, repos: [selected, repo] }
     const runs = listRuns(board, NOW)
     expect(elsewhere(runs, board, runs.find((r) => r.repoId === 'o'), NOW)).toBeUndefined()
   })
 
-  it('a halt still reads first, and so does an ask naming the slice', () => {
-    expect(views(repoOf([GATE5, HALT], { agents: [engineer()] }))).toMatchObject(HALTED)
-    expect(views(repoOf([GATE5, SLICE_ASK], { agents: [engineer()] }))).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', next: 'Needs you', board: { you: 1 } })
+  it('a halt still reads first, and so does a BLOCKED naming the slice', () => {
+    expect(views(repoOf([COMPLETE, HALT], { agents: [engineer()], ...FINAL_MERGED }))).toMatchObject(HALTED)
+    expect(views(repoOf([COMPLETE, BLOCKED_TO_YOU], { agents: [engineer()], ...FINAL_MERGED }))).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', next: 'Needs you', board: { you: 1 } })
   })
 })
 
-describe("an orchestrator's plain ask", () => {
-  const SENTENCE = 'paid sample run: the new prompts have met only fake models. It needs your go.'
-  const ASK = tagged('PENDING', 'orchestrator → human', SENTENCE)
-
-  it('with no engineer: needs you in all six, its text as the title, and a true line', () => {
-    const v = views(repoOf([ASK]))
-    expect(v).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', logChip: 's-you', next: 'Needs you', board: { you: 1, running: 0, waiting: 1, blocked: 0 } })
-    expect(v.title).toBe('paid sample run: the new prompts have met only fake models. It needs your go.')
-    expect(v.steps.card.detail).toBe('The run is stopped until you answer.')
-    expect(v.steps.card.action.kind).toBe('answer')
-  })
-
-  it('with an engineer at work: running in all six, listed and answerable', () => {
-    const v = views(repoOf([ASK], { agents: [engineer()] }))
-    expect(v).toMatchObject(RUNNING)
-    expect(v.steps.card.entry?.line).toBe(ASK.trim())
-    expect(v.steps.card.action.kind).toBe('answer')
-    expect(v.steps.card.detail).toBe('An engineer is at work on this run. Answer when you can.')
-  })
-
-  it('from a reviewer or an engineer: stops nothing', () => {
-    for (const from of ['reviewer', 'engineer']) expect(views(repoOf([tagged('PENDING', `${from} → human`, SENTENCE)]))).toMatchObject(IDLE)
-  })
-
-  it.each(['someday: ', 'now: ', 'decision: ', 'before hosting: ', 'fix next: '])('from the orchestrator with %s: stops nothing', (prefix) => {
-    expect(views(repoOf([tagged('PENDING', 'orchestrator → human', `${prefix}${SENTENCE}`)]))).toMatchObject(IDLE)
-  })
-
-  it('from the orchestrator with a recorded default: stops nothing', () => {
-    expect(views(repoOf([tagged('PENDING', 'orchestrator → human', `${SENTENCE} Value in use: skip it.`)]))).toMatchObject(IDLE)
-  })
-
-  it('with no plan: no effect on a plan run, and still listed', () => {
-    const line = entry('PENDING', 'orchestrator → human', '', SENTENCE)
-    const v = views(repoOf([line]))
-    expect(v).toMatchObject(IDLE)
-    expect(v.title).toBe('Nothing to do')
-    expect(v.steps.rest.map((i) => i.entry?.line)).toEqual([line.trim()])
-  })
-})
-
-describe('the ask marker', () => {
-  const ASK = (from: string, body = 'ask: which title?') => tagged('PENDING', `${from} → human`, body)
-
-  it.each(['orchestrator', 'engineer', 'reviewer'])('from %s: needs you in all six, with no engineer', (from) => {
-    const v = views(repoOf([ASK(from)]))
-    expect(v).toMatchObject(STOPPED)
-    expect(v.title).toBe('which title?')
-    expect(v.steps.card.detail).toBe('The run is stopped until you answer.')
-    expect(v.steps.card.kind?.label).toBe('ask')
-  })
-
-  it('stops also with a recorded default', () => {
-    expect(views(repoOf([ASK('engineer', 'ask: pick one. Value in use: short.')]))).toMatchObject(STOPPED)
-  })
-
-  it('lifts while an engineer is at work, listed and answerable', () => {
-    const v = views(repoOf([ASK('reviewer')], { agents: [engineer()] }))
-    expect(v).toMatchObject(RUNNING)
-    expect(v.steps.card.action.kind).toBe('answer')
-    expect(v.steps.card.detail).toBe('An engineer is at work on this run. Answer when you can.')
-  })
-
-  it('with no plan: no effect on a plan run, and still listed', () => {
-    const line = entry('PENDING', 'orchestrator → human', '', 'ask: which title?')
-    const v = views(repoOf([line]))
-    expect(v).toMatchObject(IDLE)
-    expect(v.steps.rest.map((i) => i.entry?.line)).toEqual([line.trim()])
-  })
-
+describe('the ask label', () => {
   it('has its own Waiting group, first among the pending groups', () => {
-    const v = views(repoOf([ASK('engineer'), tagged('PENDING', 'engineer → human', 'ask: another one?'), DECISION]))
+    const ask = (body: string) => tagged('PENDING', 'engineer → human', body)
+    const v = views(repoOf([ask('ask: which title?'), ask('ask: another one?'), DECISION]))
+    expect(v.steps.card.kind?.label).toBe('ask')
     expect(waitGroups(v.steps.rest).map((g) => g.label)).toEqual(['Asks', 'Decisions'])
   })
 })
 
-describe('an orchestrator note that asks nothing', () => {
+describe('a one-way door', () => {
   const DOOR = tagged('PENDING', 'orchestrator → human', 'one-way door in PR #12 — drops the old table, undo: restore from the dump')
 
-  it('a one-way door stops nothing with no engineer, and stays listed and answerable', () => {
-    const v = views(repoOf([DOOR]))
-    expect(v).toMatchObject(IDLE)
-    expect(v.steps.card.entry?.line).toBe(DOOR.trim())
-    expect(v.steps.card.action.kind).toBe('answer')
-  })
-
-  it('its real stop is the wave PR, while that waits', () => {
+  it('its stop is the wave PR, while that waits', () => {
     const rows: Row[] = [
       [1, 'P1', '#12', 'pushed'],
       [2, 'Q1', '—', 'pending'],
@@ -449,7 +368,7 @@ describe('under autopilot, while pod holds a pushed slice', () => {
   const repo = (ago: number) => repoOf(ANSWERED, { agents: [ended(ago)], prs: [gh(9, 'open')] }, ROWS, undefined, true)
   const sends = (r: BoardRepo) => autoSends({ generatedAt: NOW, gh: 'ok', repos: [r] }, [{ path: '/r', run: PLAN }], NOW, () => true)
 
-  it('an answered plain ask and an answered decision offer no continue, and nothing is sent', () => {
+  it('an answered question and an answered decision offer no continue, and nothing is sent', () => {
     const r = repo(10 * MIN)
     expect(runReplies(r, PLAN, NOW)).toEqual([])
     expect(sends(r)).toEqual([])
@@ -463,45 +382,17 @@ describe('under autopilot, while pod holds a pushed slice', () => {
   describe('the exemption: pod really stopped', () => {
     const fresh = (queue: string[], rows: Row[], number: number) => repoOf(queue, { agents: [ended(10 * MIN)], prs: [gh(number, 'open')] }, rows, undefined, true)
     const replies = (r: BoardRepo) => runReplies(r, PLAN, NOW).map((x) => x.reply)
-    const LATER: Row[] = [
-      [1, 'P1', '#9', 'merged'],
-      [2, 'Q1', '#12', 'pushed'],
-    ]
 
-    it('a resume past an unanswered gate 5: the stale gate names no pushed PR, so no continue and nothing sent', () => {
-      const r = fresh([GATE5, ANSWERED_DECISION], LATER, 12)
+    it('an answered gate of an older pod, naming the pushed PR, changes nothing', () => {
+      const gate = tagged('PENDING', 'orchestrator → human', 'gate 6 (escalation-valve): wave PR #9 is withheld.')
+      const r = fresh([`${gate} **Answer (human):** go on`], ROWS, 9)
       expect(replies(r)).toEqual([])
       expect(sends(r)).toEqual([])
-    })
-
-    it('an answered stale gate 5 changes nothing', () => {
-      const r = fresh([`${GATE5} **Answer (human):** go on`], LATER, 12)
-      expect(replies(r)).toEqual([])
-      expect(sends(r)).toEqual([])
-    })
-
-    it.each(['#9', 'https://github.com/o/r/pull/9'])('a gate 6 naming %s, its PR pushed, answered: continue is offered', (pr) => {
-      const gate = tagged('PENDING', 'orchestrator → human', `gate 6 (escalation-valve): wave PR ${pr} is withheld.`)
-      expect(replies(fresh([`${gate} **Answer (human):** go on`], ROWS, 9))).toEqual(['continue'])
-    })
-
-    it('a gate 6 naming another PR: the guard applies', () => {
-      const gate = tagged('PENDING', 'orchestrator → human', 'gate 6 (escalation-valve): wave PR #99 is withheld, and #90.')
-      expect(replies(fresh([`${gate} **Answer (human):** go on`], ROWS, 9))).toEqual([])
     })
 
     it('a BLOCKED halt with a pushed slice, answered: continue is offered', () => {
       expect(replies(fresh([`${HALT} **Answer (human):** go on`], ROWS, 9))).toEqual(['continue'])
     })
-  })
-})
-
-describe('a gate from anyone but the orchestrator', () => {
-  it('stops nothing, and its title stays its own words', () => {
-    const note = entry('PENDING', 'reviewer → human', `plan: ${PLAN}`, 'Gate 4 was slow in CI.')
-    const v = views(repoOf([note]))
-    expect(v).toMatchObject(IDLE)
-    expect(v.title).toBe('Gate 4 was slow in CI.')
   })
 })
 
@@ -568,7 +459,7 @@ describe('the reply follows the running rule', () => {
   })
 
   it('a stopped run does not wait for the window: past the live window, continue is offered', () => {
-    for (const line of [`${HALT} **Answer (human):** go on`, ANSWERED_ASK]) {
+    for (const line of [`${HALT} **Answer (human):** go on`, ANSWERED_BLOCKED]) {
       const repo = repoOf([line], { agents: [quiet(STALE_MS + 15 * MIN)] })
       expect(views(repo).sidebar).not.toBe('running')
       expect(runReplies(repo, PLAN, NOW).map((r) => r.reply)).toEqual(['continue'])
@@ -586,14 +477,14 @@ describe('the Log on a wave pod is merging', () => {
     const merging = views(repoOf([DECISION], { agents: [engineer({ ended: true })], prs: [gh(9, 'open')] }, rows, undefined, true))
     expect(merging).toMatchObject({ flow: 'live', sidebar: 'running', log: 'running', logChip: 's-run', next: 'Running', board: { you: 0, running: 1, waiting: 1, blocked: 0 } })
     expect(merging.detail).toBe('PR #9 · autopilot merges')
-    const stopped = views(repoOf([GATE6], { prs: [gh(9, 'open')] }, rows, undefined, true))
-    expect(stopped).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'PR #9 open', logChip: 's-you', next: 'Needs you', board: { you: 1, running: 0, waiting: 1, blocked: 0 } })
+    const stopped = views(repoOf([HALT], { prs: [gh(9, 'open')] }, rows, undefined, true))
+    expect(stopped).toMatchObject({ flow: 'you', sidebar: 'blocked', log: 'PR #9 open', logChip: 's-you', next: 'Blocked', board: { you: 1, running: 0, waiting: 1, blocked: 0 } })
   })
 })
 
 describe('the card says the run state', () => {
-  it('an answered slice ask, an open decision and a live engineer read needs you, never Idle', () => {
-    const v = views(repoOf([ANSWERED_ASK, DECISION], { agents: [engineer()] }))
+  it('an answered BLOCKED naming the slice, an open decision and a live engineer read needs you, never Idle', () => {
+    const v = views(repoOf([ANSWERED_BLOCKED, DECISION], { agents: [engineer()] }))
     expect(v).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', next: 'Needs you', board: { you: 1 } })
   })
 })
@@ -607,8 +498,8 @@ describe('the urgent banner follows the predicate', () => {
   }
 
   it('another run\'s stop raises one, also over a selected card that only holds a decision', () => {
-    expect(banner([SLICE_ASK])?.item.key).toBe(`entry:${SLICE_ASK.trim()}`)
-    const a = repoOf([GATE5])
+    expect(banner([BLOCKED_TO_YOU])?.item.key).toBe(`entry:${BLOCKED_TO_YOU.trim()}`)
+    const a = repoOf([BLOCKED_TO_YOU])
     const b: BoardRepo = { ...repoOf([DECISION]), id: 'o', name: 'o', path: '/o' }
     const board = { generatedAt: NOW, gh: 'ok' as const, repos: [a, b] }
     const runs = listRuns(board, NOW)

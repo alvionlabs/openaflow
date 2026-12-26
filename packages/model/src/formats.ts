@@ -82,6 +82,39 @@ export function needsYou(entry: { type: string; route: string; isPending: boolea
   return arrow?.[1]?.trim().toLowerCase() === 'human'
 }
 
+// ---- Pod's queue sentences: the only two notes the board reads for their words ----
+
+type Note = { type: string; route: string; body: string; isPending: boolean }
+
+/** A pending PENDING from the orchestrator to you: the only entry that can hold one of pod's two sentences. */
+const isPodNote = (e: Note) => e.isPending && e.type.trim().toUpperCase() === 'PENDING' && /^orchestrator\b.*(?:→|->)\s*human\s*$/i.test(e.route.trim())
+
+/** The body with no backticks and no bold; a link gives its text or its URL. */
+const unmarked = (body: string, link: 'text' | 'url') =>
+  body
+    .replace(/\[([^\]]*)\]\(([^)]*)\)/g, link === 'text' ? '$1' : '$2')
+    .replace(/[*`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Pod's close-out entry: `plan <slug> complete — final PR <url>, review <pass | still failing>, …`. */
+export type PlanComplete = { slug: string; pr: number; stillFailing: boolean }
+
+export function planComplete(e: Note): PlanComplete | undefined {
+  if (!isPodNote(e)) return undefined
+  const m = /^plan ([\w.-]+) complete\s*[—–-]+\s*final PR [^\s,]*\/pull\/(\d+)[^\s,]*(?:,\s*review (still failing)\b)?/i.exec(unmarked(e.body, 'url'))
+  return m ? { slug: m[1]!, pr: Number(m[2]), stillFailing: m[3] !== undefined } : undefined
+}
+
+/** Pod's door entry: `one-way door in PR #<n> — <what>, undo: <how>`. `text` is what follows the dash. */
+export type DoorNote = { pr: number; text: string }
+
+export function doorNote(e: Note): DoorNote | undefined {
+  if (!isPodNote(e)) return undefined
+  const m = /^one-way door in PR #(\d+)\s*[—–-]+\s*(\S.*)$/i.exec(unmarked(e.body, 'text'))
+  return m ? { pr: Number(m[1]), text: m[2]! } : undefined
+}
+
 /** The plan doc lines the board reads beyond `parsePlan`. */
 export function planExtras(md: string): { portBase?: number; go: 'unknown' } {
   const portBase = firstIntegerLine(md, 'Port base:')

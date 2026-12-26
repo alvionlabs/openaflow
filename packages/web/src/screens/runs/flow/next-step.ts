@@ -11,7 +11,6 @@ export {
   AT_WORK_DETAIL,
   BLOCKED_DETAIL,
   canOpenNewSession,
-  gateTitle,
   HOSTED_STOPPED,
   hostedResumable,
   NOTHING_TITLE,
@@ -23,7 +22,6 @@ export {
   START_TITLE,
   WAITING_DETAIL,
   WAITING_TITLE,
-  type GateTitle,
   type NextAction,
   type NextStatus,
 } from '@openaflow/model'
