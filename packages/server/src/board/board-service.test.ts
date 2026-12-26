@@ -253,7 +253,7 @@ describe('board service', () => {
     const byName = (n: string) => board.repos.find((r) => r.name === n)!
     expect(byName('a').hosted).toEqual([
       { marker: M2, sessionId: S, liveSession: S, sessions: [S], skill: 'plan', startedAt: 2000, state: 'ended', exitCode: 1, endedAt: 2500, hooked: false, prompted: false, resume: 'no conversation' },
-      { marker: M1, sessionId: S, liveSession: B2, sessions: [S, B2], skill: 'plan', startedAt: 3000, state: 'live', hooked: true, prompted: true },
+      { marker: M1, sessionId: S, liveSession: B2, sessions: [S, B2], skill: 'plan', startedAt: 3000, state: 'live', hooked: true, prompted: true, turn: { state: 'ended', why: 'done', at: 3 } },
     ])
     // A repo with none has no field; a repo whose folder is gone still lists its sessions, so they can be dismissed.
     expect(byName('b')).not.toHaveProperty('hosted')
