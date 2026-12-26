@@ -173,10 +173,9 @@ export type BoardRepo = {
 export type SendTrouble = { run: string; marker: string; at: number; word: SendWord; outcome: Extract<SendOutcome, 'left' | 'differs' | 'unconfirmed'> }
 
 /**
- * A run whose auto-continue toggle is on, as the Board shows it. `lastFailed`: the last send of `lastKey` failed to start.
- * `blocked: 'draft'`: a send is due, and half-typed text in the terminal holds it.
+ * A run whose auto-continue toggle is on, as the Board shows it. `blocked: 'draft'`: a send is due, and half-typed text in the terminal holds it.
  */
-export type AutoToggleView = { repoId: string; blocked?: 'draft' } & Pick<AutoToggle, 'run' | 'lastKey' | 'lastFailed' | 'answeredKeys'>
+export type AutoToggleView = { repoId: string; blocked?: 'draft' } & Pick<AutoToggle, 'run' | 'lastKey' | 'answeredKeys'>
 
 export type Board = {
   generatedAt: number

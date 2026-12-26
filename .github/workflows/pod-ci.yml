@@ -149,6 +149,7 @@ jobs:
       - run: pnpm build
       - run: ${{ matrix.display }} pnpm test:electron real-quit
       - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
+      - run: ${{ matrix.display }} pnpm test:electron real-send
       - run: pnpm package --test-hooks
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
         env:

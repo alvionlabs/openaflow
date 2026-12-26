@@ -179,45 +179,15 @@ describe('auto-continue store', () => {
     ])
   })
 
-  test('marks a failed send of the last key, until a send starts', async () => {
+  test('an older file loads', async () => {
+    // The last version marked a send that failed to start, with `lastFailed`. The toggle stays on, with its stop.
+    put(JSON.stringify({ runs: [{ path: 'r1', run: 'alpha', lastKey: 'fix-merged:36', lastFailed: true, answeredKeys: ['answered:alpha:1:a'] }, { path: 'r2', run: 'beta' }] }))
     const store = createAutoContinueStore({ file })
-    await store.set('r1', 'alpha', true)
-    // Nothing to mark with no key, or for another key, or for no toggle.
-    expect(await store.saveFailed('r1', 'alpha', 'fix-merged:36')).toBe(false)
-    await store.saveKey('r1', 'alpha', 'fix-merged:36')
-    expect(await store.saveFailed('r1', 'alpha', 'fix-merged:99')).toBe(false)
-    expect(await store.saveFailed('r9', 'nope', 'fix-merged:36')).toBe(false)
-    expect(store.list()).toEqual([{ path: 'r1', run: 'alpha', lastKey: 'fix-merged:36' }])
-
-    expect(await store.saveFailed('r1', 'alpha', 'fix-merged:36')).toBe(true)
-    expect(store.list()).toEqual([{ path: 'r1', run: 'alpha', lastKey: 'fix-merged:36', lastFailed: true }])
-    // A restart reads it back.
-    expect(createAutoContinueStore({ file }).list()).toEqual(store.list())
-
-    // A new send, of this key or another, clears it; so does turning the toggle on again.
-    await store.saveKey('r1', 'alpha', 'fix-merged:36')
-    expect(store.list()).toEqual([{ path: 'r1', run: 'alpha', lastKey: 'fix-merged:36' }])
-    await store.saveFailed('r1', 'alpha', 'fix-merged:36')
-    await store.set('r1', 'alpha', true)
-    expect(store.list()).toEqual([{ path: 'r1', run: 'alpha' }])
-
-    // A failed answered send leaves answeredKeys, so the board may send it later. Other answered keys stay.
-    await store.saveKey('r1', 'alpha', 'answered:alpha:1:aaaaaaaa')
-    await store.saveKey('r1', 'alpha', 'answered:alpha:2:bbbbbbbb')
-    expect(await store.saveFailed('r1', 'alpha', 'answered:alpha:2:bbbbbbbb')).toBe(true)
-    expect(store.list()).toEqual([{ path: 'r1', run: 'alpha', lastKey: 'answered:alpha:2:bbbbbbbb', lastFailed: true, answeredKeys: ['answered:alpha:1:aaaaaaaa'] }])
-    await store.set('r1', 'alpha', true)
-    await store.saveKey('r1', 'alpha', 'answered:alpha:3:cccccccc')
-    await store.saveFailed('r1', 'alpha', 'answered:alpha:3:cccccccc')
-    expect(store.list()).toEqual([{ path: 'r1', run: 'alpha', lastKey: 'answered:alpha:3:cccccccc', lastFailed: true }])
-    await store.set('r1', 'alpha', true)
-
-    // In the file, only `true` with a key counts.
-    put(JSON.stringify({ runs: [{ path: 'r1', run: 'alpha', lastFailed: true }, { path: 'r2', run: 'beta', lastKey: 'k', lastFailed: 'yes' }] }))
-    expect(createAutoContinueStore({ file }).list()).toEqual([
-      { path: 'r1', run: 'alpha' },
-      { path: 'r2', run: 'beta', lastKey: 'k' },
-    ])
+    const toggle = { path: 'r1', run: 'alpha', lastKey: 'fix-merged:36', answeredKeys: ['answered:alpha:1:a'] }
+    expect(store.list()).toEqual([toggle, { path: 'r2', run: 'beta' }])
+    // The next save leaves the old mark out.
+    await store.set('r2', 'beta', false)
+    expect(saved()).toEqual({ runs: [toggle] })
   })
 
   test('a failed write keeps the file and the toggles, and the next one works', async () => {
@@ -293,13 +263,13 @@ describe('auto-continue store', () => {
     })
 
     test('the next save writes the upper-case drive and keeps the other toggles as they were', async () => {
-      put(JSON.stringify({ runs: [{ path: 'e:\\x\\Repo', run: 'alpha', lastKey: 'k0', answeredKeys: ['answered:1'] }, { path: '/keep', run: 'beta', lastKey: 'k1', lastFailed: true }] }))
+      put(JSON.stringify({ runs: [{ path: 'e:\\x\\Repo', run: 'alpha', lastKey: 'k0', answeredKeys: ['answered:1'] }, { path: '/keep', run: 'beta', lastKey: 'k1' }] }))
       const store = createAutoContinueStore({ file })
       await store.set('E:\\y', 'gamma', true)
       expect(saved()).toEqual({
         runs: [
           { path: 'E:\\x\\Repo', run: 'alpha', lastKey: 'k0', answeredKeys: ['answered:1'] },
-          { path: '/keep', run: 'beta', lastKey: 'k1', lastFailed: true },
+          { path: '/keep', run: 'beta', lastKey: 'k1' },
           { path: 'E:\\y', run: 'gamma' },
         ],
       })

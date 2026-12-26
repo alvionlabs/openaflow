@@ -32,10 +32,8 @@ export type ResolveOutcome = 'closed' | 'kept' | 'changed' | 'failed'
 /** What the resolve route sends back. */
 export type ResolveResult = { outcome: ResolveOutcome; message?: string; logged: boolean }
 
+/** An old log's `resume` entry: a word sent with `claude -p --resume`. Only read now: a `send` entry took its place. */
 export type ResumeOutcome = 'started' | 'failed'
-
-/** What the resume route sends back. */
-export type ResumeResult = { outcome: ResumeOutcome; message?: string; logged: boolean }
 
 /**
  * What came of one send into a live session. `sent`: Claude received exactly the word. `blocked`: nothing was typed.
@@ -87,8 +85,8 @@ export type UseWorkflowVersionResult = { outcome: 'updated'; logged: boolean }
 
 /**
  * One logged action. A merge's `target` is `PR #N`; an answer's is the queue entry's
- * `<date> · <TYPE> · <from → to>`, never the answer text or the body; a resolve's (Close or Keep) the same. A resume's is
- * `<run> · <word>`; `auto` marks one the automatic check sent. A remove-repo's is the repo's path.
+ * `<date> · <TYPE> · <from → to>`, never the answer text or the body; a resolve's (Close or Keep) the same. An old resume's is
+ * `<run> · <word>`; `auto` marks one the automatic check sent, a send's too. A remove-repo's is the repo's path.
  * A send's is `<run> · <text>`, the app's own text and never the one Claude received; its `message` is a block's reason.
  * A forget-run's is `<run> · port base <N>`.
  * A new-session's and a dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.

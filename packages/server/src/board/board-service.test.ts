@@ -179,12 +179,12 @@ describe('board service', () => {
     const repo = copyFixture()
     await register(repo)
     key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true }, { path: '/not/on/the/board', run: 'alpha' }]
+    toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36' }, { path: '/not/on/the/board', run: 'alpha' }]
     // Read on every build, under the repo's id now, with the stop it last sent. A repo that isn't on the Board reads off.
     const id = repoId(repo, platform, caseless)
     expect((await withToggles.build()).autoContinue).toEqual([
       { repoId: id, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] },
-      { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true, blocked: 'draft' },
+      { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', blocked: 'draft' },
     ])
     expect(await createBoardService(deps()).build()).not.toHaveProperty('autoContinue')
   })
@@ -1198,10 +1198,9 @@ describe('transcript cache', () => {
     const board = await createBoardService(deps()).build()
     const onBoard = board.repos[0]!
     expect(onBoard.agents).toEqual([])
-    // The plan gets no session from it, so no send.
-    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    expect(model.autoSends(asApp(board), [{ path: key, run: 'sparring-ladder' }], NOW, () => true)).toEqual([])
-    // The fix run stays listed, with no session to send to.
+    // The plan gets no session from it.
+    expect(model.replySession(onBoard, 'sparring-ladder', NOW)).toBeUndefined()
+    // The fix run stays listed, with no session either.
     expect(model.listRuns(asApp(board), NOW).map((r) => r.plan)).toContain('fix-old')
     expect(model.replySession(onBoard, 'fix-old', NOW)).toBeUndefined()
   })

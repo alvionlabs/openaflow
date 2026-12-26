@@ -362,7 +362,7 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
 
 /**
  * The run reads running on a wave, so pod isn't waiting for a reply: `planReplies` reads this, so the card and
- * `autoSends` agree with the running views. A stop or a PR waiting on you doesn't read running, so it doesn't wait.
+ * `runStep` agree with the running views. A stop or a PR waiting on you doesn't read running, so it doesn't wait.
  */
 export function waitsOnWave(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)

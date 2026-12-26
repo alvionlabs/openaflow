@@ -17,7 +17,7 @@ import { createAutoContinueStore } from './auto-continue/auto-continue-store.ts'
 import { createBoardService } from './board/board-service.ts'
 import { portsDir } from './board/claims.ts'
 import { resolveBin } from './tools/bin-path.ts'
-import { claudeBin, createClaudeRunner } from './sessions/claude-runner.ts'
+import { claudeBin } from './sessions/claude-runner.ts'
 import { configPath, envValue, listenConfig, liveConfigDir, oldConfigDir, portFromEnv, type Env } from './settings/config.ts'
 import { moveOldConfig } from './settings/config-move.ts'
 import { createFoundGhExec, createGhReader, defaultGhExec } from './github/gh.ts'
@@ -119,16 +119,12 @@ export async function startServer(
 
   // The action log sits next to the token: `<config dir>/actions.jsonl`, read once here.
   const log = createActionLog({ file: join(configDir, 'actions.jsonl'), now: Date.now })
-  // The auto-continue toggles and the resume runs' stderr logs sit there too.
+  // The auto-continue toggles sit there too.
   const store = createAutoContinueStore({ file: join(configDir, 'auto-continue.json') })
-  const logDir = join(configDir, 'resume-logs')
   // Production finds its tools with no terminal, and reads them at each call, so a Recheck needs no restart.
   // Dev stays on its PATH lookups.
   const tools = production ? createToolFinder({ env, platform, settingsFile: join(configDir, 'tool-paths.json') }) : undefined
   const ghExec = tools ? createFoundGhExec(tools) : defaultGhExec
-  const runner = tools
-    ? createClaudeRunner({ bin: () => tools.path('claude'), env: () => tools.env(), logDir })
-    : createClaudeRunner({ bin: settings.claudeBin, logDir })
   const gh = createGhReader({ exec: ghExec, ...(tools ? { ghFound: () => tools.path('gh') !== undefined } : {}) })
   // The hosted sessions: written only with a terminal channel, and every change of theirs rebuilds the Board.
   const terminals = o.terminals ? createTerminalChannel({ link: o.terminals, log: (line) => console.log(line) }) : undefined
@@ -171,7 +167,6 @@ export async function startServer(
 
   const idle = createIdleCheck({ claudeDir: settings.claudeDir, now: Date.now })
   const boardNow = { board: () => watcher.board(), rebuild: () => watcher.rebuild() }
-  const resume = { ...boardNow, log, runner, store, idle, inFlight: new Set<string>(), workflows, pluginDir }
   sessions.onChange(() => void watcher.rebuild())
   // The send route and the automatic check share the one send path. Only a terminal channel can type.
   const sendPath = terminals ? createSendPath({ ...boardNow, terminals, sessions: sessions.list, hooks: hosted.hooks, idle, now: Date.now, log, store }) : undefined
@@ -211,7 +206,7 @@ export async function startServer(
         )
         .route('/', createAnswerRoutes({ board: () => watcher.board(), rebuild: () => watcher.rebuild(), log }))
         .route('/', createSettingsActions(settingsDeps()))
-        .route('/', createResumeRoutes(resume))
+        .route('/', createResumeRoutes({ ...boardNow, store }))
         .route('/', createSendRoutes({ board: () => watcher.board(), send: sendPath, now: Date.now }))
         .route(
           '/',
