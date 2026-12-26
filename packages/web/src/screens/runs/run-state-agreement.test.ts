@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { autoSends, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { withAppRuns } from '@openaflow/model/testing'
+import { autoSends, buildFixPipeline, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
 import { nextSteps } from './flow/next-step.ts'
@@ -122,6 +122,55 @@ const PUSHED: Row[] = [
 const ANSWERED_DECISION = `${DECISION} **Answer (human):** blue`
 const ANSWERED_BLOCKED = `${BLOCKED_TO_YOU} **Answer (human):** the new one`
 const FINAL_MERGED = { prs: [gh(80, 'merged')] }
+
+describe("the session's turn", () => {
+  const at = NOW - 5 * MIN
+  const turned = (over: Partial<HostedSession>, queue: string[] = [], agents: AgentRun[] = [], rows?: Row[], extra: Partial<BoardRepo> = {}, autopilot = false) =>
+    withAppSession({ ...repoOf(queue, { agents, ...extra }, rows, undefined, autopilot), hosted: undefined }, PLAN, over)
+  const turn = (state: 'working' | 'asks') => ({ turn: { state, at } })
+  const STOPS: Partial<HostedSession>[] = [{ state: 'ended' }, { state: 'stopped' }, ...(['done', 'error', 'interrupted'] as const).map((why) => ({ turn: { state: 'ended' as const, why, at } }))]
+
+  it("the session's turn decides", () => {
+    // Works: running with no agent at all, past an open plan-complete entry, and only a BLOCKED holds it.
+    const { board: _, ...running } = RUNNING
+    for (const [queue, agents] of [[[], []], [[], [quiet(ENGINEER_QUIET_MS)]], [[COMPLETE], []]] as [string[], AgentRun[]][]) {
+      expect(views(turned(turn('working'), queue, agents))).toMatchObject({ ...running, board: { you: 0, running: 1, blocked: 0 } })
+    }
+    expect(views(turned(turn('working'), [BLOCKED_TO_YOU], [engineer()]))).toMatchObject(STOPPED)
+    expect(views(turned(turn('working'), [HALT], [engineer()]))).toMatchObject(HALTED)
+    // Asks, or stopped: needs you, with an engineer that never ended or with none. Blocked still reads first.
+    for (const over of [turn('asks'), ...STOPS]) {
+      for (const agents of [[], [engineer()]]) {
+        expect(views(turned(over, [DECISION], agents)), JSON.stringify(over)).toMatchObject(STOPPED)
+        expect(views(turned(over, [HALT], agents)), JSON.stringify(over)).toMatchObject(HALTED)
+      }
+    }
+    // No agent's own row reads live once the session stopped.
+    const live = (over: Partial<HostedSession>) => buildPipeline(turned(over, [], [engineer()]), PLAN, NOW)!.log.flatMap((g) => g.rows).some((r) => r.live)
+    expect([live({}), live(turn('working')), ...STOPS.map(live)]).toEqual([true, true, ...STOPS.map(() => false)])
+    // Autopilot holds no pushed slice once stopped.
+    const pushed: Row[] = [[1, 'P1', '—', 'pushed'], [2, 'Q1', '—', 'pending']]
+    expect(views(turned(STOPS[2]!, [], [engineer({ ended: true })], pushed, {}, true))).toMatchObject(STOPPED)
+    // No turn yet: as with no session data.
+    expect(views(turned({}, [DECISION], [engineer()]))).toMatchObject(RUNNING)
+    expect(views(turned({}, [DECISION]))).toMatchObject(IDLE)
+  })
+
+  it('a review or a fix pass cut off by the stop never reads done', () => {
+    const cut = [engineer({ type: 'pod:reviewer', slice: undefined, sprint: undefined }), engineer({ id: 'fp', slice: undefined, sprint: undefined, branch: `${PLAN}-fix` })]
+    const steps = (agents: AgentRun[]) =>
+      buildFlow(turned(STOPS[4]!, [], agents), PLAN, NOW)!.flatMap((c) => c.steps).filter((s) => s.key === 'review' || s.key === 'fix').map((s) => s.state)
+    expect(steps(cut)).toEqual(['wait', 'wait'])
+    expect(steps(cut.map((a) => ({ ...a, ended: true })))).toEqual(['done', 'done'])
+    // A one-off run's build reads the same.
+    const task = (ended: boolean) => {
+      const build = engineer({ plan: undefined, slice: undefined, sprint: undefined, branch: 'task-x', ended })
+      const repo = { ...repoOf([], { agents: [build], claims: [{ ...CLAIM, plan: 'task-x' }] }), hosted: undefined }
+      return buildFixPipeline(withAppSession(repo, 'task-x', STOPS[4]), 'task-x', NOW)!.stages[0]!.steps[0]!.state
+    }
+    expect([task(false), task(true)]).toEqual(['wait', 'done'])
+  })
+})
 
 describe('the views agree on what stops a run', () => {
   it('the bug: value-in-use decisions and an untagged now entry, engineer live, read running everywhere', () => {
@@ -314,7 +363,7 @@ describe('an engineer at work past a plan-complete entry whose PR merged', () =>
   ])('%s: all six read running, and nothing says the run is stopped', (_n, agent) => {
     const v = views(repoOf([COMPLETE], { agents: [agent], ...FINAL_MERGED }))
     expect(v).toMatchObject(RUNNING)
-    expect(v.steps.card.detail).toBe('An engineer is at work on this run. Answer when you can.')
+    expect(v.steps.card.detail).toBe('Pod is at work on this run. Answer when you can.')
     // The entry stays listed and answerable.
     expect(v.steps.card.entry?.line).toBe(COMPLETE)
     expect(v.steps.card.action.kind).toBe('answer')

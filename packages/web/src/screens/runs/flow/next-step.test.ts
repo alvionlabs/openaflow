@@ -772,10 +772,10 @@ describe('hosted sessions', () => {
   })
 
   it('stopped hosted reply', () => {
+    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, start a New session with \`/pod:code ${PLAN}\`.`
     for (const over of [{ state: 'ended' as const, exitCode: 0 }, { state: 'stopped' as const, stopReason: 'app closed' as const }, { state: 'stopped' as const, stopReason: 'terminals restarted' as const }]) {
       const card = steps(merged([held(over)])).card
-      expect(card.detail, JSON.stringify(over)).toBe("This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before.")
-      expect(card.detail).not.toContain('type')
+      expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)
       if (card.action.kind !== 'reply') throw new Error('not a reply')
       expect(card.action.panel.hosted).toEqual({ word: 'continue', stopped: true })
       expect(card.action.panel.rows.every((r) => r.send === undefined)).toBe(true)
@@ -790,10 +790,10 @@ describe('hosted sessions', () => {
     expect(cardTerminal(resumable, true)).toMatchObject({ openTerminal: true, detail: resumable.detail })
     const stopped = steps(merged([held({ state: 'stopped', stopReason: 'app closed', resume: 'ok' })])).card
     expect(stopped.detail).toBe("This run's terminal has stopped. Resume it in the Terminal tab, then type `continue`.")
-    // Any other answer keeps today's line: Dismiss it first.
+    // Any other answer names a new session. Dismiss would take the run off the board.
     for (const resume of ['no folder', 'no conversation', 'in use'] as const) {
       const card = steps(merged([held({ state: 'ended', exitCode: 0, resume })])).card
-      expect(card.detail, resume).toBe("This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before.")
+      expect(card.detail, resume).toBe(CANT_RESUME)
       expect(card.action.kind === 'reply' && card.action.panel.hosted).toEqual({ word: 'continue', stopped: true })
     }
     // A session still open never says to resume, whatever `resume` holds.

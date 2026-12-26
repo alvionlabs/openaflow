@@ -6,6 +6,7 @@ import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
 import { autopilotHoldsPushed, handBackPr, isAutopilot, isBlockedSlice, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import type { PlanModel } from './run-model.ts'
+import { isRunStopped, runTurn } from './run-turn.ts'
 
 export type ReplyWord = 'continue' | 'go' | 'try'
 export type ReplySignal =
@@ -43,10 +44,12 @@ const merged = (signal: ReplySignal, n: number, why = `PR #${n} merged.`): RunRe
 
 /**
  * The replies pod waits for on a run (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`), at most one per word.
- * None while pod works, and none on a run from another terminal. A one-off run of either kind gives `fix-waiting` and `fix-merged`: the names are stored in
+ * None while pod works or its session asks you something (the reply would answer that), and none on a run from another terminal. A one-off run of either kind gives `fix-waiting` and `fix-merged`: the names are stored in
  * auto-continue toggles (`lastKey`), so they stay as they are.
  */
 export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[] {
+  const turn = runTurn(repo, run, now)?.state
+  if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return planReplies(repo, plan, now)
   if (listedFixRuns(repo).includes(run)) return fixReplies(repo, run, now)
@@ -54,7 +57,8 @@ export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[
 }
 
 function planReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] {
-  if (!isRun(repo, plan, now) || planAgentRunning(repo, plan, now) || waitsOnWave(repo, plan, now) || autopilotHoldsPushed(repo, plan, now)) return []
+  if (!isRun(repo, plan, now)) return []
+  if ((!isRunStopped(repo, plan.slug, now) && planAgentRunning(repo, plan, now)) || waitsOnWave(repo, plan, now) || autopilotHoldsPushed(repo, plan, now)) return []
   // A halt hides the stop replies: only answering it moves pod on. Any stop reply wins over answered.
   const stop = isHalted(plan) ? [] : stopReplies(repo, plan, now)
   if (stop.length > 0) return stop
@@ -96,13 +100,15 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.
   const handed = handBackPr(plan)
   if (handed !== undefined) return [merged('final-merged', handed, `PR #${handed} merged: pod cleans up.`)]
-  // Autopilot merges its waves and drafts the next sprint by itself: it waits for no continue between them.
-  if (isAutopilot(plan)) return []
+  // Autopilot merges its waves and drafts the next sprint by itself: it waits for no continue between them. Once its
+  // session stopped, a wave PR that merged is the one thing `continue` moves on.
+  const autopilot = isAutopilot(plan)
+  if (autopilot && !isRunStopped(repo, plan.slug, now)) return []
 
   const index = plan.sprints.findIndex((s) => s.slug === plan.currentSprint)
   const current = plan.sprints[index]
   if (current) {
-    for (const w of current.waves) {
+    for (const w of autopilot ? [] : current.waves) {
       const n = waveWaitingPr(repo, plan, current, w, now)
       if (n !== undefined) return [mergeFirst('wave-waiting', n)]
     }
@@ -114,16 +120,17 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
       const n = open.map((x) => x.pr.number).find((k) => k !== undefined && repo.prs.find((p) => p.number === k)?.state === 'merged')
       if (n !== undefined) return [merged('wave-merged', n)]
     }
+    if (autopilot) return []
     const done = plan.sprints.slice(0, index).findLast((s) => s.status === 'done')
     if (!current.hasDoc && done) return [{ reply: 'continue', signal: 'sprint-done', why: `Sprint ${done.slug} is done.`, key: `sprint-done:${done.slug}` }]
   }
 
-  const fresh = plan.status !== 'archived' && plan.sprints.length > 0 && plan.sprints.every((s) => s.status === 'planned' && !s.hasDoc)
+  const fresh = !autopilot && plan.status !== 'archived' && plan.sprints.length > 0 && plan.sprints.every((s) => s.status === 'planned' && !s.hasDoc)
   return fresh ? [{ reply: 'go', signal: 'not-started', why: 'Only if pod asked for go.', key: `not-started:${plan.slug}` }] : []
 }
 
 function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
-  if (fixRunAgents(repo, name, now).some((a) => isRunning(a, now))) return []
+  if (!isRunStopped(repo, name, now) && fixRunAgents(repo, name, now).some((a) => isRunning(a, now))) return []
   const waiting = fixWaitingPr(repo, name, now)
   if (waiting) return [mergeFirst('fix-waiting', waiting.number)]
   const pr = fixPr(repo, name)

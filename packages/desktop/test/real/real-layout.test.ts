@@ -338,7 +338,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
   test('the open card on the wave board shows its status in the text color', async () => {
     await open()
     await h.page.evaluate(() => (location.hash = `${location.hash}/board`))
-    const card = main().getByRole('button', { name: /T1/ })
+    // T3 waits in a later wave. The plan's session has ended, so wave 1 needs you, and that status is never muted.
+    const card = main().getByRole('button', { name: /^T3:/ })
     await lifeUntil('the wave board', () => card.isVisible(), 15_000, w)
     const colors = () => card.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e.querySelector('[data-slot="status"]')!).color])
     const [text, muted] = await colors()

@@ -245,6 +245,23 @@ describe('attention items', () => {
     expect(ids(unsupported, good)).toEqual([`good\nentry:${BLOCKED}`])
   })
 
+  test('a session stop raises one toast', () => {
+    const at = NOW - 5 * MIN
+    const run = (over: Partial<HostedSession>) => withAppSession({ ...chess([onlyQueue(PENDING)]), hosted: undefined }, PLAN, over)
+    const stop = run({ turn: { state: 'ended', why: 'done', at } })
+    const first = items(stop)
+    expect(first).toMatchObject([{ tier: 'reply', title: 'Autopilot stopped at its limit' }])
+    // A refresh, a later Board, and the user closing that terminal are the same stop.
+    expect(attentionItems(boardOf([stop]), NOW + 30 * MIN)).toEqual(first)
+    expect(ids(run({ state: 'ended', turn: { state: 'ended', why: 'done', at } }))).toEqual([first[0]!.id])
+    // A new stop, and a session that closed in the middle of the next turn, each raise their own.
+    const later = [run({ turn: { state: 'ended', why: 'error', at: at + MIN } }), run({ state: 'ended', turn: { state: 'working', at: at + 2 * MIN } })].flatMap((r) => ids(r))
+    expect(new Set([first[0]!.id, ...later]).size).toBe(3)
+    // At work, or asking: silent.
+    expect(items(run({ turn: { state: 'working', at } }))).toEqual([])
+    expect(items(run({ turn: { state: 'asks', at } }))).toEqual([])
+  })
+
   test('the words come from the existing rules', () => {
     const blocked = items(chess([manual, onlyQueue(BLOCKED)]))
     expect(blocked).toMatchObject([{ title: "T1 can't reach the rates file." }])

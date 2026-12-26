@@ -8,6 +8,7 @@ import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
+import { isRunStopped, runTurn } from './run-turn.ts'
 import { agentState, IDLE_GAP_MS, STALE_MS } from './transcript.ts'
 
 /** `skipped`: the plan didn't take this step (no research, no UI); the flow shows it dim. */
@@ -67,19 +68,19 @@ export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean 
 }
 
 /**
- * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry with an
- * engineer at work (`engineerAtWork`): pod went on past it. It stays listed and answerable.
- * A BLOCKED always holds: pod must resolve it before it resumes.
+ * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry while the run's
+ * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. It stays listed and
+ * answerable. A BLOCKED always holds: pod must resolve it before it resumes.
  */
-export const holdsRun = (repo: Pick<BoardRepo, 'agents'>, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !(planComplete(e) !== undefined && engineerAtWork(repo, plan, now))
+export const holdsRun = (repo: BoardRepo, plan: PlanModel, e: QueueItem, now: number) =>
+  stopsRun(e, plan) && !(planComplete(e) !== undefined && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now)))
 
 /**
- * A stop on the plan as a whole: halted (`isHalted`), or an entry that holds the run and names no open slice.
+ * A stop on the plan as a whole: halted (`isHalted`), its session asks you, or an entry that holds the run and names no open slice.
  * It reads first on the wave in progress: pod has stopped, so nothing it holds reads running.
  */
-export const isPlanHeld = (repo: Pick<BoardRepo, 'agents'>, plan: PlanModel, now: number) =>
-  isHalted(plan) || plan.queue.some((e) => holdsRun(repo, plan, e, now) && !namesOpenSlice(e, plan))
+export const isPlanHeld = (repo: BoardRepo, plan: PlanModel, now: number) =>
+  isHalted(plan) || runTurn(repo, plan.slug, now)?.state === 'asks' || plan.queue.some((e) => holdsRun(repo, plan, e, now) && !namesOpenSlice(e, plan))
 
 /** What a step with a PR waiting on you says: under autopilot, only a stop hands the merge to you. */
 export const waitingWords = (plan: Pick<PlanModel, 'autopilot'>) => (isAutopilot(plan) ? 'autopilot stopped' : 'you merge')
@@ -136,9 +137,9 @@ export const isPlanAgent = (a: AgentRun, plan: PlanModel) =>
 
 export const isRunning = (a: AgentRun, now: number) => agentState(a, now) === 'running'
 
-/** A running sprint planner that names the plan. */
-export const isDrafting = (agents: AgentRun[], plan: PlanModel, now: number) =>
-  agents.some((a) => isType(a, 'sprint-planner') && a.plan === plan.slug && isRunning(a, now))
+/** A running sprint planner that names the plan, and the run's session didn't stop. */
+export const isDrafting = (repo: BoardRepo, plan: PlanModel, now: number) =>
+  !isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => isType(a, 'sprint-planner') && a.plan === plan.slug && isRunning(a, now))
 
 /**
  * How long an engineer that hasn't ended can stay quiet and still count as at work on its wave. Longer than
@@ -150,9 +151,9 @@ export const ENGINEER_QUIET_MS = 60 * 60 * 1000
 
 const isAtWork = (a: AgentRun, now: number) => !a.ended && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS
 
-/** The slice's own engineer, or its wave's fix engineer, at work on it while it is unfinished. */
-function sliceAtWork(repo: Pick<BoardRepo, 'agents'>, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean {
-  if (isSliceDone(x) || isBlockedSlice(x)) return false
+/** The slice's own engineer, or its wave's fix engineer, at work on it while it is unfinished. None is once the run's session stopped. */
+function sliceAtWork(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean {
+  if (isSliceDone(x) || isBlockedSlice(x) || isRunStopped(repo, plan.slug, now)) return false
   return repo.agents.some((a) => {
     if (!isAtWork(a, now)) return false
     const role = roleOf(a, plan)
@@ -161,7 +162,7 @@ function sliceAtWork(repo: Pick<BoardRepo, 'agents'>, plan: PlanModel, s: Sprint
 }
 
 /** An engineer at work on an unfinished slice of the current sprint. */
-export function engineerAtWork(repo: Pick<BoardRepo, 'agents'>, plan: PlanModel, now: number): boolean {
+export function engineerAtWork(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   return current?.waves.some((w) => w.slices.some((x) => sliceAtWork(repo, plan, current, w, x, now))) ?? false
 }
@@ -170,10 +171,10 @@ export function engineerAtWork(repo: Pick<BoardRepo, 'agents'>, plan: PlanModel,
  * pod holds a pushed slice: one of the plan's agents wrote within ENGINEER_QUIET_MS, ended or not (past that, or
  * with none read, pod has died, and nothing else would ever end the reading). Under autopilot pod merges the PR and
  * records it, so a merged PR is still pod's until then. On a manual run a merged PR is pod's no more: it waits for
- * your `continue`.
+ * your `continue`. Once the run's session stopped, pod holds nothing.
  */
-function pushedHeld(repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, x: SliceModel, now: number): boolean {
-  if (x.status !== 'pushed') return false
+function pushedHeld(repo: BoardRepo, plan: PlanModel, x: SliceModel, now: number): boolean {
+  if (x.status !== 'pushed' || isRunStopped(repo, plan.slug, now)) return false
   if (!repo.agents.some((a) => isPlanAgent(a, plan) && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS)) return false
   return isAutopilot(plan) || !repo.prs.some((p) => p.number === x.pr.number && p.state === 'merged')
 }
@@ -183,7 +184,7 @@ function pushedHeld(repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, x:
  * `continue` goes into that session, whatever the run reads. When pod has died (`pushedHeld` ends), `continue` returns.
  * Unless pod halted (a BLOCKED), so `continue` is how it resumes.
  */
-export function autopilotHoldsPushed(repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, now: number): boolean {
+export function autopilotHoldsPushed(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   if (!isAutopilot(plan) || isHalted(plan)) return false
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   return current?.waves.some((w) => w.slices.some((x) => !isSliceDone(x) && !isBlockedSlice(x) && pushedHeld(repo, plan, x, now))) ?? false
@@ -194,10 +195,10 @@ export function autopilotHoldsPushed(repo: Pick<BoardRepo, 'agents' | 'prs'>, pl
  * engineer or its wave's fix engineer at work. The flow, the Log, the wave board, the run state and the replies
  * all read this. A stop or a PR waiting on you reads first.
  */
-export const isSliceRunning = (repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean =>
+export const isSliceRunning = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean =>
   !isSliceDone(x) && !isBlockedSlice(x) && (pushedHeld(repo, plan, x, now) || sliceAtWork(repo, plan, s, w, x, now))
 
-export const isWaveRunning = (repo: Pick<BoardRepo, 'agents' | 'prs'>, plan: PlanModel, s: SprintModel, w: WaveModel, now: number) =>
+export const isWaveRunning = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number) =>
   w.slices.some((x) => isSliceRunning(repo, plan, s, w, x, now))
 
 // ---- Which plans are runs (the runs list's rule, shared with waitingPrs) ----
@@ -257,10 +258,10 @@ export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
 
 /**
  * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is halted
- * (`isHalted`: the merge is then yours to override with); else `waveHandedPr`.
+ * (`isHalted`: the merge is then yours to override with) or its session stopped (`runTurn`); else `waveHandedPr`.
  */
 export function waveWaitingPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
-  if (isAutopilot(plan) && !isHalted(plan)) return undefined
+  if (isAutopilot(plan) && !isHalted(plan) && !isRunStopped(repo, plan.slug, now)) return undefined
   return waveHandedPr(repo, plan, s, w, now)
 }
 
@@ -275,7 +276,7 @@ export function waveHandedPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w
   const open = w.slices.filter((x) => !isSliceDone(x))
   if (!open.every((x) => x.status.trim().toLowerCase() === 'pushed')) return undefined
   const codes = new Set(w.slices.map((x) => x.code))
-  const agentRunning = repo.agents.some((a) => {
+  const agentRunning = !isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => {
     if (!isRunning(a, now)) return false
     const role = roleOf(a, plan)
     return (role.kind === 'slice' && role.sprint === s.slug && codes.has(role.code)) || (role.kind === 'wave-fix' && role.sprint === s.slug && role.wave === w.wave)
@@ -336,7 +337,11 @@ export const stagingWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number):
 /** A plan run's state, as the runs list shows it. */
 export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
 
-/** First match wins: blocked → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → running → idle. */
+/**
+ * First match wins: blocked → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
+ * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged → with no
+ * turn data, running or idle by its agents.
+ */
 export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanState {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   const slices = current?.waves.flatMap((w) => w.slices) ?? []
@@ -347,6 +352,10 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
     stagingPr(repo, plan) !== undefined
   )
     return 'needs-you'
+  const turn = runTurn(repo, plan.slug, now)
+  if (turn?.state === 'asks') return 'needs-you'
+  if (turn?.state === 'working') return 'running'
+  if (turn?.state === 'stopped') return finalMerged(repo, plan) ? 'idle' : 'needs-you'
   if (planAgentRunning(repo, plan, now) || current?.waves.some((w) => isWaveRunning(repo, plan, current, w, now))) return 'running'
   return 'idle'
 }
@@ -363,14 +372,16 @@ export function waitsOnWave(repo: BoardRepo, plan: PlanModel, now: number): bool
 
 // ---- The pipeline ----
 
-type Ctx = { repo: BoardRepo; plan: PlanModel; now: number; agents: { a: AgentRun; role: AgentRole; live: boolean }[]; state: PlanState }
+/** `stopped`: the run's session stands still, so none of its agents is live. */
+type Ctx = { repo: BoardRepo; plan: PlanModel; now: number; stopped: boolean; agents: { a: AgentRun; role: AgentRole; live: boolean }[]; state: PlanState }
 
 /** The plan's pipeline stages and slice log; undefined for a plan the repo doesn't have. Never throws. */
 export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): Pipeline | undefined {
   const plan = repo.model.plans.find((p) => p.slug === planSlug)
   if (!plan) return undefined
-  const agents = repo.agents.map((a) => ({ a, role: roleOf(a, plan), live: isRunning(a, now) }))
-  const ctx: Ctx = { repo, plan, now, agents, state: planState(repo, plan, now) }
+  const stopped = isRunStopped(repo, planSlug, now)
+  const agents = repo.agents.map((a) => ({ a, role: roleOf(a, plan), live: !stopped && isRunning(a, now) }))
+  const ctx: Ctx = { repo, plan, now, stopped, agents, state: planState(repo, plan, now) }
   const n = plan.sprints.length
   const stages: Stage[] = [
     {
@@ -409,7 +420,7 @@ function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
       return step
     })
   }
-  if (s.slug === ctx.plan.currentSprint && isDrafting(ctx.repo.agents, ctx.plan, ctx.now)) return one('live', 'drafting')
+  if (s.slug === ctx.plan.currentSprint && isDrafting(ctx.repo, ctx.plan, ctx.now)) return one('live', 'drafting')
   const slices = s.waves.reduce((k, w) => k + w.slices.length, 0)
   return one('wait', slices > 0 ? `${count(slices, 'slice')} planned` : 'not drafted')
 }
@@ -521,20 +532,26 @@ function checkSteps(ctx: Ctx): Step[] {
   const passes = of('fix-pass')
   const liveReview = reviews.findLast((x) => x.live)
   const livePass = passes.findIndex((x) => x.live)
+  // The session stopped before this agent handed back: the step isn't done.
+  const cutOff = (xs: Ctx['agents']) => ctx.stopped && xs.length > 0 && !xs.at(-1)!.a.ended
 
   const review: Step = liveReview
     ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${liveReview.a.round ?? reviews.indexOf(liveReview) + 1}` }
     : reviewStillFails(ctx.repo, ctx.plan)
       ? { key: 'review', label: 'Final review', state: 'blocked', detail: 'still failing' }
-      : reviews.length > 0
-        ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
-        : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
+      : cutOff(reviews)
+        ? { key: 'review', label: 'Final review', state: 'wait', detail: 'stopped' }
+        : reviews.length > 0
+          ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
+          : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
   const fix: Step =
     livePass >= 0
       ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${livePass + 1}` }
-      : passes.length > 0
-        ? { key: 'fix', label: 'Fix pass', state: 'done', detail: count(passes.length, 'pass') }
-        : { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'only if review fails' }
+      : cutOff(passes)
+        ? { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'stopped' }
+        : passes.length > 0
+          ? { key: 'fix', label: 'Fix pass', state: 'done', detail: count(passes.length, 'pass') }
+          : { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'only if review fails' }
   return [review, fix]
 }
 
@@ -582,7 +599,7 @@ const NO_CONFIDENCE = new Set(['', '—', '-'])
 function logGroup(ctx: Ctx, s: SprintModel, i: number, w: WaveModel): LogGroup {
   const rows = w.slices.map((x): LogRow => {
     const agents = sliceAgents(ctx, s, x.code)
-    const live = agents.some((y) => isAtWork(y.a, ctx.now))
+    const live = !ctx.stopped && agents.some((y) => isAtWork(y.a, ctx.now))
     const row: LogRow = { code: x.code, title: x.title, live }
     if (x.model) row.model = x.model
     if (!NO_CONFIDENCE.has(x.confidence.trim())) row.confidence = x.confidence.trim()

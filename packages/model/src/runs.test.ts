@@ -507,8 +507,8 @@ describe('hosted sessions on the runs list', () => {
     expect(stateOf(repo('r', planFiles({ queue: [halt] }), { agents: [own()], hosted: [waiting()] }))).toEqual(['blocked'])
     expect(stateOf(repo('r', planFiles({ queue: [ask] }), { agents: [own()], hosted: [waiting()] }))).toEqual(['needs-you'])
 
-    // Only a shown session that waits counts: live, starting, ended and stopped change nothing.
-    for (const over of [{ hooked: true }, { state: 'starting' as const }, { state: 'ended' as const }, { state: 'stopped' as const, stopReason: 'app closed' as const }]) {
+    // Only a shown session that waits counts: live and starting change nothing. A closed one is a stop (`runTurn`).
+    for (const over of [{ hooked: true }, { state: 'starting' as const }]) {
       expect(stateOf(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-own', ...over })] }))).toEqual(['idle'])
     }
     // Not yet 10 s: no raise.
@@ -525,6 +525,28 @@ describe('hosted sessions on the runs list', () => {
     const oneOff = (hosted?: HostedSession[]) => repo('r', { 'pod-docs/README.md': README }, { claims, agents: [eng], ...(hosted ? { hosted } : {}) })
     expect(stateOf(oneOff())).toEqual(['idle'])
     expect(stateOf(oneOff([waiting()]))).toEqual(['needs-you'])
+  })
+
+  it('finished stays finished', () => {
+    const at = NOW - 5 * MIN
+    const stops: Partial<HostedSession>[] = [{ state: 'ended' }, ...(['done', 'error', 'interrupted'] as const).map((why) => ({ turn: { state: 'ended' as const, why, at } }))]
+    const pr = (branch: string, state: PrStatus['state']): PrStatus => ({ number: 80, state, checks: 'pass', checkedAt: NOW, branch })
+    const claims = ['alpha', 'task-scroll'].map((plan) => ({ portBase: 3100, repoPath: '/r/r', plan }))
+    // A dead agent of each run: nothing ends its transcript, and still nothing reads running.
+    const agents = [running({ sprint: 'one' }), running({ branch: 'task-scroll' })]
+    const files = planFiles({ board: DONE_BOARD, sprints: [['one', 'done']] })
+    for (const run of ['alpha', 'task-scroll']) {
+      const state = (over: Partial<HostedSession>, prs: PrStatus[] = []) => {
+        const r = withAppSession(repo('r', files, { claims, agents, prs, hosted: [] }), run, over)
+        return runsOf(r).find((x) => x.plan === run)?.state
+      }
+      for (const over of stops) {
+        expect(state(over, [pr(run, 'merged')]), run).toBe('idle')
+        expect(state(over), run).toBe('needs-you')
+      }
+      expect(state({ turn: { state: 'working', at } }, [pr(run, 'merged')]), run).toBe('running')
+      expect(state({ turn: { state: 'asks', at } }), run).toBe('needs-you')
+    }
   })
 
   it('only app runs are listed', () => {

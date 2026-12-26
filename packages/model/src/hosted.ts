@@ -8,7 +8,7 @@ import { isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 
-/** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you. */
+/** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
 
 /** The status dot of a view, as the runs list names them. */
@@ -67,8 +67,12 @@ export function shownSession(sessions: readonly HostedSession[]): HostedSession 
   return newest(sessions.filter(isOpen)) ?? newest(sessions)
 }
 
-/** A live session with no `SessionStart` line `WAITING_AFTER_MS` after its start waits for you (a trust or sign-in prompt). */
+/**
+ * A live session waits for you when its turn asks (a question, a permission request, or a plan approval), or with no
+ * `SessionStart` line `WAITING_AFTER_MS` after its start (a trust or sign-in prompt).
+ */
 export function sessionView(s: HostedSession, now: number): SessionView {
+  if (s.state === 'live' && s.turn?.state === 'asks') return 'waiting'
   if (s.state === 'live' && !s.hooked && now - s.startedAt >= WAITING_AFTER_MS) return 'waiting'
   return s.state
 }

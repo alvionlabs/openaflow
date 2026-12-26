@@ -8,6 +8,7 @@ import { rowSessions, sessionView, shownSession, type SessionView } from './host
 import { handBackPr, isDrafting, isPlanAgent, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
+import { isRunStopped, runTurn } from './run-turn.ts'
 
 export type RunState = 'blocked' | 'needs-you' | 'running' | 'idle' | 'unsupported' | 'error'
 
@@ -77,9 +78,10 @@ const SESSION_ROW: Record<SessionView, Pick<RunSummary, 'where' | 'state'>> = {
   stopped: { where: 'session stopped', state: 'idle' },
 }
 
-/** A run whose shown hosted session waits for you needs you, unless it is already blocked or needs you. */
+/** A run whose shown hosted session waits for you needs you, unless it is already blocked or needs you, or another of its sessions works. */
 function raiseForWaiting(repo: BoardRepo, run: RunSummary, now: number): RunSummary {
   if (run.state !== 'idle' && run.state !== 'running') return run
+  if (run.plan !== undefined && runTurn(repo, run.plan, now)?.state === 'working') return run
   const shown = shownSession(rowSessions(repo, run.plan, now))
   return shown && sessionView(shown, now) === 'waiting' ? { ...run, state: 'needs-you' } : run
 }
@@ -96,9 +98,9 @@ function where(repo: BoardRepo, plan: PlanModel, now: number): string {
   if (current) {
     const last = current.waves.at(-1)
     if (current.hasDoc && last) return `${current.slug} · wave ${current.currentWave ?? last.wave}/${last.wave}`
-    return `${current.slug} · ${isDrafting(repo.agents, plan, now) ? 'drafting' : 'not drafted'}`
+    return `${current.slug} · ${isDrafting(repo, plan, now) ? 'drafting' : 'not drafted'}`
   }
-  if (repo.agents.some((a) => roleOf(a, plan).kind === 'review' && isRunning(a, now))) return 'final review'
+  if (!isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => roleOf(a, plan).kind === 'review' && isRunning(a, now))) return 'final review'
   if (pendingHandBack(repo, plan) !== undefined) return 'final PR'
   // A listed archived plan is closing out: only a claim lists one, and the report comes before the final merge.
   if (plan.status === 'archived') return 'closing out'
