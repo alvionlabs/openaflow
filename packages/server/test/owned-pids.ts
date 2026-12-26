@@ -68,6 +68,10 @@ export function parseLines(text: string, sep: string): Map<number, string> {
   return lines
 }
 
+/** The two reads of the rule: whether an ID runs, and the command lines. The tests of the rule give a made-up list. */
+export type Processes = { alive: typeof alive; commandLines: typeof commandLines }
+const REAL: Processes = { alive, commandLines }
+
 /**
  * The token of a folder from `mkdtemp`: its own name, which ends in 6 random characters, directly in the OS temp
  * folder. No other program's command line holds it, the user's installed app included. Throws for any other folder:
@@ -90,28 +94,28 @@ export function tempToken(dir: string): string {
 }
 
 /** The given IDs whose process runs now and is still ours. */
-export function ownedPids(pids: number[], token: string): number[] {
-  const live = [...new Set(pids)].filter(alive)
+export function ownedPids(pids: number[], token: string, os = REAL): number[] {
+  const live = [...new Set(pids)].filter(os.alive)
   if (token === '' || live.length === 0) return []
-  const lines = commandLines(live)
+  const lines = os.commandLines(live)
   return live.filter((pid) => lines.get(pid)?.includes(token))
 }
 
 /** Every running process whose command line holds one of the tokens: what a test left behind. */
-export function runningWith(tokens: string[]): number[] {
+export function runningWith(tokens: string[], os = REAL): number[] {
   const real = tokens.filter(Boolean)
   if (real.length === 0) return []
-  return [...commandLines()].filter(([pid, line]) => pid !== process.pid && real.some((t) => line.includes(t))).map(([pid]) => pid)
+  return [...os.commandLines()].filter(([pid, line]) => pid !== process.pid && real.some((t) => line.includes(t))).map(([pid]) => pid)
 }
 
 /**
  * Waits up to `ms` until no running process holds one of the tokens, and returns those still left. A one-time look
  * would race a wrapper that ends a moment after its fake, such as the `cmd.exe` that ran a shim.
  */
-export async function leftRunning(tokens: string[], ms = 5_000): Promise<number[]> {
+export async function leftRunning(tokens: string[], ms = 5_000, os = REAL): Promise<number[]> {
   const end = Date.now() + ms
   for (;;) {
-    const left = runningWith(tokens)
+    const left = runningWith(tokens, os)
     if (left.length === 0 || Date.now() > end) return left
     await new Promise((r) => setTimeout(r, 250))
   }
@@ -122,13 +126,13 @@ export type StopOptions = {
   ms?: number
   /** Ends one process. Default: `process.kill`, which on Windows ends it at once. */
   kill?: (pid: number) => void
-  /** The ownership check, for tests of the wait. Default: `ownedPids`. */
-  owned?: (pids: number[], token: string) => number[]
+  /** The running processes. Default: the real ones. */
+  os?: Processes
 }
 
 /** Signals each recorded process that is still ours, at once, and answers the IDs it signalled. It doesn't wait. */
-export function signalOwned(pids: number[], token: string, kill: (pid: number) => void = (pid) => process.kill(pid), owned = ownedPids): number[] {
-  const signalled = owned(pids, token)
+export function signalOwned(pids: number[], token: string, kill: (pid: number) => void = (pid) => process.kill(pid), os = REAL): number[] {
+  const signalled = ownedPids(pids, token, os)
   for (const pid of signalled) {
     try {
       kill(pid)
@@ -143,8 +147,8 @@ export function signalOwned(pids: number[], token: string, kill: (pid: number) =
  * A test's own kill of one process, such as the crash it causes: it signals only while the process runs and is
  * still ours, and throws otherwise, so a test never goes on as if its kill happened.
  */
-export function killOwned(pid: number, token: string, kill: (pid: number) => void = (pid) => process.kill(pid)): void {
-  if (signalOwned([pid], token, kill).length === 0) throw new Error(`process ${pid} is not this test's: it ended, or its command line lacks ${token}`)
+export function killOwned(pid: number, token: string, kill: (pid: number) => void = (pid) => process.kill(pid), os = REAL): void {
+  if (signalOwned([pid], token, kill, os).length === 0) throw new Error(`process ${pid} is not this test's: it ended, or its command line lacks ${token}`)
 }
 
 /**
@@ -152,14 +156,14 @@ export function killOwned(pid: number, token: string, kill: (pid: number) => voi
  * with the IDs it signalled; rejects, naming them, if some still run after `ms`.
  */
 export async function stopOwned(pids: number[], token: string, o: StopOptions = {}): Promise<number[]> {
-  const { ms = 20_000, kill = (pid: number) => process.kill(pid), owned = ownedPids } = o
-  const signalled = signalOwned(pids, token, kill, owned)
+  const { ms = 20_000, kill = (pid: number) => process.kill(pid), os = REAL } = o
+  const signalled = signalOwned(pids, token, kill, os)
   // Wait on the same rule: a signalled ID that a new program took at once is not ours to wait for. Reading command
   // lines costs a process start, so only every 20th poll (about a second) reads them again.
   const end = Date.now() + ms
   let left = signalled
-  for (let poll = 1; (left = left.filter(alive)).length > 0; poll++) {
-    if (poll % 20 === 0) left = owned(left, token)
+  for (let poll = 1; (left = left.filter(os.alive)).length > 0; poll++) {
+    if (poll % 20 === 0) left = ownedPids(left, token, os)
     if (left.length === 0) break
     if (Date.now() > end) throw new Error(`test processes still running after ${ms} ms: ${left.join(', ')}`)
     await new Promise((r) => setTimeout(r, 50))
