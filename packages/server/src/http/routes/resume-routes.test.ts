@@ -390,6 +390,7 @@ describe('resume route', () => {
       set: (...a) => real.set(...a),
       forgetPath: (...a) => real.forgetPath(...a),
       saveFailed: (...a) => real.saveFailed(...a),
+      putBack: (...a) => real.putBack(...a),
       saveKey: async () => {
         throw new Error('disk full')
       },

@@ -50,12 +50,14 @@ describe('createShutdown', () => {
     expect(f.calls.slice(-2)).toEqual(['watcher.close', 'exit 0'])
   })
 
-  test('waits for an auto-continue send in flight', async () => {
+  test('waits for an auto-continue check in flight, and ends a running send', async () => {
     let release!: () => void
     const auto = new Promise<void>((r) => (release = r))
     const f = fakes({ auto, workSize: 0 })
-    const stop = createShutdown(f.deps)
+    let ended = 0
+    const stop = createShutdown({ ...f.deps, send: { stop: () => void ended++ } })
     stop()
+    expect(ended).toBe(1)
     await vi.advanceTimersByTimeAsync(1000)
     expect(f.calls).toEqual(['auto.stop', 'server.close'])
     release()

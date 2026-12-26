@@ -1,23 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Board, ResumeResult, RunSummary } from '@openaflow/model'
+import { TROUBLE_TITLE, type Board, type ResumeSessionResult, type RunStep, type RunSummary, type SendBlock, type SendResult } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import { RELOAD, TRY_AGAIN } from '../../../add-repo.ts'
 import {
-  NOT_LOGGED,
-  RESUME_FAILED,
-  createResumeFlow,
+  BLOCK_WORDS,
+  SEND_HOLD_MS,
+  createStepFlow,
   createToggleFlow,
-  reduceResume,
   reduceToggle,
-  resumeView,
-  sendLabel,
-  startedText,
+  stepView,
   switchView,
   toggleView as rawToggleView,
   type Post,
-  type ResumeState,
-  type ResumeWord,
   type RunTarget,
+  type Sent,
+  type StepState,
   type ToggleState,
 } from './resume-flow.ts'
 import { toggleText, warnToggle } from './AutoContinueSwitch.tsx'
@@ -25,7 +22,6 @@ import { toggleText, warnToggle } from './AutoContinueSwitch.tsx'
 const T: RunTarget = { repoId: 'r1', run: 'alpha' }
 /** The view as the button builds it, with its real refusal words. */
 const toggleView = (boardOn: boolean, s: ToggleState) => rawToggleView(boardOn, s, toggleText)
-const RESUME = 'claude --resume 0f6c1e2a-5b7d'
 
 type Call = { path: string; body: object; resolve: (r: ActionReply<unknown>) => void }
 
@@ -192,10 +188,6 @@ describe('auto-continue switch', () => {
     expect(reduceToggle(saving, { type: 'reply', seq: 1, reply: fail(500, 'late'), boardOn: false })).toBe(saving)
     const saved: ToggleState = { kind: 'saved', seq: 2, on: true }
     expect(reduceToggle(saved, { type: 'reply', seq: 2, reply: fail(500, 'late'), boardOn: false })).toBe(saved)
-    const sending: ResumeState = { kind: 'sending', seq: 3, word: 'continue' }
-    expect(reduceResume(sending, { type: 'reply', seq: 2, reply: fail(409, 'late') })).toBe(sending)
-    const result: ResumeState = { kind: 'result', seq: 3, word: 'continue', result: { outcome: 'started', logged: true } }
-    expect(reduceResume(result, { type: 'reply', seq: 3, reply: fail(409, 'late') })).toBe(result)
   })
 
   it('never posts go or resume', async () => {
@@ -212,146 +204,156 @@ describe('auto-continue switch', () => {
   })
 })
 
-describe('Continue and Go', () => {
-  function setup() {
+describe('the step button', () => {
+  const MARK = '6c1f0b1e-0b7a-4a53-9f0c-3a4f1f0a2b11'
+  const send = (word: 'continue' | 'go' | 'autopilot', key = 'wave-merged:7'): RunStep => ({ kind: 'send', send: { word, key, marker: MARK } })
+  const RESUME: RunStep = { kind: 'resume', marker: MARK, word: 'continue' }
+  const sendResult = (over: Partial<SendResult> = {}): SendResult => ({ outcome: 'sent', logged: true, ...over })
+  const resumed: ResumeSessionResult = { outcome: 'started', marker: 'next', logged: true }
+
+  function setup(step: RunStep = send('continue')) {
     const p = fakePost()
-    const seen: ResumeState[] = []
-    const flow = createResumeFlow(T, (s) => seen.push(s), p.post)
-    return { flow, calls: p.calls, seen }
-  }
-  const started = (over: Partial<ResumeResult> = {}): ResumeResult => ({ outcome: 'started', logged: true, ...over })
-
-  it('one send per press', async () => {
-    const { flow, calls } = setup()
-    expect(resumeView(flow.state(), RESUME)).toEqual({ busy: false })
-    // Nothing is sent until a press.
-    expect(calls).toHaveLength(0)
-    flow.press('continue')
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toEqual(expect.objectContaining({ path: 'resume', body: { repoId: 'r1', run: 'alpha', reply: 'continue' } }))
-    expect(resumeView(flow.state(), RESUME)).toMatchObject({ busy: true, word: 'continue', status: 'Sending continue…' })
-    // A second press, of either button, while in flight sends nothing.
-    flow.press('continue')
-    flow.press('go')
-    flow.close()
-    expect(calls).toHaveLength(1)
-    expect(flow.state().kind).toBe('sending')
-
-    calls[0]!.resolve(ok(started()))
-    await tick()
-    expect(resumeView(flow.state(), RESUME)).toMatchObject({ busy: false, word: 'continue' })
-    expect(flow.state()).toMatchObject({ kind: 'result', result: { outcome: 'started' } })
-
-    // A new press after the result is a new send; Go sends go.
-    flow.press('go')
-    expect(calls).toHaveLength(2)
-    expect(calls[1]!.body).toEqual({ repoId: 'r1', run: 'alpha', reply: 'go' })
-    calls[1]!.resolve(fail(409, 'resume in progress'))
-    await tick()
-    // Close clears the result.
-    flow.close()
-    expect(resumeView(flow.state(), RESUME)).toEqual({ busy: false })
-  })
-
-  it('result text', async () => {
-    const { flow, calls } = setup()
-    const send = async (reply: ActionReply<unknown>) => {
-      flow.press('continue')
-      calls[calls.length - 1]!.resolve(reply)
+    const sent: Sent[] = []
+    const seen: StepState[] = []
+    const flow = createStepFlow(T, (s) => seen.push(s), { post: p.post, onSent: (x) => sent.push(x), now: () => 42 })
+    flow.board(step, 'needs-you')
+    /** Presses `step` and answers. */
+    const press = async (reply: ActionReply<unknown>, at = step) => {
+      flow.press(at)
+      p.calls.at(-1)!.resolve(reply)
       await tick()
-      return resumeView(flow.state(), RESUME)
+      return stepView(flow.state(), at)
     }
+    return { flow, calls: p.calls, sent, seen, press }
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
-    // started → the started line, with the resume hint.
-    const s = await send(ok(started()))
-    expect(s.result).toEqual({ chip: { cls: 's-ok', label: 'started' }, words: startedText(RESUME) })
-    expect(startedText(RESUME)).toBe(
-      `The session started again. A terminal open on it won't show the board's send: run ${RESUME} to see it.`,
-    )
-    // No resume command known: the line without the hint.
-    expect(startedText(undefined)).toBe("The session started again. A terminal open on it won't show the board's send.")
-    expect(resumeView(flow.state(), undefined).result?.words).toBe(startedText(undefined))
-
-    // failed → its message; no message → plain words.
-    expect((await send(ok({ outcome: 'failed', message: 'claude not found', logged: true }))).result).toEqual({
-      chip: { cls: 's-bad', label: 'failed' },
-      words: 'claude not found',
-    })
-    expect((await send(ok({ outcome: 'failed', message: '  ', logged: true }))).result?.words).toBe(RESUME_FAILED)
-    expect((await send(ok({ outcome: 'failed', logged: true }))).result?.words).toBe(RESUME_FAILED)
-    expect(RESUME_FAILED).toBe("The session didn't start.")
-    // A set-up repo with no bundle: the words New session and Resume show, not the route's word.
-    const missing = "The app doesn't have this repo's workflow. Please reinstall it"
-    expect((await send(ok({ outcome: 'failed', message: 'workflow missing', logged: true }))).result).toEqual({ chip: { cls: 's-bad', label: 'failed' }, words: missing })
-    expect((await send(ok({ outcome: 'failed', message: ' workflow missing\n', logged: true }))).result?.words).toBe(missing)
-    // Any other message stays as it came, so a start's own error still reads in full.
-    expect((await send(ok({ outcome: 'failed', message: 'hosted session', logged: true }))).result?.words).toBe('hosted session')
-    expect((await send(ok({ outcome: 'failed', message: 'workflow missing: x', logged: true }))).result?.words).toBe('workflow missing: x')
-
-    // Not logged → a note, whatever the outcome.
-    expect((await send(ok(started({ logged: false })))).result?.note).toBe(NOT_LOGGED)
-    expect((await send(ok({ outcome: 'failed', message: 'x', logged: false }))).result?.note).toBe(NOT_LOGGED)
-    expect(NOT_LOGGED).toBe('Not saved to the action log.')
-
-    // 409, 404, and the action client's own errors → their message, no result.
-    for (const [status, message] of [
-      [409, 'session is busy'],
-      [409, 'resume in progress'],
-      [404, 'not waiting on you'],
-      [404, 'no session'],
-      [404, 'HTTP 404'],
-      [400, 'bad request'],
-      [0, NEED_RELOAD],
-      [0, UNREACHABLE],
+  it('one post per press', async () => {
+    for (const [step, path, body, label, busy] of [
+      [send('continue'), 'send', { repoId: 'r1', run: 'alpha', word: 'continue', key: 'wave-merged:7' }, 'Continue', 'Sending…'],
+      [send('go', 'not-started:alpha'), 'send', { repoId: 'r1', run: 'alpha', word: 'go', key: 'not-started:alpha' }, 'Go', 'Sending…'],
+      [send('autopilot', `limit:${MARK}:5`), 'send', { repoId: 'r1', run: 'alpha', word: 'autopilot', key: `limit:${MARK}:5` }, 'Resume autopilot', 'Sending…'],
+      [RESUME, 'resume-session', { repoId: 'r1', marker: MARK }, 'Resume', 'Resuming…'],
     ] as const) {
-      const v = await send(fail(status, message))
-      expect(v, message).toEqual({ busy: false, word: 'continue', error: message })
+      const { flow, calls } = setup(step)
+      expect(calls).toHaveLength(0)
+      expect(stepView(flow.state(), step)).toEqual({ label, disabled: false })
+      flow.press(step)
+      // Presses while it runs, of any step, post nothing.
+      flow.press(step)
+      flow.press(RESUME)
+      flow.press(send('go'))
+      expect(calls.map((c) => ({ path: c.path, body: c.body }))).toEqual([{ path, body }])
+      expect(stepView(flow.state(), step)).toEqual({ label: busy, disabled: true })
     }
   })
 
-  it('Sending label', async () => {
-    const { flow, calls } = setup()
-    const labels = () => {
-      const v = resumeView(flow.state(), RESUME)
-      return { busy: v.busy, continue: sendLabel(v, 'continue'), go: sendLabel(v, 'go') }
-    }
-    expect(labels()).toEqual({ busy: false, continue: 'Continue', go: 'Go' })
-    // In flight: the pressed row reads Sending…, the other keeps its word, and every send button is off.
-    flow.press('continue')
-    expect(labels()).toEqual({ busy: true, continue: 'Sending…', go: 'Go' })
-    calls[0]!.resolve(ok(started()))
+  it('stays off until the Board shows a new state or key, for 60 s at most', async () => {
+    const step = send('continue')
+    const { flow, calls, sent, press } = setup(step)
+    expect(await press(ok(sendResult()))).toEqual({ label: 'Continue', disabled: true })
+    expect(sent).toEqual([{ text: 'continue', at: 42, logged: true }])
+    // The same Board again changes nothing, and neither does a press.
+    flow.board(step, 'needs-you')
+    flow.press(step)
+    expect(calls).toHaveLength(1)
+    // A new stop gives the button back; so does a new run state.
+    flow.board(send('continue', 'wave-merged:8'), 'needs-you')
+    expect(stepView(flow.state(), send('continue', 'wave-merged:8')).disabled).toBe(false)
+    const other = setup(step)
+    await other.press(ok(sendResult()))
+    other.flow.board(step, 'idle')
+    expect(stepView(other.flow.state(), step).disabled).toBe(false)
+    // The Board moved on before the answer came: nothing to wait for.
+    const fast = setup(step)
+    fast.flow.press(step)
+    fast.flow.board(undefined, 'running')
+    fast.calls[0]!.resolve(ok(sendResult()))
     await tick()
-    expect(labels()).toEqual({ busy: false, continue: 'Continue', go: 'Go' })
-    flow.press('go')
-    expect(labels()).toEqual({ busy: true, continue: 'Continue', go: 'Sending…' })
-    // An error gives the word back.
-    calls[1]!.resolve(fail(409, 'session is busy'))
-    await tick()
-    expect(labels()).toEqual({ busy: false, continue: 'Continue', go: 'Go' })
+    expect(fast.flow.state()).toEqual({ kind: 'idle' })
+    // The Board never moves: the button is back after 60 s.
+    vi.useFakeTimers()
+    const slow = setup(step)
+    slow.flow.press(step)
+    slow.calls[0]!.resolve(ok(sendResult()))
+    await vi.advanceTimersByTimeAsync(SEND_HOLD_MS - 1)
+    expect(SEND_HOLD_MS).toBe(60_000)
+    expect(stepView(slow.flow.state(), step).disabled).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stepView(slow.flow.state(), step).disabled).toBe(false)
   })
 
-  it('onSent takes the result; a started one leaves no result block', async () => {
-    const p = fakePost()
-    const sent: [ResumeWord, number, ResumeResult][] = []
-    const flow = createResumeFlow(T, () => {}, p.post, { onSent: (w, at, r) => sent.push([w, at, r]), now: () => 42 })
-    flow.press('continue')
-    p.calls[0]!.resolve(ok(started({ logged: false })))
+  it('Resume reads Resuming… until the session is back, and sends no word', async () => {
+    const { flow, calls, sent, press } = setup(RESUME)
+    expect(await press(ok(resumed), RESUME)).toEqual({ label: 'Resuming…', disabled: true })
+    flow.board(undefined, 'idle')
+    flow.board(send('continue', 'stop:next:9'), 'needs-you')
+    expect(stepView(flow.state(), send('continue', 'stop:next:9'))).toEqual({ label: 'Continue', disabled: false })
+    expect(calls.map((c) => c.path)).toEqual(['resume-session'])
+    expect(sent).toEqual([])
+  })
+
+  it('a blocked send says why', async () => {
+    const step = send('continue')
+    const { flow, calls, sent, press } = setup(step)
+    const reasons: SendBlock[] = ['unavailable', 'closed', 'asks', 'busy', 'changed', 'draft', 'typing']
+    for (const reason of reasons) {
+      // Its words, and the button works again.
+      expect(await press(ok(sendResult({ outcome: 'blocked', reason }))), reason).toEqual({ label: 'Continue', disabled: false, message: { tone: 'needs-you', text: BLOCK_WORDS[reason] } })
+    }
+    expect(calls).toHaveLength(reasons.length)
+    expect(new Set(Object.values(BLOCK_WORDS)).size).toBe(reasons.length)
+    expect(sent).toEqual([])
+    // A new press clears the words, and so does a Board that moved on.
+    flow.press(step)
+    expect(stepView(flow.state(), step)).not.toHaveProperty('message')
+    calls.at(-1)!.resolve(ok(sendResult({ outcome: 'blocked', reason: 'draft' })))
     await tick()
-    expect(sent).toEqual([['continue', 42, { outcome: 'started', logged: false }]])
-    // No result to show, and no word left: an empty slot draws nothing after the Board drops the reply.
-    expect(flow.state().kind).toBe('idle')
-    expect(resumeView(flow.state(), RESUME)).toEqual({ busy: false })
-    // A failed start is passed on too, and keeps its result block, with Close.
-    flow.press('go')
-    p.calls[1]!.resolve(ok({ outcome: 'failed', message: 'claude not found', logged: true }))
+    flow.board(send('go'), 'needs-you')
+    expect(flow.state()).toEqual({ kind: 'idle' })
+  })
+
+  it('a send that went wrong says so, and stays off until the Board shows its card', async () => {
+    for (const outcome of ['left', 'differs', 'unconfirmed'] as const) {
+      const { sent, press } = setup()
+      expect(await press(ok(sendResult({ outcome })))).toEqual({ label: 'Continue', disabled: true, message: { tone: 'needs-you', text: TROUBLE_TITLE[outcome] } })
+      expect(sent).toEqual([])
+    }
+  })
+
+  it('a refused request shows warm words, never the raw one, and the button works again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { press } = setup()
+    for (const [status, word, text] of [
+      [409, 'send in progress', 'A send is already on its way. Please wait'],
+      [404, 'not waiting on you', BLOCK_WORDS.changed],
+      [409, 'no terminal host', "The terminals aren't running. Restart the app and try again"],
+      [400, 'bad request', "Something's off. Please reload and try again"],
+      [0, UNREACHABLE, "Can't reach the board. Please try again"],
+      [0, NEED_RELOAD, RELOAD],
+    ] as const) {
+      expect(await press(fail(status, word)), word).toEqual({ label: 'Continue', disabled: false, message: { tone: 'blocked', text } })
+    }
+    expect(warn).not.toHaveBeenCalled()
+    expect((await press(fail(500, 'HTTP 500'))).message?.text).toBe(TRY_AGAIN)
+    expect(warn).toHaveBeenCalledTimes(1)
+    // Resume says what the Terminal tab's Resume says.
+    const r = setup(RESUME)
+    expect((await r.press(fail(409, "can't resume: no folder"), RESUME)).message?.text).toBe('The repo folder is gone.')
+    expect((await r.press(fail(500, 'run wrapper: exit 1'), RESUME)).message).toEqual({ tone: 'blocked', text: "The session didn't resume", wrapper: { line: 'Your run wrapper failed:', code: 'exit 1' } })
+  })
+
+  it('drops an answer that comes after the user left the run', async () => {
+    const { flow, calls, sent, seen } = setup()
+    flow.press(send('continue'))
+    flow.dispose()
+    const before = seen.length
+    calls[0]!.resolve(ok(sendResult()))
     await tick()
-    expect(sent[1]).toEqual(['go', 42, { outcome: 'failed', message: 'claude not found', logged: true }])
-    expect(resumeView(flow.state(), RESUME)).toMatchObject({ word: 'go', result: { words: 'claude not found' } })
-    // A refused request isn't a result: no call, and its error stays.
-    flow.press('continue')
-    p.calls[2]!.resolve(fail(404, 'no session'))
-    await tick()
-    expect(sent).toHaveLength(2)
-    expect(resumeView(flow.state(), RESUME)).toMatchObject({ error: 'no session' })
+    expect(seen).toHaveLength(before)
+    expect(sent).toEqual([])
   })
 })

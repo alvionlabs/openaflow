@@ -1,75 +1,104 @@
 # Automatic input: every way the app types for you
 
-_Created: 2026-11-11 · Status: design, not built · Used by: [terminal-host.md](terminal-host.md)_
+_Created: 2026-11-11 · Status: built (sprint card-actions, 2026-12-26) · Used by: [terminal-host.md](terminal-host.md)_
 
 An automatic send writes into a live `claude` session that you may not be watching. A wrong send can drift the whole workflow: it can submit your draft, approve a permission dialog, or answer a question you never saw. So this doc lists every automatic input, with its gate and the tests it needs (decision 15 in [terminal-host.md](terminal-host.md#decisions-after-the-spike-human-2026-11-11)).
 
 **Rule:** a PR that adds or changes an automatic input updates this doc and its tests in the same PR. An input that is not listed here must not exist.
 
-## The one send path
+## The texts
 
-Every entry below goes through one module (decision 16). No other code writes to a pty except your own keystrokes from the Terminal tab.
-
-1. Check the gate (below). If a check fails, do not write. Log the attempt and the failed checks.
-2. Write the word.
-3. Wait a short pause (the spike used 300 ms), then write one Enter (`\r`). Never a second Enter.
-4. Log: time, run, session ID, word, gate state.
-5. Read the next `UserPromptSubmit` hook event for that session. Its `prompt` must be exactly the word. If it differs, or none comes in a set time: turn auto-continue off for that run, alert you, and log the real prompt.
-
-## The gate
-
-All of these must be true. Sources: spike check 5 ([terminal-host-spike.md](terminal-host-spike.md#auto-continue)) and decisions 13, 14, and 17.
-
-| Check | Source | Why |
-|---|---|---|
-| The terminal is live | Host | A stopped run gets nothing until **Resume**. |
-| Toggle on, or **Continue** pressed | Run setting | Off by default. |
-| The run waits for this word | Model (sendable rule) | Don't send words the workflow doesn't expect. |
-| Idle by the 60 s rule | Transcript and `subagents/` files | Covers subagents and background work, which hooks may miss. |
-| Idle by hooks | Plugin hook state file | Newest of `SessionStart`, `Stop`, `Notification` `idle_prompt`, with no `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, or `Notification` `permission_prompt` after it. No hook state: no send. |
-| No draft | Host input log | Typed with no Enter after the newest submit: blocked until the next submit. |
-| Typing wait over | Host input log | 30 s by default, a setting. **Continue** skips this check only. |
+The app types only `continue`, `go`, and `/pod:autopilot <run>`. `sendText` (`packages/model/src/send.ts`) builds them. The terminal host has its own copy of the pattern and refuses any other text, because it doesn't trust the server. A window can't ask the host to send.
 
 ## Inputs
 
-| # | Input | Trigger | Writes | Gate | Status |
-|---|---|---|---|---|---|
-| 1 | Auto-continue | The run waits for its reply word, and the toggle is on | `continue` or `go`, then Enter | All checks | Design |
-| 2 | **Continue** button | You press it in the Workflow view | Same as 1 | All checks except the typing wait. If blocked, it shows why ("Text in the input box", "Claude is asking for permission") and offers **Open terminal**. | Design |
+| # | Input | Trigger | Writes | Gate |
+|---|---|---|---|---|
+| 1 | Auto-continue | The toggle is on, and pod waits for `continue` after a turn that ended by itself (`autoDue`) | `continue`, then Enter | All checks |
+| 2 | **Continue** and **Go** | You press the button | `continue` or `go`, then Enter | All checks except the typing wait |
+| 3 | **Resume autopilot** | You press the button after autopilot's safety limit, or after a `/clear` | `/pod:autopilot <run>`, then Enter | All checks except the typing wait |
 
-Not automatic input, and kept that way:
+`runStep` in `send.ts` decides which word a run gets, for all three. Auto-continue sends less than a press. It never sends `go`, never restarts autopilot at its limit, and leaves an API error, an interrupt, a resumed session, and a cleared one to you.
+
+These aren't automatic input, and stay that way:
 
 - **The folder-trust prompt.** The app never answers it. Its default is **No, exit**.
-- **Resume.** It starts a new `claude --resume <id>` process. It writes nothing into a live session.
-- **New session's start prompt.** The skill and your text (for example `/pod:plan add tags`) go to `claude` as its start argument. Nothing is written into a running session ([plan](../plans/terminal-host.md)). _Unproved:_ `host-core` checks that the start argument runs the skill; if it doesn't, you type it yourself.
+- **Resume.** It starts a new `claude --resume <id>` process and writes nothing into a live session. Resume and the word are two presses.
+- **New session's start prompt.** The skill and your text go to `claude` as its start argument. Nothing is written into a running session.
 - **Screen reading.** No input decision reads the screen.
+
+## The one send path
+
+Every input goes through `packages/server/src/sessions/send-path.ts`. No other server code types into a session, and a test holds that.
+
+1. Take the session. A second send into it gets `send in progress`.
+2. Read the user's keys, then check the gate.
+3. If the toggle is on and the word is `continue`, save the stop's key. If the save fails, Auto-continue stops here, and a press goes on. A send that types nothing puts the old key back. Until the send ends, the Board shows the toggle as before the save, so the tray doesn't raise a stop that is being answered.
+4. Type the word. The host refuses it if you typed since step 2. From here it holds your keys, 3 s at most.
+5. Wait 300 ms, and check the gate again. If a check fails, no Enter goes out.
+6. Write one Enter. Never a second one. The host then lets your held keys through.
+7. Wait up to 15 s for Claude's next `UserPromptSubmit` line, and compare its hash with the word's.
+8. Log the run, the word, and the outcome. The log never holds the text that Claude received.
+
+| Outcome | Means | Then |
+|---|---|---|
+| `sent` | Claude received exactly the word | The run reads running |
+| `blocked` | Nothing was typed | A press shows the reason. Auto-continue tries again at its next check, and logs each reason once per stop |
+| `left` | The word is in the box, with no Enter | Trouble |
+| `differs` | Claude received another text, or a line that was cut | Trouble |
+| `unconfirmed` | No prompt line came in 15 s | Trouble |
+
+**Trouble** turns Auto-continue off for the run, after a press too. The Board shows it while the session is open, until its next prompt line. Auto-continue sends nothing into that session while the trouble stands, also when you turn the toggle on again. After `left` or `unconfirmed`, a press is blocked too, because the word may still be in the box.
+
+**When the app or the server stops:** before Enter, the hold ends with no Enter. After Enter, the send ends with no log entry. The saved key stops a second automatic send after a restart.
+
+## The gate
+
+`packages/server/src/sessions/send-gate.ts`. All checks must pass, and the first that fails is the reason. The hook file and the transcripts are read from disk at that moment, never from the Board. The docs and PRs come from the Board.
+
+| Reason | Fails when | Why |
+|---|---|---|
+| `unavailable` | There is no terminal host, or it gives no answer in 5 s | |
+| `closed` | The session isn't live | A stopped run gets nothing until **Resume** |
+| `asks` | A question, a permission request, or a plan approval is open, a subagent's too | Enter could answer it |
+| `busy` | The turn isn't over, or a transcript of the session changed in the last 60 s. No hook state counts as busy | Covers subagents and background work that a `Stop` line may miss |
+| `changed` | The run no longer waits for this word at this stop | A late press never answers a newer stop |
+| `draft` | Text may be in the input box | Enter would send your text |
+| `typing` | Auto-continue only: you pressed a key in the last 30 s | |
+
+A session that got no prompt yet has no transcript to wait for. After a `/clear`, the transcripts of the conversation before it count.
+
+### Half-typed text
+
+The host keeps the time and kind of each user key, in memory only, and never the text. There is a draft when a key is left after these are taken out:
+
+- Every key before the first `SessionStart`.
+- Every key up to the newest Enter at or before a later `SessionStart` or prompt. An Enter that answered a question doesn't count here, so text you typed before the question stays a draft.
+- In a question's span, every key up to its newest Enter, and a first key that is a digit. Text in the first second of the span isn't taken out: it may have begun in the input box.
+- An Esc at or before an `Interrupt`.
+
+In doubt it reads as a draft. A missed send is safe.
 
 ## Known gaps
 
-Each one needs a test before an input ships, or a reason why it can't happen.
-
 | Gap | Risk | Status |
 |---|---|---|
-| Question dialog (`AskUserQuestion`) | Enter picks the highlighted answer. | Not tested. Hook events not known. |
-| Plan approval (plan mode) | Enter may approve the plan. | Not tested. |
-| Folder-trust prompt | Enter picks **No, exit** and ends the session. | Seen in the spike. Hook events not recorded. |
-| Subagents or background work after `Stop` | The hook rule says idle while work goes on. | Not tested. The 60 s rule covers it for now. |
-| A draft cleared with Ctrl+U or Backspace | The send stays blocked until the next submit. | Accepted: a missed send is safe. |
-| Text and Enter in one chunk | Claude Code may take it as a paste and leave it in the box. | Not tested; the send path never does this. |
-| A user with `defaultMode: auto` | Fewer dialogs, so fewer chances to see a dialog bug in testing. | Tests start `claude` with `--permission-mode default`. |
-| The hook state file missing or late | The gate sees old state. | Not tested. No hook state means no send. |
+| Question dialog, plan approval, permission request | Enter picks the highlighted answer | Tested with hook lines: each blocks the send (`send-gate.test.ts`). No real dialog was opened for this sprint |
+| A dialog that opens in the 300 ms between the word and Enter | Enter could answer it | Tested: the second gate leaves out the Enter (`send-path.test.ts`). A dialog whose hook line isn't written yet at that check isn't seen. The turn must be over and the transcripts quiet for 60 s first, so a new dialog there is unlikely |
+| Folder-trust prompt | Enter picks **No, exit** | Tested: no hook state means `busy` |
+| Subagents or background work after `Stop` | The hooks say idle while work goes on | Tested: the 60 s rule covers it, with `STOP_LISTS_PROVED` on and off |
+| The hook state file is missing or late | The gate sees old state | Missing: tested, `busy`. Late: the 60 s rule and the second check cover it |
+| Text and Enter in one chunk | Claude Code may take it as a paste | Tested: they are two writes |
+| Text cleared with Ctrl+U or Backspace | The send stays blocked until the next prompt | Accepted: a missed send is safe |
+| An Enter that picks from a menu, such as the `@` file list, and leaves text in the box | A prompt queued before it, or an automatic compact, then takes that text out of the log, and a send adds the word to it | Not covered: the log holds no text, so this Enter looks like a send. The prompt line then differs, so Auto-continue goes off and the trouble shows |
+| macOS writes hook times in whole seconds | A prompt's line can read older than its Enter, so a sent prompt reads as a draft | Accepted: a missed send is safe |
+| `claude --resume` may show a dialog at its start, and `SessionStart` may come before it | A press could answer the dialog | Unknown. The real run checks it |
+| Esc in a turn may put the old prompt back in the box | A send adds the word to it. The prompt line then differs, and the trouble shows | Unknown. The real run checks it |
+| A user with `defaultMode: auto` | Fewer dialogs, so fewer chances to see a dialog bug in testing | The real run uses `--permission-mode default` |
 
 ## Tests each input needs
 
-Run against the real Electron app with real `claude` (decision 11). An input ships only when all pass:
+Two kinds, and no more real sessions than that, because each one costs tokens:
 
-1. A send at an idle, empty prompt becomes exactly one user turn, with the exact word (check the transcript and `UserPromptSubmit`).
-2. A draft blocks the send, also after the typing wait.
-3. An open permission dialog blocks the send for at least 70 s, and nothing is approved (no `PostToolUse`).
-4. An open question dialog blocks the send.
-5. A plan approval blocks the send.
-6. The folder-trust prompt blocks the send.
-7. A subagent still running after `Stop` blocks the send.
-8. A changed prompt (simulated) turns auto-continue off and alerts you.
-9. A stopped run gets no send, also after a host restart and an app restart.
-10. Every attempt, sent or not, is in the log with its gate state.
+- **Fake sessions.** Handwritten hook lines, real transcript files in a temp folder, and a fake terminal host cover each reason of the gate, each outcome, a change between the word and Enter, and a restart in the middle: `send-gate.test.ts`, `send-path.test.ts`, `send-routes.test.ts`, and `auto-continue.test.ts`. The real app with a fake `claude` proves that each word reaches the session once (`real-send`, slice E1).
+- **One real run.** A small autopilot run in a private test repo, after you say yes. Each send must become one prompt with the exact word. It also checks the two unknowns above.

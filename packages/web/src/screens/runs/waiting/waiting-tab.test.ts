@@ -1,14 +1,12 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ActionReply } from '../../../actions-client.ts'
 import type { AnswerState } from './answer-flow.ts'
 import { confirmView, createMergeFlow, type MergeState, type Post } from '../repo-actions/merge-flow.ts'
-import { createResumeFlow, resumeView, sendLabel, startedText } from '../repo-actions/resume-flow.ts'
 import { DESKTOP_TERMINAL, hostedRow, type NextItem } from '../flow/next-step.ts'
 import type { ReplyPanelView } from './reply-view.ts'
 import type { WaitingRow } from './queue-view.ts'
 import type { EntryKind } from './entry-kind.ts'
-import { answerAnchor, groupOpen, kindChip, wouldClamp, toggleGroup, keepOpen, mergeAnchor, replyGhost, replySeen, rowMeta, toggleOpen, waitGroups } from './waiting-tab.ts'
+import { answerAnchor, groupOpen, kindChip, wouldClamp, toggleGroup, keepOpen, mergeAnchor, rowMeta, toggleOpen, waitGroups } from './waiting-tab.ts'
 
 const row = (line: string, over: Partial<WaitingRow> = {}): WaitingRow => ({
   key: `0:${line}`,
@@ -96,17 +94,6 @@ describe('waiting tab', () => {
     expect(mergeAnchor(loading(8), items, 'r')).toBe('pr:8')
     expect(mergeAnchor(loading(8, 'other'), items, 'r')).toBeUndefined()
     expect(mergeAnchor(loading(9), items, 'r')).toBe('end')
-  })
-
-  it('a sent reply keeps its row until you close its result', () => {
-    const target = { repoId: 'r', run: 'alpha' }
-    const reply: NextItem = { key: 'reply:alpha', tier: 'reply', status: 'ready', title: 'Send continue', action: { kind: 'reply', panel: { target, rows: [] } } }
-    expect(replySeen([pr(7), reply])).toEqual({ key: 'reply:alpha', target })
-    expect(replySeen([pr(7)])).toBeUndefined()
-    // While listed, the row is the item itself; once it left, the last one seen stays as a ghost row.
-    expect(replyGhost([pr(7), reply], { key: 'reply:alpha', target })).toBeUndefined()
-    expect(replyGhost([pr(7)], { key: 'reply:alpha', target })).toEqual({ key: 'reply:alpha', target })
-    expect(replyGhost([pr(7)], undefined)).toBeUndefined()
   })
 
   it('the kind dot and word: amber now and before, blue decision, grey other and someday', () => {
@@ -197,11 +184,6 @@ describe('waiting tab', () => {
   })
 
   it('waiting tab keeps its results', async () => {
-    // The tab's flows take no hook: it calls useMergeFlow() bare and gives its reply panels no onSent.
-    const src = readFileSync(new URL('./WaitingTab.tsx', import.meta.url), 'utf8')
-    expect(src).toMatch(/useMergeFlow\(\)/)
-    expect(src).not.toMatch(/onMerged|onSent/)
-
     const calls: ((r: ActionReply<unknown>) => void)[] = []
     const post: Post = <T,>() => new Promise<ActionReply<T>>((resolve) => calls.push(resolve as (r: ActionReply<unknown>) => void))
     const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -214,18 +196,6 @@ describe('waiting tab', () => {
     calls[1]!({ ok: true, data: { outcome: 'merged', number: 7, logged: true } })
     await tick()
     expect(confirmView(merge.state())).toMatchObject({ result: { words: 'Merged', chip: { label: 'merged' } }, closeLabel: 'Close' })
-
-    // Continue with no hook: Sending… while in flight (the one change), then the started result block under its row.
-    const resume = createResumeFlow({ repoId: 'r', run: 'alpha' }, () => {}, post)
-    resume.press('continue')
-    expect(sendLabel(resumeView(resume.state(), undefined), 'continue')).toBe('Sending…')
-    calls[2]!({ ok: true, data: { outcome: 'started', logged: false } })
-    await tick()
-    expect(resumeView(resume.state(), undefined)).toEqual({
-      busy: false,
-      word: 'continue',
-      result: { chip: { cls: 's-ok', label: 'started' }, words: startedText(undefined), note: 'Not saved to the action log.' },
-    })
   })
 
   it('hosted rows', () => {
@@ -238,20 +208,20 @@ describe('waiting tab', () => {
       detail: 'Open the terminal and type `continue`.',
       action: { kind: 'reply', panel: { target, rows: [{ key: 'continue', word: 'continue', why: 'why' }], ...(hosted ? { hosted } : {}) } },
     })
-    const waiting: NextItem = { key: 'waiting:m1', tier: 'pending', status: 'needs-you', goesOn: true, title: 'Claude waits for you in the terminal', detail: 'It may ask you to trust this folder.', action: { kind: 'open-terminal' } }
+    const waiting: NextItem = { key: 'waiting:m1', tier: 'pending', status: 'needs-you', goesOn: true, title: 'Claude waits for you in the terminal', detail: 'It may ask you to trust this folder.', action: { kind: 'open-terminal', marker: 'm1' } }
 
     // A hosted reply in the rest list and a waiting card: Open terminal, and the row's own words. The row draws no
     // reply panel (no Copy, no Run it yourself), which is what a `hostedRow` answer stands for.
-    for (const item of [reply({ word: 'continue', stopped: false }), reply({ word: 'continue', stopped: true }), waiting]) {
+    for (const item of [reply({ marker: 'm1', word: 'continue', stopped: false }), reply({ marker: 'm1', word: 'continue', stopped: true }), waiting]) {
       const view = hostedRow(item, true)
       expect(view, item.key).toEqual({ ...(item.detail === undefined ? {} : { detail: item.detail }), form: false, openTerminal: true })
     }
     // A stopped session that can resume keeps its own line.
-    const resumable = reply({ word: 'continue', stopped: true, resumable: true })
+    const resumable = reply({ marker: 'm1', word: 'continue', stopped: true, resumable: true })
     expect(hostedRow({ ...resumable, detail: "This run's terminal has stopped. Resume it in the Terminal tab, then type `continue`." }, true)?.detail).toContain('Resume it')
 
     // The browser has no terminal: the desktop note replaces the button.
-    for (const item of [reply({ word: 'continue', stopped: false }), waiting]) {
+    for (const item of [reply({ marker: 'm1', word: 'continue', stopped: false }), waiting]) {
       expect(hostedRow(item, false), item.key).toMatchObject({ openTerminal: false, note: DESKTOP_TERMINAL })
     }
 

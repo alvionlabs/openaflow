@@ -1,5 +1,5 @@
 // What Ctrl+C does: stop taking new work, wait for actions and auto-continue
-// sends already running (a merge can take up to a minute), then exit. A second
+// checks already running (a merge can take up to a minute; a send into a session ends at once), then exit. A second
 // signal quits at once. The rules and why are in pod-docs/feature-details/server.md.
 
 import type { MiddlewareHandler } from 'hono'
@@ -37,6 +37,8 @@ export function createWorkTracker(): WorkTracker {
 
 export type ShutdownDeps = {
   auto: { stop(): void; settled(): Promise<void> }
+  /** The send path: `stop` ends a running send, so the drain doesn't wait for its prompt line. */
+  send?: { stop(): void } | undefined
   server: { close(): unknown }
   work: { size(): number; settled(): Promise<void> }
   watcher: { close(): Promise<void> }
@@ -66,6 +68,7 @@ export function createShutdown(d: ShutdownDeps): () => void {
     }
     stopping = true
     d.auto.stop()
+    d.send?.stop()
     d.server.close()
     const n = d.work.size()
     if (n > 0) log(`openaflow: waiting for ${n} action${n === 1 ? '' : 's'} to finish; press Ctrl+C again to quit now`)
