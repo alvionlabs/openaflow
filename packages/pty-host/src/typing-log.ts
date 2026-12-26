@@ -4,7 +4,7 @@
 import type { Key, KeyKind } from './protocol.ts'
 
 export const KEYS_MAX = 1_000
-/** Keys of one kind within this are one entry. */
+/** Keys of one kind within this are one entry. Digits never join: the first can answer a question, the next is a draft. */
 const JOIN_MS = 1_000
 
 export type TypingLog = {
@@ -37,27 +37,36 @@ const REPORTS = new RegExp(
   'g',
 )
 
-/** `undefined`: no key. */
-function kindOf(data: string): KeyKind | undefined {
-  if (data.includes('\x1b[200~')) return 'text'
-  const key = data.replace(REPORTS, '')
-  if (key === '') return undefined
+/** A chunk without what the terminal sent by itself. Empty: no key. A paste stays whole. */
+const keyOf = (data: string) => (data.includes('\x1b[200~') ? data : data.replace(REPORTS, ''))
+
+/** Claude Code reads an Enter after a backslash as a new line. */
+const endsInBackslash = (key: string) => key.endsWith('\\') || key.endsWith('\\\x1b[201~')
+
+/** `escaped`: the key before this one ended in a backslash. */
+function kindOf(key: string, escaped: boolean): KeyKind {
+  if (key.includes('\x1b[200~')) return 'text'
   if (key === '\x1b' || key === '\x03') return 'esc'
   if (/^\d$/.test(key)) return 'digit'
   // An Enter inside the chunk too: a paste into a program that did not ask for marked pastes.
-  return key.indexOf('\r') === key.length - 1 ? 'enter' : 'text'
+  if (key.indexOf('\r') !== key.length - 1) return 'text'
+  // A new line, not a send: Alt+Enter, or an Enter after a backslash.
+  const before = key.slice(0, -1)
+  return before.endsWith('\x1b') || endsInBackslash(before) || (before === '' && escaped) ? 'text' : 'enter'
 }
 
 export function createTypingLog(): TypingLog {
   /** `from`: the entry's first key. */
   const entries: (Key & { from: number })[] = []
   let seq = 0
+  /** Whether the last key ended in a backslash: this fact only, never its text. */
+  let escaped = false
 
   const add = (kind: KeyKind) => {
     seq++
     const now = Date.now()
     const last = entries.at(-1)
-    if (last?.kind === kind && now >= last.from && now - last.from < JOIN_MS) {
+    if (kind !== 'digit' && last?.kind === kind && now >= last.from && now - last.from < JOIN_MS) {
       // In doubt it reads as a draft: an Enter clears what is before it, so it keeps its first time; the rest take the newest.
       if (kind !== 'enter') last.at = now
       return
@@ -69,10 +78,15 @@ export function createTypingLog(): TypingLog {
 
   return {
     note(data) {
-      const kind = kindOf(data)
-      if (kind !== undefined) add(kind)
+      const key = keyOf(data)
+      if (key === '') return
+      add(kindOf(key, escaped))
+      escaped = endsInBackslash(key)
     },
-    noteText: () => add('text'),
+    noteText() {
+      add('text')
+      escaped = false
+    },
     keys: () => entries.map(({ at, kind }) => ({ at, kind })),
     seq: () => seq,
   }

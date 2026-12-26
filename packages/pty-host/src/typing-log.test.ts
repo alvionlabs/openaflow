@@ -52,6 +52,18 @@ describe('typing log', () => {
     expect(kinds('\x1b[I\x1b[?1;2c')).toEqual([])
     expect(kinds('\x1b[Ix')).toEqual(['text'])
     expect(kinds('\x1b[I\r')).toEqual(['enter'])
+    // A new line in Claude's box, not a send: Alt+Enter, and an Enter right after a backslash, also a pasted one.
+    const each = (...chunks: string[]) => typed(chunks.map((data, i) => [i * 2_000, data])).keys().map((k) => k.kind)
+    expect.soft(kinds('\x1b\r')).toEqual(['text'])
+    expect.soft(kinds('a\\\r')).toEqual(['text'])
+    expect.soft(each('\\', '\r')).toEqual(['text', 'text'])
+    expect.soft(each('go \\', '\x1b[I', '\r')).toEqual(['text', 'text'])
+    expect.soft(each('\x1b[200~a\\\x1b[201~', '\r')).toEqual(['text', 'text'])
+    // Any other key after the backslash, that Enter too, makes the next Enter a send again.
+    expect.soft(each('\\', 'a', '\r')).toEqual(['text', 'text', 'enter'])
+    expect.soft(each('\\', '\r', '\r')).toEqual(['text', 'text', 'enter'])
+    // Digits never join: only the first one can be an answer.
+    expect.soft(at(typed([[0, '1'], [200, '2']]))).toEqual([[0, 'digit'], [200, 'digit']])
     // Never the text.
     const log = typed([[0, 'my secret'], [10, '\x1b[200~pasted secret\x1b[201~'], [20, 'secret\r']])
     expect(JSON.stringify(log.keys())).not.toContain('secret')
