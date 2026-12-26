@@ -95,7 +95,7 @@ describe('gh exec', () => {
     expect(path.dirname(bin!)).toBe(pathDir)
   })
 
-  test("gh's own children get a PATH with no relative entries, and on Windows no current-folder search", async () => {
+  test("gh's env: a PATH with no relative entries, no prompts, no color, and on Windows no current-folder search", async () => {
     // A stand-in that prints its env: a copy of cmd.exe (`/d /c set`), or a script running `env`.
     mkdirSync(pathDir)
     if (WIN) copyFileSync(join(SYS32, 'cmd.exe'), join(pathDir, 'gh.exe'))
@@ -106,12 +106,17 @@ describe('gh exec', () => {
     // The system folder the stand-in needs: System32 on Windows, the folder that holds `env` elsewhere.
     const sys = WIN ? SYS32 : '/usr/bin'
     const env = envWithPath('.', '', pathDir, 'rel-bin', sys)
-    for (const k of Object.keys(env)) if (k.toUpperCase() === 'NODEFAULTCURRENTDIRECTORYINEXEPATH') delete env[k]
+    // Not inherited, so each can only come from the exec itself.
+    const own = ['NODEFAULTCURRENTDIRECTORYINEXEPATH', 'GH_PROMPT_DISABLED', 'NO_COLOR']
+    for (const k of Object.keys(env)) if (own.includes(k.toUpperCase())) delete env[k]
     const r = await createGhExec(env)(WIN ? ['/d', '/c', 'set'] : [], repo)
     expect(r.status, r.stderr).toBe('ok')
     const lines = r.stdout.split(/\r?\n/)
     const pathLine = lines.find((l) => /^PATH=/i.test(l))
     expect(pathLine?.slice(5)).toBe([pathDir, sys].join(SEP))
+    // A prompt would wait for an answer that never comes, and a colored answer isn't JSON.
+    expect(lines).toContain('GH_PROMPT_DISABLED=1')
+    expect(lines).toContain('NO_COLOR=1')
     if (WIN) expect(lines).toContain('NoDefaultCurrentDirectoryInExePath=1')
   })
 
