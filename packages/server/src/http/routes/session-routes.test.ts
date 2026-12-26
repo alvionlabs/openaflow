@@ -463,9 +463,10 @@ describe('resume-session', () => {
       { type: TERMINAL_MESSAGE, op: 'dispose', id: OLD },
     ])
     expect(cmd.args).toEqual(['--resume', LIVE, '--plugin-dir', s.pluginDir])
-    // The old record, its hook file, and its screen file are gone; the new one is live, with the old skill.
+    // The old record, its hook file, and its screen file are gone; the new one is live, with the old skill and the
+    // session from before the /clear.
     await s.settle()
-    expect(s.store.list()).toEqual([{ marker: M, repoPath: repoA, sessionId: LIVE, skill: 'task', startedAt: NOW, state: 'live', pid: 4321, scrollback: 5000, ...scoped(cmd, unit).stop }])
+    expect(s.store.list()).toEqual([{ marker: M, repoPath: repoA, sessionId: LIVE, skill: 'task', startedAt: NOW, state: 'live', pid: 4321, scrollback: 5000, pastSessions: [rec(OLD, repoA, 'ended').sessionId], ...scoped(cmd, unit).stop }])
     expect(existsSync(hookOf(OLD))).toBe(false)
     expect(existsSync(screenOf(OLD))).toBe(false)
     expect(s.logged).toEqual([{ action: 'resume-session', repoId: A, repo: 'a', target: '/pod:task · 00000001', result: 'started' }])
@@ -560,7 +561,7 @@ describe('resume-session', () => {
     await silent.settle()
   })
 
-  test('resume keeps the named plans', async () => {
+  test('resume keeps the named plans, and the one-off run from before a /clear', async () => {
     // The old session named the plan by its command, and no agent ran yet: only that name puts the run on the board.
     await mkdir(join(repoA, 'pod-docs', 'plans'), { recursive: true })
     await writeFile(join(repoA, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
@@ -568,28 +569,39 @@ describe('resume-session', () => {
       join(repoA, 'pod-docs', 'plans', 'tags.md'),
       '# Plan: Tags\n\n_Generated: 2026-12-01 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| one | g | planned | — |\n',
     )
+    // A /pod:task run ties to its session only by its engineer's transcript, here in the session before the /clear.
+    const { sessionId } = rec(OLD, repoA, 'ended')
+    const agents = join(root, 'claude', 'projects', projectDirName(repoA), sessionId, 'subagents')
+    await mkdir(agents, { recursive: true })
+    await writeFile(join(agents, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'pod:engineer', description: 'Build it' }))
+    await writeFile(join(agents, 'agent-e1.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date(NOW - 60_000).toISOString(), message: { role: 'user', content: '- **branch name:** task-quick\n' } }) + '\n')
+    await mkdir(join(root, 'ports'), { recursive: true })
+    await writeFile(join(root, 'ports', '3100'), `${repoA} task-quick\n`)
+    const all = ['tags', 'task-quick']
+
     await conversation(repoA, LIVE)
     await mkdir(join(cfg, 'hooks'), { recursive: true })
     const lines = [
-      { hook_event_name: 'SessionStart', session_id: LIVE, source: 'startup' },
+      { hook_event_name: 'SessionStart', session_id: sessionId, source: 'startup' },
+      { hook_event_name: 'SessionStart', session_id: LIVE, source: 'clear' },
       { hook_event_name: 'UserPromptSubmit', session_id: LIVE, prompt: '/pod:code tags' },
     ]
     await writeFile(hookOf(OLD), lines.map((payload, i) => JSON.stringify({ v: 1, at: 10 + i, payload }) + '\n').join(''))
-    const s = await setup({ seed: [rec(OLD, repoA, 'ended', { sessionId: LIVE })] })
-    const runs = () => listRuns(s.board(), NOW).filter((r) => r.repoId === s.idOf(repoA)).map((r) => r.plan)
-    expect(runs()).toEqual(['tags'])
+    const s = await setup({ seed: [rec(OLD, repoA, 'ended')] })
+    const runs = () => listRuns(s.board(), NOW).filter((r) => r.repoId === s.idOf(repoA)).map((r) => r.plan).sort()
+    expect(runs()).toEqual(all)
     const res = await s.post('resume-session', { repoId: s.idOf(repoA), marker: OLD })
     expect(res.status).toBe(200)
     expect(existsSync(hookOf(OLD))).toBe(false)
-    expect(runs()).toEqual(['tags'])
+    expect(runs()).toEqual(all)
     // A second Resume takes them on again, and a restart reads them from the file.
     await s.store.exited(String(res.body.marker), 0)
     expect((await s.post('resume-session', { repoId: s.idOf(repoA), marker: res.body.marker })).status).toBe(200)
-    expect(runs()).toEqual(['tags'])
+    expect(runs()).toEqual(all)
     await s.settle()
     const { sessions } = JSON.parse(readFileSync(join(cfg, 'sessions.json'), 'utf8')) as { sessions: StoredSession[] }
     const again = await setup({ seed: sessions })
-    expect(listRuns(again.board(), NOW).map((r) => r.plan)).toContain('tags')
+    expect(listRuns(again.board(), NOW).map((r) => r.plan)).toEqual(expect.arrayContaining(all))
     await again.settle()
   })
 

@@ -109,7 +109,8 @@ export type TurnStart = 'startup' | 'resume' | 'clear'
 /**
  * One session the app started in its terminal host, from the session store and its hook state file.
  * `marker` is the run marker (the host's session id); `sessionId` the id it started with.
- * `sessions`: `sessionId` first, then every other `SessionStart` session (after `/clear`), once each.
+ * `sessions`: `sessionId` first, then those that the sessions it resumes held, then every other `SessionStart` session
+ * (after `/clear`), once each.
  * `liveSession`: the newest `SessionStart`'s session, else `sessionId`. Never holds prompt text.
  * The rules that read it are in hosted.ts.
  */

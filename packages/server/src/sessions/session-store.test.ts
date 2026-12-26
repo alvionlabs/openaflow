@@ -391,8 +391,8 @@ describe('hosted sessions from hook files', () => {
     expect(windows.plans).toEqual([{ slug: 'one', at: 10 }, { slug: 'two', at: 20 }])
     // A resumed record also has the plans it took on: each once, with its newest time. A bad one is dropped on read.
     const kept = [{ slug: 'old', at: 5 }, { slug: 'tags', at: 6 }]
-    await writeFile(file, JSON.stringify({ v: 1, sessions: [{ ...record(M1), plans: [...kept, { slug: '../x', at: 7 }, { slug: 'no-time' }, 'x'] }, { ...record(M2), plans: 'x' }] }))
-    expect(writable().list()).toEqual([record(M1, { plans: kept }), record(M2)])
+    await writeFile(file, JSON.stringify({ v: 1, sessions: [{ ...record(M1), plans: [...kept, { slug: '../x', at: 7 }, { slug: 'no-time' }, 'x'], pastSessions: [S1, '../x', 7] }, { ...record(M2), plans: 'x', pastSessions: 'x' }] }))
+    expect(writable().list()).toEqual([record(M1, { plans: kept, pastSessions: [S1] }), record(M2)])
     await writeFile(join(hooks, `${M1}.jsonl`), [from(10, S1, '/r'), says(20, '/pod:code tags')].join('\n') + '\n')
     expect(hostedSession(record(M1, { plans: kept }), await createHookReader(hooks).read(M1)).plans).toEqual([{ slug: 'old', at: 5 }, { slug: 'tags', at: 20 }])
     // None named: no list.
