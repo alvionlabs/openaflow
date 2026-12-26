@@ -109,6 +109,8 @@ describe('gh exec', () => {
     // Not inherited, so each can only come from the exec itself.
     const own = ['NODEFAULTCURRENTDIRECTORYINEXEPATH', 'GH_PROMPT_DISABLED', 'NO_COLOR']
     for (const k of Object.keys(env)) if (own.includes(k.toUpperCase())) delete env[k]
+    // A user who forces color, also under another spelling of the name (the same variable on Windows).
+    Object.assign(env, { clicolor_force: '1', CLICOLOR_FORCE: '1' })
     const r = await createGhExec(env)(WIN ? ['/d', '/c', 'set'] : [], repo)
     expect(r.status, r.stderr).toBe('ok')
     const lines = r.stdout.split(/\r?\n/)
@@ -117,6 +119,9 @@ describe('gh exec', () => {
     // A prompt would wait for an answer that never comes, and a colored answer isn't JSON.
     expect(lines).toContain('GH_PROMPT_DISABLED=1')
     expect(lines).toContain('NO_COLOR=1')
+    // gh lets CLICOLOR_FORCE beat NO_COLOR. Windows env names ignore case, so one spelling may reach the child.
+    const forced = WIN ? /^CLICOLOR_FORCE=/i : /^CLICOLOR_FORCE=/
+    expect(lines.filter((l) => forced.test(l))).toEqual(['CLICOLOR_FORCE=0'])
     if (WIN) expect(lines).toContain('NoDefaultCurrentDirectoryInExePath=1')
   })
 
