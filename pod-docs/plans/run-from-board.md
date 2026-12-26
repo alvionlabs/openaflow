@@ -4,7 +4,7 @@ _Generated: 2026-12-26 · Status: active_
 
 Port base: 4200
 
-<!-- autopilot-run: started=2026-12-26T00:19:29-08:00 sprints=1 waves=3 -->
+<!-- autopilot-run: started=2026-12-26T00:19:29-08:00 sprints=2 waves=6 -->
 
 ## Goal
 The user watches the run flow and acts on the Next step card, and never needs the terminal to keep a run going. The board shows the true state of a run on the latest pod, and the card's buttons send the words that pod waits for.
@@ -93,7 +93,7 @@ sequenceDiagram
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | true-status | The board shows the true state of an app run on pod v0.26.22, stops included | done | — |
-| card-actions | The Next step card and Auto-continue send the run's next word into the app's session | planned | true-status |
+| card-actions | The Next step card and Auto-continue send the run's next word into the app's session | done | true-status |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 

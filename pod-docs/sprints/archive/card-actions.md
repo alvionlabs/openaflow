@@ -1,17 +1,17 @@
 # Sprint: Card actions
 
-_From plan: pod-docs/plans/run-from-board.md · Slug: card-actions · Status: active · Generated: 2026-12-26_
+_From plan: pod-docs/plans/run-from-board.md · Slug: card-actions · Status: archived · Generated: 2026-12-26_
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Depends on |
 |------|-------|-------|--------|----|--------|------------|
-| 1 | C1 | The rule for which word a run gets, and the session facts it needs | card-actions-C1 | — | pending | — |
-| 1 | H1 | Terminal host: typing log, and type, Enter, release | card-actions-H1 | — | pending | — |
-| 2 | P1 | Send path, its route, and Auto-continue through it | card-actions-P1 | — | pending | C1, H1 |
-| 2 | U1 | Card buttons: Continue, Go, Resume autopilot, Resume | card-actions-U1 | — | pending | C1 |
-| 3 | R1 | Remove the `claude -p --resume` sends | card-actions-R1 | — | pending | P1, U1 |
-| 3 | E1 | Prove the sends in the real app with a fake `claude` | card-actions-E1 | — | pending | P1, U1 |
+| 1 | C1 | The rule for which word a run gets, and the session facts it needs | card-actions-C1 | merged | done | — |
+| 1 | H1 | Terminal host: typing log, and type, Enter, release | card-actions-H1 | merged | done | — |
+| 2 | P1 | Send path, its route, and Auto-continue through it | card-actions-P1 | merged | done | C1, H1 |
+| 2 | U1 | Card buttons: Continue, Go, Resume autopilot, Resume | card-actions-U1 | merged | done | C1 |
+| 3 | R1 | Remove the `claude -p --resume` sends | card-actions-R1 | merged | done | P1, U1 |
+| 3 | E1 | Prove the sends in the real app with a fake `claude` | card-actions-E1 | merged | done | P1, U1 |
 
 ## Real sessions (orchestrator only, after the human says yes)
 
@@ -94,8 +94,8 @@ The gate reads the hook file and the transcripts from disk at that moment, never
 
 **5. Half-typed text.** The host keeps, per session and in memory only, the time and kind of each user key: `{ at: number; kind: 'enter' | 'esc' | 'digit' | 'text' }`. Never the text.
 
-- `enter` is `\r` alone or at the end of a chunk that isn't a paste. `esc` is a lone Esc or Ctrl+C. `digit` is one digit alone. Everything else is `text`, arrows and pastes too. What the terminal sends by itself (focus, device, cursor, mode, color, and mouse reports) isn't a key.
-- Keys of one kind in one second are one entry. Over 1,000 entries: drop the oldest that a newer `text` follows.
+- `enter` is `\r` alone or at the end of a chunk that isn't a paste. Alt+Enter (`\x1b\r`), and an Enter right after a backslash, are a new line in Claude Code, so they are `text`. `esc` is a lone Esc or Ctrl+C. `digit` is one digit alone. Everything else is `text`, arrows and pastes too. What the terminal sends by itself (focus, device, cursor, mode, color, and mouse reports) isn't a key.
+- Keys of one kind in one second, next to each other, are one entry, but digits never join. Over 1,000 entries: drop the oldest that a newer `text` follows.
 - **There is a draft** when a key is left after these are taken out:
   - every key before the first `SessionStart`
   - every key up to the newest `enter` at or before a later `SessionStart` or a prompt
@@ -108,7 +108,7 @@ The gate reads the hook file and the transcripts from disk at that moment, never
 ```ts
 keys(id): Promise<{ keys: Key[]; seq: number }>       // seq grows with each user key
 type(id, text, seq): Promise<void>                    // writes the text, then holds the user's input
-enter(id): Promise<void>                              // writes one '\r', then lets the held input through
+enter(id): Promise<void>                              // writes one '\r', waits 100 ms, then lets the held input through
 release(id): Promise<void>                            // no '\r'; lets the held input through
 ```
 
@@ -259,3 +259,20 @@ release(id): Promise<void>                            // no '\r'; lets the held 
 - **Defaults taken here** (file them as one `PENDING` decision): Resume and the word are two presses. Auto-continue leaves an API error, an interrupt, a resumed session, and a cleared one to the user.
 - **30 s typing wait:** it is a constant here. The 2026-11-11 decision also wants it as a setting, but this plan's scope doesn't list one. Ask the human.
 - **Feature docs to update at the sprint's end:** `resume.md`, `queue-and-replies.md`, `hosted-sessions.md`, `terminal-host.md`, `toasts.md`, and `runs-and-pipeline.md`.
+
+## Sprint summary
+
+- **Synced with merge-target:** at its start (PR https://github.com/alvionlabs/openaflow/pull/274), and again after this sprint in branch `run-from-board-sync`
+- **Slices shipped:** C1, H1, P1, U1, R1, E1
+- **Queue entries:** resolved 4, deferred 10 (the pending entries with `sprint: card-actions` in [handoff-queue.md](../../handoff-queue.md))
+- **Real sessions:** neither step ran; the human hasn't answered yet. No real `claude` has received a send
+- **Known issues:** `sent-answer-stop-stays-hidden` is fixed. `vite-config.test.ts` timed out once in a first full run, as its known issue says; running it once after each install avoided it since
+- **Slice log:**
+  - `C1`: opus · not checked: real hook lines of a Resume or a `/clear` · test-first yes · runtime: a resumed session on a dev server, the log rows · 3 NOTEs · time lost none
+  - `H1`: opus · not checked: a real `claude`, Linux, macOS · test-first yes · runtime: real node-pty with a small echo program · 4 NOTEs · time lost none
+  - `P1`: opus · not checked: an automatic send, `go`, and `autopilot` in the real app (E1 covers them) · test-first partly (code first; 51 behaviors checked by taking them out) · runtime: one press in the real app with a fake `claude` · 5 NOTEs · time lost none
+  - `U1`: opus · not checked: a real Windows toast · test-first partly (21 behaviors checked by taking them out) · runtime: 22 card states in dark and light · 5 NOTEs · time lost 3 min
+  - `R1`: opus · not checked: the install and update proofs, Linux, macOS · test-first partly (removals; each red came from putting the old behavior back) · runtime: an old toggle file on the built server · 4 NOTEs · time lost none
+  - `E1`: opus · not checked: Linux, the packaged app · test-first n/a (it tests code that was there; 12 behaviors broken on purpose) · runtime: the real app with a fake `claude` · 3 NOTEs · time lost 3 min
+  - No wave fixes and no stalls. Before their merge, H1 closed three draft gaps, and U1 made **Open terminal** open the card's session
+- **Agent context at hand-back:** 1,866,351 for the engineers and 429,020 for the planner. This is each agent's final context size, not tokens billed

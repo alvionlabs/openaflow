@@ -1,7 +1,7 @@
 # A sent answer that comes back as a stop shows no toast or dot
 
 Severity: low
-Status: open · found 2026-11-11 · code review of PR #99
+Status: fixed · found 2026-11-11 · code review of PR #99 · fixed 2026-12-26 in plan run-from-board (PR https://github.com/alvionlabs/openaflow/pull/279): the tray and Auto-continue read one rule, `autoWillSend`
 
 **Who it affects:** users who turned on Auto-continue for a plan run. It is off by default.
 
