@@ -345,6 +345,54 @@ describe('hosted sessions from hook files', () => {
     expect(hostedSession(record(M2, { state: 'stopped', stopReason: 'app closed' }), undefined)).toMatchObject({ state: 'stopped', stopReason: 'app closed' })
   })
 
+  test('plans a session named', async () => {
+    const hooks = join(root, 'hooks')
+    await mkdir(hooks)
+    const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    const from = (at: number, session: string, cwd: string) => row(at, { hook_event_name: 'SessionStart', session_id: session, source: 'startup', cwd })
+    const says = (at: number, prompt: string, session = S1) => row(at, { hook_event_name: 'UserPromptSubmit', session_id: session, prompt })
+    const edits = (at: number, file_path: string, tool_name = 'Write') => row(at, { hook_event_name: 'PreToolUse', session_id: S1, tool_name, tool_input: { file_path } })
+    const read = async (...rows: string[]) => {
+      await writeFile(join(hooks, `${M1}.jsonl`), rows.join('\n') + '\n')
+      return hostedSession(record(M1, { state: 'live', pid: 1 }), await createHookReader(hooks).read(M1))
+    }
+
+    // By command: each plan once with its newest time, from every session the record held, and from no other.
+    const byCommand = await read(
+      from(1, S1, '/r'),
+      says(10, '/pod:code tags'),
+      says(20, '/pod:autopilot new-look --no-review'),
+      says(500, '/pod:sprint tags'),
+      from(600, B, '/r'),
+      says(700, '/pod:code third', B),
+      says(800, '/pod:code not-held', C),
+      says(900, '/pod:autopilot --all'),
+      says(910, '/pod:task fourth'),
+      says(920, 'run /pod:code fifth'),
+      says(930, '/pod:code'),
+    )
+    expect(byCommand.plans).toEqual([{ slug: 'new-look', at: 20 }, { slug: 'tags', at: 500 }, { slug: 'third', at: 700 }])
+    expect(byCommand.turn).toEqual({ state: 'working', at: 700 })
+
+    // By plan file: in either state folder of the session's own repo. Not an archived plan, a read, a worktree, or another repo.
+    const posix = await read(
+      from(1, S1, '/home/me/r'),
+      edits(10, '/home/me/r/pod-docs/plans/one.md'),
+      edits(20, '/home/me/r/.openaflow/workflows/claude-pod/state/plans/two.md', 'Edit'),
+      edits(30, '/home/me/r/pod-docs/plans/archive/old.md'),
+      edits(40, '/home/me/other/pod-docs/plans/other.md'),
+      edits(50, '/home/me/r/pod-docs/plans/looked.md', 'Read'),
+      edits(60, '/home/me/r/docs/plans/docs.md'),
+    )
+    expect(posix.plans).toEqual([{ slug: 'one', at: 10 }, { slug: 'two', at: 20 }])
+    // Windows: both slash styles, and a drive letter in either case.
+    const windows = await read(from(1, S1, 'E:\\code\\r'), edits(10, 'e:\\code\\r\\pod-docs\\plans\\one.md'), edits(20, 'E:/code/r/pod-docs/plans/two.md'), edits(30, 'E:\\code\\r2\\pod-docs\\plans\\three.md'))
+    expect(windows.plans).toEqual([{ slug: 'one', at: 10 }, { slug: 'two', at: 20 }])
+    // None named: no list.
+    expect(await read(from(1, S1, '/r'), says(2, 'hello'))).not.toHaveProperty('plans')
+  })
+
   test('the reader reads a file again only when its size or time changed', async () => {
     const hooks = join(root, 'hooks')
     await mkdir(hooks)

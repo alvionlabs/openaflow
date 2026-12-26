@@ -128,7 +128,31 @@ describe.skipIf(!hasSh)('record.sh', () => {
     expect(whole.payload.tool_input.command).toHaveLength(63 * 1024)
     expect(cut.payload).toBeUndefined()
     expect(cut).toMatchObject({ v: 1, cut: true, event: 'PreToolUse', session: 'sess-1' })
-    expect(Object.keys(cut).sort()).toEqual(['at', 'cut', 'event', 'session', 'v'])
+    expect(Object.keys(cut).sort()).toEqual(['at', 'cut', 'event', 'session', 'tool', 'v'])
+    // Which agent and tool a cut line is from: without them, a subagent's line would read as the main agent's.
+    runHook(JSON.stringify({ session_id: 'sess-1', agent_id: 'ag-1', hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { content: '"agent_id":"no" '.repeat(5000) } }), env)
+    expect(JSON.parse(lines(file)[2]!)).toEqual({ v: 1, at: expect.any(Number), cut: true, event: 'PermissionRequest', session: 'sess-1', agent: 'ag-1', tool: 'Write' })
+  })
+
+  test('every turn end is recorded', () => {
+    const dir = freshDir()
+    const env = { OPENAFLOW_RUN: MARKER, OPENAFLOW_HOOKS_DIR: dir }
+    const hooks = JSON.parse(readFileSync(join(PLUGIN, 'hooks', 'hooks.json'), 'utf8')).hooks as Record<string, unknown>
+    // Fields as in https://code.claude.com/docs/en/hooks.
+    const ends = [
+      { session_id: 's', hook_event_name: 'Stop', background_tasks: [{ id: 't', type: 'shell' }], session_crons: [] },
+      { session_id: 's', hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' },
+      { session_id: 's', hook_event_name: 'Interrupt', source: 'user', reason: 'stop', via: 'terminal' },
+    ]
+    for (const end of ends) {
+      expect(Object.keys(hooks)).toContain(end.hook_event_name)
+      expect(runHook(JSON.stringify(end), env)).toEqual({ status: 0, stdout: '', stderr: '' })
+    }
+    // A long last message makes the line too big: it keeps its event and session.
+    runHook(JSON.stringify({ ...ends[0], last_assistant_message: 'x'.repeat(70 * 1024) }), env)
+    const rows = lines(join(dir, `${MARKER}.jsonl`)).map((l) => JSON.parse(l))
+    expect(rows.slice(0, 3).map((r) => r.payload)).toEqual(ends)
+    expect(rows[3]).toEqual({ v: 1, at: expect.any(Number), cut: true, event: 'Stop', session: 's' })
   })
 })
 
@@ -163,14 +187,14 @@ describe.skipIf(!hasSh || process.platform === 'win32')('record.sh file modes', 
 })
 
 describe('the plugin files', () => {
-  test('the plugin registers the eight events', () => {
+  test('the plugin registers its events', () => {
     const manifest = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'))
     expect(manifest.name).toBe('openaflow-hooks')
     expect(manifest.skills).toBeUndefined()
     expect(existsSync(join(PLUGIN, 'skills'))).toBe(false)
     const hooks = JSON.parse(readFileSync(join(PLUGIN, 'hooks', 'hooks.json'), 'utf8')).hooks as Record<string, { hooks: { type: string; command: string; timeout: number }[] }[]>
     expect(Object.keys(hooks).sort()).toEqual(
-      ['Notification', 'PermissionRequest', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'SubagentStop', 'UserPromptSubmit'].sort(),
+      ['Interrupt', 'Notification', 'PermissionRequest', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'SubagentStop', 'UserPromptSubmit'].sort(),
     )
     for (const groups of Object.values(hooks)) {
       expect(groups).toHaveLength(1)

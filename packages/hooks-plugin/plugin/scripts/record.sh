@@ -1,12 +1,17 @@
 #!/bin/sh
 # Appends one line per Claude Code hook event to $OPENAFLOW_HOOKS_DIR/$OPENAFLOW_RUN.jsonl.
 #   {"v":1,"at":<ms>,"payload":<stdin JSON>}
-# A payload over 64 KB becomes {"v":1,"at":<ms>,"cut":true,"event":"...","session":"..."}.
+# A payload over 64 KB becomes {"v":1,"at":<ms>,"cut":true,"event":"...","session":"..."}, with "agent" and "tool" when it has them.
 # Rules: POSIX sh only; never writes to stdout (a SessionStart stdout becomes model context);
 # always exits 0; writes nothing unless the marker is a lowercase UUID v4 and the folder is absolute.
 # The file holds every prompt and tool input, so only the user may read it: folder 0700, file 0600 (no-ops on Windows).
 
 LIMIT=65536
+
+# The first string value of key $1 in $payload. A key inside a string value never matches: its quotes are escaped.
+field() {
+  printf '%s' "$payload" | grep -o "\"$1\" *: *\"[^\"]*\"" | head -n 1 | sed 's/^[^:]*: *"//; s/"$//' | tr -d '\\'
+}
 
 record() {
   marker=${OPENAFLOW_RUN-}
@@ -32,9 +37,12 @@ record() {
   if [ -z "$payload" ]; then
     line="{\"v\":1,\"at\":$at,\"payload\":null}"
   elif [ "$(printf '%s' "$payload" | wc -c | tr -d ' ')" -gt "$LIMIT" ]; then
-    event=$(printf '%s' "$payload" | grep -o '"hook_event_name" *: *"[^"]*"' | head -n 1 | sed 's/^[^:]*: *"//; s/"$//' | tr -d '\\')
-    session=$(printf '%s' "$payload" | grep -o '"session_id" *: *"[^"]*"' | head -n 1 | sed 's/^[^:]*: *"//; s/"$//' | tr -d '\\')
-    line="{\"v\":1,\"at\":$at,\"cut\":true,\"event\":\"$event\",\"session\":\"$session\"}"
+    line="{\"v\":1,\"at\":$at,\"cut\":true,\"event\":\"$(field hook_event_name)\",\"session\":\"$(field session_id)\""
+    agent=$(field agent_id)
+    tool=$(field tool_name)
+    [ -z "$agent" ] || line="$line,\"agent\":\"$agent\""
+    [ -z "$tool" ] || line="$line,\"tool\":\"$tool\""
+    line="$line}"
   else
     line="{\"v\":1,\"at\":$at,\"payload\":$payload}"
   fi
