@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>run-from-board: how it fits together</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #666; --border: #eaeaea; --surface: #fafafa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #ededed; --muted: #a1a1a1; --border: #262626; --surface: #0a0a0a; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Geist", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { max-width: 80ch; }
+.muted { color: var(--muted); }
+code { font-family: "Geist Mono", monospace; font-size: 13px; }
+.goal { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+.diagram { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); overflow-x: auto; }
+ul { padding-left: 20px; }
+</style></head><body><main>
+<h1>Run pod from the board: how it fits together</h1>
+<p class="muted">Plan <code>run-from-board</code>, 2026-12-26. <a href="../plans/run-from-board.md">Plan doc</a></p>
+<div class="goal"><p><b>Goal:</b> The user watches the run flow and acts on the Next step card, and never needs the terminal to keep a run going. The board shows the true state of a run on the latest pod, and the card's buttons send the words that pod waits for.</p></div><div class="goal" style="border-color:#b25d00;margin-top:16px"><p><b>Please check this one:</b> every run you start in a normal terminal leaves the board, this repo's own included. Only runs from sessions that you start in OpenAFlow show.</p></div>
+<h2>Sprints</h2><div style="overflow-x:auto"><table><thead><tr><th>Sprint</th><th>Goal</th><th>Status</th><th>Depends on</th></tr></thead><tbody><tr><td>true-status</td><td>The board shows the true state of an app run on pod v0.26.22, stops included</td><td>active</td><td>—</td></tr><tr><td>card-actions</td><td>The Next step card and Auto-continue send the run's next word into the app's session</td><td>planned</td><td>true-status</td></tr></tbody></table></div>
+<h2>In this plan</h2><ul><li>The app ships claude-pod v0.26.22, pinned.</li><li>The board reads only the current pod. The numbered gates and their rules go.</li><li>No guess from a note's words (sprint 1): the rules that read a <code>PENDING</code> queue note as "the run waits for you" go (<code>ASKS</code> and <code>isPlainAsk</code> in <code>packages/model/src/pipeline.ts</code>). The note stays in the Waiting tab.</li><li>The four wrong cases of the board test, and the Plan interview step.</li><li>The session-stopped signal, from Claude Code's hook events.</li><li>Only runs from sessions that were started in OpenAFlow show on the board.</li><li>Buttons on the Next step card that send <code>continue</code>, <code>go</code>, and <code>/pod:autopilot &lt;plan&gt;</code> into the app's session.</li><li>Auto-continue for the app's sessions.</li></ul>
+<h2>Not in this plan</h2><ul><li>Claude's own questions, plan approvals, and permission requests as cards. They stay in the Terminal tab. This is the next plan.</li><li>Reading, copying, or editing pod's instructions (steps 2 to 4 of <a href="../plans/../ideas/workflows-in-openaflow.md">workflows-in-openaflow</a>), and other status events (step 5).</li><li>Any support for pod sessions that start outside the app, or for older pod versions.</li></ul>
+<h2>Main flow: autopilot hands back a PR whose check failed, and the user moves the run on</h2><div class="diagram"><pre class="mermaid">sequenceDiagram
+  actor You
+  participant Card as Next step card
+  participant App as OpenAFlow server
+  participant Claude as Claude session (pod)
+  Claude-&gt;&gt;App: the turn ended, nothing runs in the background
+  App-&gt;&gt;Card: needs you: PR 41, a check failed
+  You-&gt;&gt;Card: merge PR 41
+  Card-&gt;&gt;App: merge
+  App--&gt;&gt;Card: merged
+  alt Auto-continue is on
+    App-&gt;&gt;Claude: continue
+  else Auto-continue is off
+    You-&gt;&gt;Card: Continue
+    Card-&gt;&gt;App: continue
+    App-&gt;&gt;Claude: continue
+  end
+  Claude-&gt;&gt;App: prompt received: continue
+  App-&gt;&gt;Card: running
+</pre></div>
+<h2>How the parts connect</h2><div class="diagram"><pre class="mermaid">flowchart LR
+  Pod[Shipped pod] --&gt;|plans, queue| Rules[Run rules]
+  Hooks[Hook recorder] --&gt;|events| State[Session state]
+  State --&gt;|working, stopped, asks| Rules
+  Rules --&gt;|state, next step| Card[Next step card]
+  Rules --&gt;|a run waits| Auto[Auto-continue]
+  Card --&gt;|button press| Send[Send path]
+  Auto --&gt;|its own send| Send
+  State --&gt;|is it safe| Send
+  Send --&gt;|one word| Session[Claude session]
+  Session --&gt;|runs hooks| Hooks
+</pre></div>
+<h2>Parts</h2><div style="overflow-x:auto"><table><thead><tr><th>Part</th><th>New or changed</th><th>Where (existing folder or module)</th><th>Does</th></tr></thead><tbody><tr><td>Shipped pod</td><td>changed</td><td><code>packages/workflow</code></td><td>Pins and builds claude-pod v0.26.22.</td></tr><tr><td>Hook recorder</td><td>changed</td><td><code>packages/hooks-plugin</code></td><td>Also records an API error and an interrupt (Esc), which end a turn without a <code>Stop</code> event.</td></tr><tr><td>Session state</td><td>changed</td><td><code>packages/server/src/sessions</code></td><td>Reads the events and says if a session is working, stopped, or waits on a question.</td></tr><tr><td>Run rules</td><td>changed</td><td><code>packages/model</code></td><td>Decide a run's state from pod's files, the PR, and the session state. Drop the gate rules and runs from outside the app.</td></tr><tr><td>Send path</td><td>new</td><td><code>packages/server/src/sessions</code>, <code>packages/pty-host</code></td><td>The only code that types into a session for the user. Checks that it is safe, types one word and one Enter, and confirms what Claude received.</td></tr><tr><td>Auto-continue</td><td>changed</td><td><code>packages/server/src/auto-continue</code></td><td>Uses the send path. The old <code>claude -p --resume</code> sends go.</td></tr><tr><td>Next step card</td><td>changed</td><td><code>packages/web/src/screens/runs</code></td><td>Shows the stop, and the button that moves the run on.</td></tr></tbody></table></div>
+<h2>Data</h2><p>nothing new is stored. The hook files already hold the events. The session list (<code>sessions.json</code>) already says which sessions the app started, and it now decides which runs show. Each send goes in the action log, with its result and no typed text beyond the fixed word.</p>
+<h2>Key decisions</h2><ul><li><b>Buttons in this plan, Claude's questions in the next one</b> (human, 2026-12-26). The status comes first, because a button on a wrong status sends a wrong word.</li><li><b>Runs that start outside OpenAFlow are ignored</b> (human, 2026-12-26: "if I start pod session outside then just completely ignore it"). Read as: they don't show on the board at all. A run shows when one of its sessions was started in the app, in a repo with <code>.openaflow/</code> or without. This replaces the "watch-only" part of <a href="../plans/../decisions.md">2026-11-11</a>, and the "guess for a normal terminal" part of the idea file.</li><li><b>A run is stopped when its turn ended and nothing is left in the background.</b> Claude Code's <code>Stop</code> event lists the background work (<code>background_tasks</code>) and the scheduled wake-ups (<code>session_crons</code>). So an agent at work or a wait for CI isn't a stop. This comes from the <a href="https://code.claude.com/docs/en/hooks">hooks docs</a>, read through a summary, so sprint 1 proves it first.</li><li><b>An API error and an interrupt end a turn too</b> (human): both are recorded and show as stopped.</li><li><b>Current pod only</b> (human): no gate rules and no old formats.</li><li><b>A <code>PENDING</code> note never stops a run</b> (human, 2026-12-26). Current pod goes on with the value in use and halts only with <code>BLOCKED</code>. So the word rules (<code>ASKS</code>, <code>isPlainAsk</code>) go, and the note stays in the Waiting tab. The <code>ask:</code> marker (<code>isMarkedAsk</code>) and the rule for a <code>PENDING</code> that names an open slice go too, for the same reason (human). A one-way door still waits through its wave PR, and the <code>plan &lt;slug&gt; complete</code> entry still marks the end of a plan.</li><li><b>Safety limit:</b> the card says that autopilot stopped at its limit, with <b>Resume autopilot</b>. Auto-continue never restarts it, because the user set the limit (human).</li><li><b>After a merge on the card:</b> Auto-continue sends <code>continue</code>, or the card shows <b>Continue</b> when it is off (human).</li><li><b>Send rules:</b> the gate in <a href="../plans/../research/automatic-input.md">automatic-input.md</a> stays: live session, idle, no open question or permission request, and no half-typed text. A blocked button says why and offers <b>Open terminal</b>. <code>/pod:autopilot &lt;plan&gt;</code> joins that doc's list as a new input.</li><li><b>Plan interview</b> reads as done once the plan exists: pod writes the plan only after the interview (human).</li><li><b><code>review still failing</code></b> in pod's close-out entry shows on the plan-complete card, and <b>Merge</b> is not the main button then. (default)</li><li><b>A one-way door PR</b> shows <b>Merge</b>, with the door text as a warning. (default)</li><li><b>Repos already set up with 0.11.10</b> keep the version notice with its <b>Use</b> button. (default)</li><li><b>A dismissed session's run leaves the board.</b> (default)</li><li><b>Pod feedback:</b> the app doesn't wait for it. Two requests are posted: write each autopilot stop to a file (<a href="https://github.com/iamphduc/claude-pod/issues/212">claude-pod issue 212</a>), and address <code>BLOCKED</code> to <code>human</code> (<a href="https://github.com/iamphduc/claude-pod/issues/213">issue 213</a>). The <code>ask:</code> request was dropped.</li><li>The four wrong cases and the session-stopped rule come from <a href="https://github.com/alvionlabs/openaflow/pull/260">PR #260</a>, checked against the code. Research: <a href="../plans/../research/workflow-edit-mode.md">workflow-edit-mode.md</a>.</li></ul>
+<h2>Known risks</h2><ul><li><b>The <code>Stop</code> event doesn't list the background work as documented.</b> Sprint 1 starts with one small real session that checks it. If it fails, a stop also needs 60 s with no activity.</li><li><b>A wrong send.</b> One send path, a check before each write, and a check of what Claude received after it. If the received text differs, Auto-continue turns off for that run and the user is told.</li><li><b>Runs disappear for the user.</b> Every run from a normal terminal leaves the board, this repo's own included. The release notes and the empty state say why.</li><li><b>The test bench has no app sessions.</b> The mock repo and the fixtures need session records, or their runs don't show.</li><li><b>Pod changes 15 minor versions at once.</b> The build checks the plugin, and the New session list needs a look at pod's new and removed skills.</li></ul>
+</main><script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default', fontFamily: 'Geist, system-ui, sans-serif' });
+</script></body></html>

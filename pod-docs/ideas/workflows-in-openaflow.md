@@ -1,6 +1,6 @@
 # Idea: Read and edit workflows in OpenAFlow
 
-Status: parked
+Status: planned — pod-docs/plans/run-from-board.md (step 1 only)
 
 ## The idea
 The user clicks a step in the run flow, reads its instructions, and changes them in a separate edit mode. `.openaflow/` is the home of every workflow, and pod is one of them. The rules are in the [2026-12-25 decision](../decisions.md#2026-12-25--workflows-are-copied-into-openaflow-and-users-can-read-and-edit-them-human). This file holds the order of the work and what a plan needs to know.
@@ -32,7 +32,7 @@ The user clicks a step in the run flow, reads its instructions, and changes them
 
 The files came from pod's templates and rules, not from a real run, so the real run is still needed.
 
-**The session-stopped signal** (the human, 2026-12-25): pod often writes nothing when autopilot stops, so files alone can't show it. The app reads Claude Code's `Stop` hook event too. An autopilot run is stopped when its session's turn ended **and** none of its agents is at work. The turn end alone isn't enough: Claude can end a turn while its agents work. It covers only sessions started in OpenAFlow. For pod in a normal terminal, the app guesses from the PR, its checks, and the agents. Not chosen: only the guess, because it misses a review thread, a refused merge, and a safety bound.
+**The session-stopped signal** (the human, 2026-12-25): pod often writes nothing when autopilot stops, so files alone can't show it. The app reads Claude Code's `Stop` hook event too. An autopilot run is stopped when its session's turn ended **and** none of its agents is at work. The turn end alone isn't enough: Claude can end a turn while its agents work. It covers only sessions started in OpenAFlow. Runs that start outside OpenAFlow are ignored (the human, 2026-12-26). Not chosen: a guess from the PR, its checks, and the agents.
 
 ## What a plan needs to know
 **The shipped copy:**
