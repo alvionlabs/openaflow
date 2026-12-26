@@ -23,12 +23,12 @@ export type Elsewhere = {
   href: string
 }
 
-const RANK: Record<NextItem['tier'], number> = { blocked: 4, merge: 3, reply: 2, pending: 1, nothing: 0, info: 0 }
+const RANK: Record<NextItem['tier'], number> = { blocked: 5, trouble: 4, merge: 3, reply: 2, pending: 1, nothing: 0, info: 0 }
 
 /** An item's urgency: its tier's, and none for an entry pod goes on without (`stopsRun`). */
 const rankOf = (item: NextItem) => (item.goesOn ? 0 : RANK[item.tier])
 
-/** Whether another run's card can raise a banner at all: a stop, a PR, or a reply. */
+/** Whether another run's card can raise a banner at all: a stop, a send that went wrong, a PR, or a reply. */
 const canRaise = (item: NextItem) => rankOf(item) > 0
 
 type Candidate = { run: RunSummary; item: NextItem; rank: number; index: number }

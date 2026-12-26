@@ -8,13 +8,15 @@
 // a row whose shown session waits for you gets the waiting card (Open terminal), ranked as a pending entry pod goes on
 // without, so it raises no toast and no urgent banner. Its session asking you something gives the same card, above all but a
 // BLOCKED. A run whose session stopped (`runTurn`) gets the stop card (Open terminal) when nothing else says how to go on,
-// in the reply tier, so it raises both; a repo row whose shown session is starting or live gets the
-// running card (Open terminal), in the nothing tier as the start card; a hosted run's reply says to type the word in the terminal.
+// in the reply tier, so it raises both. What moves a stopped run on is `runStep`'s (send.ts): the stop card and the reply
+// carry it as `step`, and the page draws its button. A send that went wrong (`sendTrouble`) is the card, after a BLOCKED
+// only, and takes the place of both. A repo row whose shown session is starting or live gets the
+// running card (Open terminal), in the nothing tier as the start card; a hosted run's reply with no `step` says to type the word in the terminal.
 // Words only: the page adds its chips (web's next-step.ts).
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
 // card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
 
-import type { BoardRepo, HostedSession } from './board.ts'
+import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, oneOffKind } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
@@ -29,6 +31,7 @@ import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
 import { unsupportedCase, type RunSummary } from './runs.ts'
+import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
@@ -155,13 +158,13 @@ export type NextAction =
   | { kind: 'reply'; panel: ReplyPanelView }
   /** The start card: the New session form for this repo. */
   | { kind: 'new-session'; repoId: string }
-  /** The waiting, stop, and running cards: Open terminal on this row's Terminal tab. */
+  /** The waiting, stop, trouble, and running cards: Open terminal on this row's Terminal tab. */
   | { kind: 'open-terminal' }
   | { kind: 'none' }
 export type NextStepItem = {
-  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`; a repeated line gets `#2`, `#3`. */
+  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
   key: string
-  tier: 'blocked' | 'merge' | 'reply' | 'pending' | 'info' | 'nothing'
+  tier: 'blocked' | 'trouble' | 'merge' | 'reply' | 'pending' | 'info' | 'nothing'
   status: NextStatus
   /** One short line. */
   title: string
@@ -178,6 +181,8 @@ export type NextStepItem = {
   /** A pending entry that doesn't stop the run (`stopsRun`), or that joins no plan: it raises no banner and ranks as nothing. */
   goesOn?: true
   action: NextAction
+  /** On a stop or a reply: what the app can do to move the run on (`runStep`). Its button comes before Open terminal. */
+  step?: RunStep
   /** The card of a finished plan with a report: the viewer hash of `reports/<slug>.html`. Never on `rest`. */
   report?: string
 }
@@ -206,6 +211,9 @@ export const LIMIT_TITLE = 'Autopilot stopped at its limit'
 export const READ_TERMINAL = 'Open the terminal and read its last message.'
 /** What to type in a terminal that is still open. */
 export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
+/** The same, when the app can send the word itself. It names no button: the browser build has none. */
+const sendToGoOn = (word: string) => `Send \`${word}\` to go on.`
+const resumeThenSend = (word: string) => `Resume it, then send \`${word}\`.`
 const resumeThenType = (word: string) => `Resume it in the Terminal tab, then type \`${word}\`.`
 /** The pod command that goes on with a plan, in its open session or a new one. */
 const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot' : 'code'} ${plan.slug}`
@@ -217,6 +225,22 @@ const cannotResume = (plan: PlanModel | undefined) =>
 export const hostedStopped = (plan: PlanModel | undefined): string => `This run's terminal has stopped. ${cannotResume(plan)}`
 /** The same, when Resume works: `word` is what to type once the session is back. */
 export const hostedResumable = (word: string): string => `This run's terminal has stopped. ${resumeThenType(word)}`
+
+/** Auto-continue is due, and half-typed text holds it. The app can't see that text go, so sending from the terminal always works. */
+export const DRAFT_HOLDS = "Auto-continue waits: there may be text in the terminal's input box. Send your reply there."
+
+/** What a send that went wrong came to, as the title of its card. */
+export const TROUBLE_TITLE: Readonly<Record<SendTrouble['outcome'], string>> = {
+  left: "The reply isn't sent yet",
+  differs: 'Claude received other text',
+  unconfirmed: 'Claude may not have received the reply',
+}
+const TROUBLE_DETAIL: Readonly<Record<SendTrouble['outcome'], (text: string) => string>> = {
+  left: (text) => `\`${text}\` is in the terminal's input box. Press Enter there to send it.`,
+  differs: (text) => `The app typed \`${text}\`, and Claude got something else. Read the terminal before you go on.`,
+  unconfirmed: (text) => `The app typed \`${text}\` and pressed Enter, and no answer came. Read the terminal before you send it again.`,
+}
+const AUTO_OFF = 'Auto-continue is off for this run.'
 
 /** The plan-complete hand-back as the card, with a report to read. */
 export const PLAN_DONE_TITLE = 'The plan is done'
@@ -232,8 +256,8 @@ function short(text: string): string {
   return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
-const ACTION_TIERS = new Set<NextStepItem['tier']>(['blocked', 'merge', 'reply', 'pending'])
-const TIER_ORDER: NextStepItem['tier'][] = ['blocked', 'merge', 'reply', 'pending', 'info']
+const ACTION_TIERS = new Set<NextStepItem['tier']>(['blocked', 'trouble', 'merge', 'reply', 'pending'])
+const TIER_ORDER: NextStepItem['tier'][] = ['blocked', 'trouble', 'merge', 'reply', 'pending', 'info']
 
 /** Tier first; inside the pending tier, a stop first, then by the entry's kind (now → decision → before → other → someday). */
 function byTier(a: NextStepItem, b: NextStepItem): number {
@@ -314,24 +338,50 @@ function doorWaits(repo: BoardRepo, e: QueueItem): boolean {
   return state !== 'merged' && state !== 'closed'
 }
 
-/** One item for the whole panel, worded by its first sendable row, else its first row. A hosted run's says to type it in the terminal. */
-function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined): NextStepItem | undefined {
-  const row = panel.rows.find((r) => r.send !== undefined) ?? panel.rows[0]
-  if (!row) return undefined
-  if (panel.hosted) {
-    const { word, stopped, resumable } = panel.hosted
-    const detail = stopped ? (resumable ? hostedResumable(word) : hostedStopped(plan)) : typeInTerminal(word)
-    return { key: `reply:${panel.target.run}`, tier: 'reply', status: 'needs-you', title: `Send ${word}`, detail, action: { kind: 'reply', panel } }
-  }
-  return {
-    key: `reply:${panel.target.run}`,
-    tier: 'reply',
-    status: panel.rows.some((r) => r.send !== undefined) ? 'ready' : 'needs-you',
-    title: `Send ${row.word}`,
-    detail: row.why,
-    action: { kind: 'reply', panel },
-  }
+/** What the app types for a step, as its words name it. */
+const stepText = (step: RunStep, run: string): string => {
+  const word = step.kind === 'send' ? step.send.word : step.word
+  return sendText(word, run) ?? word
 }
+
+/**
+ * One item for the whole panel, worded by its step's word, else its first row. A hosted run's with no step says to type
+ * it in the terminal.
+ */
+function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: RunStep | undefined): NextStepItem | undefined {
+  const [first] = panel.rows
+  if (!first) return undefined
+  const { run } = panel.target
+  const item = (word: string, detail: string): NextStepItem => ({
+    key: `reply:${run}`,
+    tier: 'reply',
+    status: 'needs-you',
+    title: `Send ${word}`,
+    detail,
+    action: { kind: 'reply', panel },
+    ...(step ? { step } : {}),
+  })
+  if (step) {
+    const text = stepText(step, run)
+    return item(text, step.kind === 'resume' ? `This run's terminal has stopped. ${resumeThenSend(text)}` : (panel.rows.find((r) => r.word === text) ?? first).why)
+  }
+  if (!panel.hosted) return item(first.word, first.why)
+  const { word, stopped, resumable } = panel.hosted
+  return item(word, stopped ? (resumable ? hostedResumable(word) : hostedStopped(plan)) : typeInTerminal(word))
+}
+
+/** The sends into this run's sessions that went wrong. The run's own status stays: Claude can be at work on what it received. */
+const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
+  (repo.sendTrouble ?? [])
+    .filter((t) => t.run === run.plan)
+    .map((t) => ({
+      key: `trouble:${t.marker}:${t.at}`,
+      tier: 'trouble',
+      status: runStatus(run),
+      title: TROUBLE_TITLE[t.outcome],
+      detail: `${TROUBLE_DETAIL[t.outcome](sendText(t.word, t.run) ?? t.word)} ${AUTO_OFF}`,
+      action: { kind: 'open-terminal' },
+    }))
 
 /** What the run does, for a card that isn't asking you to stop anything. */
 const runStatus = (run: RunSummary): NextStatus =>
@@ -355,12 +405,14 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
 const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-merged', 'final-merged', 'fix-merged'])
 
 /**
- * The stop card of a run whose session stopped (`runTurn`) before the run finished: why it stopped, and what to type.
- * None when something else says how to go on: `held` (a BLOCKED, a plan-complete entry, or a PR handed back), a PR that
- * merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a normal end that none of these
- * explains is its safety limit, because pod writes nothing at one. The key names one stop, so it raises one toast.
+ * The stop card of a run whose session stopped (`runTurn`) before the run finished: why it stopped, and what moves it on
+ * (`step`, else what to type). None when something else says how to go on: `held` (a BLOCKED, a plan-complete entry, or a
+ * PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
+ * normal end that none of these explains is its safety limit, because pod writes nothing at one; a session that only just
+ * came back or was cleared had no turn that could reach it. With a step, the card speaks for the step's session: the run's
+ * open session can be an older one. The key names one stop, so it raises one toast.
  */
-function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, now: number): NextStepItem | undefined {
+function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, step: RunStep | undefined, now: number): NextStepItem | undefined {
   if (run.plan === undefined || held) return undefined
   const turn = runTurn(repo, run.plan, now)
   if (turn?.state !== 'stopped') return undefined
@@ -368,21 +420,27 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   const replies = runReplies(repo, run.plan, now)
   if (replies.some((r) => MERGED_SIGNALS.has(r.signal))) return undefined
   const autopilot = plan !== undefined && isAutopilot(plan)
+  const marker = step?.kind === 'send' ? step.send.marker : step?.marker
+  const session = repo.hosted?.find((s) => s.marker === marker) ?? turn.session
+  const last = session.turn?.state === 'ended' ? session.turn : undefined
+  const why = step ? (step.kind === 'resume' ? 'session-ended' : (last?.why ?? turn.why)) : turn.why
   const card = (title: string, detail: string): NextStepItem => ({
-    key: `stop:${turn.session.marker}:${turn.session.turn?.at ?? 0}`,
+    key: `stop:${session.marker}:${session.turn?.at ?? 0}`,
     tier: 'reply',
     status: runStatus(run),
     title,
-    detail,
+    detail: step?.kind === 'send' ? sendToGoOn(stepText(step, run.plan!)) : detail,
     action: { kind: 'open-terminal' },
+    ...(step ? { step } : {}),
   })
-  if (turn.why === 'session-ended') {
+  if (why === 'session-ended') {
+    if (step) return card(SESSION_ENDED_TITLE, resumeThenSend(stepText(step, run.plan)))
     const word = autopilot ? planCommand(plan) : (replies[0]?.reply ?? 'continue')
-    return card(SESSION_ENDED_TITLE, turn.session.resume === 'ok' ? resumeThenType(word) : cannotResume(plan))
+    return card(SESSION_ENDED_TITLE, session.resume === 'ok' ? resumeThenType(word) : cannotResume(plan))
   }
-  if (turn.why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
-  if (turn.why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
-  if (autopilot) return card(LIMIT_TITLE, typeInTerminal(planCommand(plan)))
+  if (why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
+  if (why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
+  if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(planCommand(plan)))
   return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
 }
 
@@ -435,8 +493,11 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
   return { key: 'nothing', tier: 'nothing', status, title: NOTHING_TITLE, detail: empty ? emptyMessage(run, repo) : run.where, action: { kind: 'none' } }
 }
 
-/** The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. */
-export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number): NextStepItems | undefined {
+/**
+ * The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. `toggle`: the run's
+ * Auto-continue, when it is on, so a stop that half-typed text holds says so.
+ */
+export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
   const entries = waitingEntries(repo, run)
@@ -457,10 +518,17 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
   items.push(...prs.map((pr) => prItem(pr, repo, plan, run)))
   const held = prs.length > 0 || (plan !== undefined && isHalted(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line))
-  const stop = stopItem(repo, run, plan, held, now)
-  const panel = stop ? undefined : replyPanel(run, repo, now)
-  const reply = stop ?? (panel && replyItem(panel, plan))
-  if (reply) items.push(reply)
+  const trouble = run.plan === undefined ? [] : troubleItems(repo, run)
+  if (trouble.length > 0) {
+    // Nothing else offers a word then: a second one could follow the first into the terminal.
+    items.push(...trouble)
+  } else {
+    const step = run.plan === undefined ? undefined : runStep(repo, run.plan, now)
+    const stop = stopItem(repo, run, plan, held, step, now)
+    const panel = stop ? undefined : replyPanel(run, repo, now)
+    const reply = stop ?? (panel && replyItem(panel, plan, step))
+    if (reply) items.push(toggle?.blocked === 'draft' && autoWillSend(repo, toggle, now) ? { ...reply, detail: DRAFT_HOLDS } : reply)
+  }
   const shown = shownSession(rowSessions(repo, run.plan, now))
   const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
   // Any session of the run that asks, not only the shown one; and one that works leaves nothing to wait for.
@@ -470,8 +538,8 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   // A stable sort: list order holds within a tier, and within a kind in the pending tier.
   const sorted = items.sort(byTier)
   const head = sorted.find((i) => !offCard.has(i.key))
-  // Claude's question holds everything but a BLOCKED, so it is the card, before a PR or a note.
-  const first = waiting && waits?.turn?.state === 'asks' && head?.tier !== 'blocked' ? waiting : head
+  // Claude's question holds everything but a BLOCKED and a send that went wrong, so it is the card, before a PR or a note.
+  const first = waiting && waits?.turn?.state === 'asks' && head?.tier !== 'blocked' && head?.tier !== 'trouble' ? waiting : head
   // The last plan-complete entry of the plan is its hand-back.
   const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && planComplete(e)?.slug === plan.slug)
   const done = (card: NextStepItem): NextStepItems['card'] => (plan && handBack !== undefined && handBack >= 0 ? withReport(card, run, repo, plan, keys[handBack]!) : card)
