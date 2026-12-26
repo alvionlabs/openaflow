@@ -8,7 +8,7 @@ The user clicks a step in the run flow, reads its instructions, and changes them
 ## Order
 1. **Latest pod.** The board reads the latest pod correctly, with the session-stopped signal, and the app ships it.
 2. **Read.** A click on a step opens its instructions, from the shipped files. The look is [picked](../decisions.md#2026-12-25--the-step-panel-read-a-steps-instructions-beside-the-run-flow-human).
-3. **Copy.** The app copies pod into `.openaflow/`, with the on/off switch. It also keeps pod's original text, which the edit mode compares with.
+3. **Copy.** The app copies pod into `.openaflow/`, with the on/off switch ([picked](../decisions.md#2026-12-26--the-workflow-onoff-switch-the-app-asks-on-the-next-step-card-human)). It also keeps pod's original text, which the edit mode compares with.
 4. **Edit.** The edit mode, with a frozen copy per session. The look is [picked](../decisions.md#2026-12-26--the-edit-mode-simple-markdown-with-a-bar-for-unsaved-changes-human).
 5. **Status events.** The rest of them. The session-stopped signal is in step 1.
 
