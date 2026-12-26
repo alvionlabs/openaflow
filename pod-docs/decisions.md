@@ -1031,3 +1031,9 @@ Decision:
 - **After a change from outside:** when the files change outside OpenAFlow, such as in a `git pull`, the workflow turns off, and the card shows what changed, with **Turn on again** and **See all changes**. The user's own edits in OpenAFlow never turn it off.
 - **While it is off:** the user can read its steps. A new session is a plain Claude session.
 Consequences: a workflow that the user added in OpenAFlow is on from the start. The switch is saved on the user's machine, never in the repo. The facts can't prove that a workflow is safe: its instructions can also ask Claude to run commands, and those go through Claude Code's normal permission questions.
+
+## 2026-12-26 — Build OpenAFlow with OpenAFlow, in a Nightly version (human)
+Context: the human wants to develop OpenAFlow in OpenAFlow, before the first release. Research: [app-channels.md](research/app-channels.md).
+Decision: three versions that can run side by side, each with its own name, app ID, icon, and data: **OpenAFlow Dev** from the project folder, **OpenAFlow Nightly** packaged from `main` for daily work, and **OpenAFlow** for releases. The human picked the name Nightly. The details are in [nightly-app](ideas/nightly-app.md).
+Options not chosen: one app with folders set by hand (easy to forget, and then a test opens the real data); a separate Preview version now (nobody would use it yet).
+Consequences: it is built before v0.1.0. Daily use needs plan `run-from-board`, not the database and not the edit mode. Friends who don't know pod test the app before a public release, because the human knows it too well to see what confuses a new user.
