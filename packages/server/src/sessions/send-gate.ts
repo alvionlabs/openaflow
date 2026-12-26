@@ -36,7 +36,10 @@ export function hasDraft(keys: readonly Key[], hook: Pick<HookState, 'events' | 
   const starts = times('SessionStart')
   const firstStart = starts.length > 0 ? Math.min(...starts) : Number.NEGATIVE_INFINITY
   const lastInterrupt = Math.max(...times('Interrupt'))
-  const explained = new Set<Key>(keys.filter((k) => k.at < firstStart || (k.kind === 'esc' && k.at <= lastInterrupt)))
+  const explained = new Set<Key>(keys.filter((k) => k.kind === 'esc' && k.at <= lastInterrupt))
+  // The trust prompt comes before the first start. Its other answer is an Enter, which `sent` takes out. Text typed after
+  // it, or while a session resumes, goes into the box.
+  if (keys[0]?.kind === 'digit' && keys[0].at < firstStart) explained.add(keys[0])
 
   // An Enter that answers a question sends nothing from the box.
   const answers = new Set<Key>()

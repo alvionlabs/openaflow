@@ -154,7 +154,18 @@ describe('half-typed text', () => {
   test('a sent prompt, a /clear, and keys for the trust prompt leave none', () => {
     expect(draft([[T, 'text'], [T + 1, 'enter']], { prompts: [T + 5] })).toBe(false)
     expect(draft([[T, 'text'], [T + 1, 'enter']], { starts: [T + 5] })).toBe(false)
-    expect(draft([[500, 'digit'], [999, 'text']])).toBe(false)
+    // The trust prompt takes a digit, or arrows and an Enter.
+    expect(draft([[500, 'digit']])).toBe(false)
+    expect(draft([[500, 'text'], [600, 'enter']])).toBe(false)
+  })
+
+  test('text typed while a session starts or resumes stays a draft', () => {
+    for (const keys of [
+      [[999, 'text']],
+      [[500, 'digit'], [999, 'text']],
+      [[500, 'text'], [600, 'enter'], [999, 'text']],
+      [[500, 'digit'], [900, 'digit']],
+    ] as K[][]) expect(draft(keys), JSON.stringify(keys)).toBe(true)
   })
 
   test('text typed after a queued prompt stays a draft when that prompt goes out', () => {
