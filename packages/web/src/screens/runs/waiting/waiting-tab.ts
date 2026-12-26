@@ -4,7 +4,6 @@
 import type { AnswerState } from './answer-flow.ts'
 import type { MergeState } from '../repo-actions/merge-flow.ts'
 import type { NextItem } from '../flow/next-step.ts'
-import type { RunTarget } from '../repo-actions/resume-flow.ts'
 import { formAnchor, type WaitingRow } from './queue-view.ts'
 import type { Chip, ChipClass } from '../runs-view.ts'
 import { KIND_ORDER, type EntryKind } from './entry-kind.ts'
@@ -46,19 +45,6 @@ export function mergeAnchor(s: MergeState, items: NextItem[], repoId: string): s
   const n = s.target.number
   return items.find((i) => i.action.kind === 'merge' && i.action.number === n)?.key ?? 'end'
 }
-
-/** The reply row last seen: kept so a Continue or Go result stays after the Board drops the reply. */
-export type ReplySeen = { key: string; target: RunTarget }
-
-/** The reply item in the list, as ReplySeen; undefined when there is none. */
-export function replySeen(items: NextItem[]): ReplySeen | undefined {
-  const r = items.find((i) => i.action.kind === 'reply')
-  return r && r.action.kind === 'reply' ? { key: r.key, target: r.action.panel.target } : undefined
-}
-
-/** The reply row to keep mounted after its item left (its panel then shows only the last result), else undefined. */
-export const replyGhost = (items: NextItem[], last: ReplySeen | undefined): ReplySeen | undefined =>
-  last && !items.some((i) => i.key === last.key) ? last : undefined
 
 const KIND_CLS: Record<EntryKind, ChipClass> = { ask: 's-you', now: 's-you', before: 's-you', decision: 's-run', other: 's-idle', someday: 's-idle' }
 

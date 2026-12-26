@@ -12,6 +12,8 @@ import { AnswerForm } from './AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, type AnswerState } from './answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
 import { codeParts, hostedRow, type NextItem } from '../flow/next-step.ts'
+import { NextStepButton, NextStepMessage } from '../flow/NextStepButton.tsx'
+import type { StepControl } from '../repo-actions/use-step-flow.ts'
 import { answerNote, type WaitingRow } from './queue-view.ts'
 import { ReplyPanel } from './ReplyPanel.tsx'
 import { INITIAL_RESOLVE, createResolveFlow, resolveAnchor, triageTarget, type ResolveState } from './resolve-flow.ts'
@@ -24,21 +26,19 @@ import {
   kindChip,
   mergeAnchor,
   moreLabel,
-  replyGhost,
-  replySeen,
   rowMeta,
   toggleGroup,
   toggleOpen,
   waitGroups,
   wouldClamp,
-  type ReplySeen,
 } from './waiting-tab.ts'
 
 /** A row of the tab. Its line spans the column; its text sits 16 px in, as the tab labels and the group headings do. */
 const rowClass = 'grid min-w-0 gap-3 border-b p-4 text-sm last:border-b-0'
 const detailClass = 'max-w-[72ch] wrap-anywhere text-muted-foreground'
 
-type Props = { repo: BoardRepo; run: RunSummary; items: NextItem[] }
+/** `control`: the run's step button, which the screen holds for the card and this tab. */
+type Props = { repo: BoardRepo; run: RunSummary; items: NextItem[]; control?: StepControl | undefined }
 
 /** Whether a text is, or while open would be, cut: its full height against two lines. `ref` goes on the element that shows it. */
 function useClamped(text: string): [clamped: boolean, ref: (el: HTMLElement | null) => (() => void) | undefined] {
@@ -139,7 +139,7 @@ function KindTag({ row }: { row: WaitingRow }) {
  * The Waiting tab: everything else that waits on you, each row with its one action at its right end (under
  * it in a narrow column). The urgent rows first, then the pending entries grouped by kind, Someday closed.
  */
-export function WaitingTab({ repo, run, items }: Props) {
+export function WaitingTab({ repo, run, items, control }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const [answer, setAnswer] = useState<AnswerState>(INITIAL)
   const flow = useMemo(() => createAnswerFlow(setAnswer), [])
@@ -149,7 +149,6 @@ export function WaitingTab({ repo, run, items }: Props) {
   const answerButtons = useRef(new Map<string, HTMLButtonElement>())
   // The desktop app's terminal bridge is there or not for the page's life; the browser build has none.
   const [terminals] = useState(() => terminalBridge() !== undefined)
-  const [lastReply, setLastReply] = useState<ReplySeen | undefined>()
   // Groups whose open state differs from their start (Someday starts closed), kept by key like the rows.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -162,12 +161,6 @@ export function WaitingTab({ repo, run, items }: Props) {
   const groupList = groupKeys.join('\n')
   // A group that leaves takes its state with it, so Someday comes back closed.
   useEffect(() => setFlipped((f) => keepOpen(f, groupKeys)), [groupList])
-  // The reply row stays mounted after the Board drops it, so a Continue or Go result isn't lost.
-  const seen = replySeen(items)
-  useEffect(() => {
-    if (seen) setLastReply(seen)
-  }, [seen?.key, seen?.target.repoId, seen?.target.run])
-  const ghost = replyGhost(items, lastReply)
 
   const answerAt = answerAnchor(answer, items, repo.id)
   const mergeAt = mergeAnchor(merge, items, repo.id)
@@ -199,8 +192,9 @@ export function WaitingTab({ repo, run, items }: Props) {
     const isOpen = shown.has(item.key)
     // Close or Keep sits beside Answer, only on an entry you can answer.
     const triage = a.kind === 'answer' ? triageTarget(e, repo.id) : undefined
-    // A hosted reply or a waiting card: Open terminal (the desktop note in the browser), never Copy or Run it yourself.
+    // A row in the app's terminal: its step and Open terminal (the desktop note in the browser), never Copy or Run it yourself.
     const hosted = hostedRow(item, terminals)
+    const step = hosted?.step
     return (
       <li key={item.key} className={rowClass} data-slot="wait-row">
         {/* The entry and its action: side by side with the action centered, or the action under it in a narrow column. */}
@@ -253,6 +247,7 @@ export function WaitingTab({ repo, run, items }: Props) {
           )}
           {hosted?.openTerminal && (
             <InlinePanelActions className="self-center">
+              {step && control && <NextStepButton step={step} control={control} variant="outline" size="sm" />}
               <Button variant="outline" size="sm" onClick={() => requestTab('terminal')}>
                 Open terminal
               </Button>
@@ -264,8 +259,9 @@ export function WaitingTab({ repo, run, items }: Props) {
             <span>{e.yourAnswer}</span> <span className="text-[0.8125rem] text-muted-foreground">{e.waiting}</span>
           </p>
         )}
+        {step && control && <NextStepMessage step={step} control={control} />}
         {hosted?.note && <p className={detailClass}>{hosted.note}</p>}
-        {a.kind === 'reply' && !hosted && <ReplyPanel key="reply-panel" view={a.panel} target={a.panel.target} framed={false} />}
+        {a.kind === 'reply' && !hosted && <ReplyPanel view={a.panel} framed={false} />}
         {answerAt === item.key && form}
         {mergeAt === item.key && confirm}
         {resolveAt === item.key && resolveError}
@@ -279,19 +275,7 @@ export function WaitingTab({ repo, run, items }: Props) {
   return (
     <div className="grid min-w-0 gap-6 pt-4">
       {items.length === 0 && <p className="px-4 text-sm text-muted-foreground">{NOTHING_ELSE}</p>}
-      {(top || ghost) && (
-        <ul className="min-w-0">
-          {[
-            ...(top?.items ?? []).map(row),
-            // One array with the rows: the ghost keeps the reply row's key, so React keeps its panel and the result in it.
-            ghost && (
-              <li key={ghost.key} className={cn(rowClass, 'empty:hidden')} data-slot="wait-row">
-                <ReplyPanel key="reply-panel" view={undefined} target={ghost.target} framed={false} />
-              </li>
-            ),
-          ]}
-        </ul>
-      )}
+      {top && <ul className="min-w-0">{top.items.map(row)}</ul>}
       {kinds.map((g) => {
         const isOpen = groupOpen(g, shownGroups, anchors)
         const Chevron = isOpen ? ChevronDown : ChevronRight

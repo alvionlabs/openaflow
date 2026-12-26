@@ -222,6 +222,66 @@ const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.
 const openTab = (dom: Dom) => dom.queryByRole('tab', { selected: true })?.textContent?.replace(/\s*\d+$/, '')
 const tabNamed = (dom: Dom, name: string) => dom.getByRole('tab', { name: new RegExp(`^${name}`) })
 
+describe('the step button on the page', () => {
+  const at = NOW - 5 * 60_000
+  const other = 'task-scroll'
+  /** The plan stopped at a merged wave, a task run beside it, and more of the plan's queue. */
+  const stopped = (...queue: string[]) =>
+    withAppSession(
+      withAppSession({ ...chess([onlyQueue(...queue), manual, t1Pushed], { prs: [gh(78, 'merged')], claims: [{ portBase: 3100, repoPath: '/c', plan: other }] }), hosted: undefined }, PLAN, {
+        turn: { state: 'ended', why: 'done', at },
+      }),
+      other,
+    )
+
+  it('one press posts once, its answer stays on its own run, and a sent word joins the list', async () => {
+    const calls: { path: string; body: unknown; answer(body: object): void }[] = []
+    ;(window as { openaflow?: unknown }).openaflow = {
+      connectTerminals: async () => {},
+      request: ({ path, body }: { path: string; body?: string }) => new Promise((resolve) => calls.push({ path, body: body && JSON.parse(body), answer: (b) => resolve({ status: 200, body: JSON.stringify(b) }) })),
+      events: () => () => {},
+    }
+    try {
+      const props = propsOf([stopped()])
+      const elsewhere = { ...props, selected: props.runs.find((r) => r.plan === other)! }
+      const dom = renderDom(screenOf(props))
+      const card = () => within(dom.container.querySelector<HTMLElement>('[data-slot="next-step"]')!)
+      await dom.user.dblClick(card().getByRole('button', { name: 'Continue' }))
+      expect(calls.map(({ path, body }) => ({ path, body }))).toEqual([{ path: '/api/actions/send', body: { repoId: 'chess', run: PLAN, word: 'continue', key: 'wave-merged:78' } }])
+      expect((card().getByRole('button', { name: 'Sending…' }) as HTMLButtonElement).disabled).toBe(true)
+      // Away before the answer: it shows on neither run.
+      dom.rerender(screenOf(elsewhere))
+      await act(async () => calls[0]!.answer({ outcome: 'blocked', reason: 'draft', logged: true }))
+      expect(dom.container.textContent).not.toContain('input box')
+      dom.rerender(screenOf(props))
+      expect(dom.container.textContent).not.toContain('input box')
+      // The next press: blocked says why, then a sent word joins the list and keeps the button off.
+      await dom.user.click(card().getByRole('button', { name: 'Continue' }))
+      await act(async () => calls[1]!.answer({ outcome: 'blocked', reason: 'draft', logged: true }))
+      expect(card().getByRole('alert').textContent).toContain('input box')
+      await dom.user.click(card().getByRole('button', { name: 'Continue' }))
+      expect(card().queryByRole('alert')).toBeNull()
+      await act(async () => calls[2]!.answer({ outcome: 'sent', logged: true }))
+      expect(within(card().getByRole('list', { name: 'What happened' })).getByText(/^Sent continue/)).toBeTruthy()
+      expect((card().getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true)
+      expect(calls).toHaveLength(3)
+      // Away and back: the list started anew.
+      dom.rerender(screenOf(elsewhere))
+      dom.rerender(screenOf(props))
+      expect(card().queryByRole('list', { name: 'What happened' })).toBeNull()
+    } finally {
+      delete (window as { openaflow?: unknown }).openaflow
+    }
+  })
+
+  it('half-typed text that holds Auto-continue shows on the card', () => {
+    const props = propsOf([stopped()])
+    const at = (blocked: object) => cardOf(renderToStaticMarkup(screenOf({ ...props, board: { ...props.board!, autoContinue: [{ repoId: 'chess', run: PLAN, ...blocked }] } }))).text
+    expect(at({ blocked: 'draft' })).toContain('Auto-continue waits')
+    expect(at({})).not.toContain('Auto-continue waits')
+  })
+})
+
 describe('tabs open and close', () => {
   const page = (over: Partial<ScreenProps> = {}) => propsOf([chess([onlyQueue()])], over)
 
