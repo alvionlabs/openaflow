@@ -175,7 +175,13 @@ async function launchDetails(app: ElectronApplication, dir: string, errors: () =
     (all) => `main has ${all.length} window${all.length === 1 ? '' : 's'}, ${all.filter(Boolean).length} visible`,
     (err: unknown) => `main's windows: ${String(err)}`,
   )
-  return [windows, `${LOG_FILE}:\n${readText(join(dir, 'shell', LOG_FILE)).slice(-4_000)}`, `main's stderr:\n${errors() || '(none)'}`].join('\n')
+  let log: string
+  try {
+    log = `\n${readText(join(dir, 'shell', LOG_FILE)).slice(-4_000)}`
+  } catch (err) {
+    log = ` could not be read: ${String(err)}`
+  }
+  return [windows, `${LOG_FILE}:${log}`, `main's stderr:\n${errors() || '(none)'}`].join('\n')
 }
 
 /**
@@ -222,7 +228,12 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     return { app, page, port, dir, pid: main.pid, exited, close }
   } catch (err) {
     // Playwright's own error says only that no window came. Read before `close()`, which can remove the folder.
-    if (err instanceof Error) err.message += `\n${await launchDetails(app, dir, errors)}`
+    // Whatever fails here, `close()` still runs and `err` is still the one to show.
+    try {
+      if (err instanceof Error) err.message += `\n${await launchDetails(app, dir, errors)}`
+    } catch (details) {
+      console.error(`electron-harness: no details of a failed launch: ${String(details)}`)
+    }
     await close().catch(cleanupFailed)
     throw err
   }

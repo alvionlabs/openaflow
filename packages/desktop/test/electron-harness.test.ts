@@ -137,6 +137,31 @@ describe('a failed launch', () => {
     expect(failed).toContain('the server is out of luck')
     expect(failed).toContain('no X display today')
     expect(failed).toContain('1 window, 0 visible')
+
+    // A log that can't be read: the launch's own error still shows, and the app still closes.
+    const other = mkdtempSync(join(base, 'openaflow-harness-'))
+    const close = vi.fn(() => Promise.resolve())
+    const app = {
+      process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn(), stderr: null }),
+      close,
+      evaluate: async (read: (electron?: unknown) => unknown) => (read.length === 0 ? 2 ** 30 : read({ BrowserWindow: { getAllWindows: () => [] } })),
+      firstWindow: async () => {
+        mkdirSync(join(other, 'shell', 'desktop.log'))
+        throw new Error('Timeout: no window')
+      },
+    }
+    launch.mockResolvedValue(app)
+    const unread = await launchHarness({ dir: other }).catch((err: Error) => err.message)
+    expect(close).toHaveBeenCalledOnce()
+    expect(unread).toMatch(/^Timeout: no window\nmain has 0 windows, 0 visible\ndesktop\.log: could not be read: /)
+
+    // An error that takes no details: the same.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const frozen = Object.freeze(new Error('Timeout: frozen'))
+    launch.mockResolvedValue({ ...app, firstWindow: () => Promise.reject(frozen) })
+    await expect(launchHarness({ dir: other })).rejects.toBe(frozen)
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('no details of a failed launch'))
   })
 
   test('leaves no harness folder and shows the launch error', async () => {
