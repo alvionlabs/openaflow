@@ -281,6 +281,21 @@ export function startPtyHost(deps: HostDeps): PtyHost {
     return session?.announced === true ? session : undefined
   }
 
+  /** Main's `keys`, `type`, `enter`, and `release`: one answer each, with its `req`. */
+  function inputRequest(m: Record<string, unknown>): void {
+    const { req } = m
+    if (!Number.isSafeInteger(req)) return console.error(`openaflow pty host: ${String(m.type)} with no request number`)
+    const id = typeof m.id === 'string' ? m.id : ''
+    const answer = { req: req as number, id }
+    const view = visible(id)?.view
+    if (m.type === 'keys') {
+      const keys = view?.keys()
+      return deps.send(keys === undefined ? { type: 'input-failed', ...answer, error: 'no session' } : { type: 'keys', ...answer, ...keys })
+    }
+    const error = view === undefined ? 'no session' : m.type === 'type' ? view.type(m.text, m.seq) : m.type === 'enter' ? view.enter() : view.release()
+    deps.send(error === undefined ? { type: 'input-done', ...answer } : { type: 'input-failed', ...answer, error })
+  }
+
   function connect(port: unknown): void {
     if (!isPort(port)) return console.error('openaflow pty host: connect came with no port')
     const link: WindowLink = linkPort(port, (data) => {
@@ -342,6 +357,7 @@ export function startPtyHost(deps: HostDeps): PtyHost {
         else if (m.type === 'connect') connect(ports[0])
         else if (m.type === 'flush') flush()
         else if (m.type === 'shutdown') shutdown()
+        else if (m.type === 'keys' || m.type === 'type' || m.type === 'enter' || m.type === 'release') inputRequest(m)
         else console.error(`openaflow pty host: a message it does not know: ${JSON.stringify(m.type)}`)
       } catch (err) {
         // The host never throws on a message. Main has no error answer; the log has it.

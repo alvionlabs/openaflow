@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ParentChannel } from '../lifecycle/parent-link.ts'
 import { createSessionStore, followChannel } from './session-store.ts'
-import { createTerminalChannel, TERMINAL_MESSAGE, type StartSpec } from './terminal-channel.ts'
+import { createTerminalChannel, NoAnswer, TERMINAL_MESSAGE, type StartSpec } from './terminal-channel.ts'
 
 const M1 = '11111111-1111-4111-8111-111111111111'
 const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -110,6 +110,45 @@ describe('terminal channel', () => {
     ch.close()
     vi.useRealTimers()
     await store.saved()
+  })
+
+  test('input requests', async () => {
+    vi.useFakeTimers()
+    const f = fakeLink()
+    const ch = createTerminalChannel({ link: f.link, log: (l) => logs.push(l) })
+    const end = (p: Promise<unknown>) => p.then((value) => ({ value }), (err: Error) => ({ error: err.message, noAnswer: err instanceof NoAnswer }))
+    const keys = end(ch.keys(M1))
+    const type = end(ch.type(M1, 'continue', 3))
+    const enter = end(ch.enter(M1))
+    const release = end(ch.release(M1))
+    expect(f.sent).toEqual([
+      { type: TERMINAL_MESSAGE, op: 'keys', req: 1, id: M1 },
+      { type: TERMINAL_MESSAGE, op: 'type', req: 2, id: M1, text: 'continue', seq: 3 },
+      { type: TERMINAL_MESSAGE, op: 'enter', req: 3, id: M1 },
+      { type: TERMINAL_MESSAGE, op: 'release', req: 4, id: M1 },
+    ])
+    f.answer({ op: 'input-done', req: 2, id: M1 })
+    f.answer({ op: 'input-failed', req: 4, id: M1, error: 'not held' })
+    // Bad shapes settle nothing: a bad key list must never read as "no draft".
+    f.answer({ op: 'keys', req: 1, id: M1, keys: [{ at: 1, kind: 'other' }], seq: 3 })
+    f.answer({ op: 'keys', req: 1, id: M1, keys: [] })
+    expect(logs).toHaveLength(2)
+    f.answer({ op: 'keys', req: 1, id: M1, keys: [{ at: 1, kind: 'text' }], seq: 3 })
+    expect(await keys).toEqual({ value: { keys: [{ at: 1, kind: 'text' }], seq: 3 } })
+    expect(await type).toEqual({ value: undefined })
+    expect(await release).toEqual({ error: 'not held', noAnswer: false })
+
+    // The Enter gets no answer: 5 s, not the 30 s of a start.
+    let done = false
+    void enter.then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toBe(true)
+    expect(await enter).toEqual({ error: 'no answer', noAnswer: true })
+    ch.close()
+    expect(await end(ch.type(M1, 'go', 0))).toEqual({ error: 'terminals unavailable', noAnswer: false })
+    expect(f.sent).toHaveLength(4)
   })
 
   test('exit and lost reach listeners, and the store is live before the start answers', async () => {
