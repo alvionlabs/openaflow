@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { act, within } from '@testing-library/react'
+import { createElement } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildRepoModel, type Board, type BoardRepo } from '@openaflow/model'
+import { withAppRuns } from '@openaflow/model/testing'
+import { renderDom, type Dom } from '../test/dom.ts'
+import { App } from './App.tsx'
+
+// The whole page: the hash picks what `App` draws. Only the Board's stream and the server's answers are faked.
+
+const stream = vi.hoisted(() => ({ onBoard: (_: unknown) => {} }))
+vi.mock('./board-client.ts', () => ({
+  openBoardStream: (onBoard: (b: unknown) => void) => {
+    stream.onBoard = onBoard
+    return { stop: () => {} }
+  },
+}))
+vi.mock('./screens/runs/terminal/TerminalView.tsx', () => ({ TerminalView: () => null }))
+
+const PLAN = ['# Plan: Side by side', '', '_Generated: 2026-12-20 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | One | active | — |', ''].join('\n')
+const NOTE = '- `[2026-12-26 · PENDING · orchestrator → human]` Pick the font. **Resolution:** pending'
+/** A repo with one run, and one note for the whole repo. */
+const repoOf = (id: string): BoardRepo =>
+  withAppRuns({
+    id,
+    name: id,
+    path: `/work/${id}`,
+    source: 'registered',
+    model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/side.md': PLAN, 'pod-docs/handoff-queue.md': `# Handoff Queue\n\n${NOTE}\n` }),
+    agents: [],
+    prs: [],
+    claims: [],
+  })
+const send = (...repos: BoardRepo[]) => act(() => stream.onBoard({ generatedAt: Date.now(), gh: 'ok', repos } satisfies Board))
+/** Goes to a hash, as a link does. */
+const go = async (dom: Dom, hash: string) => {
+  act(() => void (window.location.hash = hash))
+  await dom.waitFor(() => expect(window.location.hash).toBe(hash))
+  await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+}
+
+beforeEach(() => {
+  Object.assign(window, { openaflow: { connectTerminals: () => Promise.resolve() } })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('fetch', async () => new Response('{"error":"not found"}', { status: 404 }))
+})
+afterEach(() => {
+  delete (window as { openaflow?: unknown }).openaflow
+  vi.unstubAllGlobals()
+})
+
+describe('the page by its hash', () => {
+  it("a repo with a run has its own page too, with the note for the whole repo", async () => {
+    const dom = renderDom(createElement(App))
+    send(repoOf('notes'))
+    await go(dom, '#/notes')
+    expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('notes')
+    await dom.user.click(dom.getByRole('tab', { name: 'Waiting 1' }))
+    expect(within(dom.getByRole('tabpanel')).getByText('Pick the font.')).toBeTruthy()
+  })
+})
