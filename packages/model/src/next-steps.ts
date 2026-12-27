@@ -18,7 +18,7 @@
 
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { fixPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
+import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { isAppRun, rowSessions, sessionView, shownSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAutopilot, isHalted, reviewStillFails, stopsRun } from './pipeline.ts'
@@ -71,12 +71,6 @@ const plain = (text: string) =>
     .replace(/[*`]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-
-/** The one-off run an entry names (its `plan:`, or a `slice:` with no plan or sprint). */
-function oneOffOf(e: QueueItem): string | undefined {
-  const name = e.plan ?? (e.sprint === undefined ? e.slice : undefined)
-  return name !== undefined && oneOffKind(name) !== undefined ? name : undefined
-}
 
 /**
  * The entries waiting on you for this row, in list order. A plan run has the ones that join its plan, and a one-off run

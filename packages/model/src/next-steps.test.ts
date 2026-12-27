@@ -78,6 +78,14 @@ describe('next step items', () => {
     expect(linesOf(undefined)).toEqual([stop, UNJOINED])
     // The stop heads the repo's own page, with its answer.
     expect(nextStepItems(rowOf(repo, undefined), repo, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked', action: { kind: 'answer', line: stop } })
+    // A stop that names the one-off run heads its card, and the run's state says the same. A note does neither.
+    const taskStop = entry('BLOCKED', 'engineer → human', `slice: ${TASK}`, 'The rates file is missing.')
+    const stopped = chess([onlyQueue(taskNote, taskStop)], { claims })
+    expect(rowOf(repo, TASK).state).toBe('idle')
+    expect(nextStepItems(rowOf(repo, TASK), repo, NOW)?.card.tier).toBe('nothing')
+    expect(rowOf(stopped, TASK).state).toBe('blocked')
+    expect(nextStepItems(rowOf(stopped, TASK), stopped, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked', entry: { line: taskStop } })
+    expect(rowOf(stopped, PLAN).state).not.toBe('blocked')
     // The one-off run left the list: its note stays readable, on the repo's page.
     expect(waitingEntries({ ...repo, claims: [] }, rowOf({ ...repo, claims: [] }, undefined)).map((e) => e.line)).toContain(taskNote)
   })

@@ -94,6 +94,10 @@ describe('forgetCheck', () => {
     // 3. Running wins over two claims.
     const twoClaims = [claim('fix-scroll', 3100), claim('fix-scroll', 3200)]
     expect(forgetCheck(repo({ claims: twoClaims, agents: [runningEngineer()] }), 'fix-scroll', NOW)).toEqual({ ok: false, reason: 'run is running' })
+    // 3. Also with a stop on it, which makes the run read blocked while its engineer still works.
+    const stop: RepoFiles = { ...NO_PLANS, 'pod-docs/handoff-queue.md': queueLine('BLOCKED', 'engineer → human', 'slice: fix-scroll', 'Stuck.') }
+    expect(forgetCheck(repo({ claims: [claim('fix-scroll')], agents: [runningEngineer()] }, stop), 'fix-scroll', NOW)).toEqual({ ok: false, reason: 'run is running' })
+    expect(forgetCheck(repo({ claims: [claim('fix-scroll')], ...leftover }, stop), 'fix-scroll', NOW)).toEqual({ ok: true, portBase: 3100 })
     // 4. Two claims: one delete would leave it listed.
     expect(forgetCheck(repo({ claims: twoClaims, ...leftover }), 'fix-scroll', NOW)).toEqual({ ok: false, reason: 'still listed' })
     // 4. A live plan mid-sprint stays listed with its claim taken out.
