@@ -56,8 +56,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
 - The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Add repo** and **Settings**. Only the runs list scrolls.
 - Runs are grouped by repo, on two levels only. The repos keep one order, by name: no activity, state, or pick moves one, so each + stays in its place. Inside a repo, the newest activity is first.
-- The + on a repo row always shows. The ⋯ shows on hover, on focus, and on a touch screen, left of the +, and its place is always kept. Both keep one rail at the right.
-- A sidebar run is a plain row, not a card. Its name takes as many lines as it needs, and is never cut.
+- The ⋯ and the + on a repo row show on hover, on focus, and on a touch screen, the ⋯ left of the +. Their places are always kept, on one rail at the right.
+- A sidebar run is a plain row, not a card. Its sign starts under its repo's name (32 px), so the two levels are clear. Its fill for hover and for the open run covers the full width of the list. Its name takes as many lines as it needs, and is never cut.
 - A muted line under a repo's name says `No runs yet`, or why the app can't show its runs.
 - The chevron folds a repo, and each browser keeps the fold. The name opens the repo page. A folded repo shows an orange dot when one of its runs needs you or is blocked. When it holds the open run, its row has the fill of a selected run.
 - Two repos with one name show, after the name, the folder that each is in.
@@ -247,7 +247,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
   3. A separator.
   4. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
-- The repo menu has one item: Remove repo (`Trash2`), as `variant="destructive"`.
+- The repo menu has New session (`Plus`), a separator, then Remove repo (`Trash2`), as `variant="destructive"`.
 - An item that removes something uses `variant="destructive"` and comes last, after a separator.
 - **The theme switch:**
   - Each segment is a `DropdownMenuRadioItem` in a `DropdownMenuRadioGroup`. It keeps the role `menuitemradio`, its name (`System`, `Dark`, or `Light`), and its checked state. The group's name stays `Theme`, with its label `sr-only`.

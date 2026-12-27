@@ -1104,3 +1104,8 @@ Decision:
 - **The kind of work (3 a):** small buttons under the text field, with one line of help for the picked one. **Just talk** is the new name of Plain session.
 Options not chosen: finished runs in the sidebar with a green check, all of them or only the 5 newest (the list gets long, or needs a second rule); 1 a, one line with the status word (it cuts long names); 1 b, two lines per run; 1 c, a box around each repo; 2 a, a better dialog (chat would replace it soon); 3 b, a list with help for each choice (twice as high).
 Consequences: `DESIGN.md` says that a status is a dot and a word. That stays true for the run header and the cards, and changes for the sidebar.
+
+## 2026-12-26 — Sidebar: a deeper indent, and the repo buttons on hover (human)
+Context: the human used the new sidebar. A repo and its runs looked like one level, because their names started 2 px apart.
+Decision: a run's sign starts under its repo's name. The fill of a run still covers the full width. The **+** and the ⋯ of a repo show on hover, on focus, and on a touch screen. The ⋯ menu also holds **New session**. **New session** at the top always shows. This replaces "the + always shows".
+Options not chosen: an indented fill (compared live: the indent of the text is enough); the **+** only in the ⋯ menu (two clicks, and harder to find).

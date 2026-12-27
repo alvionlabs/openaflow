@@ -47,7 +47,7 @@ export function SidebarRun({ item, selected, auto }: { item: Run; selected: bool
       // In plain text: a <wbr> would read as a space.
       aria-label={[item.name, item.word, ...(auto ? ['auto-continue on'] : [])].join(', ')}
     >
-      <span className="flex min-w-0 items-start gap-2 py-1.5 pr-2 pl-3" title={capital(item.word)}>
+      <span className="flex min-w-0 items-start gap-2 py-1.5 pr-2 pl-8" title={capital(item.word)}>
         <StatusSign sign={item.sign} className="mt-0.75" />
         <span className={cn('min-w-0 wrap-anywhere', item.sign === 'needs-you' && 'font-semibold')} data-slot="run-name">
           <WrappedName name={item.name} />
