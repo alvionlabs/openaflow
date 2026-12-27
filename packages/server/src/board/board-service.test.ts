@@ -859,7 +859,9 @@ describe('board service', () => {
     for (const branch of ['ui-polish', 'task-clock', 'task-packed', 'mine']) git('branch', branch)
     git('pack-refs', '--all')
     const dispatch = (branch: string) => `Standalone /pod:task dispatch.\n\n- **task:** x.\n- **branch name:** ${branch}\n- **merge-target branch:** main`
-    for (const name of ['clock', 'packed', 'old']) await transcript(repo, name, 'pod:engineer', dispatch(`task-${name}`))
+    for (const name of ['clock', 'old']) await transcript(repo, name, 'pod:engineer', dispatch(`task-${name}`))
+    // A dispatch with no branch field.
+    await transcript(repo, 'packed', 'pod:engineer', 'Standalone `/pod:task` dispatch.\n\n- **Slug / branch:** `task-packed`\n- **merge-target branch:** `main`')
     // An old one: its engineer ended, and pod deleted its branch.
     await appendFile(join(subagentsOf(repo), 'agent-old.jsonl'), JSON.stringify({ type: 'assistant', timestamp: ts(3), message: { id: 'm2', stop_reason: 'end_turn', content: [] } }) + '\n')
 

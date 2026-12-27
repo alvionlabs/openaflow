@@ -506,6 +506,38 @@ describe('readDispatch reads a /pod:task engineer and reviewer', () => {
     expect(readDispatch('Standalone /pod:fix slice. Parent repo: E:/r. Branch: fix-clock.', 'pod:engineer').branch).toBe('fix-clock')
   })
 
+  it('reads a standalone engineer with no branch field, by its slug field or its worktree', () => {
+    const branch = (...lines: string[]) => readDispatch(['Standalone `/pod:task` dispatch.', '', ...lines].join('\n'), 'pod:engineer').branch
+    const tree = 'E:/r/.claude/worktrees/task-clock'
+    for (const lines of [
+      ['- **Slug / branch:** `task-clock`', '- **merge-target branch:** `main`', `- **worktree path:** \`${tree}\``],
+      ['- **Task slug / branch:** task-clock'],
+      ['- **slug:** `clock` (branch `task-clock`)'],
+      ['- **task:** fix it. Branch: main has it too.', '- **slug / branch:** task-clock'],
+      ['- **task:** x', `- **worktree path:** \`${tree}/\``],
+      ['- **worktree path:** E:\\r\\.claude\\worktrees\\task-clock'],
+    ]) expect(branch(...lines), lines[0]).toBe('task-clock')
+    expect(readDispatch(`Standalone \`/pod:task\`. Slug: \`clock\` → branch \`task-clock\`, worktree \`${tree}/\`.\n\nPush only it.`, 'pod:engineer').branch).toBe('task-clock')
+    // Pod's own field comes first.
+    expect(branch('- **slug / branch:** task-other', '- **branch name:** task-clock')).toBe('task-clock')
+  })
+
+  it('a task that the text only names is no branch, nor is one of a slice, a plan fix, or another role', () => {
+    const read = (text: string, type = 'pod:engineer') => readDispatch(text, type).branch
+    for (const text of [
+      'Standalone /pod:task. Closed PR #176 (branch `task-old`, worktree `E:/r/.claude/worktrees/task-old`).',
+      'Standalone /pod:task.\n- **task:** see `- **Slug / branch:** task-old` and slug: old → branch task-old.',
+      'Standalone /pod:task.\n```\n- **Slug / branch:** task-old\n```',
+      'Standalone /pod:task.\n- **Slug / branch:** alpha',
+      'Standalone /pod:task.\n- **worktree path:** E:/r/.claude/worktrees/task-old/packages/web',
+    ]) expect(read(text), text).toBeUndefined()
+    const path = '- **worktree path:** E:/r/.claude/worktrees/task-ui-A1'
+    expect(read(`Standalone.\n- **sprint slug:** task-ui\n- **slice code:** A1\n${path}`)).toBeUndefined()
+    expect(read(`- **slice code:** plan-fix\n${path}`)).toBeUndefined()
+    expect(read(path)).toBeUndefined()
+    expect(read(`Standalone.\n${path}`, 'pod:reviewer')).toBeUndefined()
+  })
+
   it('reads the reviewer kind, PR number, branch, and round', () => {
     expect(readDispatch(TASK_REVIEWER, 'pod:reviewer')).toMatchObject({ kind: 'task', pr: 104, branch: 'task-404-page', round: 1, plan: undefined })
   })
