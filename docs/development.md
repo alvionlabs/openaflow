@@ -5,7 +5,8 @@ to see and check the UI. Users run the desktop app; see [Get started](../README.
 
 ## Requirements
 
-- Node.js 22 or later.
+- Node.js 22.13 or later. Versions 23.0 to 23.3 don't work: they have SQLite,
+  which stores the runs, only behind a flag.
 - pnpm. The version is pinned in `package.json` (`packageManager`). If you
   don't have pnpm, run `corepack enable pnpm`.
 
