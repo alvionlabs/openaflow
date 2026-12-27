@@ -168,7 +168,7 @@ export type SavedRun = {
   startedAt: number
   /** The plan slug, or the one-off run's `task-<slug>` or `fix-<slug>`. */
   ref?: string
-  /** The markers of its sessions, oldest first. */
+  /** The markers of its sessions, in the order they joined the run. */
   sessions: string[]
   /** The ids of the runs that were folded into this one. */
   was?: string[]
