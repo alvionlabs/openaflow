@@ -1,6 +1,6 @@
 # Idea: OpenAFlow Nightly, to build OpenAFlow with OpenAFlow
 
-Status: parked
+Status: built — PR #278 (https://github.com/alvionlabs/openaflow/pull/278)
 
 ## The idea
 The human uses OpenAFlow every day to develop OpenAFlow. For that, the app they work in must not be the app they change. So there are three versions, and all can be open at the same time:
