@@ -31,7 +31,8 @@ import { createResumeRoutes } from './http/routes/resume-routes.ts'
 import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
 import { createIdleCheck } from './sessions/session-activity.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
-import { createStopPath, guardOutput, linkParent, processAlive, type ParentChannel } from './lifecycle/parent-link.ts'
+import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
+import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSendRoutes } from './http/routes/send-routes.ts'
 import { createSendPath } from './sessions/send-path.ts'
@@ -74,7 +75,7 @@ function portPlan(env: Env, channel: Channel, production: Production | undefined
  */
 async function pickConfigDir(env: Env, platform: NodeJS.Platform, channel: Channel): Promise<string> {
   const home = homedir()
-  await moveOldConfig({ from: oldConfigDir(env, platform, home, channel), to: dirname(configPath(env, platform, home, channel)), alive: processAlive })
+  await moveOldConfig({ from: oldConfigDir(env, platform, home, channel), to: dirname(configPath(env, platform, home, channel)), inUseBy: folderUser })
   return liveConfigDir(env, platform, home, channel)
 }
 
@@ -119,6 +120,9 @@ export async function startServer(
   } else {
     await writeSessionToken(configDir, token)
   }
+
+  // The folder is there now. Marked before the slow steps, so another start never copies it under this server.
+  const unmark = markFolder(configDir)
 
   // The action log sits next to the token: `<config dir>/actions.jsonl`, read once here.
   const log = createActionLog({ file: join(configDir, 'actions.jsonl'), now: Date.now })
@@ -294,6 +298,7 @@ export async function startServer(
     bound = await openWithFallback(want, open)
   } catch (err) {
     await watcher.close().catch(() => {})
+    unmark()
     throw err
   }
 
@@ -310,8 +315,12 @@ export async function startServer(
   // Then main ends whatever the sessions it set to `stopped · app closed` left, with each one's scope stop.
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))
 
+  const release = () => {
+    owner.release()
+    unmark()
+  }
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher, release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 

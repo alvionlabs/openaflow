@@ -914,6 +914,7 @@ describe('the owner file', () => {
     expect(existsSync(ownerFile())).toBe(false)
     await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }), { webDir })).rejects.toThrow(/OPENAFLOW_API_PORT/)
     expect(existsSync(ownerFile())).toBe(false)
+    expect(await readdir(join(cfg, 'servers'))).toEqual([])
     expect(spies.autoStarts).toBe(0)
   })
 
@@ -1003,8 +1004,10 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
   }
 
   /** A production server on the given env as it is: startProduction would put OPENAFLOW_CONFIG_DIR back. */
-  const startOwn = async (env: Record<string, string>, channel: Channel = 'release') =>
-    start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, silentMain, channel)
+  const startOwn = async (env: Record<string, string>, channel: Channel = 'release', terminals: ParentChannel | undefined = silentMain) =>
+    start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, terminals, channel)
+  /** A plain `pnpm start`: it can't type, so it never takes the owner file. */
+  const startPlain = async (env: Record<string, string>) => start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, undefined, 'release')
 
   const repoNames = async (port: number) => {
     const { text } = await send(port, '/api/board')
@@ -1123,23 +1126,24 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     expect(logs.filter((l) => l.includes('copied the old config folder'))).toHaveLength(1)
   })
 
-  test('A is live on the old folder when B starts: B runs there too and copies nothing, so A loses no write', async () => {
+  test.each([['with a terminal host', true], ['with none', false]])('A is live on the old folder when B starts: B runs there too and copies nothing, so A loses no write, %s', async (_, canType) => {
+    const startNext = canType ? startOwn : startPlain
     await writeOld()
     const second = join(tmp, 'second')
     await mkdir(join(second, 'pod-docs'), { recursive: true })
     await writeFile(join(second, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
 
     spies.copyFails = togglesUnreadable
-    const a = await startOwn(ownEnv())
+    const a = await startNext(ownEnv())
     spies.copyFails = undefined
-    const b = await startOwn(ownEnv())
+    const b = await startNext(ownEnv())
     expect(existsSync(newDir())).toBe(false)
     expect(liveConfigDir(ownEnv(), process.platform, tmp, 'release')).toBe(oldDir())
     const inUse = logs.filter((l) => l.includes('in use'))
     expect(inUse).toHaveLength(1)
     expect(inUse[0]).toContain(oldDir())
-    // One owner for both: A took the old folder's owner file, so B runs no automatic check.
-    expect(spies.autoStarts).toBe(1)
+    // One owner for both: A took the old folder's owner file, so B runs no automatic check. With no terminal host, none does.
+    expect(spies.autoStarts).toBe(canType ? 1 : 0)
     expect(await repoNames(b.started.port)).toEqual(['repo:registered'])
 
     const token = await pageToken(a.started.port)
@@ -1149,9 +1153,17 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
       body: JSON.stringify({ path: second }),
     })
     expect(added.status).toBe(201)
+
+    // A stops, and B still runs there: no copy yet.
+    a.started.stop()
+    await a.exited
+    running.splice(running.indexOf(a), 1)
+    const later = await startNext(ownEnv())
+    expect(existsSync(newDir())).toBe(false)
+    expect((await repoNames(later.started.port)).sort()).toEqual(['repo:registered', 'second:registered'])
     await stopAll()
 
-    // A is gone: the next start copies the old folder with A's write in it.
+    // All are gone: the next start copies the old folder with A's write in it.
     const c = await startOwn(ownEnv())
     expect((await repoNames(c.started.port)).sort()).toEqual(['repo:registered', 'second:registered'])
     expect(existsSync(join(newDir(), 'config.json'))).toBe(true)
