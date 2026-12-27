@@ -1,6 +1,6 @@
 # Idea: A database for runs, fed by reported facts
 
-Status: parked
+Status: planned — .openaflow/workflows/claude-pod/state/plans/real-runs.md (runs, sessions, and steps only)
 
 ## The idea
 The app gets a SQLite database on the user's machine. It holds each run's current state and its history. Pod and Claude Code report facts to it, so the app no longer works out a run's state from sentences.

@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Real runs: pick the look</title>
+<style>
+@font-face{font-family:Geist;font-weight:400;src:url(../../../../../packages/web/public/fonts/geist-400.woff2)}
+@font-face{font-family:Geist;font-weight:500;src:url(../../../../../packages/web/public/fonts/geist-500.woff2)}
+@font-face{font-family:Geist;font-weight:600;src:url(../../../../../packages/web/public/fonts/geist-600.woff2)}
+@font-face{font-family:GM;src:url(../../../../../packages/web/public/fonts/geist-mono-400.woff2)}
+:root{color-scheme:dark;--bg:light-dark(#fff,#000);--fg:light-dark(#171717,#ededed);--card:light-dark(#f5f5f5,#0f0f0f);--raised:light-dark(#ebebeb,#1a1a1a);--hover:light-dark(#e8e8e8,#202020);--mut:light-dark(#636363,#a1a1a1);--bd:light-dark(#e2e2e2,#262626);--line:light-dark(#d4d4d4,#404040);--run:light-dark(#0068d6,#52a8ff);--you:light-dark(#b25d00,#ffa53d);--ok:light-dark(#1a8a45,#3fcf6e);--pbg:light-dark(#171717,#ededed);--pfg:light-dark(#fff,#0a0a0a)}
+*{box-sizing:border-box}body{margin:0;padding:32px;font:16px/1.5 Geist,system-ui;background:light-dark(#fff,#161616);color:var(--fg)}
+h1{font-size:28px;margin:0}h2{font-size:21px;margin:48px 0 4px}p{margin:0 0 12px;max-width:90ch}
+.grid{display:grid;grid-template-columns:repeat(3,600px);gap:20px;overflow-x:auto;padding-bottom:12px}
+.oh{font-weight:600;font-size:17px}.cap{color:var(--mut);min-height:48px;margin:0 0 10px}
+.tag{font:500 13px Geist;padding:2px 8px;border-radius:9px;margin-left:6px;background:var(--line)}.tag.r{background:#1a6fd0;color:#fff}
+.why{margin-top:10px}.tool{font:500 14px Geist;padding:6px 12px;border-radius:10px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer}
+.reply{margin-top:40px;padding:16px;border:1px solid var(--line);border-radius:10px;font-weight:600}
+/* product */
+.p{font:14px/20px Geist;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.win{width:1200px;height:760px;zoom:.5;display:flex;position:relative;cursor:zoom-in}.win.big{position:fixed;zoom:1;inset:24px auto auto 24px;z-index:9;cursor:zoom-out;box-shadow:0 0 0 100vmax #000b}
+.side{width:260px;flex:none;background:var(--card);border-right:1px solid var(--bd);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+.side .foot{margin-top:auto;border-top:1px solid var(--bd);padding-top:10px}.it{display:flex;gap:8px;padding:6px 8px;border-radius:8px;align-items:flex-start}.it.sel{background:var(--hover)}.it.k{padding-left:24px}.it b{font-weight:600}
+.n{margin-left:auto;background:var(--raised);border-radius:9px;font-size:12px;padding:0 7px}
+.main{flex:1;min-width:0;padding:32px 40px}.pad{padding:24px}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}.t{font-size:22px;line-height:28px;font-weight:600}.m{color:var(--mut);font-size:13px}
+.st{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}.d{width:8px;height:8px;border-radius:9px;flex:none;background:var(--mut)}.d.y{background:var(--you)}.d.g{background:var(--ok)}.d.b{background:var(--run)}
+.sg{width:10px;height:10px;border-radius:9px;margin-top:5px;flex:none;border:2px solid var(--mut)}.sg.y{background:var(--you);border-color:var(--you)}.sg.b{border-color:var(--run) var(--run) var(--run) transparent}
+.cv{border:1px solid var(--bd);border-radius:8px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/20px 20px;padding:20px;height:400px;position:relative}
+.cv.s{height:auto}.fl{display:flex;gap:24px;flex-wrap:wrap}.sp{width:168px;min-height:80px;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px}.s .fl{gap:12px}.s .sp{width:128px}
+.sp b{font-weight:500;display:flex;gap:8px;align-items:center}.sp small{display:block;font:12px/17px GM;color:var(--mut);margin-top:3px}.sp.y{border-color:var(--you)}.sp.g{border-color:var(--ok)}.dim b{color:var(--mut)}
+.ck{color:var(--ok)}.al{color:var(--you)}.ci{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-top:16px}.card.calm{background:none;border-style:dashed}.card h4{margin:4px 0;font-size:16px;font-weight:600}
+.eb{font:12px GM;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}.bt{display:inline-flex;height:32px;align-items:center;padding:0 12px;border-radius:10px;font-weight:500;border:1px solid var(--line);margin:10px 8px 0 0}.bt.pr{background:var(--pbg);color:var(--pfg);border:0}
+.tm{background:var(--card);border:1px solid var(--line);border-radius:8px;font:13px/19px GM;padding:12px;white-space:pre-wrap;overflow:hidden}.tm .q{color:var(--you)}.tb{display:flex;justify-content:space-between;font:500 13px Geist;border-bottom:1px solid var(--bd);margin:-2px 0 10px;padding-bottom:8px}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--bd);margin-top:20px;padding-bottom:8px;color:var(--mut)}.tabs b{color:var(--fg);font-weight:500}
+.nt{display:flex;gap:10px;align-items:center;border:1px solid var(--bd);background:var(--card);border-radius:8px;padding:8px 12px;margin-bottom:14px}
+.row{display:flex;gap:12px;padding:10px 12px;border-top:1px solid var(--bd);align-items:center}.row .x{margin-left:auto;color:var(--mut);font-size:13px;white-space:nowrap}.row b{font-weight:500}.row.new b{font-weight:600}.row.sel{background:var(--hover)}.gh{font-weight:600;margin:18px 0 6px}.two{display:flex;gap:16px}.two>*{flex:1;min-width:0}
+</style>
+<h1>Real runs: pick the look</h1>
+<p>These choices decide how a run asks for you, how it ends, and where you find it later. All use the app's own colors and fonts from <code>DESIGN.md</code>, so only the layout differs. You can mix, for example 1 A with 3 B. The text in the drawings is made up.</p>
+<button class="tool" id="th">Switch light / dark</button>
+<div id="o"></div>
+<script>
+const step=(n,d,c='',i='○',ic='ci')=>`<div class="sp ${c}"><b><span class="${ic}">${i}</span>${n}</b><small>${d}</small></div>`
+const S=step('Start','you · 10:02','','✓','ck'),Y=step('Build','asks for permission','y','!','al'),R=step('Review','waiting','dim'),M=step('Merge','you','dim')
+const done=S+step('Build','engineer · 24 min','','✓','ck')+step('Review','pass','','✓','ck')+step('Merge','PR #312 merged','','✓','ck')
+const side=`<div class="side"><div class="it"><b>OpenAFlow</b></div><span class="bt pr" style="margin:0 0 10px">+ New session</span><div class="it"><b>openaflow</b></div><div class="it k sel"><i class="sg y"></i><b>New sidebar</b></div><div class="it k"><i class="sg b"></i>Linux app entry</div><div class="it"><b>meals-app</b></div><div class="it k m">No runs yet</div><div class="foot"><div class="it">Archive<span class="n">2</span></div><div class="it">Add repo</div><div class="it">Settings</div></div></div>`
+const hd=(s,c)=>`<div class="hd"><div><div class="t">New sidebar</div><div class="m">openaflow · Task · started 24 min ago</div></div><span class="st"><i class="d ${c}"></i>${s}</span></div>`
+const term=(h)=>`<div class="tm" style="height:${h}px"><div class="tb"><span>Terminal · Build</span><span>✕</span></div>● Bash(pnpm test)
+
+  Run the tests in this repo
+
+<span class="q">Do you want to proceed?</span>
+❯ 1. Yes
+  2. Yes, and don't ask again
+  3. No, tell Claude what to do</div>`
+const card=`<div class="card"><span class="eb">Next step</span><h4>Claude asks for permission</h4><div class="m">Answer in the terminal. Then the step goes on by itself.</div><span class="bt pr">Open terminal</span></div>`
+const tabs=`<div class="tabs"><span>Waiting</span><span>Log</span><span>Terminal</span></div>`
+const win=(b)=>`<div class="p win">${side}${b}</div>`
+const opt=(l,n,c,d,t='')=>`<div><div class="oh">${l} · ${n}${t}</div><p class="cap">${c}</p>${d}</div>`
+const rec='<span class="tag r">recommended</span>'
+const q=(h,p,os,w)=>`<h2>${h}</h2><p>${p}</p><div class="grid">${os.join('')}</div><p class="why"><b>Why:</b> ${w}</p>`
+const note='This run is finished. It moves to the Archive when you leave this page.'
+const ar=(n,r,x,c='')=>`<div class="row ${c}"><span class="${x.includes('Archived')?'ci':'ck'}">${x.includes('Archived')?'○':'✓'}</span><span><b>${n}</b>${r?`<div class="m">${r}</div>`:''}</span><span class="x">${x}</span></div>`
+const nw='<span class="n" style="margin-left:8px">new</span>'
+o.innerHTML=
+q('1. A step needs you: where its terminal opens','You click the orange step, and its terminal opens beside the flow. Today the terminal is a tab below the flow. Click a drawing to see it at full size, and click again to close it.',[
+opt('A','Split','The flow box splits in two. The rest of the page stays in place. In a narrow window, the terminal goes under the flow.',win(`<div class="main">${hd('Needs you','y')}<div style="display:flex;gap:16px"><div class="cv" style="width:300px;flex:none"><div class="fl" style="flex-direction:column;gap:12px;align-items:center;zoom:.95">${S+Y+R+M}</div></div><div style="flex:1;min-width:0">${term(400)}</div></div>${card+tabs}</div>`),rec),
+opt('B','Side panel','A panel as high as the window opens at the right. The terminal gets the most lines, and the page gets narrow.',win(`<div class="main" style="padding:32px 20px">${hd('Needs you','y')}<div class="cv"><div class="fl">${S+Y+R+M}</div></div>${card+tabs}</div><div style="width:470px;flex:none;padding:12px">${term(736)}</div>`)),
+opt('C','In the flow','The step itself grows into a terminal inside the flow box. The link between step and terminal is the clearest.',win(`<div class="main">${hd('Needs you','y')}<div class="cv"><div style="display:flex;gap:20px;align-items:flex-start">${S}<div style="width:480px;border:1px solid var(--you);border-radius:8px">${term(356)}</div>${R}</div></div>${card+tabs}</div>`))
+],'A keeps the flow, the terminal, and the Next step card in view together, and nothing jumps. B takes about 40% of the window. In C, zoom and pan also move the terminal, and that makes typing and selecting text hard.')+
+q('2. The run is finished: what its page shows','The run flow stays with its steps checked, and the page stays where it is. This decides where the page says that the run is over.',[
+opt('A','Next step card','The card that always says what to do now says Finished, with the notice in it.',`<div class="p pad">${hd('Finished','g')}<div class="cv s"><div class="fl">${done}</div></div><div class="card"><span class="eb">Next step</span><h4>Finished</h4><div class="m">PR #312 is merged and cleaned up.<br>${note}</div><span class="bt pr">Start another</span><span class="bt">Open PR</span></div>${tabs}</div>`,rec),
+opt('B','Notice on top','A line under the title says it. The card stays, with nothing to do.',`<div class="p pad">${hd('Finished','g')}<div class="nt"><i class="d g"></i><span>${note}</span><span class="bt" style="margin:0 0 0 auto;white-space:nowrap">Start another</span></div><div class="cv s"><div class="fl">${done}</div></div><div class="card calm"><span class="eb">Next step</span><h4>Nothing to do</h4><div class="m">PR #312 is merged and cleaned up.</div></div>${tabs}</div>`),
+opt('C','Last step in the flow','The flow gets a Finished step. The notice is a small line under the flow.',`<div class="p pad">${hd('Finished','g')}<div class="cv s"><div class="fl">${done+step('Finished','cleaned up','g','✓','ck')}</div></div><div class="m" style="margin-top:8px">${note}</div><div class="card calm"><span class="eb">Next step</span><h4>Nothing to do</h4><span class="bt">Start another</span></div>${tabs}</div>`)
+],'you already look at this card to know what to do, so A needs no new part on the page.')+
+q('3. The Archive page','This is a new page, opened from the Archive link in the sidebar. A click on a run opens it, read-only.',[
+opt('A','By repo','Groups like the sidebar, newest first inside each repo.',`<div class="p pad"><div class="t">Archive</div><div class="gh">openaflow</div>${ar('New sidebar'+nw,'','PR #312 · today','new')+ar('Linux app entry','','PR #302 · yesterday')+ar('Think about chat','','Archived by you · Dec 24')}<div class="gh">meals-app</div>${ar('Weekly plan page'+nw,'','PR #41 · today','new')+ar('Fix the login text','','PR #39 · Dec 22')}</div>`),
+opt('B','By day','One list of all repos, newest first. What finished while you were away is on top.',`<div class="p pad"><div class="t">Archive</div><div class="gh">Today</div>${ar('New sidebar'+nw,'openaflow · Task','PR #312 · 14:20','new')+ar('Weekly plan page'+nw,'meals-app · Plan','PR #41 · 09:12','new')}<div class="gh">Yesterday</div>${ar('Linux app entry','openaflow · Task','PR #302 · 18:03')}<div class="gh">Earlier</div>${ar('Think about chat','openaflow · Just talk','Archived by you · Dec 24')+ar('Fix the login text','meals-app · Task','PR #39 · Dec 22')}</div>`,rec),
+opt('C','List and preview','The list at the left, and the picked run at the right.',`<div class="p pad"><div class="t" style="margin-bottom:12px">Archive</div><div class="two"><div style="flex:0 0 210px">${ar('New sidebar','openaflow · today','','sel')+ar('Weekly plan page','meals-app · today','')+ar('Linux app entry','openaflow · yesterday','')+ar('Fix the login text','meals-app · Dec 22','')}</div><div><b style="font-weight:600">New sidebar</b><div class="m">openaflow · PR #312 merged</div><div class="cv s" style="margin-top:10px;padding:12px"><div class="fl">${done}</div></div><div class="tm" style="margin-top:10px">The last screen of the terminal, read-only</div></div></div></div>`)
+],'the count on the Archive link says how many runs are new, and B shows exactly those first. C is a second, smaller run page to build and keep.')+
+`<h2>Same in all</h2><p>These follow from what you already decided.</p><div class="grid">
+<div><div class="oh">The name of a run</div><p class="cap">Your text in a quieter color, then Claude's short title. A double-click renames it.</p><div class="p pad"><div class="it"><i class="sg b"></i><span class="m" style="font-size:14px">Group the runs by repo and move the start button to…</span></div><div class="it"><i class="sg b"></i>New sidebar</div><div class="it"><i class="sg b"></i><span style="outline:2px solid var(--run);border-radius:6px;padding:0 8px">New sidebar|</span></div></div></div>
+<div><div class="oh">The first moment</div><p class="cap">The flow shows at once, with Start live, before any agent runs.</p><div class="p pad"><div class="cv s"><div class="fl">${step('Start','reads the task','','●','" style="color:var(--run)')+step('Build','waiting','dim')+step('Review','waiting','dim')+M}</div></div></div></div>
+<div><div class="oh">The quit box</div><p class="cap">Working runs first. With nothing working or waiting, the app quits without it.</p><div class="p pad"><b>1 run is still working. Quit ends it.</b><div class="m" style="margin:8px 0">New sidebar · openaflow · working for 12 min<br>Linux app entry · openaflow · waiting for you</div><span class="bt">Quit and end sessions</span><span class="bt pr">Cancel</span></div></div></div>
+<div class="reply">Reply: 1 A, 2 A, 3 B</div>`
+document.querySelectorAll('.win').forEach(w=>w.onclick=()=>w.classList.toggle('big'))
+th.onclick=()=>{const r=document.documentElement.style;r.colorScheme=r.colorScheme==='light'?'dark':'light'}
+</script></html>

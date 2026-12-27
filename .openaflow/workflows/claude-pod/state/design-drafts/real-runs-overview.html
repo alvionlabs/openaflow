@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>real-runs: how it fits together</title>
+<style>
+@font-face { font-family: "Geist"; font-weight: 400; src: url('../../../../../packages/web/public/fonts/geist-400.woff2') format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url('../../../../../packages/web/public/fonts/geist-600.woff2') format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url('../../../../../packages/web/public/fonts/geist-mono-400.woff2') format("woff2"); }
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #171717; --muted: #666; --border: #eaeaea; --surface: #fafafa; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #ededed; --muted: #a1a1a1; --border: #262626; --surface: #0a0a0a; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "Geist", system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { max-width: 80ch; }
+.muted { color: var(--muted); }
+code { font-family: "Geist Mono", monospace; font-size: 13px; }
+.goal { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 16px 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; }
+.diagram { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); overflow-x: auto; }
+ul { padding-left: 20px; }
+
+.fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:20px}
+.fb{border:1px solid #262626;border-radius:8px;background:#000 radial-gradient(#404040 1px,transparent 1px) 0 0/20px 20px;color:#ededed;padding:44px 16px 20px;position:relative;display:flex;gap:10px;transition:border-color .2s}
+.fb .w{position:absolute;right:14px;top:10px;font-size:14px;display:flex;gap:8px;align-items:center;background:#000;padding:0 4px}.fb i{width:8px;height:8px;border-radius:9px;background:#52a8ff}
+.fb .s{flex:1;min-width:0;border:1px solid #262626;border-radius:8px;background:#0f0f0f;padding:8px 10px;font-size:14px;min-height:76px}.fb b{font-weight:600}.fb small{display:block;font:12px/16px "Geist Mono";color:#a1a1a1;margin-top:4px}.dim b{color:#a1a1a1}
+.s.run{border-color:#52a8ff}.fb.you{--c:#ffa53d}.fb.red{--c:#ff5f5f}.fb.ok{--c:#3fcf6e}.fb.you,.fb.red,.fb.ok{border-color:color-mix(in srgb,var(--c) 45%,#262626)}.fb.full{border-color:var(--c)}.s.you{border-color:#ffa53d}.fb.you i{background:#ffa53d}.s.red{border-color:#ff5f5f}.fb.red i{background:#ff5f5f}.fb.ok i{background:#3fcf6e}
+</style></head><body><main>
+<h1>Real runs: how it fits together</h1>
+<p class="muted">Plan <code>real-runs</code> · issues #289 and #306 · the build starts after PR #304 is merged</p>
+<div class="goal"><b>Goal:</b> the app saves each run itself. So a run has a real start, a name, a true state, and an end, and the quit box names the runs that still work.</div>
+<h2>The border of the run flow</h2>
+<p>You approved this on 2026-12-27. The status word leaves the title row and moves into the corner of the flow box. The border is gray while the run works, so a colored border always means something. The border has 45% of the status color. The step that needs you keeps the full color, so your eye goes there first.</p>
+<div class="fg"><div><p><b>Working: gray</b></p><div class="fb "><span class="w"><i></i>Running</span><div class="s "><b>✓ Start</b><small>you</small></div><div class="s run"><b>● Build</b><small>engineer · 4 min</small></div><div class="s dim"><b>○ Review</b><small>waiting</small></div><div class="s dim"><b>○ Merge</b><small>you</small></div></div></div><div><p><b>Needs you: orange</b></p><div class="fb you"><span class="w"><i></i>Needs you</span><div class="s "><b>✓ Start</b><small>you</small></div><div class="s you"><b>! Build</b><small>asks for permission</small></div><div class="s dim"><b>○ Review</b><small>waiting</small></div><div class="s dim"><b>○ Merge</b><small>you</small></div></div></div><div><p><b>Blocked: red</b></p><div class="fb red"><span class="w"><i></i>Blocked</span><div class="s "><b>✓ Start</b><small>you</small></div><div class="s red"><b>! Build</b><small>stopped: see the card</small></div><div class="s dim"><b>○ Review</b><small>waiting</small></div><div class="s dim"><b>○ Merge</b><small>you</small></div></div></div><div><p><b>Finished: green</b></p><div class="fb ok"><span class="w"><i></i>Finished</span><div class="s "><b>✓ Start</b><small>you</small></div><div class="s "><b>✓ Build</b><small>24 min</small></div><div class="s "><b>✓ Review</b><small>pass</small></div><div class="s "><b>✓ Merge</b><small>PR #312</small></div></div></div></div>
+<p style="margin-top:28px"><b>For comparison: the full color, as drawn before</b></p><div class="fg"><div><p><b>Needs you: orange</b></p><div class="fb full you"><span class="w"><i></i>Needs you</span><div class="s "><b>✓ Start</b><small>you</small></div><div class="s you"><b>! Build</b><small>asks for permission</small></div><div class="s dim"><b>○ Review</b><small>waiting</small></div><div class="s dim"><b>○ Merge</b><small>you</small></div></div></div><div><p><b>Finished: green</b></p><div class="fb full ok"><span class="w"><i></i>Finished</span><div class="s "><b>✓ Start</b><small>you</small></div><div class="s "><b>✓ Build</b><small>24 min</small></div><div class="s "><b>✓ Review</b><small>pass</small></div><div class="s "><b>✓ Merge</b><small>PR #312</small></div></div></div></div><h2>Parts</h2><table><tr><th>Part</th><th>New or changed</th><th>Where (existing folder or module)</th><th>Does</th></tr><tr><td>Run store</td><td>new</td><td><code>packages/server</code>, new folder <code>runs/</code></td><td>Saves runs, sessions, and steps in SQLite. One small module wraps <code>node:sqlite</code></td></tr><tr><td>Run keeper</td><td>new</td><td><code>packages/server</code>, <code>runs/</code></td><td>Makes a run at <b>Start</b>, joins sessions, takes the name, and decides when a run is finished</td></tr><tr><td>Session records and hooks</td><td>changed</td><td><code>packages/server</code>, <code>sessions/</code></td><td>Say when Claude works, asks, or stops. Read Claude&#x27;s session title</td></tr><tr><td>General run and steps</td><td>new</td><td><code>packages/model</code></td><td>The types of a run and a step, and the rules for state. No pod word</td></tr><tr><td>Pod translator</td><td>new, from today&#x27;s flow code</td><td><code>packages/model</code></td><td>Turns pod&#x27;s files, agents, and PRs into general steps</td></tr><tr><td>Board</td><td>changed</td><td><code>packages/server</code>, <code>board/</code></td><td>Sends the saved runs. No longer decides from port claims which runs show</td></tr><tr><td>Run page and sidebar</td><td>changed</td><td><code>packages/web</code>, <code>screens/runs/</code></td><td>Read only the general steps. Split view, rename, finished state</td></tr><tr><td>Archive page</td><td>new</td><td><code>packages/web</code>, <code>screens/</code></td><td>Lists finished runs by day and opens one read-only</td></tr><tr><td>Quit box</td><td>changed</td><td><code>packages/desktop</code>, <code>quit/</code></td><td>Names working and waiting runs, and asks only when needed</td></tr></table>
+<h2>How they connect</h2><div class="diagram"><pre class="mermaid">flowchart LR
+  Sessions[Session records and hooks] --&gt;|works, asks, stopped, title| Keeper[Run keeper]
+  Files[Pod files, agents, PRs] --&gt;|text and PR state| Translator[Pod translator]
+  Translator --&gt;|general steps| Keeper
+  Keeper --&gt;|run, sessions, steps| Store[(Run store)]
+  Store --&gt;|saved runs| Board
+  Board --&gt;|live runs| Page[Run page and sidebar]
+  Board --&gt;|finished runs| Archive[Archive page]
+  Board --&gt;|names and states| Quit[Quit box]
+  Page --&gt;|start, rename, archive| Keeper
+  Keeper --&gt;|end the session| Sessions
+</pre></div>
+<h2>Main flow: a task from start to Archive</h2><div class="diagram"><pre class="mermaid">sequenceDiagram
+  actor You
+  participant Page as Run page
+  participant Keeper as Run keeper
+  participant Claude as Claude session
+  You-&gt;&gt;Page: Start a task
+  Page-&gt;&gt;Keeper: new run with your text
+  Keeper--&gt;&gt;Page: run with a live Start step
+  Keeper-&gt;&gt;Claude: start the session
+  Claude--&gt;&gt;Keeper: title, then &quot;asks for permission&quot;
+  Keeper--&gt;&gt;Page: name, and an orange step
+  You-&gt;&gt;Claude: answer in the split terminal
+  Claude--&gt;&gt;Keeper: works, then hands over the PR
+  You-&gt;&gt;Page: merge, then Continue
+  Claude--&gt;&gt;Keeper: the cleanup turn ended
+  Keeper--&gt;&gt;Page: Finished
+  You-&gt;&gt;Page: go to another screen
+  Page-&gt;&gt;Keeper: the page was left
+  Keeper-&gt;&gt;Claude: end the session, if nothing is at work
+</pre></div>
+<h2>Data</h2><p>One SQLite file in the config folder. The last terminal screen stays in its own file, as today.</p><div class="diagram"><pre class="mermaid">erDiagram
+  RUN ||--o{ RUN_SESSION : uses
+  RUN ||--o{ STEP : has
+  RUN {
+    string id
+    string repo
+    string kind
+    string name
+    string nameFrom
+    string state
+    time startedAt
+    time finishedAt
+    time archivedAt
+    time seenAt
+  }
+  RUN_SESSION {
+    string runId
+    string sessionMarker
+  }
+  STEP {
+    string key
+    string name
+    string who
+    string state
+    string result
+    string next
+  }
+</pre></div>
+<h2>Three sprints</h2><ul><li><b>saved-runs:</b> prove SQLite, then save each run. Its page and name show at once.</li><li><b>run-steps:</b> general steps, one step always live, and the split terminal with its smooth transition.</li><li><b>run-end:</b> Finished, the Archive by day, the end of the session, and the quit box.</li></ul>
+</main><script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs'
+mermaid.initialize({startOnLoad:true,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'neutral'})
+</script></body></html>
