@@ -651,6 +651,9 @@ describe('hosted sessions', () => {
     const broken = bare({ model: buildRepoModel({}), error: 'folder not found' })
     expect(nextSteps(runs(broken)[0]!, broken, NOW)?.card.action.kind).toBe('none')
     expect(cannotStart(broken)).toBeDefined()
+    // Its runs with no plan still show, and never give the reason.
+    const talked = { ...broken, hosted: [session()], saved: [{ id: '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60', kind: 'talk' as const, startedAt: 1, sessions: [session().marker] }] }
+    expect(cannotStart(talked)).toBe(cannotStart(broken))
     // A live session in a no-docs repo: the running card, not a second start.
     const live = bare({ model: buildRepoModel({}), hosted: [session({ hooked: true })] })
     expect(rowSteps(live).card.action.kind).toBe('open-terminal')

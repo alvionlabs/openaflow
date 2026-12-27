@@ -1,13 +1,14 @@
 // New session (sprint terminal-tab §5 and §7): the page's words, and the flow that posts `new-session`, waits for the
-// Board to list the new session's marker (at most MARKER_WAIT_MS), then goes to the repo row and asks for its Terminal
-// tab. Also the "type it yourself" lines, kept by marker for the page's life. Pure but for its timer; NewSessionPage.tsx
+// Board to list the new session's run (at most MARKER_WAIT_MS), then goes to that run, or to the repo's page when no run
+// was saved, and asks for its Terminal tab. Also the "type it yourself" lines, kept by marker for the page's life. Pure but for its timer; NewSessionPage.tsx
 // is the glue. Sprint default-workflow §9 adds the workflow's lines: the version line, the mismatch notice with Use, and
 // the setup offer with Set up. Use and Set up post through the same flow, so only one post is out at a time.
 
 import {
   canOpenNewSession,
   emptyMessage,
-  listRuns,
+  isRepoRow,
+  listRows,
   SKILLS,
   unsupportedCase,
   type Board,
@@ -102,7 +103,7 @@ export type NewSessionInput = { repoId: string; skill: SkillId; text: string }
 export type NewSessionState =
   | { kind: 'idle'; fieldError?: string; error?: string; wrapper?: WrapperError; note?: string; done?: true; focusText?: true }
   | { kind: 'starting'; input: NewSessionInput }
-  | { kind: 'waiting'; marker: string }
+  | { kind: 'waiting'; marker: string; run?: string }
   /** Use or Set up is out. `focusText` on the idle state after it: its button leaves with the next Board, so focus goes to the text field. */
   | { kind: 'posting'; action: 'use' | 'setup' }
 
@@ -166,8 +167,8 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
   let state: NewSessionState = { kind: 'idle' }
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | undefined
-  /** The markers each repo's last Board listed: the Board can reach the page before the answer. */
-  const listed = new Map<string, Set<string>>()
+  /** What each repo's last Board listed: the Board can reach the page before the answer. */
+  const listed = new Map<string, { markers: Set<string>; runs: Set<string> }>()
 
   const set = (s: NewSessionState) => {
     state = s
@@ -179,13 +180,15 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
   }
   const moveIfListed = () => {
     if (state.kind !== 'waiting') return
-    const { marker } = state
+    const { marker, run } = state
     // By marker alone: the repo's id can change while the session starts.
-    const repoId = [...listed].find(([, markers]) => markers.has(marker))?.[0]
+    const [repoId, at] = [...listed].find(([, { markers }]) => markers.has(marker)) ?? []
     if (repoId === undefined) return
+    // The server saves the run before the session, so a Board with the session alone comes from a store that failed.
+    const id = run !== undefined && at?.runs.has(run) ? { id: run } : {}
     stopWaiting()
     set({ kind: 'idle', done: true })
-    go(hashFor({ repoId }))
+    go(hashFor({ repoId, ...id }))
     openTab()
   }
   const answered = (input: NewSessionInput, reply: ActionReply<NewSessionResult>) => {
@@ -197,9 +200,9 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
       }
       return set({ kind: 'idle', error: boxError(reply) })
     }
-    const { marker, typeYourself } = reply.data
+    const { marker, run, typeYourself } = reply.data
     if (typeYourself !== undefined) typed.remember(marker, typeYourself)
-    set({ kind: 'waiting', marker })
+    set({ kind: 'waiting', marker, ...(run === undefined ? {} : { run }) })
     timer = setTimeout(() => {
       timer = undefined
       if (state.kind === 'waiting') set({ kind: 'idle', done: true, note: NOT_SHOWN })
@@ -232,7 +235,7 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     },
     board(repo) {
       if (!repo) return
-      listed.set(repo.id, new Set((repo.hosted ?? []).map((s) => s.marker)))
+      listed.set(repo.id, { markers: new Set(repo.hosted?.map((s) => s.marker)), runs: new Set(repo.saved?.flatMap((r) => [r.id, ...(r.was ?? [])])) })
       moveIfListed()
     },
     useVersion(repo, workflow) {
@@ -288,7 +291,7 @@ export function createTypedLines(): TypedLines {
   }
 }
 
-/** The page's own lines: the form and the card on the repo row share them. */
+/** The page's own lines: the form and the Next step card share them. */
 export const TYPED: TypedLines = createTypedLines()
 
 /** A set-up repo with no docs, or older ones: `init` has to write them before the other kinds of work can use them. */
@@ -308,7 +311,7 @@ export function kindFor(repo: BoardRepo | undefined, pick: SkillId | undefined):
 /** Why no session can start in `repo` (it can't be read, or its docs are newer than the app), and undefined when one can. */
 export function cannotStart(repo: BoardRepo): string | undefined {
   if (canOpenNewSession(repo)) return undefined
-  return emptyMessage(listRuns({ generatedAt: 0, gh: 'ok', repos: [repo] }, 0)[0]!, repo)
+  return emptyMessage(listRows({ generatedAt: 0, gh: 'ok', repos: [repo] }, 0).find(isRepoRow)!, repo)
 }
 
 /** The page names a repo that is not on the board: removed while the page was open, or an old link. */
