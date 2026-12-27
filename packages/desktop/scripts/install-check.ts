@@ -6,10 +6,10 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { readdir, readFile, readlink } from 'node:fs/promises'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, relative, sep } from 'node:path'
-import { configPath, processAlive } from '@openaflow/server/link'
+import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
+import { CHANNELS, configPath, processAlive } from '@openaflow/server/link'
 import { EXE_NAME, UPDATER_CACHE_DIR } from './build-config.ts'
-import { APP_ID, APP_NAME } from '../src/app/shell-config.ts'
+import { APP_ID, APP_NAME, IDENTITIES } from '../src/app/shell-config.ts'
 
 const OWNER_FILE = 'auto-continue-owner.json'
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? 'C:\\Windows'
@@ -158,7 +158,7 @@ export function createRealConfigReader(dir: string): () => { files: string[] | n
 }
 
 /** The folder an installed app with no temp env would use. */
-const realConfigDir = () => dirname(configPath({ APPDATA: process.env.APPDATA }, 'win32', homedir()))
+const realConfigDir = () => dirname(configPath({ APPDATA: process.env.APPDATA }, 'win32', homedir(), 'release'))
 const updaterCacheDir = () => join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), UPDATER_CACHE_DIR)
 const startMenuDir = () => join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs')
 let readRealConfig: ReturnType<typeof createRealConfigReader> | undefined
@@ -379,7 +379,7 @@ const UNPACK_MS = 120_000
 export const APPIMAGE_ROOT_PREFIX = 'openaflow-release-check-'
 
 /**
- * A temp root with a temp home, config, shell data, ports, claude, and TMPDIR. With APPIMAGE_EXTRACT_AND_RUN=1 the
+ * A temp root with a temp home, ports, claude, and TMPDIR. With APPIMAGE_EXTRACT_AND_RUN=1 the
  * AppImage needs no FUSE: its runtime unpacks into TMPDIR, so inside the root. installDir is where the check unpacks it.
  */
 export function appImagePlace(port: number): ProofPlace {
@@ -406,12 +406,31 @@ export function appImagePlace(port: number): ProofPlace {
       TMPDIR: folder('tmp'),
       APPIMAGE_EXTRACT_AND_RUN: '1',
       OPENAFLOW_API_PORT: String(port),
-      OPENAFLOW_CONFIG_DIR: folder('config'),
-      OPENAFLOW_DESKTOP_DATA_DIR: folder('shell'),
+      // No OPENAFLOW_CONFIG_DIR and no OPENAFLOW_DESKTOP_DATA_DIR: the app picks its folders, in the temp home, and
+      // checkReleaseFolders reads which version's they are.
       OPENAFLOW_PORTS_DIR: folder('ports'),
       OPENAFLOW_CLAUDE_DIR: folder('claude'),
       OPENAFLOW_CLAUDE_BIN: join(root, 'no-claude', 'claude'),
     },
+  }
+}
+
+/** Throws unless every folder the app takes from its env by default is inside the temp root. */
+export function requireTempHome(place: ProofPlace): void {
+  for (const name of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'TMPDIR']) {
+    const value = place.env[name]
+    if (!value || !isAbsolute(value) || !normalize(value).startsWith(`${place.root}/`)) throw new Error(`${name} is ${value || 'unset'}, not in the temp root ${place.root}`)
+  }
+}
+
+/** Throws unless the app made the release's folders, and no other version's, in `configHome`. */
+export function checkReleaseFolders(configHome: string): void {
+  const own = [IDENTITIES.release.name, CHANNELS.release.configDirName]
+  const names = existsSync(configHome) ? readdirSync(configHome).filter((name) => name.toLowerCase().includes('openaflow')) : []
+  const missing = own.filter((name) => !names.includes(name))
+  const others = names.filter((name) => !own.includes(name))
+  if (missing.length > 0 || others.length > 0) {
+    throw new Error(`the app opened another version's folders: ${[...missing.map((name) => `${name} is missing`), ...others.map((name) => `${name} is there`)].join(', ')}`)
   }
 }
 
@@ -471,6 +490,8 @@ export function checkNoPodDocs(resources: string): void {
  * goes to waitForHealth's failure text.
  */
 export async function launchAppImage(file: string, place: ProofPlace): Promise<{ pid: number; output(): string }> {
+  // Before anything starts: with no folder overrides, a wrong home would open the user's real data.
+  requireTempHome(place)
   const child = spawn(file, [], { cwd: place.root, env: place.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   let text = ''
   child.stdout.on('data', (d) => (text += String(d)))

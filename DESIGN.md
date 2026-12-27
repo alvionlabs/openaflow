@@ -27,6 +27,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Optional edge | An edge into or out of an optional step | `optional` |
 | Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` |
 | Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
+| Next step button | Moves a stopped run on: **Continue**, **Go**, **Resume autopilot**, or **Resume** | `NextStepButton` |
+| Send trouble card | The Next step card after the app typed a word and Claude did not receive exactly that word | tier `trouble` |
 | Wave board | The slices of a sprint and their dependencies. `WaveBoardView` is its data | `WaveBoard` |
 | Wave column | The slices of one wave | `WaveColumn` (type) |
 | Slice card | One node of the wave board. `SliceCardView` is its data | `SliceCard` |
@@ -129,6 +131,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
   - Smaller: the same variant with `size="sm"`. Icon only: `size="icon"` or `size="icon-sm"`, with an `aria-label`.
 - A button is 32 px tall, or 28 px with `size="sm"` or `size="icon-sm"`, at every width.
+- On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](pod-docs/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
 - Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
@@ -209,6 +212,19 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - While it saves, the switch is `aria-disabled`, not `disabled`, so it keeps keyboard focus. It looks faded and ignores presses.
 - A failed save shows one message (`role="alert"`), and the switch goes back to its value before. The next press clears the message.
 - While it is on, the sidebar card shows the blue fast-forward icon on its title row.
+
+### Next step buttons
+
+- The Next step button is the main button of the Next step card, with **Open terminal** after it. A row in the Waiting tab has the same two buttons, both `variant="outline"` and `size="sm"`.
+- One press does one thing. **Resume** only starts the session again. The card then shows the button for the word.
+- While the request runs, the button reads `Sending…` or `Resuming…`. After a press that worked, it stays off until the run moves on, for 60 seconds at most.
+- A word that Claude received joins the card's list as `Sent <text> · HH:MM`.
+- When nothing was typed, one line under the buttons says why and what to do, with the needs-you dot. The button works again. A request that failed shows the alert box instead.
+- Never tell the user to delete text in the terminal as the way to go on. The app can't see that the text is gone.
+- The send trouble card comes before everything but a `BLOCKED`. It says what happened and that Auto-continue is off for the run. It has **Open terminal** only. While it shows, nothing else on the run offers to send.
+- The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
+- A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
+- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one. The Terminal tab keeps that session until the user leaves the run, or the session is gone.
 
 ### Menus
 

@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",
-  "desktopName": "openaflow.desktop",
+  "desktopName": "openaflow-dev.desktop",
   "scripts": {
     "build": "tsx scripts/bundle.ts",
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.json",
-    "package": "tsx scripts/package.ts"
+    "package": "tsx scripts/package.ts",
+    "icons": "tsx scripts/make-app-icon.ts && tsx scripts/make-tray-icons.ts"
   },
   "devDependencies": {
     "@electron/asar": "4.3.1",

@@ -1,16 +1,15 @@
 // The production server's port: a fixed one, so the web app's saved state keeps its origin, with a
 // free one for this launch when the fixed one is taken. A port the user set is that port only.
 
+import { CHANNELS, type Channel } from '../settings/channel.ts'
 import { envValue, portFromEnv, type Env } from '../settings/config.ts'
-
-export const APP_PORT = 47800
 
 const API_PORT = 'OPENAFLOW_API_PORT'
 
-/** Unset or empty env: `preferred` (default `APP_PORT`), with fallback. A set value is strict; a bad one throws naming the variable. */
-export function wantedPort(env: Env, preferred?: number): { port: number; fallback: boolean } {
-  if (envValue(env, API_PORT) === undefined) return { port: preferred ?? APP_PORT, fallback: true }
-  return { port: portFromEnv(env, API_PORT, APP_PORT), fallback: false }
+/** Unset or empty env: `preferred` (default: this version's port), with fallback. A set value is strict; a bad one throws naming the variable. */
+export function wantedPort(env: Env, channel: Channel, preferred = CHANNELS[channel].port): { port: number; fallback: boolean } {
+  if (envValue(env, API_PORT) === undefined) return { port: preferred, fallback: true }
+  return { port: portFromEnv(env, API_PORT, preferred), fallback: false }
 }
 
 /**

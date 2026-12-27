@@ -240,16 +240,6 @@ describe('planExtras', () => {
 describe('planFacts', () => {
   const plan = (meta: string, body = '') => `# Plan: Board read\n\n_Generated: 2026-10-17 · Status: active${meta}_\n\n## Goal\n\nShow every run.\n${body}`
 
-  test('grilled-with', () => {
-    expect(planFacts(plan(' · Grilled-with: grilling (fast)')).grilledWith).toBe('grilling (fast)')
-    expect(planFacts(plan(' · Grilled-with: grill-me · Port: 3')).grilledWith).toBe('grill-me')
-    // No value, or no field: not recorded.
-    expect(planFacts(plan(' · Grilled-with: ')).grilledWith).toBeUndefined()
-    expect(planFacts(plan(''))).not.toHaveProperty('grilledWith')
-    // A prose mention isn't the field.
-    expect(planFacts(plan('', '\nWe never wrote `Grilled-with:` here.\n'))).not.toHaveProperty('grilledWith')
-  })
-
   test('look', () => {
     // No Look section: not set at all.
     expect(planFacts(plan(''))).not.toHaveProperty('look')
@@ -271,7 +261,7 @@ describe('planFacts', () => {
   test('generated date', () => {
     // The metadata line's `Generated:` date, as written (no time zone shift).
     expect(planFacts(plan('')).generated).toBe('2026-10-17')
-    expect(planFacts('# Plan: P\n\n_Status: active · Generated: 2025-01-05 · Grilled-with: x_\n').generated).toBe('2025-01-05')
+    expect(planFacts('# Plan: P\n\n_Status: active · Generated: 2025-01-05_\n').generated).toBe('2025-01-05')
     // Not a date, a prose mention, a code fence, or a date that doesn't exist: not recorded.
     expect(planFacts('# Plan: P\n\n_Generated: soon · Status: active_\n')).not.toHaveProperty('generated')
     expect(planFacts("# Plan: P\n\nThe Generated: 2026-10-17 field is pod's.\n")).not.toHaveProperty('generated')

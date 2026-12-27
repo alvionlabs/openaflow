@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { CHANNELS, type Channel } from './channel.ts'
 
 export type Env =Record<string, string | undefined>
 
@@ -33,13 +34,7 @@ export function envValue(env: Env, name: string): string | undefined {
   return value === undefined || value === '' ? undefined : value
 }
 
-/**
- * The server's config folder name. It must differ from the packaged app's name (`openaflow`) and its product name
- * (`OpenAFlow`): NSIS's `--delete-app-data` removes `%APPDATA%\<each of them>`. build-config.test.ts checks it.
- */
-export const CONFIG_DIR_NAME = 'openaflow-server'
-
-/** The folder name before the rename to OpenAFlow. A first start copies it once (config-move.ts). */
+/** The folder name before the rename to OpenAFlow. The release's first start copies it once (config-move.ts). */
 const OLD_CONFIG_DIR_NAME = 'pod-board'
 
 /** The folder that holds the server's own folders on `platform`, with that OS's separators. */
@@ -53,22 +48,22 @@ function configBase(env: Env, platform: NodeJS.Platform, home: string): { p: pat
 }
 
 /**
- * Where the board keeps its own config file, per OS. `OPENAFLOW_CONFIG_DIR` wins everywhere. Paths use the
+ * Where this version of the app keeps its config file, per OS. `OPENAFLOW_CONFIG_DIR` wins everywhere. Paths use the
  * separators of `platform`, so callers (and tests) can ask for any OS from any host.
  */
-export function configPath(env: Env, platform: NodeJS.Platform, home: string): string {
+export function configPath(env: Env, platform: NodeJS.Platform, home: string, channel: Channel): string {
   const override = envValue(env, 'OPENAFLOW_CONFIG_DIR')
   const { p, base } = configBase(env, platform, home)
   if (override) return p.join(override, 'config.json')
-  return p.join(base, CONFIG_DIR_NAME, 'config.json')
+  return p.join(base, CHANNELS[channel].configDirName, 'config.json')
 }
 
 /**
- * The config folder before the rename, beside the one `configPath` picks. None when `OPENAFLOW_CONFIG_DIR` is
- * set: a temp folder never copies from the real one.
+ * The config folder before the rename, beside the one `configPath` picks. It holds the release's data, so only the
+ * release has one. None when `OPENAFLOW_CONFIG_DIR` is set: a temp folder never copies from the real one.
  */
-export function oldConfigDir(env: Env, platform: NodeJS.Platform, home: string): string | undefined {
-  if (envValue(env, 'OPENAFLOW_CONFIG_DIR')) return undefined
+export function oldConfigDir(env: Env, platform: NodeJS.Platform, home: string, channel: Channel): string | undefined {
+  if (channel !== 'release' || envValue(env, 'OPENAFLOW_CONFIG_DIR')) return undefined
   const { p, base } = configBase(env, platform, home)
   return p.join(base, OLD_CONFIG_DIR_NAME)
 }
@@ -78,9 +73,9 @@ export function oldConfigDir(env: Env, platform: NodeJS.Platform, home: string):
  * exists (a start whose copy failed runs there, and leaves the new one uncreated). The server and the Vite dev
  * server both ask here, so the dev page reads the token from the folder the server writes it to.
  */
-export function liveConfigDir(env: Env, platform: NodeJS.Platform, home: string): string {
-  const dir = path.dirname(configPath(env, platform, home))
-  const old = oldConfigDir(env, platform, home)
+export function liveConfigDir(env: Env, platform: NodeJS.Platform, home: string, channel: Channel): string {
+  const dir = path.dirname(configPath(env, platform, home, channel))
+  const old = oldConfigDir(env, platform, home, channel)
   if (old === undefined || existsSync(dir)) return dir
   return statSync(old, { throwIfNoEntry: false })?.isDirectory() ? old : dir
 }

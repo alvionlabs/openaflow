@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, type AgentRun, type BoardRepo, type ForgetRunResult, type PrStatus, type RunSummary } from '@openaflow/model'
+import { withAppRuns } from '@openaflow/model/testing'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import {
   FORGET_ERRORS,
@@ -85,7 +86,7 @@ describe('forgetTarget: only a run forgetCheck allows', () => {
   let n = 0
   const agent = (over: Partial<AgentRun>): AgentRun => ({ id: `a${++n}`, session: 's', type: 'pod:engineer', tokens: 0, ended: true, startedAt: NOW - 120 * MIN, lastAt: NOW - 90 * MIN, branch: 'task-scroll', ...over })
   const merged: PrStatus = { number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'task-scroll', mergedAt: NOW - 60 * MIN }
-  const leftover = (over: Partial<BoardRepo> = {}): BoardRepo => ({
+  const leftover = (over: Partial<BoardRepo> = {}): BoardRepo => withAppRuns({
     id: 'rw',
     name: 'web',
     path: 'C:\\code\\web',

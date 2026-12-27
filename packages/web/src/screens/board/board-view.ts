@@ -13,6 +13,7 @@ import {
   isWaveRunning,
   planState,
   roleOf,
+  runTurn,
   waitingPrs,
   waitingWords,
   type AgentRun,
@@ -21,6 +22,7 @@ import {
   type PlanModel,
   type PlanState,
   type QueueItem,
+  type RunTurn,
   type SliceModel,
   type SprintModel,
 } from '@openaflow/model'
@@ -63,6 +65,7 @@ export function buildWaveBoard(repo: BoardRepo, planSlug: string, now: number): 
   const caption = `Sprint ${i + 1} of ${plan.sprints.length} · ${sprint.slug}`
   const log = (buildPipeline(repo, planSlug, now)?.log ?? []).filter((g) => g.sprint === sprint.slug)
   const run = planState(repo, plan, now)
+  const turn = runTurn(repo, plan.slug, now)
   const stops = plan.queue.filter((e) => holdsRun(repo, plan, e, now))
   const waiting = waitingPrs(repo, now).filter((w) => w.kind === 'wave' && w.run === plan.slug && w.sprint === sprint.slug)
 
@@ -84,7 +87,7 @@ export function buildWaveBoard(repo: BoardRepo, planSlug: string, now: number): 
           const running = !held && isSliceRunning(repo, plan, sprint, w, slice, now)
           const inProgress = held || (current && !waveRuns) ? run : undefined
           const state = cardState(stops, sprint.slug, slice, running, mergePr !== undefined, inProgress)
-          return { code: slice.code, title: slice.title, state, meta: cardMeta(plan, stops, sprint.slug, slice, row, state, mergePr), critical: false, slice, row }
+          return { code: slice.code, title: slice.title, state, meta: cardMeta(plan, stops, sprint.slug, slice, row, state, mergePr, turn), critical: false, slice, row }
         }),
       }
     })
@@ -122,7 +125,14 @@ const join = (parts: (string | undefined)[]) => parts.filter((p): p is string =>
 const mins = (row: LogRow) => (row.minutes === undefined ? undefined : `${row.minutes} min`)
 const entryLine = (e: QueueItem) => cut(`${e.type}: ${e.body}`)
 
-function cardMeta(plan: PlanModel, stops: QueueItem[], sprint: string, slice: SliceModel, row: LogRow, state: CardState, mergePr: number | undefined): string {
+/** Why a card needs you when only the run's session says so. */
+function turnMeta(turn: RunTurn | undefined): string {
+  if (turn?.state === 'asks') return 'Claude asks you in the terminal'
+  if (turn?.state !== 'stopped') return ''
+  return turn.why === 'session-ended' ? 'session ended' : 'Claude stopped'
+}
+
+function cardMeta(plan: PlanModel, stops: QueueItem[], sprint: string, slice: SliceModel, row: LogRow, state: CardState, mergePr: number | undefined, turn: RunTurn | undefined): string {
   switch (state) {
     case 'merged':
       return join([slice.model, row.confidence, mins(row)])
@@ -134,7 +144,7 @@ function cardMeta(plan: PlanModel, stops: QueueItem[], sprint: string, slice: Sl
       if (e) return entryLine(e)
       if (mergePr !== undefined) return `PR #${mergePr} · ${waitingWords(plan)}`
       const held = stops.at(-1)
-      return held ? entryLine(held) : ''
+      return held ? entryLine(held) : turnMeta(turn)
     }
     case 'blocked': {
       const blocked = plan.queue.filter((x) => x.isPending && x.type === 'BLOCKED')

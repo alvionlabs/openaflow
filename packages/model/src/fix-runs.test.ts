@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import type { AgentRun, Board, BoardRepo, Claim, PrStatus } from './board.ts'
 import { buildFixPipeline, fixRunAgents, fixRunNames, oneOffKind, otherActivity, OTHER_CAP, OTHER_WINDOW_MS } from './fix-runs.ts'
 import { isPlanAgent, roleOf } from './pipeline.ts'
@@ -51,8 +52,11 @@ const pr = (number: number, state: PrStatus['state'], branch = 'fix-scroll'): Pr
 const mergedPr = (number: number, ago: number): PrStatus => ({ ...pr(number, 'merged'), mergedAt: NOW - ago * MIN })
 
 function repo(extra: Partial<BoardRepo> = {}, files: RepoFiles = NO_PLANS): BoardRepo {
-  return { id: 'id-web', name: 'web', path: '/r/web', source: 'claim', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'id-web', name: 'web', path: '/r/web', source: 'claim', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
+
+/** The repo's Other activity, with every agent's session (`s`) started in the app. */
+const others = (r: BoardRepo) => otherActivity(withAppSession(r, 'others', { sessionId: 's' }), NOW)
 
 const board = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos })
 const rows = (r: BoardRepo) => listRuns(board(r), NOW).map((x) => [x.plan, x.fix, x.where, x.state])
@@ -185,9 +189,9 @@ describe('fix runs on the runs list', () => {
 
     it('its agents stay out of Other activity while its claim exists, and join it once the claim goes', () => {
       const late = [reviewer(80, 44, { ended: true })]
-      const others = (claims: Claim[]) => otherActivity(repo({ claims, agents: late, prs: [mergedPr(36, 45)] }), NOW).map((a) => a.role)
-      expect(others([claim('fix-scroll')])).toEqual([])
-      expect(others([])).toEqual(['reviewer'])
+      const rolesOf = (claims: Claim[]) => others(repo({ claims, agents: late, prs: [mergedPr(36, 45)] })).map((a) => a.role)
+      expect(rolesOf([claim('fix-scroll')])).toEqual([])
+      expect(rolesOf([])).toEqual(['reviewer'])
     })
   })
 
@@ -373,7 +377,7 @@ describe('buildFixPipeline', () => {
 })
 
 describe('otherActivity', () => {
-  const of = (r: BoardRepo) => otherActivity(r, NOW).map((x) => [x.role, x.detail, x.state])
+  const of = (r: BoardRepo) => others(r).map((x) => [x.role, x.detail, x.state])
 
   it('agents tied to no run: researcher, scout, a planner with no plan, stray engineers and reviewers', () => {
     const agents = [
@@ -409,7 +413,7 @@ describe('otherActivity', () => {
     const noTime = agent({ type: 'pod:scout' })
     expect(of(repo({ agents: [old, edge, noTime] }))).toEqual([['scout', undefined, 'ended']])
     const many = Array.from({ length: OTHER_CAP + 3 }, (_, i) => agent({ type: 'pod:researcher', ...span(100, i + 1), ended: true }))
-    const out = otherActivity(repo({ agents: many }), NOW)
+    const out = others(repo({ agents: many }))
     expect(out).toHaveLength(OTHER_CAP)
     expect(out.map((x) => x.id)).toEqual(many.slice(0, OTHER_CAP).map((x) => x.id))
   })
@@ -427,7 +431,7 @@ describe('otherActivity', () => {
 
   it('carries no description or other text', () => {
     const a = agent({ type: 'pod:researcher', description: 'PLANTED_FAKE_SECRET', ...span(5, 1) })
-    const out = otherActivity(repo({ agents: [a] }), NOW)
+    const out = others(repo({ agents: [a] }))
     expect(JSON.stringify(out)).not.toContain('PLANTED_FAKE_SECRET')
     expect(Object.keys(out[0]!).sort()).toEqual(['id', 'lastAt', 'role', 'startedAt', 'state'])
   })
@@ -541,8 +545,8 @@ describe('task runs (/pod:task)', () => {
 
   it('its agents stay out of Other activity while its claim exists', () => {
     const agents = [taskEngineer(10, 1), taskReviewer(5, 1)]
-    expect(otherActivity(repo({ agents, claims: [claim(T)] }), NOW)).toEqual([])
-    expect(otherActivity(repo({ agents }), NOW).map((x) => x.role).sort()).toEqual(['engineer', 'reviewer'])
+    expect(others(repo({ agents, claims: [claim(T)] }))).toEqual([])
+    expect(others(repo({ agents })).map((x) => x.role).sort()).toEqual(['engineer', 'reviewer'])
   })
 
   it('a merged task PR gives Send continue, as a merged fix PR does', () => {

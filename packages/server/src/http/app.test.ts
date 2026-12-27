@@ -401,6 +401,7 @@ describe('guard on every route', () => {
         configDir: root,
       }),
       settings: createSettingsRead({
+        app: { name: 'OpenAFlow' },
         store: { read: async () => ({ scrollback: 5000 }), change: async () => ({ scrollback: 5000 }) },
         platform,
         claude: () => undefined,

@@ -11,13 +11,13 @@ const MIN = 60_000
 const README = '# pod docs\n\npod docs: 2\n'
 const STAGING_DECISION = '# Decisions\n\n## 2026-10-18 — merge target: staging\n\nDecision: merges land on `pod-staging`; the human moves them to `main`.\n'
 
-type PlanOpts = { grilled?: boolean; look?: string | null; links?: string; autopilot?: boolean; sprintStatus?: string }
+type PlanOpts = { look?: string | null; links?: string; autopilot?: boolean; sprintStatus?: string }
 
-function planDoc({ grilled = true, look = 'The human picked direction B.', links = '', autopilot = false, sprintStatus = 'active' }: PlanOpts = {}): string {
+function planDoc({ look = 'The human picked direction B.', links = '', autopilot = false, sprintStatus = 'active' }: PlanOpts = {}): string {
   return [
     '# Plan: Alpha',
     '',
-    `_Generated: 2026-10-18 · Status: active${grilled ? ' · Grilled-with: grilling (fast)' : ''}_`,
+    '_Generated: 2026-10-18 · Status: active_',
     ...(autopilot ? ['<!-- autopilot-run: started=2026-10-18T10:00:00Z sprints=1 waves=2 -->'] : []),
     '',
     '## Goal',
@@ -134,9 +134,8 @@ describe('buildFlow', () => {
     expect(read(repo({ agents: [live] }), 'research')).toEqual({ state: 'live', detail: '1 researcher · 5 min so far' })
   })
 
-  it('plan interview: done with Grilled-with, else not recorded', () => {
-    expect(read(repo(), 'interview')).toEqual({ state: 'done', detail: 'grilled with grilling (fast)' })
-    expect(read(repo({ grilled: false }), 'interview')).toEqual({ state: 'unknown', detail: 'not recorded' })
+  it('plan interview: done for any plan, since pod writes the plan after it', () => {
+    expect(read(repo(), 'interview')).toEqual({ state: 'done', detail: 'plan written' })
   })
 
   it('look picked: the direction, a look with none named, no UI, or not recorded', () => {

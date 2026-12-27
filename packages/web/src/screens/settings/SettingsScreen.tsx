@@ -2,6 +2,7 @@
 // saves at once. The rules are in settings-view.ts; this file only wires them.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FieldError } from '../../components/FieldError.tsx'
+import { CopyButton } from '../../components/CopyButton.tsx'
 import { AlertMessage } from '../../components/AlertMessage.tsx'
 import { loginBridge } from '../../desktop-bridge.ts'
 import { Button } from '../../components/ui/Button.tsx'
@@ -81,6 +82,7 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
   const login = state.login
   const shown = pageSections(state.view, login !== undefined)
   const wrapper = state.view.wrapper
+  const build = state.view.app?.build
   return (
     <>
       {shown.general && login && (
@@ -97,7 +99,7 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
               <Label htmlFor="settings-login">Open at login</Label>
             </div>
             <small id="settings-login-line" className={helpClass}>
-              Start OpenAFlow in the tray when you sign in.
+              Start {state.view.app?.name ?? 'OpenAFlow'} in the tray when you sign in.
             </small>
             {login.error && <FieldError id={errorId('login')}>{login.error}</FieldError>}
           </div>
@@ -169,6 +171,14 @@ function Sections({ state, flow }: { state: Ready; flow: Handlers }) {
                 </FieldError>
               )}
             </div>
+          </div>
+        </Section>
+      )}
+      {build !== undefined && (
+        <Section title="Version">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <p className="min-w-0 text-sm wrap-anywhere">{build}</p>
+            <CopyButton text={build} what="version" />
           </div>
         </Section>
       )}

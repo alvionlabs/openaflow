@@ -3,7 +3,7 @@
 // and the format readers. Pure: it takes the files' text, never reads them.
 // The rules and why are in pod-docs/feature-details/run-model.md.
 
-import { docsVersion, needsYou, planExtras, planFacts, prRef, sliceDeps, stagingBranch, type DocsVersion, type PlanFacts, type PrRef } from './formats.ts'
+import { docsVersion, needsYou, planComplete, planExtras, planFacts, prRef, sliceDeps, stagingBranch, type DocsVersion, type PlanFacts, type PrRef } from './formats.ts'
 import { QUEUE_LINE, queueLines, splitAnswer } from './queue-answer.ts'
 import { isDone, parsePlan, parseQueue, parseSprint, readTable, type PlanDoc, type QueueEntry, type Row, type SprintDoc } from './pod-flow/model.ts'
 import { repoWorkflows, type RepoWorkflow } from './repo-workflows.ts'
@@ -275,7 +275,8 @@ function buildPlan(doc: PlanDoc, md: string, files: SprintFile[], queue: QueueIt
     ...planExtras(md),
     ...planFacts(md),
     sprints,
-    queue: queue.filter((e) => (e.plan ? e.plan === doc.slug : e.sprint !== undefined ? slugs.has(e.sprint) : isHandBackOf(e, doc.slug))),
+    // With no `plan:` or `sprint:`, only pod's plan-complete entry names its plan, in its words.
+    queue: queue.filter((e) => (e.plan ? e.plan === doc.slug : e.sprint !== undefined ? slugs.has(e.sprint) : planComplete(e)?.slug === doc.slug)),
   }
   const current = doc.status === 'archived' ? undefined : sprints.find((s) => s.status !== 'done')
   if (current) plan.currentSprint = current.slug
@@ -287,16 +288,6 @@ function buildPlan(doc: PlanDoc, md: string, files: SprintFile[], queue: QueueIt
 
 /** pod's autopilot counter line, `<!-- autopilot-run: started=… sprints=… waves=… -->`. Only its start counts: the fields may be anything. */
 const AUTOPILOT_RUN = /^[ \t]*<!--\s*autopilot-run(?![\w-])/im
-
-/**
- * An entry with no `plan:` or `sprint:` that is the orchestrator's hand-back of plan `slug`: its body starts
- * `plan <slug> complete` (the slug may be in backticks). pod writes the hand-back that way, often untagged.
- */
-function isHandBackOf(e: QueueItem, slug: string): boolean {
-  if (!/^orchestrator\b/i.test(e.route.trim())) return false
-  const head = /^plan\s+`?([\w.-]+)`?\s+complete\b/i.exec(e.body.trim())
-  return head?.[1] === slug
-}
 
 type PlanRow = PlanDoc['sprints'][number]
 

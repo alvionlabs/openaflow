@@ -3,4 +3,10 @@
 
 import { startShell } from '../src/app/shell-main.ts'
 
-startShell({ env: process.env, appPath: process.env.OPENAFLOW_HARNESS_APP_PATH })
+startShell({
+  env: process.env,
+  appPath: process.env.OPENAFLOW_HARNESS_APP_PATH,
+  // In place of the error box: it waits for a click that no test makes, and main answers nothing until then. The app
+  // quits after this, so the launch fails at once.
+  onFailed: () => console.error('openaflow harness: the server did not start, so the app quits'),
+})

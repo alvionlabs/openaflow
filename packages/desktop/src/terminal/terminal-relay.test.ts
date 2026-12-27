@@ -176,6 +176,71 @@ describe('the terminal relay', () => {
     expect(s.out).toEqual([{ via: 'send', m: { type: T, op: 'lost', ids: [] } }])
   })
 
+  test('input requests', async () => {
+    const s = setup()
+    const failed = (req: number, id: string, error: string) => ({ via: 'reply', m: { type: T, op: 'input-failed', req, id, error } })
+    // No ready host holds no session: the answer comes at once, and nothing waits to be typed later.
+    s.starter.start()
+    s.ask({ op: 'type', req: 1, id: 'run-a', text: 'go', seq: 0 })
+    await settle()
+    expect(s.out).toEqual([failed(1, 'run-a', 'terminals unavailable')])
+    s.ready()
+    expect(s.posted()).toEqual([])
+    s.out.length = 0
+
+    s.ask({ op: 'keys', req: 2, id: 'run-a' })
+    s.ask({ op: 'type', req: 3, id: 'run-a', text: 'go', seq: 4 })
+    s.ask({ op: 'enter', req: 4, id: 'run-a' })
+    s.ask({ op: 'release', req: 5, id: 'run-b' })
+    await settle()
+    const posted = s.posted() as unknown as { type: string; req: number }[]
+    expect(posted.map(({ req: _req, ...m }) => m)).toEqual([
+      { type: 'keys', id: 'run-a' },
+      { type: 'type', id: 'run-a', text: 'go', seq: 4 },
+      { type: 'enter', id: 'run-a' },
+      { type: 'release', id: 'run-b' },
+    ])
+    const reqOf = (i: number) => posted[i]!.req
+    // Out of order, a repeat, and a bad shape: each request still gets its own answer, once.
+    const keys = [{ at: 9, kind: 'enter' }]
+    s.host().message({ type: 'input-failed', req: reqOf(3), id: 'run-b', error: 'not held' })
+    s.host().message({ type: 'input-done', req: reqOf(1), id: 'run-a' })
+    s.host().message({ type: 'input-done', req: reqOf(1), id: 'run-a' })
+    s.host().message({ type: 'keys', req: reqOf(0), id: 'run-a', keys: 'x', seq: 4 })
+    s.host().message({ type: 'keys', req: reqOf(0), id: 'run-a', keys, seq: 4 })
+    await settle()
+    expect(s.out).toEqual([
+      failed(5, 'run-b', 'not held'),
+      { via: 'reply', m: { type: T, op: 'input-done', req: 3, id: 'run-a' } },
+      { via: 'reply', m: { type: T, op: 'keys', req: 2, id: 'run-a', keys, seq: 4 } },
+    ])
+
+    // A restarted server counts from 1 again: its request never takes the answer of the last server's.
+    s.out.length = 0
+    s.ask({ op: 'keys', req: 4, id: 'run-a' })
+    const again = (s.posted().at(-1) as unknown as { req: number }).req
+    s.host().message({ type: 'keys', req: again, id: 'run-a', keys: [], seq: 0 })
+    await settle()
+    expect(s.out).toEqual([{ via: 'reply', m: { type: T, op: 'keys', req: 4, id: 'run-a', keys: [], seq: 0 } }])
+
+    // The host crashes with the Enter still unanswered.
+    s.out.length = 0
+    s.host().exit(1)
+    await settle()
+    expect(s.out.filter((o) => o.via === 'reply')).toEqual([failed(4, 'run-a', 'terminals unavailable')])
+
+    // Bad shapes reach no host, and the log never holds the text.
+    s.ready()
+    s.log.mockClear()
+    for (const bad of [{ op: 'enter', id: 'run-a' }, { op: 'enter', req: 9 }, { op: 'type', req: 9, id: 'run-a', text: 5, seq: 0 }, { op: 'type', req: 9, id: 'run-a', text: 'secret' }]) s.ask(bad)
+    expect(s.posted()).toEqual([])
+    expect(s.log.mock.calls).toHaveLength(4)
+    for (const [line] of s.log.mock.calls) {
+      expect(line).toMatch(BAD_LINE)
+      expect(line).not.toContain('secret')
+    }
+  })
+
   test('exit once', async () => {
     const s = setup()
     s.starter.start()

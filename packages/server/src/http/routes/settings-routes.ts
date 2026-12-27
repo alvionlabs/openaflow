@@ -10,6 +10,8 @@ import { isScrollback, type Settings, type SettingsStore } from '../../settings/
 import { workflowFlags } from '../../repos/workflow-flags.ts'
 
 export type SettingsRouteDeps = {
+  /** This version of the app, for the settings page. */
+  app: { name: string; build?: string | undefined }
   store: Pick<SettingsStore, 'read' | 'change'>
   platform: NodeJS.Platform
   /** The server start's scope probe. None (dev, `pnpm start`): the default wrapper shows with no fallback. */
@@ -130,7 +132,8 @@ export function createSettingsActions(deps: SettingsRouteDeps): Hono {
 async function viewOf(deps: SettingsRouteDeps, settings: Settings): Promise<SettingsView> {
   // A server with a probe began it at its start; this waits only for its first answer.
   const probe = deps.platform === 'win32' ? undefined : await deps.probe?.()
-  return settingsView(settings, { platform: deps.platform, probe, claude: deps.claude(), pluginDir: deps.pluginDir, workflowDir: deps.workflowDir() })
+  const app = { name: deps.app.name, ...(deps.app.build === undefined ? {} : { build: deps.app.build }) }
+  return { app, ...settingsView(settings, { platform: deps.platform, probe, claude: deps.claude(), pluginDir: deps.pluginDir, workflowDir: deps.workflowDir() }) }
 }
 
 async function jsonOf(c: Context): Promise<unknown> {

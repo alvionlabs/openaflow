@@ -1,4 +1,4 @@
-// The action log: one JSON line per merge, answer, resolve, resume, remove-repo, forget-run, new-session, dismiss-session, resume-session, setup-workflow, or use-workflow-version request in `<config dir>/actions.jsonl`, and the newest
+// The action log: one JSON line per merge, answer, resolve, resume, send, remove-repo, forget-run, new-session, dismiss-session, resume-session, setup-workflow, or use-workflow-version request in `<config dir>/actions.jsonl`, and the newest
 // 50 in memory for the Board. Read once at start; bad lines are skipped. The rules and why are in
 // pod-docs/feature-details/actions.md.
 
@@ -16,6 +16,8 @@ import type {
   ResolveOutcome,
   ResumeOutcome,
   ResumeSessionOutcome,
+  SendOutcome,
+  SendWord,
   SetupWorkflowOutcome,
   UseWorkflowVersionOutcome,
 } from '@openaflow/model'
@@ -25,6 +27,7 @@ const MERGE_RESULTS = new Set<string>(['merged', 'queued', 'auto-merge', 'stale'
 const ANSWER_RESULTS = new Set<string>(['answered', 'changed', 'failed'] satisfies AnswerOutcome[])
 const RESOLVE_RESULTS = new Set<string>(['closed', 'kept', 'changed', 'failed'] satisfies ResolveOutcome[])
 const RESUME_RESULTS = new Set<string>(['started', 'failed'] satisfies ResumeOutcome[])
+const SEND_RESULTS = new Set<string>(['sent', 'blocked', 'left', 'differs', 'unconfirmed'] satisfies SendOutcome[])
 const REMOVE_RESULTS = new Set<string>(['removed', 'failed'] satisfies RemoveRepoOutcome[])
 const FORGET_RESULTS = new Set<string>(['removed', 'failed'] satisfies ForgetRunOutcome[])
 const NEW_SESSION_RESULTS = new Set<string>(['started', 'failed'] satisfies NewSessionOutcome[])
@@ -33,6 +36,7 @@ const RESUME_SESSION_RESULTS = new Set<string>(['started', 'failed'] satisfies R
 const SETUP_RESULTS = new Set<string>(['created', 'failed'] satisfies SetupWorkflowOutcome[])
 const USE_VERSION_RESULTS = new Set<string>(['updated', 'failed'] satisfies UseWorkflowVersionOutcome[])
 const RESUME_REPLIES = new Set<unknown>(['continue', 'go'])
+const SEND_WORDS = new Set<unknown>(['continue', 'go', 'autopilot'] satisfies SendWord[])
 
 export type ActionLog = {
   /** Stamps the entry with `now()` and appends it as one line. `false` when it couldn't be written; then it isn't listed either. */
@@ -109,6 +113,8 @@ function parseEntry(line: string): ActionEntry | undefined {
     entry = { ...base, action: 'use-workflow-version', result: e.result as UseWorkflowVersionOutcome }
   else if (e.action === 'resume' && RESUME_RESULTS.has(e.result as string) && RESUME_REPLIES.has(e.reply) && typeof e.auto === 'boolean')
     entry = { ...base, action: 'resume', result: e.result as ResumeOutcome, reply: e.reply as 'continue' | 'go', auto: e.auto }
+  else if (e.action === 'send' && SEND_RESULTS.has(e.result as string) && SEND_WORDS.has(e.word) && typeof e.auto === 'boolean')
+    entry = { ...base, action: 'send', result: e.result as SendOutcome, word: e.word as SendWord, auto: e.auto }
   else return undefined
   if (e.message !== undefined) entry.message = e.message as string
   return entry

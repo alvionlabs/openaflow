@@ -1,6 +1,6 @@
 // One session's terminal side: the headless terminal that keeps its screen, and the window ports attached to it.
 // service.ts owns the pty's life (start, pid, exit to main); this file owns what each window sees. The rules are in
-// pod-docs/sprints/host-core.md (§4).
+// pod-docs/sprints/host-core.md (§4); the typing log and the app's sends are in pod-docs/sprints/card-actions.md (§5, §6).
 //
 // Order: the headless terminal parses writes in order and runs each write's callback after it parses that chunk.
 // So live data goes to the ports from the write callback, and an attach adds its port from the callback of an empty
@@ -9,7 +9,8 @@
 
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/headless'
-import { DEAD_PORT_MS, FLOW, sizeOk, type HostToWindow } from './protocol.ts'
+import { DEAD_PORT_MS, ENTER_GAP_MS, FLOW, HOLD_MS, SEND_TEXT, sizeOk, type HostToWindow, type InputError, type Key } from './protocol.ts'
+import { createTypingLog } from './typing-log.ts'
 
 /** The parts of a node-pty process that a session uses. Each may throw once the process has ended. */
 export type SessionPty = { write(data: string): void; resize(cols: number, rows: number): void; pause(): void; resume(): void }
@@ -40,8 +41,16 @@ export type Session = {
   attach(link: WindowLink): void
   detach(link: WindowLink): void
   ack(link: WindowLink, chars: number): void
-  /** Ignored after the pty ends. */
+  /** The user's input. Waits while a send holds it. Ignored after the pty ends. */
   input(data: string): void
+  /** The user's keys so far, held ones not included. `undefined` after the pty ends. */
+  keys(): { keys: Key[]; seq: number } | undefined
+  /** Types one of the app's texts, with no Enter, and holds the user's input for `HOLD_MS` at most. */
+  type(text: unknown, seq: unknown): InputError | undefined
+  /** Presses Enter once; the held input follows after `ENTER_GAP_MS`. */
+  enter(): InputError | undefined
+  /** Ends the hold with no Enter. */
+  release(): InputError | undefined
   /** `bad resize` outside 2–500 by 1–200. Ignored after the pty ends. */
   resize(cols: number, rows: number): 'bad resize' | undefined
   /** The screen and scrollback as plain lines, after every chunk written so far. */
@@ -141,6 +150,45 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   /** While paused: the moment the next port that holds the resume goes dead. */
   let deadTimer: ReturnType<typeof setTimeout> | undefined
 
+  const typing = createTypingLog()
+  /**
+   * While a send holds the user's input: what came since, in order. `until`: also right after a sleep, when the timer
+   * is late. `entered`: the Enter went out, and only the gap after it is left.
+   */
+  let hold: { chunks: string[]; until: number; entered: boolean; timer: ReturnType<typeof setTimeout> } | undefined
+
+  const write = (data: string) => {
+    typing.note(data)
+    quietly(() => pty.write(data))
+  }
+  /** False when the pty takes no more input. */
+  const typed = (data: string) => {
+    try {
+      pty.write(data)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const dropHold = () => {
+    clearTimeout(hold?.timer)
+    hold = undefined
+  }
+  /** Ends the hold and writes what it held. With no Enter the app's word stays in the box, so it counts as typed. */
+  const endHold = () => {
+    if (hold === undefined) return
+    const { chunks, entered } = hold
+    dropHold()
+    if (!entered) typing.noteText()
+    for (const data of chunks) write(data)
+  }
+  /** Why no hold can end now, if so. A hold past its time ends here, as `release` does. */
+  const notHeld = (): InputError | undefined => {
+    if (ended || disposed) return 'no session'
+    if (hold?.entered === false && Date.now() >= hold.until) endHold()
+    return hold?.entered === false ? undefined : 'not held'
+  }
+
   const deadAt = (link: WindowLink) => link.heardAt() + DEAD_PORT_MS
 
   const balance = () => {
@@ -191,6 +239,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     ended(code) {
       if (ended || disposed) return
       ended = true
+      dropHold()
       clearTimeout(deadTimer)
       term.write('', () => {
         if (disposed) return
@@ -246,7 +295,39 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
 
     input(data) {
       if (ended || disposed) return
-      quietly(() => pty.write(data))
+      if (hold !== undefined) hold.chunks.push(data)
+      else write(data)
+    },
+
+    keys: () => (ended || disposed ? undefined : { keys: typing.keys(), seq: typing.seq() }),
+
+    type(text, seq) {
+      if (ended || disposed) return 'no session'
+      if (typeof text !== 'string' || !SEND_TEXT.test(text)) return 'bad text'
+      if (hold !== undefined) return 'busy'
+      if (seq !== typing.seq()) return 'typed'
+      if (!typed(text)) return 'no session'
+      hold = { chunks: [], until: Date.now() + HOLD_MS, entered: false, timer: setTimeout(endHold, HOLD_MS) }
+      return undefined
+    },
+
+    enter() {
+      const error = notHeld()
+      if (error !== undefined || hold === undefined) return error
+      if (!typed('\r')) {
+        endHold()
+        return 'no session'
+      }
+      hold.entered = true
+      clearTimeout(hold.timer)
+      hold.timer = setTimeout(endHold, ENTER_GAP_MS)
+      return undefined
+    },
+
+    release() {
+      const error = notHeld()
+      if (error === undefined) endHold()
+      return error
     },
 
     resize(cols, rows) {
@@ -265,6 +346,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     dispose() {
       if (disposed) return
       disposed = true
+      dropHold()
       clearTimeout(deadTimer)
       for (const link of [...pending.keys(), ...live.keys()]) drop(link)
       term.dispose()

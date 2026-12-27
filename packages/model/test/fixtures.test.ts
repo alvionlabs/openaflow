@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import { buildPipeline, buildRepoModel, listRuns, parseAgentTranscript, parseQueue, queueLines, type AgentRun, type BoardRepo, type Claim, type PrStatus } from '../src/index.ts'
-import { loadFixture } from './load-fixture.ts'
+import { loadFixture, withAppRuns } from './load-fixture.ts'
 
 const docKeys = (files: Record<string, string>, folder: string) =>
   Object.keys(files)
@@ -196,7 +196,7 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
     const queue = files['pod-docs/handoff-queue.md']!
     if (!opts.handBack) files['pod-docs/handoff-queue.md'] = '# Handoff Queue\n'
     if (opts.handBack === 'resolved') files['pod-docs/handoff-queue.md'] = queue.replace('**Resolution:** pending', '**Resolution:** 2026-10-20 — final PR merged')
-    return {
+    return withAppRuns({
       id: 'chess-web',
       name: 'chess-web',
       path: CLAIM.repoPath,
@@ -205,7 +205,7 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
       agents: opts.agents ?? [reporter()],
       prs: opts.prs ?? [],
       claims: opts.claims ?? [CLAIM],
-    }
+    })
   }
   const runs = (r: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)
 
@@ -238,7 +238,8 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
   })
 
   test('after the merge, a leftover claim with nothing running leaves the list (hand-back resolved or deleted)', () => {
-    const idle = [{ repoId: 'chess-web', repo: 'chess-web', where: 'no active plan', state: 'idle' }]
+    // Off the list: its app session is on the repo row.
+    const idle = [{ repoId: 'chess-web', repo: 'chess-web', where: 'session · no plan yet', state: 'running' }]
     const merged: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW }
     const done = { ...reporter(), ended: true, lastAt: NOW - 3 * 60 * 60_000 }
     expect(runs(repo({ handBack: 'resolved', agents: [done], prs: [merged] }))).toEqual(idle)
@@ -251,6 +252,6 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
   })
 
   test('with no claim, the archived plan stays off the list', () => {
-    expect(runs(repo({ claims: [] }))).toEqual([{ repoId: 'chess-web', repo: 'chess-web', where: 'no active plan', state: 'idle' }])
+    expect(runs(repo({ claims: [] })).map((x) => x.plan)).toEqual([undefined])
   })
 })

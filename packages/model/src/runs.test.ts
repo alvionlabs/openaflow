@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import * as model from './index.ts'
 import type { AgentRun, Board, BoardRepo, HostedSession, PrStatus } from './board.ts'
 import { rowSessions } from './hosted.ts'
@@ -73,8 +74,11 @@ function planFiles(opts: AlphaOpts = {}): RepoFiles {
 }
 
 function repo(name: string, files: RepoFiles, extra: Partial<BoardRepo> = {}): BoardRepo {
-  return { id: `id-${name}`, name, path: `/r/${name}`, source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: `id-${name}`, name, path: `/r/${name}`, source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
+
+/** No plan is listed: the app session that named them (`withAppRuns`) is on the repo row. */
+const ONLY_SESSION = { repoId: 'id-r', repo: 'r', where: 'session · no plan yet', state: 'running' }
 
 const board = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos })
 
@@ -92,7 +96,7 @@ const stateOf = (r: BoardRepo) => runsOf(r).map((run) => run.state)
 describe('listRuns', () => {
   it('run state precedence', () => {
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 stopped the run')
-    const ask = queueLine('PENDING', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
+    const ask = queueLine('BLOCKED', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
 
     // Nothing going on → idle.
     expect(stateOf(repo('r', planFiles()))).toEqual(['idle'])
@@ -169,7 +173,7 @@ describe('listRuns', () => {
 
     // No current sprint: final review while a reviewer runs, final PR with a hand-back, else all sprints done.
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
-    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Plan complete: merge https://github.com/o/r/pull/12')
+    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass, 0 open entries')
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 3: final review still failing')
     const reviewer = running({ type: 'pod:reviewer', plan: 'alpha', round: 3 })
     expect(whereOf(repo('r', planFiles(done), { agents: [reviewer] }))).toEqual(['final review'])
@@ -180,17 +184,17 @@ describe('listRuns', () => {
 
   it('which plans are runs', () => {
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
-    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Final PR ready: https://github.com/o/r/pull/12')
+    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass')
 
     // Archived plans drop out, even with a sprint not done.
     const archived = repo('r', planFiles({ status: 'archived' }))
-    expect(runsOf(archived)).toEqual([{ repoId: 'id-r', repo: 'r', where: 'no active plan', state: 'idle' }])
+    expect(runsOf(archived)).toEqual([ONLY_SESSION])
     // A finished plan (every sprint done, no hand-back, nothing running) drops out.
-    expect(runsOf(repo('r', planFiles(done)))).toEqual([{ repoId: 'id-r', repo: 'r', where: 'no active plan', state: 'idle' }])
+    expect(runsOf(repo('r', planFiles(done)))).toEqual([ONLY_SESSION])
     // A pending hand-back keeps it, until its PR is known to be merged.
     expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }))).map((r) => r.plan)).toEqual(['alpha'])
     const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
-    expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }), { prs: [merged] })).map((r) => r.where)).toEqual(['no active plan'])
+    expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }), { prs: [merged] }))).toEqual([ONLY_SESSION])
     // A halt or a running final reviewer keeps a plan whose sprints are all done.
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 3 halted')
     expect(runsOf(repo('r', planFiles({ ...done, queue: [halt] }))).map((r) => r.state)).toEqual(['blocked'])
@@ -262,7 +266,7 @@ describe('listRuns', () => {
     expect(view(repo('r', planFiles({ ...closed, queue: [halt] }), { claims: [claim] }))).toEqual([['alpha', 'closing out', 'blocked']])
 
     // No claim, or a claim for another plan: an archived plan stays off the list, even with its reporter running.
-    const none = [{ repoId: 'id-r', repo: 'r', where: 'no active plan', state: 'idle' }]
+    const none = [ONLY_SESSION]
     expect(runsOf(repo('r', planFiles(closed), { agents: [reporter] }))).toEqual(none)
     expect(runsOf(repo('r', planFiles(closed), { claims: [{ ...claim, plan: 'beta' }], agents: [reporter] }))).toEqual(none)
     expect(runsOf(repo('r', planFiles(closed), { claims: [{ ...claim, plan: 'Alpha' }] }))).toEqual(none)
@@ -281,7 +285,7 @@ describe('listRuns', () => {
     const resolved = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', body, false)
     const pending = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', body)
     const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
-    const none = [{ repoId: 'id-r', repo: 'r', where: 'no active plan', state: 'idle' }]
+    const none = [ONLY_SESSION]
     const view = (r: BoardRepo) => runsOf(r).map((x) => [x.plan, x.where, x.state])
     const ended = (minutesAgo: number, type = 'pod:reporter') => agent({ type, plan: 'alpha', startedAt: NOW - 60 * MIN, lastAt: NOW - minutesAgo * MIN, ended: true })
 
@@ -349,7 +353,7 @@ describe('runActivity and the order', () => {
     })
     expect(act(all)).toBe(NOW - 20 * MIN)
     // Another plan's agent and an unknown PR number don't count; the hand-back PR and the plan-branch PR do.
-    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'Plan complete: merge https://github.com/o/r/pull/12')
+    const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass, 0 open entries')
     const final = repo('r', planFiles({ queue: [handBack] }), {
       agents: [agent({ plan: 'beta', lastAt: NOW })],
       prs: [prAt(12, { openedAt: NOW - 40 * MIN }), prAt(99, { openedAt: NOW }), prAt(13, { branch: 'alpha', openedAt: NOW - 30 * MIN })],
@@ -439,8 +443,10 @@ describe('hosted sessions on the runs list', () => {
       [{ state: 'ended', exitCode: 0 }, 'idle', 'session ended'],
       [{ state: 'stopped', stopReason: 'app closed' }, 'idle', 'session stopped'],
     ]
+    /** Plan alpha's own app session, beside the ones each case adds. */
+    const withAlpha = (extra: Partial<BoardRepo>) => withAppSession(repo('r', planFiles(), extra), 'alpha')
     for (const [over, state, where] of cases) {
-      const r = repo('r', planFiles(), { hosted: [hosted(over)] })
+      const r = withAlpha({ hosted: [hosted(over)] })
       // Both rows have no activity: the tie goes to the plan slug, and the repo row has none.
       expect(runsOf(r).map((run) => run.plan)).toEqual([undefined, 'alpha'])
       expect(repoRow(r)).toEqual([rowOf(state, where)])
@@ -449,12 +455,12 @@ describe('hosted sessions on the runs list', () => {
     }
 
     // Live but unhooked only 9.999 s: still running.
-    expect(repoRow(repo('r', planFiles(), { hosted: [unhooked({ startedAt: NOW - 9_999 })] }))).toEqual([rowOf('running', 'session · no plan yet')])
+    expect(repoRow(withAlpha({ hosted: [unhooked({ startedAt: NOW - 9_999 })] }))).toEqual([rowOf('running', 'session · no plan yet')])
 
     // Several unjoined sessions: still one repo row, from the shown one (the newest starting or live).
-    const many = repo('r', planFiles(), { hosted: [hosted({ startedAt: NOW - 9 * MIN }), hosted({ state: 'ended', startedAt: NOW - MIN })] })
+    const many = withAlpha({ hosted: [hosted({ startedAt: NOW - 9 * MIN }), hosted({ state: 'ended', startedAt: NOW - MIN })] })
     expect(repoRow(many)).toEqual([rowOf('running', 'session · no plan yet')])
-    const stoppedAll = repo('r', planFiles(), { hosted: [hosted({ state: 'ended', startedAt: NOW - 9 * MIN }), hosted({ state: 'stopped', stopReason: 'terminals restarted', startedAt: NOW - MIN })] })
+    const stoppedAll = withAlpha({ hosted: [hosted({ state: 'ended', startedAt: NOW - 9 * MIN }), hosted({ state: 'stopped', stopReason: 'terminals restarted', startedAt: NOW - MIN })] })
     expect(repoRow(stoppedAll)).toEqual([rowOf('idle', 'session stopped')])
 
     // A repo with no run: the session's row takes the place of `no active plan`.
@@ -490,7 +496,7 @@ describe('hosted sessions on the runs list', () => {
     const own = (over: Partial<AgentRun> = {}) => agent({ sprint: 'one', session: 'sess-own', lastAt: NOW - 40 * MIN, ...over })
     const waiting = () => unhooked({ sessionId: 'sess-own' })
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 stopped the run')
-    const ask = queueLine('PENDING', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
+    const ask = queueLine('BLOCKED', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
 
     // Idle and running runs rise to needs-you; the where stays.
     expect(stateOf(repo('r', planFiles(), { agents: [own()] }))).toEqual(['idle'])
@@ -501,8 +507,8 @@ describe('hosted sessions on the runs list', () => {
     expect(stateOf(repo('r', planFiles({ queue: [halt] }), { agents: [own()], hosted: [waiting()] }))).toEqual(['blocked'])
     expect(stateOf(repo('r', planFiles({ queue: [ask] }), { agents: [own()], hosted: [waiting()] }))).toEqual(['needs-you'])
 
-    // Only a shown session that waits counts: live, starting, ended and stopped change nothing.
-    for (const over of [{ hooked: true }, { state: 'starting' as const }, { state: 'ended' as const }, { state: 'stopped' as const, stopReason: 'app closed' as const }]) {
+    // Only a shown session that waits counts: live and starting change nothing. A closed one is a stop (`runTurn`).
+    for (const over of [{ hooked: true }, { state: 'starting' as const }]) {
       expect(stateOf(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-own', ...over })] }))).toEqual(['idle'])
     }
     // Not yet 10 s: no raise.
@@ -511,7 +517,7 @@ describe('hosted sessions on the runs list', () => {
     const behind = [unhooked({ sessionId: 'sess-own', startedAt: NOW - 9 * MIN }), hosted({ sessions: ['sess-2'], state: 'starting', hooked: false, startedAt: NOW - MIN })]
     expect(stateOf(repo('r', planFiles(), { agents: [own(), own({ session: 'sess-2' })], hosted: behind }))).toEqual(['idle'])
     // Another run's waiting session doesn't raise this one; the repo row gets it.
-    expect(stateOf(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-else' })] }))).toEqual(['idle', 'needs-you'])
+    expect(stateOf(withAppSession(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-else' })] }), 'alpha'))).toEqual(['idle', 'needs-you'])
 
     // A one-off run rises the same way.
     const claims = [{ portBase: 3100, repoPath: '/r/r', plan: 'task-scroll' }]
@@ -521,24 +527,61 @@ describe('hosted sessions on the runs list', () => {
     expect(stateOf(oneOff([waiting()]))).toEqual(['needs-you'])
   })
 
-  it('no hosted sessions', () => {
-    const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 stopped the run')
-    const repos = (extra: Partial<BoardRepo>) => [
-      repo('a', planFiles(), { agents: [agent({ sprint: 'one', lastAt: NOW - 8 * MIN })], ...extra }),
-      repo('b', planFiles({ queue: [halt] }), extra),
-      repo('c', { 'pod-docs/README.md': README }, extra),
-      repo('d', {}, { error: 'folder not found', ...extra }),
-      repo('e', { 'pod-docs/README.md': README }, { claims: [{ portBase: 3100, repoPath: '/r/e', plan: 'task-x' }], ...extra }),
+  it('finished stays finished', () => {
+    const at = NOW - 5 * MIN
+    const stops: Partial<HostedSession>[] = [{ state: 'ended' }, ...(['done', 'error', 'interrupted'] as const).map((why) => ({ turn: { state: 'ended' as const, why, at } }))]
+    const pr = (branch: string, state: PrStatus['state']): PrStatus => ({ number: 80, state, checks: 'pass', checkedAt: NOW, branch })
+    const claims = ['alpha', 'task-scroll'].map((plan) => ({ portBase: 3100, repoPath: '/r/r', plan }))
+    // A dead agent of each run: nothing ends its transcript, and still nothing reads running.
+    const agents = [running({ sprint: 'one' }), running({ branch: 'task-scroll' })]
+    const files = planFiles({ board: DONE_BOARD, sprints: [['one', 'done']] })
+    for (const run of ['alpha', 'task-scroll']) {
+      const state = (over: Partial<HostedSession>, prs: PrStatus[] = []) => {
+        const r = withAppSession(repo('r', files, { claims, agents, prs, hosted: [] }), run, over)
+        return runsOf(r).find((x) => x.plan === run)?.state
+      }
+      for (const over of stops) {
+        expect(state(over, [pr(run, 'merged')]), run).toBe('idle')
+        expect(state(over), run).toBe('needs-you')
+      }
+      expect(state({ turn: { state: 'working', at } }, [pr(run, 'merged')]), run).toBe('running')
+      expect(state({ turn: { state: 'asks', at } }), run).toBe('needs-you')
+    }
+  })
+
+  it('only app runs are listed', () => {
+    const claims = [{ portBase: 3100, repoPath: '/r/r', plan: 'task-scroll' }]
+    const agents = [
+      agent({ sprint: 'one', session: 'sess-plan', lastAt: NOW - 3 * MIN }),
+      agent({ branch: 'task-scroll', session: 'sess-task', lastAt: NOW - 4 * MIN }),
     ]
-    const today = listRuns(board(...repos({})), NOW)
-    expect(today.map((r) => [r.repo, r.where, r.state])).toEqual([
-      ['a', 'one · wave 2/2', 'running'],
-      ['b', 'one · wave 2/2', 'blocked'],
-      ['c', 'no active plan', 'idle'],
-      ['d', 'folder not found', 'error'],
-      ['e', 'build', 'idle'],
-    ])
-    // An empty list reads as no field.
-    expect(listRuns(board(...repos({ hosted: [] })), NOW)).toEqual(today)
+    const ask = queueLine('BLOCKED', 'engineer → human', 'plan: alpha · slice: B1', 'Pick a name')
+    const legacy = planFiles({ queue: [ask] })
+    // The same docs in a set-up repo's state folder.
+    const setUp: RepoFiles = { '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' }
+    for (const [key, text] of Object.entries(legacy)) setUp[key.replace('pod-docs/', '.openaflow/workflows/claude-pod/state/')] = text
+    for (const files of [legacy, setUp]) {
+      const listed = (sessions: HostedSession[]) => runsOf(repo('r', files, { claims, agents, hosted: sessions })).map((run) => run.plan)
+      // Both run from another terminal, with work, a claim and a BLOCKED: none shows.
+      expect(runsOf(repo('r', files, { claims, agents, hosted: [] }))).toEqual([{ repoId: 'id-r', repo: 'r', where: 'no active plan', state: 'idle' }])
+      // An app session with other work gives them nothing: it stays on the repo row.
+      expect(listed([hosted({ sessionId: 'sess-else' })])).toEqual([undefined])
+      // Each shows once an app session holds one of its agents, in any state.
+      for (const state of ['starting', 'live', 'ended', 'stopped'] as const) {
+        expect(listed([hosted({ sessionId: 'sess-plan', state })])).toEqual(['alpha'])
+        expect(listed([hosted({ sessionId: 'sess-task', state })])).toEqual(['task-scroll'])
+      }
+      expect(listed([hosted({ sessionId: 'sess-plan' }), hosted({ sessionId: 'sess-task' })])).toEqual(['alpha', 'task-scroll'])
+    }
+    // A repo the board can't read keeps its row.
+    expect(stateOf(repo('r', {}, { error: 'folder not found' }))).toEqual(['error'])
+    expect(stateOf(repo('r', { 'pod-docs/README.md': 'pod docs: 1\n' }))).toEqual(['unsupported'])
+  })
+
+  it('a new plan is listed', () => {
+    const named = (slug: string) => repo('r', planFiles(), { hosted: [hosted({ plans: [{ slug, at: NOW - MIN }] })] })
+    // No agent yet: the session that named it is on its row, so the repo row is gone.
+    expect(runsOf(named('alpha')).map((run) => [run.plan, run.state])).toEqual([['alpha', 'idle']])
+    expect(runsOf(named('other')).map((run) => run.plan)).toEqual([undefined])
   })
 })

@@ -1,7 +1,7 @@
-// `pnpm package [--version=<x.y.z>] [--output=<dir>] [--test-feed] [--test-hooks]`: builds, writes the licence notices,
+// `pnpm package [--channel=nightly] [--version=<x.y.z>] [--output=<dir>] [--test-feed] [--test-hooks]`: builds, writes the licence notices,
 // then packages. On Windows: the installer, its blockmap, latest.yml, and win-unpacked. On Linux: the x64 AppImage,
 // latest-linux.yml, and linux-unpacked. Any other system stops with an error. It always passes `publish: never`, and
-// it signs nothing.
+// it signs nothing. With --channel=nightly, it packages OpenAFlow Nightly in release/nightly, with no update files.
 
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Arch, build, Platform } from 'electron-builder'
 import { builderOptions, packageTarget, parsePackageArgs, requireWorkflowDist } from './build-config.ts'
+import { readBuildInfo } from './build-info.ts'
 import { bundleDesktop } from './bundle-desktop.ts'
 import { bundleRoots, LICENCE_OVERRIDES, packageRootsFromMetafile, productionClosure, renderNotices, workflowNotice, type BundleMeta } from './licence-notices.ts'
 
@@ -55,6 +56,8 @@ try {
 const { testFeed = false, testHooks = false, ...args } = parsed
 const targets = picked.platform === 'win32' ? Platform.WINDOWS.createTarget(picked.target, Arch.x64) : Platform.LINUX.createTarget(picked.target, Arch.x64)
 
+// Read before the build, so the commit is the one the files came from.
+const buildInfo = args.channel === 'nightly' ? readBuildInfo(root, new Date()) : undefined
 const built = spawnSync('pnpm -w run build', { cwd: root, shell: true, stdio: 'inherit', windowsHide: true })
 if (built.status !== 0) process.exit(built.status ?? 1)
 
@@ -74,7 +77,7 @@ const testBuild = testFeed || testHooks
 if (testBuild) await bundleDesktop({ ...mainBundle, testFeed, testHooks })
 try {
   const files = await build({
-    ...builderOptions({ noticesFile: writeNotices(), ...args }),
+    ...builderOptions({ noticesFile: writeNotices(), ...args, ...(buildInfo ? { build: buildInfo } : {}) }),
     targets,
   })
   console.log(`openaflow: packaged, and published nothing:\n${files.join('\n')}`)

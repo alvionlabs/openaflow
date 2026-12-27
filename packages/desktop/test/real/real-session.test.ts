@@ -1,7 +1,8 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
+import { writeAppSession } from '@openaflow/model/testing'
 import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { DESKTOP, getBoard, harnessDir, killOurs, LAUNCH_MS, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
 import { stillRuns, type KnownProcess } from '../known-process.ts'
@@ -243,25 +244,32 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   // A live session can't be dismissed.
   expect(await post(h, 'dismiss-session', { repoId, marker })).toEqual({ status: 409, body: { error: 'session is live' } })
 
-  // No `-p` send to a hosted session: a run joins it, and neither the reply route nor the automatic check sends.
+  // A run joins the session: the automatic check leaves this stop to you, for its turn stopped on an API error.
+  const stop = { hook_event_name: 'StopFailure', session_id: sessionId, error: 'rate_limit' }
+  appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: stop }) + '\n')
+  await until('the turn stopped', async () => {
+    const turn = (await hosted(h, w, marker))?.turn
+    return turn?.state === 'ended' && turn.why === 'error'
+  }, 15_000, h, w)
   joinToRun(w, sessionId)
   await until('plan alpha on the Board', async () => ((await repoOf(h, w))?.agents ?? []).some((a) => a.session === sessionId), 30_000, h, w)
-  expect(await post(h, 'resume', { repoId, run: 'alpha', reply: 'continue' })).toEqual({ status: 409, body: { error: 'hosted session' } })
   expect(await post(h, 'auto-continue', { repoId, run: 'alpha', on: true })).toEqual({ status: 200, body: { on: true } })
   // The toggle wakes the check at once; give it time to act.
   await sleep(5_000)
   expect(starts(w)).toHaveLength(1)
   expect(readText(join(w.cfg, 'actions.jsonl'))).not.toContain('"action":"resume"')
-  for (const name of readdirSync(w.cfg)) if (name.endsWith('.json')) expect(readText(join(w.cfg, name)), name).not.toContain('lastFailed')
 
   // The program ends: the Board reads ended, and Dismiss frees it.
   await hooks(h).kill(marker)
   await until('the session ended', async () => (await hosted(h, w, marker))?.state === 'ended', 15_000, h, w)
   await dismissCheck(h, w, repoId, marker)
 
-  // The control: dismissed, the session is no longer hosted, and the toggle, still on, sends `continue` with `-p`.
-  await until('the automatic check to send', () => starts(w).some((s) => s.args.includes('-p')), 40_000, h, w)
-  expect(starts(w).at(-1)!.args).toEqual(['-p', '--resume', sessionId, 'continue'])
+  // Dismissed, the session is no longer hosted. The earlier app session keeps the run on the Board with the toggle on,
+  // and Auto-continue still starts no `claude`: it types only into a live session. The Board changed, so it checked.
+  expect((await board(h)).autoContinue).toEqual([{ repoId, run: 'alpha' }])
+  await sleep(5_000)
+  expect(starts(w)).toHaveLength(1)
+  expect(readText(join(w.cfg, 'actions.jsonl'))).not.toMatch(/"action":"(?:resume|send)"/)
 }
 
 /** A set-up repo's new session loads the hooks plugin, then the bundled workflow, then the prompt. */
@@ -329,7 +337,8 @@ async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: 
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform === 'linux' || WIN))(`real session (${PACKAGED ? 'packaged' : 'unpackaged'})`, () => {
   test('a new session through the product path', async () => {
-    await inWorld(productPathCheck)
+    // An earlier app session named the plan, so its run stays on the Board after the new session is dismissed.
+    await inWorld(productPathCheck, (w) => writeAppSession(w.cfg, w.repo, ['alpha']))
   }, RUN_MS)
 
   // The test above runs in a repo with pod-docs/ and no .openaflow/: it starts with the hooks plugin only (§6).

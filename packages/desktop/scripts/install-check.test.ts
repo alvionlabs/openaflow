@@ -6,6 +6,9 @@ import { spawn } from 'node:child_process'
 import {
   APPIMAGE_ROOT_PREFIX,
   appImagePlace,
+  checkReleaseFolders,
+  launchAppImage,
+  requireTempHome,
   createRealConfigReader,
   endAppImage,
   checkNoPodDocs,
@@ -138,7 +141,7 @@ describe('proofPlace', () => {
       expect(realpathSync.native(place.root)).toBe(place.root)
       expect(place.port).toBe(3110)
       expect(place.installDir.startsWith(place.root)).toBe(true)
-      for (const name of ['OPENAFLOW_CONFIG_DIR', 'OPENAFLOW_DESKTOP_DATA_DIR', 'OPENAFLOW_PORTS_DIR', 'OPENAFLOW_CLAUDE_DIR']) {
+      for (const name of ['OPENAFLOW_PORTS_DIR', 'OPENAFLOW_CLAUDE_DIR']) {
         expect(place.env[name]?.startsWith(place.root), name).toBe(true)
         expect(existsSync(place.env[name]!), name).toBe(true)
       }
@@ -211,7 +214,7 @@ describe('withInstallLock', () => {
 
 // Linux only: the place is the Linux release check's.
 describe.runIf(process.platform === 'linux')('appImagePlace', () => {
-  test('a temp home, temp folders, the system PATH, and no FUSE', () => {
+  test('a temp home, temp folders, the system PATH, and no FUSE', async () => {
     vi.stubEnv('HOME', '/home/real')
     vi.stubEnv('XDG_CONFIG_HOME', '/home/real/.config')
     vi.stubEnv('APPIMAGE', '/home/real/Apps/other.AppImage')
@@ -222,10 +225,22 @@ describe.runIf(process.platform === 'linux')('appImagePlace', () => {
       expect(basename(place.root).startsWith(APPIMAGE_ROOT_PREFIX)).toBe(true)
       expect(realpathSync.native(place.root)).toBe(place.root)
       expect(place.installDir.startsWith(`${place.root}/`)).toBe(true)
-      for (const name of ['HOME', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'OPENAFLOW_CONFIG_DIR', 'OPENAFLOW_DESKTOP_DATA_DIR', 'OPENAFLOW_PORTS_DIR', 'OPENAFLOW_CLAUDE_DIR']) {
+      for (const name of ['HOME', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'OPENAFLOW_PORTS_DIR', 'OPENAFLOW_CLAUDE_DIR']) {
         expect(place.env[name]?.startsWith(`${place.root}/`), name).toBe(true)
       }
-      for (const name of ['HOME', 'TMPDIR', 'OPENAFLOW_CONFIG_DIR', 'OPENAFLOW_DESKTOP_DATA_DIR', 'OPENAFLOW_PORTS_DIR', 'OPENAFLOW_CLAUDE_DIR']) expect(existsSync(place.env[name]!), name).toBe(true)
+      for (const name of ['HOME', 'TMPDIR', 'OPENAFLOW_PORTS_DIR', 'OPENAFLOW_CLAUDE_DIR']) expect(existsSync(place.env[name]!), name).toBe(true)
+      // The app picks its own folders, as for a user, so the check sees which version it is.
+      expect(place.env.OPENAFLOW_CONFIG_DIR).toBeUndefined()
+      expect(place.env.OPENAFLOW_DESKTOP_DATA_DIR).toBeUndefined()
+      expect(() => requireTempHome(place)).not.toThrow()
+      // With no override, only these keep the app off the real home folder. One that is unset or outside stops the launch.
+      for (const name of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'TMPDIR']) {
+        for (const value of [undefined, '', '/home/real', `${place.root}-other`, `${place.root}/../x`]) {
+          const bad = { ...place, env: { ...place.env, [name]: value } }
+          expect(() => requireTempHome(bad), `${name}=${value}`).toThrow(new RegExp(name))
+          await expect(launchAppImage('/bin/true', bad), `${name}=${value}`).rejects.toThrow(new RegExp(name))
+        }
+      }
       expect(place.env.APPIMAGE_EXTRACT_AND_RUN).toBe('1')
       expect(place.env.PATH).toBe('/usr/local/bin:/usr/bin:/bin')
       expect(place.env.OPENAFLOW_API_PORT).toBe('8450')
@@ -239,6 +254,23 @@ describe.runIf(process.platform === 'linux')('appImagePlace', () => {
       vi.unstubAllEnvs()
       rmSync(place.root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('checkReleaseFolders', () => {
+  test("passes only the release's own two folders", () => {
+    const at = (...names: string[]) => {
+      const base = join(dir, names.join('+') || 'none')
+      mkdirSync(base)
+      for (const name of names) mkdirSync(join(base, name))
+      return () => checkReleaseFolders(base)
+    }
+    expect(at('OpenAFlow', 'openaflow-server', 'dconf')).not.toThrow()
+    // The server lost its version: it runs as Dev. The shell lost its name.
+    expect(at('OpenAFlow', 'openaflow-server-dev')).toThrow(/openaflow-server-dev/)
+    expect(at('OpenAFlow', 'openaflow-server', 'OpenAFlow Dev')).toThrow(/OpenAFlow Dev/)
+    expect(at('openaflow-server')).toThrow(/OpenAFlow/)
+    expect(at()).toThrow(/openaflow-server/)
   })
 })
 

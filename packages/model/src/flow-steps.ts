@@ -24,6 +24,7 @@ import {
   type StepState,
 } from './pipeline.ts'
 import type { PlanModel } from './run-model.ts'
+import { isRunStopped } from './run-turn.ts'
 
 export type FlowColumnKey = 'think' | 'you' | 'check' | 'ship'
 /** What a reader finds. `merge` is never set here: the Next step card owns Merge. */
@@ -67,7 +68,8 @@ const researchersOf = (ctx: FlowCtx): AgentRun[] => ctx.repo.agents.filter((a) =
 function readResearch(ctx: FlowCtx): FlowReading {
   const reports = new Set(ctx.repo.model.research ?? [])
   const links = ctx.plan.researchLinks ?? []
-  const agents = researchersOf(ctx).map((a) => ({ a, live: isRunning(a, ctx.now) }))
+  const stopped = isRunStopped(ctx.repo, ctx.plan.slug, ctx.now)
+  const agents = researchersOf(ctx).map((a) => ({ a, live: !stopped && isRunning(a, ctx.now) }))
   const { minutes } = spend(agents, ctx.now)
   const who = (soFar: boolean) => `${plural(agents.length, 'researcher')}${minutes === undefined ? '' : ` · ${minutes} min${soFar ? ' so far' : ''}`}`
   if (reports.has(ctx.plan.slug) || links.some((l) => reports.has(l))) return { state: 'done', detail: agents.length > 0 ? who(false) : 'report' }
@@ -76,10 +78,8 @@ function readResearch(ctx: FlowCtx): FlowReading {
   return { state: 'skipped', detail: 'no research' }
 }
 
-/** Done when the plan doc records `Grilled-with:`. pod records no question count, so the detail is the tool. */
-function readInterview({ plan }: FlowCtx): FlowReading {
-  return plan.grilledWith === undefined ? NOT_RECORDED : { state: 'done', detail: `grilled with ${plan.grilledWith}` }
-}
+/** Always done: pod writes the plan doc only after the interview. */
+const readInterview = (): FlowReading => ({ state: 'done', detail: 'plan written' })
 
 /** Done with a `## Look` that says something; skipped with no Look or one that says no UI; an empty Look proves nothing. */
 function readLook({ plan }: FlowCtx): FlowReading {
@@ -91,7 +91,7 @@ function readLook({ plan }: FlowCtx): FlowReading {
 
 /**
  * Left out with no staging branch. Waits until the final PR merges; then the staging branch's PR to
- * main (found by its head). An open one always counts and needs you: pod's gate 7 opens it, or reuses
+ * main (found by its head). An open one always counts and needs you: pod can reuse
  * one an earlier plan left open (so its number can be below the final PR's); `stagingPr` reads the same
  * rule for `waitingPrs`, so the Next step card offers its Merge. pod-staging is reused by every plan, so a
  * merged one counts as done only when gh's merge times show it merged after the final PR; a merged PR
