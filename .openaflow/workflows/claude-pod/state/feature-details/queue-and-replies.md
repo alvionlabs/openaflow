@@ -32,7 +32,7 @@ Which reply pod waits for on a run (`continue`, `go`, or `try`), why, and the ha
 - pod archives a plan before its final merge, so `final-merged` comes on an archived plan. The plan must stay a run while its hand-back entry is pending, even after the merge and long after its last agent wrote, or the reply and the auto-send vanish while pod still waits (review round 1 of #33).
 - A queue body can quote `**Answer (human):**` (pod's own entries can). A marker before the `**Resolution:**` is body text, not an answer (review round 1 of #33).
 - A fresh plan reads `go` even if pod never asked for it.
-- `answered` reads only the plan's own entries. The Waiting tab also shows the repo's entries that join no plan; an unanswered one there doesn't hold the reply back.
+- `answered` reads only the plan's own entries. The repo's entries that join no plan are on the repo's own page; an unanswered one there doesn't hold the reply back.
 - A pod without claude-pod #96 never rewrites an answered entry's Resolution, so the same `answered` comes back at each later stop with no other reply. Auto-send remembers the `answered` keys it sent and never sends one twice; Continue still can. Turning the toggle off clears the list.
 - The card's form must never read the card's entry once open: the Board moves the card to the next item when its entry leaves the queue, and the form would quote another entry's text above an answer aimed at the old line (fix-next-step-card).
 - pod-staging is shared by every plan, so two listed plans past their final PR both list the same open staging PR, each in its own run.
@@ -70,3 +70,4 @@ Which reply pod waits for on a run (`continue`, `go`, or `try`), why, and the ha
 - 2026-11-05 · fix-late-merge-continue · `fix-merged` stays while the claim exists, however old the merge. A toggled run's old `fix-merged` is now a toast item, since the board won't send it.
 - 2026-12-21 · shadcn-layouts (sprint layouts-run-screen) · changed: a Waiting row opens in the stock Collapsible panel, with `Show less` on its first line; the actions go under the text when the main column is under 512 px, not at an 820 px window. The tab, the Reply panel, the Answer form, and the Merge confirm are Tailwind classes.
 - 2026-12-26 · run-from-board · a `PENDING` never stops a run; a one-way door note is a merge warning; Close needs only its merged PR · [report](../reports/run-from-board.html)
+- 2026-12-26 · task sidebar-new-session · changed: an entry that joins no plan shows only on the repo's own page, no longer in the Waiting tab of every run. One that names a listed one-off run shows on that run.

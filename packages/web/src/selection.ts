@@ -1,5 +1,5 @@
 // Which run and view the page shows, from the URL hash:
-//   #/<repoId>                        a repo's plan-less run (idle, unsupported, or error)
+//   #/<repoId>                        a repo's own page: its session with no plan, and the notes for the whole repo
 //   #/<repoId>/<plan>                 a run's pipeline (screen 1)
 //   #/<repoId>/<plan>/board           its wave board (screen 2)
 //   #/<repoId>/<plan>/board/<code>    the board with slice <code> open (screen 3)
@@ -9,7 +9,7 @@
 //   #/<repoId>/<plan>/file/<path>     the viewer on one of the run's state files, full window. Never rewritten: the
 //                                     viewer itself says when the run or the file is gone.
 //   #settings                         the settings page beside the sidebar, with no run selected
-// A hash that names no run falls back to the first run's pipeline; no runs means
+// A hash that names no run falls back to the page of its repo, else to the first run's pipeline; no runs means
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
@@ -52,7 +52,7 @@ export function nextBack(back: string | undefined, from: string, to: string): st
 
 /**
  * The run, view, and open slice or agent a hash names, corrected: an unknown run → the
- * `fallback` hash's run when it names one, else the first run's pipeline; a plan-less run → its pipeline; a fix run never gets the board, and
+ * `fallback` hash's run when it names one, else its repo's own page, else the first run's pipeline; a plan-less run → its pipeline; a fix run never gets the board, and
  * a plan run never the agent view; a slice that `slicesOf(run)` doesn't list → the board
  * with none open; an agent that `agentsOf(run)` doesn't list → the pipeline. Without
  * `slicesOf` or `agentsOf`, a slice or agent is kept as named.
@@ -72,7 +72,8 @@ export function resolveSelection(
   if (key?.view === 'file' && key.file !== undefined) return { run: named, view: 'file', slice: undefined, file: key.file, hash: undefined }
   // A run that vanished (its repo was just removed) goes to `fallback`, the run the remove planned, when it names one.
   const back = fallback === undefined ? undefined : parseHash(fallback)
-  const run = named ?? (back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)) ?? runs[0]
+  const planned = back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)
+  const run = named ?? planned ?? (key && runs.find((r) => r.repoId === key.repoId && r.plan === undefined)) ?? runs[0]
   // No runs: an empty hash, so a removed run's hash leaves the URL.
   if (!run) return { run: undefined, view: 'pipeline', slice: undefined, hash: '' }
   const fix = run.fix !== undefined

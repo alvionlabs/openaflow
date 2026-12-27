@@ -2,9 +2,9 @@
 // Waiting tab, and the desktop shell's toasts and tray dot, all read it, so the two never disagree. Picks from the
 // model's rules only (the queue entries, waitingPrs, the reply panel), in the plan's order: blocked → merge → reply →
 // pending → info, the pending tier sorted by stops first (`stopsRun`), then by kind (entry-kind.ts).
-// An entry that doesn't stop the run wears the run's own status; an entry that joins no plan stays
-// listed but never takes a run's card (a repo row keeps a real stop as its card).
-// Hosted sessions (terminal-tab N1): a repo row with no open session gets the start card (the New session form);
+// An entry that doesn't stop the run wears the run's own status. An entry that joins no plan and names no listed one-off
+// run is for the whole repo: only the repo's own row lists it (`waitingEntries`), so it shows, and toasts, once.
+// Hosted sessions (terminal-tab N1): a repo row with no open session gets the start card (New session);
 // a row whose shown session waits for you gets the waiting card (Open terminal), ranked as a pending entry pod goes on
 // without, so it raises no toast and no urgent banner. Its session asking you something gives the same card, above all but a
 // BLOCKED. A run whose session stopped (`runTurn`) gets the stop card (Open terminal) when nothing else says how to go on,
@@ -18,7 +18,7 @@
 
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { fixPr, oneOffKind } from './fix-runs.ts'
+import { fixPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { isAppRun, rowSessions, sessionView, shownSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAutopilot, isHalted, reviewStillFails, stopsRun } from './pipeline.ts'
@@ -30,7 +30,7 @@ import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
-import { unsupportedCase, type RunSummary } from './runs.ts'
+import { listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -72,22 +72,30 @@ const plain = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** The entry names a one-off run (its `plan:`, or a `slice:` with no plan or sprint) that came from another terminal. */
-function isOfHiddenRun(repo: BoardRepo, e: QueueItem): boolean {
+/** The one-off run an entry names (its `plan:`, or a `slice:` with no plan or sprint). */
+function oneOffOf(e: QueueItem): string | undefined {
   const name = e.plan ?? (e.sprint === undefined ? e.slice : undefined)
-  return name !== undefined && oneOffKind(name) !== undefined && !isAppRun(repo, name)
+  return name !== undefined && oneOffKind(name) !== undefined ? name : undefined
 }
 
-/** The entries waiting on you for this run, in list order. A hidden run's never show: a plan's join it, a one-off run's name it. */
+/**
+ * The entries waiting on you for this row, in list order. A plan run has the ones that join its plan, and a one-off run
+ * the ones that name it. The repo's own row has the rest: the notes for the whole repo, and those of a one-off run that
+ * left the list. So each entry shows in one place. A run from another terminal shows nowhere, and neither do its entries.
+ */
 export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined): QueueItem[] {
   if (!repo || !selected || selected.repoId !== repo.id) return []
   const plans = repo.model.plans
-  // A fix run's name and a repo row name no plan, so only unjoined entries show for them.
-  const own = selected.fix === undefined ? (plans.find((p) => p.slug === selected.plan)?.queue ?? []) : []
+  if (selected.plan !== undefined && selected.fix === undefined) return (plans.find((p) => p.slug === selected.plan)?.queue ?? []).filter((e) => e.needsYou)
   // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
   const joined = new Set(plans.flatMap((p) => p.queue.map((e) => e.line)))
-  const unjoined = repo.model.queue.filter((e) => !joined.has(e.line) && !isOfHiddenRun(repo, e))
-  return [...own, ...unjoined].filter((e) => e.needsYou)
+  const listed = listedFixRuns(repo)
+  return repo.model.queue.filter((e) => {
+    if (!e.needsYou || joined.has(e.line)) return false
+    const name = oneOffOf(e)
+    if (selected.plan !== undefined) return name === selected.plan && listed.includes(name)
+    return name === undefined || (isAppRun(repo, name) && !listed.includes(name))
+  })
 }
 
 /** The rows of `waitingEntries`, one to one, so an entry and its row share an index. */
@@ -121,8 +129,8 @@ export function entryRows(repo: BoardRepo | undefined, selected: RunSummary | un
 /** A repo with no docs and no `.openaflow/`: New session offers the setup beside it (sprint default-workflow §9). */
 export const NO_WORKFLOW = "This repo has no workflow yet. Set it up to use the app's claude-pod."
 
-/** A set-up repo with no readable docs (a bare `.openaflow/`, or a workflow with no state yet): New session runs init. */
-export const NO_STATE = "This repo's workflow has no docs yet. Start a New session with `init` to create them."
+/** A set-up repo with no readable docs (a bare `.openaflow/`, or a workflow with no state yet): Map runs init. */
+export const NO_STATE = "This repo's workflow has no docs yet. Press New session and pick Map to create them."
 
 /** Why a run you know of can be missing from the list. */
 export const ONLY_APP_RUNS = 'Only runs started in OpenAFlow show here, not runs from another terminal.'
@@ -140,7 +148,7 @@ export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
       case 'newer-state':
         return `This repo's workflow docs are version ${version}; OpenAFlow reads version 2. Update OpenAFlow to read them.`
       case 'old-state':
-        return `This repo's workflow docs are version ${version}; OpenAFlow reads version 2. Start a New session with \`init\` to update them.`
+        return `This repo's workflow docs are version ${version}; OpenAFlow reads version 2. Press New session and pick Map to update them.`
       case 'old-pod':
         return `This repo's pod docs are version ${version}; OpenAFlow reads version 2. Update pod in this repo.`
       case 'no-workflow':
@@ -156,7 +164,7 @@ export type NextAction =
   | { kind: 'answer'; repoId: string; line: string }
   | { kind: 'merge'; repoId: string; number: number }
   | { kind: 'reply'; panel: ReplyPanelView }
-  /** The start card: the New session form for this repo. */
+  /** The start card: a link to the New session page for this repo. */
   | { kind: 'new-session'; repoId: string }
   /** The waiting, stop, trouble, and running cards: Open terminal, on the session `marker` that the card talks about. */
   | { kind: 'open-terminal'; marker: string }
@@ -196,7 +204,10 @@ export const PENDING_DETAIL = 'pod goes on with the value in use until you answe
 export const AT_WORK_DETAIL = 'Pod is at work on this run. Answer when you can.'
 
 export const START_TITLE = 'No active plan'
-export const START_DETAIL = `${ONLY_APP_RUNS} Pick what to start, then describe it.`
+export const START_DETAIL = ONLY_APP_RUNS
+/** The start card on the page of a repo that has runs: "No active plan" would be false there. */
+export const MORE_TITLE = 'Start more work in this repo'
+export const MORE_DETAIL = 'Its runs are in the sidebar.'
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
 export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
@@ -219,7 +230,7 @@ const resumeThenType = (word: string) => `Resume it in the Terminal tab, then ty
 const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot' : 'code'} ${plan.slug}`
 /** Resume doesn't work: a plan goes on in a new session, because pod reads its place from the docs. */
 const cannotResume = (plan: PlanModel | undefined) =>
-  `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, start a New session with \`${planCommand(plan)}\`.` : ''}`
+  `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, press New session, pick Just talk, and enter \`${planCommand(plan)}\`.` : ''}`
 
 /** A run's reply when its terminal has stopped and Resume doesn't work. */
 export const hostedStopped = (plan: PlanModel | undefined): string => `This run's terminal has stopped. ${cannotResume(plan)}`
@@ -445,7 +456,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
 }
 
 /**
- * A repo New session can open in (the start card and the ⋯ menu): one the app reads. A repo without `.openaflow/` gets
+ * A repo a session can start in (the start card and the New session page): one the app reads. A repo without `.openaflow/` gets
  * it with docs or not (sprint default-workflow §9). A set-up repo does too, with no readable docs or older ones: init
  * writes or updates them, and the session loads the app's own workflow. Not one whose docs are newer than the app
  * reads: the app's pod is older than them.
@@ -478,14 +489,17 @@ const runningCard = (s: HostedSession, run: RunSummary): NextStepItem => {
 }
 
 /** An unsupported repo's start card keeps its empty message (the set-up line, or the docs version) as the detail. */
-const startCard = (run: RunSummary, repo: BoardRepo): NextStepItem => ({
-  key: 'new-session',
-  tier: 'nothing',
-  status: runStatus(run),
-  title: START_TITLE,
-  detail: run.state === 'unsupported' ? emptyMessage(run, repo) : START_DETAIL,
-  action: { kind: 'new-session', repoId: repo.id },
-})
+function startCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem {
+  const more = listRuns({ generatedAt: now, gh: 'ok', repos: [repo] }, now).some((r) => r.plan !== undefined)
+  return {
+    key: 'new-session',
+    tier: 'nothing',
+    status: runStatus(run),
+    title: more ? MORE_TITLE : START_TITLE,
+    detail: run.state === 'unsupported' ? emptyMessage(run, repo) : more ? MORE_DETAIL : START_DETAIL,
+    action: { kind: 'new-session', repoId: repo.id },
+  }
+}
 
 function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
   const status = runStatus(run)
@@ -511,9 +525,8 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
     return p ? holdsRun(repo, p, e, now) : stopsRun(e)
   })
   const items: NextStepItem[] = entries.map((e, i) => entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run))
-  // An entry that joins no plan never heads a run; a repo row, with nowhere else to show it, keeps a real stop.
-  const repoRow = run.plan === undefined
-  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || (repoRow && stops[i])) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
+  // On a repo row or a one-off run, whose entries join no plan, only a real stop heads the card.
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
   const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
   items.push(...prs.map((pr) => prItem(pr, repo, plan, run)))
@@ -548,7 +561,7 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   // A repo New session can open in: its live session gets the running card, as a start would.
   const readable = run.state !== 'error' && canOpenNewSession(repo)
   if (shown && readable && run.plan === undefined && (view === 'starting' || view === 'live')) return { card: runningCard(shown, run), rest: sorted }
-  return { card: done(canStart(run, repo, shown) ? startCard(run, repo) : nothingCard(run, repo)), rest: sorted }
+  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo)), rest: sorted }
 }
 
 /** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */

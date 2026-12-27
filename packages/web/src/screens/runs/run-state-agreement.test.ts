@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFixPipeline, buildFlow, buildPipeline, buildRepoModel, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildFlow, buildPipeline, buildRepoModel, listRows, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
@@ -278,18 +278,26 @@ describe('the views agree on what stops a run', () => {
 })
 
 describe('an untagged entry', () => {
-  it('changes no state and no headline, and stays listed', () => {
-    const v = views(repoOf([UNTAGGED_NOW]))
+  /** What the repo's own page lists. */
+  const onRepoPage = (repo: BoardRepo) => {
+    const row = listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.plan === undefined)!
+    const s = nextSteps(row, repo, NOW)!
+    return [s.card, ...s.rest].flatMap((i) => (i.entry ? [[i.entry.line, i.action.kind]] : []))
+  }
+
+  it('changes no state and no headline of a run, and stays answerable on the page of its repo', () => {
+    const repo = repoOf([UNTAGGED_NOW])
+    const v = views(repo)
     expect(v).toMatchObject(IDLE)
     expect(v.title).toBe('Nothing to do')
-    expect(v.steps.rest.map((i) => i.entry?.line)).toEqual([UNTAGGED_NOW.trim()])
-    expect(v.steps.rest[0]!.action.kind).toBe('answer')
+    expect(v.steps.rest).toEqual([])
+    expect(onRepoPage(repo)).toEqual([[UNTAGGED_NOW.trim(), 'answer']])
   })
 
   it('never takes the card from a tagged decision', () => {
     const v = views(repoOf([UNTAGGED_NOW, DECISION]))
     expect(v.title).toBe('the accent colour. Value in use: white.')
-    expect(v.steps.rest.map((i) => i.entry?.line)).toEqual([UNTAGGED_NOW.trim()])
+    expect(v.steps.rest).toEqual([])
   })
 
   it('raises no urgent banner', () => {
@@ -303,13 +311,13 @@ describe('an untagged entry', () => {
 
   const LOOSE_BLOCKED = entry('BLOCKED', 'orchestrator → human', '', 'gate 1 (blocked-concern): something is stuck.')
 
-  it('a BLOCKED with no plan is only listed on a plan run, and its views keep reading the run', () => {
-    const line = LOOSE_BLOCKED
-    const v = views(repoOf([line], { agents: [engineer()] }))
+  it("a BLOCKED with no plan leaves a run's views alone, and heads the page of its repo", () => {
+    const repo = repoOf([LOOSE_BLOCKED], { agents: [engineer()] })
+    const v = views(repo)
     expect(v).toMatchObject(RUNNING)
     expect(v.title).toBe('Nothing to do')
-    expect(v.steps.rest.map((i) => i.entry?.line)).toEqual([line.trim()])
-    expect(v.steps.rest[0]!.action.kind).toBe('answer')
+    expect(v.steps.rest).toEqual([])
+    expect(onRepoPage(repo)).toEqual([[LOOSE_BLOCKED.trim(), 'answer']])
   })
 
   const DONE: Row[] = [[1, 'P1', '#70', 'merged']]
@@ -324,7 +332,7 @@ describe('an untagged entry', () => {
     expect(nextSteps(row, repo, NOW)!.card.entry?.line).toBe(LOOSE_BLOCKED.trim())
   })
 
-  it('a note with no plan raises no banner from a repo row, nor a BLOCKED with none from a plan run', () => {
+  it('for the whole repo, a note raises no banner, and a BLOCKED raises one that opens the repo, also when it has runs', () => {
     const { repo } = repoRow(UNTAGGED_NOW)
     const selected: BoardRepo = { ...repoOf([]), id: 'o', name: 'o', path: '/o' }
     const board = { generatedAt: NOW, gh: 'ok' as const, repos: [selected, repo] }
@@ -332,8 +340,12 @@ describe('an untagged entry', () => {
     expect(elsewhere(runs, board, runs.find((r) => r.repoId === 'o'), NOW)).toBeUndefined()
     const plan = repoOf([LOOSE_BLOCKED])
     const board2 = { generatedAt: NOW, gh: 'ok' as const, repos: [selected, plan] }
-    const runs2 = listRuns(board2, NOW)
-    expect(elsewhere(runs2, board2, runs2.find((r) => r.repoId === 'o'), NOW)).toBeUndefined()
+    const rows = listRows(board2, NOW)
+    const loose = { item: { tier: 'blocked', entry: { line: LOOSE_BLOCKED.trim() } }, name: 'r', href: '#/r', more: 0 }
+    expect(elsewhere(rows, board2, rows.find((r) => r.repoId === 'o' && r.plan !== undefined), NOW)).toMatchObject(loose)
+    // Also from a run of the same repo, and never from the repo's own page.
+    expect(elsewhere(rows, board2, rows.find((r) => r.repoId === 'r' && r.plan !== undefined), NOW)).toMatchObject(loose)
+    expect(elsewhere(rows, board2, rows.find((r) => r.repoId === 'r' && r.plan === undefined), NOW)).toBeUndefined()
   })
 })
 

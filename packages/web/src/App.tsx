@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildFixPipeline, listRuns, type Board, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, listRows, type Board, type RunSummary } from '@openaflow/model'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { openBoardStream } from './board-client.ts'
 import type { StreamState } from './board-stream.ts'
@@ -49,7 +49,7 @@ type BoardViewProps = { board: Board | undefined; stream: StreamState; now: numb
 
 /** Everything computed from the Board, inside the error boundary so a throw here can't unmount the stream. */
 function BoardView({ board, stream, now, hash, setHash, linkEpoch }: BoardViewProps) {
-  const runs = useMemo(() => (board ? listRuns(board, now) : []), [board, now])
+  const runs = useMemo(() => (board ? listRows(board, now) : []), [board, now])
   const slicesOf = (run: RunSummary) =>
     run.plan === undefined ? [] : boardSlices(board?.repos.find((r) => r.id === run.repoId), run.plan, now)
   const agentsOf = (run: RunSummary) => {

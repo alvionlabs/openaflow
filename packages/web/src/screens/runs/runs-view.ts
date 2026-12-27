@@ -35,8 +35,8 @@ const RUN_CHIPS: Record<Exclude<RunState, 'unsupported'>, Chip> = {
 
 /** An unsupported run's chip names the fix its card gives (`emptyMessage`): never `update pod` for a set-up repo. */
 const UNSUPPORTED_LABELS: Record<Unsupported, string> = {
-  'no-state': 'needs init',
-  'old-state': 'needs init',
+  'no-state': 'needs map',
+  'old-state': 'needs map',
   'newer-state': 'update app',
   'old-pod': 'update pod',
   'no-workflow': 'set up',

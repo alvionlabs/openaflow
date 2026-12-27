@@ -37,7 +37,7 @@ On each Board update (server-sent events), `RunsScreen` calls `elsewhere(runs, b
 
 1. For every listed run, it reads only `nextSteps(run, repo, now).card`, never `rest`. A run whose repo is missing is skipped.
 2. Rank by tier: `blocked` 4, `merge` 3, `reply` 2, `pending` 1, `nothing` 0.
-3. Another run's card can raise a banner if its tier is `blocked`, `merge` or `reply`, or `pending` and it stops its run (`stopsRun`), of any kind. An entry with no plan heads only a repo row's card: from there a BLOCKED raises a banner, a gate doesn't.
+3. Another run's card can raise a banner if its tier is `blocked`, `merge` or `reply`, or `pending` and it stops its run (`stopsRun`), of any kind. An entry for the whole repo heads only the card of the repo's own page: from there a `BLOCKED` raises a banner, also when the repo has runs. Its link reads "Open repo".
 4. It must rank strictly higher than the selected card. A selected entry pod goes on without ranks 0, like `nothing`.
 5. Winner: the highest rank. In `blocked` and `pending`, the oldest entry date wins (an undated entry loses). Then the earlier run in the sidebar wins.
 6. `more` counts the other outranking items. A run is matched by `repoId` plus item `key`, so an item counts once.
@@ -104,3 +104,4 @@ flowchart TD
 - 2026-12-19 · shadcn-base L1 · changed: the banner uses the stock shadcn colors, and the run's place is in normal text, not muted, to stay at 4.5:1 on the tint. The tests that read its CSS are gone.
 - 2026-12-21 · shadcn-layouts (sprint layouts-run-screen) · changed: the banner is Tailwind classes, and `urgent-banner.css` is gone. The width switches are 576 px with no count (was 520), 672 px with a count (was 620), and 768 px for the repo name with a count (was 760). · [report](../reports/shadcn-layouts.html)
 - 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · the old color names and the layer `old` are gone. The banner looks and works the same. · [report](../reports/shadcn-layouts.html)
+- 2026-12-26 · task sidebar-new-session · changed: a `BLOCKED` for the whole repo raises a banner also when the repo has runs, once, and opens the repo's own page. Before, it raised one only from a repo with no run.

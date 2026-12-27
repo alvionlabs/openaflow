@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildRepoModel, hashFor, listRuns, nextStepItems, type AgentRun, type AutoToggleView, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
+import { buildRepoModel, listRuns, nextStepItems, type AgentRun, type AutoToggleView, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
 import { loadFixture, withAppSession, withAppRuns } from '@openaflow/model/testing'
 import { attentionItems } from './attention.ts'
 
@@ -86,6 +86,15 @@ describe('attention items', () => {
     expect(ids(withAppSession(hidden, FIX))).toEqual([`chess\nentry:${taskStop}`])
   })
 
+  test('a stop for the whole repo is one item, that opens the repo, however many runs there are', () => {
+    const repo = chess([manual, onlyQueue(UNJOINED, BLOCKED)], { claims: [fixClaim], agents: [fixEngineer] })
+    expect(listRuns(boardOf([repo]), NOW).map((r) => r.plan).sort()).toEqual([FIX, PLAN])
+    expect(items(repo)).toMatchObject([
+      { id: `chess\nentry:${BLOCKED}`, hash: `#/chess/${PLAN}` },
+      { id: `chess\nentry:${UNJOINED}`, tier: 'blocked', run: 'chess-web', hash: '#/chess' },
+    ])
+  })
+
   test('items come from the card and the rest', () => {
     const repo = chess([manual, pushed(78), onlyQueue(BLOCKED)], { prs: [gh(78, 'open')] })
     expect(ids(repo)).toEqual([`chess\nentry:${BLOCKED}`, 'chess\npr:78'])
@@ -115,12 +124,6 @@ describe('attention items', () => {
     const a = chess([manual, onlyQueue(BLOCKED)])
     const b = chess([manual, onlyQueue(BLOCKED)], { id: 'chess-2', name: 'chess-web-2', path: '/d' })
     expect(ids(a, b)).toEqual([`chess\nentry:${BLOCKED}`, `chess-2\nentry:${BLOCKED}`])
-
-    // A fix run and the plan run both list an entry that joins no plan: one item, and the first run in list order opens.
-    const board = boardOf([chess([manual, onlyQueue(UNJOINED)], { claims: [fixClaim], agents: [fixEngineer, fixReviewer] })])
-    const runs = listRuns(board, NOW)
-    expect(runs.map((r) => r.plan).sort()).toEqual([FIX, PLAN].sort())
-    expect(attentionItems(board, NOW)).toMatchObject([{ id: `chess\nentry:${UNJOINED}`, hash: hashFor(runs[0]!) }])
   })
 
   test('what Auto-continue leaves to you', () => {

@@ -19,6 +19,8 @@ flowchart TD
 ```
 
 - **Which runs** (`isRun`, `isAppRun`): a plan not finished or a claimed `task-<slug>` or `fix-<slug>`, and only if a record in `repo.hosted`, in any state, named it or holds the session of one of its agents. A session names a plan by a `/pod:code`, `/pod:autopilot`, or `/pod:sprint` prompt, or by a `Write` or `Edit` of its plan doc. Dismiss removes the record, so the run leaves. A repo with no app run shows one row whose card says so.
+- **A repo's own page** (`listRows`, `#/<repoId>`): each repo has one row with no plan, also when it has runs. Its page holds the session that joins no run, and the notes for the whole repo. `listRuns` gives only the runs.
+- **Each note shows in one place** (`waitingEntries`): a plan run has the entries that join its plan, a one-off run the ones that name it, and the repo's own row all the others. So a run's Waiting tab, its count, and its card are about that run only.
 - **One session, one run** (`joinedRun`): the run it touched last.
 - **A session's turn** (`turnNow`): `asks` while a question, permission request, or plan approval is open. `stopped` at once after an API error, an interrupt, a closed session, or a start with no prompt. After a normal `Stop` with no background task and no wake-up left, `stopped` once 60 s pass with no hook line and no agent write (`STOP_LISTS_PROVED` is `false`).
 - **The run's turn** (`runTurn`): over its open sessions, any working, else any asking, else any stopped. No open one → stopped, `session-ended`. No turn data → the run reads by its docs and agents alone.
@@ -190,3 +192,4 @@ flowchart TD
 - 2026-12-25 · task run-flow-canvas · changed: the canvas is 400 px high for every run, not as high as its flow, and a handle on its bottom edge resizes it from 300 to 600 px. The height is kept per browser. · [decision](../decisions.md#2026-12-24--the-run-flow-is-a-canvas-with-react-flow-human)
 - 2026-12-26 · task gh-forced-color · fixed: with `CLICOLOR_FORCE=1` in your environment, `gh` colored its JSON and the app read no PR states.
 - 2026-12-26 · run-from-board · only runs from sessions started in OpenAFlow show; the session's turn says working, asks, or stopped; only `BLOCKED` and plan complete stop a run; numbered gates and word rules removed · [report](../reports/run-from-board.html)
+- 2026-12-26 · task sidebar-new-session · changed: notes for the whole repo left the runs and moved to the repo's own page, which every repo has. The hash of a run that left the list opens its repo's page, not a run of another repo.

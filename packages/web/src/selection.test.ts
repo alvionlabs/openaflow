@@ -24,8 +24,10 @@ describe('selected run', () => {
     }
   })
 
-  it('a repo hash with a plan does not pick that repo’s plan-less run', () => {
-    expect(resolveSelection(runs, '#/e--projects-b/alpha').run).toBe(runs[0])
+  it('the hash of a run that left the list opens the page of its repo, not a run of another one', () => {
+    expect(resolveSelection(runs, '#/e--projects-b/alpha')).toMatchObject({ run: runs[2], view: 'pipeline', hash: '#/e--projects-b' })
+    // Where a removal planned another run, that one wins.
+    expect(resolveSelection(runs, '#/e--projects-b/alpha', undefined, undefined, '#/e--projects-a/beta').run).toBe(runs[1])
   })
 
   it('no runs gives none, and an empty hash, so a removed run hash leaves the URL', () => {
@@ -99,7 +101,7 @@ describe('routes', () => {
   it('a plan-less run never gets the board view', () => {
     expect(hashFor(runs[2]!, 'board', 'L1')).toBe('#/e--projects-b')
     // `#/e--projects-b/board` names plan "board", which repo b doesn't have.
-    expect(resolveSelection(runs, '#/e--projects-b/board').run).toBe(runs[0])
+    expect(resolveSelection(runs, '#/e--projects-b/board').run).toBe(runs[2])
     expect(resolveSelection(runs, '#/e--projects-b/board').view).toBe('pipeline')
   })
 

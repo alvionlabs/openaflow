@@ -173,10 +173,10 @@ describe('empty messages', () => {
     }
   })
 
-  it('a set-up repo with no readable docs names init, never Update pod', () => {
+  it('a set-up repo with no readable docs names Map, never Update pod', () => {
     const unsupported = run({ state: 'unsupported', where: 'update pod' })
     // A bare .openaflow/, only workflow.json (state not committed), or an empty state folder: the app ships the
-    // workflow, so New session with init writes the docs.
+    // workflow, so Map writes the docs.
     const setUps: Record<string, string>[] = [
       { '.openaflow/': '' },
       { '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/workflow.json': '{"source":"claude-pod","version":"0.11.10"}' },
@@ -186,11 +186,11 @@ describe('empty messages', () => {
       const message = emptyMessage(unsupported, { ...repoWith(undefined), model: buildRepoModel(files) })
       expect(message, JSON.stringify(files)).toBe(NO_STATE)
     }
-    expect(NO_STATE).toBe("This repo's workflow has no docs yet. Start a New session with `init` to create them.")
+    expect(NO_STATE).toBe("This repo's workflow has no docs yet. Press New session and pick Map to create them.")
     // A set-up repo with an old docs version: init updates them.
     const old = buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/state/README.md': '# pod docs\n\npod docs: 1\n' })
     expect(emptyMessage(unsupported, { ...repoWith(undefined), model: old })).toBe(
-      "This repo's workflow docs are version 1; OpenAFlow reads version 2. Start a New session with `init` to update them.",
+      "This repo's workflow docs are version 1; OpenAFlow reads version 2. Press New session and pick Map to update them.",
     )
     // A newer version than the app reads: the app's init is older than the docs, so update the app, never run init.
     const newer = buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/state/README.md': '# pod docs\n\npod docs: 3\n' })
@@ -203,11 +203,11 @@ describe('empty messages', () => {
     const setUp = { '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' }
     const state = (readme: string) => withFiles({ ...setUp, '.openaflow/workflows/claude-pod/state/README.md': readme })
     const cases: [string, BoardRepo, string, RegExp][] = [
-      // A set-up repo: the card says init, or a newer app for newer docs. Never `update pod`.
-      ['bare .openaflow/', withFiles({ '.openaflow/': '' }), 'needs init', /`init` to create/],
-      ['workflow.json only', withFiles({ ...setUp, '.openaflow/workflows/claude-pod/workflow.json': '{"source":"claude-pod","version":"0.11.10"}' }), 'needs init', /`init` to create/],
-      ['state with no version', state('# pod docs\n'), 'needs init', /`init` to create/],
-      ['older docs', state('# pod docs\n\npod docs: 1\n'), 'needs init', /`init` to update/],
+      // A set-up repo: the card says Map, or a newer app for newer docs. Never `update pod`.
+      ['bare .openaflow/', withFiles({ '.openaflow/': '' }), 'needs map', /pick Map to create/],
+      ['workflow.json only', withFiles({ ...setUp, '.openaflow/workflows/claude-pod/workflow.json': '{"source":"claude-pod","version":"0.11.10"}' }), 'needs map', /pick Map to create/],
+      ['state with no version', state('# pod docs\n'), 'needs map', /pick Map to create/],
+      ['older docs', state('# pod docs\n\npod docs: 1\n'), 'needs map', /pick Map to update/],
       ['newer docs', state('# pod docs\n\npod docs: 3\n'), 'update app', /Update OpenAFlow/],
       // No .openaflow/: no docs is the set-up line; pod-docs of another version still say Update pod.
       ['no docs', repoWith(undefined), 'set up', /no workflow yet\. Set it up/],
@@ -226,8 +226,8 @@ describe('empty messages', () => {
     const bare = withFiles({ '.openaflow/': '' })
     const listed = listRuns({ generatedAt: 0, gh: 'ok', repos: [bare] }, 0)
     const html = renderToStaticMarkup(createElement(RunsList, { runs: listed, selected: undefined, repos: [bare] }))
-    expect(statusesIn(html)).toEqual([{ word: 'needs init', tone: 's-you' }])
-    expect(html).toContain('aria-label="chess-web needs init"')
+    expect(statusesIn(html)).toEqual([{ word: 'needs map', tone: 's-you' }])
+    expect(html).toContain('aria-label="chess-web needs map"')
     // A run with no reason (its repo not read yet): today's chip and card.
     expect(runChip('unsupported')).toEqual({ cls: 's-you', label: 'update pod' })
     expect(emptyMessage(run({ state: 'unsupported' }))).toMatch(/Update pod in this repo/)

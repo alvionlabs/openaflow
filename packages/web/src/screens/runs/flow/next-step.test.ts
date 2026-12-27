@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
+import { MORE_DETAIL, MORE_TITLE } from '@openaflow/model'
 import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
@@ -263,18 +264,18 @@ describe('next step', () => {
     expect(oldRun.state).toBe('unsupported')
     // Without .openaflow/ it is the start card (setup start card), and the empty message is its detail.
     expect(nextSteps(oldRun, old, NOW)?.card.detail).toBe(emptyMessage(oldRun, old))
-    // A set-up repo with no readable docs (a bare .openaflow/): the start card too, so init can run; its detail names init.
+    // A set-up repo with no readable docs (a bare .openaflow/): the start card too, so Map can run; its detail names it.
     const bare: BoardRepo = { ...chess([], { hosted: [] }), model: buildRepoModel({ '.openaflow/': '' }) }
     const bareRun = runs(bare)[0]!
     expect(bareRun.state).toBe('unsupported')
     expect(nextSteps(bareRun, bare, NOW)?.card).toMatchObject({ key: 'new-session', title: 'No active plan', detail: emptyMessage(bareRun, bare), action: { kind: 'new-session', repoId: 'chess' } })
-    expect(emptyMessage(bareRun, bare)).toMatch(/init/)
+    expect(emptyMessage(bareRun, bare)).toBe(NO_STATE)
     // An error stays the nothing card, set up or not.
     const gone: BoardRepo = { ...bare, error: 'folder not found' }
     expect(nextSteps(runs(gone)[0]!, gone, NOW)?.card).toMatchObject({ key: 'nothing', action: { kind: 'none' } })
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     // A plan-less row is the place to start a session: the start card (N1), still calm.
-    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: 'No active plan', detail: START_DETAIL })
+    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: MORE_TITLE, detail: MORE_DETAIL })
 
     // No run, no repo, or another repo's run: nothing at all.
     expect(nextSteps(undefined, chess(), NOW)).toBeUndefined()
@@ -361,9 +362,9 @@ describe('next step', () => {
     const rev = engineer({ id: 'f2', plan: undefined, sprint: undefined, slice: undefined, type: 'pod:reviewer', kind: 'fix', branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
     const repo = chess([addQueue(UNJOINED)], { claims: [claim], agents: [eng, rev], prs: [gh(36, 'open', { branch: name })] })
 
-    // The fix run: its own PR and reply, and only the entries that join no plan.
+    // The fix run: its own PR and reply, and nothing for the whole repo.
     const fix = steps(repo, name)
-    expect(order(fix)).toEqual(['merge pr:36', `reply reply:${name}`, `pending ${entryKey(UNJOINED)}`])
+    expect(order(fix)).toEqual(['merge pr:36', `reply reply:${name}`])
     expect(fix.card).toMatchObject({ title: 'Merge PR #36', detail: 'The fix PR is reviewed and waits for you.', action: { kind: 'merge', repoId: 'chess', number: 36 } })
 
     // A /pod:task run: the same items, its PR named a task PR.
@@ -374,7 +375,7 @@ describe('next step', () => {
       prs: [gh(36, 'open', { branch: tname })],
     })
     const tsteps = steps(task, tname)
-    expect(order(tsteps)).toEqual(['merge pr:36', `reply reply:${tname}`, `pending ${entryKey(UNJOINED)}`])
+    expect(order(tsteps)).toEqual(['merge pr:36', `reply reply:${tname}`])
     expect(tsteps.card).toMatchObject({ title: 'Merge PR #36', detail: 'The task PR is reviewed and waits for you.', action: { kind: 'merge', repoId: 'chess', number: 36 } })
     // A /pod:task --no-review PR: no reviewer ran, so the card says the review was skipped.
     const noReview = chess([], {
@@ -398,7 +399,7 @@ describe('next step', () => {
     expect(steps(tmerged, tname).card).toMatchObject({ tier: 'reply', title: 'Send continue', detail: 'PR #36 merged.' })
 
     // The plan run never gets the fix PR, nor the fix's reply.
-    expect(order(steps(repo))).toEqual([`pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`, `pending ${entryKey(UNJOINED)}`])
+    expect(order(steps(repo))).toEqual([`pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`])
 
     // A repo row: only the entries that join no plan; no PR, no reply.
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
@@ -765,7 +766,7 @@ describe('hosted sessions', () => {
   })
 
   it('stopped hosted reply', () => {
-    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, start a New session with \`/pod:code ${PLAN}\`.`
+    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, press New session, pick Just talk, and enter \`/pod:code ${PLAN}\`.`
     for (const over of [{ state: 'ended' as const, exitCode: 0 }, { state: 'stopped' as const, stopReason: 'app closed' as const }, { state: 'stopped' as const, stopReason: 'terminals restarted' as const }]) {
       const card = steps(merged([held(over)])).card
       expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)

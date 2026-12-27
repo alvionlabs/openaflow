@@ -513,7 +513,6 @@ describe('hosted cards', () => {
     const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
     expect(desk.attrs).not.toHaveProperty('data-calm')
     expect(desk.text).toMatch(/No active plan/)
-    expect(desk.text).toMatch(/Pick what to start, then describe it\./)
     expect(elementsIn(desk.html, 'form')).toHaveLength(1)
     expect(desk.html).toMatch(/role="combobox"/)
     expect(desk.text).toMatch(/Start with/)

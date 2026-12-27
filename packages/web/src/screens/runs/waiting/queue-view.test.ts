@@ -46,12 +46,11 @@ const trim = (line: string) => line.trim()
 
 describe('waiting on you', () => {
   it('which entries wait on you', () => {
-    // The plan's own entries first, in queue order, then the repo's entries that join no plan.
-    expect(waitingRows(repo(), run()).map((r) => r.line)).toEqual([ALPHA_PENDING, ALPHA_ANSWERED, UNJOINED_NOTE, UNJOINED_BLOCKED].map(trim))
-    // Another plan gets its own entries and the same unjoined ones.
-    expect(waitingRows(repo(), run({ plan: 'beta' })).map((r) => r.line)).toEqual([BETA_PENDING, UNJOINED_NOTE, UNJOINED_BLOCKED].map(trim))
-    // A fix run and a repo row join no plan, so only the unjoined entries show.
-    expect(waitingRows(repo(), run({ plan: 'fix-x', fix: 'x' })).map((r) => r.line)).toEqual([UNJOINED_NOTE, UNJOINED_BLOCKED].map(trim))
+    // A plan has its own entries, in queue order. No entry names the fix run.
+    expect(waitingRows(repo(), run()).map((r) => r.line)).toEqual([ALPHA_PENDING, ALPHA_ANSWERED].map(trim))
+    expect(waitingRows(repo(), run({ plan: 'beta' })).map((r) => r.line)).toEqual([BETA_PENDING].map(trim))
+    expect(waitingRows(repo(), run({ plan: 'fix-x', fix: 'x' }))).toEqual([])
+    // The repo's own row has the entries that join no plan.
     expect(waitingRows(repo(), run({ plan: undefined, state: 'idle' })).map((r) => r.line)).toEqual([UNJOINED_NOTE, UNJOINED_BLOCKED].map(trim))
     // Nothing selected, no repo, or an empty queue: no rows.
     expect(waitingRows(undefined, run())).toEqual([])
@@ -60,7 +59,7 @@ describe('waiting on you', () => {
   })
 
   it('rows and their answer state', () => {
-    const rows = waitingRows(repo(), run())
+    const rows = [...waitingRows(repo(), run()), ...waitingRows(repo(), run({ plan: undefined, state: 'idle' }))]
     const [pending, answered, note, blocked] = rows
     expect(pending).toMatchObject({
       chip: { cls: 's-you', label: 'PENDING' },
