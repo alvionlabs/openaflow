@@ -2,9 +2,9 @@
 // where it is and what state it's in, newest activity first.
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { Board, BoardRepo, PrStatus } from './board.ts'
+import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { fixPr, fixRunAgents, fixRuns } from './fix-runs.ts'
-import { rowSessions, sessionView, shownSession, type SessionView } from './hosted.ts'
+import { rowSessions, runSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
 import { handBackPr, isDrafting, isPlanAgent, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
@@ -20,6 +20,14 @@ export type RunSummary = {
   /** Set on a one-off run (/pod:task, or /pod:fix on older pod): its slug. `oneOffKind(plan)` gives which. */
   fix?: string
   title?: string
+  /** Set on a saved run (`BoardRepo.saved`): its id. With no `plan`, the run has no plan yet. With neither, the row is the repo's own page. */
+  id?: string
+  /** The saved name, when the run has one. `runName` gives the name to show. */
+  name?: string
+  /** Who gave `name`. `text`: the user's text, until Claude's title or a rename takes its place. */
+  nameFrom?: SavedRun['nameFrom']
+  /** The ids of the runs that were folded into this one. Never empty. */
+  was?: string[]
   where: string
   state: RunState
   portBase?: number
@@ -43,11 +51,14 @@ export function unsupportedCase(repo: Pick<BoardRepo, 'model'>): Unsupported {
   return version === undefined ? 'no-workflow' : 'old-pod'
 }
 
+/** The row is the repo's own page, and no run. */
+export const isRepoRow = (r: Pick<RunSummary, 'plan' | 'id'>): boolean => r.plan === undefined && r.id === undefined
+
 const ACTIVE = new Set<RunState>(['blocked', 'needs-you', 'running'])
 
 /**
- * Every run on the board, newest activity first (`runActivity`), then repo name, then plan slug. A row with
- * no activity comes last. State doesn't order it, and `now` never does: one Board gives one order.
+ * Every run on the board, newest activity first (`runActivity`), then repo name, then plan slug. A saved run
+ * with no plan yet is a run too. A row with no activity comes last. State doesn't order it, and `now` never does: one Board gives one order.
  */
 export function listRuns(board: Board, now: number): RunSummary[] {
   const rows = board.repos.flatMap((repo) => repoRuns(repo, now).map((run) => ({ run, at: runActivity(repo, run) })))
@@ -56,11 +67,11 @@ export function listRuns(board: Board, now: number): RunSummary[] {
 
 /**
  * Every row the page can open: the runs in `listRuns`' order, then each repo that has no row of its own there yet. So a
- * repo's own page (no `plan`) is there once, whether the repo has runs or not. It holds the notes for the whole repo.
+ * repo's own page (`isRepoRow`) is there once, whether the repo has runs or not. It holds the notes for the whole repo.
  */
 export function listRows(board: Board, now: number): RunSummary[] {
   const runs = listRuns(board, now)
-  const own = new Set(runs.filter((r) => r.plan === undefined).map((r) => r.repoId))
+  const own = new Set(runs.filter(isRepoRow).map((r) => r.repoId))
   return [...runs, ...board.repos.filter((repo) => !own.has(repo.id)).map((repo) => repoRow(repo, now))]
 }
 
@@ -73,26 +84,54 @@ function repoRow(repo: BoardRepo, now: number): RunSummary {
   if (repo.error !== undefined) return { ...base, where: repo.error || 'cannot read repo', state: 'error' }
   if (!repo.model.docs.supported) return { ...base, where: 'update pod', state: 'unsupported', unsupported: unsupportedCase(repo) }
   const unjoined = shownSession(rowSessions(repo, undefined, now))
-  return unjoined ? { ...base, ...SESSION_ROW[sessionView(unjoined, now)] } : { ...base, where: 'no active plan', state: 'idle' }
+  return unjoined ? { ...base, ...sessionRow(unjoined, now) } : { ...base, where: 'no active plan', state: 'idle' }
 }
 
 function repoRuns(repo: BoardRepo, now: number): RunSummary[] {
-  if (repo.error !== undefined || !repo.model.docs.supported) return [repoRow(repo, now)]
+  const planless = planlessRuns(repo, now)
+  if (repo.error !== undefined || !repo.model.docs.supported) return [repoRow(repo, now), ...planless]
   const base = { repoId: repo.id, repo: repo.name }
   const runs = repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => planRun(repo, p, now))
   runs.push(...fixRuns(repo, now).map((f) => ({ ...base, ...f })))
-  const raised = runs.map((run) => raiseForWaiting(repo, run, now))
+  const raised = [...runs.map((run) => withSaved(repo, raiseForWaiting(repo, run, now))), ...planless]
   if (raised.length === 0 || rowSessions(repo, undefined, now).length > 0) raised.push(repoRow(repo, now))
   return raised
 }
 
-/** The repo row of a session that joins no run, by its shown session's view (terminal-tab §4). */
-const SESSION_ROW: Record<SessionView, Pick<RunSummary, 'where' | 'state'>> = {
-  starting: { where: 'session · no plan yet', state: 'running' },
-  live: { where: 'session · no plan yet', state: 'running' },
-  waiting: { where: 'session · waiting for you', state: 'needs-you' },
-  ended: { where: 'session ended', state: 'idle' },
-  stopped: { where: 'session stopped', state: 'idle' },
+const SESSION_WHERE: Record<SessionView, string> = {
+  starting: 'session · no plan yet',
+  live: 'session · no plan yet',
+  waiting: 'session · waiting for you',
+  ended: 'session ended',
+  stopped: 'session stopped',
+}
+
+/** What a row with no plan says of its shown session (terminal-tab §4). */
+const sessionRow = (s: HostedSession, now: number): Pick<RunSummary, 'where' | 'state'> => ({ where: SESSION_WHERE[sessionView(s, now)], state: sessionState(s, now) })
+
+const savedFields = ({ id, name, nameFrom, was }: SavedRun): Pick<RunSummary, 'id' | 'name' | 'nameFrom' | 'was'> => ({
+  id,
+  ...(name ? { name } : {}),
+  ...(name && nameFrom ? { nameFrom } : {}),
+  ...(was && was.length > 0 ? { was } : {}),
+})
+
+/** A listed run with the fields of the saved run that has it as its `ref`. */
+function withSaved(repo: BoardRepo, run: RunSummary): RunSummary {
+  const saved = repo.saved?.find((r) => r.ref === run.plan)
+  return saved ? { ...run, ...savedFields(saved) } : run
+}
+
+/** The saved runs with no plan yet, each while the repo has the record of one of its sessions, also in a repo whose docs can't be read. */
+function planlessRuns(repo: BoardRepo, now: number): RunSummary[] {
+  const kept = new Set(repo.hosted?.map((s) => s.marker))
+  const runs = (repo.saved ?? []).filter((r) => r.ref === undefined && r.sessions.some((marker) => kept.has(marker)))
+  return runs.map((saved) => {
+    const shown = shownSession(runSessions(repo, { id: saved.id }, now))
+    // None of its own: another run has it now, and the state with it.
+    const row = shown ? sessionRow(shown, now) : { where: 'no plan yet', state: 'idle' as const }
+    return { repoId: repo.id, repo: repo.name, ...savedFields(saved), ...row }
+  })
 }
 
 /** A run whose shown hosted session waits for you needs you, unless it is already blocked or needs you, or another of its sessions works. */
@@ -135,11 +174,12 @@ function byOrder(a: Row, b: Row): number {
 
 /**
  * When the run last did anything, from the Board's data only: the newest of its agents' `lastAt`, the date
- * of each queue entry tagged with the plan, and the `openedAt` and `mergedAt` of its PRs. `undefined` for a
+ * of each queue entry tagged with the plan, and the `openedAt` and `mergedAt` of its PRs. A saved run with no plan yet
+ * gives its start, so its sessions' turns never move it. `undefined` for a
  * row with none, and for an error, `update pod`, or `no active plan` row.
  */
 export function runActivity(repo: BoardRepo, run: RunSummary): number | undefined {
-  if (run.plan === undefined) return undefined
+  if (run.plan === undefined) return savedRun(repo, run)?.startedAt
   const times = run.fix !== undefined ? oneOffTimes(repo, run.plan) : planTimes(repo, run.plan)
   const known = times.filter((t): t is number => t !== undefined && Number.isFinite(t))
   return known.length > 0 ? Math.max(...known) : undefined
