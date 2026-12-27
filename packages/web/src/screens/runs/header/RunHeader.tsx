@@ -6,13 +6,14 @@ import { cn } from '../../../components/ui/cn.ts'
 import type { RunHeader as Header } from '../flow/plan-view.ts'
 import type { Chip } from '../runs-view.ts'
 import { ProgressStrip } from './ProgressStrip.tsx'
+import { RunTitle } from './RunTitle.tsx'
 
 /**
  * The run's header: the run's title and its muted meta line, then at the right end the run's `status` (a dot
  * and a word, `runChip`, for the sign it has in the sidebar) and `actions` (the header menu); then the progress row: the progress strip,
  * `Wave N of M`, and, at its right end, `auto` (the Auto-continue switch) and `Open the wave board` when `boardHref` is
- * given. The row shows when it has any of them, so a fix run's row holds the switch alone. The title takes focus from
- * script only (`titleRef`), after the urgent banner opens this run.
+ * given. The row shows when it has any of them, so a fix run's row holds the switch alone. A saved run's title can be renamed in
+ * place (`RunTitle`). The title takes focus from script only (`titleRef`), after the urgent banner opens this run.
  */
 export function RunHeader({
   header,
@@ -33,9 +34,7 @@ export function RunHeader({
     <header className="mb-3 min-w-0 @sm/main:mb-6">
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h1 ref={titleRef} className="text-xl leading-tight font-semibold wrap-anywhere @sm/main:text-2xl" tabIndex={-1}>
-            {header.title}
-          </h1>
+          <RunTitle key={header.rename?.id ?? ''} title={header.title} quiet={header.quiet === true} rename={header.rename} titleRef={titleRef} />
           {header.meta && <p className="mt-1 text-[0.8125rem] wrap-anywhere text-muted-foreground">{header.meta}</p>}
         </div>
         {/* 88 px holds the longest word, `update pod`, so the dot sits on a rail on every run. It centers on the title's first line, level with the ⋯. */}
