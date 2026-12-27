@@ -102,6 +102,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         OPENAFLOW_CLAUDE_BIN: join(tmp, 'missing', 'claude'),
         OPENAFLOW_DESKTOP_DATA_DIR: join(tmp, 'shell'),
         OPENAFLOW_AUTOSTART_DIR: join(tmp, 'autostart'),
+        XDG_DATA_HOME: join(tmp, 'data'),
         OPENAFLOW_PROBE_APP_PATH: DESKTOP,
         OPENAFLOW_PROBE_STATUS: join(tmp, 'status.json'),
         OPENAFLOW_PROBE_QUIT: join(tmp, 'quit'),

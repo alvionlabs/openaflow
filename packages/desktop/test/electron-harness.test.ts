@@ -181,6 +181,8 @@ describe('a failed launch', () => {
     mkdirSync(dir)
     await expect(launchHarness({ dir })).rejects.toThrow(LAUNCH_ERROR)
     expect(existsSync(dir)).toBe(true)
+    // A packaged Linux app writes its app entry and icon there: never in the user's ~/.local/share.
+    expect((launch.mock.calls[0]![0] as { env: Record<string, string> }).env.XDG_DATA_HOME).toBe(join(dir, 'data'))
   })
 
   test('a failed clean-up still shows the launch error', async () => {
