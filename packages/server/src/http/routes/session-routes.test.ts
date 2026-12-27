@@ -14,7 +14,10 @@ import type { ScopeProbe } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand } from '../../sessions/session-command.ts'
 import { editDenyRule } from '../../repos/workflow-flags.ts'
 import { createSessionRoutes } from './session-routes.ts'
-import { createHookReader, createSessionStore, type StoredSession } from '../../sessions/session-store.ts'
+import { createRunKeeper } from '../../runs/run-keeper.ts'
+import { openRunStore, type RunStore } from '../../runs/run-store.ts'
+import { createTitleReader } from '../../sessions/session-title.ts'
+import { createHookReader, createSessionStore, followChannel, type StoredSession } from '../../sessions/session-store.ts'
 import { createSessionToken } from '../session-token.ts'
 import { createSettingsStore } from '../../settings/settings-store.ts'
 import { createTerminalChannel, TERMINAL_MESSAGE } from '../../sessions/terminal-channel.ts'
@@ -46,7 +49,10 @@ beforeEach(async () => {
   await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repoA }, { path: repoB }] }))
 })
 
+// An open file can't be removed on Windows.
+const runStores: RunStore[] = []
 afterEach(async () => {
+  for (const s of runStores.splice(0)) await s.close()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -66,7 +72,7 @@ type Main = 'started' | 'start-failed' | 'silent'
  * desktop's main process on the channel's other end.
  */
 async function setup(
-  o: { terminals?: boolean; claude?: string | undefined; main?: Main; seed?: StoredSession[]; answerMs?: number; probe?: ScopeProbe; settings?: Record<string, unknown>; bundle?: boolean } = {},
+  o: { terminals?: boolean; claude?: string | undefined; main?: Main; seed?: StoredSession[]; answerMs?: number; probe?: ScopeProbe; settings?: Record<string, unknown>; bundle?: boolean; runs?: boolean } = {},
 ) {
   if (o.settings) await writeFile(join(cfg, 'settings.json'), JSON.stringify({ v: 1, ...o.settings }))
   else await rm(join(cfg, 'settings.json'), { force: true })
@@ -92,8 +98,12 @@ async function setup(
     },
   }
   const withTerminals = o.terminals !== false
-  const store = createSessionStore({ file: join(cfg, 'sessions.json'), writable: withTerminals, now: () => NOW, log: () => {} })
+  const runStore = o.runs ? await openRunStore({ configDir: cfg, writable: withTerminals, log: (l) => void lines.push(l) }) : undefined
+  if (runStore) runStores.push(runStore)
+  const runs = runStore && createRunKeeper({ store: runStore, writable: withTerminals, platform, claudeDir: join(root, 'claude'), titles: createTitleReader() })
+  const store = createSessionStore({ file: join(cfg, 'sessions.json'), writable: withTerminals, now: () => NOW, log: () => {}, ...(runs ? { follower: runs } : {}) })
   const channel = withTerminals ? createTerminalChannel({ link, log: () => {}, answerMs: o.answerMs ?? 30_000 }) : undefined
+  if (runs && channel) followChannel(store, channel)
   const hooks = join(cfg, 'hooks')
   const hookReader = createHookReader(hooks)
   const service = createBoardService({
@@ -105,6 +115,8 @@ async function setup(
     gh,
     now: () => NOW,
     hosted: { list: store.list, hooks: hookReader },
+    ...(runs ? { runs } : {}),
+    log: (l) => void lines.push(l),
   })
   let board: Board = await service.build()
   const source = {
@@ -137,6 +149,7 @@ async function setup(
       },
     },
     store,
+    ...(runs ? { runs } : {}),
     terminals: channel,
     claude: () => claude,
     pluginDir,
@@ -174,6 +187,11 @@ async function setup(
     logged,
     board: () => board,
     setMain: (m: Main) => void (main = m),
+    /** The host's word on a start, as it comes after the route gave up. */
+    late: (m: Record<string, unknown>) => deliver({ type: TERMINAL_MESSAGE, req: 1, ...m }),
+    runStore,
+    rebuild: source.rebuild,
+    saved: (path: string) => board.repos.find((r) => r.path === path)!.saved,
     claude,
     pluginDir,
     workflowDir,
@@ -369,6 +387,94 @@ describe('new-session', () => {
     expect((await cap.post('new-session', { repoId: cap.idOf(repoA), skill: 'task', text: 'x' })).status).toBe(200)
     expect(await cap.post('new-session', { repoId: cap.idOf(repoA), skill: 'task', text: 'x' })).toEqual({ status: 409, body: { error: 'too many sessions' } })
     await cap.settle()
+  })
+})
+
+describe('saved runs', () => {
+  const FIRST = '00000001-0000-4000-8000-000000000001'
+
+  test('a start makes a run', async () => {
+    const s = await setup({ runs: true })
+    const A = s.idOf(repoA)
+    // The run is there, with its name, when the terminal is asked.
+    let atSend: unknown
+    const push = s.sent.push.bind(s.sent)
+    s.sent.push = (...items) => {
+      if (items[0]!.op === 'start') atSend ??= s.runStore!.list()
+      return push(...items)
+    }
+    const tail = 'zq-the-rest'
+    const res = await s.post('new-session', { repoId: A, skill: 'plain', text: `${SECRET} ${'word '.repeat(30)}${tail}` })
+    const run = { id: res.body.run, kind: 'talk', name: expect.stringMatching(new RegExp(`^${SECRET} [word ]+…$`)), nameFrom: 'text', startedAt: NOW, sessions: [FIRST] }
+    expect(res).toEqual({ status: 200, body: { outcome: 'started', marker: FIRST, logged: true, run: expect.stringMatching(/^[0-9a-f-]{36}$/) } })
+    expect(await atSend).toEqual([{ ...run, repoPath: repoA, fromStart: true }])
+    expect(s.saved(repoA)).toEqual([run])
+    // The Board has the short name only, and no log has any of the text.
+    expect(s.saved(repoA)![0]!.name!.length).toBeLessThanOrEqual(120)
+    await s.settle()
+    const [sessionsFile, runsFile] = ['sessions.json', 'runs.db'].map((f) => readFileSync(join(cfg, f), 'latin1'))
+    expect(JSON.stringify(s.board()) + sessionsFile! + runsFile!).not.toContain(tail)
+    expect(JSON.stringify(s.logged) + s.lines.join('') + sessionsFile!).not.toContain(SECRET)
+
+    // A refused start, and one that fails at once, leave no run.
+    await s.store.exited(FIRST, 0)
+    expect((await s.post('new-session', { repoId: A, skill: 'plan', text: 'two\nlines' })).status).toBe(400)
+    s.setMain('start-failed')
+    expect((await s.post('new-session', { repoId: A, skill: 'plan', text: 'no' })).status).toBe(502)
+    expect(s.saved(repoA)).toEqual([run])
+    await s.settle()
+
+    // No answer: the run stays, until the host says late that the start failed.
+    await s.runStore!.close()
+    await rm(join(cfg, 'runs.db'))
+    const slow = await setup({ runs: true, main: 'silent', answerMs: 20 })
+    expect((await slow.post('new-session', { repoId: A, skill: 'plan', text: 'slow' })).status).toBe(504)
+    expect(slow.saved(repoA)!.map((r) => r.name)).toEqual(['slow'])
+    slow.late({ op: 'start-failed', id: FIRST, error: 'no folder' })
+    await slow.rebuild()
+    expect(slow.store.list()).toEqual([])
+    expect(slow.board().repos.find((r) => r.path === repoA)).not.toHaveProperty('saved')
+    await slow.settle()
+
+    // With a store that fails, the session starts all the same, and the answer names no run.
+    await slow.runStore!.close()
+    slow.setMain('started')
+    expect(await slow.post('new-session', { repoId: A, skill: 'plan', text: 'x' })).toEqual({ status: 200, body: { outcome: 'started', marker: '00000003-0000-4000-8000-000000000003', logged: true } })
+    expect(slow.board().repos.find((r) => r.path === repoA)!.hosted).toHaveLength(1)
+    await slow.settle()
+  })
+
+  test('resume keeps the run', async () => {
+    const OLD = marker(1)
+    const { sessionId } = rec(OLD, repoA, 'ended')
+    await conversation(repoA, sessionId)
+    // Two runs have the session: the one it got at the first start, and a second one.
+    const s = await setup({ runs: true, seed: [rec(OLD, repoA, 'ended')] })
+    const [first] = s.saved(repoA)!
+    const second = { id: '99999999-2222-4222-8222-222222222222', repoPath: repoA, kind: 'work' as const, startedAt: NOW, ref: 'task-x', sessions: [OLD] }
+    await s.runStore!.apply([{ do: 'add', run: second }])
+    const holders = async () => (await s.runStore!.list()).map((r) => [r.id, r.sessions])
+    const resume = async (from: string) => s.post('resume-session', { repoId: s.idOf(repoA), marker: from })
+
+    // One that fails changes nothing.
+    s.setMain('start-failed')
+    expect((await resume(OLD)).status).toBe(502)
+    expect(await holders()).toEqual([[first!.id, [OLD]], [second.id, [OLD]]])
+    s.setMain('started')
+    const now = String((await resume(OLD)).body.marker)
+    expect(s.store.list().map((r) => r.marker)).toEqual([now])
+    expect(await holders()).toEqual([[first!.id, [now]], [second.id, [now]]])
+    expect(s.saved(repoA)!.map((r) => r.sessions)).toEqual([[now], [now]])
+    await s.settle()
+
+    // No answer changes nothing either, until its start comes late.
+    const slow = await setup({ runs: true, main: 'silent', answerMs: 20, seed: [rec(now, repoA, 'ended')] })
+    expect((await slow.post('resume-session', { repoId: slow.idOf(repoA), marker: now })).status).toBe(504)
+    expect(slow.saved(repoA)!.map((r) => r.sessions)).toEqual([[now], [now]])
+    slow.late({ op: 'started', id: FIRST, pid: 7 })
+    await slow.rebuild()
+    expect(slow.saved(repoA)!.map((r) => r.sessions)).toEqual([[FIRST], [FIRST]])
+    await slow.settle()
   })
 })
 

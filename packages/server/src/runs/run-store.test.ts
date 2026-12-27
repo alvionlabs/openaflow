@@ -186,7 +186,7 @@ describe("a file it can't use", () => {
       await expect(store.apply([{ do: 'add', run: run(2) }])).rejects.toThrow()
       await store.close()
     }
-    expect(readdirSync(dir)).toEqual(['runs.db'])
+    expect(readdirSync(dir).sort()).toEqual(['runs.db', 'runs.db.lock'])
     expect(readFileSync(file()).equals(newer)).toBe(true)
     expect(logs).toHaveLength(2)
   })

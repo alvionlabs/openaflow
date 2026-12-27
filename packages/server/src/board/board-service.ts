@@ -40,6 +40,7 @@ import { loadRepos } from '../repos/repos-config.ts'
 import type { WorkflowBundle } from '../repos/workflow-resolver.ts'
 import { agentOfRepo, createAgentFileCache, createSessionCwdCache, listAgentFiles, type AgentFile } from './transcript-files.ts'
 import { sessionFileOf } from '../sessions/session-paths.ts'
+import type { RunKeeper } from '../runs/run-keeper.ts'
 
 export type BoardServiceDeps = {
   configFile: string
@@ -70,6 +71,10 @@ export type BoardServiceDeps = {
    * build, and only when a session ended before its first hook line. No dep: no session is `blocked`.
    */
   sideload?: () => Promise<boolean>
+  /** The saved runs, brought up to date on every build. No dep, or a store that fails: no `saved` on any repo. */
+  runs?: Pick<RunKeeper, 'sync' | 'status'>
+  /** The console. Left out: `console.log`. */
+  log?: (line: string) => void
 }
 
 export type BoardService = {
@@ -93,6 +98,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
   let lastRegistered: string[] = []
   // The labels last sent; none yet, so the first build sends.
   let lastLabels: string | undefined
+  let runsFailed = false
 
   /** The registered paths, and whether the config file exists but couldn't be read this time. */
   async function registered(): Promise<{ paths: string[]; unreadable: boolean }> {
@@ -213,6 +219,18 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     send(labels)
   }
 
+  /** Fills each repo's `saved`. A failure takes nothing off the Board: with no `saved`, the runs list works by the files alone. */
+  async function syncRuns(repos: BoardRepo[], isWhole: boolean): Promise<void> {
+    try {
+      await deps.runs?.sync(repos, now(), { isWhole })
+      runsFailed = false
+    } catch (err) {
+      // Once, not at each Board. Only the error's kind: a message could hold a run's name.
+      if (!runsFailed) (deps.log ?? console.log)(`openaflow: could not bring the saved runs up to date (${err instanceof Error ? err.name : typeof err}); the board shows runs without them`)
+      runsFailed = true
+    }
+  }
+
   async function buildRepo(
     entry: RepoEntry,
     id: string,
@@ -282,11 +300,14 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
         const mine = troubles.filter((t) => repo.hosted?.some((h) => h.marker === t.marker))
         if (mine.length > 0) repo.sendTrouble = mine
       }
+      await syncRuns(repos, !configUnreadable)
       sendLabels(repos)
       const board: Board = { generatedAt: now(), gh: deps.gh.status(), repos, transcriptDays: deps.transcriptDays }
       const checkedAt = deps.gh.checkedAt()
       if (checkedAt !== undefined) board.ghCheckedAt = checkedAt
       if (configUnreadable) board.configError = 'config unreadable'
+      const runStore = deps.runs?.status()
+      if (runStore) board.runStore = runStore
       if (deps.actions) board.actions = deps.actions()
       const bundle = deps.workflow?.()
       if (bundle) board.workflow = { source: bundle.source, version: bundle.version }

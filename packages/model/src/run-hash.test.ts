@@ -29,6 +29,16 @@ describe('run hash', () => {
     for (const bad of ['#/r/p/pipeline', '#/r/p/board/L1/x', '#/r/p/x/L1', '#/r/p/board/', '#/r//board', '#/r/p/board/%E0%A4%A']) {
       expect(parseHash(bad), bad).toBeUndefined()
     }
+    // A saved run with no plan goes by its id, there and back. One with a plan keeps the plan's hash.
+    const id = '3f2b8c1e-5d47-4a90-9b1c-0e6f7a8b9c0d'
+    expect(hashFor({ ...run('a b'), id })).toBe(`#/a%20b/run/${id}`)
+    expect(parseHash(`#/a%20b/run/${id}`)).toStrictEqual({ repoId: 'a b', id, view: 'pipeline' })
+    expect(hashFor({ ...run('r', 'p'), id }, 'board')).toBe('#/r/p/board')
+    // Only an id counts after `run/`, so a plan named `run` still opens, with each of its views.
+    expect(parseHash('#/r/run')).toStrictEqual({ repoId: 'r', plan: 'run', view: 'pipeline' })
+    expect(parseHash('#/r/run/board/L1')).toStrictEqual({ repoId: 'r', plan: 'run', view: 'board', slice: 'L1' })
+    expect(parseHash('#/r/run/file/a.md')).toStrictEqual({ repoId: 'r', plan: 'run', view: 'file', file: 'a.md' })
+    for (const bad of ['#/r/run/x', `#/r/run/${id}/board`, `#/r/p/${id}`]) expect(parseHash(bad), bad).toBeUndefined()
   })
 
   it('hashFor builds each form, encoded', () => {

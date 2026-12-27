@@ -23,6 +23,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  told.length = 0
   vi.useRealTimers()
   await rm(root, { recursive: true, force: true })
 })
@@ -38,7 +39,10 @@ const record = (marker: string, over: Partial<StoredSession> = {}): StoredSessio
 })
 
 const saved = async () => JSON.parse(await readFile(file, 'utf8')) as { v: number; sessions: StoredSession[] }
-const writable = (now = () => 5000) => createSessionStore({ file, writable: true, now, log: (l) => logs.push(l) })
+/** What the store told its follower. */
+const told: string[][] = []
+const follower = { startFailed: (m: string) => void told.push(['failed', m]), resumed: (from: string, to: string) => void told.push(['resumed', from, to]) }
+const writable = (now = () => 5000) => createSessionStore({ file, writable: true, now, log: (l) => logs.push(l), follower })
 
 describe('session store', () => {
   test('start transitions', async () => {
@@ -198,6 +202,10 @@ describe('session store', () => {
     await store.started(M2, 77)
     expect(store.list()).toEqual([record(M2, { state: 'live', pid: 77 })])
     expect((await saved()).sessions).toEqual([record(M2, { state: 'live', pid: 77 })])
+    // The saved runs hear of a Resume that did start, once.
+    await store.started(M2, 77)
+    await store.exited(M2, 0)
+    expect(told.splice(0)).toEqual([['resumed', M1, M2]])
 
     // Every other way out of starting drops it too: exit, lost, and the reconcile.
     await store.add(record(M3, { resumedFrom: M1 }))
@@ -206,10 +214,17 @@ describe('session store', () => {
     await store.add(record(M4, { resumedFrom: M1 }))
     await store.lost([M4])
     expect(store.list().find((r) => r.marker === M4)).not.toHaveProperty('resumedFrom')
+    // Nobody knows whether a lost one started, so nothing is said of it. One that failed never did.
+    expect(told.splice(0)).toEqual([['resumed', M1, M3]])
+    await store.add(record(M2, { resumedFrom: M1 }))
+    await store.failed(M2)
+    await store.failed(M2)
+    expect(told.splice(0)).toEqual([['failed', M2]])
     await writeFile(file, JSON.stringify({ v: 1, sessions: [record(M3, { resumedFrom: M1 }), record(M4, { resumedFrom: M1 })] }))
     const fresh = writable()
     await reconcileSessions(fresh, { list: async () => [{ id: M3, pid: 5, live: true, startedAt: 1 }] })
     expect(fresh.list()).toEqual([record(M3, { state: 'live', pid: 5 }), record(M4, { state: 'stopped', stopReason: 'app closed' })])
+    expect(told).toEqual([['resumed', M1, M3]])
 
     // On read: a resumedFrom that isn't a UUID v4, or on a record that isn't starting, is dropped; the record stays.
     const bad = [record(M1, { resumedFrom: '../x' }), { ...record(M2, { state: 'live', pid: 3 }), resumedFrom: M1 }]

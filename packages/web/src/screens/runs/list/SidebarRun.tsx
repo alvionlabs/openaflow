@@ -36,7 +36,7 @@ export function WrappedName({ name }: { name: string }) {
 /**
  * One run in the sidebar: a sign and its full name, on as many lines as it needs, then the fast-forward icon while
  * Auto-continue is on. No status word: hover shows it, and the link's name says it. The name is bold when the run
- * needs you.
+ * needs you, and in the muted color while it is the user's own text.
  */
 export function SidebarRun({ item, selected, auto }: { item: Run; selected: boolean; auto: boolean }) {
   return (
@@ -49,7 +49,11 @@ export function SidebarRun({ item, selected, auto }: { item: Run; selected: bool
     >
       <span className="flex min-w-0 items-start gap-2 py-1.5 pr-2 pl-8" title={capital(item.word)}>
         <StatusSign sign={item.sign} className="mt-0.75" />
-        <span className={cn('min-w-0 wrap-anywhere', item.sign === 'needs-you' && 'font-semibold')} data-slot="run-name">
+        <span
+          className={cn('min-w-0 wrap-anywhere data-temporary:text-muted-foreground', item.sign === 'needs-you' && 'font-semibold')}
+          data-slot="run-name"
+          data-temporary={item.isTemporary ? '' : undefined}
+        >
           <WrappedName name={item.name} />
           {auto && (
             <span className="ml-1.5 inline-block align-[-2px] text-running" role="img" aria-label="Auto-continue on" title="Auto-continue on">

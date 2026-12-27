@@ -1,5 +1,7 @@
 // Which run and view the page shows, from the URL hash:
-//   #/<repoId>                        a repo's own page: its session with no plan, and the notes for the whole repo
+//   #/<repoId>                        a repo's own page: its session that is in no saved run, and the notes for the whole repo
+//   #/<repoId>/run/<id>               a saved run with no plan yet. It opens the run also once it has a plan or was folded into
+//                                     another one, and the page then puts that run's own form in the URL
 //   #/<repoId>/<plan>                 a run's pipeline (screen 1)
 //   #/<repoId>/<plan>/board           its wave board (screen 2)
 //   #/<repoId>/<plan>/board/<code>    the board with slice <code> open (screen 3)
@@ -14,7 +16,7 @@
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
-import { hashFor, LIVE_TICK_MS, parseHash, type RunSummary, type View } from '@openaflow/model'
+import { hashFor, isRepoRow, LIVE_TICK_MS, parseHash, type RouteKey, type RunSummary, type View } from '@openaflow/model'
 
 // The tick and the hash form live in the model, so the desktop shell keeps the page's pace and opens its runs.
 export { hashFor, LIVE_TICK_MS, parseHash }
@@ -35,6 +37,17 @@ export type Selection = {
   /** The `file` view's path inside the plan's state folder (`reports/x.html`). */
   file?: string
 }
+
+/** Whether a hash's key names this run. An `id` names its run for good, also after the run got a plan or was folded into another one. */
+export function namesRun(key: RouteKey | undefined, run: RunSummary | undefined): boolean {
+  if (!key || !run || run.repoId !== key.repoId) return false
+  if (key.id !== undefined) return run.id === key.id || run.was?.includes(key.id) === true
+  return key.plan === undefined ? isRepoRow(run) : run.plan === key.plan
+}
+
+/** Whether `next` is the run that `prev` was on an earlier Board: it got a plan since, or was folded into another run. */
+export const sameRun = (prev: RunSummary, next: RunSummary): boolean =>
+  hashFor(prev) === hashFor(next) || (prev.id !== undefined && (prev.id === next.id || next.was?.includes(prev.id) === true))
 
 /** The settings page's hash (settings §8). No slash, so `parseHash` never reads it as a repo. */
 export const SETTINGS_HASH = '#settings'
@@ -87,13 +100,13 @@ export function resolveSelection(
   const newSession = parseNewSession(hash)
   if (newSession) return { run: undefined, view: 'pipeline', slice: undefined, hash, newSession }
   const key = parseHash(hash)
-  const named = key && runs.find((r) => r.repoId === key.repoId && r.plan === key.plan)
+  const named = key && runs.find((r) => namesRun(key, r))
   // The viewer: the named run or none, never another, and no hash, so nothing rewrites a `file` hash.
   if (key?.view === 'file' && key.file !== undefined) return { run: named, view: 'file', slice: undefined, file: key.file, hash: undefined }
   // A run that vanished (its repo was just removed) goes to `fallback`, the run the remove planned, when it names one.
   const back = fallback === undefined ? undefined : parseHash(fallback)
-  const planned = back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)
-  const run = named ?? planned ?? (key && runs.find((r) => r.repoId === key.repoId && r.plan === undefined)) ?? runs[0]
+  const planned = back && runs.find((r) => namesRun(back, r))
+  const run = named ?? planned ?? (key && runs.find((r) => r.repoId === key.repoId && isRepoRow(r))) ?? runs[0]
   // No runs: an empty hash, so a removed run's hash leaves the URL.
   if (!run) return { run: undefined, view: 'pipeline', slice: undefined, hash: '' }
   const fix = run.fix !== undefined

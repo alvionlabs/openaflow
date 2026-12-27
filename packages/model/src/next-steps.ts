@@ -12,6 +12,7 @@
 // carry it as `step`, and the page draws its button. A send that went wrong (`sendTrouble`) is the card, after a BLOCKED
 // only, and takes the place of both. A repo row whose shown session is starting or live gets the
 // running card (Open terminal), in the nothing tier as the start card; a hosted run's reply with no `step` says to type the word in the terminal.
+// A saved run with no plan yet has no docs, PRs, or notes, so its card is about its session alone (`planlessCard`).
 // Words only: the page adds its chips (web's next-step.ts).
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
 // card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
@@ -20,7 +21,7 @@ import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './bo
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { isAppRun, rowSessions, sessionView, shownSession } from './hosted.ts'
+import { isAppRun, rowSessions, runSessions, sessionView, shownSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAutopilot, isHalted, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
@@ -30,7 +31,7 @@ import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
-import { listRuns, unsupportedCase, type RunSummary } from './runs.ts'
+import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -75,10 +76,11 @@ const plain = (text: string) =>
 /**
  * The entries waiting on you for this row, in list order. A plan run has the ones that join its plan, and a one-off run
  * the ones that name it. The repo's own row has the rest: the notes for the whole repo, and those of a one-off run that
- * left the list. So each entry shows in one place. A run from another terminal shows nowhere, and neither do its entries.
+ * left the list. A run with no plan yet has none. So each entry shows in one place. A run from another terminal shows nowhere, and neither do its entries.
  */
 export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined, now: number): QueueItem[] {
   if (!repo || !selected || selected.repoId !== repo.id) return []
+  if (selected.plan === undefined && !isRepoRow(selected)) return []
   const plans = repo.model.plans
   if (selected.plan !== undefined && selected.fix === undefined) return (plans.find((p) => p.slug === selected.plan)?.queue ?? []).filter((e) => e.needsYou)
   // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
@@ -131,6 +133,7 @@ export const ONLY_APP_RUNS = 'Only runs started in OpenAFlow show here, not runs
 
 /** Why a run has no pipeline, and what to do about it. `repo` gives an unsupported repo's docs version and its `.openaflow/`. */
 export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
+  if (r.plan === undefined && !isRepoRow(r)) return 'This run has no plan yet.'
   if (r.state === 'error') return `Can't read this repo: ${r.where}. Check that the folder still exists.`
   if (r.state === 'unsupported') {
     if (!repo) return "This repo's pod docs are from an older pod. Update pod in this repo to see its runs."
@@ -224,6 +227,7 @@ const resumeThenSend = (word: string) => `Resume it, then send \`${word}\`.`
 const resumeThenType = (word: string) => `Resume it in the Terminal tab, then type \`${word}\`.`
 /** The pod command that goes on with a plan, in its open session or a new one. */
 const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot' : 'code'} ${plan.slug}`
+const RESUME_HERE = 'Resume it in the Terminal tab to go on.'
 /** Resume doesn't work: a plan goes on in a new session, because pod reads its place from the docs. */
 const cannotResume = (plan: PlanModel | undefined) =>
   `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, press New session, pick Just talk, and enter \`${planCommand(plan)}\`.` : ''}`
@@ -487,7 +491,7 @@ const runningCard = (s: HostedSession, run: RunSummary): NextStepItem => {
 
 /** An unsupported repo's start card keeps its empty message (the set-up line, or the docs version) as the detail. */
 function startCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem {
-  const more = listRuns({ generatedAt: now, gh: 'ok', repos: [repo] }, now).some((r) => r.plan !== undefined)
+  const more = listRuns({ generatedAt: now, gh: 'ok', repos: [repo] }, now).some((r) => !isRepoRow(r))
   return {
     key: 'new-session',
     tier: 'nothing',
@@ -495,6 +499,26 @@ function startCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem 
     title: more ? MORE_TITLE : START_TITLE,
     detail: run.state === 'unsupported' ? emptyMessage(run, repo) : more ? MORE_DETAIL : START_DETAIL,
     action: { kind: 'new-session', repoId: repo.id },
+  }
+}
+
+/**
+ * The card of a saved run with no plan yet, by its shown session: it waits for you, it runs, or it has ended. None of these
+ * is a stop of pod's, so none raises a toast or a banner.
+ */
+function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem {
+  const shown = shownSession(runSessions(repo, run, now))
+  if (!shown) return { key: 'nothing', tier: 'nothing', status: runStatus(run), title: NOTHING_TITLE, detail: emptyMessage(run, repo), action: { kind: 'none' } }
+  const view = sessionView(shown, now)
+  if (view === 'waiting') return waitingItem(shown, run)
+  if (view === 'starting' || view === 'live') return runningCard(shown, run)
+  return {
+    key: `ended:${shown.marker}`,
+    tier: 'nothing',
+    status: runStatus(run),
+    title: SESSION_ENDED_TITLE,
+    detail: shown.resume === 'ok' ? RESUME_HERE : cannotResume(undefined),
+    action: { kind: 'open-terminal', marker: shown.marker },
   }
 }
 
@@ -510,6 +534,7 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
  */
 export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
+  if (run.plan === undefined && !isRepoRow(run)) return { card: planlessCard(run, repo, now), rest: [] }
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
   const entries = waitingEntries(repo, run, now)
   const rows = entryRows(repo, run, now)

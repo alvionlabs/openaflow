@@ -12,8 +12,10 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo group | One repo in the sidebar: its repo row, then its runs | `RepoGroup` |
 | Repo row | The fold chevron, the repo's name, its count of notes, the ⋯, and the + | `RepoGroup` |
 | Repo menu | The ⋯ menu on a repo row | `RepoMenu` |
-| Repo page | A repo's own page: the notes for the whole repo, and its session with no plan | hash `#/<repoId>` |
+| Run page | The page of one run. Its flow and its Auto-continue switch come with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
+| Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
+| Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
 | Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
@@ -58,6 +60,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - Runs are grouped by repo, on two levels only. The repos keep one order, by name: no activity, state, or pick moves one, so each + stays in its place. Inside a repo, the newest activity is first.
 - The ⋯ and the + on a repo row show on hover, on focus, and on a touch screen, the ⋯ left of the +. Their places are always kept, on one rail at the right.
 - A sidebar run is a plain row, not a card. Its sign starts under its repo's name (32 px), so the two levels are clear. Its fill for hover and for the open run covers the full width of the list. Its name takes as many lines as it needs, and is never cut.
+- A temporary name is in the muted text color (`text-muted-foreground`), in the sidebar and in the run header's title, also when the run is open or needs you. Claude's title or a rename brings the normal color. It says that the name can still change.
 - A muted line under a repo's name says `No runs yet`, or why the app can't show its runs.
 - The chevron folds a repo, and each browser keeps the fold. The name opens the repo page. A folded repo shows an orange dot when one of its runs needs you or is blocked. When it holds the open run, its row has the fill of a selected run.
 - Two repos with one name show, after the name, the folder that each is in.
@@ -211,6 +214,9 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - In the run header and on every card in the main column, a status is a dot and a word, never color alone. In the run header it sits at the right end of the title row.
 - In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, and a hollow gray circle is idle. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
 - The name of a run that needs you is bold.
+- The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
+- Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.
+- When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. Only the hash changes.
 - The run header's title row holds the title and the meta line, then the status, then ⋯. The word is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
 
 ### Auto-continue
@@ -221,7 +227,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - A plan run: the progress row holds the strip, the wave, the switch, and the wave board link.
   - A fix run or a task run: the progress row shows for the switch alone.
   - The wave board view: the switch shows, with no wave board link.
-  - A repo row with no plan: no switch, and no progress row when the row has nothing else.
+  - A run with no plan, and a repo page: no switch, and no progress row when the row has nothing else.
 - While it saves, the switch is `aria-disabled`, not `disabled`, so it keeps keyboard focus. It looks faded and ignores presses.
 - A failed save shows one message (`role="alert"`), and the switch goes back to its value before. The next press clears the message.
 - While it is on, the sidebar run shows a small blue fast-forward icon after its name.

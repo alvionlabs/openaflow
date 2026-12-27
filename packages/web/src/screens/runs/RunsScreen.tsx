@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
-import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildFlow, buildPipeline, isRepoRow, rowSessions, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
@@ -38,10 +38,10 @@ import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readFolded, saveFolded } from './list/folded-repos.ts'
-import { repoGroups, sessionState, sidebarOrder } from './list/sidebar-view.ts'
+import { repoGroups, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
-import { useAskedSession } from './use-asked-session.ts'
+import { useAskedSession, useRunKey } from './use-asked-session.ts'
 import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
@@ -119,15 +119,15 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const header = runHeader(selected, repo, now, board?.transcriptDays)
   const toggle = board?.autoContinue?.find((t) => t.repoId === selected?.repoId && t.run === selected?.plan)
   const steps = nextSteps(selected, repo, now, toggle)
-  const runKey = selected ? hashFor(selected) : 'none'
-  const { asked, openTerminal } = useAskedSession(runKey)
-  // The row's hosted session, or the one that Open terminal asked for, and its Terminal tab: desktop app only.
-  const rowSession = repo && selected ? shownSession(rowSessions(repo, selected.plan, now), asked) : undefined
+  const runKey = useRunKey(selected)
+  const runHash = selected ? hashFor(selected) : 'none'
+  // The run's hosted session, or the one that Open terminal asked for, and its Terminal tab: desktop app only.
+  const { session: rowSession, openTerminal } = useAskedSession(runKey, selected?.id, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const { shown, press, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, view, agent, terminal, files })
+  const { shown, press, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, runKey, view, agent, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
@@ -136,10 +136,10 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const autoSwitch = switchView(selected, board)
   // The header's status: the word of the selected run's sign, and on a repo's own page the word of its session's sign. A
   // repo with no session says why its docs can't be read, or nothing: its runs may be at work.
-  const ownSession = repo && selected && selected.plan === undefined ? shownSession(rowSessions(repo, undefined, now)) : undefined
+  const ownSession = repo && selected && isRepoRow(selected) ? shownSession(rowSessions(repo, undefined, now)) : undefined
   const status = ownSession
     ? runChip(sessionState(ownSession, now))
-    : selected && (selected.plan !== undefined || selected.state !== 'idle')
+    : selected && (!isRepoRow(selected) || selected.state !== 'idle')
       ? runChip(selected.state, selected.unsupported)
       : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
@@ -149,8 +149,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   useEffect(() => {
     const pending = focusFor.current
     focusFor.current = undefined
-    if (focusOnArrival(pending, runKey)) runTitle.current?.focus()
-  }, [runKey])
+    if (focusOnArrival(pending, runHash)) runTitle.current?.focus()
+  }, [runHash])
   // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
 
@@ -178,17 +178,18 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
 
   // After a removal the page goes to the next run in the sidebar.
-  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
-  // another run since the press.
+  // another run since the press. A run with no plan leaves with its last session, and the page of its repo then shows:
+  // nothing has the focus there.
   const shownRun = useRef(runKey)
   shownRun.current = runKey
   const dismissedOn = (key: string) => () => {
-    if (shownRun.current === key) runTitle.current?.focus()
+    if (shownRun.current === key || document.activeElement === document.body) runTitle.current?.focus()
   }
 
   const commitWidth = (w: number) => {
