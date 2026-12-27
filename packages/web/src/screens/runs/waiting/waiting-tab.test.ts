@@ -104,6 +104,8 @@ describe('waiting tab', () => {
     expect(kindChip(row('a'))).toEqual({ cls: 's-idle', label: 'other' })
     // A BLOCKED entry with no kind word reads blocked, never other.
     expect(kindChip(row('a', { chip: { cls: 's-bad', label: 'BLOCKED' } }))).toEqual({ cls: 's-bad', label: 'blocked' })
+    // Once you answered it, it no longer stops the run, so it isn't red.
+    expect(kindChip(row('a', { chip: { cls: 's-bad', label: 'BLOCKED' }, yourAnswer: 'use the old file' }))).toEqual({ cls: 's-idle', label: 'answered' })
   })
 
   it('groups: the urgent rows, then pending by kind with a count, then the rest', () => {

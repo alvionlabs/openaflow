@@ -6,6 +6,7 @@
 import {
   buildPipeline,
   holdsRun,
+  isAnsweredBlocked,
   isBlockedSlice,
   isPlanHeld,
   isSliceDone,
@@ -147,7 +148,7 @@ function cardMeta(plan: PlanModel, stops: QueueItem[], sprint: string, slice: Sl
       return held ? entryLine(held) : turnMeta(turn)
     }
     case 'blocked': {
-      const blocked = plan.queue.filter((x) => x.isPending && x.type === 'BLOCKED')
+      const blocked = plan.queue.filter((x) => x.isPending && x.type === 'BLOCKED' && !isAnsweredBlocked(x))
       const e = blocked.findLast((x) => naming(x, sprint, slice.code)) ?? (isBlockedSlice(slice) ? undefined : blocked.at(-1))
       if (e) return entryLine(e)
       return slice.status.trim() === '' ? '' : `status ${slice.status.trim()}`

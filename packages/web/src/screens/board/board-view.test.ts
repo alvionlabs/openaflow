@@ -299,6 +299,11 @@ describe('card meta', () => {
     ]
     expect(card(wb(one([{ wave: 1, code: 'A1', status: 'blocked' }], { queue })), 'A1').meta).toBe('BLOCKED: tests fail on main')
     expect(card(wb(one([{ wave: 1, code: 'A1', status: 'skipped' }])), 'A1').meta).toBe('status skipped')
+    // One that you answered explains no stop: the one with no answer does, also when it is older and names no slice.
+    const halt = q('BLOCKED', 'orchestrator → human', 'plan: alpha', 'gate 1')
+    const answered = `${q('BLOCKED', 'engineer → human', 'plan: alpha · slice: A1', 'no access')} **Answer (human):** you have it`
+    expect(card(wb(one([{ wave: 1, code: 'A1' }], { queue: [halt, answered] })), 'A1')).toMatchObject({ state: 'blocked', meta: 'BLOCKED: gate 1' })
+    expect(card(wb(one([{ wave: 1, code: 'A1', status: 'blocked' }], { queue: [answered] })), 'A1').meta).toBe('status blocked')
     const cut = card(wb(one([{ wave: 1, code: 'A1', status: 'blocked' }], { queue: [q('BLOCKED', 'engineer → orchestrator', 'plan: alpha · slice: A1', long)] })), 'A1').meta
     expect(cut).toHaveLength(60)
     expect(cut.endsWith('…')).toBe(true)

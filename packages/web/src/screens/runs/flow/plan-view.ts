@@ -1,7 +1,10 @@
 // The run flow (stages of step cards), its flow summary for a narrow main column, and the run header (title, meta
 // line, progress strip, `Wave N of M`), from the model's flow. Pure; RunFlow and RunHeader only render these.
 
-import { buildFlow, fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+import { buildFlow, fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunState, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+
+// The type is the canvas's: the box that takes the color.
+import type { FlowTone } from './canvas/canvas-view.ts'
 
 // The name lives in the model, so the desktop shell's toasts name a run as the page does.
 export { runName, sessionName }
@@ -15,7 +18,7 @@ export type Segment = 'done' | 'current' | 'rest'
 export type RunHeader = { title: string; quiet?: true; meta: string; segments: Segment[]; wave?: string; rename?: { repoId: string; id: string; name: string } }
 
 /** The SVG mark of each state (RunFlow.tsx maps each to a Lucide icon). */
-export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
+export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle' | 'skipped' | 'unknown'
 /** `optional`: a step that only runs if an earlier one fails (Fix pass); the edges into and out of it are dashed. */
 export type FlowStep = { key: string; label: string; detail: string; state: StepState; word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
 export type FlowStage = { key: string; caption: string; steps: FlowStep[] }
@@ -32,12 +35,12 @@ const WORDS: Record<StepState, string> = {
   skipped: 'skipped',
 }
 
-const MARKS: Record<StepState, FlowMark> = { done: 'check', live: 'dot', you: 'alert', blocked: 'blocked', wait: 'circle', unknown: 'circle', skipped: 'circle' }
+const MARKS: Record<StepState, FlowMark> = { done: 'check', live: 'dot', you: 'alert', blocked: 'blocked', wait: 'circle', unknown: 'unknown', skipped: 'skipped' }
 
 /** Steps that ask for an eye: the highlighted border. */
 const HIGHLIGHT = new Set<StepState>(['live', 'you', 'blocked'])
-/** Steps not reached yet, not recorded, or not taken: dim. */
-const DIM = new Set<StepState>(['wait', 'unknown', 'skipped'])
+/** Steps not recorded or not taken: dim. A step that waits isn't, so it differs from a skipped one. */
+const DIM = new Set<StepState>(['unknown', 'skipped'])
 /**
  * Optional steps (only run if a review fails), by full flow key (`<column>:<step>`), and the review
  * step each branches off: a plan's Fix pass after the Final review, a fix run's after Round 1. Full
@@ -46,6 +49,21 @@ const DIM = new Set<StepState>(['wait', 'unknown', 'skipped'])
 const DETOURS: Record<string, string> = { 'check:fix': 'check:review', 'build:fix-pass': 'review:round-1' }
 /** Steps the strip counts as done once a later step started: the board can't see them happen. */
 const UNSEEN = new Set<StepState>(['unknown', 'skipped'])
+
+/**
+ * The border of the flow box for each state: none while the run runs or is idle, so a colored border always means
+ * something. `finished`: nothing gives it yet. A run that the app can't show asks something of you, as its sign does.
+ */
+const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
+  blocked: 'blocked',
+  error: 'blocked',
+  'needs-you': 'needs-you',
+  unsupported: 'needs-you',
+  finished: 'finished',
+  running: undefined,
+  idle: undefined,
+}
+export const flowTone = (state: RunState | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
 
 /** One column per stage that has steps, in flow order; each step with its mark, word, and look. */
 export function flowStages(stages: Stage[]): FlowStage[] {
@@ -57,7 +75,8 @@ export function flowStages(stages: Stage[]): FlowStage[] {
       steps: stage.steps.map((step) => ({
         key: `${stage.key}:${step.key}`,
         label: step.label,
-        detail: step.detail,
+        // The model gives the reason alone, or nothing when it isn't known.
+        detail: step.state !== 'skipped' ? step.detail : step.detail ? `Skipped · ${step.detail}` : 'Skipped',
         state: step.state,
         word: WORDS[step.state],
         mark: MARKS[step.state],

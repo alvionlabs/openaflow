@@ -48,7 +48,7 @@ describe('plan view', () => {
   it('flow columns', () => {
     const stages = [
       stage('plan', 'Plan', [step('plan', 'done', 'Plan'), step('go', 'unknown', 'Go')]),
-      stage('sprint:one', 'Sprint 1 of 2', [step('one/wave-1', 'done', 'Wave 1'), step('one/wave-2', 'live', 'Wave 2'), step('one/wave-3', 'wait', 'Wave 3')]),
+      stage('sprint:one', 'Sprint 1 of 2', [step('one/wave-1', 'done', 'Wave 1'), step('one/wave-2', 'live', 'Wave 2'), step('one/wave-3', 'wait', 'Wave 3'), step('one/wave-4', 'skipped', 'Wave 4')]),
       stage('empty', 'Empty', []),
       stage('check', 'Check', [step('review', 'blocked', 'Final review')]),
       stage('ship', 'Ship', [step('final-pr', 'you', 'Final PR')]),
@@ -68,22 +68,26 @@ describe('plan view', () => {
       ['Wave 1', 'one/wave-1 detail'],
       ['Wave 2', 'one/wave-2 detail'],
       ['Wave 3', 'one/wave-3 detail'],
+      ['Wave 4', 'Skipped · one/wave-4 detail'],
       ['Final review', 'review detail'],
       ['Final PR', 'final-pr detail'],
     ])
     // Each state has its mark (an icon name) and word, so a state never rests on colour alone.
     expect(steps.map((s) => [s.state, s.mark, s.word])).toEqual([
       ['done', 'check', 'done'],
-      ['unknown', 'circle', 'unknown'],
+      ['unknown', 'unknown', 'unknown'],
       ['done', 'check', 'done'],
       ['live', 'dot', 'running'],
       ['wait', 'circle', 'waiting'],
+      ['skipped', 'skipped', 'skipped'],
       ['blocked', 'blocked', 'blocked'],
       ['you', 'alert', 'needs you'],
     ])
-    // Running, needs you and blocked steps get the highlighted border; waiting and unknown ones are dim.
+    // Waiting, skipped, and unknown each have their own mark, and none of them is the blocked one.
+    expect(new Set([steps[1]!.mark, steps[4]!.mark, steps[5]!.mark, steps[6]!.mark]).size).toBe(4)
+    // Running, needs you and blocked steps get the highlighted border; skipped and unknown ones are dim, a waiting one isn't.
     expect(steps.filter((s) => s.highlight).map((s) => s.label)).toEqual(['Wave 2', 'Final review', 'Final PR'])
-    expect(steps.filter((s) => s.dim).map((s) => s.label)).toEqual(['Go', 'Wave 3'])
+    expect(steps.filter((s) => s.dim).map((s) => s.label)).toEqual(['Go', 'Wave 4'])
     // Keys stay unique across columns, so React keeps each card.
     expect(new Set(steps.map((s) => s.key)).size).toBe(steps.length)
     expect(flowStages([])).toEqual([])
@@ -99,16 +103,21 @@ describe('plan view', () => {
       ['Check', ['Final review waiting', 'Fix pass waiting']],
       ['Ship', ['Final PR waiting']],
     ])
-    expect(code[1]?.steps[2]).toMatchObject({ detail: '1 slice', highlight: false, dim: true })
+    expect(code[1]?.steps[2]).toMatchObject({ detail: '1 slice', highlight: false, dim: false })
     // Autopilot records no Go, so its Plan column has one card.
     const auto = flowStages(buildPipeline(chess(), 'sparring-ladder', NOW)!.stages)
     expect(auto[0]?.steps.map((s) => s.label)).toEqual(['Plan'])
     expect(auto.map((c) => c.caption)).toEqual(['Plan', 'Sprint 1 of 1', 'Check', 'Ship'])
   })
 
-  it('flow columns: a skipped step is dim with a ring', () => {
-    const cols = flowStages([stage('think', 'Think', [step('research', 'skipped', 'Research')])])
-    expect(cols[0]?.steps[0]).toMatchObject({ state: 'skipped', mark: 'circle', word: 'skipped', dim: true, highlight: false })
+  it('a skipped step says why', () => {
+    const skipped = (detail: string) => stage('think', 'Think', [{ key: 'research', label: 'Research', state: 'skipped', detail }])
+    for (const [detail, says] of [['no research', 'Skipped · no research'], ['', 'Skipped']] as const) {
+      const cols = flowStages([skipped(detail)])
+      expect(cols[0]?.steps[0]).toMatchObject({ detail: says, state: 'skipped', mark: 'skipped', word: 'skipped', dim: true, highlight: false })
+      // The flow summary says the same.
+      expect(flowSummary(cols)).toMatchObject({ detail: says, mark: 'skipped' })
+    }
   })
 
   it('flow columns from the full flow', () => {

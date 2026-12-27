@@ -328,11 +328,11 @@ describe('next step', () => {
     expect(s.card).toMatchObject({ key: entryKey(HALT), tier: 'blocked', status: 'blocked', action: { kind: 'answer', repoId: 'chess', line: HALT } })
     expect(order(s).slice(1)).toEqual(['merge pr:78', `pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`])
 
-    // The halt answered: only the answered reply (a halted plan hides the rest).
+    // The halt answered: the PR is pod's again, and only the answered reply is left (a halted plan hides the rest).
     const answered = chess([t1Pushed, onlyQueue(`${HALT} **Answer (human):** rerun it`)], { prs: [gh(78, 'open')], agents: [engineer()] })
-    expect(order(steps(answered))).toEqual(['merge pr:78', `reply reply:${PLAN}`, `info ${entryKey(`${HALT} **Answer (human):** rerun it`)}`])
-    const reply = steps(answered).rest[0]!
-    expect(reply).toMatchObject({ status: 'needs-you', title: 'Send continue' })
+    expect(order(steps(answered))).toEqual([`reply reply:${PLAN}`, `info ${entryKey(`${HALT} **Answer (human):** rerun it`)}`])
+    const reply = steps(answered).card
+    expect(reply).toMatchObject({ status: 'running', title: 'Send continue' })
     expect(reply.action.kind === 'reply' && reply.action.panel.rows.map((r) => r.key)).toEqual(['continue'])
   })
 

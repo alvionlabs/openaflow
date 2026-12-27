@@ -4,7 +4,7 @@
 
 import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { fixPr, fixRunAgents, fixRuns } from './fix-runs.ts'
-import { rowSessions, runSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
+import { planlessState, rowSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
 import { handBackPr, isDrafting, isPlanAgent, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
@@ -106,7 +106,7 @@ const SESSION_WHERE: Record<SessionView, string> = {
   stopped: 'session stopped',
 }
 
-/** What a row with no plan says of its shown session (terminal-tab §4). */
+/** What the repo's own row says of its shown session (terminal-tab §4). */
 const sessionRow = (s: HostedSession, now: number): Pick<RunSummary, 'where' | 'state'> => ({ where: SESSION_WHERE[sessionView(s, now)], state: sessionState(s, now) })
 
 const savedFields = ({ id, name, nameFrom, was }: SavedRun): Pick<RunSummary, 'id' | 'name' | 'nameFrom' | 'was'> => ({
@@ -127,10 +127,9 @@ function planlessRuns(repo: BoardRepo, now: number): RunSummary[] {
   const kept = new Set(repo.hosted?.map((s) => s.marker))
   const runs = (repo.saved ?? []).filter((r) => r.ref === undefined && r.sessions.some((marker) => kept.has(marker)))
   return runs.map((saved) => {
-    const shown = shownSession(runSessions(repo, { id: saved.id }, now))
+    const { session, state } = planlessState(repo, saved, now)
     // None of its own: another run has it now, and the state with it.
-    const row = shown ? sessionRow(shown, now) : { where: 'no plan yet', state: 'idle' as const }
-    return { repoId: repo.id, repo: repo.name, ...savedFields(saved), ...row }
+    return { repoId: repo.id, repo: repo.name, ...savedFields(saved), where: session ? SESSION_WHERE[sessionView(session, now)] : 'no plan yet', state }
   })
 }
 

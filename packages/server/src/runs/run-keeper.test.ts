@@ -117,6 +117,35 @@ test('a session with two runs', async () => {
   expect(other.map((r) => [r.ref, r.sessions])).toEqual([['alpha', [marker(2)]]])
 })
 
+test('saves the state that the list shows', async () => {
+  const ids = [await start(1), await start(2, '', 'plain'), await start(3), await start(4), await start(5)]
+  const done = { state: 'ended', why: 'done', at: 9 } as const
+  const sessions = (turn: HostedSession['turn']) => [
+    hosted(1, {}, { turn: done }),
+    hosted(2, {}, { turn: done }),
+    hosted(3, {}, { turn: turn! }),
+    hosted(4, {}, { hooked: false, prompted: false }),
+    hosted(5, { alpha: 10 }, { turn: turn! }),
+  ]
+  const saved = async (r: BoardRepo) => {
+    await board(r)
+    const now = Object.fromEntries((await store.list()).map((run) => [run.id, run.state]))
+    const shown = listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).filter((run) => run.id !== undefined)
+    expect(now).toEqual(Object.fromEntries(shown.map((run) => [run.id, run.state])))
+    return ids.map((id) => now[id!])
+  }
+  expect(await saved(repo(sessions({ state: 'working', at: 9 })))).toEqual(['needs-you', 'idle', 'running', 'needs-you', 'running'])
+  expect(await saved(repo(sessions(done)))).toEqual(['needs-you', 'idle', 'needs-you', 'needs-you', 'needs-you'])
+
+  // Its session's record is gone, so the list has no row for it: the last state stays.
+  await board(repo(sessions(done).slice(1)))
+  expect((await store.list()).find((r) => r.id === ids[0])?.state).toBe('needs-you')
+  // A Board from before a Resume still has the old marker.
+  keeper.resumed(marker(2), marker(6))
+  await board(repo([hosted(2, {}, { turn: { ...done, why: 'error' } })]))
+  expect((await store.list()).find((r) => r.id === ids[1])?.state).toBe('needs-you')
+})
+
 describe('a later session joins', () => {
   test('its run is folded into that of the plan, and its id still leads there', async () => {
     const first = await start(1, 'plan alpha')
