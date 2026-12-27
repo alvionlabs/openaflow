@@ -86,16 +86,19 @@ function open(board: Board, hash = '#new/notes') {
       settings: at === '#settings' ? { back: hash } : undefined,
     })
   }
-  const dom = renderDom(view())
+  let dom: Dom | undefined
+  // The screen can ask for a hash as it first draws, before there is a page to draw again.
   const go = (h: string) => {
     at = h
-    dom.rerender(view())
+    dom?.rerender(view())
   }
+  dom = renderDom(view())
+  if (at !== hash) dom.rerender(view())
   // The empty hash is the last test's cleanup, which arrives late.
   const follow = () => window.location.hash !== '' && go(window.location.hash)
   window.addEventListener('hashchange', follow)
   stops.push(() => window.removeEventListener('hashchange', follow))
-  return Object.assign(dom, { go, at: () => at, newBoard: (b: Board) => ((board = b), dom.rerender(view())) })
+  return Object.assign(dom, { go, at: () => at, newBoard: (b: Board) => ((board = b), dom!.rerender(view())) })
 }
 const field = (dom: Dom) => dom.getByRole('textbox') as HTMLTextAreaElement
 const start = (dom: Dom) => dom.getByRole('button', { name: /^Start/ }) as HTMLButtonElement

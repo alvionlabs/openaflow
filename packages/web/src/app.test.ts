@@ -60,6 +60,28 @@ describe('the page by its hash', () => {
     expect(within(dom.getByRole('tabpanel')).getByText('Pick the font.')).toBeTruthy()
   })
 
+  it('New session with no repo in its hash stays on the repo it first shows, and Back leaves the page', async () => {
+    const bare: BoardRepo = { ...repoOf('bare'), hosted: [], model: buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' }) }
+    const dom = renderDom(createElement(App))
+    send()
+    await go(dom, '#settings')
+    const steps = window.history.length
+    await dom.user.click(dom.getByRole('link', { name: 'New session' }))
+    await dom.waitFor(() => expect(dom.getByText(/no repos yet/)).toBeTruthy())
+    const repo = () => dom.getByRole('combobox', { name: 'Repo' }).querySelector('[data-slot="select-value"]')!.textContent
+    send(repoOf('ytb-feed'))
+    await dom.user.type(dom.getByRole('textbox'), 'add a clock')
+    expect(repo()).toBe('ytb-feed')
+    // `bare` sorts first on the Board.
+    send(bare, repoOf('ytb-feed'))
+    expect([repo(), dom.getByRole('radio', { checked: true }).textContent]).toEqual(['ytb-feed', 'Plan'])
+    expect(window.location.hash).toBe('#new/ytb-feed')
+    // One step in the history, whatever repo it took.
+    expect(window.history.length).toBe(steps + 1)
+    act(() => window.history.back())
+    await dom.waitFor(() => expect(window.location.hash).toBe('#settings'))
+  })
+
   it('New session keeps the text and the pick after a look at a file, and through a reload there', async () => {
     let dom = renderDom(createElement(App))
     send(repoOf('notes'))

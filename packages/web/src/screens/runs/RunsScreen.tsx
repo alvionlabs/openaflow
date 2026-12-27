@@ -193,6 +193,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     if (navigate) navigate(hash)
     else window.location.hash = hash
   }
+  // `#new` names no repo: the one it shows goes in the hash at once, so no later Board can change where Start starts.
+  const settleOn = newSession && newSession.repoId === undefined ? startIn : undefined
+  useEffect(() => {
+    if (settleOn !== undefined) go(newSessionHash(settleOn))
+  }, [settleOn])
   // One step at most, on the card or in the Waiting tab: held here, so a press lasts when the step moves between them.
   const step = steps && [steps.card, ...steps.rest].find((i) => i.step)?.step
   const control = useStepFlow(selected, step, go)
