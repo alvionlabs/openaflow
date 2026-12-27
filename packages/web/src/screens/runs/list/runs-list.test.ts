@@ -7,6 +7,7 @@ import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import type { TabStorage } from '../tab-memory.ts'
+import { hashAfterRemove, removeTarget } from '../repo-actions/remove-flow.ts'
 import { FOLDED_KEY } from './folded-repos.ts'
 import { repoGroups, sidebarOrder } from './sidebar-view.ts'
 
@@ -95,7 +96,7 @@ describe('runs grouped by repo', () => {
       [0, 'Update pod to see its runs'],
     ])
     // Where the page goes when a run leaves: down the sidebar, a repo with no run by its own page.
-    expect(sidebarOrder(groups).map((r) => [r.repoId, r.plan])).toEqual([['alpha', 'x'], ['gone', undefined], ['old', undefined]])
+    expect(sidebarOrder(groups, undefined).map((r) => [r.repoId, r.plan])).toEqual([['alpha', 'x'], ['gone', undefined], ['old', undefined]])
   })
 })
 
@@ -185,6 +186,19 @@ describe("the ⋯ on a repo's row", () => {
     expect(dom.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Remove repo'])
     await dom.user.click(dom.getByRole('menuitem'))
     expect(await dom.findByRole('dialog', { name: 'Remove alpha?' })).toBeTruthy()
+  })
+
+  it('after a removal the page goes to the next repo, from a run of it and from its own page', () => {
+    const repos = ['alpha', 'beta', 'gamma'].map((name) => repoOf(name, { x: {} }))
+    const rows = listRows(boardOf(repos), NOW)
+    const after = (id: string, plan: string | undefined) => {
+      const selected = rows.find((r) => r.repoId === id && r.plan === plan)!
+      const target = removeTarget(repos.find((r) => r.id === id), { repos, runs: rows, returnTo: '' })!
+      return hashAfterRemove(sidebarOrder(repoGroups(repos, rows, NOW), selected), selected, target)
+    }
+    for (const plan of ['x', undefined]) {
+      expect([after('alpha', plan), after('beta', plan), after('gamma', plan)], `from ${plan ?? 'its page'}`).toEqual(['#/beta/x', '#/gamma/x', '#/beta/x'])
+    }
   })
 
   it('works by keys, and Escape closes it with focus on its own ⋯', async () => {

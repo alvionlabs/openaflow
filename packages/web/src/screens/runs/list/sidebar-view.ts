@@ -100,5 +100,12 @@ export function repoGroups(repos: readonly BoardRepo[], rows: readonly RunSummar
   })
 }
 
-/** The sidebar from top to bottom, for where the page goes when a run leaves: each repo's runs, or its own page when it has none. */
-export const sidebarOrder = (groups: readonly RepoGroup[]): RunSummary[] => groups.flatMap((g) => (g.runs.length > 0 ? g.runs.map((r) => r.run) : [g.row]))
+/**
+ * The sidebar from top to bottom, for where the page goes when a run or a repo leaves: each repo's runs, or its own page
+ * when it has none. The open page (`selected`) is always there, so that "the next one" has a place to count from.
+ */
+export const sidebarOrder = (groups: readonly RepoGroup[], selected: RunSummary | undefined): RunSummary[] =>
+  groups.flatMap((g) => {
+    const runs = g.runs.map((r) => r.run)
+    return runs.length === 0 || (g.row === selected && !runs.includes(g.row)) ? [g.row, ...runs] : runs
+  })

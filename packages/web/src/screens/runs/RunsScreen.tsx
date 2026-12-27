@@ -178,7 +178,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
 
   // After a removal the page goes to the next run in the sidebar.
-  const removal = useRemovalConfirm({ runs: sidebarOrder(groups), selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
