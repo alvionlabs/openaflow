@@ -19,6 +19,7 @@ Today the app works out each run from pod's files, port claims, and open termina
 - General steps, with one translator for pod's files
 - A step that needs you, with its terminal beside the flow
 - The finished state, the Archive page, and **Archive** by hand
+- The Archive link in the sidebar, with the number of runs that finished since the last visit
 - The end of a finished run's session, and the new quit box
 
 **Out of scope:**
@@ -34,7 +35,7 @@ Today the app works out each run from pod's files, port claims, and open termina
 
 | Part | New or changed | Where (existing folder or module) | Does |
 |------|----------------|-----------------------------------|------|
-| Run store | new | `packages/server`, new folder `runs/` | Saves runs, sessions, and steps in SQLite. One small module wraps `node:sqlite` |
+| Run store | new | `packages/server`, new folder `runs/` | Saves runs, sessions, and steps. One interface, with SQLite as its first provider |
 | Run keeper | new | `packages/server`, `runs/` | Makes a run at **Start**, joins sessions, takes the name, and decides when a run is finished |
 | Session records and hooks | changed | `packages/server`, `sessions/` | Say when Claude works, asks, or stops. Read Claude's session title |
 | General run and steps | new | `packages/model` | The types of a run and a step, and the rules for state. No pod word |
@@ -124,7 +125,7 @@ The last terminal screen stays in its own file, as today. A session can belong t
 |--------|------|--------|------------|
 | saved-runs | Prove SQLite, then save each run. Its page and name show at once, and the sidebar lists saved runs | active | — |
 | run-steps | General steps and the pod translator. One step is always live, and a step that needs you opens its terminal beside the flow | planned | saved-runs |
-| run-end | Finished, Archive, the end of the session, and the quit box. Remove the old end rules | planned | run-steps |
+| run-end | Finished, Archive, the Archive link with its count, the end of the session, and the quit box. Remove the old end rules | planned | run-steps |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
@@ -139,6 +140,8 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - **Flow border:** green when finished, red when a step is blocked, orange when a step needs you. It stays gray while the run works or is idle, so a colored border always means something. Blocked wins over needs you. The border is subtle: 45% of the status color, mixed into the normal border. The step itself keeps the full color.
 - **Status word:** it leaves the title row and sits in the top right corner of the flow box, with its dot. In the flow summary of a narrow column, it stays in that line. A page with no flow keeps its status in the title row.
 - **3 B, Archive:** one list of all repos by day, newest first. Runs that finished since the last visit have a `new` tag.
+- **Archive link:** it sits in the sidebar, under the runs list. It shows how many runs finished since the user last opened the Archive page. Opening the page sets the count back to none. With none, only the word shows. The count survives an app restart.
+- **A temporary name:** while a run has the first line of the user's text as its name, the name shows in a quieter color, in the sidebar and in the title. Claude's title or a rename brings the normal color.
 - **Signature detail:** the border of the flow box takes the color of the run's state.
 - **Rules out:** color as the only sign, a border that pulses, and a terminal inside the pan and zoom area.
 - **Draft:** `.openaflow/workflows/claude-pod/state/design-drafts/real-runs-look.html`. The border and the status word are drawn in the overview page.
@@ -148,8 +151,8 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 ## Key decisions
 **From the human** ([decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human)):
 - **A run:** each **Start** makes one. A later session on the same plan joins it. A second task in one session gets its own run, and both share the terminal. **Just talk** makes a talk.
-- **Storage:** SQLite now, with runs, sessions, and steps only. Not chosen: a JSON file, because the runs must then move later.
-- **Name:** the first line of the user's text, then Claude Code's own session title, once. The saved text is then deleted. A double-click renames, and the user's name is never replaced. A plan's own title moves to the small line. This narrows "no prompt text" in the idea `run-database`.
+- **Storage:** SQLite now, with runs, sessions, and steps only. Not chosen: a JSON file, because the runs must then move later. The store is a provider behind one interface, so another database can replace SQLite. Built-in `node:sqlite` comes first. If it fails on Windows, `better-sqlite3` is next. It isn't first, because it is native code that needs a binary for each system.
+- **Name:** the first line of the user's text, then Claude Code's own session title, once. The saved text is then deleted. Until then, the name shows in a quieter color. A double-click renames, and the user's name is never replaced. A plan's own title moves to the small line. This narrows "no prompt text" in the idea `run-database`.
 - **Finished:** the PR is merged, and pod's cleanup turn has ended. What was left behind shows on the page. A PR closed without a merge finishes nothing.
 - **Work with no PR** (Map, Research, Idea, or a plan that builds nothing) ends when the user archives it. The app never guesses that it is done.
 - **Session end:** when the run moves to the Archive, so the user can still answer pod's last question. Not chosen: at once.
@@ -166,6 +169,7 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - When two runs share a session, it ends only after both are archived. (default)
 - Between agents, the next step is live and says that Claude prepares it. (default)
 - When a run finishes while its page isn't open, it goes to the Archive at once. (default)
+- A run that the user archives by hand doesn't raise the count. (default)
 
 ## Known risks
 - **SQLite is not proved** on Windows, in the packaged app, or with each Node version that `engines` allows: the first slice of `saved-runs` proves it. If it fails, stop and ask the human.
@@ -186,7 +190,9 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - All of this works with no port claim.
 - A session that works, asks, or may hold half-typed text is never ended without a question.
 - A name from the user is never replaced.
+- A name from the user's text shows in a quieter color until Claude's title or a rename replaces it.
+- A run that finishes while the user is away raises the count on the Archive link. Opening the Archive clears it, also after a restart.
 - Quit lists each working or waiting run by name, and asks nothing when all are done. When a state is unknown, it asks.
 - The tiny test flow (one agent, one PR, no plan) runs from start to Archive, and the general step code has no pod word.
 
-<!-- autopilot-run: started=2026-12-27T11:23:25-08:00 sprints=0 waves=0 -->
+

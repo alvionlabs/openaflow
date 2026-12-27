@@ -2,11 +2,13 @@
 
 _From plan: .openaflow/workflows/claude-pod/state/plans/real-runs.md · Slug: saved-runs · Status: active · Generated: 2026-12-27_
 
+<!-- autopilot-run: started=2026-12-27T11:49:16-08:00 sprints=0 waves=1 -->
+
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Depends on |
 |------|-------|-------|--------|----|--------|------------|
-| 1 | S1 | Run store on SQLite, proved on each system and Node version | saved-runs-S1 | — | pending | — |
+| 1 | S1 | Run store on SQLite, proved on each system and Node version | saved-runs-S1 | — | pushed | — |
 | 2 | M1 | Model: a saved run in the runs list, with its name, hash, sessions, and card | saved-runs-M1 | — | pending | S1 |
 | 2 | K1 | Run keeper: make, name, and join runs, and take over the runs of today | saved-runs-K1 | — | pending | S1 |
 | 3 | U1 | The page opens on the new run, and the sidebar lists saved runs | saved-runs-U1 | — | pending | M1, K1 |
@@ -22,7 +24,7 @@ Wave 2 starts only when SQLite is proved. If any line fails, stop and ask the hu
 | Windows with Node 22 | Only the `unit` job of a PR into `main`, or a Windows machine |
 | Windows in Electron and in the packaged app | Only the `e2e` jobs of a push to `main`, or a Windows machine |
 
-S1 puts its checks in files that CI already runs, so `pod-ci.yml` doesn't change. No engineer opens a PR to get CI. The human picks how the Windows proof is made.
+S1 puts its checks in files that CI already runs, so `pod-ci.yml` doesn't change. No engineer opens a PR to get CI. **The human chose (2026-12-27):** wave 1 goes to `main` as its own reviewed PR, which the human merges. Wave 2 starts when the push run on `main` is green, and the plan branch is synced with it.
 
 ## Shared contract
 
@@ -41,12 +43,32 @@ export type SavedRun = {
 }
 // BoardRepo: saved?: SavedRun[]        missing: none, or the server has no store
 // Board: runStore?: { state: 'replaced'; file: string } | { state: 'unavailable' }
-// RunSummary (runs.ts, M1): id?: string; name?: string; was?: string[]
+// RunSummary (runs.ts, M1): id?: string; name?: string; nameFrom?: SavedRun['nameFrom']; was?: string[]
 // NewSessionResult (actions.ts): run?: string
 // RenameRunResult (actions.ts): { outcome: 'renamed'; name: string }
 ```
 
-**2. The store** (S1, `packages/server/src/runs/run-store.ts`; only `runs/sqlite.ts` names `node:sqlite`)
+**2. The store** (S1)
+
+- **A provider pattern** (human, 2026-12-27), so another database can take SQLite's place. `runs/run-store.ts` holds the `RunStore` interface and `openRunStore`, the one place that picks the provider. `runs/sqlite/` holds the SQLite provider: the only folder with SQL, the schema, the migrations, `runs.db`, or `node:sqlite`. Nothing outside it but `openRunStore` imports it, and lint checks that.
+- **The interface has no SQL and no SQLite word.** Every call that reads or writes returns a promise, because another database can be slow or remote. Changes are plain data, so any database can apply them:
+
+```ts
+type RunStore = {
+  list(): Promise<StoredRun[]>                  // oldest first
+  apply(changes: RunChange[]): Promise<void>    // all of them or none, in order
+  imported(): Promise<boolean>
+  status(): RunStoreStatus                      // 'ok' | replaced | unavailable
+  close(): Promise<void>
+}
+// RunChange: a union of add, set fields, link, relink, fold, remove, and mark imported
+```
+
+- **One writer:** the keeper (K1) runs its changes one after another, so a read and the `apply` after it never mix with another change.
+- **One shared test suite** (`runs/run-store-suite.ts`) checks what every provider must do. The SQLite provider runs it. A new provider is done when it passes the suite.
+- **Only one provider now.** No setting picks it, and nothing moves data between databases.
+
+The rest of this item is the SQLite provider:
 
 - One file, `<config dir>/runs.db`, mode `0600` from its creation. Tables for runs and their sessions only. A stored run also has its repo path, its last `state`, and `fromStart`. The schema version is in `user_version`, with a list of migrations, because the next sprints add to it.
 - **Who writes:** only a server with a terminal channel, as with `sessions.json`. Any other server opens the file read-only, never creates it, and reads it again at each Board.
@@ -79,6 +101,7 @@ export type SavedRun = {
 - **Start** saves the first line of the user's text, cut at a word to 120 characters with `…`. The rest is never stored. No text: no name.
 - **Claude's title:** the first `{"type":"ai-title","aiTitle":"…"}` line of the transcript of the run's first session replaces it, once, for a run made by Start. A later title changes nothing. An empty or odd one is ignored. None ever comes: the name stays.
 - **The user's name** always wins, also over a title that arrives later.
+- **A name from the user's text looks temporary** (human, #289): while `nameFrom` is `text`, the name shows in a quieter color, in the sidebar and in the run header's title. Claude's title or a rename brings the normal color. If no title ever comes, it stays quieter. A name from today's rules has the normal color.
 - **No name:** today's name (`runName`), or the kind of work for a run with no `ref` (`Just talk`, `Plan session`).
 - The name goes to the Board, the page, and the toasts. It never goes to a log or to `actions.jsonl`.
 
@@ -92,13 +115,13 @@ export type SavedRun = {
 
 ### S1: Run store on SQLite, proved on each system and Node version
 - **Scope:** contract 1 (all types but `RunSummary`) and 2. `start-server.ts` opens the store and closes it. Nothing reads or fills it yet.
-  - **Public interface:** `createRunStore({ file, writable, log })` with `list()`, `change(fn)` for one transaction (add, set fields, link and relink a session, fold, remove, mark imported), `imported()`, `status()`, and `close()`.
+  - **Public interface:** `openRunStore({ configDir, writable, log })`, which gives a `RunStore` (contract 2).
   - **Load `node:sqlite` when the store opens,** not at import, so a Node without it still starts the server.
   - **Prove it:** run `run-store.test.ts` with Node 22.13.0, the newest 22, 24, and 26, from scratch folders. Run `real-session` unpackaged and on a `pnpm package --test-hooks` build. Report each version and result, and say that Windows is unproved.
   - **`engines`:** `node:sqlite` needs a flag before Node 22.13 and in 23.0 to 23.3. Check this, then change `>=22` to `^22.13.0 || >=23.4.0` in `package.json` and `docs/development.md`.
-  - **Lint:** `runs/` is a new domain folder. It gets the same import bans as the others.
+  - **Lint:** `runs/` is a new domain folder. It gets the same import bans as the others, and the ban of contract 2 on `runs/sqlite/` and `node:sqlite`.
   - If SQLite fails anywhere, stop and report. Don't build a way around it.
-- **Files owned:** in `packages/server/src/`: `runs/sqlite.ts` (new), `runs/run-store.ts` (new), `runs/run-store.test.ts` (new), `start-server.ts`, `start-server.test.ts`; `packages/model/src/board.ts`, `packages/model/src/actions.ts`; `packages/desktop/test/real/real-session.test.ts`, `packages/server/test/bundle-app.test.ts`, `.oxlintrc.json`, `test/oxlint-bans.test.ts`, `package.json`, `docs/development.md`
+- **Files owned:** in `packages/server/src/`: `runs/run-store.ts` (new), `runs/run-store.test.ts` (new), `runs/run-store-suite.ts` (new), `runs/sqlite/*` (new), `start-server.ts`, `start-server.test.ts`; `packages/model/src/board.ts`, `packages/model/src/actions.ts`; `packages/desktop/test/real/real-session.test.ts`, `packages/server/test/bundle-app.test.ts`, `.oxlintrc.json`, `test/oxlint-bans.test.ts`, `package.json`, `docs/development.md`
 - **Success criteria:**
   - `[test] Runs and their sessions are there after the file is closed and opened again, and a change that fails halfway leaves nothing — packages/server/src/runs/run-store.test.ts › keeps runs`
   - `[test] A replaced name is nowhere in the bytes of the config folder — packages/server/src/runs/run-store.test.ts › a replaced name is gone`
@@ -112,12 +135,12 @@ export type SavedRun = {
 
 ### M1: Model: a saved run in the runs list, with its name, hash, sessions, and card
 - **Scope:** contract 4, 5 (which name shows), and 6 (build and parse). Pure code.
-  - **`listRuns` and `listRows`:** each row of a saved run has `id` and, when saved, `name` and `was`. A run with no `ref` is a row with an `id` and no `plan`. A row with neither is the repo's own page. Check each place in the model that reads "no plan" as "the repo's page".
+  - **`listRuns` and `listRows`:** each row of a saved run has `id` and, when saved, `name`, `nameFrom`, and `was`. A run with no `ref` is a row with an `id` and no `plan`. A row with neither is the repo's own page. Check each place in the model that reads "no plan" as "the repo's page".
   - **State of a run with no `ref`:** its shown session's, by today's `sessionView`. Move `sessionState`'s rule and `sessionName` from web to the model, and keep web's exports. A run with no `ref` sorts by its start.
   - **`runSessions(repo, run, now)`** (new): the sessions of any row. `rowSessions(repo, undefined, now)` leaves out those of a run with no `ref`. A session still counts for one run's state only: the one it touched last.
   - **`terminalSession(repo, run, now, asked?)`** (new): the session the run's Terminal tab shows. When a run has no session of its own, it is the newest one it shares with another run. It never changes the run's state.
   - **Next step card of a run with no `ref`:** the waiting card and the running card, as a repo's page has today. An ended session says that it has ended, and points to Resume in the Terminal tab, or says that Resume can't start it. No notes for the whole repo, no **New session** card, no toast.
-  - **Run header (`plan-view.ts`):** the title is the run's name. The small line adds the plan's own title when it differs from the name. "Started" is the earlier of the saved start and today's. `RunHeader` gets `rename?: { repoId: string; id: string; name: string }` for each saved run.
+  - **Run header (`plan-view.ts`):** the title is the run's name. The small line adds the plan's own title when it differs from the name. "Started" is the earlier of the saved start and today's. `RunHeader` gets `rename?: { repoId: string; id: string; name: string }` for each saved run, and `quiet?: true` while the title is the user's text (contract 5).
   - The join must still never read a run's turn (`run-turn.ts`).
 - **Files owned:** in `packages/model/src/`: `runs.ts`, `runs.test.ts`, `hosted.ts`, `hosted.test.ts`, `run-name.ts`, `run-name.test.ts`, `run-hash.ts`, `run-hash.test.ts`, `next-steps.ts`, `next-steps.test.ts`; `packages/web/src/screens/runs/flow/plan-view.ts`, `packages/web/src/screens/runs/flow/plan-view.test.ts`
 - **Success criteria:**
@@ -140,7 +163,7 @@ export type SavedRun = {
   - **Routes:** `new-session` answers `run`, or leaves it out with no store. Dismiss stays as it is: the session's record goes, and the saved run stays in the store.
   - **Title reader** (`sessions/session-title.ts`): reads on from where it stopped, never the whole file again, and stops at the first title or after 8 MB. A missing file or a half-written line: try again at the next Board. The format isn't documented, so nothing may depend on it.
   - `sessions/` never imports `board/` or `runs/`.
-- **Files owned:** in `packages/server/src/`: `runs/run-keeper.ts` (new), `runs/run-keeper.test.ts` (new), `runs/run-store.ts`, `runs/run-store.test.ts`, `sessions/session-title.ts` (new), `sessions/session-title.test.ts` (new), `sessions/session-store.ts`, `sessions/session-store.test.ts`, `board/board-service.ts`, `board/board-service.test.ts`, `http/routes/session-routes.ts`, `http/routes/session-routes.test.ts`, `start-server.ts`, `start-server.test.ts`
+- **Files owned:** in `packages/server/src/`: `runs/run-keeper.ts` (new), `runs/run-keeper.test.ts` (new), `runs/run-store.ts`, `runs/run-store.test.ts`, `runs/run-store-suite.ts`, `runs/sqlite/*`, `sessions/session-title.ts` (new), `sessions/session-title.test.ts` (new), `sessions/session-store.ts`, `sessions/session-store.test.ts`, `board/board-service.ts`, `board/board-service.test.ts`, `http/routes/session-routes.ts`, `http/routes/session-routes.test.ts`, `start-server.ts`, `start-server.test.ts`
 - **Success criteria:**
   - `[test] A start makes one run with its name before the terminal answers; a failed start leaves none, also when the failure comes late — packages/server/src/http/routes/session-routes.test.ts › a start makes a run`
   - `[test] Resume keeps the session in all its runs — packages/server/src/http/routes/session-routes.test.ts › resume keeps the run`
@@ -162,6 +185,7 @@ export type SavedRun = {
   - **Page of a run with no plan yet:** name, small line, status, Next step card, and the Waiting, Log, and Terminal tabs. No flow box and no Auto-continue: the flow of such a run is sprint `run-steps`.
   - **Terminal tab:** shows `terminalSession` (M1).
   - **Sidebar:** each listed run by its saved name, with the runs that have no plan yet in the same list and order. The repo's page keeps the whole repo's notes, and only a session that is in no saved run.
+  - **A name from the user's text** shows in `text-muted-foreground` in the sidebar (contract 5). It also does in the selected row and when the run needs you, where the name stays bold. R1 does the same for the title. Add this rule to `DESIGN.md`.
   - **Notices:** `runStore` gives one line above the page. `replaced` says that the saved runs couldn't be read, that a new list was started, and where the old file is. `unavailable` says that runs aren't saved now.
   - **`DESIGN.md`:** the names **Run page** and **Repo page**, what the title and the small line hold, and the rename rule of R1: a double-click on the title, or the pencil button beside it, opens the name in place.
 - **Files owned:** in `packages/web/src/`: `App.tsx`, `selection.ts`, `selection.test.ts`; in `packages/web/src/screens/runs/`: `RunsScreen.tsx`, `runs-screen.test.ts`, `runs-view.ts`, `runs-view.test.ts`, `run-state-agreement.test.ts`, `use-open-tab.ts`, `use-asked-session.ts`, `tab-memory.ts`, `tab-memory.test.ts`, `list/*`, `sessions/*`, `terminal/*`, `flow/NextStepCard.tsx`, `flow/next-step.ts`, `flow/next-step.test.ts`, `repo-actions/*`; in `packages/desktop/test/real/`: `real-session.test.ts`, `real-terminal-tab.test.ts`, `real-resume.test.ts`, `real-layout.test.ts`; `DESIGN.md`
@@ -170,6 +194,7 @@ export type SavedRun = {
   - `[test] The run/<id> hash opens the run before it has a plan, after it got one, and after it was folded into another — packages/web/src/selection.test.ts › a saved run's hash`
   - `[test] When the run gets its plan, the same terminal element stays on the page — packages/web/src/screens/runs/runs-screen.test.ts › the page stays when the run gets its plan`
   - `[test] The sidebar lists a run with no plan by its name, beside the plan runs, and the repo's page doesn't repeat its session — packages/web/src/screens/runs/list/runs-list.test.ts › saved runs in the sidebar`
+  - `[test] A run named by the user's text is marked as temporary, until Claude's title or a rename replaces it — packages/web/src/screens/runs/list/runs-list.test.ts › saved runs in the sidebar`
   - `[test] A replaced store and an unavailable one each show their notice — packages/web/src/screens/runs/runs-view.test.ts › the run store's notices`
   - `[test] In the real app, a run started on the page opens at once by its name, and is still listed by it after an app restart — packages/desktop/test/real/real-session.test.ts › a started run survives a restart`
   - `[manual] The page of a new run, the sidebar with long names, and both notices read well and follow DESIGN.md — run the browser version with a runs.db in a temp config folder, in dark and light, at desktop width and 375 px`
@@ -181,6 +206,7 @@ export type SavedRun = {
 - **Scope:** contract 7, and the edit in the run header.
   - A double-click on the title turns it into a field with the name selected. A small pencil button beside the title does the same, for the keyboard and for touch. It shows on hover, on focus, and on a touch screen. Only a header with `rename` has them.
   - Enter or leaving the field saves. Escape cancels. An empty or unchanged name closes the field and sends nothing. The field takes 120 characters at most, and Enter while a text is still being composed doesn't save.
+  - A title with `quiet` shows in `text-muted-foreground` (contract 5). A saved rename brings the normal color at once.
   - The new name shows at once. A refused save puts the old name back, with a short message under the title (DESIGN.md, **Forms and errors**). While a save runs, a second edit can't open. An answer that comes after the user opened another run shows nothing there.
   - After the field closes by key, the focus is on the pencil button. The title still takes focus from script (`titleRef`).
   - Don't edit `DESIGN.md` or `RunsScreen.tsx`: U1 owns them. The header's own data brings all that this needs.
