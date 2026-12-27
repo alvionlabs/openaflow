@@ -121,12 +121,6 @@
   }
 }
 
-/* Container sizes of our own, each named for its use. Take a stock size first. */
-@theme {
-  /* A sidebar card (`@container/card`) from 190 px wide has its status on the title row; below that it stacks. */
-  --container-card-row: 11.875rem;
-}
-
 /*
  * shadcn's own base rules, then ours, in plain CSS: we use no @apply. They reach every screen, and a class wins over
  * each of them. Tailwind's reset, before them in this layer, already clears the margins and the text sizes.

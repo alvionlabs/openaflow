@@ -2,7 +2,7 @@
 
 ## What it is
 
-Screen 1: the sidebar's runs list, and the selected run's header, flow, Next step card, and Waiting and Log tabs. A run shows only when a session started in OpenAFlow worked on it. Run rules and the card's words are pure, in `packages/model/src`. The views are in `packages/web/src/screens/runs`. The card's buttons are in [resume.md](resume.md).
+Screen 1: the sidebar's runs list, grouped by repo, and the selected run's header, flow, Next step card, and Waiting and Log tabs. A run shows only when a session started in OpenAFlow worked on it. Run rules and the card's words are pure, in `packages/model/src`. The views are in `packages/web/src/screens/runs`. The card's buttons are in [resume.md](resume.md).
 
 ## How it works
 
@@ -19,16 +19,19 @@ flowchart TD
 ```
 
 - **Which runs** (`isRun`, `isAppRun`): a plan not finished or a claimed `task-<slug>` or `fix-<slug>`, and only if a record in `repo.hosted`, in any state, named it or holds the session of one of its agents. A session names a plan by a `/pod:code`, `/pod:autopilot`, or `/pod:sprint` prompt, or by a `Write` or `Edit` of its plan doc. Dismiss removes the record, so the run leaves. A repo with no app run shows one row whose card says so.
+- **A repo's own page** (`listRows`, `#/<repoId>`): each repo has one row with no plan, also when it has runs. Its page holds the session that joins no run, and the notes for the whole repo. `listRuns` gives only the runs.
+- **Each note shows in one place** (`waitingEntries`): a plan run has the entries that join its plan, a one-off run the ones that name it, and the repo's own row all the others. So a run's Waiting tab, its count, and its card are about that run only.
 - **One session, one run** (`joinedRun`): the run it touched last.
 - **A session's turn** (`turnNow`): `asks` while a question, permission request, or plan approval is open. `stopped` at once after an API error, an interrupt, a closed session, or a start with no prompt. After a normal `Stop` with no background task and no wake-up left, `stopped` once 60 s pass with no hook line and no agent write (`STOP_LISTS_PROVED` is `false`).
 - **The run's turn** (`runTurn`): over its open sessions, any working, else any asking, else any stopped. No open one → stopped, `session-ended`. No turn data → the run reads by its docs and agents alone.
-- **State:** `blocked`, then `needs-you` (`holdsRun`, or a PR in `waitingPrs`), then what the session does (working → running, asks or stopped → needs you), then running by agents and slices, then `idle`.
+- **State:** `blocked` (for a one-off run: a `BLOCKED` to you that names it), then `needs-you` (`holdsRun`, or a PR in `waitingPrs`), then what the session does (working → running, asks or stopped → needs you), then running by agents and slices, then `idle`.
 - **What stops a run** (`stopsRun`): a pending `BLOCKED` to you, or the plan's own `plan <slug> complete — final PR …` entry. A `PENDING` never does, whatever its words. A plan-complete entry stops holding while pod works past it (`holdsRun`).
 - **Card of a stopped run** (`stopItem`), first match: a `BLOCKED`, plan-complete entry, or PR to merge reads as usual; a merged PR gives `continue`; then session ended, API error, interrupt, autopilot at its limit, else today's reply or "Claude waits for you in the terminal". A send that went wrong comes right after a `BLOCKED` ([resume.md](resume.md)).
 - **Autopilot** (`PlanModel.autopilot`): its wave PRs are pod's, unless the run is halted or its session stopped.
 - **Merge card warnings:** the one-way door note's text for that PR, and `A check failed.`. With `review still failing`, the flow's Final review reads blocked, and **Merge** is not the main button (**Open report** is).
 - **What runs a wave:** an unfinished slice that pod holds (`pushed`, an agent of the plan wrote within 1 h), or its engineer not ended and written within 1 h (`ENGINEER_QUIET_MS`). A stopped session overrides this: nothing of the run reads running.
-- **Run order** (`runActivity`): newest activity first (agent writes, tagged queue dates, PR open and merge times); rows with none come last. State never orders the list.
+- **Run order** (`runActivity`): newest activity first (agent writes, tagged queue dates, PR open and merge times); rows with none come last. State never orders the list. The sidebar groups them (`repoGroups`): the repos in the Board's order (name, then path, set by the server), and inside each the newest activity first. There a run's sessions count too, but not each step of a turn at work, which would swap two busy runs under the pointer. The folds are kept by repo path (`openaflow-folded-repos`), since an id can change.
+- **New session page** (`#new/<repoId>`, `NewSessionPage`): the text, the repo, and the kind of work. The text and the pick live in `App` (`draft.ts`), above the viewer too, so another page loses nothing; a reload carries them in `sessionStorage`, which holds them only for that moment. A plain `#new` takes the first repo it shows into its hash, so a new Board never changes the repo. A repo that left the board stays picked as gone, with Start off: the page never picks another repo by itself. **Map** (`init`) shows only for a set-up repo with no docs or old ones, and is picked first there (`kindsFor`, `kindFor`).
 - **Plan interview** reads done once the plan exists.
 
 ## Why it's this way
@@ -48,7 +51,7 @@ flowchart TD
 - A hidden run's leftover port claim can't be removed in the app: delete the claim file.
 - An answer doesn't clear a stop: the row reads answered, and the run `needs-you`, until pod resolves the entry.
 - **A leftover fix run stays until someone frees its claim** (**Forget this run** in the ⋯ menu; write `<ports dir>/<port base>` with `<repo path> <run name>` to undo). `Remove repo` doesn't help: a claim file adds the repo back.
-- The New session form finds its repo and the bundle in `WorkflowContext`, not in its props (`NextStepCard` passes only `repoId`). A form drawn outside `RunsScreen`'s provider shows no version line, no mismatch, and no setup offer.
+- The server refuses a text with a line break or a tab. `oneLine` turns each into a space as it enters the field, so the user sees what is sent.
 - Key `NextStepCard`, `WaitingTab` and `HeaderMenu` by the run, and keep the card's reply slot mounted for any run with a plan: otherwise a Continue result vanishes when the Board drops the reply. It shows on the next card until Close.
 - The flow's Sprint stage is keyed `sprint` (steps `sprint:<slug>` and `sprint:<slug>/wave-N` after `flowStages`), while `buildPipeline` keeps one `sprint:<slug>` stage per sprint for the wave board and the Log tab. Look a step up by the flow's keys when testing the flow.
 - Each flow step keeps `relative`: it holds its `sr-only` word. Measure the cards against the grid (`data-slot="flow-grid"`), not the clear box around it.
@@ -60,7 +63,7 @@ flowchart TD
 - `pod-staging` is reused by every plan, and pod reuses an open `pod-staging` → `main` PR, so its number can be below the final PR's: never compare numbers. An open one counts; a merged one counts only when it merged after the final PR (`mergedAt`). gh re-asks the staging branch even after a merge (`refresh(…, staging)`).
 - **Any PR body that holds `skipped (--no-review)` gets Merge with no review** once its engineer ends and no reviewer joined. The text is case-sensitive and can sit anywhere in the body, so a PR that only quotes it counts too. While the engineer of a no-review PR still works, Ship reads `PR #N · after review`, though no review will come.
 - The urgent banner's slot needs `min-w-0`: it is a grid item of `main`, and without it a long title widens the column and the page scrolls sideways instead of ending in an ellipsis.
-- A Terminal focus request must never outlive its moment: a request left pending fires later, when a replay brings the host back or another run's live terminal shows, and sends your keys to Claude. Don't clear it on every run change either: the ⋯ New session changes the hash before the screen shows the row, so `focusRun` reads the hash at request time.
+- A Terminal focus request must never outlive its moment: a request left pending fires later, when a replay brings the host back or another run's live terminal shows, and sends your keys to Claude. Don't clear it on every run change either: a started New session changes the hash before the screen shows the row, so `focusRun` reads the hash at request time.
 - In `TerminalTab.tsx`, the stop bar and the terminal view are siblings: never give them the same key. With one key (the marker), Resume's move to a new marker left the old bar on the page, stuck on "Resuming…", with no warning in a production build. `real-terminal-tab` › ended and dismissed checks the bar leaves after Resume.
 - An element can't query itself. `main` is the `@container/main`, so its own padding reads `@container/app`. A dialog renders outside both, so a `/main` or `/app` class never applies in it.
 - **`NO_COLOR` alone doesn't make `gh`'s output plain.** `CLICOLOR_FORCE=1` in your environment beats it, and colored JSON reads as no PR. `createExec` sets `CLICOLOR_FORCE=0` over your value.
@@ -190,3 +193,6 @@ flowchart TD
 - 2026-12-25 · task run-flow-canvas · changed: the canvas is 400 px high for every run, not as high as its flow, and a handle on its bottom edge resizes it from 300 to 600 px. The height is kept per browser. · [decision](../decisions.md#2026-12-24--the-run-flow-is-a-canvas-with-react-flow-human)
 - 2026-12-26 · task gh-forced-color · fixed: with `CLICOLOR_FORCE=1` in your environment, `gh` colored its JSON and the app read no PR states.
 - 2026-12-26 · run-from-board · only runs from sessions started in OpenAFlow show; the session's turn says working, asks, or stopped; only `BLOCKED` and plan complete stop a run; numbered gates and word rules removed · [report](../reports/run-from-board.html)
+- 2026-12-26 · task sidebar-new-session · changed: notes for the whole repo left the runs and moved to the repo's own page, which every repo has. The hash of a run that left the list opens its repo's page, not a run of another repo.
+- 2026-12-26 · task sidebar-new-session · added: the New session page. It replaces the ⋯ menu's dialog and the form on the start card, which now links to the page. "Plain session" is "Just talk", `init` is "Map", and Map shows only where a repo needs it.
+- 2026-12-26 · task sidebar-new-session · changed: the sidebar groups runs by repo in a fixed order, with a **+** and a ⋯ on each repo; a run is a status sign and its full name, with no card, word, repo line, or tag; a session with no plan is named by its kind of work.

@@ -87,14 +87,16 @@ const layerClass = 'pointer-events-none absolute -inset-px rounded-[inherit] bor
 type Props = { at: Elsewhere; onOpen?: (href: string) => void }
 
 /**
- * Another run's more urgent item, as one line: its status, title, where it is, `+N more`, and
- * "Open run". Other items stack behind it, as one or two empty layers, however many there are.
+ * Another run's more urgent item, or one for a whole repo, as one line: its status, title, where it is, `+N more`, and
+ * "Open run" or "Open repo". Other items stack behind it, as one or two empty layers, however many there are.
  * Navigation only: the item's own action stays on that run's Next step card.
  */
 export function UrgentBanner({ at, onOpen }: Props) {
   const status = nextStatus(at.item.status)
   const tone = status.cls
   const counted = at.more > 0
+  // A note for the whole repo opens the repo's own page.
+  const open = at.run.plan === undefined ? 'Open repo' : 'Open run'
   return (
     // The layers' negative z-index stays in this box: above the page, below the banner. As a container it has no width
     // of its own, so a long title ends in an ellipsis and never widens the column.
@@ -133,10 +135,10 @@ export function UrgentBanner({ at, onOpen }: Props) {
         <a
           className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), openVariants({ counted }))}
           href={at.href}
-          aria-label={`Open run ${at.name}`}
+          aria-label={`${open} ${at.name}`}
           onClick={(e) => opensHere(e) && onOpen?.(at.href)}
         >
-          Open run
+          {open}
           <ArrowRight data-icon="inline-end" />
         </a>
       </div>

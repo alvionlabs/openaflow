@@ -1,21 +1,13 @@
 // @vitest-environment jsdom
-import { within } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BoardRepo } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { THEME_KEY } from '../../../theme/theme.ts'
 import { HeaderMenu } from './HeaderMenu.tsx'
 
 type Props = Parameters<typeof HeaderMenu>[0]
 const noop = { onPick: () => {} }
-const repo = (over: Partial<BoardRepo> = {}): BoardRepo =>
-  ({ id: 'notes', name: 'notes', path: '/n', source: 'registered', model: { docs: { supported: true } }, agents: [], prs: [], claims: [], ...over }) as unknown as BoardRepo
-
-/** The desktop app's preload, as far as the menu reads it. */
-const onDesktop = () => ((window as { openaflow?: unknown }).openaflow = { connectTerminals: async () => {} })
 afterEach(() => {
-  delete (window as { openaflow?: unknown }).openaflow
   document.documentElement.removeAttribute('data-theme')
   vi.restoreAllMocks()
 })
@@ -49,21 +41,18 @@ describe('menu contents', () => {
   })
 
   it('shows every part in order', async () => {
-    onDesktop()
-    const dom = await open({ portBase: 3400, newSession: repo(), forget: noop, remove: noop })
-    expect(parts(dom)).toEqual(['Theme', 'System', 'Dark', 'Light', 'Ports 3400', 'New session', '---', 'Forget this run', 'Remove repo'])
+    const dom = await open({ portBase: 3400, forget: noop, remove: noop })
+    expect(parts(dom)).toEqual(['Theme', 'System', 'Dark', 'Light', 'Ports 3400', '---', 'Forget this run', 'Remove repo'])
     expect(dom.getByRole('group', { name: 'Theme' })).toBeTruthy()
   })
 
   it('icons on the segments and the actions', async () => {
-    onDesktop()
-    const dom = await open({ portBase: 3400, newSession: repo(), forget: noop, remove: noop })
+    const dom = await open({ portBase: 3400, forget: noop, remove: noop })
     // Each one: a single icon, then its word.
     for (const [role, name] of [
       ['menuitemradio', 'System'],
       ['menuitemradio', 'Dark'],
       ['menuitemradio', 'Light'],
-      ['menuitem', 'New session'],
       ['menuitem', 'Forget this run'],
       ['menuitem', 'Remove repo'],
     ] as const) {
@@ -91,12 +80,6 @@ describe('menu contents', () => {
     expect(await shown({ portBase: 3100 })).toEqual([...THEME, 'Ports 3100'])
     expect(await shown({ forget: noop })).toEqual([...THEME, '---', 'Forget this run'])
     expect(await shown({ remove: noop })).toEqual([...THEME, '---', 'Remove repo'])
-    // New session: never in the browser build, and in the desktop app only with a repo.
-    expect(await shown({ newSession: repo() })).toEqual(THEME)
-    onDesktop()
-    expect(await shown({ newSession: repo() })).toEqual([...THEME, 'New session'])
-    expect(await shown({ newSession: undefined })).toEqual(THEME)
-    expect(await shown({ newSession: repo({ error: 'folder not found' }) })).toEqual(THEME)
   })
 })
 
@@ -175,23 +158,22 @@ describe('theme', () => {
 describe('keys and picks', () => {
   const root = document.documentElement
   it('arrow keys move through the items, wrap, and skip Ports', async () => {
-    onDesktop()
-    const dom = renderDom(createElement(HeaderMenu, { portBase: 3400, newSession: repo(), forget: noop, remove: noop }))
+    const dom = renderDom(createElement(HeaderMenu, { portBase: 3400, forget: noop, remove: noop }))
     await dom.user.tab()
     expect(focused()).toBe(trigger(dom))
     await dom.user.keyboard('{Enter}')
     await onItem(dom, 'System')
-    for (const name of ['Dark', 'Light', 'New session', 'Forget this run', 'Remove repo', 'System']) {
+    for (const name of ['Dark', 'Light', 'Forget this run', 'Remove repo', 'System']) {
       await dom.user.keyboard('{ArrowDown}')
       await onItem(dom, name)
     }
-    for (const name of ['Remove repo', 'Forget this run', 'New session', 'Light']) {
+    for (const name of ['Remove repo', 'Forget this run', 'Light']) {
       await dom.user.keyboard('{ArrowUp}')
       await onItem(dom, name)
     }
     // Left and Right, on a segment and on an action: the menu stays open, and the theme stays.
-    for (const at of ['Light', 'System', 'New session']) {
-      dom.getByRole('menuitem' + (at === 'New session' ? '' : 'radio'), { name: at }).focus()
+    for (const at of ['Light', 'System', 'Remove repo']) {
+      dom.getByRole('menuitem' + (at === 'Remove repo' ? '' : 'radio'), { name: at }).focus()
       for (const key of ['{ArrowLeft}', '{ArrowRight}', '{ArrowRight}', '{ArrowLeft}']) {
         await dom.user.keyboard(key)
         await new Promise((r) => setTimeout(r, 20))
@@ -229,22 +211,5 @@ describe('keys and picks', () => {
     await dom.user.keyboard('{Enter}')
     await closed(dom)
     expect(asked()).toEqual([[name, 2]])
-  })
-
-  it('New session opens its dialog with focus in the text field, and Escape gives focus back to ⋯', async () => {
-    onDesktop()
-    const dom = await open({ newSession: repo() })
-    dom.getByRole('menuitem', { name: 'New session' }).focus()
-    await dom.user.keyboard('{Enter}')
-    const dialog = await dom.findByRole('dialog', { name: 'New session in notes' })
-    await closed(dom)
-    const field = within(dialog).getByRole('textbox')
-    await dom.waitFor(() => expect(focused()).toBe(field))
-    // The closing menu doesn't take the focus back later.
-    await new Promise((r) => setTimeout(r, 50))
-    expect(focused()).toBe(field)
-    await dom.user.keyboard('{Escape}')
-    await dom.waitFor(() => expect(dom.queryByRole('dialog')).toBeNull())
-    await dom.waitFor(() => expect(focused()).toBe(trigger(dom)))
   })
 })

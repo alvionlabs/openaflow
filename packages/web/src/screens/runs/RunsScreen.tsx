@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
-import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
-import { hashFor, SETTINGS_HASH, type View } from '../../selection.ts'
+import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
 import { Status } from '../../components/Status.tsx'
-import { Button } from '../../components/ui/Button.tsx'
+import { Button, buttonVariants } from '../../components/ui/Button.tsx'
+import { cn } from '../../components/ui/cn.ts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { Logo } from '../../theme/Logo.tsx'
@@ -22,8 +23,9 @@ import { elsewhere } from './header/elsewhere.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { NextStepCard } from './flow/NextStepCard.tsx'
-import { WorkflowContext } from './sessions/NewSessionForm.tsx'
-import { focusOnArrival } from './header/open-focus.ts'
+import { EMPTY_DRAFT, type Draft } from './sessions/draft.ts'
+import { NewSessionPage } from './sessions/NewSessionPage.tsx'
+import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
 import { runHeader } from './flow/plan-view.ts'
@@ -35,6 +37,8 @@ import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
+import { readFolded, saveFolded } from './list/folded-repos.ts'
+import { repoGroups, sessionState, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
 import { useAskedSession } from './use-asked-session.ts'
@@ -66,6 +70,10 @@ type Props = {
   navigate?: (hash: string) => void
   /** On `#settings`: the settings page takes the main column, and Back goes to `back`. */
   settings?: { back: string } | undefined
+  /** On `#new`: the New session page takes the main column, for the repo that the hash names. */
+  newSession?: { repoId?: string } | undefined
+  /** The New session page's text and pick, which the page's caller keeps; this screen's own when not given. */
+  draft?: RefObject<Draft> | undefined
   /** The flag that shows the Reload banner; the page's when not given. */
   reloadFlag?: ReloadFlag | undefined
 }
@@ -82,11 +90,11 @@ function pageStorage(): TabStorage | undefined {
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
 /**
- * Screen 1: a sidebar as high as the window (the title, the runs, and Add repo) beside one main column: the run header,
+ * Screen 1: a sidebar as high as the window (the title, New session, the repos with their runs, and Add repo) beside one main column: the run header,
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
  * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
  */
-export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, reloadFlag }: Props) {
+export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, draft, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [picking, setPicking] = useState(false)
   const canvas = useCanvasHeight(store.current)
@@ -124,9 +132,16 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
   const lost = connectionStatus(stream)
+  const waitsText = stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'
   const autoSwitch = switchView(selected, board)
-  // The header's status: the same word and class as the selected run's card.
-  const status = selected ? runChip(selected.state, selected.unsupported) : undefined
+  // The header's status: the word of the selected run's sign, and on a repo's own page the word of its session's sign. A
+  // repo with no session says why its docs can't be read, or nothing: its runs may be at work.
+  const ownSession = repo && selected && selected.plan === undefined ? shownSession(rowSessions(repo, undefined, now)) : undefined
+  const status = ownSession
+    ? runChip(sessionState(ownSession, now))
+    : selected && (selected.plan !== undefined || selected.state !== 'idle')
+      ? runChip(selected.state, selected.unsupported)
+      : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
   const urgent = urgentSlot ? elsewhere(runs, board, selected, now) : undefined
@@ -140,12 +155,32 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
 
   const repos = board?.repos ?? []
-  const workflow = board?.workflow
-  const workflowContext = useMemo(() => ({ repos, ...(workflow ? { workflow } : {}) }), [board])
+  // New session starts in the repo of the run you were on, also from the settings page; else in the first repo.
+  const lastRepo = useRef<string | undefined>(undefined)
+  if (selected) lastRepo.current = selected.repoId
+  const firstPick = (repos.find((r) => r.id === lastRepo.current) ?? repos[0])?.id
+  const startIn = newSession?.repoId ?? firstPick
+  const ownDraft = useRef<Draft>(EMPTY_DRAFT)
+  const [focusAsk, setFocusAsk] = useState(0)
+  // A click in the sidebar that opens the New session page here, also when it is open already.
+  const askFocus = (e: MouseEvent) => opensHere(e) && setFocusAsk((n) => n + 1)
 
-  const removal = useRemovalConfirm({ runs, selected, onSettings: settings !== undefined, planFallback, navigate })
+  const groups = useMemo(() => repoGroups(repos, runs, now), [board, runs, now])
+  const [folded, setFolded] = useState(() => readFolded(store.current))
+  const latestFolded = useRef(folded)
+  const fold = (path: string, on: boolean) => {
+    const next = new Set(latestFolded.current)
+    if (on) next.add(path)
+    else next.delete(path)
+    latestFolded.current = next
+    setFolded(next)
+    saveFolded(store.current, next)
+  }
+
+  // After a removal the page goes to the next run in the sidebar.
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
-  const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
+  const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
@@ -164,6 +199,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     if (navigate) navigate(hash)
     else window.location.hash = hash
   }
+  // `#new` names no repo: the one it shows goes in the hash at once, so no later Board can change where Start starts.
+  const settleOn = newSession && newSession.repoId === undefined ? startIn : undefined
+  useEffect(() => {
+    if (settleOn !== undefined) go(newSessionHash(settleOn))
+  }, [settleOn])
   // One step at most, on the card or in the Waiting tab: held here, so a press lasts when the step moves between them.
   const step = steps && [steps.card, ...steps.rest].find((i) => i.step)?.step
   const control = useStepFlow(selected, step, go)
@@ -182,7 +222,6 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     <HeaderMenu
       key={runKey}
       portBase={selected?.portBase}
-      newSession={repo}
       {...(toForget ? { forget: { onPick: () => removal.openForget(toForget) } } : {})}
       {...(toRemove ? { remove: { onPick: () => removal.openRemove(toRemove) } } : {})}
     />
@@ -195,7 +234,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       <AutoContinueSwitch key={`auto:${runKey}`} target={{ repoId: selected.repoId, run: selected.plan }} on={autoSwitch.on} />
     ) : undefined
 
-  const screen = (
+  return (
     <div className="@container/app min-h-dvh bg-background">
       <div className="grid grid-cols-[var(--side-width)_minmax(0,1fr)] items-start @max-3xl/app:grid-cols-1" data-slot="screen-body" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
         {/* The fill marks the sidebar as one group beside the page. */}
@@ -203,24 +242,32 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
           className="sticky top-0 col-start-1 row-start-1 grid h-dvh min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-6 overflow-y-auto border-r bg-card px-4 py-5 @max-3xl/app:static @max-3xl/app:h-auto @max-3xl/app:gap-4 @max-3xl/app:overflow-visible @max-3xl/app:border-r-0 @max-3xl/app:border-b @max-3xl/app:px-5 @max-3xl/app:py-4 @max-md/app:gap-3 @max-md/app:px-4 @max-md/app:py-3"
           id="side"
         >
-          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-            <Logo />
-            {lost && (
-              <Status tone={lost.cls} role="status">
-                {lost.label}
-              </Status>
-            )}
+          <div className="grid min-w-0 gap-4">
+            <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+              <Logo />
+              {lost && (
+                <Status tone={lost.cls} role="status">
+                  {lost.label}
+                </Status>
+              )}
+            </div>
+            <a className={cn(buttonVariants(), 'no-underline')} href={newSessionHash(repos.some((r) => r.id === startIn) ? startIn : firstPick)} aria-current={newSession ? 'page' : undefined} onClick={askFocus}>
+              <Plus data-icon="inline-start" />
+              New session
+            </a>
           </div>
           <RunsList
-            runs={runs}
+            groups={groups}
             selected={selected}
-            repos={repos}
+            folded={folded}
+            onFold={fold}
             removable={(r) => sideTarget(r) !== undefined}
             onRemove={(r) => {
               const t = sideTarget(r)
               if (t) removal.openRemove(t)
             }}
             auto={(r) => switchView(r, board)?.on === true}
+            onNewSession={askFocus}
           />
           {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
           <div className="flex min-w-0 flex-wrap gap-2">
@@ -244,9 +291,25 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         </aside>
         <SidebarHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
         {settings ? (
-          <MainColumn size="settings">
+          <MainColumn size="page">
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
             <SettingsScreen onBack={leaveSettings} />
+          </MainColumn>
+        ) : newSession ? (
+          <MainColumn size="page">
+            <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
+            {board ? (
+              <NewSessionPage
+                repos={repos}
+                repoId={startIn}
+                onPick={(id) => go(newSessionHash(id))}
+                {...(board.workflow ? { workflow: board.workflow } : {})}
+                draft={draft ?? ownDraft}
+                focusAsk={focusAsk}
+              />
+            ) : (
+              <p className="text-muted-foreground">{waitsText}</p>
+            )}
           </MainColumn>
         ) : (
           <MainColumn size={view === 'board' ? 'board' : 'run'}>
@@ -264,7 +327,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               </div>
             )}
             {!board ? (
-              <p className="text-muted-foreground">{stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'}</p>
+              <p className="text-muted-foreground">{waitsText}</p>
             ) : !selected || !repo ? (
               <div className="grid gap-2">
                 <div className="flex min-w-0 items-start justify-between gap-3">
@@ -346,6 +409,4 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       {picking && <AddRepoDialog onClose={closePicker} />}
     </div>
   )
-  // The New session form (card and ⋯ dialog) reads the Board's bundle and repos here, for its workflow lines.
-  return <WorkflowContext.Provider value={workflowContext}>{screen}</WorkflowContext.Provider>
 }

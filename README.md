@@ -76,7 +76,7 @@ pnpm desktop:dev
 
 The app you build is **OpenAFlow Dev**. It keeps its data apart from an installed OpenAFlow.
 
-**3. Ship your first idea.** Select **Add repo** and add a Git repo, then select it in the sidebar. Under **Start with**, select **ship**. Type what you want to build, then select **New session**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan. For a small change, pod offers to skip the plan and make one PR.
+**3. Ship your first idea.** Select **Add repo** and add a Git repo, then select **+** on its row in the sidebar. Type what you want to build, select **Ship**, then select **Start**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan. For a small change, pod offers to skip the plan and make one PR.
 
 <details>
 <summary><strong>What does OpenAFlow write in my repo?</strong></summary>

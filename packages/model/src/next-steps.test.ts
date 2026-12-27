@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
-import { BLOCKED_DETAIL, emptyMessage, entryRows, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import { BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, REPO_BLOCKED_DETAIL, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
 import { buildFlow } from './flow-steps.ts'
 import { buildRepoModel } from './run-model.ts'
-import { listRuns, type RunSummary } from './runs.ts'
+import { listRows, listRuns, type RunSummary } from './runs.ts'
 
 // The words-only core behind web's Next step card and the desktop shell's toasts. Web's next-step.test.ts covers every
 // rule through the page's layer; these cases pin what the core alone must give: no chips, the order, and the cards.
@@ -45,6 +45,8 @@ const runOf = (repo: BoardRepo, plan: string | undefined): RunSummary => {
   if (!run) throw new Error(`no run ${plan}`)
   return run
 }
+/** The run, or with no plan the repo's own row, as the page lists it. */
+const rowOf = (repo: BoardRepo, plan: string | undefined): RunSummary => listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.plan === plan)!
 const all = (s: { card: NextStepItem; rest: NextStepItem[] } | undefined) => (s ? [s.card, ...s.rest] : [])
 
 describe('next step items', () => {
@@ -57,11 +59,40 @@ describe('next step items', () => {
     expect(steps?.card.entry).toMatchObject({ line: T1_BLOCKED, kind: 'other', answerable: true })
   })
 
-  it('orders blocked, merge, reply, pending, then info; the decision before the unjoined entry', () => {
-    const repo = chess([manual, onlyQueue(UNJOINED, NOTE, PICK, T1_BLOCKED), t1Pushed], { prs: [gh(78, 'open')] })
+  it('orders blocked, merge, reply, pending, then info', () => {
+    const repo = chess([manual, onlyQueue(NOTE, PICK, T1_BLOCKED), t1Pushed], { prs: [gh(78, 'open')] })
     const steps = nextStepItems(runOf(repo, PLAN), repo, NOW)
-    expect(all(steps).map((i) => i.tier)).toEqual(['blocked', 'merge', 'reply', 'pending', 'pending', 'info'])
-    expect(all(steps).map((i) => i.key)).toEqual([`entry:${T1_BLOCKED}`, 'pr:78', `reply:${PLAN}`, `entry:${PICK}`, `entry:${UNJOINED}`, `entry:${NOTE}`])
+    expect(all(steps).map((i) => i.tier)).toEqual(['blocked', 'merge', 'reply', 'pending', 'info'])
+    expect(all(steps).map((i) => i.key)).toEqual([`entry:${T1_BLOCKED}`, 'pr:78', `reply:${PLAN}`, `entry:${PICK}`, `entry:${NOTE}`])
+  })
+
+  it('each note shows in one place: a run has its own, and the repo page has the ones for the whole repo', () => {
+    const TASK = 'task-scroll'
+    const stop = entry('BLOCKED', 'orchestrator → human', '', 'Sign in to npm again.')
+    const taskNote = entry('PENDING', 'engineer → human', `slice: ${TASK}`, 'Pick a scroll speed.')
+    const claims: Claim[] = [{ portBase: 3100, repoPath: '/c', plan: TASK }]
+    const repo = chess([onlyQueue(UNJOINED, PICK, stop, taskNote)], { claims })
+    const linesOf = (plan: string | undefined) => all(nextStepItems(rowOf(repo, plan), repo, NOW)).flatMap((i) => (i.entry ? [i.entry.line] : []))
+    expect(linesOf(PLAN)).toEqual([PICK])
+    expect(linesOf(TASK)).toEqual([taskNote])
+    expect(linesOf(undefined)).toEqual([stop, UNJOINED])
+    // The stop heads the repo's own page, with its answer.
+    expect(nextStepItems(rowOf(repo, undefined), repo, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked', detail: REPO_BLOCKED_DETAIL, action: { kind: 'answer', line: stop } })
+    // A stop that names the one-off run heads its card, and the run's state says the same. A note does neither.
+    const taskStop = entry('BLOCKED', 'engineer → human', `slice: ${TASK}`, 'The rates file is missing.')
+    const stopped = chess([onlyQueue(taskNote, taskStop)], { claims })
+    expect(rowOf(repo, TASK).state).toBe('idle')
+    expect(nextStepItems(rowOf(repo, TASK), repo, NOW)?.card.tier).toBe('nothing')
+    expect(rowOf(stopped, TASK).state).toBe('blocked')
+    expect(nextStepItems(rowOf(stopped, TASK), stopped, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked', detail: BLOCKED_DETAIL, entry: { line: taskStop } })
+    expect(rowOf(stopped, PLAN).state).not.toBe('blocked')
+    // The one-off run left the list: its note stays readable, on the repo's page.
+    expect(waitingEntries({ ...repo, claims: [] }, rowOf({ ...repo, claims: [] }, undefined)).map((e) => e.line)).toContain(taskNote)
+  })
+
+  it("the page of a repo with runs offers more work, and doesn't say that it has no plan", () => {
+    const repo = chess([onlyQueue()])
+    expect(nextStepItems(rowOf(repo, undefined), repo, NOW)?.card).toMatchObject({ key: 'new-session', title: MORE_TITLE, detail: MORE_DETAIL })
   })
 
   it('a repeated line keys its repeat #2, so a key never depends on where it sits', () => {
@@ -76,7 +107,7 @@ describe('next step items', () => {
       card: { key: 'new-session', tier: 'nothing', status: 'idle', title: START_TITLE, detail: START_DETAIL, action: { kind: 'new-session', repoId: 'notes' } },
       rest: [],
     })
-    // A set-up repo with no docs in its state: the start card still, its detail names init.
+    // A set-up repo with no docs in its state: the start card still, its detail names Map.
     const unset: BoardRepo = { ...bare, model: buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' }) }
     const row = runOf(unset, undefined)
     expect(row.state).toBe('unsupported')
@@ -93,7 +124,7 @@ describe('next step items', () => {
   })
 
   it('entry rows map the waiting entries one to one', () => {
-    const repo = chess([onlyQueue(UNJOINED, PICK, NOTE)])
+    const repo = chess([onlyQueue(PICK, NOTE)])
     const run = runOf(repo, PLAN)
     const rows = entryRows(repo, run)
     expect(rows.map((r) => r.line)).toEqual(waitingEntries(repo, run).map((e) => e.line))
@@ -167,7 +198,7 @@ describe('a session that stopped', () => {
     expect(cards(byHand, { ...closed, resume: 'no folder' }).card).toMatchObject({
       ...terminal,
       title: "This run's Claude session has ended",
-      detail: `Resume can't start it again: the Terminal tab says why. To go on, start a New session with \`/pod:code ${PLAN}\`.`,
+      detail: `Resume can't start it again: the Terminal tab says why. To go on, press New session, pick Just talk, and enter \`/pod:code ${PLAN}\`.`,
     })
     expect(cards(byHand, { ...closed, resume: 'no folder' }).card).not.toHaveProperty('step')
     // An API error and an interrupt: on both kinds of run.

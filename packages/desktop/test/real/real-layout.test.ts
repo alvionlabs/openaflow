@@ -11,8 +11,8 @@ import { launchLife, LAUNCH_MS, lifeUntil, makeLifeWorld, packagedApp, removeWit
 // `pnpm test:electron real-layout` runs this after `pnpm build`.
 
 const WIDTH_KEY = 'openaflow-sidebar-width'
-// Few enough for a list that fits a 760 px window, whose scrollbar would narrow the cards, and enough to scroll at 600.
-const OTHERS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
+// Few enough for a list that fits a 760 px window, whose scrollbar would narrow the runs, and enough to scroll at 600.
+const OTHERS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'eta', 'zeta']
 
 const plan = (title: string) =>
   [`# Plan: ${title}`, '', '_Generated: 2026-10-28 · Status: active_', '', '## Goal', 'A plan for the layout tests.', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|--------|------|--------|------------|', '| first | First sprint | active | — |', '| second | Second sprint | planned | first |', ''].join('\n')
@@ -32,7 +32,7 @@ const sprint = [
   '',
 ].join('\n')
 
-/** The life repo with a plan and items that wait, which make a page that scrolls, and repos with no plan, whose cards have no repo line. */
+/** The life repo with a plan and items that wait, which make a page that scrolls, and repos with no run. */
 function makeLayoutWorld(): LifeWorld {
   const w = makeLifeWorld()
   const docs = join(w.repo, 'pod-docs')
@@ -60,7 +60,6 @@ const boxOf = async (l: Locator): Promise<Box> => {
   if (!box) throw new Error(`no box for ${String(l)}`)
   return box
 }
-const middle = (b: Box) => b.y + b.height / 2
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === undefined)('real layout (unpackaged)', () => {
   let w: LifeWorld
@@ -68,8 +67,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
   const side = () => h.page.getByRole('complementary')
   const main = () => h.page.getByRole('main')
   const handle = () => h.page.getByRole('separator', { name: 'Resize the sidebar' })
-  const planCard = () => side().getByRole('listitem').filter({ has: h.page.getByRole('link', { name: /^Side by side/ }) })
-  const repoCard = () => side().getByRole('listitem').filter({ has: h.page.getByRole('link', { name: /^alpha / }) })
+  const planRun = () => side().getByRole('link', { name: /^Side by side, / })
+  const repoRow = (name = 'alpha') => side().locator('[data-slot="repo-row"]').filter({ has: h.page.getByRole('link', { name, exact: true }) })
   const status = (card: Locator) => card.locator('[data-slot="status"]')
 
   /** The window's outer size, as a user drags it. */
@@ -96,7 +95,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       [WIDTH_KEY, width === undefined ? undefined : String(width)],
     )
     await h.page.reload()
-    await planCard().getByRole('link').click()
+    await planRun().click()
     await lifeUntil('the run', () => main().getByRole('heading', { level: 1, name: 'Side by side' }).isVisible(), 30_000, w)
     // Off the cards, so none is hovered.
     await h.page.mouse.move(700, 5)
@@ -123,7 +122,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
   beforeAll(async () => {
     w = makeLayoutWorld()
     h = await launchLife(w)
-    await lifeUntil('the runs', async () => (await side().getByRole('listitem').count()) === OTHERS.length + 1, 60_000, w)
+    await lifeUntil('the runs', async () => (await side().locator('[data-slot="repo-group"]').count()) === OTHERS.length + 1, 60_000, w)
   }, LAUNCH_MS + 90_000)
 
   afterAll(async () => {
@@ -170,13 +169,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       // The whole list shows: nothing scrolls inside the sidebar.
       const nav = side().getByRole('navigation', { name: 'Runs' })
       expect(await nav.evaluate((e) => getComputedStyle(e).overflowY)).toBe('visible')
-      // Under 448 px the padding is less, and the list has no heading.
+      // Under 448 px the padding is less.
       const pads = () => Promise.all([side(), main()].map((l) => l.evaluate((e) => getComputedStyle(e).paddingLeft)))
-      const heading = nav.getByText('Runs', { exact: true })
-      expect([await pads(), await heading.isVisible()]).toEqual([['20px', '20px'], true])
+      expect(await pads()).toEqual(['20px', '20px'])
       await windowSize(440, 600, true)
       await lifeUntil('a page under 448 px', async () => (await page()).app < 448, 5_000, w)
-      expect([await pads(), await heading.isVisible()]).toEqual([['16px', '16px'], false])
+      expect(await pads()).toEqual(['16px', '16px'])
       expect((await page()).sideways).toBe(0)
     } finally {
       await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(800, 600))
@@ -244,63 +242,43 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     })
   })
 
-  // A card of a 257 px sidebar has 190 px of content.
-  test.each([
-    [260, 'on the title row'],
-    [257, 'on the title row'],
-    [256, 'under the name'],
-    [200, 'under the name'],
-  ])('a narrow card stacks: at %s px the status is %s', async (width, where) => {
+  test.each([200, 260, 400])('a long name takes the lines it needs, and no name is cut (%s px)', async (width) => {
     await open(width)
-    const card = planCard()
-    const [name, state, line] = [await boxOf(card.locator('b')), await boxOf(status(card)), await boxOf(card.locator('[data-slot="run-line"]'))]
-    if (where === 'on the title row') {
-      expect(state.x).toBeGreaterThan(name.x + name.width)
-      expect(state.y).toBeLessThan(name.y + name.height)
-      expect(state.width).toBeLessThanOrEqual(88)
-    } else {
-      expect(state.x).toBe(name.x)
-      expect(state.y).toBeGreaterThanOrEqual(name.y + name.height)
+    const name = planRun().locator('[data-slot="run-name"]')
+    const lines = async () => (await boxOf(name)).height / 20
+    expect(await lines()).toBe(1)
+    const words = ['x'.repeat(80), Array(60).fill('word').join(' '), 'internationalization_settings_for_the_new_page and claim-only-run-in-the-side-bar']
+    for (const text of words) {
+      await name.evaluate((e, to) => void (e.textContent = to), text)
+      expect(await lines(), text).toBeGreaterThan(1)
+      // Nothing is hidden, and nothing sticks out of the sidebar.
+      const [run, list] = [await boxOf(planRun()), await boxOf(side())]
+      expect(run.x + run.width).toBeLessThanOrEqual(list.x + list.width)
+      expect(await name.evaluate((e) => [e.scrollWidth - e.clientWidth, getComputedStyle(e).textOverflow, getComputedStyle(e).overflowX])).toEqual([0, 'clip', 'visible'])
     }
-    expect(line.y).toBeGreaterThanOrEqual(state.y + state.height)
-    // With no repo line, a card keeps an empty row for its ⋯ only where the status is on the title row.
-    expect(await repoCard().locator('[data-slot="run-line"]').isVisible()).toBe(where === 'on the title row')
-    const more = await boxOf(repoCard().getByRole('button'))
-    if (where === 'under the name') expect(Math.abs(middle(more) - middle(await boxOf(status(repoCard()))))).toBeLessThan(1.5)
+    expect((await page()).sideways).toBe(0)
   })
 
-  test('the status dots line up, with and without the Auto-continue icon', async () => {
+  test("a repo's + always shows, and its ⋯ on hover, on focus, and while its menu is open", async () => {
     await open()
-    const auto = main().getByRole('switch', { name: 'Auto-continue' })
-    await auto.click()
-    const icon = planCard().getByRole('img', { name: 'Auto-continue on' })
-    await lifeUntil('the icon on the card', () => icon.isVisible(), 15_000, w)
-    const [sign, state, other] = [await boxOf(icon), await boxOf(status(planCard())), await boxOf(status(repoCard()))]
-    expect(state.x).toBe(other.x)
-    expect(sign.x + sign.width).toBeLessThan(state.x)
-    expect(Math.abs(middle(sign) - middle(state))).toBeLessThan(1)
-    // Stacked, the icon stays beside the name, and the status is under it.
-    await open(200)
-    const [name, corner, under] = [await boxOf(planCard().locator('b')), await boxOf(icon), await boxOf(status(planCard()))]
-    expect(corner.x).toBeGreaterThanOrEqual(name.x + name.width)
-    expect(corner.y).toBeLessThan(name.y + name.height)
-    expect(under.x).toBe(name.x)
-    expect(under.y).toBeGreaterThanOrEqual(name.y + name.height)
-    await auto.click()
-    await lifeUntil('no icon', async () => (await icon.count()) === 0, 15_000, w)
-  })
-
-  test("a card's ⋯ shows on hover, on focus, and while its menu is open", async () => {
-    await open()
-    const more = repoCard().getByRole('button', { name: /^More for alpha/ })
-    const shows = async (on: boolean, when: string) => lifeUntil(`⋯ ${on ? 'shown' : 'hidden'} ${when}`, async () => (await more.evaluate((e) => getComputedStyle(e).opacity)) === (on ? '1' : '0'), 5_000, w)
+    const plus = repoRow().getByRole('link', { name: 'New session in alpha' })
+    const more = repoRow().getByRole('button', { name: 'More for alpha' })
+    const opacity = (l: Locator) => l.evaluate((e) => getComputedStyle(e).opacity)
+    const shows = async (on: boolean, when: string) => {
+      await lifeUntil(`⋯ ${on ? 'shown' : 'hidden'} ${when}`, async () => (await opacity(more)) === (on ? '1' : '0'), 5_000, w)
+      expect(await opacity(plus)).toBe('1')
+    }
     await shows(false, 'at rest')
-    await repoCard().hover()
+    // The + of each repo is on one rail, also while a ⋯ shows.
+    const rail = (await boxOf(plus)).x
+    expect((await boxOf(repoRow('beta').getByRole('link', { name: 'New session in beta' }))).x).toBe(rail)
+    await repoRow().hover()
     await shows(true, 'on hover')
+    expect((await boxOf(plus)).x).toBe(rail)
     await h.page.mouse.move(700, 5)
     await shows(false, 'after the hover')
-    await repoCard().getByRole('link').focus()
-    await shows(true, 'on focus of the link')
+    await repoRow().getByRole('link', { name: 'alpha', exact: true }).focus()
+    await shows(true, 'on focus of the name')
     await h.page.keyboard.press('Tab')
     await h.page.keyboard.press('Enter')
     await lifeUntil('the menu', () => h.page.getByRole('menuitem', { name: 'Remove repo' }).isVisible(), 5_000, w)
@@ -310,29 +288,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     await h.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await shows(false, 'at rest again')
 
-    // A touch screen has no hover: it always shows, with a 44 px target.
+    // A touch screen has no hover: it always shows. Each has a 44 px target, and no two overlap.
     await onTouchScreen(async () => {
       await shows(true, 'on a touch screen')
-      expect(await more.evaluate((e) => [getComputedStyle(e, '::after').width, getComputedStyle(e, '::after').height])).toEqual(['44px', '44px'])
+      for (const l of [more, plus]) expect(await l.evaluate((e) => [getComputedStyle(e, '::after').width, getComputedStyle(e, '::after').height])).toEqual(['44px', '44px'])
+      expect((await boxOf(plus)).x - (await boxOf(more)).x).toBeGreaterThanOrEqual(44)
     })
-  })
-
-  test('muted words on the selected card take the text color', async () => {
-    await open()
-    const colorOf = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color)
-    const text = await colorOf(planCard().getByRole('link'))
-    expect(await colorOf(planCard().locator('[data-slot="run-repo"]'))).toBe(text)
-    expect(await colorOf(status(planCard()))).toBe(text)
-    // A card at rest keeps its muted status, and hover takes the text color too.
-    expect(await colorOf(status(repoCard()))).not.toBe(text)
-    await repoCard().hover()
-    expect(await colorOf(status(repoCard()))).toBe(text)
-    // The pointer doesn't change the fill of the selected card.
-    const fill = () => planCard().getByRole('link').evaluate((e) => getComputedStyle(e).backgroundColor)
-    const raised = await fill()
-    await planCard().hover()
-    expect(await fill()).toBe(raised)
-    expect(await repoCard().getByRole('link').evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(raised)
   })
 
   test('the open card on the wave board shows its status in the text color', async () => {
@@ -460,23 +421,24 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     expect(last.x + last.width).toBeLessThan(edge.x + edge.width)
   })
 
-  test('a long list scrolls inside the sidebar, and Add repo stays in view', async () => {
+  test('a long list scrolls inside the sidebar, and New session and Add repo stay in view', async () => {
     await windowSize(1200, 600)
     await open()
     const nav = side().getByRole('navigation', { name: 'Runs' })
     expect(await nav.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
-    // Focus brings the last card into view, above Add repo.
+    // Focus brings the last repo into view, above Add repo.
     const last = nav.getByRole('link').last()
     await last.focus()
     const [end, list] = [await boxOf(last), await boxOf(nav)]
     expect(end.y + end.height).toBeLessThanOrEqual(list.y + list.height)
-    await planCard().getByRole('link').focus()
     const inner = await h.page.evaluate(() => innerHeight)
+    const start = await boxOf(side().getByRole('link', { name: 'New session', exact: true }))
     const add = await boxOf(side().getByRole('button', { name: 'Add repo' }))
+    expect(start.y).toBeGreaterThan(0)
     expect(add.y + add.height).toBeLessThanOrEqual(inner)
     // Room for the whole 4 px focus ring inside the scroll box.
-    const [box, card] = [await boxOf(nav), await boxOf(planCard())]
-    expect(card.x - box.x).toBeGreaterThanOrEqual(4)
+    await planRun().focus()
+    expect((await boxOf(planRun())).x - (await boxOf(nav)).x).toBeGreaterThanOrEqual(4)
   })
 
   // The last three tests set the page's own size, and the window's size has no effect after that.

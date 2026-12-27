@@ -76,3 +76,4 @@ stateDiagram-v2
 - 2026-11-15 · session-life S3 · added: the Resume route, the `resume` check on the Board, saved screens and their route, the Linux run wrapper on New session and Resume, `sweep` after the reconcile, `labels` after each Board change, and `resume-session` log entries.
 - 2026-11-15 · terminal-tab S1 · added: the session store, the terminal channel, the reconcile, the New session and Dismiss routes, `hosted` on the Board, the watch on hook files, and the two action log kinds.
 - 2026-12-26 · run-from-board · a session's turn and named plans decide which runs show and their state; Resume keeps the plans · [report](../reports/run-from-board.html)
+- 2026-12-26 · task sidebar-new-session · changed: a session starts from the New session page, no longer from a dialog or the Next step card. The routes didn't change.

@@ -64,9 +64,10 @@ describe('urgent banner', () => {
     expect(partsIn(none, 'urgent-more')).toEqual([])
     expect(text(none)).toBe('Blocked Autopilot stopped: a slice is blocked · chess-web · Sparring ladder Open run')
     // A repo row: its name only.
-    const row = html(at({ name: 'chess-web', repo: undefined }))
+    const row = html(at({ run: { repoId: 'chess', repo: 'chess-web', where: '', state: 'idle' }, name: 'chess-web', repo: undefined, href: '#/chess' }))
     expect(whereOf(row)).toBe('· chess-web')
     expect(partsIn(row, 'urgent-repo')).toEqual([])
+    expect(openOf(row)).toMatch(/aria-label="Open repo chess-web"/)
     // Other statuses take their own word and tone.
     expect(statusesIn(html(at({ item: { ...item, tier: 'merge', status: 'needs-you', title: 'Merge PR #78' } })))).toEqual([{ word: 'Needs you', tone: 's-you' }])
     expect(statusesIn(html(at({ item: { ...item, tier: 'reply', status: 'ready', title: 'Send continue' } })))).toEqual([{ word: 'Ready', tone: 's-ok' }])
