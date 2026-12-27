@@ -48,9 +48,9 @@ export function mergeAnchor(s: MergeState, items: NextItem[], repoId: string): s
 
 const KIND_CLS: Record<EntryKind, ChipClass> = { ask: 's-you', now: 's-you', before: 's-you', decision: 's-run', other: 's-idle', someday: 's-idle' }
 
-/** The row's kind as a status dot and word; a BLOCKED entry with no kind word reads `blocked`. */
+/** The row's kind as a status dot and word; a BLOCKED entry with no kind word reads `blocked`, or `answered` once you answered it. */
 export function kindChip(row: WaitingRow): Chip {
-  if (row.kind === 'other' && row.chip.label === 'BLOCKED') return { cls: 's-bad', label: 'blocked' }
+  if (row.kind === 'other' && row.chip.label === 'BLOCKED') return row.yourAnswer === undefined ? { cls: 's-bad', label: 'blocked' } : { cls: 's-idle', label: 'answered' }
   return { cls: KIND_CLS[row.kind], label: row.kindLabel }
 }
 
