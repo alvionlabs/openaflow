@@ -296,8 +296,8 @@ describe('waitingPrs', () => {
     })
 
     it('only for a listed run', () => {
-      // Unclaimed, the finished plan is off the runs list.
-      expect(listed([final, staging('open')], { claims: [] })).toEqual([])
+      // Unclaimed, the finished plan is off the runs list once pod cleaned up.
+      expect(listed([final, staging('open')], { claims: [], branches: [] })).toEqual([])
     })
   })
 })

@@ -59,9 +59,20 @@ describe('a finished plan with no claim', () => {
     const merged = { prs: [pr(12, 'merged', undefined, { mergedAt: NOW - HOUR })] }
     expect(word(plan(merged), 'alpha')).toBe('final-merged:12')
     expect(names(plan({ ...merged, branches: ['main'] }))).toEqual([])
-    // The entry is resolved: only an open PR keeps the plan.
+    // You closed the entry after the merge: the card still gives `continue`, by the PR's number or by its branch.
     const resolved = planFiles([entry('PENDING', COMPLETE, '2026-12-26 — final PR merged')])
-    expect(names(plan({ prs: [pr(12, 'merged', 'alpha', { mergedAt: NOW - HOUR })] }, resolved))).toEqual([])
+    for (const branch of ['alpha', undefined]) {
+      const closed = { prs: [pr(12, 'merged', branch, { mergedAt: NOW - HOUR })] }
+      expect(rows(plan(closed, resolved)).map((x) => x.slice(0, 2))).toEqual([['alpha', 'closing out']])
+      expect(word(plan(closed, resolved), 'alpha')).toBe('final-merged:12')
+      expect(names(plan({ ...closed, branches: [] }, resolved))).toEqual([])
+      expect(names(plan({ ...closed, hosted: [{ ...named[0]!, continuedAt: NOW - MIN }] }, resolved))).toEqual([])
+      expect(names(plan({ prs: [pr(12, 'merged', branch, { mergedAt: NOW - 8 * DAY })] }, resolved))).toEqual([])
+    }
+    // Before gh has answered, nothing says that this one still waits.
+    expect(names(plan({}, resolved))).toEqual([])
+    // With no entry at all, the PR on the plan's branch says the same.
+    expect(word(plan({ prs: [pr(12, 'merged', 'alpha', { mergedAt: NOW - HOUR })] }, planFiles()), 'alpha')).toBe('final-merged:12')
     expect(names(plan({ prs: [pr(12, 'open', 'alpha')] }, resolved))).toEqual(['alpha'])
   })
 

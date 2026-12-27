@@ -7,6 +7,7 @@ import path from 'node:path'
 import {
   buildRepoModel,
   canFinishedPlanStay,
+  closedFinalPrs,
   fixRunNames,
   handBackPr,
   parseAgentTranscript,
@@ -240,7 +241,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     const known: BoardRepo = { ...base, model, agents, prs: [] }
     const branches = await localBranches(entry.path, [...model.plans.map((p) => p.slug), ...fixRunNames(known)])
     if (branches) known.branches = branches
-    const numbers = livePrNumbers(model, entry.claims)
+    const numbers = prNumbers(known, now())
     const numbered = numbers
       .map((n) => deps.gh.get(entry.path, n))
       .filter((pr): pr is PrStatus => pr !== undefined)
@@ -304,7 +305,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       // One repo at a time: the first call settles `gh auth status` for the rest.
       for (const repo of board.repos) {
         if (repo.error !== undefined) continue
-        if (await deps.gh.refresh(repo.path, livePrNumbers(repo.model, repo.claims), prBranches(repo, now()), stagingBranches(repo))) changed = true
+        if (await deps.gh.refresh(repo.path, prNumbers(repo, now()), prBranches(repo, now()), stagingBranches(repo))) changed = true
       }
       return changed
     },
@@ -339,6 +340,9 @@ export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = 
   }
   return [...numbers]
 }
+
+/** The PRs gh is asked about by number: `livePrNumbers`, then the final PRs that only a closed entry names. */
+const prNumbers = (repo: BoardRepo, now: number) => [...new Set([...livePrNumbers(repo.model, repo.claims), ...closedFinalPrs(repo, now)])]
 
 /**
  * The plan branches the board asks gh about by head, for a final PR pod opened before it wrote the

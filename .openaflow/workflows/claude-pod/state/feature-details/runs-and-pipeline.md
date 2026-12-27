@@ -19,7 +19,7 @@ flowchart TD
 ```
 
 - **Which runs** (`isRun`, `isAppRun`): a plan, or a one-off run `task-<slug>` or `fix-<slug>` that a claim or an app session's agent names, and only if a record in `repo.hosted`, in any state, named it or holds the session of one of its agents. A session names a plan by a `/pod:code`, `/pod:autopilot`, or `/pod:sprint` prompt, or by a `Write` or `Edit` of its plan doc. Dismiss removes the record, so the run leaves. A repo with no app run shows one row whose card says so.
-- **When a run is over:** a claimed one, when its claim goes (a claimed archived plan, when nothing of its close-out is left). A finished plan or a one-off run with no claim stays while its PR is open, and leaves when the first of these comes (`staysUnclaimed` in `unclaimed-runs.ts`):
+- **When a run is over:** a claimed one, when its claim goes (a claimed archived plan, when nothing of its close-out is left). A finished plan or a one-off run with no claim stays while its PR is open or merged, or a plan's close-out runs, also when its plan-complete entry is closed. It leaves when the first of these comes (`staysUnclaimed` in `unclaimed-runs.ts`):
   1. Its local branch is gone: pod cleaned up. The server reads the branches from git's files (`local-branches.ts`), so it needs no gh. A repo whose branches can't be read skips this step.
   2. You told pod `continue` after the merge, and that turn ended. While gh hasn't answered, a `continue` after the run's last agent counts.
   3. 7 days passed with no activity (`LEFTOVER_MS`).
@@ -46,7 +46,7 @@ flowchart TD
 
 ## Watch out
 
-- **gh is asked only about runs that can still show** (`possibleFixRuns`, `canFinishedPlanStay`). The list filters the same runs, so change the rule there, never in the server.
+- **gh is asked only about runs that can still show** (`possibleFixRuns`, `canFinishedPlanStay`). When a plan's hand-back entry is closed, gh is still asked about its PR by number (`closedFinalPrs`), so the run doesn't leave until gh finds the PR by its branch. The list filters the same runs, so change the rule there, never in the server.
 - A one-off run with no claim is known only by its agents, so it leaves when their session is past the 30-day transcript window, also with an open PR.
 - A Resume starts a new hook file, so an old `continue` is forgotten. A run whose cleanup failed can then come back until its 7 days are over.
 - An agent of a one-off run never shows under Other activity, also after its run left the list.

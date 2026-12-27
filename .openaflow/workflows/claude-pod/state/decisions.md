@@ -1088,6 +1088,7 @@ How the board sees it (agent default — override anytime):
 - **Cleaned up:** the run's local branch is gone. pod deletes it after the merge. The board reads git's files and never writes there.
 - **When the branch stays,** because the cleanup failed: the run leaves once you told pod `continue` after the merge and that turn ended.
 - **At the latest,** a run whose PR isn't known to be open leaves 7 days after its last activity. So a gh that gives no answer never keeps a run for ever.
+- **A closed plan-complete entry** ends nothing: the final PR says when the plan is over.
 - **An open PR** keeps its run, however old it is. A PR closed without a merge keeps it for those 7 days.
 Consequences: **Forget this run** shows only when the run would really leave, so not while its PR is open or its cleanup is still to come. Dismiss the session to take such a run off. This narrows [the 2026-11-13 decision](#2026-11-13--forget-on-a-run-whose-pr-waits-on-your-merge-agent-default--override-anytime).
 Options not chosen: only a time limit (a cleaned-up run would stay for days); only the session's turn after the merge (that turn can be about something else).

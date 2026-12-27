@@ -892,6 +892,34 @@ describe('board service', () => {
     expect(await createBranchReader()(join(root, 'repos'), ['mine'])).toBeUndefined()
   })
 
+  test('a closed hand-back entry of an app plan: its PR is still asked by number, until pod deletes the branch', async () => {
+    const repo = copyFixture('chess-web', 'chess-web-ui-polish')
+    await register(repo)
+    const queue = join(repo, 'pod-docs', 'handoff-queue.md')
+    // As pod writes it now, with its plan.
+    const pending = (await readFile(queue, 'utf8')).replace('→ human]`', '→ human · plan: ui-polish]`')
+    await writeFile(queue, pending)
+    const heads = join(repo, '.git', 'refs', 'heads')
+    await mkdir(heads, { recursive: true })
+    await writeFile(join(heads, 'ui-polish'), `${'a'.repeat(40)}\n`)
+    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 1000, state: 'live', plans: [{ slug: 'ui-polish', at: 1 }] }
+    // Only the ask by number has an answer yet.
+    const gh = fakeGh()
+    gh.get = (_repoPath, number) => (number === 91 ? { number, state: 'merged', checks: 'pass', checkedAt: NOW, mergedAt: NOW - 1000 } : undefined)
+    const service = createBoardService({ ...deps(gh), hosted: { list: () => [record], hooks: createHookReader(join(root, 'hooks')) } })
+    const step = async () => {
+      gh.refreshed.length = 0
+      const board = await service.build()
+      await service.refreshGh(board)
+      return [model.listRuns(board, NOW)[0]!.plan, gh.refreshed[0]!.numbers]
+    }
+    expect(await step()).toEqual(['ui-polish', [91]])
+    await writeFile(queue, pending.replace('**Resolution:** pending', '**Resolution:** 2026-10-18 — final PR merged'))
+    expect(await step()).toEqual(['ui-polish', [91]])
+    await rm(join(heads, 'ui-polish'))
+    expect(await step()).toEqual([undefined, []])
+  })
+
   test("a claimed archived plan with no hand-back yet: refreshGh asks gh for the plan's branch; the Board has its final PR", async () => {
     // chess-web's ui-polish close-out before pod writes the hand-back: the final PR is open on `ui-polish`.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
