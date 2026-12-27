@@ -1077,7 +1077,8 @@ Context: plan [run-from-board](plans/run-from-board.md) left these open. Each on
 ## 2026-12-26 — A press doesn't wait for 60 s of quiet when nothing can still run (human)
 Context: the card shows its button as soon as Claude stops, but the send check also waited until the transcripts were quiet for 60 s. In the real run, a press right after Esc was refused with "Claude may still be working". This replaces the agent default "A press waits for 60 s of quiet after a stop".
 Decision: a press skips that wait in two cases. (1) The session's last `Stop` lists no background work and no wake-up. (2) After Esc or an API error, which give no list, no agent of the session may still be at work. Every other check stays, and Auto-continue keeps the 60 s.
-In doubt, the 60 s stay: a `Stop` line that was cut or has no lists, a line after the turn's end, an agent whose transcript has no end and that wrote in the last hour, or an agent that started in the last minute (agent default for these limits).
+The end of a subagent after the turn counts as a `Stop` when its own lists are empty, because Claude Code runs short agents of its own then.
+In doubt, the 60 s stay: a `Stop` line that was cut or has no lists, any other line after the turn's end, an agent whose transcript has no end and that wrote in the last hour, or an agent that started in the last minute (agent default for these limits).
 Options not chosen: keep the wait (the old value); keep the button off until the 60 s are over.
 
 ## 2026-12-26 — An app run shows until its PR merged and pod cleaned up, also with no port claim (human)

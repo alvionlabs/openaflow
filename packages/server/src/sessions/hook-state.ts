@@ -54,7 +54,8 @@ export type HookState = {
 }
 
 /**
- * A session whose turn ended. `listed`: its `Stop` listed no background work and no wake-up, so nothing runs. `unlisted`: an
+ * A session whose turn ended. `listed`: its `Stop`, or the end of a subagent since, listed no background work and no
+ * wake-up, so nothing runs. `unlisted`: an
  * API error or an Esc, which lists nothing, so an agent may still be at work. `agentAt`: the newest line of an agent that
  * hasn't stopped since. `launchedAt`: when Claude last started one.
  */
@@ -67,7 +68,7 @@ type Line = {
   agent?: string
   /** A `Stop` that still has background work or a wake-up. */
   workLeft: boolean
-  /** Both of a `Stop`'s lists came, and both are empty. A cut line, or an older Claude Code, has no lists. */
+  /** Both lists of a `Stop` or a `SubagentStop` came, and both are empty. A cut line, or an older Claude Code, has no lists. */
   listsNone?: true
   /** The prompt starts with `continue`. */
   goesOn?: true
@@ -261,33 +262,41 @@ const AGENT_TOOLS = new Set(['Agent', 'Task'])
 
 /**
  * How each session rests, from its lines in time order. In doubt a session has no rest: any line after the turn's end
- * takes it away, but for the idle note and the close, which say nothing of work.
+ * takes it away, but for the idle note and the close, which say nothing of work, and the end of a subagent that lists
+ * nothing. Claude Code runs short agents of its own after a turn, and an Esc ends the ones that Claude waited for.
  */
 function readRests(lines: readonly Line[]): Record<string, Rest> {
   const rests = new Map<string, Rest>()
-  /** By session. `isLeft`: its last `Stop` listed work, or no list came. `agents`: the newest line of each that hasn't stopped since. */
-  const work = new Map<string, { isLeft: boolean; launchedAt?: number; agents: Map<string, number> }>()
+  /**
+   * By session. `isOver`: its turn ended, and only ends of subagents came since. `isLeft`: its last `Stop` listed work, or no
+   * list came. `agents`: the newest line of each that hasn't stopped since.
+   */
+  const work = new Map<string, { isOver: boolean; isLeft: boolean; launchedAt?: number; agents: Map<string, number> }>()
   for (const { event: e, agent, listsNone } of lines) {
     if ((e.event === 'Notification' && e.kind === 'idle_prompt') || e.event === 'SessionEnd') continue
     // A line with no session can be of any.
     if (e.session === '') {
       rests.clear()
+      for (const w of work.values()) w.isOver = false
       continue
     }
     let w = work.get(e.session)
-    if (!w) work.set(e.session, (w = { isLeft: false, agents: new Map() }))
-    const before = rests.get(e.session)
+    if (!w) work.set(e.session, (w = { isOver: false, isLeft: false, agents: new Map() }))
     rests.delete(e.session)
-    if (agent !== undefined && e.event !== 'SubagentStop') w.agents.set(agent, e.at)
-    if (agent !== undefined && e.event === 'SubagentStop') w.agents.delete(agent)
+    if (e.event === 'SubagentStop') {
+      if (agent !== undefined) w.agents.delete(agent)
+      if (w.isOver && listsNone) rests.set(e.session, { why: 'listed' })
+      continue
+    }
+    if (agent !== undefined) w.agents.set(agent, e.at)
     if (e.event === 'PreToolUse' && AGENT_TOOLS.has(e.tool ?? '')) w.launchedAt = e.at
-    if (agent === undefined && e.event === 'Stop') {
+    const isCut = e.event === 'StopFailure' || e.event === 'Interrupt'
+    w.isOver = agent === undefined && (isCut || e.event === 'Stop')
+    if (!w.isOver) continue
+    if (!isCut) {
       w.isLeft = !listsNone
       if (listsNone) rests.set(e.session, { why: 'listed' })
-    }
-    const isCut = agent === undefined && (e.event === 'StopFailure' || e.event === 'Interrupt')
-    // An Esc ends the subagents that Claude waited for, and their stops can come after it.
-    if ((isCut && !w.isLeft) || (e.event === 'SubagentStop' && before?.why === 'unlisted')) {
+    } else if (!w.isLeft) {
       const agentAt = w.agents.size > 0 ? Math.max(...w.agents.values()) : undefined
       rests.set(e.session, { why: 'unlisted', ...(agentAt === undefined ? {} : { agentAt }), ...(w.launchedAt === undefined ? {} : { launchedAt: w.launchedAt }) })
     }

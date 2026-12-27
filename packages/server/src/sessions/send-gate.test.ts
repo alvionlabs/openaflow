@@ -63,11 +63,18 @@ describe('what blocks a send', () => {
     type End = [name: string, press: SendBlock | undefined, end: (w: SendWorld) => void]
     const at = NOW - 10_000
     const sub = (w: SendWorld, name: string, ago: number, ended: boolean) => w.subagent(name, NOW - ago, ended)
+    const agentEnd = (w: SendWorld, lists: Record<string, unknown>) => w.hookLine(at + 978, 'SubagentStop', { agent_id: 'a', agent_type: '', ...lists })
     const ends: End[] = [
       ['a stop that lists nothing', undefined, (w) => w.hookLine(at, 'Stop', NOTHING_LEFT)],
       ['a stop with no lists', 'busy', (w) => w.hookLine(at, 'Stop')],
       // The list says it all, also for an agent whose file has no end.
       ['a stop that lists nothing, with a quiet agent file', undefined, (w) => (sub(w, 'a', 20_000, false), w.hookLine(at, 'Stop', NOTHING_LEFT))],
+      // Claude Code's own short agent ends about a second after the turn.
+      ['a stop that lists nothing, then an agent end that lists nothing', undefined, (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, NOTHING_LEFT))],
+      ['a stop that lists nothing, then an agent end with work left', 'busy', (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, { ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] }))],
+      ['a stop that lists nothing, then an agent end with no lists', 'busy', (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, {}))],
+      ['Esc, then the end of the agent it stopped', undefined, (w) => (sub(w, 'a', 20_000, false), w.hookLine(at, 'Interrupt'), agentEnd(w, NOTHING_LEFT))],
+      ['Esc, then an agent end with another one left', 'busy', (w) => (w.hookLine(at, 'Interrupt'), agentEnd(w, { ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] }))],
       ['Esc', undefined, (w) => w.hookLine(at, 'Interrupt')],
       ['an API error', undefined, (w) => w.hookLine(at, 'StopFailure')],
       ['Esc, with agents that ended', undefined, (w) => (sub(w, 'a', 20_000, true), sub(w, 'nested/b', 20_000, true), w.hookLine(at, 'Interrupt'))],

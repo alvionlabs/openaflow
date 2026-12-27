@@ -216,6 +216,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       const builds = await session(h, w, '/pod:code stopped', API_ERROR)
       const fresh = await session(h, w, '/pod:code fresh', DONE)
       const limit = await session(h, w, '/pod:autopilot limit', DONE)
+      // Claude Code runs a short agent of its own after a turn.
+      await hookLines(w, fresh.marker, line('SubagentStop', { agent_id: 'a1', agent_type: '', background_tasks: [], session_crons: [] }))
       // Each stopped this moment, and nothing of it runs: a press goes out at once.
       for (const { sessionId } of [builds, fresh, limit]) await transcript(h, w, sessionId, 0)
       // A second open session of the run, newer than the one that works on it.

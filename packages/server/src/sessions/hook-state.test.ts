@@ -99,17 +99,27 @@ test('how a session rests once its turn ended', () => {
   for (const more of [{ ...none, background_tasks: [{ id: 'x' }] }, { ...none, session_crons: [{ id: 'x' }] }, {}, { background_tasks: [] }]) expect(rests(ev(2, 'Stop', more)), JSON.stringify(more)).toBeUndefined()
   expect(rests(JSON.stringify({ v: 1, at: 2 * S, cut: true, event: 'Stop', session: 'A' }))).toBeUndefined()
   // Anything newer, of the main agent, of a subagent, or of a session that the line doesn't name.
-  for (const later of [ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(3, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), ev(3, 'SubagentStop', { agent_id: 'y' }), ev(3, 'UserPromptSubmit', { prompt: 'x' }, '')]) expect(rests(ev(2, 'Stop', none), later)).toBeUndefined()
+  for (const later of [ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(3, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), ev(3, 'SubagentStop', { agent_id: 'y' }), ev(3, 'SubagentStop', { ...none, agent_id: 'y', background_tasks: [{ id: 'x' }] }), ev(3, 'UserPromptSubmit', { prompt: 'x' }, '')]) expect(rests(ev(2, 'Stop', none), later)).toBeUndefined()
+  // Claude Code runs short agents of its own after a turn. The lists on the line of one's end say that nothing else runs.
+  const agentEnd = (at: number) => ev(at, 'SubagentStop', { ...none, agent_id: 'y', agent_type: '' })
+  expect(rests(ev(2, 'Stop', none), agentEnd(3))).toEqual(listed)
+  // Not in a turn that runs, nor for what comes after it.
+  expect(rests(agentEnd(3))).toBeUndefined()
+  for (const later of [ev(4, 'UserPromptSubmit', { prompt: 'x' }), ev(4, 'PreToolUse', { tool_name: 'Read', agent_id: 'z' })]) {
+    expect(rests(ev(2, 'Stop', none), agentEnd(3), later)).toBeUndefined()
+    expect(rests(ev(2, 'Stop', none), later, agentEnd(5))).toBeUndefined()
+  }
 
   for (const end of ['Interrupt', 'StopFailure']) {
     expect(rests(ev(2, end))).toEqual(unlisted)
     // The list of an earlier turn says nothing for this one, unless it says that work was left.
     expect(rests(ev(2, 'Stop', none), ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(4, end))).toEqual(unlisted)
     expect(rests(ev(2, 'Stop', { ...none, background_tasks: [{ id: 'x' }] }), ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(4, end))).toBeUndefined()
-    // A subagent that wrote and didn't stop, until its stop comes.
+    // A subagent that wrote and didn't stop, until the end of one lists nothing.
     const sub = [ev(2, 'PreToolUse', { tool_name: 'Agent' }), ev(3, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), ev(4, end)]
     expect(rests(...sub)).toEqual({ A: { why: 'unlisted', agentAt: 3 * S, launchedAt: 2 * S } })
-    expect(rests(...sub, ev(5, 'SubagentStop', { agent_id: 'y' }))).toEqual({ A: { why: 'unlisted', launchedAt: 2 * S } })
+    for (const more of [{}, { ...none, background_tasks: [{ id: 'x' }] }]) expect(rests(...sub, ev(5, 'SubagentStop', { ...more, agent_id: 'y' }))).toBeUndefined()
+    expect(rests(...sub, agentEnd(5))).toEqual(listed)
   }
   // After a /clear, each session stands on its own.
   expect(rests(ev(2, 'Stop', none), ev(3, 'SessionEnd'), start(4 * S, 'B', 'clear'), ev(5, 'UserPromptSubmit', { prompt: 'x' }, 'B'))).toEqual(listed)

@@ -26,6 +26,7 @@ sequenceDiagram
 - **Gate**, first failure is the reason: `unavailable`, `closed`, `asks`, `busy` (turn not stopped, or transcripts written in the last 60 s; a press skips the 60 s when nothing can still run), `changed` (the run is at another stop), `draft` (text may be in the input box), `typing` (Auto-continue only: a key in the last 30 s).
 - **A press with no 60 s wait** (`rests` in `hook-state.ts`, `session-rest.ts`): the newest line of each prompted session of the terminal must be one of these. Auto-continue always waits.
   - A `Stop` whose `background_tasks` and `session_crons` are both there and empty.
+  - After the end of the turn, a `SubagentStop` with the same empty lists. Claude Code runs short agents of its own after a turn, and an Esc stops the ones that Claude waited for. With work in its lists, or with no lists, the 60 s stay.
   - An `Interrupt` or a `StopFailure`, when no agent may be at work: the last `Stop` before it left nothing, no agent started in the last minute, and each transcript under `subagents/`, of any agent type, ended or is an hour old.
 - **Outcomes:** `sent`; `blocked` (nothing typed); `left` (the word is in the box, no Enter); `differs` (Claude got another text); `unconfirmed` (no prompt line in 15 s). The last three are **trouble**: Auto-continue turns off for the run, the card and a toast say so, and nothing more goes to that session until its next prompt.
 - **Auto-continue** (`autoDue`): only `continue` for a reply pod waits for, after a turn that ended by itself, once per stop key. Never after an error, interrupt, Resume, or `/clear`; never `go`; never restarts autopilot; a one-off run's merge only within 30 minutes.
@@ -47,7 +48,7 @@ sequenceDiagram
 
 ## Watch out
 
-- An Esc also ends a subagent that Claude waited for, but its transcript has no end, so it reads as one that may be at work. The press then waits for the 60 s, as before.
+- An Esc also ends a subagent that Claude waited for, but its transcript has no end. Until its `SubagentStop` line comes with empty lists, it reads as one that may be at work, and the press waits for the 60 s.
 - Only `send-path.ts` may call the channel's `type` or `enter`. A test holds this. The host accepts only the three texts, and a window's port can't ask.
 - Two rare gaps: an Enter that picks from a menu (the `@` list) can leave text that goes out with the word; a dialog that opens in the last 300 ms may not be seen.
 - After an update, a run whose last old-version send failed keeps Auto-continue on, but that stop isn't sent again. Press **Continue**.
