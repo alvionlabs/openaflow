@@ -133,7 +133,7 @@ describe('join', () => {
 
     // A plan the list doesn't show (all sprints done, nothing running) is no row: the repo row takes the session.
     const done = files({ 'pod-docs/plans/alpha.md': planDoc('alpha', 'done') })
-    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start' })], [fresh], {}, done)
+    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], {}, done)
     expect(joinedRun(unlisted, fresh, NOW)).toBeUndefined()
     expect(rowSessions(unlisted, undefined, NOW)).toEqual([fresh])
 

@@ -142,6 +142,8 @@ export type HostedSession = {
   turn?: SessionTurn
   /** The plans this session named, by a pod command or a plan file, each once with its newest time, oldest first. */
   plans?: { slug: string; at: number }[]
+  /** When you, or the app, last told pod `continue` in a turn that then ended by itself with nothing left to do. */
+  continuedAt?: number
 }
 
 /**
@@ -162,6 +164,8 @@ export type BoardRepo = {
   agents: AgentRun[]
   prs: PrStatus[]
   claims: Claim[]
+  /** The local git branches that have the name of a plan or a one-off run. Missing when the repo's git folder can't be read. */
+  branches?: string[]
   /** Each PR the server asks gh about. Missing when it asks about none. */
   ghReads?: GhRead[]
   /** The repo's hosted sessions, oldest first. Missing when it has none. */

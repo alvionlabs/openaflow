@@ -468,8 +468,8 @@ describe('buildPipeline', () => {
     expect(merges(build(repo(files(done), { prs: [status(12, 'open', 'alpha')] })))).toEqual([])
     // A mid-run plan with nothing handed back: none.
     expect(merges(build(repo(files({ sprints: [['one', 'active']], docs: { one: [[1, 'A1', '—', 'pending'], [1, 'A2', pr(7), 'pushed']] } }))))).toEqual([])
-    // An archived plan off the runs list: its Ship reads you merge but carries no merge.
-    const offList = build(repo({ ...files({ ...done, queue: [handBack(12)] }), 'pod-docs/plans/alpha.md': planDoc('ALPHA', [['one', 'done']]).replace('Status: active', 'Status: archived') }))
+    // An archived plan off the runs list, because pod cleaned up: its Ship reads you merge but carries no merge.
+    const offList = build(repo({ ...files({ ...done, queue: [handBack(12)] }), 'pod-docs/plans/alpha.md': planDoc('ALPHA', [['one', 'done']]).replace('Status: active', 'Status: archived') }, { branches: [] }))
     expect(steps(offList, 'ship')).toEqual([['Final PR', 'you', 'PR #12 · you merge']])
     expect(merges(offList)).toEqual([])
     // Claimed, it's closing out: Ship carries merge until gh says merged, then none, though the run stays listed.

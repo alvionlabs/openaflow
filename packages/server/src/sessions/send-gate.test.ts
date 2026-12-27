@@ -1,6 +1,6 @@
 import type { SendBlock } from '@openaflow/model'
 import { afterEach, describe, expect, test } from 'vitest'
-import { M, MERGED, MIN, NOW, planAlpha, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
+import { M, MERGED, MIN, NOW, NOTHING_LEFT, planAlpha, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSendGate, hasDraft, type SendAsk } from './send-gate.ts'
 import type { HookState } from './hook-state.ts'
 import type { Key } from './terminal-channel.ts'
@@ -59,13 +59,66 @@ describe('what blocks a send', () => {
     }
   })
 
-  test('a stop 10 s ago waits, though its turn reads stopped', async () => {
-    w = sendWorld()
-    w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: 'x' })
-    w.hookLine(NOW - 10_000, 'Stop')
-    w.transcript(NOW - 10_000)
-    await w.rebuild()
-    expect((await createSendGate(w.deps())(ASK)).reason).toBe('busy')
+  test('a press right after a stop goes out when nothing can still run; Auto-continue waits a minute', async () => {
+    type End = [name: string, press: SendBlock | undefined, end: (w: SendWorld) => void]
+    const at = NOW - 10_000
+    const sub = (w: SendWorld, name: string, ago: number, ended: boolean) => w.subagent(name, NOW - ago, ended)
+    const agentEnd = (w: SendWorld, lists: Record<string, unknown>) => w.hookLine(at + 978, 'SubagentStop', { agent_id: 'a', agent_type: '', ...lists })
+    const ends: End[] = [
+      ['a stop that lists nothing', undefined, (w) => w.hookLine(at, 'Stop', NOTHING_LEFT)],
+      ['a stop with no lists', 'busy', (w) => w.hookLine(at, 'Stop')],
+      // The list says it all, also for an agent whose file has no end.
+      ['a stop that lists nothing, with a quiet agent file', undefined, (w) => (sub(w, 'a', 20_000, false), w.hookLine(at, 'Stop', NOTHING_LEFT))],
+      // Claude Code's own short agent ends about a second after the turn.
+      ['a stop that lists nothing, then an agent end that lists nothing', undefined, (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, NOTHING_LEFT))],
+      ['a stop that lists nothing, then an agent end with work left', 'busy', (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, { ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] }))],
+      ['a stop that lists nothing, then an agent end with no lists', 'busy', (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, {}))],
+      ['Esc, then the end of the agent it stopped', undefined, (w) => (sub(w, 'a', 20_000, false), w.hookLine(at, 'Interrupt'), agentEnd(w, NOTHING_LEFT))],
+      ['Esc, then an agent end with another one left', 'busy', (w) => (w.hookLine(at, 'Interrupt'), agentEnd(w, { ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] }))],
+      ['Esc', undefined, (w) => w.hookLine(at, 'Interrupt')],
+      ['an API error', undefined, (w) => w.hookLine(at, 'StopFailure')],
+      ['Esc, with agents that ended', undefined, (w) => (sub(w, 'a', 20_000, true), sub(w, 'nested/b', 20_000, true), w.hookLine(at, 'Interrupt'))],
+      ['Esc, with an agent left dead long ago', undefined, (w) => (sub(w, 'a', 61 * MIN, false), w.hookLine(at, 'Interrupt'))],
+      // Not a pod agent, and not on the Board. It is quiet for longer than a minute, as in a long test.
+      ['Esc, with an agent that may be at work', 'busy', (w) => (sub(w, 'a', 5 * MIN, false), w.hookLine(at, 'Interrupt'))],
+      ['an API error, with a nested agent that may be at work', 'busy', (w) => (sub(w, 'nested/b', 5 * MIN, false), w.hookLine(at, 'StopFailure'))],
+      ['Esc, just after an agent started', 'busy', (w) => (w.hookLine(at - 1_000, 'PreToolUse', { tool_name: 'Agent' }), w.hookLine(at, 'Interrupt'))],
+      ['Esc, with an agent that only the hook file knows', 'busy', (w) => (w.hookLine(at - 1_000, 'PreToolUse', { tool_name: 'Read', agent_id: 'x' }), w.hookLine(at, 'Interrupt'))],
+    ]
+    for (const [name, press, end] of ends) {
+      w = sendWorld()
+      w.hookLine(NOW - 4 * MIN, 'Stop', NOTHING_LEFT)
+      w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: 'x' })
+      end(w)
+      w.transcript(at)
+      await w.rebuild()
+      const gate = createSendGate(w.deps())
+      // The look before the word, and the last one before Enter.
+      for (const box of [{ keys: [], wordLeft: false }, undefined]) {
+        expect((await gate(ASK, box)).reason, name).toBe(press)
+        expect((await gate({ ...ASK, auto: true }, box)).reason, `auto: ${name}`).toBe('busy')
+      }
+      w.remove()
+    }
+  })
+
+  test('after a /clear, the old conversation is judged by its own end', async () => {
+    const reason = async (oldEnd: Record<string, unknown>) => {
+      w = sendWorld()
+      w.hookLine(NOW - 50_000, 'UserPromptSubmit', { prompt: 'x' })
+      w.hookLine(NOW - 40_000, 'Stop', oldEnd)
+      w.transcript(NOW - 40_000)
+      w.hookLine(NOW - 30_000, 'SessionStart', { source: 'clear', session_id: S2 })
+      w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: '/pod:code alpha', session_id: S2 })
+      w.hookLine(NOW - 10_000, 'Stop', { ...NOTHING_LEFT, session_id: S2 })
+      w.transcript(NOW - 10_000, S2)
+      await w.rebuild()
+      const answer = await createSendGate(w.deps())(ASK)
+      w.remove()
+      return answer.reason
+    }
+    expect(await reason(NOTHING_LEFT)).toBeUndefined()
+    expect(await reason({ ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] })).toBe('busy')
   })
 
   test('the first reason wins', async () => {

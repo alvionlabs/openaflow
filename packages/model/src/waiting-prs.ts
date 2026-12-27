@@ -38,11 +38,11 @@ export function waitingPrs(repo: BoardRepo, now: number): WaitingPr[] {
     const staging = stagingWaitingPr(repo, plan, now)
     if (staging !== undefined) add({ kind: 'staging', number: staging, run: plan.slug })
   }
-  for (const name of listedFixRuns(repo)) {
+  for (const name of listedFixRuns(repo, now)) {
     const pr = fixWaitingPr(repo, name, now)
     if (!pr) continue
     // Any reviewer brings back the reviewed rule (fix-runs.ts), so the flag alone isn't enough.
-    const skipped = pr.reviewSkipped === true && !fixRunAgents(repo, name, now).some((a) => /(^|:)reviewer$/.test(a.type))
+    const skipped = pr.reviewSkipped === true && !fixRunAgents(repo, name).some((a) => /(^|:)reviewer$/.test(a.type))
     add({ kind: oneOffKind(name) ?? 'fix', number: pr.number, run: name, ...(skipped ? { reviewSkipped: true as const } : {}) })
   }
   return out

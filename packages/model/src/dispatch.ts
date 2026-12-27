@@ -114,6 +114,44 @@ function prField(lines: string[]): number | undefined {
   return undefined
 }
 
+/** Pod dispatched the engineer for one task, outside any sprint. */
+const STANDALONE = /\bstandalone\b/i
+/** A one-off run's branch name. */
+const ONE_OFF_NAME = '(?:task|fix)-[\\w-]+'
+/** Ends the name. A `.` ends it only as the end of a sentence, so `task-a.b` gives nothing, and neither does a path. */
+const NAME_END = '(?![\\w/\\\\-]|\\.(?![\\s`)*]|$))'
+/** `Slug / branch: task-x`, `Task slug / branch: task-x`. */
+const SLUG_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug ?/ ?branch')}[ \\t]*\`?(${ONE_OFF_NAME})${NAME_END}`, 'i')
+/** `Slug: x → branch task-x`, `slug: x (branch task-x)`. */
+const SLUG_THEN_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug')}[ \\t]*\`?[\\w-]+\`?[ \\t]*(?:→|->|\\()[ \\t]*branch[ \\t]+\`?(${ONE_OFF_NAME})${NAME_END}`, 'i')
+const WORKTREE_FIELD = new RegExp(`^${fieldHead('worktree(?: path)?')}[ \\t]*\`?([^\`\\n]*)`, 'i')
+/** Where a path starts in a text: a drive, `/`, `\\\\`, `~/`, `./`, or `../`, at the text's start or after a space or a `(`. */
+const PATH_START = /(?<=^|[\s(])(?:[A-Za-z]:[/\\]|\/|\\\\|~[/\\]|\.{1,2}[/\\])/g
+/** The worktree folder at the end of its path. A folder or a file inside it doesn't match. */
+const WORKTREE_END = new RegExp(`[/\\\\]\\.claude[/\\\\]worktrees[/\\\\](${ONE_OFF_NAME})[/\\\\]?(?=[.,;]?(?:[\\s)]|$))`, 'i')
+
+/**
+ * `worktree path: …/.claude/worktrees/task-x`, by the field's first path only. That path goes on to the next one, not to a
+ * `. ` or a `, `, because a folder name can hold those (`E:/1. Projects`).
+ */
+function worktreeName(text: string): string | undefined {
+  const value = WORKTREE_FIELD.exec(text)?.[1]
+  if (value === undefined) return undefined
+  const second = [...value.matchAll(PATH_START)].find((m) => /[/\\]/.test(value.slice(0, m.index)))
+  return WORKTREE_END.exec(value.slice(0, second?.index))?.[1]
+}
+
+/** The first name that `read` finds where a field can start, as in `field`. */
+function firstName(lines: string[], read: (text: string) => string | undefined): string | undefined {
+  for (const line of lines) {
+    for (const start of fieldStarts(line)) {
+      const name = start.whole ? undefined : read(start.text)
+      if (name !== undefined) return name
+    }
+  }
+  return undefined
+}
+
 /** The prose sprint planners and reporters are dispatched with: "… sprint doc for plan `<slug>`", "… feature details for plan `<slug>` in …". */
 const PLAN_PROSE = /\bfor plan `([\w.-]+)`/
 
@@ -128,7 +166,9 @@ const readsPlanProse = (type: string) => isType(type, 'sprint-planner') || isTyp
  * field, a `plan` field, then (sprint planners and reporters only) the exact prose form
  * ``for plan `<slug>` ``. A source that gives nothing (no field, or a path) never blocks
  * the next one. Branch: the `branch name` field, then a `branch` field, so a `Branch: …` sentence in a
- * /pod:task engineer's task text (which comes before `branch name`) never counts. Engineers get no plan.
+ * /pod:task engineer's task text (which comes before `branch name`) never counts. A standalone engineer with no
+ * `branch name` field, no sprint, and no slice also gets the `task-…` or `fix-…` name of its slug field, which wins over a
+ * `branch` field, or of its worktree path, which wins over a `branch` field with no such name. Engineers get no plan.
  * Reviewers alone get `kind` and `pr`.
  */
 export function readDispatch(prompt: string, agentType: string): DispatchFields {
@@ -140,10 +180,18 @@ export function readDispatch(prompt: string, agentType: string): DispatchFields 
       field(lines, 'plan') ??
       (readsPlanProse(agentType) ? PLAN_PROSE.exec(lines.join('\n'))?.[1] : undefined))
   const reviewer = isType(agentType, 'reviewer')
+  const sprint = field(lines, 'sprint slug')
+  const slice = field(lines, 'slice code')
+  const oneOff = (...reads: ((text: string) => string | undefined)[]): string | undefined => {
+    if (!isType(agentType, 'engineer') || sprint !== undefined || slice !== undefined || !STANDALONE.test(prompt)) return undefined
+    return reads.map((read) => firstName(lines, read)).find((name) => name !== undefined)
+  }
+  const branch = field(lines, 'branch')
+  const byWorktree = branch !== undefined && new RegExp(`^${ONE_OFF_NAME}$`, 'i').test(branch) ? undefined : oneOff(worktreeName)
   return {
-    sprint: field(lines, 'sprint slug'),
-    slice: field(lines, 'slice code'),
-    branch: field(lines, 'branch name') ?? field(lines, 'branch'),
+    sprint,
+    slice,
+    branch: field(lines, 'branch name') ?? oneOff((text) => SLUG_BRANCH.exec(text)?.[1], (text) => SLUG_THEN_BRANCH.exec(text)?.[1]) ?? byWorktree ?? branch,
     plan,
     round: Number.isInteger(round) && round > 0 ? round : undefined,
     kind: reviewer ? field(lines, 'kind') : undefined,

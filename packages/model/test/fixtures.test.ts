@@ -251,7 +251,10 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
     expect(runs(repo({ handBack: 'resolved' })).map((x) => [x.plan, x.where, x.state])).toEqual([['ui-polish', 'closing out', 'running']])
   })
 
-  test('with no claim, the archived plan stays off the list', () => {
-    expect(runs(repo({ claims: [] })).map((x) => x.plan)).toEqual([undefined])
+  test('with no claim, the archived plan is listed the same, until its branch is gone', () => {
+    const merged: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, mergedAt: NOW - 60_000 }
+    const of = (branches: string[]) => runs({ ...repo({ claims: [], handBack: true, prs: [merged], agents: [] }), branches }).map((x) => x.plan)
+    expect(of(['ui-polish'])).toEqual(['ui-polish'])
+    expect(of([])).toEqual([undefined])
   })
 })

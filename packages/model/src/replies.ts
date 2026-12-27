@@ -3,7 +3,7 @@
 
 import type { AgentRun, BoardRepo } from './board.ts'
 import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
-import { autopilotHoldsPushed, handBackPr, isAutopilot, isBlockedSlice, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isClaimed, isFinishedPlan, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import type { PlanModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
@@ -52,7 +52,7 @@ export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[
   if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return planReplies(repo, plan, now)
-  if (listedFixRuns(repo).includes(run)) return fixReplies(repo, run, now)
+  if (listedFixRuns(repo, now).includes(run)) return fixReplies(repo, run, now)
   return []
 }
 
@@ -100,6 +100,9 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.
   const handed = handBackPr(plan)
   if (handed !== undefined) return [merged('final-merged', handed, `PR #${handed} merged: pod cleans up.`)]
+  // The entry was closed after the merge, or never came. With a claim, a closed entry says that pod is done.
+  const final = isClaimed(repo, plan) || !isFinishedPlan(plan) || !finalMerged(repo, plan) ? undefined : finalPr(repo, plan)
+  if (final) return [merged('final-merged', final.number, `PR #${final.number} merged: pod cleans up.`)]
   // Autopilot merges its waves and drafts the next sprint by itself: it waits for no continue between them. Once its
   // session stopped, a wave PR that merged is the one thing `continue` moves on.
   const autopilot = isAutopilot(plan)
@@ -130,7 +133,7 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
 }
 
 function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
-  if (!isRunStopped(repo, name, now) && fixRunAgents(repo, name, now).some((a) => isRunning(a, now))) return []
+  if (!isRunStopped(repo, name, now) && fixRunAgents(repo, name).some((a) => isRunning(a, now))) return []
   const waiting = fixWaitingPr(repo, name, now)
   if (waiting) return [mergeFirst('fix-waiting', waiting.number)]
   const pr = fixPr(repo, name)
@@ -138,10 +141,10 @@ function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
 }
 
 /** The run's agents a session can come from: a plan's agents, or a fix run's engineers and reviewers. */
-export function runAgents(repo: BoardRepo, run: string, now: number): AgentRun[] {
+export function runAgents(repo: BoardRepo, run: string, _now: number): AgentRun[] {
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return repo.agents.filter((a) => isPlanAgent(a, plan))
-  return fixRunAgents(repo, run, now)
+  return fixRunAgents(repo, run)
 }
 
 /**

@@ -61,7 +61,7 @@ Every input goes through `packages/server/src/sessions/send-path.ts`. No other s
 | `unavailable` | There is no terminal host, or it gives no answer in 5 s | |
 | `closed` | The session isn't live | A stopped run gets nothing until **Resume** |
 | `asks` | A question, a permission request, or a plan approval is open, a subagent's too | Enter could answer it |
-| `busy` | The turn isn't over, or a transcript of the session changed in the last 60 s. No hook state counts as busy | Covers subagents and background work that a `Stop` line may miss |
+| `busy` | The turn isn't over, or a transcript of the session changed in the last 60 s. No hook state counts as busy. A press skips the 60 s when the last `Stop` lists nothing, or, after an Esc or an API error, when no agent may be at work ([resume.md](../feature-details/resume.md)) | Covers subagents and background work that a `Stop` line may miss |
 | `changed` | The run no longer waits for this word at this stop | A late press never answers a newer stop |
 | `draft` | Text may be in the input box | Enter would send your text |
 | `typing` | Auto-continue only: you pressed a key in the last 30 s | |
@@ -84,10 +84,10 @@ In doubt it reads as a draft. A missed send is safe.
 | Gap | Risk | Status |
 |---|---|---|
 | Question dialog, plan approval, permission request | Enter picks the highlighted answer | Tested with hook lines: each blocks the send (`send-gate.test.ts`). No real dialog was opened for this sprint |
-| A dialog that opens in the 300 ms between the word and Enter | Enter could answer it | Tested: the second gate leaves out the Enter (`send-path.test.ts`). A dialog whose hook line isn't written yet at that check isn't seen. The turn must be over and the transcripts quiet for 60 s first, so a new dialog there is unlikely |
+| A dialog that opens in the 300 ms between the word and Enter | Enter could answer it | Tested: the second gate leaves out the Enter (`send-path.test.ts`). A dialog whose hook line isn't written yet at that check isn't seen. The turn must be over first, and for Auto-continue the transcripts quiet for 60 s, so a new dialog there is unlikely |
 | Folder-trust prompt | Enter picks **No, exit** | Tested: no hook state means `busy` |
-| Subagents or background work after `Stop` | The hooks say idle while work goes on | Proved with a real Claude (2.1.358) on 2026-12-26: `Stop` lists background shells, background agents, and wake-ups. The 60 s rule for transcripts stays as a second check |
-| The hook state file is missing or late | The gate sees old state | Missing: tested, `busy`. Late: the 60 s rule and the second check cover it |
+| Subagents or background work after `Stop` | The hooks say idle while work goes on | Proved with a real Claude (2.1.358) on 2026-12-26: `Stop` lists background shells, background agents, and wake-ups. A press relies on that list. For Auto-continue, the 60 s rule for transcripts stays as a second check |
+| The hook state file is missing or late | The gate sees old state | Missing: tested, `busy`. Late: the second check covers it, and for Auto-continue the 60 s rule too |
 | Text and Enter in one chunk | Claude Code may take it as a paste | Tested: they are two writes |
 | Text cleared with Ctrl+U or Backspace | The send stays blocked until the next prompt | Accepted: a missed send is safe |
 | An Enter that picks from a menu, such as the `@` file list, and leaves text in the box | A prompt that goes out within 15 s, a scheduled wake-up, or an automatic compact then takes that text out of the log, and a send adds the word to it | Not covered: the log holds no text, so this Enter looks like a send. The prompt line then differs, so Auto-continue goes off and the trouble shows |

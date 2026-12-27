@@ -191,10 +191,10 @@ describe('listRuns', () => {
     expect(runsOf(archived)).toEqual([ONLY_SESSION])
     // A finished plan (every sprint done, no hand-back, nothing running) drops out.
     expect(runsOf(repo('r', planFiles(done)))).toEqual([ONLY_SESSION])
-    // A pending hand-back keeps it, until its PR is known to be merged.
+    // A pending hand-back keeps it, until its PR is known to be merged and pod cleaned up.
     expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }))).map((r) => r.plan)).toEqual(['alpha'])
     const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
-    expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }), { prs: [merged] }))).toEqual([ONLY_SESSION])
+    expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }), { prs: [merged], branches: [] }))).toEqual([ONLY_SESSION])
     // A halt or a running final reviewer keeps a plan whose sprints are all done.
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 3 halted')
     expect(runsOf(repo('r', planFiles({ ...done, queue: [halt] }))).map((r) => r.state)).toEqual(['blocked'])
@@ -265,10 +265,9 @@ describe('listRuns', () => {
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 halted')
     expect(view(repo('r', planFiles({ ...closed, queue: [halt] }), { claims: [claim] }))).toEqual([['alpha', 'closing out', 'blocked']])
 
-    // No claim, or a claim for another plan: an archived plan stays off the list, even with its reporter running.
+    // With no claim, or a claim for another plan, the reporter keeps it. With nothing of it at work, it stays off the list.
     const none = [ONLY_SESSION]
-    expect(runsOf(repo('r', planFiles(closed), { agents: [reporter] }))).toEqual(none)
-    expect(runsOf(repo('r', planFiles(closed), { claims: [{ ...claim, plan: 'beta' }], agents: [reporter] }))).toEqual(none)
+    for (const claims of [[], [{ ...claim, plan: 'beta' }]]) expect(view(repo('r', planFiles(closed), { claims, agents: [reporter] }))).toEqual([['alpha', 'closing out', 'running']])
     expect(runsOf(repo('r', planFiles(closed), { claims: [{ ...claim, plan: 'Alpha' }] }))).toEqual(none)
 
     // A claimed plan that isn't archived yet, every sprint done and nothing running, stays listed too.

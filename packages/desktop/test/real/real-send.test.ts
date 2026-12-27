@@ -25,7 +25,7 @@ import {
 // The app types a word into a live session, in the real Electron app (sprint card-actions): the card's buttons, the send
 // route, and Auto-continue, through the server and the terminal host to a fake `claude` (test/fixtures/send-claude.mjs)
 // that records what it reads. The fake's hook lines and the transcripts have old times, so no test waits a minute for a
-// quiet session. All tests but the resume one share an app and a repo, each with its own plans. Unpackaged only.
+// quiet session. A press needs no quiet minute, so its transcripts are new. All tests but the resume one share an app and a repo, each with its own plans. Unpackaged only.
 // Temp folders only; never the real `claude`. `pnpm test:electron real-send` runs this after `pnpm build`.
 
 const WIN = process.platform === 'win32'
@@ -216,6 +216,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       const builds = await session(h, w, '/pod:code stopped', API_ERROR)
       const fresh = await session(h, w, '/pod:code fresh', DONE)
       const limit = await session(h, w, '/pod:autopilot limit', DONE)
+      // Claude Code runs a short agent of its own after a turn.
+      await hookLines(w, fresh.marker, line('SubagentStop', { agent_id: 'a1', agent_type: '', background_tasks: [], session_crons: [] }))
+      // Each stopped this moment, and nothing of it runs: a press goes out at once.
+      for (const { sessionId } of [builds, fresh, limit]) await transcript(h, w, sessionId, 0)
       // A second open session of the run, newer than the one that works on it.
       const newer = await session(h, w, '/pod:sprint stopped', DONE)
       await hookLines(w, builds.marker, { ...line('UserPromptSubmit', { prompt: '/pod:code stopped' }), skip: 60_000 }, API_ERROR)
@@ -260,9 +264,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
         expect(received(w, marker), run).toBe('')
       }
 
-      // A subagent or a tool still writes: only the transcript says so, so the button is there.
+      // A subagent of no pod type still writes: only its transcript says so, so the button is there.
       const writing = await session(h, w, '/pod:code writing', API_ERROR)
-      await transcript(h, w, writing.sessionId, 0)
+      const agents = join(w.dir, 'claude', 'projects', projectDirName((await lifeRepo(h, w))!.path), writing.sessionId, 'subagents')
+      mkdirSync(agents, { recursive: true })
+      writeFileSync(join(agents, 'agent-x.jsonl'), JSON.stringify({ type: 'assistant', message: { content: [], stop_reason: 'tool_use' } }) + '\n')
       await pressCard(h, w, 'writing', 'Continue')
       await lifeUntil('why nothing was sent', async () => (await card(h).getByRole('alert').innerText()).includes('Claude may still be working'), 15_000, w)
       expect(received(w, writing.marker)).toBe('')

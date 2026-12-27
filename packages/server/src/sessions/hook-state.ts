@@ -47,7 +47,19 @@ export type HookState = {
   prompts: Prompt[]
   /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
   questions: { from: number; to?: number }[]
+  /** By session: its newest line ends its turn, and nothing it wrote says that work is left. Missing: no session stands so. */
+  rests?: Record<string, Rest>
+  /** The newest `continue` whose turn then ended by itself with no work left, by the prompt's time. */
+  continuedAt?: number
 }
+
+/**
+ * A session whose turn ended. `listed`: its `Stop`, or the end of a subagent since, listed no background work and no
+ * wake-up, so nothing runs. `unlisted`: an
+ * API error or an Esc, which lists nothing, so an agent may still be at work. `agentAt`: the newest line of an agent that
+ * hasn't stopped since. `launchedAt`: when Claude last started one.
+ */
+export type Rest = { why: 'listed' } | { why: 'unlisted'; agentAt?: number; launchedAt?: number }
 
 /** One line with what the turn and the plans need. It stays in this file: it holds a path. */
 type Line = {
@@ -56,6 +68,10 @@ type Line = {
   agent?: string
   /** A `Stop` that still has background work or a wake-up. */
   workLeft: boolean
+  /** Both lists of a `Stop` or a `SubagentStop` came, and both are empty. A cut line, or an older Claude Code, has no lists. */
+  listsNone?: true
+  /** The prompt starts with `continue`. */
+  goesOn?: true
   /** The working folder of a `SessionStart`. */
   cwd?: string
   /** The plan of a pod command. */
@@ -92,6 +108,9 @@ const planFile = (file: string): Line['file'] => {
 }
 
 const hasItems = (value: unknown): boolean => Array.isArray(value) && value.length > 0
+const isEmpty = (value: unknown): boolean => Array.isArray(value) && value.length === 0
+/** The word that tells pod to go on, which also starts its cleanup after a merge. */
+const GO_ON = /^\s*continue\b/i
 
 /** One line to one event, or `undefined` for a line that holds none (bad JSON, no time, no event name, empty payload). */
 const parseLine = (line: string): Line | undefined => {
@@ -130,6 +149,8 @@ const parseLine = (line: string): Line | undefined => {
     event: out,
     agent: str(payload.agent_id),
     workLeft: hasItems(payload.background_tasks) || hasItems(payload.session_crons),
+    ...(isEmpty(payload.background_tasks) && isEmpty(payload.session_crons) ? { listsNone: true as const } : {}),
+    ...(event === 'UserPromptSubmit' && prompt !== undefined && GO_ON.test(prompt) ? { goesOn: true as const } : {}),
     cwd: event === 'SessionStart' ? str(payload.cwd) : undefined,
     command: event === 'UserPromptSubmit' && prompt !== undefined ? PLAN_COMMAND.exec(prompt)?.[1] : undefined,
     file: file === undefined ? undefined : planFile(file),
@@ -236,6 +257,68 @@ function readPrompts(lines: readonly Line[]): Prompt[] {
   return all
 }
 
+/** The tools that start a subagent. */
+const AGENT_TOOLS = new Set(['Agent', 'Task'])
+
+/**
+ * How each session rests, from its lines in time order. In doubt a session has no rest: any line after the turn's end
+ * takes it away, but for the idle note and the close, which say nothing of work, and the end of a subagent that lists
+ * nothing. Claude Code runs short agents of its own after a turn, and an Esc ends the ones that Claude waited for.
+ */
+function readRests(lines: readonly Line[]): Record<string, Rest> {
+  const rests = new Map<string, Rest>()
+  /**
+   * By session. `isOver`: its turn ended, and only ends of subagents came since. `isLeft`: its last `Stop` listed work, or no
+   * list came. `agents`: the newest line of each that hasn't stopped since.
+   */
+  const work = new Map<string, { isOver: boolean; isLeft: boolean; launchedAt?: number; agents: Map<string, number> }>()
+  for (const { event: e, agent, listsNone } of lines) {
+    if ((e.event === 'Notification' && e.kind === 'idle_prompt') || e.event === 'SessionEnd') continue
+    // A line with no session can be of any.
+    if (e.session === '') {
+      rests.clear()
+      for (const w of work.values()) w.isOver = false
+      continue
+    }
+    let w = work.get(e.session)
+    if (!w) work.set(e.session, (w = { isOver: false, isLeft: false, agents: new Map() }))
+    rests.delete(e.session)
+    if (e.event === 'SubagentStop') {
+      if (agent !== undefined) w.agents.delete(agent)
+      if (w.isOver && listsNone) rests.set(e.session, { why: 'listed' })
+      continue
+    }
+    if (agent !== undefined) w.agents.set(agent, e.at)
+    if (e.event === 'PreToolUse' && AGENT_TOOLS.has(e.tool ?? '')) w.launchedAt = e.at
+    const isCut = e.event === 'StopFailure' || e.event === 'Interrupt'
+    w.isOver = agent === undefined && (isCut || e.event === 'Stop')
+    if (!w.isOver) continue
+    if (!isCut) {
+      w.isLeft = !listsNone
+      if (listsNone) rests.set(e.session, { why: 'listed' })
+    } else if (!w.isLeft) {
+      const agentAt = w.agents.size > 0 ? Math.max(...w.agents.values()) : undefined
+      rests.set(e.session, { why: 'unlisted', ...(agentAt === undefined ? {} : { agentAt }), ...(w.launchedAt === undefined ? {} : { launchedAt: w.launchedAt }) })
+    }
+  }
+  return Object.fromEntries(rests)
+}
+
+/** The newest `continue` that a normal end with no work left came after, in its own session, with no Esc or error between. */
+function readContinued(lines: readonly Line[]): number | undefined {
+  const asked = new Map<string, number>()
+  let at: number | undefined
+  for (const { event: e, agent, workLeft, goesOn } of lines) {
+    if (agent !== undefined || saysNothing(e)) continue
+    if (goesOn) asked.set(e.session, e.at)
+    const since = asked.get(e.session)
+    if (since === undefined || !TURN_ENDS.has(e.event) || (e.event === 'Stop' && workLeft)) continue
+    asked.delete(e.session)
+    if (e.event === 'Stop' && !e.cut) at = Math.max(since, at ?? since)
+  }
+  return at
+}
+
 /** The prompts that you or the app sent. Only these say what became of the text in the input box. */
 export const sentPrompts = (hook: Pick<HookState, 'prompts'>): Prompt[] => hook.prompts.filter((p) => !p.byClaude)
 
@@ -276,5 +359,16 @@ export const readHookState = (text: string): HookState => {
   const session = live?.session
   const turn = session === undefined ? undefined : readTurn(lines.filter((l) => l.event.session === session))
   const plans = readPlans(lines)
-  return { ...(live ? { live } : {}), events, ...(turn ? { turn } : {}), ...(plans.length > 0 ? { plans } : {}), prompts: readPrompts(lines), questions: readQuestions(lines) }
+  const rests = readRests(lines)
+  const continuedAt = readContinued(lines)
+  return {
+    ...(live ? { live } : {}),
+    events,
+    ...(turn ? { turn } : {}),
+    ...(plans.length > 0 ? { plans } : {}),
+    prompts: readPrompts(lines),
+    questions: readQuestions(lines),
+    ...(Object.keys(rests).length > 0 ? { rests } : {}),
+    ...(continuedAt === undefined ? {} : { continuedAt }),
+  }
 }

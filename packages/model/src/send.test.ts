@@ -81,7 +81,8 @@ test('the word a run gets', () => {
   // A PR that merged, before a stop's own word and before the end of the plan.
   expect(step(on(base({ rows: PUSHED }, { prs: [gh(7, 'merged')] }), ended()))).toEqual(send('continue', 'wave-merged:7'))
   expect(step(on(base({ ...auto, rows: PUSHED }, { prs: [gh(7, 'merged')] }), ended('error')))).toEqual(send('continue', 'wave-merged:7'))
-  expect(step(on(base(DONE, { prs: [gh(12, 'merged')] }), ended()))).toBeUndefined() // not claimed: the plan is off the list
+  expect(step(on(base(DONE, { prs: [gh(12, 'merged')], branches: [] }), ended()))).toBeUndefined() // pod cleaned up: the plan is off the list
+  expect(step(on(base(DONE, { prs: [gh(12, 'merged')], branches: ['alpha'] }), ended()))).toEqual(send('continue', 'final-merged:12'))
   expect(step(on(base(DONE, { prs: [gh(12, 'merged')], claims: [{ portBase: 1, repoPath: '/r', plan: 'alpha' }] }), ended()))).toEqual(send('continue', 'final-merged:12'))
   expect(step(on(task('merged'), ended(), TASK), TASK)).toEqual(send('continue', 'fix-merged:36'))
 

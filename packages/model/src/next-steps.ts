@@ -77,13 +77,13 @@ const plain = (text: string) =>
  * the ones that name it. The repo's own row has the rest: the notes for the whole repo, and those of a one-off run that
  * left the list. So each entry shows in one place. A run from another terminal shows nowhere, and neither do its entries.
  */
-export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined): QueueItem[] {
+export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined, now: number): QueueItem[] {
   if (!repo || !selected || selected.repoId !== repo.id) return []
   const plans = repo.model.plans
   if (selected.plan !== undefined && selected.fix === undefined) return (plans.find((p) => p.slug === selected.plan)?.queue ?? []).filter((e) => e.needsYou)
   // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
   const joined = new Set(plans.flatMap((p) => p.queue.map((e) => e.line)))
-  const listed = listedFixRuns(repo)
+  const listed = listedFixRuns(repo, now)
   return repo.model.queue.filter((e) => {
     if (!e.needsYou || joined.has(e.line)) return false
     const name = oneOffOf(e)
@@ -93,9 +93,9 @@ export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary
 }
 
 /** The rows of `waitingEntries`, one to one, so an entry and its row share an index. */
-export function entryRows(repo: BoardRepo | undefined, selected: RunSummary | undefined): EntryRow[] {
+export function entryRows(repo: BoardRepo | undefined, selected: RunSummary | undefined, now: number): EntryRow[] {
   if (!repo) return []
-  return waitingEntries(repo, selected).map((e, i) => {
+  return waitingEntries(repo, selected, now).map((e, i) => {
     const body = plain(e.body)
     const kind = entryKind(body)
     const row: EntryRow = {
@@ -511,8 +511,8 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
 export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
-  const entries = waitingEntries(repo, run)
-  const rows = entryRows(repo, run)
+  const entries = waitingEntries(repo, run, now)
+  const rows = entryRows(repo, run, now)
   const keys = entryKeys(rows)
   const plan = run.fix === undefined ? repo.model.plans.find((p) => p.slug === run.plan) : undefined
   const joined = new Set(plan?.queue.map((e) => e.line))
