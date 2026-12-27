@@ -167,6 +167,16 @@ async function pressCard(h: Harness, w: LifeWorld, run: string, name: string): P
   await cardButton(h, name).click()
 }
 
+/** Open terminal on the run's card shows the session: its whole box is in the window, and so xterm, which draws only in view, draws it. */
+async function openTerminal(h: Harness, w: LifeWorld, run: string, marker: string): Promise<void> {
+  await openRun(h, w, run)
+  await lifeUntil('Open terminal', async () => (await cardButton(h, 'Open terminal').count()) === 1, 15_000, w)
+  await cardButton(h, 'Open terminal').click()
+  const inView = () => xterm(h).evaluate((el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= window.innerHeight)
+  await lifeUntil(`the terminal of ${run} in view`, inView, 15_000, w)
+  await lifeUntil(`the session's screen of ${run}`, async () => (await xterm(h).innerText()).includes(marker), 15_000, w)
+}
+
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === undefined && (process.platform === 'linux' || WIN))('real send (unpackaged)', () => {
   describe('one app', () => {
     let w: LifeWorld
@@ -212,10 +222,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       await lifeUntil('the send for the session that builds', async () => (await sendOf(h, w, 'stopped')).marker === builds.marker, 15_000, w)
 
       // Open terminal shows the session that the card talks about, not the newest one.
-      await openRun(h, w, 'stopped')
-      await lifeUntil('Open terminal', async () => (await cardButton(h, 'Open terminal').count()) === 1, 15_000, w)
-      await cardButton(h, 'Open terminal').click()
-      await lifeUntil("the building session's screen", async () => (await xterm(h).innerText()).includes(builds.marker), 15_000, w)
+      await openTerminal(h, w, 'stopped', builds.marker)
 
       for (const [run, name, to, text] of [
         ['stopped', 'Continue', builds, 'continue\r'],
@@ -261,10 +268,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
       expect(received(w, writing.marker)).toBe('')
 
       const draft = await session(h, w, '/pod:code draft', API_ERROR)
-      await openRun(h, w, 'draft')
-      await lifeUntil('Open terminal', async () => (await cardButton(h, 'Open terminal').count()) === 1, 15_000, w)
-      await cardButton(h, 'Open terminal').click()
-      await lifeUntil("the session's screen", async () => (await xterm(h).innerText()).includes(draft.marker), 15_000, w)
+      await openTerminal(h, w, 'draft', draft.marker)
       await xterm(h).click()
       await h.page.keyboard.type('half a rep')
       await lifeUntil('the half-typed text', () => received(w, draft.marker) === 'half a rep', 15_000, w)

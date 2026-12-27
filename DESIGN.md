@@ -224,7 +224,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The send trouble card comes before everything but a `BLOCKED`. It says what happened and that Auto-continue is off for the run. It has **Open terminal** only. While it shows, nothing else on the run offers to send.
 - The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
-- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one. The Terminal tab keeps that session until the user leaves the run, or the session is gone.
+- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one. The Terminal tab keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
 ### Menus
 

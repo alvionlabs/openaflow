@@ -45,12 +45,16 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismisse
   useEffect(() => () => resumeFlow.dispose(), [resumeFlow])
   useEffect(() => resumeFlow.seen(session.marker), [resumeFlow, session.marker])
   const ownFocus = own === session.marker
+  const panel = useRef<HTMLDivElement>(null)
+  // A focus request is the user's ask to see this terminal, also when an ended one drops it. xterm takes the focus
+  // without a scroll, and draws nothing while it is out of view, so the page scrolls here.
   const focusDone = useCallback(() => {
+    panel.current?.scrollIntoView?.({ block: 'nearest' })
     setOwn(undefined)
     if (focus) onFocusDone?.()
   }, [focus, onFocusDone])
   return (
-    <div className="grid min-w-0 gap-3 pt-4" data-slot="terminal-panel">
+    <div ref={panel} className="grid min-w-0 gap-3 pt-4" data-slot="terminal-panel">
       {body.kind === 'stopped' && (
         <StopBarView
           // Not the view's key: two siblings with one key leave the old bar on the page when Resume moves to a new marker.
