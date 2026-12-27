@@ -12,7 +12,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo group | One repo in the sidebar: its repo row, then its runs | `RepoGroup` |
 | Repo row | The fold chevron, the repo's name, its count of notes, the ⋯, and the + | `RepoGroup` |
 | Repo menu | The ⋯ menu on a repo row | `RepoMenu` |
-| Run page | The page of one run. Its flow and its Auto-continue switch come with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
+| Run page | The page of one run. Its flow is there from the first moment, with the Start step. Its Auto-continue switch comes with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
 | Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
@@ -20,7 +20,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
 | Run header | Title, progress, and actions of the open run. Also the status, on a page with no run flow | `RunHeader` |
-| Progress strip | One segment for each step, in the run header | `ProgressStrip` |
+| Progress strip | One segment for each step, in the run header of a run with two steps or more | `ProgressStrip` |
 | Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` |
 | Header menu | The ⋯ menu in the run header | `HeaderMenu` |
 | Run flow | The diagram of a run: steps joined by edges | `RunFlow` |
@@ -29,6 +29,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Canvas handle | Resizes the run flow canvas | `CanvasHandle` |
 | Stage | One column of the run flow | `FlowStage` |
 | Step | One node of the run flow | `FlowStep` |
+| Start step | The first step of every run, in its first stage. A run with no plan yet has only this step | key `start` |
+| Current step | The step where the run is: one that needs you or is blocked, else a live one, else the next one | `currentStep` |
 | Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` |
 | Flow border | The color of the run flow's box, from the run's state | `flowTone`, `FlowTone` |
 | Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `CanvasEdge`, `DrawnEdge` |
@@ -87,13 +89,17 @@ Each state of a step has its own sign, so color is never the only sign. The flow
 | State | Sign | Meaning |
 |---|---|---|
 | Waiting | Empty circle | Nothing of the step has begun. It means only that |
-| Running | Blue dot | Claude works on it |
+| Running | Blue dot | Claude works on it, or prepares it |
 | Needs you | Alert | It needs you |
 | Blocked | Circle with a slash (`Ban`) | It is blocked |
 | Done | Check | It happened |
 | Skipped | Circle with a line across (`CircleMinus`) | It will not run. The card says `Skipped · <reason>`, or only `Skipped` when the reason isn't known |
 | Unknown | Question mark | It began or should have ended, and the result can't be read |
 
+- **One step is always live** while Claude works, also between two agents: the current step then says that Claude prepares it. When every step is done, the last one says that Claude finishes up. An idle run has no live step.
+- When a run needs you, a step is orange, and it says why in a few plain words, such as `waits for your answer`. A step with a PR to merge names the PR.
+- The flow and the strip show the run's settled steps, so they always agree with the status word.
+- Text on a step is for the user: plain words, with no option names or code words.
 - Dim a step by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown step's label is muted.
 
 ## Tailwind
@@ -232,13 +238,13 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 ### Status
 
 - On the run flow, in the run header, and on every card in the main column, a status is a dot and a word, never color alone.
-- A run's status is on its page exactly once: on the run flow, or, on a page with no flow (a repo page, the wave board view, a run with no steps), at the right end of the run header's title row.
+- A run's status is on its page exactly once: on the run flow, or, on a page with no flow (a repo page, the wave board view), at the right end of the run header's title row.
 - A run whose Claude only talks with you reads idle when its turn ends by itself. After you answer a `BLOCKED`, the run is no longer red: it reads as its session does.
 - In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, and a hollow gray circle is idle. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
 - The name of a run that needs you is bold.
 - The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
 - Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.
-- When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. Only the hash changes.
+- When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. The flow grows in the same box, and the hash changes.
 - The run header's title row holds the title and the meta line, then the status on a page with no flow, then ⋯. The status word, on the flow or in the header, is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
 
 ### Auto-continue
@@ -247,7 +253,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - It has the role `switch` and the name `Auto-continue`, and it is checked while Auto-continue is on. A click, Space, Enter, or a press on the label each toggle it once.
 - Where it shows:
   - A plan run: the progress row holds the strip, the wave, the switch, and the wave board link.
-  - A fix run or a task run: the progress row shows for the switch alone.
+  - A fix run or a task run: the progress row holds the strip and the switch.
   - The wave board view: the switch shows, with no wave board link.
   - A run with no plan, and a repo page: no switch, and no progress row when the row has nothing else.
 - While it saves, the switch is `aria-disabled`, not `disabled`, so it keeps keyboard focus. It looks faded and ignores presses.

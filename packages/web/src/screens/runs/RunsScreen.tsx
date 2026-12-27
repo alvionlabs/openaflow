@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
-import { buildFixPipeline, buildFlow, buildPipeline, isRepoRow, rowSessions, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runSteps, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
@@ -28,7 +28,8 @@ import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
-import { flowTone, runHeader } from './flow/plan-view.ts'
+import { flowTone } from './flow/flow-view.ts'
+import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
 import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
@@ -151,8 +152,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     focusFor.current = undefined
     if (focusOnArrival(pending, runHash)) runTitle.current?.focus()
   }, [runHash])
-  // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
-  const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
+  // The steps of any run. A repo's own page has none.
+  const stages = repo && selected ? runSteps(repo, selected, now) : []
   // A page with a flow says its status on the flow. Every other page, the wave board view too, says it in the title row.
   const onFlow = stages.some((s) => s.steps.length > 0)
 

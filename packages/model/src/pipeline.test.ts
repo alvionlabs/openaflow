@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { withAppRuns } from '../test/load-fixture.ts'
 import * as model from './index.ts'
 import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
-import { buildPipeline, isRun, planState, type Pipeline, type Stage } from './pipeline.ts'
+import { buildPipeline, isRun, planState, type Pipeline } from './pipeline.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
+import type { Stage } from './steps.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -115,7 +116,7 @@ describe('buildPipeline', () => {
     ])
     expect(steps(p, 'plan')).toEqual([
       ['Plan', 'done', '4 sprints'],
-      ['Go', 'unknown', 'not recorded yet'],
+      ['Go', 'done', 'work started'],
     ])
     expect(steps(p, 'sprint:s1')).toEqual([['s1', 'done', '2 waves']])
     expect(stage(p, 'sprint:s2').steps.map((s) => [s.label, s.state])).toEqual([
@@ -173,17 +174,18 @@ describe('buildPipeline', () => {
       { agents: [running({ sprint: 'one', slice: 'W5' })] },
     )
     // W5: its engineer runs, but a BLOCKED that names no open slice (W2, W6, W9a) holds the whole plan.
+    // W9: one of its slices is done, so it began, and nothing works on it.
     // W4: pushed with its PR open and nothing running is handed back to you to merge.
-    expect(stepStates(build(r), 'sprint:one')).toEqual(['blocked', 'done', 'done', 'you', 'blocked', 'wait', 'blocked', 'you', 'wait', 'you'])
+    expect(stepStates(build(r), 'sprint:one')).toEqual(['blocked', 'done', 'done', 'you', 'blocked', 'wait', 'blocked', 'you', 'unknown', 'you'])
 
     // The current wave with nothing pushed and no engineer is not running: it waits, as the idle run does.
     const fresh = repo(files({ sprints: [['one', 'active']], docs: { one: [[1, 'X1', '—', 'pending'], [2, 'X2', '—', 'pending']] } }))
     expect(stepStates(build(fresh), 'sprint:one')).toEqual(['wait', 'wait'])
-    // A stale engineer doesn't make a later wave live.
+    // A stale engineer doesn't make a later wave live, but the wave began.
     const stale = repo(files({ sprints: [['one', 'active']], docs: { one: [[1, 'X1', '—', 'pending'], [2, 'X2', '—', 'pending']] } }), {
       agents: [agent({ sprint: 'one', slice: 'X2', startedAt: T0, lastAt: T0 })],
     })
-    expect(stepStates(build(stale), 'sprint:one')).toEqual(['wait', 'wait'])
+    expect(stepStates(build(stale), 'sprint:one')).toEqual(['wait', 'unknown'])
   })
 
   it('wave time and tokens', () => {
@@ -391,7 +393,7 @@ describe('buildPipeline', () => {
     expect(at([], [running({ sprint: 'one', slice: 'B1' })]).flow[1]).toMatch(/^Wave 2 live 1 engineer/)
     // The run runs (a pushed slice, and an agent of the plan wrote lately) though no engineer of this wave does:
     // running, in the flow and the log, as the runs list says.
-    expect(at([], [agent({ plan: 'alpha', ended: true, lastAt: NOW - 10 * MIN })], 'pushed')).toMatchObject({ run: 'running', flow: ['Wave 1 done 1 slice', 'Wave 2 live 1 slice', 'Wave 3 wait 1 slice planned'], log: ['merged PR #40', 'running', 'planned'] })
+    expect(at([], [agent({ plan: 'alpha', ended: true, lastAt: NOW - 10 * MIN })], 'pushed')).toMatchObject({ run: 'running', flow: ['Wave 1 done 1 slice', 'Wave 2 live Claude works on it', 'Wave 3 wait 1 slice planned'], log: ['merged PR #40', 'running', 'planned'] })
   })
 
   it('unknown plan and empty repo', () => {
@@ -433,7 +435,7 @@ describe('buildPipeline', () => {
       [2, 'B2', pr(7), 'pushed'],
     ]
     // Every unfinished slice pushed, nothing running: you merge, with the PR's number.
-    expect(wave(pushed(rows), 2)).toEqual({ key: 'one/wave-2', label: 'Wave 2', state: 'you', detail: 'PR #7 · you merge', merge: { number: 7 } })
+    expect(wave(pushed(rows), 2)).toEqual({ key: 'one/wave-2', label: 'Wave 2', state: 'you', detail: 'PR #7 · you merge', merge: { number: 7 }, waitsOnPr: true })
     // An ask on the same wave: still the PR's words and merge.
     const ask = queueLine('PENDING', 'engineer → human', 'sprint: one · slice: B1', 'Pick one')
     expect(wave(pushed(rows, {}, [ask]), 2)).toMatchObject({ state: 'you', detail: 'PR #7 · you merge', merge: { number: 7 } })
@@ -444,9 +446,9 @@ describe('buildPipeline', () => {
     // gh says merged: no longer running, on a manual run; it waits for your continue. No merge.
     const status = (state: PrStatus['state']): PrStatus => ({ number: 7, state, checks: 'pass', checkedAt: NOW })
     const pod = agent({ plan: 'alpha', ended: true, lastAt: NOW - 10 * MIN })
-    expect(wave(pushed(rows, { prs: [status('merged')], agents: [pod] }), 2)).toEqual({ key: 'one/wave-2', label: 'Wave 2', state: 'wait', detail: '2 slices' })
+    expect(wave(pushed(rows, { prs: [status('merged')], agents: [pod] }), 2)).toEqual({ key: 'one/wave-2', label: 'Wave 2', state: 'unknown', detail: '2 slices' })
     // gh says closed: the pushed slice reads running while an agent of the plan wrote lately; no merge.
-    expect(wave(pushed(rows, { prs: [status('closed')], agents: [pod] }), 2)).toEqual({ key: 'one/wave-2', label: 'Wave 2', state: 'live', detail: '2 slices' })
+    expect(wave(pushed(rows, { prs: [status('closed')], agents: [pod] }), 2)).toEqual({ key: 'one/wave-2', label: 'Wave 2', state: 'live', detail: 'Claude works on it' })
     // Done still beats you: a done wave reads done, with no merge.
     expect(wave(pushed(rows), 1)).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'done', detail: '1 slice' })
     // Blocked still beats you.
@@ -562,7 +564,8 @@ describe('a running wave', () => {
     return { state: planState(r, r.model.plans[0]!, NOW), wave: stage(p, 'sprint:s1').steps[0]?.state, log: p.log[0]?.status }
   }
   const RUNS = { state: 'running', wave: 'live', log: 'running' }
-  const IDLE = { state: 'idle', wave: 'wait', log: 'waiting' }
+  // The wave began, so it doesn't read as one that waits.
+  const IDLE = { state: 'idle', wave: 'unknown', log: 'waiting' }
   const quiet = (ago: number, over: Partial<AgentRun> = {}) => agent({ sprint: 's1', slice: 'A1', startedAt: NOW - ago - MIN, lastAt: NOW - ago, ...over })
 
   it('runs from a fresh write to just under ENGINEER_QUIET_MS, and stops at it', () => {

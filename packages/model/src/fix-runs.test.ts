@@ -161,6 +161,8 @@ describe('fix runs on the runs list', () => {
       const steps = buildFixPipeline(r, 'fix-scroll', NOW)!.stages.flatMap((s) => s.steps)
       expect(steps.find((s) => s.key === 'engineer')).toMatchObject({ state: 'done', detail: 'no transcript' })
       expect(steps.find((s) => s.key === 'round-1')).toMatchObject({ state: 'done', detail: 'no transcript' })
+      // Nothing says whether the review sent the run there.
+      for (const key of ['fix-pass', 'round-2']) expect(steps.find((s) => s.key === key)).toMatchObject({ state: 'unknown', detail: 'no transcript' })
       expect(steps.map((s) => s.detail)).not.toContain('not started')
       expect(steps.find((s) => s.key === 'pr')).toMatchObject({ state: 'done', detail: 'PR #36 · merged' })
       // Pod still waits for the word, so the card offers it to copy. With no session, nothing can send it.
@@ -336,7 +338,7 @@ describe('buildFixPipeline', () => {
     const built = [engineer('fix-scroll', 60, 40, { ended: true })]
     const reviewed = [...built, reviewer(39, 30, { ended: true })]
     // Open and reviewed: you merge, with merge set.
-    expect(ship(reviewed, [pr(36, 'open')])).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', merge: { number: 36 } })
+    expect(ship(reviewed, [pr(36, 'open')])).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', waitsOnPr: true, merge: { number: 36 } })
     expect(others(reviewed, [pr(36, 'open')])).toEqual([])
     // Before the review, merged, closed, or no PR: no merge.
     expect(ship(built, [pr(36, 'open')])).not.toHaveProperty('merge')
@@ -490,8 +492,8 @@ describe('task runs (/pod:task)', () => {
       ['reviewer', 1],
     ])
     expect(p.stages.map((s) => [s.caption, s.steps.map((x) => [x.label, x.state, x.detail])])).toEqual([
-      ['Build', [['Engineer', 'done', '20 min'], ['Fix pass', 'wait', 'only if review fails']]],
-      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'wait', 'only after a fix pass']]],
+      ['Build', [['Engineer', 'done', '20 min'], ['Fix pass', 'skipped', 'the review passed']]],
+      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'skipped', 'the review passed']]],
       ['Ship', [['PR', 'you', 'PR #36 · you merge']]],
     ])
     expect(p.stages[2]!.steps[0]!.merge).toEqual({ number: 36 })
@@ -605,11 +607,11 @@ describe('no-review task PRs', () => {
   it('no-review PR gets Merge', () => {
     const r = run([eng(60, 40, { ended: true })], [flagged(36)])
     expect(row(r)).toEqual(['PR', 'needs-you'])
-    expect(step(r, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', merge: { number: 36 } })
-    expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: '--no-review' })
+    expect(step(r, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', waitsOnPr: true, merge: { number: 36 } })
+    expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: 'no review asked' })
     // The rest of the flow reads as before.
     expect(step(r, 'engineer')).toMatchObject({ state: 'done' })
-    expect(step(r, 'round-2')).toMatchObject({ state: 'wait', detail: 'only after a fix pass' })
+    for (const key of ['fix-pass', 'round-2']) expect(step(r, key)).toMatchObject({ state: 'skipped', detail: 'no review' })
     expect(runReplies(r, T, NOW).map((x) => x.signal)).toEqual(['fix-waiting'])
   })
 
@@ -666,9 +668,9 @@ describe('no-review task PRs', () => {
     const merged = run([eng(60, 40, { ended: true })], [flagged(36, 'merged')])
     expect(row(merged)).toEqual(['PR', 'idle'])
     expect(step(merged, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'done', detail: 'PR #36 · merged' })
-    expect(step(merged, 'round-1')).toMatchObject({ state: 'skipped', detail: '--no-review' })
+    expect(step(merged, 'round-1')).toMatchObject({ state: 'skipped', detail: 'no review asked' })
     // With no transcript left, the flag still says why no review ran.
-    expect(step(run([], [flagged(36, 'merged')]), 'round-1')).toMatchObject({ state: 'skipped', detail: '--no-review' })
+    expect(step(run([], [flagged(36, 'merged')]), 'round-1')).toMatchObject({ state: 'skipped', detail: 'no review asked' })
     const closed = run([eng(60, 40, { ended: true })], [flagged(36, 'closed')])
     expect(row(closed)).toEqual(['PR', 'idle'])
     expect(step(closed, 'pr')?.merge).toBeUndefined()

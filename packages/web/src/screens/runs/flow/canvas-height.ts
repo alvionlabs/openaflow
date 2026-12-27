@@ -2,7 +2,6 @@
 // browser. It works as the sidebar's width does (list/sidebar-width.ts).
 
 import { useState } from 'react'
-import type { TabStorage } from '../tab-memory.ts'
 
 export const HEIGHT_MIN = 300
 export const HEIGHT_MAX = 600
@@ -11,7 +10,7 @@ export const HEIGHT_DEFAULT = 400
 const HEIGHT_STEP = 16
 export const HEIGHT_KEY = 'openaflow-canvas-height'
 
-type Storage = TabStorage | null | undefined
+type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'> | null | undefined
 
 const clampHeight = (n: number): number => Math.min(HEIGHT_MAX, Math.max(HEIGHT_MIN, Math.round(n)))
 

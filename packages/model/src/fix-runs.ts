@@ -6,10 +6,11 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, prByBranch, spend, stopsRun, type Stage, type Step, type StepState } from './pipeline.ts'
+import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, NO_REVIEW, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
+import type { Stage, Step, StepState } from './steps.ts'
 import { agentState } from './transcript.ts'
 import { appSessionsOf, canStay, staysUnclaimed } from './unclaimed-runs.ts'
 
@@ -251,11 +252,15 @@ const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWi
 /** What several turns of one step are called: engineers, fix passes, or review runs. */
 const COUNT_WORD: Record<string, string> = { Engineer: 'engineer', 'Fix pass': 'pass' }
 
-/** One step from the agents that did it: live while one runs, done once any did, else waiting. `stopped`: the run's session stopped, so one with no end was cut off. */
-function agentStep(key: string, label: string, xs: FixAgent[], waiting: string, now: number, stopped: boolean): Step {
+/** One step from the agents that did it: live while one runs, done once the newest handed back, else waiting. `run`: all the run's agents, and its state. */
+function agentStep(key: string, label: string, xs: FixAgent[], waiting: string, now: number, run: { agents: FixAgent[]; state: PlanState }): Step {
   if (xs.length === 0) return { key, label, state: 'wait', detail: waiting }
-  if (stopped && xs.at(-1)!.state !== 'ended') return { key, label, state: 'wait', detail: 'stopped' }
   const live = xs.some((x) => x.state === 'running')
+  const last = xs.at(-1)!
+  if (!live && last.state !== 'ended') {
+    const state = cutOffState(run.state, last.a, run.agents.map((x) => ({ startedAt: x.a.startedAt, ended: x.state === 'ended' })))
+    return { key, label, state, detail: CUT_OFF[state] ?? '' }
+  }
   // Each turn's active time: a fix pass resumed hours later doesn't count the hours between, nor an idle gap.
   const { minutes, tokens } = spend(xs.map((x) => ({ a: x.a, live: x.state === 'running' })), now)
   const parts: string[] = []
@@ -271,33 +276,46 @@ const PR_STEP: Record<PrStatus['state'], { state: StepState; text: string }> = {
   closed: { state: 'blocked', text: 'closed' },
 }
 
-/** The fix run's pipeline (Build, Review, Ship) and agent log; undefined when `name` is no fix run of the repo. */
-export function buildFixPipeline(repo: BoardRepo, name: string, now: number): FixPipeline | undefined {
+/** The fix run's pipeline (Build, Review, Ship) and agent log; undefined when `name` is no fix run of the repo. `state`: the one that the runs list shows, when the caller has it. */
+export function buildFixPipeline(repo: BoardRepo, name: string, now: number, state?: PlanState): FixPipeline | undefined {
   if (!fixRunNames(repo).includes(name)) return undefined
   const agents = fixAgents(repo, name, now)
   const of = (pred: (x: FixAgent) => boolean) => agents.filter(pred)
   const pr = fixPr(repo, name)
   const waiting = isWaiting(pr, agents)
-  const stopped = isRunStopped(repo, name, now)
+  const turn = runTurn(repo, name, now)
+  const run = { agents, state: state ?? summary(repo, name, agents, turn).state }
   const ship: Step = !pr
     ? { key: 'pr', label: 'PR', state: 'wait', detail: 'not open yet' }
     : pr.state === 'open' && !waiting
       ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · after review` }
       : { key: 'pr', label: 'PR', state: PR_STEP[pr.state].state, detail: `PR #${pr.number} · ${PR_STEP[pr.state].text}` }
-  if (waiting && pr) ship.merge = { number: pr.number }
+  if (waiting && pr) Object.assign(ship, { waitsOnPr: true, merge: { number: pr.number } })
   /** A merged PR was built and reviewed. With no agent at all, its session is past the transcript window, so no figures. */
   const ran = (step: Step): Step => (pr?.state === 'merged' && agents.length === 0 ? { ...step, state: 'done', detail: 'no transcript' } : step)
   /** A no-review PR's Round 1 says why no review ran, also with no transcript left. */
-  const round1: Step = isReviewSkipped(pr, agents)
-    ? { key: 'round-1', label: 'Round 1', state: 'skipped', detail: '--no-review' }
-    : ran(agentStep('round-1', 'Round 1', of((x) => x.role === 'reviewer' && x.round === 1), 'not started', now, stopped))
+  const isUnreviewed = isReviewSkipped(pr, agents)
+  const round1: Step = isUnreviewed
+    ? { key: 'round-1', label: 'Round 1', state: 'skipped', detail: NO_REVIEW }
+    : ran(agentStep('round-1', 'Round 1', of((x) => x.role === 'reviewer' && x.round === 1), 'not started', now, run))
+  const passes = of((x) => x.role === 'fix pass')
+  // pod handed the PR over, or it merged. A session that is still at work can send the run to a fix pass.
+  const isHandedOver = pr?.state === 'merged' || (waiting && turn?.state !== 'working' && turn?.state !== 'asks')
+  const isPassed = passes.length === 0 && agents.some((x) => x.role === 'reviewer' && x.state === 'ended')
+  /** A step that runs only after a failed review: skipped once it can't run any more, and unknown with no transcript. */
+  const ifFailed = (key: string, label: string, xs: FixAgent[], waitsFor: string): Step => {
+    if (xs.length === 0 && isUnreviewed) return { key, label, state: 'skipped', detail: 'no review' }
+    if (xs.length > 0 || !isHandedOver) return agentStep(key, label, xs, waitsFor, now, run)
+    if (agents.length === 0) return { key, label, state: 'unknown', detail: 'no transcript' }
+    return { key, label, state: 'skipped', detail: isPassed ? REVIEW_PASSED : '' }
+  }
   const stages: Stage[] = [
     {
       key: 'build',
       caption: 'Build',
       steps: [
-        ran(agentStep('engineer', 'Engineer', of((x) => x.role === 'engineer'), 'not started', now, stopped)),
-        agentStep('fix-pass', 'Fix pass', of((x) => x.role === 'fix pass'), 'only if review fails', now, stopped),
+        ran(agentStep('engineer', 'Engineer', of((x) => x.role === 'engineer'), 'not started', now, run)),
+        { ...ifFailed('fix-pass', 'Fix pass', passes, 'only if review fails'), detourOf: 'review:round-1' },
       ],
     },
     {
@@ -305,7 +323,10 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number): Fi
       caption: 'Review',
       steps: [
         round1,
-        agentStep('round-2', 'Round 2', of((x) => x.role === 'reviewer' && x.round !== 1), 'only after a fix pass', now, stopped),
+        {
+          ...ifFailed('round-2', 'Round 2', of((x) => x.role === 'reviewer' && x.round !== 1), 'only after a fix pass'),
+          ...(passes.length === 0 ? { detourOf: 'build:fix-pass' } : {}),
+        },
       ],
     },
     { key: 'ship', caption: 'Ship', steps: [ship] },
