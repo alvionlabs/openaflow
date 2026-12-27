@@ -1,6 +1,6 @@
 // The live Board in the main process: a fetch stream of GET /api/events, with its own SSE parser.
 // It follows the server's port, and comes back by itself when the stream is lost. The rules are in
-// pod-docs/feature-details/toasts.md.
+// .openaflow/workflows/claude-pod/state/feature-details/toasts.md.
 
 import type { Board } from '@openaflow/model'
 

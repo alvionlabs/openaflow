@@ -6,7 +6,7 @@ import { isSourceFile, specifiers, type SourceFile } from './boundaries.ts'
 import { folderCycles, folderEdges, ROOT_NODE, type SelfPackage } from './folder-cycles.ts'
 
 // No two top-level folders of packages/server/src import each other, directly or through other folders, whichever
-// way the cycle runs. Oxlint bans the directions that once made a cycle (pod-docs/codebase-structure.md); this test
+// way the cycle runs. Oxlint bans the directions that once made a cycle (.openaflow/workflows/claude-pod/state/codebase-structure.md); this test
 // catches any new one. Tests count: a test file's import ties its folder to the other one as much as code does.
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')

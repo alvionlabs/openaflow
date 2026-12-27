@@ -1,6 +1,6 @@
 // What needs the human right now: a Board as items, for the toasts and the tray dot. The rule is the
 // web page's: the model's Next step card and its rest (`nextStepItems`), cut to three tiers. Pure. The rules are in
-// pod-docs/feature-details/toasts.md.
+// .openaflow/workflows/claude-pod/state/feature-details/toasts.md.
 
 import {
   autoWillSend,

@@ -1,6 +1,6 @@
 // `GET /api/sessions/<marker>/screen`: the screen text the terminal host saved for a hosted session, for the page to
 // show under its stop bar once the host no longer holds the session. Behind the read guard (app.ts). The rules are
-// sprint session-life's shared contract §5; the why is in pod-docs/feature-details/hosted-sessions.md.
+// sprint session-life's shared contract §5; the why is in .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
 
 import { readFile } from 'node:fs/promises'
 import { Hono } from 'hono'

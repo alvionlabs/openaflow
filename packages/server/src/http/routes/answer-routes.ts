@@ -3,7 +3,7 @@
 // rewrites its pending Resolution with the reason or the value the board reads itself. The repo comes
 // from the current Board by id, and the entry by its whole line; the write goes to that entry's state
 // folder. The rules and why are in
-// pod-docs/feature-details/actions.md.
+// .openaflow/workflows/claude-pod/state/feature-details/actions.md.
 
 import {
   cleanAnswer,

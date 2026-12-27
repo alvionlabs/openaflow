@@ -18,7 +18,7 @@ type Workflow = { on?: Record<string, { branches?: string[] } | null>; permissio
 
 const ci = () => parse(read('pod-ci.yml')) as Workflow
 
-// A PR into main runs the fast checks, and a push to main runs everything (pod-docs/decisions/ci.md, Decision 6).
+// A PR into main runs the fast checks, and a push to main runs everything (.openaflow/workflows/claude-pod/state/decisions/ci.md, Decision 6).
 // A newer run cancels the older one of the same PR, or of main: github.ref differs between each of them. PRs from forks
 // run it too, so never pull_request_target, no secret, and a read-only token.
 const expectTriggers = (flow: Workflow) => {
@@ -170,7 +170,7 @@ describe('pod-ci.yml', () => {
   })
 })
 
-// unit always starts, because the ruleset on main requires both unit checks (pod-docs/decisions/ci.md, Decision 7).
+// unit always starts, because the ruleset on main requires both unit checks (.openaflow/workflows/claude-pod/state/decisions/ci.md, Decision 7).
 // The gate alone decides whether it tests. Its script runs here as GitHub runs it, with a fake gh that applies the
 // script's own --jq with jq. Git Bash by its full path: a bare `bash` on Windows can be WSL's.
 const BASH = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe') : 'bash'
@@ -206,10 +206,12 @@ const runGate = (files: PrFile[], o: { event?: string; changed?: number; fail?: 
 
 // A machine without jq skips this; CI has it, so there it never skips.
 describe.skipIf(!hasJq && !process.env.CI)('the docs-only gate of unit', () => {
-  const DOCS = [{ filename: 'pod-docs/decisions.md' }, { filename: 'pod-docs/ideas/a b.md' }]
+  const STATE = '.openaflow/workflows/claude-pod/state'
+  const DOCS = [{ filename: `${STATE}/decisions.md` }, { filename: `${STATE}/ideas/a b.md` }]
 
-  test('skips a PR that changes only pod-docs/, and says so', () => {
-    const { skip, log, args } = runGate(DOCS)
+  test("skips a PR that changes only pod's state folder, and says so", () => {
+    // A rename inside the folder counts too.
+    const { skip, log, args } = runGate([...DOCS, { filename: `${STATE}/sprints/archive/a.md`, previous_filename: `${STATE}/sprints/a.md` }])
     expect(skip).toBe(true)
     expect(log).toContain('Tests skipped')
     // Every page of this PR's files.
@@ -218,10 +220,17 @@ describe.skipIf(!hasJq && !process.env.CI)('the docs-only gate of unit', () => {
 
   test.each<[string, PrFile[], Parameters<typeof runGate>[1]?]>([
     ['docs and code', [...DOCS, { filename: 'packages/web/src/main.tsx' }]],
-    ['a fixture with pod-docs/ in its path', [{ filename: 'packages/model/fixtures/x/pod-docs/a.md' }]],
-    ['a rename out of pod-docs/', [{ filename: 'README.md', previous_filename: 'pod-docs/a.md' }]],
-    ['a rename into pod-docs/', [{ filename: 'pod-docs/a.md', previous_filename: 'README.md' }]],
-    ['a move from pod-docs/ into a fixture', [{ filename: 'packages/model/fixtures/x/pod-docs/a.md', previous_filename: 'pod-docs/a.md' }]],
+    ["the workflow's version", [...DOCS, { filename: '.openaflow/workflows/claude-pod/workflow.json' }]],
+    ['another file in .openaflow/', [{ filename: '.openaflow/workflows/claude-pod/skills/task/SKILL.md' }]],
+    ["another workflow's state folder", [{ filename: '.openaflow/workflows/other/state/a.md' }]],
+    ['a folder whose name starts with state', [{ filename: `${STATE}-old/a.md` }]],
+    ['a name that only looks like .openaflow/', [{ filename: `x${STATE.slice(1)}/a.md` }]],
+    ['the old pod-docs/ folder', [{ filename: 'pod-docs/a.md' }]],
+    ['a fixture with the state folder in its path', [{ filename: `packages/model/fixtures/x/${STATE}/a.md` }]],
+    ['a rename out of the state folder', [{ filename: 'README.md', previous_filename: `${STATE}/a.md` }]],
+    ['a rename into the state folder', [{ filename: `${STATE}/a.md`, previous_filename: 'README.md' }]],
+    ['a move from pod-docs/ into the state folder', [{ filename: `${STATE}/a.md`, previous_filename: 'pod-docs/a.md' }]],
+    ['a move from the state folder into a fixture', [{ filename: `packages/model/fixtures/x/${STATE}/a.md`, previous_filename: `${STATE}/a.md` }]],
     ['an API error', DOCS, { fail: true }],
     ['fewer files read than the PR changes', DOCS, { changed: 3001 }],
     ['more files read than the PR changes', [...DOCS, { filename: 'package.json' }], { changed: 2 }],

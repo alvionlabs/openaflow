@@ -1,6 +1,6 @@
 // The one file the board writes in a repo: one line of `<stateDir>/handoff-queue.md`, either an answer
 // appended to it or (Close and Keep) its `**Resolution:** pending` rewritten. Every other byte of the
-// file stays as it was. The rules and why are in pod-docs/feature-details/actions.md.
+// file stays as it was. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/actions.md.
 
 import { randomBytes } from 'node:crypto'
 import { readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'

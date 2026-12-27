@@ -1,6 +1,6 @@
 // Runs the pty host process: fork, ready, heartbeat, restarts, stop, and the main side of its messages. No
-// `electron` import: pty-host-main.ts is the glue. The rules are in pod-docs/sprints/host-core.md (§4) and
-// pod-docs/feature-details/desktop.md (Terminal host).
+// `electron` import: pty-host-main.ts is the glue. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§4) and
+// .openaflow/workflows/claude-pod/state/feature-details/desktop.md (Terminal host).
 
 import type { HostToMain, InputRequest, Key, SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
 import { FLUSH_WAIT_MS } from '@openaflow/pty-host/protocol'

@@ -1,7 +1,7 @@
 // Screen 2, the wave board: one column per wave of the shown sprint, one card per
 // slice with its state and meta, the dependency edges between cards, the critical
 // path, and the filter chips' state. Pure; components only render these.
-// The rules and why are in pod-docs/feature-details/wave-board.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/wave-board.md.
 
 import {
   buildPipeline,

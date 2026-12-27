@@ -1,5 +1,5 @@
 // Glue: real toasts, the server's Boards, and the tray dot's value on the bus. The logic is in the plain
-// modules. The rules are in pod-docs/feature-details/toasts.md.
+// modules. The rules are in .openaflow/workflows/claude-pod/state/feature-details/toasts.md.
 
 import { join } from 'node:path'
 import { app, Notification, shell } from 'electron'

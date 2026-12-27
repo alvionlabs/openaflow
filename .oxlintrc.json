@@ -1,5 +1,5 @@
 {
-  // Oxlint: code lint plus per-file import rules. Rules and their reasons: pod-docs/codebase-structure.md, "Naming and lint
+  // Oxlint: code lint plus per-file import rules. Rules and their reasons: .openaflow/workflows/claude-pod/state/codebase-structure.md, "Naming and lint
   // rules". Override globs are relative to this file. When two overrides set the same rule for one file, the later one
   // wins outright (no merge), so a later no-restricted-imports override must repeat every ban that also applies to it.
   // test/oxlint-bans.test.ts guards this: it lints a planted import per ban and fails when a file loses a ban that an

@@ -1,6 +1,6 @@
 // One session's terminal side: the headless terminal that keeps its screen, and the window ports attached to it.
 // service.ts owns the pty's life (start, pid, exit to main); this file owns what each window sees. The rules are in
-// pod-docs/sprints/host-core.md (§4); the typing log and the app's sends are in pod-docs/sprints/card-actions.md (§5, §6).
+// .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§4); the typing log and the app's sends are in .openaflow/workflows/claude-pod/state/sprints/archive/card-actions.md (§5, §6).
 //
 // Order: the headless terminal parses writes in order and runs each write's callback after it parses that chunk.
 // So live data goes to the ports from the write callback, and an attach adds its port from the callback of an empty

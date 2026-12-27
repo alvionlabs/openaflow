@@ -1,6 +1,6 @@
 // The runs list: one row per live plan of a session started in OpenAFlow, across every repo on the board, with
 // where it is and what state it's in, newest activity first.
-// Pure. The rules and why are in pod-docs/feature-details/runs-and-pipeline.md.
+// Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { Board, BoardRepo, PrStatus } from './board.ts'
 import { fixPr, fixRunAgents, fixRuns } from './fix-runs.ts'

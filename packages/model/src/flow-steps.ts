@@ -7,7 +7,7 @@
 // the current one as its waves, a later one as one waiting card. These come from the sprint docs, as
 // `buildPipeline` reads them.
 // Rule: a step is `done` only on data that proves it; with nothing to read it is `unknown` ("not recorded").
-// Pure. The rules and why are in pod-docs/feature-details/runs-and-pipeline.md.
+// Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, BoardRepo } from './board.ts'
 import {

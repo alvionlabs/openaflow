@@ -4,7 +4,7 @@ on:
   # Fast checks before the merge, the full run after it: a PR into main runs unit only, and a push to main runs every
   # job. A red main is fixed before the next merge. release.yml publishes only from a green run of a push to main, never
   # from a PR's run. PRs from forks run this file too, so keep pull_request (never pull_request_target), no secrets, and
-  # the read-only token. See pod-docs/decisions/ci.md (Decision 6).
+  # the read-only token. See .openaflow/workflows/claude-pod/state/decisions/ci.md (Decision 6).
   pull_request:
     branches: [main]
   push:
@@ -23,10 +23,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Named unit and e2e (pod-docs/decisions/ci.md, Decision 3). Linux: see pod-docs/decisions.md (2026-11-14).
-  # A PR that changes only pod-docs/ skips every step after the gate, so the job passes in seconds (Decision 7). Don't
-  # use paths-ignore for this: the ruleset on main requires both unit checks, and a workflow that doesn't start never
-  # reports them.
+  # Named unit and e2e (Decision 3 in .openaflow/workflows/claude-pod/state/decisions/ci.md). Linux: see decisions.md
+  # in the same state folder (2026-11-14).
+  # A PR that changes only the state folder skips every step after the gate, so the job passes in seconds (Decision 7).
+  # Don't use paths-ignore for this: the ruleset on main requires both unit checks, and a workflow that doesn't start
+  # never reports them.
   unit:
     name: unit (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -35,8 +36,9 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     steps:
-      # Skips only when every file of the PR is surely in pod-docs/. A push, an API error, or a list that is not
-      # complete (the API stops at 3,000 files) runs the tests. A rename counts both its names.
+      # Skips only when every file of the PR is surely in .openaflow/workflows/claude-pod/state/. Any other file in
+      # .openaflow/, such as workflow.json, runs the tests. So does a push, an API error, or a list that is not complete
+      # (the API stops at 3,000 files). A rename counts both its names.
       - name: Check for a docs-only PR
         id: gate
         shell: bash
@@ -50,8 +52,9 @@ jobs:
           [ "$EVENT" = pull_request ] || exit 0
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | [.filename, .previous_filename // .filename] | @tsv') || exit 0
           [ "$(grep -c '' <<<"$files")" = "$CHANGED" ] || exit 0
-          [ "$(grep -c $'^pod-docs/.*\tpod-docs/' <<<"$files")" = "$CHANGED" ] || exit 0
-          echo '::notice::Tests skipped: this PR changes only pod-docs/.'
+          state='\.openaflow/workflows/claude-pod/state/'
+          [ "$(grep -c "^$state.*"$'\t'"$state" <<<"$files")" = "$CHANGED" ] || exit 0
+          echo '::notice::Tests skipped: this PR changes only .openaflow/workflows/claude-pod/state/.'
           echo 'skip=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: steps.gate.outputs.skip != 'true'

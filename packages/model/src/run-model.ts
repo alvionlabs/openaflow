@@ -1,7 +1,7 @@
 // The run model: one repo's pod docs read into plans → sprints → waves → slices,
 // plus the handoff queue. Built on the ported pod-flow parsers (left unchanged)
 // and the format readers. Pure: it takes the files' text, never reads them.
-// The rules and why are in pod-docs/feature-details/run-model.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 import { docsVersion, needsYou, planComplete, planExtras, planFacts, prRef, sliceDeps, stagingBranch, type DocsVersion, type PlanFacts, type PrRef } from './formats.ts'
 import { QUEUE_LINE, queueLines, splitAnswer } from './queue-answer.ts'

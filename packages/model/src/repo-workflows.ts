@@ -1,6 +1,6 @@
 // The workflows a repo holds, read from the keys the server puts in its RepoFiles map.
 // Pure: it takes the files' text, never reads them.
-// The rules and why are in pod-docs/feature-details/run-model.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 import type { RepoFiles } from './run-model.ts'
 

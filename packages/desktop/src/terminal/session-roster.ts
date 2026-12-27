@@ -1,5 +1,5 @@
 // The sessions main started in this app life, and the ends at quit and on leftovers. The rules are in
-// pod-docs/sprints/session-life.md (§3, §7). No `electron` import: D2 feeds it from the relay and the starter.
+// .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§3, §7). No `electron` import: D2 feeds it from the relay and the starter.
 
 import type { JobControl, SessionEnder } from './session-ender.ts'
 

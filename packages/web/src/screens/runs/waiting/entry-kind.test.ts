@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { KIND_ORDER, entryKind, type EntryKindOf } from './entry-kind.ts'
 
-// Real body openings from pod-docs/handoff-queue.md (2026-10-30), as plain text (no bold or code ticks).
+// Real body openings from .openaflow/workflows/claude-pod/state/handoff-queue.md (2026-10-30), as plain text (no bold or code ticks).
 const REAL: [body: string, want: EntryKindOf][] = [
   [
     "someday: fix branches that don't match <sprint>-w<N>-fix aren't counted in their wave's time and tokens.",

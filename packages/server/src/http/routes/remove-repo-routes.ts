@@ -1,7 +1,7 @@
 // The remove-repo route, mounted at /api/actions behind the action guard (app.ts), beside the merge,
 // answer, and resume routes. It takes a repo out of the board's config.json, and nothing else: never
 // the repo's files, claims, or transcripts. The repo comes from the current Board by id and path. The rules
-// and why are in pod-docs/feature-details/server.md.
+// and why are in .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { repoPathKey, type Board, type NewActionEntry, type RemoveRepoResult } from '@openaflow/model'
 import { Hono } from 'hono'

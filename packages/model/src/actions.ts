@@ -1,5 +1,5 @@
 // Board actions: the shapes the merge routes send and the action log keeps. Types only;
-// times are epoch ms. The shapes are the sprint's shared contract (pod-docs/sprints/merge-actions.md).
+// times are epoch ms. The shapes are the sprint's shared contract (.openaflow/workflows/claude-pod/state/sprints/archive/merge-actions.md).
 
 import type { PrStatus } from './board.ts'
 import type { SendWord } from './send.ts'

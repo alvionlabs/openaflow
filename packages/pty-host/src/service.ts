@@ -1,6 +1,6 @@
 // The pty host's state: one pty and one session (headless terminal and attached ports) per id. host-entry.ts wires
 // it to Electron's parentPort. session.ts holds what each window sees. The rules are in
-// pod-docs/sprints/host-core.md (§4).
+// .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§4).
 
 import { isAbsolute } from 'node:path'
 import { BEAT_MS, FLUSH_WAIT_MS, MAIN_ONLY, PROTOCOL_VERSION, specError, type HostToMain, type SessionInfo, type StartSpec } from './protocol.ts'

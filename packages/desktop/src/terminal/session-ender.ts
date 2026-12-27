@@ -1,6 +1,6 @@
 // Ends a hosted session's processes at quit and on leftovers. Linux: the stop command, a /proc snapshot, then
 // SIGHUP, SIGTERM, SIGKILL. Windows: the session's Job Object, then `taskkill /T /F`. The rules are in
-// pod-docs/sprints/session-life.md (§7). OS calls are injected; `realEnderOs()` holds the real ones. No `electron`
+// .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§7). OS calls are injected; `realEnderOs()` holds the real ones. No `electron`
 // import: D2 wires it in.
 
 import { spawn } from 'node:child_process'

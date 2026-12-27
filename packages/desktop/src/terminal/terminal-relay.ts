@@ -1,8 +1,8 @@
 // The main side of the terminal link with the server: the server's `start`, `list`, and `dispose` go to the pty
 // host starter, and so do its input requests (`keys`, `type`, `enter`, `release`); the answers, each session's `exit`,
 // and each host crash's `lost` go back. Its `stop`, `sweep`, and `labels`, and what the starter reports, feed the
-// session roster. No `electron` import: shell-main.ts wires it. The rules are in pod-docs/sprints/terminal-tab.md (§2),
-// pod-docs/sprints/session-life.md (§3), pod-docs/sprints/card-actions.md (§6), and pod-docs/feature-details/desktop.md
+// session roster. No `electron` import: shell-main.ts wires it. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/terminal-tab.md (§2),
+// .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§3), .openaflow/workflows/claude-pod/state/sprints/archive/card-actions.md (§6), and .openaflow/workflows/claude-pod/state/feature-details/desktop.md
 // (Server terminal link).
 
 import { isAbsolute } from 'node:path'

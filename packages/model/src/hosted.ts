@@ -1,7 +1,7 @@
 // Hosted sessions: the sessions the app started in its terminal host, on the runs list.
 // Which run a session joins, the one a row shows, and its view, word and dot.
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
-// pod-docs/feature-details/runs-and-pipeline.md.
+// .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { BoardRepo, HostedSession } from './board.ts'
 import { isAppFixRun, listedFixRuns } from './fix-runs.ts'

@@ -1,5 +1,5 @@
 // The keys a user typed into one session: when and what kind, never the text, and in memory only. The server reads it
-// to tell whether text may be half typed. The rules are in pod-docs/sprints/card-actions.md (§5).
+// to tell whether text may be half typed. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/card-actions.md (§5).
 
 import type { Key, KeyKind } from './protocol.ts'
 

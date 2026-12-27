@@ -1,6 +1,6 @@
 // Screen 3, the engineer view: the details list, the tests line, last active,
 // and the timeline rows. Pure; EngineerView only renders these. The rules and
-// why are in pod-docs/feature-details/engineer-view.md. Never shows
+// why are in .openaflow/workflows/claude-pod/state/feature-details/engineer-view.md. Never shows
 // AgentRun.description: the view shows tool names and short summaries only.
 
 import { formatTokens, type AgentRun, type AgentTimeline, type SliceModel, type TestProgress } from '@openaflow/model'

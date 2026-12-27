@@ -1,7 +1,7 @@
 // One pod agent's transcript read into an AgentRun: who it is, where it works,
 // when it ran, what it cost, and whether it ended. Pure: the server reads the
 // files and hands their text in. No transcript text, tool input, tool output,
-// or the meta file's description is ever kept. The rules and why are in pod-docs/feature-details/run-model.md.
+// or the meta file's description is ever kept. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 import type { AgentRun, AgentState, AgentTurn } from './board.ts'
 import { readDispatch } from './dispatch.ts'

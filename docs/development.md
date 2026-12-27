@@ -60,7 +60,7 @@ stops with an error. `OPENAFLOW_WEB_PORT` has no effect in production.
 The build is in `packages/server/dist/app`: `server.mjs`, with every dependency
 inside, and `web/`. You can move that folder anywhere and run `node server.mjs`.
 
-The server reads its options from `OPENAFLOW_*` environment variables. The list, with defaults, is in [`pod-docs/feature-details/server.md`](../pod-docs/feature-details/server.md). A run from source is OpenAFlow Dev: it has its own config folder, `openaflow-server-dev`, and never opens the data of an installed OpenAFlow. For a test with empty data, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders.
+The server reads its options from `OPENAFLOW_*` environment variables. The list, with defaults, is in [`.openaflow/workflows/claude-pod/state/feature-details/server.md`](../.openaflow/workflows/claude-pod/state/feature-details/server.md). A run from source is OpenAFlow Dev: it has its own config folder, `openaflow-server-dev`, and never opens the data of an installed OpenAFlow. For a test with empty data, set `OPENAFLOW_CONFIG_DIR`, `OPENAFLOW_PORTS_DIR`, and `OPENAFLOW_CLAUDE_DIR` to temp folders.
 
 ## Run the desktop app
 

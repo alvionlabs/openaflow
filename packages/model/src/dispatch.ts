@@ -2,7 +2,7 @@
 // round, plus a reviewer's kind and PR, read only from the prompt's fields (a name
 // that starts a line, a list item, or a `·`-separated part), plus the sprint
 // planner's and reporter's plan prose. Pure.
-// The rules and why are in pod-docs/feature-details/run-model.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 import type { parseDispatch } from './pod-flow/model.ts'
 

@@ -1,6 +1,6 @@
 // Open at login on Linux: Electron's login item API does nothing there, so the app writes an XDG autostart file.
 // No `node:` import: the fs comes in, so the tests use a fake and the sandboxed preload may import login-item.ts.
-// Paths are POSIX strings. The rules are in pod-docs/sprints/settings.md §7.
+// Paths are POSIX strings. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/settings.md §7.
 
 type AppFile = { name: string; fileName: string }
 

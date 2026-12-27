@@ -1,5 +1,5 @@
 // Reads Linux's /proc for the session ender (session-ender.ts): one process's stat line, and the snapshot of a
-// session's processes. The rules are in pod-docs/sprints/session-life.md (§7). No `electron` import.
+// session's processes. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§7). No `electron` import.
 
 import { readdirSync, readFileSync } from 'node:fs'
 

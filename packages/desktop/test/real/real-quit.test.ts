@@ -70,7 +70,7 @@ const procStat = (pid: number) => {
 
 /**
  * Windows: waits until the session joined its job, so children start inside it. A child chain that ends before the
- * job's first walk can't be found by parent pid (pod-docs/handoff-queue.md, 2026-11-15, W1-fix); these cases test the
+ * job's first walk can't be found by parent pid (.openaflow/workflows/claude-pod/state/handoff-queue.md, 2026-11-15, W1-fix); these cases test the
  * steady state.
  */
 const sessionInJob = async (w: LifeWorld) => {

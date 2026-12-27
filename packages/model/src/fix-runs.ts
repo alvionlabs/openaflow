@@ -3,7 +3,7 @@
 // (`<repo> fix-<slug>`, a `kind: fix` reviewer). Both forms are read.
 // Its pipeline (Build → Review → Ship), its agent log, and the repo's other activity:
 // agents tied to no run. Pure. The rules and why are in
-// pod-docs/feature-details/runs-and-pipeline.md.
+// .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
 import { appSessionIds, hasAppSession, isOneOffReviewKind, isPlanAgent, prByBranch, spend, type Stage, type Step, type StepState } from './pipeline.ts'

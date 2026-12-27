@@ -1,6 +1,6 @@
 // The view bridge's rules: Open in browser on the viewer screen. Only the app's own page may ask, and only for one of
 // the server's view files. So the button works however the user presses it, and a framed file's script gets nothing.
-// preload-main.ts and the ipcMain glue in window-main.ts use them. The rules are in pod-docs/feature-details/desktop.md.
+// preload-main.ts and the ipcMain glue in window-main.ts use them. The rules are in .openaflow/workflows/claude-pod/state/feature-details/desktop.md.
 
 import { senderAllowed, type BridgeCaller } from './folder-bridge.ts'
 import { isViewUrl } from './window-rules.ts'

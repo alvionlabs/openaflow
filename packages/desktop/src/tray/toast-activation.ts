@@ -1,6 +1,6 @@
 // A toast that a click can still find after it left the screen. Windows calls the app's activator for a click in the
 // notification center, with the toast's `launch` text and nothing else, so the toast carries its run. The rules are in
-// pod-docs/feature-details/toasts.md.
+// .openaflow/workflows/claude-pod/state/feature-details/toasts.md.
 
 const LAUNCH_PREFIX = 'openaflow-toast:'
 /** A board hash: `#/<repo>`, and more path after it. */

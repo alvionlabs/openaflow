@@ -1,6 +1,6 @@
 // The built web app, on the production server's one port. It mounts after every API route, so it
 // sits behind the request guard. URL text is only ever a key into a list of files made at start:
-// it never becomes a disk path. The rules and why are in pod-docs/feature-details/server.md.
+// it never becomes a disk path. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { readdir, readFile } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
