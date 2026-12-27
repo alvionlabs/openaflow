@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
 import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
@@ -23,7 +23,7 @@ import { elsewhere } from './header/elsewhere.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { NextStepCard } from './flow/NextStepCard.tsx'
-import { useDraft } from './sessions/draft.ts'
+import { EMPTY_DRAFT, type Draft } from './sessions/draft.ts'
 import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
@@ -72,6 +72,8 @@ type Props = {
   settings?: { back: string } | undefined
   /** On `#new`: the New session page takes the main column, for the repo that the hash names. */
   newSession?: { repoId?: string } | undefined
+  /** The New session page's text and pick, which the page's caller keeps; this screen's own when not given. */
+  draft?: RefObject<Draft> | undefined
   /** The flag that shows the Reload banner; the page's when not given. */
   reloadFlag?: ReloadFlag | undefined
 }
@@ -92,7 +94,7 @@ const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files:
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
  * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
  */
-export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, reloadFlag }: Props) {
+export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, draft, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [picking, setPicking] = useState(false)
   const canvas = useCanvasHeight(store.current)
@@ -152,7 +154,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   if (selected) lastRepo.current = selected.repoId
   const firstPick = (repos.find((r) => r.id === lastRepo.current) ?? repos[0])?.id
   const startIn = newSession?.repoId ?? firstPick
-  const draft = useDraft()
+  const ownDraft = useRef<Draft>(EMPTY_DRAFT)
   const [focusAsk, setFocusAsk] = useState(0)
   // A click in the sidebar that opens the New session page here, also when it is open already.
   const askFocus = (e: MouseEvent) => opensHere(e) && setFocusAsk((n) => n + 1)
@@ -291,7 +293,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 repoId={startIn}
                 onPick={(id) => go(newSessionHash(id))}
                 {...(board.workflow ? { workflow: board.workflow } : {})}
-                draft={draft}
+                draft={draft ?? ownDraft}
                 focusAsk={focusAsk}
               />
             ) : (

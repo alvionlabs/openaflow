@@ -1,5 +1,5 @@
 // The New session page (`#new/<repoId>`): what to do, in which repo, and which kind of work. The rules are in
-// new-session-flow.ts; this file only wires them. RunsScreen keeps the draft, so a look at another page loses no text.
+// new-session-flow.ts; this file only wires them. App keeps the draft, so a look at another page loses no text.
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { BoardRepo } from '@openaflow/model'
 import { AlertMessage } from '../../../components/AlertMessage.tsx'

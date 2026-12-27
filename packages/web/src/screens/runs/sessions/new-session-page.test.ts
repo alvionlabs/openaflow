@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, within } from '@testing-library/react'
-import { createElement } from 'react'
+import { createElement, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, listRows, type Board, type BoardRepo } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { createReloadFlag } from '../../../reload-flag.ts'
 import { newSessionHash, parseNewSession } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
-import { DRAFT_KEY } from './draft.ts'
+import { DRAFT_KEY, useDraft } from './draft.ts'
 
 // The New session page in the whole screen, with the server faked at `fetch`. The rules of the flow are in
 // new-session-flow.test.ts.
@@ -63,13 +63,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** The screen with the draft that App keeps for it. */
+const Screen = (props: ComponentProps<typeof RunsScreen>) => createElement(RunsScreen, { ...props, draft: useDraft() })
+
 /** The screen on `hash`, as App draws it: `navigate` and the links move it, and `board` gives it a new Board. */
 function open(board: Board, hash = '#new/notes') {
   let at = hash
   const view = () => {
     const rows = listRows(board, NOW)
     const selected = parseNewSession(at) || at === '#settings' ? undefined : (rows.find((r) => `#/${r.repoId}` === at) ?? rows[0])
-    return createElement(RunsScreen, {
+    return createElement(Screen, {
       board,
       stream: 'live',
       runs: rows,

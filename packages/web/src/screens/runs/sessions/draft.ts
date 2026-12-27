@@ -1,5 +1,5 @@
-// What the user typed and picked on the New session page. The page holds it while it is open, and RunsScreen keeps it
-// for when the user leaves the page and comes back, such as through Open settings. It goes to the tab's session storage
+// What the user typed and picked on the New session page. The page holds it while it is open, and App keeps it for when
+// the user leaves the page and comes back, such as through Open settings or a look at a file. It goes to the tab's session storage
 // only as the window reloads, since a stale token asks for a reload, and it is deleted there once the page has it again.
 
 import { useEffect, useRef, type RefObject } from 'react'

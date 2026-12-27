@@ -59,4 +59,25 @@ describe('the page by its hash', () => {
     await dom.user.click(dom.getByRole('tab', { name: 'Waiting 1' }))
     expect(within(dom.getByRole('tabpanel')).getByText('Pick the font.')).toBeTruthy()
   })
+
+  it('New session keeps the text and the pick after a look at a file, and through a reload there', async () => {
+    let dom = renderDom(createElement(App))
+    send(repoOf('notes'))
+    await go(dom, '#new/notes')
+    await dom.user.type(dom.getByRole('textbox'), 'add a clock')
+    await dom.user.click(dom.getByRole('radio', { name: 'Task' }))
+    const kept = () => [(dom.getByRole('textbox') as HTMLTextAreaElement).value, dom.getByRole('radio', { checked: true }).textContent]
+    await go(dom, '#/notes/side/file/plans%2Fside.md')
+    // The viewer has the whole window.
+    expect(dom.queryByRole('navigation', { name: 'Runs' })).toBeNull()
+    await go(dom, '#new/notes')
+    expect(kept()).toEqual(['add a clock', 'Task'])
+    await go(dom, '#/notes/side/file/plans%2Fside.md')
+    window.dispatchEvent(new Event('pagehide'))
+    dom.unmount()
+    dom = renderDom(createElement(App))
+    send(repoOf('notes'))
+    await go(dom, '#new/notes')
+    expect(kept()).toEqual(['add a clock', 'Task'])
+  })
 })
