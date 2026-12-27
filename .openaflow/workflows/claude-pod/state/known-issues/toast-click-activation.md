@@ -1,7 +1,7 @@
 # The real toast-click test fails when a dev `Electron.lnk` is left over
 
 Severity: low
-Status: fixed · found 2026-12-10 · task toast-click
+Status: fixed · found 2026-12-10 · task toast-click · second cause fixed 2026-12-27 · task real-test-fixes
 
 **Who it affects:** developers who run `pnpm test:electron real-toast` on Windows. App users are not affected.
 
@@ -32,4 +32,11 @@ The installed app is not the cause. It calls `setToastActivatorCLSID` with its o
 - The new test with the old probe, `Electron.lnk` present: `timed out waiting for the activator: a CLSID whose LocalServer32 names this run's electron.exe`, with `"clsid":"{048E2ECB-…}"` and `…\{048E2ECB-…}\LocalServer32: missing`.
 - After the fix, with the same `Electron.lnk` present: `Tests 2 passed (2)`. The shortcut's bytes and its CLSID key's value are the same before and after the run.
 
-**Recurred (plan shadcn-look, 2026-12-21):** "a toast click from the notification center › opens the window on the run, also with the toast long gone" fails again on this machine, now with `Error: timed out waiting for the run from the toast` after about 21 s. The other 3 tests in the file pass. It fails the same way on `origin/pod-staging` at `c1af6cea`, before plan `shadcn-look`, so the plan did not cause it. Cause: unknown, not yet looked into. Work with it: run `pnpm test:electron` and count this one test as known; check it on a clean machine or after removing a leftover dev `Electron.lnk` before you trust a pass or a fail.
+**Recurred (plan shadcn-look, 2026-12-21):** "a toast click from the notification center › opens the window on the run, also with the toast long gone" fails again on this machine, now with `Error: timed out waiting for the run from the toast` after about 21 s. The other 3 tests in the file pass. It fails the same way on `origin/pod-staging` at `c1af6cea`, before plan `shadcn-look`, so the plan did not cause it. The next entry has a cause and the fix.
+
+**Second cause (task-real-test-fixes, 2026-12-27):** an OpenAFlow Dev that is open on the machine gets the click.
+
+- The probe takes the CLSID of the `Electron.lnk` that is there. An open Dev app can have registered the same CLSID from the same shortcut. Windows then gives the click to that app. The probe never hears it, and the Dev app's window can jump to a run.
+- **How to reproduce:** open OpenAFlow Dev, and let it send one toast. Then run the old `pnpm test:electron real-toast`. It fails with `timed out waiting for the run from the toast`, and the probe's status has `"hashes":[]`. With `Electron.lnk` moved away, the test passes, also with the Dev app open.
+- **Fix (test only):** the test reads the bytes of `Electron.lnk` and removes it before the first start. The first start then makes its own shortcut, with a CLSID that no other app has. The second start finds that shortcut and takes its CLSID, as before. The test fails before any click if the first start has a CLSID from before the run. At the end, also after a failure, the test puts the old bytes back. Each wait and each command has a limit, and all of them fit inside the test's own limit. A test that Vitest times out never runs its cleanup. The cleanup ends each probe that still runs, and waits until it is gone, before it puts the shortcut back. It removes the run's own CLSID key before it ends a probe. Without that, a click that a hung probe never answered stays in Windows, and Windows starts a stray `electron.exe -Embedding` for it when the probe ends, also with the click client gone.
+- **Watch out:** the bytes are only in memory. If you kill the test run, `Electron.lnk` can be missing, or can be the one the run made. Electron makes the shortcut again at the next `Notification` call of an unpackaged run.

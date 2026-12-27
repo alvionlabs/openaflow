@@ -122,6 +122,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
   beforeAll(async () => {
     w = makeLayoutWorld()
     h = await launchLife(w)
+    // The window is on the developer's desktop. When it shows under the real pointer, or something covers it there,
+    // Windows sends it a move or a leave, and the hover that a test set is lost. Playwright's own mouse still works.
+    await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setIgnoreMouseEvents(true))
     await lifeUntil('the runs', async () => (await side().locator('[data-slot="repo-group"]').count()) === OTHERS.length + 1, 60_000, w)
   }, LAUNCH_MS + 90_000)
 
@@ -259,36 +262,47 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     expect((await page()).sideways).toBe(0)
   })
 
-  test("a repo's + always shows, and its ⋯ on hover, on focus, and while its menu is open", async () => {
+  test("a repo's + and ⋯ show on hover and on focus, the ⋯ also while its menu is open, and nothing moves", async () => {
     await open()
     const plus = repoRow().getByRole('link', { name: 'New session in alpha' })
     const more = repoRow().getByRole('button', { name: 'More for alpha' })
     const opacity = (l: Locator) => l.evaluate((e) => getComputedStyle(e).opacity)
+    const showsOne = (l: Locator, name: string, on: boolean, when: string) =>
+      lifeUntil(`${name} ${on ? 'shown' : 'hidden'} ${when}`, async () => (await opacity(l)) === (on ? '1' : '0'), 5_000, w)
     const shows = async (on: boolean, when: string) => {
-      await lifeUntil(`⋯ ${on ? 'shown' : 'hidden'} ${when}`, async () => (await opacity(more)) === (on ? '1' : '0'), 5_000, w)
-      expect(await opacity(plus)).toBe('1')
+      await showsOne(more, '⋯', on, when)
+      await showsOne(plus, '+', on, when)
     }
+    const name = repoRow().getByRole('link', { name: 'alpha', exact: true })
+    const plusBeta = repoRow('beta').getByRole('link', { name: 'New session in beta' })
+    const boxes = () => Promise.all([repoRow(), name, more, plus, plusBeta].map(boxOf))
     await shows(false, 'at rest')
-    // The + of each repo is on one rail, also while a ⋯ shows.
-    const rail = (await boxOf(plus)).x
-    expect((await boxOf(repoRow('beta').getByRole('link', { name: 'New session in beta' }))).x).toBe(rail)
+    // Hidden, both keep their places, and the + of each repo is on one rail.
+    const atRest = await boxes()
+    expect((await boxOf(plusBeta)).x).toBe((await boxOf(plus)).x)
     await repoRow().hover()
     await shows(true, 'on hover')
-    expect((await boxOf(plus)).x).toBe(rail)
+    expect(await opacity(plusBeta)).toBe('0')
+    expect(await boxes()).toEqual(atRest)
     await h.page.mouse.move(700, 5)
     await shows(false, 'after the hover')
-    await repoRow().getByRole('link', { name: 'alpha', exact: true }).focus()
+    await name.focus()
     await shows(true, 'on focus of the name')
+    expect(await boxes()).toEqual(atRest)
     await h.page.keyboard.press('Tab')
     await h.page.keyboard.press('Enter')
     await lifeUntil('the menu', () => h.page.getByRole('menuitem', { name: 'Remove repo' }).isVisible(), 5_000, w)
-    await shows(true, 'while its menu is open')
+    await showsOne(more, '⋯', true, 'while its menu is open')
     await h.page.keyboard.press('Escape')
     await lifeUntil('the menu closed', async () => (await h.page.getByRole('menu').count()) === 0, 5_000, w)
+    // The next Tab stop is the +, which must show when it has the focus.
+    await h.page.keyboard.press('Tab')
+    expect(await plus.evaluate((e) => e === document.activeElement)).toBe(true)
+    await shows(true, 'on focus of the +')
     await h.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await shows(false, 'at rest again')
 
-    // A touch screen has no hover: it always shows. Each has a 44 px target, and no two overlap.
+    // A touch screen has no hover: both always show. Each has a 44 px target, and no two overlap.
     await onTouchScreen(async () => {
       await shows(true, 'on a touch screen')
       for (const l of [more, plus]) expect(await l.evaluate((e) => [getComputedStyle(e, '::after').width, getComputedStyle(e, '::after').height])).toEqual(['44px', '44px'])
