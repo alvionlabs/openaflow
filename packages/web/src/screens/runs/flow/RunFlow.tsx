@@ -1,19 +1,23 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Stage, StepState } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
-import { Ban, Check, ChevronDown, Circle, CircleAlert, type LucideIcon } from 'lucide-react'
+import { Ban, Check, ChevronDown, Circle, CircleAlert, CircleMinus, CircleQuestionMark, type LucideIcon } from 'lucide-react'
+import { Status } from '../../../components/Status.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
-import { FlowCanvas, type CanvasNode } from './canvas/FlowCanvas.tsx'
+import type { Chip } from '../runs-view.ts'
+import type { FlowTone } from './canvas/canvas-view.ts'
+import { FlowCanvas, toneBorderClass, type CanvasNode } from './canvas/FlowCanvas.tsx'
 import { flowEdges, flowStages, flowSummary, type FlowMark, type FlowStage, type FlowStep } from './plan-view.ts'
 import { useFlowLayout } from './use-flow-layout.ts'
 
-type Props = { stages: Stage[]; canvas: CanvasHeight }
+/** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that box. */
+type Props = { stages: Stage[]; canvas: CanvasHeight; status?: Chip | undefined; tone?: FlowTone | undefined }
 
 /** A step's mark, as its Lucide icon. The running dot is a filled circle. */
-const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle }
+const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle, skipped: CircleMinus, unknown: CircleQuestionMark }
 
 // The mark takes its state's color, on a line as high as the step's label. The running dot breathes.
 const markVariants = cva('flex h-5 items-center', {
@@ -82,10 +86,10 @@ function useWide(ref: RefObject<HTMLElement | null>): boolean {
 }
 
 /** The run's flow; nothing for a run with no steps. */
-export function RunFlow({ stages, canvas }: Props) {
+export function RunFlow({ stages, ...props }: Props) {
   // Stable across renders of the same stages, so measuring the cards doesn't loop.
   const columns = useMemo(() => flowStages(stages), [stages])
-  return columns.length === 0 ? null : <FlowFrame columns={columns} canvas={canvas} />
+  return columns.length === 0 ? null : <FlowFrame columns={columns} {...props} />
 }
 
 /**
@@ -94,7 +98,7 @@ export function RunFlow({ stages, canvas }: Props) {
  * which of the two shows. The reader's choice lasts while the run is shown: the caller keys the flow by run, so each run
  * starts folded.
  */
-function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHeight }) {
+function FlowFrame({ columns, canvas, status, tone }: Omit<Props, 'stages'> & { columns: FlowStage[] }) {
   const frameRef = useRef<HTMLElement>(null)
   const wide = useWide(frameRef)
   const [chosen, setChosen] = useState(false)
@@ -106,6 +110,7 @@ function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHe
     set(height)
   }
   const summary = flowSummary(columns)
+  const word = status && <Status tone={status.cls}>{status.label}</Status>
   return (
     <Collapsible
       render={<section ref={frameRef} />}
@@ -116,17 +121,29 @@ function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHe
       onOpenChange={setChosen}
     >
       {!wide && summary && (
-        <CollapsibleTrigger className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm" data-state={summary.state}>
+        // Folded, this line stands for the box, so it has the box's border.
+        <CollapsibleTrigger
+          className={cn('flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm', !open && tone && toneBorderClass[tone])}
+          data-state={summary.state}
+          data-tone={open ? undefined : tone}
+        >
           <Mark mark={summary.mark} state={summary.state} />
           <span className="min-w-0 flex-auto wrap-anywhere">
             {`${summary.label} · ${summary.detail}`}
             <span className="sr-only">{` (${summary.word}), all steps`}</span>
           </span>
+          {word}
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-180')} />
         </CollapsibleTrigger>
       )}
       <CollapsibleContent className="min-w-0">
-        <FlowDiagram columns={columns} canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }} />
+        <FlowDiagram
+          columns={columns}
+          canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }}
+          tone={tone}
+          // A narrow column has the word in its flow summary line.
+          corner={wide ? word : undefined}
+        />
       </CollapsibleContent>
     </Collapsible>
   )
@@ -134,7 +151,12 @@ function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHe
 
 const stepClass = (s: FlowStep) =>
   // As high as a title and two detail lines, so most cards are equal. `relative` holds the screen-reader word.
-  cn('relative grid min-h-21 min-w-0 grid-cols-[1rem_minmax(0,1fr)] content-start gap-x-2 gap-y-1 rounded-md border bg-card px-4 py-3', s.highlight && borderClass[s.state])
+  cn(
+    'relative grid min-h-21 min-w-0 grid-cols-[1rem_minmax(0,1fr)] content-start gap-x-2 gap-y-1 rounded-md border bg-card px-4 py-3',
+    // The whole card steps back: it has the page's color, not the fill.
+    s.state === 'skipped' && 'bg-background',
+    s.highlight && borderClass[s.state]
+  )
 
 const stepData = (s: FlowStep) => ({ 'data-state': s.state, 'data-highlight': s.highlight ? '' : undefined, 'data-dim': s.dim ? '' : undefined })
 
@@ -161,7 +183,7 @@ const captionId = (stage: FlowStage) => `stage ${stage.key}`
  * The flow, twice. The browser lays the stages out as one grid, which nobody sees: screen readers read it as an ordered
  * list, and the canvas takes each card's place and size from it. The canvas draws the same cards for the eye.
  */
-function FlowDiagram({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHeight }) {
+function FlowDiagram({ columns, canvas, ...box }: { columns: FlowStage[]; canvas: CanvasHeight; tone: FlowTone | undefined; corner: ReactNode }) {
   const { gridRef, nodeRef, layout } = useFlowLayout(columns)
   return (
     <div className="relative">
@@ -170,7 +192,7 @@ function FlowDiagram({ columns, canvas }: { columns: FlowStage[]; canvas: Canvas
         <FlowGrid columns={columns} gridRef={gridRef} nodeRef={nodeRef} />
       </div>
       {/* Its stages are the ones that `nodes` was measured from. */}
-      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} height={canvas.height} />
+      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} height={canvas.height} {...box} />
       <CanvasHandle {...canvas} controls={CANVAS_ID} />
     </div>
   )
@@ -179,7 +201,7 @@ function FlowDiagram({ columns, canvas }: { columns: FlowStage[]; canvas: Canvas
 const NONE: never[] = []
 const CANVAS_ID = 'run-flow-canvas'
 
-function StepCanvas({ columns, nodes, height }: { columns: FlowStage[]; nodes: CanvasNode[]; height: number }) {
+function StepCanvas({ columns, nodes, height, tone, corner }: { columns: FlowStage[]; nodes: CanvasNode[]; height: number; tone: FlowTone | undefined; corner: ReactNode }) {
   // Walked edges go last, so they sit on top.
   const edges = useMemo(
     () =>
@@ -203,7 +225,7 @@ function StepCanvas({ columns, nodes, height }: { columns: FlowStage[]; nodes: C
     }
     return (id: string) => content.get(id)
   }, [columns])
-  return <FlowCanvas id={CANVAS_ID} height={height} label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} />
+  return <FlowCanvas id={CANVAS_ID} height={height} label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} tone={tone} corner={corner} />
 }
 
 type GridProps = { columns: FlowStage[]; gridRef: RefObject<HTMLDivElement | null>; nodeRef: (id: string) => (el: HTMLElement | null) => void }

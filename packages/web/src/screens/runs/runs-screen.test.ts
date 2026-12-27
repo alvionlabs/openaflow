@@ -720,7 +720,8 @@ describe('sidebar', () => {
     const props = propsOf([chess([onlyQueue()])], {})
     const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: 'blocked' as const } : r))
     const board = { ...props.board!, autoContinue: [{ repoId: 'chess', run: PLAN }] }
-    const dom = renderDom(screenOf({ ...props, board, runs, selected: runs.find((r) => r.plan === PLAN) }))
+    // The wave board has no flow, so its title row holds the status.
+    const dom = renderDom(screenOf({ ...props, board, runs, selected: runs.find((r) => r.plan === PLAN), view: 'board' }))
     const title = dom.getByRole('heading', { level: 1, name: 'Sparring ladder to Liem' })
     const header = title.closest('header')!
     const meta = within(header).getByText(/^chess-web · Plan/)
@@ -738,16 +739,16 @@ describe('sidebar', () => {
     ['needs-you', 'needs you', 's-you'],
     ['running', 'running', 's-run'],
     ['idle', 'idle', 's-idle'],
-  ] as const)('the header says in words what the sign in the sidebar shows (%s)', (state, word, tone) => {
+  ] as const)('the flow box says in words what the sign in the sidebar shows (%s)', (state, word, tone) => {
     const at = (s: RunSummary['state']) => {
       const props = propsOf([chess([onlyQueue()])])
       const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: s } : r))
       return { ...props, runs, selected: runs.find((r) => r.plan === PLAN) }
     }
     const shown = (dom: Dom, s: string, w: string, t: string) => {
-      const header = dom.getByRole('heading', { level: 1 }).closest('header')!
+      const flow = dom.getByRole('region', { name: 'Run flow' })
       const link = dom.getByRole('link', { current: true })
-      expect(statusesIn(header.innerHTML)).toEqual([{ word: w, tone: t }])
+      expect(statusesIn(flow.innerHTML)).toEqual([{ word: w, tone: t }])
       expect(link.querySelector('[data-sign]')!.getAttribute('data-sign')).toBe(s)
       expect(link.getAttribute('aria-label')).toBe(`Sparring ladder to Liem, ${w}`)
     }
@@ -757,7 +758,7 @@ describe('sidebar', () => {
     const next = state === 'running' ? 'idle' : 'running'
     dom.rerender(screenOf(at(next)))
     shown(dom, next, next, next === 'idle' ? 's-idle' : 's-run')
-    expect(within(dom.getByRole('heading', { level: 1 }).closest('header')!).queryByText(word)).toBeNull()
+    expect(within(dom.getByRole('region', { name: 'Run flow' })).queryByText(word)).toBeNull()
   })
 
   it('heads the run with a plain title and one muted meta line, no crumb', () => {
@@ -1259,6 +1260,48 @@ describe('focus after a confirm', () => {
     sent[0]!.answer(200, { outcome: 'removed' })
     await gone(settings.dom)
     expect(settings.shown.navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe('where the status is', () => {
+  /** Every status of the header and of the flow, by where it sits. */
+  const places = (dom: Dom) =>
+    [...dom.container.querySelectorAll<HTMLElement>('main :is(header, [aria-label="Run flow"]) [data-slot="status"]')].map((s) => [
+      s.closest('header') ? 'header' : s.closest('[data-slot="flow-canvas"]') ? 'box' : s.closest('button[aria-expanded]') ? 'line' : 'elsewhere',
+      s.textContent,
+    ])
+  const measure = (px: number) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, px, 40))
+  }
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('is in the flow box of a wide page, and in the title row of the wave board and of a repo page', () => {
+    measure(1000)
+    const props = propsOf([chess([onlyQueue()])])
+    const dom = renderDom(screenOf(props))
+    expect(places(dom)).toEqual([['box', props.selected!.state]])
+    // It is read, and it takes no press.
+    const word = dom.container.querySelector('[data-slot="flow-canvas"] [data-slot="status"]')!
+    expect(word.closest('[aria-hidden="true"]')).toBeNull()
+    dom.rerender(screenOf({ ...props, view: 'board' }))
+    expect(places(dom)).toEqual([['header', props.selected!.state]])
+    const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'needs-you' }
+    dom.rerender(screenOf({ ...props, selected: row }))
+    expect(places(dom)).toEqual([['header', 'needs you']])
+  })
+
+  it('is in the flow summary line of a narrow column, also once the flow is open', async () => {
+    measure(383)
+    const props = propsOf([chess([onlyQueue()])])
+    const dom = renderDom(screenOf(props))
+    expect(places(dom)).toEqual([['line', props.selected!.state]])
+    await dom.user.click(dom.getByRole('button', { name: /all steps/ }))
+    expect(dom.container.querySelector('[data-slot="flow-canvas"]')).not.toBeNull()
+    expect(places(dom)).toEqual([['line', props.selected!.state]])
   })
 })
 
