@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runStep, type RunSend } from '@openaflow/model'
 import { projectDirName } from '@openaflow/server/testing'
@@ -59,6 +59,8 @@ function writePlan(w: LifeWorld, slug: string, kind: PlanKind): void {
 function makeSendWorld(plans: Record<string, PlanKind>): LifeWorld {
   const w = makeLifeWorld()
   copyFileSync(join(DESKTOP, 'test', 'fixtures', 'send-claude.mjs'), WIN ? join(w.bin, 'life-claude.mjs') : w.claude)
+  // The copy takes the fixture's mode, which is not executable in git.
+  chmodSync(w.claude, 0o755)
   for (const [slug, kind] of Object.entries(plans)) writePlan(w, slug, kind)
   const answered = Object.keys(plans).filter((slug) => plans[slug] === 'answered')
   const lines = answered.map((slug) => `- \`[2026-12-26 · BLOCKED · orchestrator → human · plan: ${slug}]\` Halted at gate 1. **Resolution:** pending **Answer (human):** retry`)
