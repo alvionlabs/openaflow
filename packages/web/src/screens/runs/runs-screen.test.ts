@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../test/dom.ts'
 import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, tabsIn, type Element as Part } from '../../../test/markup.ts'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
@@ -22,6 +22,25 @@ import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
 import type { TabStorage } from './tab-memory.ts'
 import { useOpenTab } from './use-open-tab.ts'
+
+// jsdom has no canvas for xterm. The page's own link to the terminal host stays real.
+vi.mock('@xterm/xterm', () => ({
+  Terminal: class {
+    options = {}
+    cols = 80
+    rows = 24
+    loadAddon() {}
+    open() {}
+    onData() {}
+    onResize() {}
+    focus() {}
+    blur() {}
+    reset() {}
+    write() {}
+    dispose() {}
+  },
+}))
+vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -50,7 +69,7 @@ const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = 
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const boardOf = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos, actions: [] })
 
@@ -100,7 +119,8 @@ const count = (html: string, re: RegExp) => [...html.matchAll(new RegExp(re.sour
 
 describe('runs screen', () => {
   it('card then closed tabs', () => {
-    const { html } = render({ repo: chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }) })
+    // Its session ended, so the terminal's own line under the card doesn't say `Live`.
+    const { html } = render({ repo: withAppSession(chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')], hosted: [] }), PLAN, { state: 'ended' }) })
     const card = cardOf(html)
     // The card: Merge as its one primary button, the only primary button on the page.
     expect(primaryIn(html)).toEqual(['Merge'])
@@ -220,6 +240,155 @@ const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.
 /** The open tab's name without its count, or undefined with all tabs closed. */
 const openTab = (dom: Dom) => dom.queryByRole('tab', { selected: true })?.textContent?.replace(/\s*\d+$/, '')
 const tabNamed = (dom: Dom, name: string) => dom.getByRole('tab', { name: new RegExp(`^${name}`) })
+
+describe('the step button on the page', () => {
+  const at = NOW - 5 * 60_000
+  const other = 'task-scroll'
+  /** The plan stopped at a merged wave, a task run beside it, and more of the plan's queue. */
+  const stopped = (...queue: string[]) =>
+    withAppSession(
+      withAppSession({ ...chess([onlyQueue(...queue), manual, t1Pushed], { prs: [gh(78, 'merged')], claims: [{ portBase: 3100, repoPath: '/c', plan: other }] }), hosted: undefined }, PLAN, {
+        turn: { state: 'ended', why: 'done', at },
+      }),
+      other,
+    )
+
+  it('one press posts once, its answer stays on its own run, and a sent word joins the list', async () => {
+    const calls: { path: string; body: unknown; answer(body: object): void }[] = []
+    ;(window as { openaflow?: unknown }).openaflow = {
+      connectTerminals: async () => {},
+      request: ({ path, body }: { path: string; body?: string }) => new Promise((resolve) => calls.push({ path, body: body && JSON.parse(body), answer: (b) => resolve({ status: 200, body: JSON.stringify(b) }) })),
+      events: () => () => {},
+    }
+    try {
+      const props = propsOf([stopped()])
+      const elsewhere = { ...props, selected: props.runs.find((r) => r.plan === other)! }
+      const dom = renderDom(screenOf(props))
+      const card = () => within(dom.container.querySelector<HTMLElement>('[data-slot="next-step"]')!)
+      await dom.user.dblClick(card().getByRole('button', { name: 'Continue' }))
+      expect(calls.map(({ path, body }) => ({ path, body }))).toEqual([{ path: '/api/actions/send', body: { repoId: 'chess', run: PLAN, word: 'continue', key: 'wave-merged:78' } }])
+      expect((card().getByRole('button', { name: 'Sending…' }) as HTMLButtonElement).disabled).toBe(true)
+      // Away before the answer: it shows on neither run.
+      dom.rerender(screenOf(elsewhere))
+      await act(async () => calls[0]!.answer({ outcome: 'blocked', reason: 'draft', logged: true }))
+      expect(dom.container.textContent).not.toContain('input box')
+      dom.rerender(screenOf(props))
+      expect(dom.container.textContent).not.toContain('input box')
+      // The next press: blocked says why, then a sent word joins the list and keeps the button off.
+      await dom.user.click(card().getByRole('button', { name: 'Continue' }))
+      await act(async () => calls[1]!.answer({ outcome: 'blocked', reason: 'draft', logged: true }))
+      expect(card().getByRole('alert').textContent).toContain('input box')
+      await dom.user.click(card().getByRole('button', { name: 'Continue' }))
+      expect(card().queryByRole('alert')).toBeNull()
+      await act(async () => calls[2]!.answer({ outcome: 'sent', logged: true }))
+      expect(within(card().getByRole('list', { name: 'What happened' })).getByText(/^Sent continue/)).toBeTruthy()
+      expect((card().getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true)
+      expect(calls).toHaveLength(3)
+      // Away and back: the list started anew.
+      dom.rerender(screenOf(elsewhere))
+      dom.rerender(screenOf(props))
+      expect(card().queryByRole('list', { name: 'What happened' })).toBeNull()
+    } finally {
+      delete (window as { openaflow?: unknown }).openaflow
+    }
+  })
+
+  it('half-typed text that holds Auto-continue shows on the card', () => {
+    const props = propsOf([stopped()])
+    const at = (blocked: object) => cardOf(renderToStaticMarkup(screenOf({ ...props, board: { ...props.board!, autoContinue: [{ repoId: 'chess', run: PLAN, ...blocked }] } }))).text
+    expect(at({ blocked: 'draft' })).toContain('Auto-continue waits')
+    expect(at({})).not.toContain('Auto-continue waits')
+  })
+})
+
+describe('Open terminal opens the session that the card talks about', () => {
+  const old = '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a'
+  const newer = '2b2b2b2b-2b2b-4b2b-8b2b-2b2b2b2b2b2b'
+  const at = NOW - 5 * 60_000
+  const done = (t: number) => ({ state: 'ended' as const, why: 'done' as const, at: t })
+  /** Two open sessions on the run. The older one touched the run last, so the card talks about it. */
+  const two = (edits: Edit[], over: Partial<HostedSession>, extra: Partial<BoardRepo> = {}) => {
+    const session = (marker: string, startedAt: number, touched: number) => ({ marker, sessionId: marker, sessions: [marker], startedAt, plans: [{ slug: PLAN, at: touched }], turn: done(touched) })
+    const first = withAppSession({ ...chess([onlyQueue(), ...edits], extra), hosted: undefined }, PLAN, { ...session(old, at - 9000, at), ...over })
+    return withAppSession(first, PLAN, session(newer, at - 6000, at - 5000))
+  }
+  const trouble = { sendTrouble: [{ run: PLAN, marker: old, at, word: 'continue' as const, outcome: 'left' as const }] }
+  const cases: [string, string, BoardRepo][] = [
+    ['send', 'Autopilot stopped at its limit', two([], {})],
+    ['send of a reply', 'Send continue', two([manual, t1Pushed], {}, { prs: [gh(78, 'merged')] })],
+    ['resume', "This run's Claude session has ended", two([], { state: 'ended', resume: 'ok' })],
+    ['trouble', "The reply isn't sent yet", two([], {}, trouble)],
+    ['stop', 'Claude waits for you in the terminal', two([manual], {})],
+    ['question', 'Claude waits for you in the terminal', two([], { turn: { state: 'asks', at } })],
+  ]
+  const BLOCKED = entry('BLOCKED', 'engineer → human', 'sprint: ladder · slice: T1', 'Pick a rates file.')
+  /** The sessions the tab attached, in order: the host's side of the page's one link, which lasts for the page's life. */
+  const attached: string[] = []
+  const port = { onmessage: null, postMessage: (m: { type: string; id: string }) => void (m.type === 'attach' && attached.push(m.id)) }
+  /** The page of `repo` in the desktop app. */
+  function open(repo: BoardRepo) {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    attached.length = 0
+    const posts: { path: string; body: unknown }[] = []
+    ;(window as { openaflow?: unknown }).openaflow = {
+      connectTerminals: async () => void window.dispatchEvent(Object.assign(new Event('message'), { source: window, data: { type: 'openaflow:terminal-port' }, ports: [port] })),
+      request: ({ path, body }: { path: string; body?: string }) => (posts.push({ path, body: body && JSON.parse(body) }), new Promise(() => {})),
+      events: () => () => {},
+    }
+    const task = { portBase: 3100, repoPath: '/c', plan: 'task-scroll' }
+    const props = propsOf([withAppSession({ ...repo, claims: [task] }, task.plan)])
+    const dom = renderDom(screenOf(props))
+    const press = async (name: string) => dom.user.click(dom.getAllByRole('button', { name }).at(-1)!)
+    const shows = (marker: string) => dom.waitFor(() => expect(attached.at(-1)).toBe(marker))
+    return { dom, props, posts, press, shows, other: { ...props, selected: props.runs.find((r) => r.plan === task.plan)! } }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (window as { openaflow?: unknown }).openaflow
+  })
+
+  it.each(cases)('%s', async (_name, title, repo) => {
+    const { dom, props, press, shows, other } = open(repo)
+    expect(dom.getByRole('heading', { level: 2, name: title })).toBeTruthy()
+    await press('Open terminal')
+    await shows(old)
+    // It stays on the next Board, until the user leaves the run.
+    dom.rerender(screenOf({ ...props, now: NOW + 1000 }))
+    dom.rerender(screenOf(other))
+    await shows('mark-task-scroll')
+    dom.rerender(screenOf(props))
+    await shows(newer)
+  })
+
+  it('a row of the Waiting tab opens its own session too', async () => {
+    const { dom, press, shows } = open(two([onlyQueue(BLOCKED)], {}, trouble))
+    await dom.user.click(tabNamed(dom, 'Waiting'))
+    await press('Open terminal')
+    await shows(old)
+  })
+
+  it('the tab acts on the session it shows, and moves on once that one is dismissed', async () => {
+    const repo = cases[2]![2]
+    for (const [name, path] of [['Resume', 'resume-session'], ['Dismiss', 'dismiss-session']] as const) {
+      const { dom, posts, press, shows } = open(repo)
+      await press('Open terminal')
+      await shows(old)
+      await press(name)
+      expect(posts).toEqual([{ path: `/api/actions/${path}`, body: { repoId: 'chess', marker: old } }])
+      dom.rerender(screenOf(propsOf([{ ...repo, hosted: repo.hosted!.filter((s) => s.marker !== old) }])))
+      await shows(newer)
+      dom.unmount()
+    }
+  })
+
+  it('a new session on the same row takes the tab', async () => {
+    const { press, shows } = open(cases[0]![2])
+    await press('Open terminal')
+    await shows(old)
+    act(() => requestTab('terminal'))
+    await shows(newer)
+  })
+})
 
 describe('tabs open and close', () => {
   const page = (over: Partial<ScreenProps> = {}) => propsOf([chess([onlyQueue()])], over)
@@ -730,7 +899,7 @@ describe('urgent banner', () => {
     expect(partsIn(slot.html, 'urgent')).toHaveLength(1)
     expect(main.indexOf('data-slot="urgent"')).toBeLessThan(noticeAt(main))
     expect(noticeAt(main)).toBeLessThan(main.indexOf('<header'))
-    expect(slot.text).toBe('Blocked Autopilot stopped: a slice is blocked · other-web · Sparring ladder to Liem Open run')
+    expect(slot.text).toBe('Blocked Gate 1: T1 is blocked, the rates file is missing. · other-web · Sparring ladder to Liem Open run')
     expect(tagIn(slot.html, 'a').attrs).toMatchObject({ href: '#/other/sparring-ladder', 'aria-label': 'Open run Sparring ladder to Liem' })
     // X's own card is still the decision, with the page's one primary button.
     expect(cardOf(html).text).toMatch(/pick the port/)

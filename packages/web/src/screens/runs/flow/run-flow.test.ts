@@ -4,9 +4,9 @@ import { buildFixPipeline, buildFlow, buildRepoModel, listRuns, type Board, type
 import { fireEvent } from '@testing-library/dom'
 import { act, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
-import { elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
+import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn, type Element as Part } from '../../../../test/markup.ts'
 import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
@@ -59,7 +59,7 @@ const gh = (number: number, state: PrStatus['state'], over: Partial<PrStatus> = 
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 /** T1's engineer at work, so wave 3 runs. */
 const T1_WORKS = { id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: false, sprint: 'ladder', slice: 'T1', startedAt: NOW - 10 * 60_000, lastAt: NOW - 60_000 }
@@ -486,17 +486,6 @@ describe('run flow', () => {
     // The board view has Back to the run, not a link to itself.
     expect(headerOf(html)).not.toMatch(/Open the wave board/)
   })
-
-  it('an autopilot gate halt reads as a plain sentence with its PR as a link', () => {
-    const url = 'https://github.com/o/r/pull/9'
-    const halt = entry('BLOCKED', 'orchestrator → human', `plan: ${PLAN}`, `gate 3 auto-merge-fail: wave PR ${url} has no passing CI`)
-    const { html } = render({ repo: chess([onlyQueue(halt)]) })
-    const card = cardOf(html)
-    const title = partIn(card.html, 'next-title')
-    expect([title.tag, title.text]).toEqual(['h2', "Autopilot stopped: wave PR #9 couldn't merge"])
-    expect(elementsIn(title.html, 'a').map((a) => [a.text, a.attrs['href']])).toEqual([['PR #9', url]])
-    expect(card.text).not.toMatch(/auto-merge-fail/)
-  })
 })
 
 // Hosted sessions (terminal-tab N1): what the card draws in the desktop app (a terminal bridge on the page) and in the
@@ -585,8 +574,8 @@ describe('hosted cards', () => {
   it("a hosted run's reply: the word in code and Open terminal, no Continue, Copy or Run it yourself", () => {
     const eng = { id: 'e1', session: 'sess-1', type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice: 'T1', startedAt: NOW - 3_600_000, lastAt: NOW - 2_400_000 }
     const outside = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [eng] })
-    // Outside the app: today's Continue.
-    expect(primaryIn(cardOf(inDesktop(() => render({ repo: outside }).html)).html)).toEqual(['Continue'])
+    // A chat outside the app: its word to copy, and nothing that sends.
+    expect(buttonsIn(cardOf(inDesktop(() => render({ repo: outside }).html)).html).map((b) => b.name)).toEqual(['Copy continue', 'Run it yourself'])
 
     const hosted = { ...outside, hosted: [session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'] })] }
     const desk = cardOf(inDesktop(() => render({ repo: hosted }).html))

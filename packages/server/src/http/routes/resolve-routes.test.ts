@@ -35,14 +35,12 @@ const plan = (slug: string, status: string) =>
     '',
   ].join('\n')
 
-const GATE = '- `[2026-10-20 · BLOCKED · orchestrator → human · plan: old]` gate 4 (wave-check-failed): A1 cannot pass verify. **Resolution:** pending'
-const GATE_LIVE = '- `[2026-10-21 · BLOCKED · orchestrator → human · plan: live]` gate 1 (blocked-concern): B1 is stuck. **Resolution:** pending'
+const DOOR = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` one-way door in PR #11 — A1 cannot be undone, undo: none. **Resolution:** pending'
+const DOOR_OPEN = '- `[2026-10-21 · PENDING · orchestrator → human · plan: live]` one-way door in PR #12 — B1 drops a table, undo: none. **Resolution:** pending'
 const VALUE = '- `[2026-10-21 · PENDING · engineer → human · plan: live]` decision: badge colour? value in use: `white`. Answer to change. **Resolution:** pending'
-const BOTH = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` gate 4 (wave-check-failed): wave 2. Value in use: skip it. **Resolution:** pending'
-// A gate 1 naming a merged wave PR: the blocker can outlive the PR, so no Close (review round 2).
-const GATE1_NAMES_PR = '- `[2026-10-21 · BLOCKED · orchestrator → human · plan: live]` gate 1 (blocked-concern): B1 cannot pass verify on top of #11: the schema A1 changed breaks its migration. **Resolution:** pending'
-// Written after the archive: no Close.
-const GATE6_FINAL = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` gate 6 (escalation-valve): plan PR https://github.com/x/r/pull/30 withheld, wave 2 carried a one-way slice. **Resolution:** pending'
+const BOTH = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` one-way door in PR #11 — wave 2, undo: none. Value in use: skip it. **Resolution:** pending'
+// A BLOCKED naming a merged PR: the blocker can outlive the PR, so no Close.
+const BLOCKED_NAMES_PR = '- `[2026-10-21 · BLOCKED · orchestrator → human · plan: live]` B1 cannot pass verify on top of PR #11. **Resolution:** pending'
 const PLAIN = '- `[2026-10-21 · PENDING · engineer → human · plan: live]` someday: tidy the logs. **Resolution:** pending'
 const TO_POD = '- `[2026-10-20 · BLOCKED · engineer → orchestrator · plan: old]` gate 1 (blocked-concern): for pod. **Resolution:** pending'
 
@@ -62,7 +60,7 @@ beforeEach(async () => {
     join(repoPath, 'pod-docs', 'sprints', 'one.md'),
     ['# Sprint: one', '', '_From plan: pod-docs/plans/live.md · Slug: one · Status: active_', '', '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', '|---|---|---|---|---|---|---|---|', '| 1 | A1 | a | one-A1 | #11 | pushed | high | — |', ''].join('\n'),
   )
-  await writeFile(join(repoPath, 'pod-docs', 'handoff-queue.md'), ['# Handoff Queue', '', GATE, GATE_LIVE, VALUE, BOTH, PLAIN, TO_POD, GATE6_FINAL, GATE1_NAMES_PR, ''].join('\n'))
+  await writeFile(join(repoPath, 'pod-docs', 'handoff-queue.md'), ['# Handoff Queue', '', DOOR, DOOR_OPEN, VALUE, BOTH, PLAIN, TO_POD, BLOCKED_NAMES_PR, ''].join('\n'))
   await mkdir(join(root, 'cfg'), { recursive: true })
   await writeFile(join(root, 'cfg', 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repoPath }] }))
   await mkdir(join(root, 'ports'))
@@ -133,19 +131,19 @@ describe('resolve route', () => {
   test('Close writes the dated resolution with the board’s reason, and the entry is no longer pending', async () => {
     const s = await setup()
     const before = await queueText()
-    const res = await s.post({ repoId: s.repoId, line: GATE, kind: 'close' })
+    const res = await s.post({ repoId: s.repoId, line: DOOR, kind: 'close' })
     expect(res.status).toBe(200)
     expect(await json<ResolveResult>(res)).toEqual({ outcome: 'closed', logged: true })
     const after = await queueText()
-    const written = GATE.replace('**Resolution:** pending', `**Resolution:** ${TODAY} — closed from the board: plan old is archived`)
-    expect(after).toBe(before.replace(GATE, written))
-    expect(parseQueue(lineOf(after, 'A1 cannot pass'))[0]!.isPending).toBe(false)
-    expect(s.logged[0]).toEqual({ action: 'resolve', repoId: s.repoId, repo: 'r', target: '2026-10-20 · BLOCKED · orchestrator → human', result: 'closed' })
+    const written = DOOR.replace('**Resolution:** pending', `**Resolution:** ${TODAY} — closed from the board: PR #11 merged`)
+    expect(after).toBe(before.replace(DOOR, written))
+    expect(parseQueue(lineOf(after, 'A1 cannot be undone'))[0]!.isPending).toBe(false)
+    expect(s.logged[0]).toEqual({ action: 'resolve', repoId: s.repoId, repo: 'r', target: '2026-10-20 · PENDING · orchestrator → human', result: 'closed' })
     expect(s.events).toEqual(['log', 'rebuild'])
     // The Board no longer lists it as waiting on you.
-    expect(s.board().repos[0]!.model.queue.find((e) => e.body.includes('A1 cannot pass'))!.needsYou).toBe(false)
+    expect(s.board().repos[0]!.model.queue.find((e) => e.body.includes('A1 cannot be undone'))!.needsYou).toBe(false)
     // Again: it isn't waiting on you any more.
-    const again = await s.post({ repoId: s.repoId, line: GATE, kind: 'close' })
+    const again = await s.post({ repoId: s.repoId, line: DOOR, kind: 'close' })
     expect(again.status).toBe(404)
     expect(await json(again)).toEqual({ error: 'not waiting on you' })
   })
@@ -161,15 +159,13 @@ describe('resolve route', () => {
     expect(JSON.stringify(s.logged)).not.toContain('white')
   })
 
-  test('only what the board reads: Done wins, a live gate or a plain entry has nothing to close or keep', async () => {
+  test('only what the board reads: Done wins, an open door or a plain entry has nothing to close or keep', async () => {
     const s = await setup()
     const before = await queueText()
     const refused: [unknown, number, string][] = [
-      // A gate of a plan that isn't archived.
-      [{ repoId: s.repoId, line: GATE_LIVE, kind: 'close' }, 409, 'The board no longer reads this entry as done.'],
-      // A gate 6 holding back the final PR, written after the plan archive.
-      [{ repoId: s.repoId, line: GATE6_FINAL, kind: 'close' }, 409, 'The board no longer reads this entry as done.'],
-      [{ repoId: s.repoId, line: GATE1_NAMES_PR, kind: 'close' }, 409, 'The board no longer reads this entry as done.'],
+      // A door whose PR gh doesn't say merged.
+      [{ repoId: s.repoId, line: DOOR_OPEN, kind: 'close' }, 409, 'The board no longer reads this entry as done.'],
+      [{ repoId: s.repoId, line: BLOCKED_NAMES_PR, kind: 'close' }, 409, 'The board no longer reads this entry as done.'],
       // Neither rule.
       [{ repoId: s.repoId, line: PLAIN, kind: 'close' }, 409, 'The board no longer reads this entry as done.'],
       [{ repoId: s.repoId, line: PLAIN, kind: 'keep' }, 409, 'This entry states no value in use.'],
@@ -177,11 +173,11 @@ describe('resolve route', () => {
       [{ repoId: s.repoId, line: BOTH, kind: 'keep' }, 409, 'This entry states no value in use.'],
       // Routed to pod.
       [{ repoId: s.repoId, line: TO_POD, kind: 'close' }, 404, 'not waiting on you'],
-      [{ repoId: 'nope', line: GATE, kind: 'close' }, 404, 'not waiting on you'],
+      [{ repoId: 'nope', line: DOOR, kind: 'close' }, 404, 'not waiting on you'],
       // Bad shapes.
-      [{ repoId: s.repoId, line: GATE }, 400, 'bad request'],
-      [{ repoId: s.repoId, line: GATE, kind: 'delete' }, 400, 'bad request'],
-      [{ repoId: s.repoId, line: GATE, kind: 'close', text: 'my reason' }, 200, ''],
+      [{ repoId: s.repoId, line: DOOR }, 400, 'bad request'],
+      [{ repoId: s.repoId, line: DOOR, kind: 'delete' }, 400, 'bad request'],
+      [{ repoId: s.repoId, line: DOOR, kind: 'close', text: 'my reason' }, 200, ''],
     ]
     for (const [body, status, error] of refused.slice(0, -1)) {
       const res = await s.post(body)
@@ -194,7 +190,7 @@ describe('resolve route', () => {
     const res = await s.post(refused.at(-1)![0])
     expect(res.status).toBe(200)
     expect(await queueText()).not.toContain('my reason')
-    expect(await queueText()).toContain('closed from the board: plan old is archived')
+    expect(await queueText()).toContain('closed from the board: PR #11 merged')
     // BOTH can still be closed.
     expect(await json<ResolveResult>(await s.post({ repoId: s.repoId, line: BOTH, kind: 'close' }))).toMatchObject({ outcome: 'closed' })
   })
@@ -203,9 +199,9 @@ describe('resolve route', () => {
     const s = await setup()
     const file = join(repoPath, 'pod-docs', 'handoff-queue.md')
     // pod resolved it in the meantime: the line on disk is no longer the Board's line.
-    const changedText = (await readFile(file, 'utf8')).replace(GATE, GATE.replace('pending', '2026-10-31 — fixed by pod'))
+    const changedText = (await readFile(file, 'utf8')).replace(DOOR, DOOR.replace('pending', '2026-10-31 — fixed by pod'))
     await writeFile(file, changedText)
-    const res = await s.post({ repoId: s.repoId, line: GATE, kind: 'close' })
+    const res = await s.post({ repoId: s.repoId, line: DOOR, kind: 'close' })
     expect(await json<ResolveResult>(res)).toEqual({ outcome: 'changed', message: 'The entry changed since you looked.', logged: true })
     expect(await readFile(file, 'utf8')).toBe(changedText)
     expect(s.logged[0]).toMatchObject({ action: 'resolve', result: 'changed' })
@@ -214,7 +210,7 @@ describe('resolve route', () => {
   test('a write failure comes back with its message', async () => {
     const s = await setup({ fs: { ...nodeQueueFs, rename: async () => Promise.reject(Object.assign(new Error('x'), { code: 'EACCES' })) } })
     const before = await queueText()
-    const res = await s.post({ repoId: s.repoId, line: GATE, kind: 'close' })
+    const res = await s.post({ repoId: s.repoId, line: DOOR, kind: 'close' })
     expect(await json<ResolveResult>(res)).toEqual({ outcome: 'failed', message: "Couldn't write the queue (EACCES).", logged: true })
     expect(await queueText()).toBe(before)
   })
@@ -222,11 +218,11 @@ describe('resolve route', () => {
   test('the token and the Host guard', async () => {
     const before = await queueText()
     const noToken = await setup({ token: false })
-    const res = await noToken.post({ repoId: noToken.repoId, line: GATE, kind: 'close' })
+    const res = await noToken.post({ repoId: noToken.repoId, line: DOOR, kind: 'close' })
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'bad token' })
     const badHost = await setup({ host: 'evil.example' })
-    const host = await badHost.post({ repoId: badHost.repoId, line: GATE, kind: 'close' })
+    const host = await badHost.post({ repoId: badHost.repoId, line: DOOR, kind: 'close' })
     expect(host.status).toBe(403)
     expect(await host.json()).toEqual({ error: 'forbidden host' })
     expect(await queueText()).toBe(before)
@@ -243,7 +239,7 @@ describe('resolve route', () => {
       },
     }
     const s = await setup({ fs })
-    const first = s.post({ repoId: s.repoId, line: GATE, kind: 'close' })
+    const first = s.post({ repoId: s.repoId, line: DOOR, kind: 'close' })
     while (held.length < 1) await new Promise((r) => setTimeout(r, 5))
     const second = await s.post({ repoId: s.repoId, line: VALUE, kind: 'keep' })
     expect(second.status).toBe(409)
@@ -272,20 +268,20 @@ describe('resolve route: state folders', () => {
     await writeFile(join(wfPath, OTHER, 'handoff-queue.md'), ['# Handoff Queue', '', ...other, ''].join('\n'))
     // A pod-docs queue with the same lines, which the board no longer reads.
     await mkdir(join(wfPath, 'pod-docs'), { recursive: true })
-    await writeFile(join(wfPath, 'pod-docs', 'handoff-queue.md'), ['# Handoff Queue', '', GATE, VALUE, DUP, ''].join('\n'))
+    await writeFile(join(wfPath, 'pod-docs', 'handoff-queue.md'), ['# Handoff Queue', '', DOOR, VALUE, DUP, ''].join('\n'))
     await writeFile(join(root, 'cfg', 'config.json'), JSON.stringify({ version: 1, repos: [{ path: wfPath }] }))
   }
   const wfQueue = (dir: string) => readFile(join(wfPath, dir, 'handoff-queue.md'), 'utf8')
 
   test('resolve goes to its folder', async () => {
-    await makeWorkflowRepo([GATE], [VALUE])
+    await makeWorkflowRepo([DOOR], [VALUE])
     const s = await setup()
     const before = { main: await wfQueue(MAIN), other: await wfQueue(OTHER), legacy: await wfQueue('pod-docs') }
 
-    // Close: the gate of the archived plan, in the first workflow. A stateDir in the request counts for nothing.
-    const close = await s.post({ repoId: s.repoId, line: GATE, kind: 'close', stateDir: OTHER })
+    // Close: the door of the archived plan, in the first workflow. A stateDir in the request counts for nothing.
+    const close = await s.post({ repoId: s.repoId, line: DOOR, kind: 'close', stateDir: OTHER })
     expect(await json<ResolveResult>(close)).toEqual({ outcome: 'closed', logged: true })
-    const main = before.main.replace(GATE, GATE.replace('**Resolution:** pending', `**Resolution:** ${TODAY} — closed from the board: plan old is archived`))
+    const main = before.main.replace(DOOR, DOOR.replace('**Resolution:** pending', `**Resolution:** ${TODAY} — closed from the board: PR #11 merged`))
     expect(await wfQueue(MAIN)).toBe(main)
 
     // Keep: the value in use, in the second workflow.

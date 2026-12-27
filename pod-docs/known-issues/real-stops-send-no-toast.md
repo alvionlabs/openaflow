@@ -1,7 +1,7 @@
 # Some real stops send no desktop toast
 
 Severity: medium
-Status: open · found 2026-11-04 · merge of `pod-staging` into PR #81
+Status: fixed · found 2026-11-04 · merge of `pod-staging` into PR #81 · fixed 2026-12-26 in plan run-from-board (PRs https://github.com/alvionlabs/openaflow/pull/264 and https://github.com/alvionlabs/openaflow/pull/273): those entries stop no run now, and each session stop sends a toast. A question from Claude sends none, by choice
 
 **Who it affects:** desktop app users who rely on toasts while the window is closed.
 

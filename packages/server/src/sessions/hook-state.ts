@@ -2,6 +2,7 @@
 // pod-docs/sprints/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
 
 import { createHash } from 'node:crypto'
+import type { SessionTurn, TurnStart } from '@openaflow/model'
 
 export type HookEvent = {
   at: number
@@ -14,15 +15,59 @@ export type HookEvent = {
   tool?: string
   /** SHA-256 hex of the prompt. The prompt text itself never leaves this reader. */
   promptHash?: string
+  /** Claude Code wrote the prompt itself (`BY_CLAUDE`). */
+  byClaude?: true
   /** The line was over 64 KB, so the plugin kept only the event name and the session. */
   cut?: boolean
+}
+
+export type Prompt = {
+  at: number
+  session: string
+  /** Missing: the line was cut. */
+  hash?: string
+  /** Claude Code wrote it itself, when background work ended or reported. Nobody pressed Enter for it. */
+  byClaude?: true
+  /**
+   * An Enter before this time didn't send it. A prompt goes out at its Enter, or waits for the end of the turn that runs
+   * then. So a wake-up, whose line looks like any other, explains no Enter from long before it.
+   */
+  enterFrom: number
 }
 
 export type HookState = {
   /** The session of the newest `SessionStart`; `cause` is its `source`. */
   live?: { session: string; cause: string; at: number }
   events: HookEvent[]
+  /** How the live session's turn stands. */
+  turn?: SessionTurn
+  /** Every plan a line named, in time order: the slug, and which session said it. Missing when none did. */
+  plans?: { slug: string; session: string; at: number }[]
+  /** Every prompt of the file, in time order, with no duplicate rule. */
+  prompts: Prompt[]
+  /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
+  questions: { from: number; to?: number }[]
 }
+
+/** One line with what the turn and the plans need. It stays in this file: it holds a path. */
+type Line = {
+  event: HookEvent
+  /** The subagent it came from; none is the main agent. */
+  agent?: string
+  /** A `Stop` that still has background work or a wake-up. */
+  workLeft: boolean
+  /** The working folder of a `SessionStart`. */
+  cwd?: string
+  /** The plan of a pod command. */
+  command?: string
+  /** The plan file of a `Write` or `Edit`, and the folder its state folder is in. */
+  file?: { slug: string; root: string }
+}
+
+/** How a prompt starts that Claude Code writes itself. A scheduled wake-up has no such mark. */
+const BY_CLAUDE = /^<(?:task-notification>|agent-message from=)/
+/** How long after an Enter, or after the turn that a prompt waited for, its line can come. */
+export const PROMPT_LINE_MS = 15_000
 
 /** Events with the same name, session, source, kind, and tool this close count once. */
 const DUPLICATE_WINDOW_MS = 2000
@@ -31,8 +76,25 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' ?
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** `/pod:code`, `/pod:autopilot`, or `/pod:sprint`, and the plan's slug. A first word that starts with `--` is none. */
+const PLAN_COMMAND = /^\/pod:(?:code|autopilot|sprint)[ \t]+(?!--)([\w-]+)(?=\s|$)/
+const PLAN_FILE = /^(.*)\/(?:pod-docs|\.openaflow\/workflows\/[^/]+\/state)\/plans\/([\w-]+)\.md$/
+
+/** A folder as one key: forward slashes, no slash at the end, and no case on a path with a drive letter. */
+const folderKey = (dir: string): string => {
+  const slashed = dir.replaceAll('\\', '/').replace(/\/+$/, '')
+  return /^[a-z]:/i.test(slashed) ? slashed.toLowerCase() : slashed
+}
+
+const planFile = (file: string): Line['file'] => {
+  const [, root, slug] = PLAN_FILE.exec(file.replaceAll('\\', '/')) ?? []
+  return root !== undefined && slug !== undefined ? { slug, root: folderKey(root) } : undefined
+}
+
+const hasItems = (value: unknown): boolean => Array.isArray(value) && value.length > 0
+
 /** One line to one event, or `undefined` for a line that holds none (bad JSON, no time, no event name, empty payload). */
-const parseLine = (line: string): HookEvent | undefined => {
+const parseLine = (line: string): Line | undefined => {
   let row: unknown
   try {
     row = JSON.parse(line)
@@ -43,7 +105,10 @@ const parseLine = (line: string): HookEvent | undefined => {
   if (row.cut === true) {
     const event = str(row.event)
     if (!event) return undefined
-    return { at: row.at, event, session: str(row.session) ?? '', cut: true }
+    const out: HookEvent = { at: row.at, event, session: str(row.session) ?? '', cut: true }
+    const tool = str(row.tool)
+    if (tool !== undefined) out.tool = tool
+    return { event: out, agent: str(row.agent), workLeft: false }
   }
   const payload = row.payload
   if (!isRecord(payload)) return undefined
@@ -58,19 +123,145 @@ const parseLine = (line: string): HookEvent | undefined => {
   if (tool !== undefined) out.tool = tool
   const prompt = str(payload.prompt)
   if (prompt !== undefined) out.promptHash = createHash('sha256').update(prompt).digest('hex')
-  return out
+  if (event === 'UserPromptSubmit' && prompt !== undefined && BY_CLAUDE.test(prompt)) out.byClaude = true
+  const input = isRecord(payload.tool_input) ? payload.tool_input : {}
+  const file = event === 'PreToolUse' && (tool === 'Write' || tool === 'Edit') ? str(input.file_path) : undefined
+  return {
+    event: out,
+    agent: str(payload.agent_id),
+    workLeft: hasItems(payload.background_tasks) || hasItems(payload.session_crons),
+    cwd: event === 'SessionStart' ? str(payload.cwd) : undefined,
+    command: event === 'UserPromptSubmit' && prompt !== undefined ? PLAN_COMMAND.exec(prompt)?.[1] : undefined,
+    file: file === undefined ? undefined : planFile(file),
+  }
+}
+
+/** The tools that ask you something: the call itself is the question. */
+const ASKING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+const asks = (e: HookEvent) => e.event === 'PermissionRequest' || (e.event === 'PreToolUse' && ASKING_TOOLS.has(e.tool ?? ''))
+/** A line that says nothing about its agent: a note names none, and a compact can come in the middle of a turn. */
+const saysNothing = (e: HookEvent) => e.event === 'Notification' || (e.event === 'SessionStart' && e.source === 'compact')
+const MAIN = ''
+
+const STARTS = new Set<unknown>(['startup', 'resume', 'clear'] satisfies TurnStart[])
+/** A source the app doesn't know reads as a new session: the kind that gets the fewest words typed. */
+const startOf = (e: HookEvent): TurnStart => (STARTS.has(e.source) ? (e.source as TurnStart) : 'startup')
+
+/**
+ * The turn after one session's lines, in time order: the newest line that says something wins. `at` is the newest line's
+ * time while the turn is open. Once it ended, `at` stays the end's own time until a line changes the state, because it
+ * names that stop: a late line, or the same end again, is no new one.
+ */
+function readTurn(lines: readonly Line[]): SessionTurn | undefined {
+  let at: number | undefined
+  let ended: 'done' | 'error' | 'interrupted' | undefined = 'done'
+  // Set from a session's start until a prompt or work comes after it.
+  let atStart: TurnStart | undefined
+  // The agents that wait for an answer. An agent's own next line ends its question; the turn's end ends them all.
+  const asking = new Set<string>()
+  const end = (why: typeof ended) => {
+    ended = why
+    asking.clear()
+  }
+  const apply = ({ event: e, agent = MAIN, workLeft }: Line) => {
+    if (saysNothing(e)) return
+    asking.delete(agent)
+    if (e.event === 'SessionStart') {
+      end('done')
+      atStart = startOf(e)
+    } else if (e.event === 'UserPromptSubmit') ended = undefined
+    else if (e.event === 'PermissionRequest' || e.event === 'PreToolUse') {
+      ended = undefined
+      if (asks(e)) asking.add(agent)
+    } else if (agent !== MAIN) return // A subagent's end isn't the turn's.
+    else if (e.event === 'Stop' && workLeft) ended = undefined
+    else if (e.event === 'Stop') end('done')
+    else if (e.event === 'StopFailure') end('error')
+    else if (e.event === 'Interrupt') end('interrupted')
+  }
+  for (const line of lines) {
+    const { event: e } = line
+    // Claude Code writes this note after a minute with no activity, so it is no activity itself. Nor is the close.
+    if ((e.event === 'Notification' && e.kind === 'idle_prompt') || e.event === 'SessionEnd') continue
+    const before: typeof ended = ended
+    apply(line)
+    if (ended === undefined) atStart = undefined
+    if (at === undefined || ended === undefined || ended !== before) at = e.at
+  }
+  if (at === undefined) return undefined
+  if (asking.size > 0) return { state: 'asks', at }
+  return ended ? { state: 'ended', why: ended, at, ...(atStart ? { atStart } : {}) } : { state: 'working', at }
+}
+
+/** The questions of every session of the file, from its lines in time order. */
+function readQuestions(lines: readonly Line[]): HookState['questions'] {
+  const all: HookState['questions'] = []
+  const open = new Map<string, HookState['questions'][number]>()
+  for (const { event: e, agent = MAIN, workLeft } of lines) {
+    if (saysNothing(e)) continue
+    const endsAll = e.event === 'SessionStart' || e.event === 'SessionEnd' || (agent === MAIN && (e.event === 'StopFailure' || e.event === 'Interrupt' || (e.event === 'Stop' && !workLeft)))
+    for (const [of, question] of open) {
+      if (!endsAll && of !== agent) continue
+      question.to = e.at
+      open.delete(of)
+    }
+    if (!asks(e)) continue
+    const question = { from: e.at }
+    all.push(question)
+    open.set(agent, question)
+  }
+  return all
+}
+
+const TURN_WORK = new Set(['UserPromptSubmit', 'PreToolUse', 'PermissionRequest'])
+const TURN_ENDS = new Set(['Stop', 'StopFailure', 'Interrupt', 'SessionStart'])
+
+function readPrompts(lines: readonly Line[]): Prompt[] {
+  const all: Prompt[] = []
+  // The main agent's newest turn. With no `to` it runs. Work left in the background doesn't hold a prompt back.
+  let turn: { from: number; to?: number } | undefined
+  for (const { event: e, agent = MAIN } of lines) {
+    if (agent !== MAIN || saysNothing(e)) continue
+    if (e.event === 'UserPromptSubmit') {
+      const waited = turn && (turn.to === undefined || e.at - turn.to <= PROMPT_LINE_MS) ? turn.from : Number.POSITIVE_INFINITY
+      const prompt: Prompt = { at: e.at, session: e.session, enterFrom: Math.min(e.at - PROMPT_LINE_MS, waited) }
+      if (e.promptHash !== undefined) prompt.hash = e.promptHash
+      if (e.byClaude) prompt.byClaude = true
+      all.push(prompt)
+    }
+    if (TURN_ENDS.has(e.event)) {
+      if (turn) turn.to ??= e.at
+    } else if (TURN_WORK.has(e.event) && (!turn || turn.to !== undefined)) turn = { from: e.at }
+  }
+  return all
+}
+
+/** The prompts that you or the app sent. Only these say what became of the text in the input box. */
+export const sentPrompts = (hook: Pick<HookState, 'prompts'>): Prompt[] => hook.prompts.filter((p) => !p.byClaude)
+
+/** The plans the lines named. A plan file counts only in the repo: the folder the file's first session started in. */
+function readPlans(lines: readonly Line[]): NonNullable<HookState['plans']> {
+  const cwd = lines.find((l) => l.cwd !== undefined)?.cwd
+  const repo = cwd === undefined ? undefined : folderKey(cwd)
+  return lines.flatMap(({ event, command, file }) => {
+    const slug = command ?? (file && file.root === repo ? file.slug : undefined)
+    return slug === undefined ? [] : [{ slug, session: event.session, at: event.at }]
+  })
 }
 
 const keyOf = (e: HookEvent): string => JSON.stringify([e.event, e.session, e.source, e.kind, e.tool])
 
 export const readHookState = (text: string): HookState => {
   const events: HookEvent[] = []
+  const lines: Line[] = []
   const lastKept = new Map<string, number>()
   let live: HookState['live']
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue
-    const event = parseLine(line)
-    if (!event) continue
+    const parsed = parseLine(line)
+    if (!parsed) continue
+    lines.push(parsed)
+    const { event } = parsed
     if (event.event === 'SessionStart' && event.session !== '' && (!live || event.at >= live.at)) {
       live = { session: event.session, cause: event.source ?? 'unknown', at: event.at }
     }
@@ -80,5 +271,10 @@ export const readHookState = (text: string): HookState => {
     lastKept.set(key, event.at)
     events.push(event)
   }
-  return live ? { live, events } : { events }
+  // Hooks run side by side, so lines can land out of order. The sort keeps the file order of equal times.
+  lines.sort((a, b) => a.event.at - b.event.at)
+  const session = live?.session
+  const turn = session === undefined ? undefined : readTurn(lines.filter((l) => l.event.session === session))
+  const plans = readPlans(lines)
+  return { ...(live ? { live } : {}), events, ...(turn ? { turn } : {}), ...(plans.length > 0 ? { plans } : {}), prompts: readPrompts(lines), questions: readQuestions(lines) }
 }

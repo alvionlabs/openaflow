@@ -6,24 +6,32 @@
 // listed but never takes a run's card (a repo row keeps a real stop as its card).
 // Hosted sessions (terminal-tab N1): a repo row with no open session gets the start card (the New session form);
 // a row whose shown session waits for you gets the waiting card (Open terminal), ranked as a pending entry pod goes on
-// without, so it raises no toast and no urgent banner; a repo row whose shown session is starting or live gets the
-// running card (Open terminal), in the nothing tier as the start card; a hosted run's reply says to type the word in the terminal.
+// without, so it raises no toast and no urgent banner. Its session asking you something gives the same card, above all but a
+// BLOCKED. A run whose session stopped (`runTurn`) gets the stop card (Open terminal) when nothing else says how to go on,
+// in the reply tier, so it raises both. What moves a stopped run on is `runStep`'s (send.ts): the stop card and the reply
+// carry it as `step`, and the page draws its button. A send that went wrong (`sendTrouble`) is the card, after a BLOCKED
+// only, and takes the place of both. A repo row whose shown session is starting or live gets the
+// running card (Open terminal), in the nothing tier as the start card; a hosted run's reply with no `step` says to type the word in the terminal.
 // Words only: the page adds its chips (web's next-step.ts).
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
 // card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
 
-import type { BoardRepo, HostedSession } from './board.ts'
+import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { rowSessions, sessionView, shownSession } from './hosted.ts'
-import { haltGate, holdsRun, stopsRun } from './pipeline.ts'
+import { fixPr, oneOffKind } from './fix-runs.ts'
+import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
+import { isAppRun, rowSessions, sessionView, shownSession } from './hosted.ts'
+import { finalMerged, holdsRun, isAutopilot, isHalted, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
+import { runReplies, type ReplySignal } from './replies.ts'
 import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
+import { runTurn } from './run-turn.ts'
 import { unsupportedCase, type RunSummary } from './runs.ts'
+import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
@@ -64,7 +72,13 @@ const plain = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** The entries waiting on you for this run, in list order. */
+/** The entry names a one-off run (its `plan:`, or a `slice:` with no plan or sprint) that came from another terminal. */
+function isOfHiddenRun(repo: BoardRepo, e: QueueItem): boolean {
+  const name = e.plan ?? (e.sprint === undefined ? e.slice : undefined)
+  return name !== undefined && oneOffKind(name) !== undefined && !isAppRun(repo, name)
+}
+
+/** The entries waiting on you for this run, in list order. A hidden run's never show: a plan's join it, a one-off run's name it. */
 export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary | undefined): QueueItem[] {
   if (!repo || !selected || selected.repoId !== repo.id) return []
   const plans = repo.model.plans
@@ -72,7 +86,7 @@ export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary
   const own = selected.fix === undefined ? (plans.find((p) => p.slug === selected.plan)?.queue ?? []) : []
   // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
   const joined = new Set(plans.flatMap((p) => p.queue.map((e) => e.line)))
-  const unjoined = repo.model.queue.filter((e) => !joined.has(e.line))
+  const unjoined = repo.model.queue.filter((e) => !joined.has(e.line) && !isOfHiddenRun(repo, e))
   return [...own, ...unjoined].filter((e) => e.needsYou)
 }
 
@@ -110,6 +124,9 @@ export const NO_WORKFLOW = "This repo has no workflow yet. Set it up to use the 
 /** A set-up repo with no readable docs (a bare `.openaflow/`, or a workflow with no state yet): New session runs init. */
 export const NO_STATE = "This repo's workflow has no docs yet. Start a New session with `init` to create them."
 
+/** Why a run you know of can be missing from the list. */
+export const ONLY_APP_RUNS = 'Only runs started in OpenAFlow show here, not runs from another terminal.'
+
 /** Why a run has no pipeline, and what to do about it. `repo` gives an unsupported repo's docs version and its `.openaflow/`. */
 export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
   if (r.state === 'error') return `Can't read this repo: ${r.where}. Check that the folder still exists.`
@@ -130,7 +147,7 @@ export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
         return NO_WORKFLOW
     }
   }
-  if (r.plan === undefined) return 'No active plan in this repo. A plan shows here once pod starts one.'
+  if (r.plan === undefined) return `No active plan in this repo. ${ONLY_APP_RUNS}`
   return `Can't find plan ${r.plan} in this repo's pod docs.`
 }
 
@@ -141,25 +158,31 @@ export type NextAction =
   | { kind: 'reply'; panel: ReplyPanelView }
   /** The start card: the New session form for this repo. */
   | { kind: 'new-session'; repoId: string }
-  /** The waiting and running cards: Open terminal on this row's Terminal tab. */
-  | { kind: 'open-terminal' }
+  /** The waiting, stop, trouble, and running cards: Open terminal, on the session `marker` that the card talks about. */
+  | { kind: 'open-terminal'; marker: string }
   | { kind: 'none' }
 export type NextStepItem = {
-  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`; a repeated line gets `#2`, `#3`. */
+  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
   key: string
-  tier: 'blocked' | 'merge' | 'reply' | 'pending' | 'info' | 'nothing'
+  tier: 'blocked' | 'trouble' | 'merge' | 'reply' | 'pending' | 'info' | 'nothing'
   status: NextStatus
   /** One short line. */
   title: string
-  /** A part of `title` shown as a link (an autopilot halt's PR). */
+  /** A part of `title` shown as a link. */
   titleLink?: { text: string; href: string }
   /** One short line. */
   detail?: string
+  /** What to know before you merge this PR: plain sentences, one line each, under the detail. Never empty. */
+  warnings?: string[]
+  /** Merge is there, but it isn't the main button: the final review still fails. */
+  mergeSecondary?: true
   /** Queue items: the Waiting on you row. The page adds its chip, and a kind chip to a pending or blocked one. */
   entry?: EntryRow
   /** A pending entry that doesn't stop the run (`stopsRun`), or that joins no plan: it raises no banner and ranks as nothing. */
   goesOn?: true
   action: NextAction
+  /** On a stop or a reply: what the app can do to move the run on (`runStep`). Its button comes before Open terminal. */
+  step?: RunStep
   /** The card of a finished plan with a report: the viewer hash of `reports/<slug>.html`. Never on `rest`. */
   report?: string
 }
@@ -169,17 +192,55 @@ export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 export const NOTHING_TITLE = 'Nothing to do'
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
 export const PENDING_DETAIL = 'pod goes on with the value in use until you answer.'
-/** A gate or hand-back that holds nothing right now: an engineer works past it (`holdsRun`). */
-export const AT_WORK_DETAIL = 'An engineer is at work on this run. Answer when you can.'
+/** A plan-complete entry that holds nothing right now: pod works past it (`holdsRun`). */
+export const AT_WORK_DETAIL = 'Pod is at work on this run. Answer when you can.'
 
 export const START_TITLE = 'No active plan'
-export const START_DETAIL = 'Pick what to start, then describe it.'
+export const START_DETAIL = `${ONLY_APP_RUNS} Pick what to start, then describe it.`
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
 export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
-export const HOSTED_STOPPED = "This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before."
+/** The waiting card while Claude asks a question or for permission, or shows a plan to approve. */
+export const ASKS_DETAIL = 'It has a question, a permission request, or a plan for you. The app never answers for you.'
+
+// The stop card: a run whose session stopped, with nothing else on the board that says how to go on.
+export const SESSION_ENDED_TITLE = "This run's Claude session has ended"
+export const ERROR_TITLE = 'Claude stopped on an API error'
+export const INTERRUPTED_TITLE = 'Claude was interrupted'
+export const LIMIT_TITLE = 'Autopilot stopped at its limit'
+export const READ_TERMINAL = 'Open the terminal and read its last message.'
+/** What to type in a terminal that is still open. */
+export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
+/** The same, when the app can send the word itself. It names no button: the browser build has none. */
+const sendToGoOn = (word: string) => `Send \`${word}\` to go on.`
+const resumeThenSend = (word: string) => `Resume it, then send \`${word}\`.`
+const resumeThenType = (word: string) => `Resume it in the Terminal tab, then type \`${word}\`.`
+/** The pod command that goes on with a plan, in its open session or a new one. */
+const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot' : 'code'} ${plan.slug}`
+/** Resume doesn't work: a plan goes on in a new session, because pod reads its place from the docs. */
+const cannotResume = (plan: PlanModel | undefined) =>
+  `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, start a New session with \`${planCommand(plan)}\`.` : ''}`
+
+/** A run's reply when its terminal has stopped and Resume doesn't work. */
+export const hostedStopped = (plan: PlanModel | undefined): string => `This run's terminal has stopped. ${cannotResume(plan)}`
 /** The same, when Resume works: `word` is what to type once the session is back. */
-export const hostedResumable = (word: string): string => `This run's terminal has stopped. Resume it in the Terminal tab, then type \`${word}\`.`
+export const hostedResumable = (word: string): string => `This run's terminal has stopped. ${resumeThenType(word)}`
+
+/** Auto-continue is due, and half-typed text holds it. The app can't see that text go, so sending from the terminal always works. */
+export const DRAFT_HOLDS = "Auto-continue waits: there may be text in the terminal's input box. Send your reply there."
+
+/** What a send that went wrong came to, as the title of its card. */
+export const TROUBLE_TITLE: Readonly<Record<SendTrouble['outcome'], string>> = {
+  left: "The reply isn't sent yet",
+  differs: 'Claude received other text',
+  unconfirmed: 'Claude may not have received the reply',
+}
+const TROUBLE_DETAIL: Readonly<Record<SendTrouble['outcome'], (text: string) => string>> = {
+  left: (text) => `\`${text}\` is in the terminal's input box. Press Enter there to send it.`,
+  differs: (text) => `The app typed \`${text}\`, and Claude got something else. Read the terminal before you go on.`,
+  unconfirmed: (text) => `The app typed \`${text}\` and pressed Enter, and no answer came. Read the terminal before you send it again.`,
+}
+const AUTO_OFF = 'Auto-continue is off for this run.'
 
 /** The plan-complete hand-back as the card, with a report to read. */
 export const PLAN_DONE_TITLE = 'The plan is done'
@@ -195,8 +256,8 @@ function short(text: string): string {
   return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
-const ACTION_TIERS = new Set<NextStepItem['tier']>(['blocked', 'merge', 'reply', 'pending'])
-const TIER_ORDER: NextStepItem['tier'][] = ['blocked', 'merge', 'reply', 'pending', 'info']
+const ACTION_TIERS = new Set<NextStepItem['tier']>(['blocked', 'trouble', 'merge', 'reply', 'pending'])
+const TIER_ORDER: NextStepItem['tier'][] = ['blocked', 'trouble', 'merge', 'reply', 'pending', 'info']
 
 /** Tier first; inside the pending tier, a stop first, then by the entry's kind (now → decision → before → other → someday). */
 function byTier(a: NextStepItem, b: NextStepItem): number {
@@ -220,15 +281,14 @@ function entryItem(e: QueueItem, row: EntryRow, key: string, repoId: string, sto
   const answer: NextAction = { kind: 'answer', repoId, line: row.line }
   const blocked = e.type === 'BLOCKED'
   // The title is the body without its kind prefix; the page shows the kind as a dot and word, as on the rows.
-  // Only an entry that holds the run reads as a halt: the title of a gate that doesn't is its own words.
-  const title = blocked || stops ? entryTitle(row.text) : { title: short(row.text) }
+  const title = short(row.text)
   if (isAnswerable(e)) {
     // A plan's own BLOCKED says what the run says (`planState`): blocked when halted, else needs you.
-    if (blocked) return { key, tier: 'blocked', status: joined && run.state !== 'blocked' ? 'needs-you' : 'blocked', ...title, detail: BLOCKED_DETAIL, entry: row, action: answer }
-    if (!stops) return { key, tier: 'pending', status: runStatus(run), goesOn: true, ...title, detail: lifted ? AT_WORK_DETAIL : PENDING_DETAIL, entry: row, action: answer }
-    return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), ...title, detail: BLOCKED_DETAIL, entry: row, action: answer }
+    if (blocked) return { key, tier: 'blocked', status: joined && run.state !== 'blocked' ? 'needs-you' : 'blocked', title, detail: BLOCKED_DETAIL, entry: row, action: answer }
+    if (!stops) return { key, tier: 'pending', status: runStatus(run), goesOn: true, title, detail: lifted ? AT_WORK_DETAIL : PENDING_DETAIL, entry: row, action: answer }
+    return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), title, detail: BLOCKED_DETAIL, entry: row, action: answer }
   }
-  return { key, tier: 'info', status: blocked ? 'blocked' : 'idle', ...title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
+  return { key, tier: 'info', status: blocked ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
 }
 
 function prDetail(pr: WaitingPr): string {
@@ -239,33 +299,89 @@ function prDetail(pr: WaitingPr): string {
   return `The ${pr.kind} PR is reviewed and waits for you.`
 }
 
-const prItem = (pr: WaitingPr, repoId: string): NextStepItem => ({
-  key: `pr:${pr.number}`,
-  tier: 'merge',
-  status: 'needs-you',
-  title: `Merge PR #${pr.number}`,
-  detail: prDetail(pr),
-  action: { kind: 'merge', repoId, number: pr.number },
-})
+export const CHECK_FAILED = 'A check failed.'
+export const REVIEW_FAILS = 'The final review still fails.'
 
-/** One item for the whole panel, worded by its first sendable row, else its first row. A hosted run's says to type it in the terminal. */
-function replyItem(panel: ReplyPanelView): NextStepItem | undefined {
-  const row = panel.rows.find((r) => r.send !== undefined) ?? panel.rows[0]
-  if (!row) return undefined
-  if (panel.hosted) {
-    const { word, stopped, resumable } = panel.hosted
-    const detail = stopped ? (resumable ? hostedResumable(word) : HOSTED_STOPPED) : `Open the terminal and type \`${word}\`.`
-    return { key: `reply:${panel.target.run}`, tier: 'reply', status: 'needs-you', title: `Send ${word}`, detail, action: { kind: 'reply', panel } }
-  }
+const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+/** What to know before you merge PR `n`: its pending door entries, wherever they are in the queue, and a check gh says failed. */
+function prWarnings(repo: BoardRepo, n: number): string[] {
+  const doors = repo.model.queue.flatMap((e) => {
+    const door = doorNote(e)
+    return door?.pr === n ? [`One-way door: ${asSentence(door.text)}`] : []
+  })
+  const failed = repo.prs.some((p) => p.number === n && p.checks === 'fail')
+  return [...new Set(doors), ...(failed ? [CHECK_FAILED] : [])]
+}
+
+/** While pod works on past the hand-back, the final PR can still be merged, and the item says what the run says: running. */
+function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run: RunSummary): NextStepItem {
+  const fails = pr.kind === 'final' && plan !== undefined && reviewStillFails(repo, plan)
+  const warnings = [...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
-    key: `reply:${panel.target.run}`,
-    tier: 'reply',
-    status: panel.rows.some((r) => r.send !== undefined) ? 'ready' : 'needs-you',
-    title: `Send ${row.word}`,
-    detail: row.why,
-    action: { kind: 'reply', panel },
+    key: `pr:${pr.number}`,
+    tier: 'merge',
+    status: run.state === 'running' ? 'running' : 'needs-you',
+    title: `Merge PR #${pr.number}`,
+    detail: prDetail(pr),
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(fails ? { mergeSecondary: true as const } : {}),
+    action: { kind: 'merge', repoId: repo.id, number: pr.number },
   }
 }
+
+/** A door entry whose PR gh doesn't say merged or closed: that PR is what you act on, so the entry never takes the card. */
+function doorWaits(repo: BoardRepo, e: QueueItem): boolean {
+  const door = doorNote(e)
+  if (door === undefined) return false
+  const state = repo.prs.find((p) => p.number === door.pr)?.state
+  return state !== 'merged' && state !== 'closed'
+}
+
+/** What the app types for a step, as its words name it. */
+const stepText = (step: RunStep, run: string): string => {
+  const word = step.kind === 'send' ? step.send.word : step.word
+  return sendText(word, run) ?? word
+}
+
+/**
+ * One item for the whole panel, worded by its step's word, else its first row. A hosted run's with no step says to type
+ * it in the terminal.
+ */
+function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: RunStep | undefined): NextStepItem | undefined {
+  const [first] = panel.rows
+  if (!first) return undefined
+  const { run } = panel.target
+  const item = (word: string, detail: string): NextStepItem => ({
+    key: `reply:${run}`,
+    tier: 'reply',
+    status: 'needs-you',
+    title: `Send ${word}`,
+    detail,
+    action: { kind: 'reply', panel },
+    ...(step ? { step } : {}),
+  })
+  if (step) {
+    const text = stepText(step, run)
+    return item(text, step.kind === 'resume' ? `This run's terminal has stopped. ${resumeThenSend(text)}` : (panel.rows.find((r) => r.word === text) ?? first).why)
+  }
+  if (!panel.hosted) return item(first.word, first.why)
+  const { word, stopped, resumable } = panel.hosted
+  return item(word, stopped ? (resumable ? hostedResumable(word) : hostedStopped(plan)) : typeInTerminal(word))
+}
+
+/** The sends into this run's sessions that went wrong. The run's own status stays: Claude can be at work on what it received. */
+const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
+  (repo.sendTrouble ?? [])
+    .filter((t) => t.run === run.plan)
+    .map((t) => ({
+      key: `trouble:${t.marker}:${t.at}`,
+      tier: 'trouble',
+      status: runStatus(run),
+      title: TROUBLE_TITLE[t.outcome],
+      detail: `${TROUBLE_DETAIL[t.outcome](sendText(t.word, t.run) ?? t.word)} ${AUTO_OFF}`,
+      action: { kind: 'open-terminal', marker: t.marker },
+    }))
 
 /** What the run does, for a card that isn't asking you to stop anything. */
 const runStatus = (run: RunSummary): NextStatus =>
@@ -281,9 +397,52 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
   status: run.state === 'blocked' ? 'blocked' : 'needs-you',
   goesOn: true,
   title: WAITING_TITLE,
-  detail: WAITING_DETAIL,
-  action: { kind: 'open-terminal' },
+  detail: s.turn?.state === 'asks' ? ASKS_DETAIL : WAITING_DETAIL,
+  action: { kind: 'open-terminal', marker: s.marker },
 })
+
+/** The replies of a stop that your merge answered: pod hasn't gone on since. */
+const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-merged', 'final-merged', 'fix-merged'])
+
+/**
+ * The stop card of a run whose session stopped (`runTurn`) before the run finished: why it stopped, and what moves it on
+ * (`step`, else what to type). None when something else says how to go on: `held` (a BLOCKED, a plan-complete entry, or a
+ * PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
+ * normal end that none of these explains is its safety limit, because pod writes nothing at one; a session that only just
+ * came back or was cleared had no turn that could reach it. With a step, the card speaks for the step's session: the run's
+ * open session can be an older one. The key names one stop, so it raises one toast.
+ */
+function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, step: RunStep | undefined, now: number): NextStepItem | undefined {
+  if (run.plan === undefined || held) return undefined
+  const turn = runTurn(repo, run.plan, now)
+  if (turn?.state !== 'stopped') return undefined
+  if (plan ? finalMerged(repo, plan) : fixPr(repo, run.plan)?.state === 'merged') return undefined
+  const replies = runReplies(repo, run.plan, now)
+  if (replies.some((r) => MERGED_SIGNALS.has(r.signal))) return undefined
+  const autopilot = plan !== undefined && isAutopilot(plan)
+  const marker = step?.kind === 'send' ? step.send.marker : step?.marker
+  const session = repo.hosted?.find((s) => s.marker === marker) ?? turn.session
+  const last = session.turn?.state === 'ended' ? session.turn : undefined
+  const why = step ? (step.kind === 'resume' ? 'session-ended' : (last?.why ?? turn.why)) : turn.why
+  const card = (title: string, detail: string): NextStepItem => ({
+    key: `stop:${session.marker}:${session.turn?.at ?? 0}`,
+    tier: 'reply',
+    status: runStatus(run),
+    title,
+    detail: step?.kind === 'send' ? sendToGoOn(stepText(step, run.plan!)) : detail,
+    action: { kind: 'open-terminal', marker: session.marker },
+    ...(step ? { step } : {}),
+  })
+  if (why === 'session-ended') {
+    if (step) return card(SESSION_ENDED_TITLE, resumeThenSend(stepText(step, run.plan)))
+    const word = autopilot ? planCommand(plan) : (replies[0]?.reply ?? 'continue')
+    return card(SESSION_ENDED_TITLE, session.resume === 'ok' ? resumeThenType(word) : cannotResume(plan))
+  }
+  if (why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
+  if (why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
+  if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(planCommand(plan)))
+  return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
+}
 
 /**
  * A repo New session can open in (the start card and the ⋯ menu): one the app reads. A repo without `.openaflow/` gets
@@ -314,7 +473,7 @@ const runningCard = (s: HostedSession, run: RunSummary): NextStepItem => {
     status: runStatus(run),
     title: RUNNING_TITLE,
     ...(s.typeYourself && !s.prompted ? {} : { detail: started }),
-    action: { kind: 'open-terminal' },
+    action: { kind: 'open-terminal', marker: s.marker },
   }
 }
 
@@ -334,8 +493,11 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
   return { key: 'nothing', tier: 'nothing', status, title: NOTHING_TITLE, detail: empty ? emptyMessage(run, repo) : run.where, action: { kind: 'none' } }
 }
 
-/** The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. */
-export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number): NextStepItems | undefined {
+/**
+ * The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. `toggle`: the run's
+ * Auto-continue, when it is on, so a stop that half-typed text holds says so.
+ */
+export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
   const entries = waitingEntries(repo, run)
@@ -351,19 +513,35 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   const items: NextStepItem[] = entries.map((e, i) => entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run))
   // An entry that joins no plan never heads a run; a repo row, with nowhere else to show it, keeps a real stop.
   const repoRow = run.plan === undefined
-  const unjoined = new Set(entries.flatMap((e, i) => (joined.has(e.line) || (repoRow && stops[i]) ? [] : [items[i]!.key])))
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || (repoRow && stops[i])) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
-  if (run.plan !== undefined) items.push(...waitingPrs(repo, now).filter((pr) => pr.run === run.plan).map((pr) => prItem(pr, repo.id)))
-  const panel = replyPanel(run, repo, now)
-  const reply = panel && replyItem(panel)
-  if (reply) items.push(reply)
+  const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
+  items.push(...prs.map((pr) => prItem(pr, repo, plan, run)))
+  const held = prs.length > 0 || (plan !== undefined && isHalted(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line))
+  const trouble = run.plan === undefined ? [] : troubleItems(repo, run)
+  if (trouble.length > 0) {
+    // Nothing else offers a word then: a second one could follow the first into the terminal.
+    items.push(...trouble)
+  } else {
+    const step = run.plan === undefined ? undefined : runStep(repo, run.plan, now)
+    const stop = stopItem(repo, run, plan, held, step, now)
+    const panel = stop ? undefined : replyPanel(run, repo, now)
+    const reply = stop ?? (panel && replyItem(panel, plan, step))
+    if (reply) items.push(toggle?.blocked === 'draft' && autoWillSend(repo, toggle, now) ? { ...reply, detail: DRAFT_HOLDS } : reply)
+  }
   const shown = shownSession(rowSessions(repo, run.plan, now))
-  if (shown && sessionView(shown, now) === 'waiting') items.push(waitingItem(shown, run))
+  const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
+  // Any session of the run that asks, not only the shown one; and one that works leaves nothing to wait for.
+  const waits = turn?.state === 'asks' ? turn.session : turn?.state !== 'working' && shown && sessionView(shown, now) === 'waiting' ? shown : undefined
+  const waiting = waits && waitingItem(waits, run)
+  if (waiting) items.push(waiting)
   // A stable sort: list order holds within a tier, and within a kind in the pending tier.
   const sorted = items.sort(byTier)
-  const first = sorted.find((i) => !unjoined.has(i.key))
+  const head = sorted.find((i) => !offCard.has(i.key))
+  // Claude's question holds everything but a BLOCKED and a send that went wrong, so it is the card, before a PR or a note.
+  const first = waiting && waits?.turn?.state === 'asks' && head?.tier !== 'blocked' && head?.tier !== 'trouble' ? waiting : head
   // The last plan-complete entry of the plan is its hand-back.
-  const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && isPlanComplete(e, plan))
+  const handBack = plan && entries.findLastIndex((e) => joined.has(e.line) && planComplete(e)?.slug === plan.slug)
   const done = (card: NextStepItem): NextStepItems['card'] => (plan && handBack !== undefined && handBack >= 0 ? withReport(card, run, repo, plan, keys[handBack]!) : card)
   if (first && ACTION_TIERS.has(first.tier)) return { card: done(first), rest: sorted.filter((i) => i !== first) }
   const view = shown && sessionView(shown, now)
@@ -373,20 +551,6 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   return { card: done(canStart(run, repo, shown) ? startCard(run, repo) : nothingCard(run, repo)), rest: sorted }
 }
 
-const FROM_ORCHESTRATOR = /^orchestrator\b/i
-const TO_HUMAN = /(?:→|->)\s*human\s*$/i
-/** `plan <slug> complete` (the slug may be in backticks) or `Plan complete`, at the body's start. */
-const PLAN_COMPLETE = /^plan(?:\s+`?([\w.-]+)`?)?\s+complete\b/i
-
-/** An entry from the orchestrator to you that says this plan is complete, or its gate 7 halt (§10). Only pending entries reach it (`waitingEntries`). */
-function isPlanComplete(e: QueueItem, plan: PlanModel): boolean {
-  const route = e.route.trim()
-  if (!FROM_ORCHESTRATOR.test(route) || !TO_HUMAN.test(route)) return false
-  if (haltGate(e.body) === 7) return true
-  const head = PLAN_COMPLETE.exec(e.body.replace(/\*/g, '').trim())
-  return head !== null && (head[1] === undefined || head[1] === plan.slug)
-}
-
 /** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */
 function withReport(card: NextStepItem, run: RunSummary, repo: BoardRepo, plan: PlanModel, handBackKey: string): NextStepItem {
   const file = runFiles(repo.model, plan).find((f) => f.kind === 'report')
@@ -394,51 +558,3 @@ function withReport(card: NextStepItem, run: RunSummary, repo: BoardRepo, plan: 
   const report = hashFor(run, 'file', file.path)
   return card.key === handBackKey ? { ...card, title: PLAN_DONE_TITLE, detail: PLAN_DONE_DETAIL, report } : { ...card, report }
 }
-
-export type GateTitle = { title: string; link?: { text: string; href: string } }
-
-const PR_URL = /https?:\/\/\S+?\/pull\/(\d+)/
-const PR_HASH = /#(\d+)\b/
-
-/** The entry's PR: from a pull URL (number and link), else `#N` (number only). */
-function entryPr(body: string): { number: number; href?: string } | undefined {
-  const url = PR_URL.exec(body)
-  if (url) return { number: Number(url[1]), href: url[0] }
-  const hash = PR_HASH.exec(body)
-  return hash ? { number: Number(hash[1]) } : undefined
-}
-
-/**
- * An autopilot halt (an entry that starts with its gate, the model's `haltGate`) as one plain sentence,
- * with its PR as a link when the entry gives a pull URL. Undefined when it isn't a halt, or gate 3 or 6
- * names no PR: the card then shows the entry's own text.
- */
-export function gateTitle(body: string): GateTitle | undefined {
-  const gate = haltGate(body)
-  if (gate === undefined) return undefined
-  const fixed: Record<number, string> = {
-    1: 'Autopilot stopped: a slice is blocked',
-    2: 'Autopilot stopped: the final review still fails',
-    4: 'Autopilot stopped: the wave check failed',
-    5: 'Autopilot stopped: it hit a safety limit',
-    7: 'Plan complete: review and merge the staging PR',
-  }
-  const plain = fixed[gate]
-  if (plain !== undefined) return { title: plain }
-  const pr = entryPr(body)
-  if (!pr) return undefined
-  const text = `PR #${pr.number}`
-  const link = pr.href === undefined ? {} : { link: { text, href: pr.href } }
-  if (gate === 6) return { title: `Autopilot held ${text} for you to merge`, ...link }
-  // Gate 3: the wave's PR or the final PR, when the entry says which.
-  const kind = /\bfinal\b/i.test(body) ? 'final ' : /\bwave\b/i.test(body) ? 'wave ' : ''
-  return { title: `Autopilot stopped: ${kind}${text} couldn't merge`, ...link }
-}
-
-/** The card's title for an entry: the halt's sentence, else the body cut to one line. */
-function entryTitle(body: string): Pick<NextStepItem, 'title' | 'titleLink'> {
-  const gate = gateTitle(body)
-  if (!gate) return { title: short(body) }
-  return gate.link ? { title: gate.title, titleLink: gate.link } : { title: gate.title }
-}
-

@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import { applyPlan, createRunWrapper, resolveProgram, scopeProbe, wrapStart, type ScopeProbe, type WrapperPlan } from './run-wrapper.ts'
+import { applyPlan, createRunWrapper, resolveProgram, scopeProbe, type ScopeProbe, type WrapperPlan } from './run-wrapper.ts'
 import { UUID_V4 } from './session-command.ts'
 
 // In a hook, not in the test: a test that times out never reaches its own `finally`.
@@ -188,7 +188,7 @@ describe.skipIf(WIN)('probe once', () => {
 })
 
 describe.runIf(process.platform === 'linux')('real scope', () => {
-  test('a wrapped program runs in its unit, and the stop ends it', async (ctx) => {
+  test('a started program and its child run in the unit of the run, and the stop ends both', async (ctx) => {
     const lines: string[] = []
     const probe = await scopeProbe({ env: process.env, platform: 'linux', log: (l) => lines.push(l) })()
     if (!probe.on) {
@@ -198,30 +198,43 @@ describe.runIf(process.platform === 'linux')('real scope', () => {
     }
     const marker = randomUUID()
     const unit = `openaflow-run-${marker}.scope`
-    const sleep = sys('sleep')
-    const w = wrapStart({ program: sleep, args: ['60'] }, marker, probe)
-    const child = spawn(w.program, w.args, { stdio: 'ignore', windowsHide: true })
+    // The start as a session start makes it, with the default settings.
+    const plan = await createRunWrapper({ platform: 'linux', log: (l) => lines.push(l) }).plan({}, probe, process.env)
+    expect(plan).not.toHaveProperty('error')
+    const shell = sys('sh')
+    // The shell prints its child's pid, then waits for it.
+    const w = applyPlan(plan as WrapperPlan, { program: shell, args: ['-c', `${sys('sleep')} 60 & echo $!; wait`] }, marker)
+    const child = spawn(w.program, w.args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    let printed = ''
+    child.stdout.on('data', (d) => (printed += d))
+    const cgroupOf = (p: number) => (existsSync(`/proc/${p}/cgroup`) ? readFileSync(`/proc/${p}/cgroup`, 'utf8') : '')
     const exited = new Promise<NodeJS.Signals | number | null>((resolve) => child.on('exit', (code, signal) => resolve(signal ?? code)))
     try {
       const pid = child.pid!
-      let cgroup = ''
-      for (let i = 0; i < 50 && !cgroup.includes(unit); i++) {
-        await new Promise((r) => setTimeout(r, 100))
-        cgroup = existsSync(`/proc/${pid}/cgroup`) ? readFileSync(`/proc/${pid}/cgroup`, 'utf8') : ''
-      }
-      expect(cgroup).toContain(`/${unit}`)
-      expect(readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0]).toBe(sleep)
+      for (let i = 0; i < 50 && !(printed.includes('\n') && cgroupOf(pid).includes(unit)); i++) await new Promise((r) => setTimeout(r, 100))
+      const grandchild = Number(printed)
+      expect(cgroupOf(pid)).toContain(`/${unit}`)
+      expect(readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0]).toBe(shell)
+      expect(grandchild).toBeGreaterThan(1)
+      expect(cgroupOf(grandchild)).toContain(`/${unit}`)
       const active = spawnSync(probe.systemctl, ['--user', 'is-active', unit], { encoding: 'utf8', windowsHide: true }).stdout.trim()
       expect(active).toBe('active')
 
       const stop = spawnSync(w.stop![0]!, w.stop!.slice(1), { encoding: 'utf8', timeout: 6000, windowsHide: true })
       expect(stop.status).toBe(0)
-      expect(await exited).toBe('SIGTERM')
+      // Bounded: a test that times out never reaches its `finally`, so the unit would stay.
+      const running = new Promise<'still running'>((r) => setTimeout(() => r('still running'), 5000))
+      expect(await Promise.race([exited, running])).toBe('SIGTERM')
+      for (let i = 0; i < 50 && alive(grandchild); i++) await new Promise((r) => setTimeout(r, 100))
+      expect(alive(grandchild)).toBe(false)
       const after = spawnSync(probe.systemctl, ['--user', 'is-active', unit], { encoding: 'utf8', windowsHide: true }).stdout.trim()
       expect(after).not.toBe('active')
     } finally {
       spawnSync(probe.systemctl, ['--user', 'stop', unit], { timeout: 6000, windowsHide: true })
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      // A failed run can leave the grandchild outside the unit.
+      const left = Number(printed)
+      if (left > 1 && alive(left)) process.kill(left, 'SIGKILL')
     }
   })
 })
@@ -312,8 +325,12 @@ describe.skipIf(WIN)('settings at a start', () => {
         }
       }
     }
-    // The default with the probe on matches the scope probe's own wrapper.
-    expect(applyPlan((await w.plan({}, ON, t.env)) as WrapperPlan, CMD, MARKER)).toEqual(wrapStart(CMD, MARKER, ON))
+    // The default with the probe on: the whole start, with the probe's own tools.
+    expect(applyPlan((await w.plan({}, ON, t.env)) as WrapperPlan, CMD, MARKER)).toEqual({
+      program: '/usr/bin/systemd-run',
+      args: ['--user', '--scope', '--quiet', `--unit=openaflow-run-${MARKER}.scope`, CMD.program, ...CMD.args],
+      stop: ['/usr/bin/systemctl', '--user', 'stop', `openaflow-run-${MARKER}.scope`],
+    })
 
     // Windows and macOS defaults; Windows ignores stored texts.
     const win = wrapper({ platform: 'win32' }).w

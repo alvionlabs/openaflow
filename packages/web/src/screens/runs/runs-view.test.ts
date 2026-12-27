@@ -240,9 +240,8 @@ describe('empty messages', () => {
     expect(emptyMessage(run({ state: 'error', where: 'repo folder not found' }), r)).toBe(
       "Can't read this repo: repo folder not found. Check that the folder still exists.",
     )
-    expect(emptyMessage(run({ state: 'idle', where: 'no active plan' }), r)).toBe(
-      'No active plan in this repo. A plan shows here once pod starts one.',
-    )
+    // It says why a run you know of isn't there.
+    expect(emptyMessage(run({ state: 'idle', where: 'no active plan' }), r)).toMatch(/OpenAFlow.*another terminal/)
     expect(emptyMessage(run({ state: 'running', plan: 'p' }), r)).toBe("Can't find plan p in this repo's pod docs.")
   })
 })

@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -107,7 +108,62 @@ describe('the window on the screen', () => {
   })
 })
 
+// The app's own debug and DevTools ports are "any free port" to the OS. The harness picks the server's port before the
+// app starts, so a port that the OS can hand out may be taken when the server asks for it, and then no window comes.
+test("the server's port is one that the OS gives to nobody else", async () => {
+  const os = process.platform === 'linux' ? fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/).map(Number) : [49_152, 65_535]
+  await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)
+  const port = Number((launch.mock.calls[0]![0] as { env: Record<string, string> }).env.OPENAFLOW_API_PORT)
+  expect(port).toBeGreaterThan(1_023)
+  expect(port < os[0]! || port > os[1]!, `${port} is in ${os.join('-')}`).toBe(true)
+})
+
 describe('a failed launch', () => {
+  test("shows why: the app's log, main's stderr, and its windows", async () => {
+    const dir = mkdtempSync(join(base, 'openaflow-harness-'))
+    const stderr = new EventEmitter()
+    launch.mockResolvedValue({
+      process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn(), stderr }),
+      close: () => Promise.resolve(),
+      evaluate: async (read: (electron?: unknown) => unknown) => (read.length === 0 ? 2 ** 30 : read({ BrowserWindow: { getAllWindows: () => [{ isVisible: () => false }] } })),
+      firstWindow: async () => {
+        fs.writeFileSync(join(dir, 'shell', 'desktop.log'), 'openaflow: the server is out of luck\n')
+        stderr.emit('data', 'no X display today\n')
+        throw new Error('Timeout: no window')
+      },
+    })
+    const failed = await launchHarness({ dir }).catch((err: Error) => err.message)
+    expect(failed).toMatch(/^Timeout: no window\n/)
+    expect(failed).toContain('the server is out of luck')
+    expect(failed).toContain('no X display today')
+    expect(failed).toContain('1 window, 0 visible')
+
+    // A log that can't be read: the launch's own error still shows, and the app still closes.
+    const other = mkdtempSync(join(base, 'openaflow-harness-'))
+    const close = vi.fn(() => Promise.resolve())
+    const app = {
+      process: () => ({ exitCode: 0, signalCode: null, kill: vi.fn(), stderr: null }),
+      close,
+      evaluate: async (read: (electron?: unknown) => unknown) => (read.length === 0 ? 2 ** 30 : read({ BrowserWindow: { getAllWindows: () => [] } })),
+      firstWindow: async () => {
+        mkdirSync(join(other, 'shell', 'desktop.log'))
+        throw new Error('Timeout: no window')
+      },
+    }
+    launch.mockResolvedValue(app)
+    const unread = await launchHarness({ dir: other }).catch((err: Error) => err.message)
+    expect(close).toHaveBeenCalledOnce()
+    expect(unread).toMatch(/^Timeout: no window\nmain has 0 windows, 0 visible\ndesktop\.log: could not be read: /)
+
+    // An error that takes no details: the same.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const frozen = Object.freeze(new Error('Timeout: frozen'))
+    launch.mockResolvedValue({ ...app, firstWindow: () => Promise.reject(frozen) })
+    await expect(launchHarness({ dir: other })).rejects.toBe(frozen)
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('no details of a failed launch'))
+  })
+
   test('leaves no harness folder and shows the launch error', async () => {
     await expect(launchHarness()).rejects.toThrow(LAUNCH_ERROR)
     expect(launch).toHaveBeenCalledOnce()

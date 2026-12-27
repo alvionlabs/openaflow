@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { buildRepoModel, hashFor, listRuns, nextStepItems, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
+import { buildRepoModel, hashFor, listRuns, nextStepItems, type AgentRun, type AutoToggleView, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus } from '@openaflow/model'
+import { loadFixture, withAppSession, withAppRuns } from '@openaflow/model/testing'
 import { attentionItems } from './attention.ts'
 
 // Boards from the chess-web fixture: plan sparring-ladder, on wave 3 of sprint ladder (T1 pending).
@@ -50,13 +50,16 @@ const engineer = (over: Partial<AgentRun> = {}): AgentRun => ({
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const boardOf = (repos: BoardRepo[], extra: Partial<Board> = {}): Board => ({ generatedAt: NOW, gh: 'ok', repos, ...extra })
 const items = (...repos: BoardRepo[]) => attentionItems(boardOf(repos), NOW)
 const ids = (...repos: BoardRepo[]) => items(...repos).map((i) => i.id)
+/** The repo with its run's own session, whose last turn ended: Auto-continue can send into it. */
+const stopped = (repo: BoardRepo, run = PLAN, over: Partial<HostedSession> = {}): BoardRepo =>
+  withAppSession({ ...repo, hosted: undefined }, run, { turn: { state: 'ended', why: 'done', at: NOW - 20 * MIN }, ...over })
 /** Wave PR #78 merged, with a session: pod waits for a `continue` the board can send. */
-const sendable = () => chess([manual, pushed(78), onlyQueue()], { prs: [gh(78, 'merged')], agents: [engineer()] })
+const sendable = () => stopped(chess([manual, pushed(78), onlyQueue()], { prs: [gh(78, 'merged')], agents: [engineer()] }))
 
 const FIX = 'fix-scroll'
 const fixClaim: Claim = { portBase: 3100, repoPath: '/c', plan: FIX }
@@ -72,6 +75,15 @@ describe('attention items', () => {
     expect(ids(chess([manual, onlyQueue(PENDING, TO_ORCHESTRATOR)]))).toEqual([])
     // Beside a BLOCKED → human, they still don't count.
     expect(ids(chess([manual, onlyQueue(PENDING, BLOCKED, TO_ORCHESTRATOR)]))).toEqual([`chess\nentry:${BLOCKED}`])
+  })
+
+  test('a hidden run is silent', () => {
+    // A plan and a one-off run from another terminal, each with a stop.
+    const taskStop = entry('BLOCKED', 'reviewer → human', `slice: ${FIX}`, 'Pick a scroll speed.')
+    const hidden: BoardRepo = { ...chess([manual, onlyQueue(BLOCKED, taskStop)], { claims: [fixClaim], agents: [engineer(), fixEngineer] }), hosted: [] }
+    expect(ids(hidden)).toEqual([])
+    expect(ids(withAppSession(hidden, PLAN))).toEqual([`chess\nentry:${BLOCKED}`])
+    expect(ids(withAppSession(hidden, FIX))).toEqual([`chess\nentry:${taskStop}`])
   })
 
   test('items come from the card and the rest', () => {
@@ -111,24 +123,41 @@ describe('attention items', () => {
     expect(attentionItems(board, NOW)).toMatchObject([{ id: `chess\nentry:${UNJOINED}`, hash: hashFor(runs[0]!) }])
   })
 
-  test('auto-continue needs no human', () => {
-    const on = { autoContinue: [{ repoId: 'chess', run: PLAN }] }
-    expect(attentionItems(boardOf([sendable()], on), NOW)).toEqual([])
-    // Off, or on for another repo or run: it waits for you.
-    expect(attentionItems(boardOf([sendable()], { autoContinue: [] }), NOW).map((i) => i.id)).toEqual(['chess\nwave-merged:78'])
-    expect(attentionItems(boardOf([sendable()], { autoContinue: [{ repoId: 'other', run: PLAN }] }), NOW)).toHaveLength(1)
-    expect(attentionItems(boardOf([sendable()], { autoContinue: [{ repoId: 'chess', run: 'other' }] }), NOW)).toHaveLength(1)
-
-    // A toggled run with no session can't send by itself, so it waits for you too.
-    const noSession = chess([manual, pushed(78), onlyQueue()], { prs: [gh(78, 'merged')] })
-    expect(attentionItems(boardOf([noSession], on), NOW)).toHaveLength(1)
-
-    // A go reply is never sent for you: a plan with no sprint started waits for it, toggled or not.
+  test('what Auto-continue leaves to you', () => {
+    const idsOf = (repo: BoardRepo, toggle: Partial<AutoToggleView> = {}, run = PLAN) =>
+      attentionItems(boardOf([repo], { autoContinue: [{ repoId: 'chess', run, ...toggle }] }), NOW).map((i) => i.id)
+    const merged = 'chess\nwave-merged:78'
+    // It sends this one by itself. Off, or on for another repo or run: it waits for you.
+    expect(idsOf(sendable())).toEqual([])
+    expect(attentionItems(boardOf([sendable()], { autoContinue: [] }), NOW).map((i) => i.id)).toEqual([merged])
+    expect(idsOf(sendable(), { repoId: 'other' })).toEqual([merged])
+    expect(idsOf(sendable(), {}, 'other')).toEqual([merged])
+    // Half-typed text holds it, or no server sends for it: the same stop, so it never raises a second toast.
+    for (const blocked of ['draft', 'no sender'] as const) expect(idsOf(sendable(), { blocked })).toEqual([merged])
+    // It already sent for this stop, and it sends a set of answers once: the run waits again, so you hear of it.
+    expect(idsOf(sendable(), { lastKey: 'wave-merged:78' })).toEqual([merged])
+    const answered = stopped(chess([manual, onlyQueue(`${PENDING} **Answer (human):** 4`)]))
+    const [id] = ids(answered)
+    expect(id).toMatch(/^chess\nanswered:/)
+    expect(idsOf(answered)).toEqual([])
+    expect(idsOf(answered, { answeredKeys: [id!.slice('chess\n'.length)] })).toEqual([id])
+    // A closed session, one that only just came back, an error, and the safety limit are yours.
+    expect(idsOf(stopped(sendable(), PLAN, { state: 'ended', resume: 'ok' }))).toEqual([merged])
+    expect(idsOf(stopped(sendable(), PLAN, { turn: { state: 'ended', why: 'done', at: NOW - 20 * MIN, atStart: 'resume' } }))).toEqual([merged])
+    expect(idsOf(stopped(chess([manual, onlyQueue()]), PLAN, { turn: { state: 'ended', why: 'error', at: NOW - 20 * MIN } }))).toHaveLength(1)
+    expect(idsOf(stopped(chess([onlyQueue()])))).toHaveLength(1)
+    // No session of the app: nothing it could send into.
+    expect(idsOf(chess([manual, pushed(78), onlyQueue()], { prs: [gh(78, 'merged')], agents: [engineer()] }))).toEqual([merged])
+    // A go is never sent for you.
     const fresh = chess([manual, onlyQueue(), (f) => {
       f['pod-docs/plans/fresh.md'] = ['# Plan: Fresh', '', '_Slug: fresh · Status: active_', '', '## Sprints', '', '| Sprint | Slug | Status |', '|---|---|---|', '| 1 | one | planned |', ''].join('\n')
     }], { claims: [{ portBase: 3100, repoPath: '/c', plan: 'fresh' }], agents: [engineer({ id: 'g1', plan: 'fresh', sprint: undefined, slice: undefined })] })
-    const toggled = attentionItems(boardOf([fresh], { autoContinue: [{ repoId: 'chess', run: 'fresh' }] }), NOW)
-    expect(toggled.map((i) => i.id)).toContain('chess\nnot-started:fresh')
+    expect(idsOf(stopped(fresh, 'fresh'), {}, 'fresh')).toContain('chess\nnot-started:fresh')
+    // A send that went wrong: one toast, in place of the stop's own.
+    const at = NOW - MIN
+    const wrong = { ...sendable(), sendTrouble: [{ run: PLAN, marker: `mark-${PLAN}`, at, word: 'continue' as const, outcome: 'left' as const }] }
+    for (const toggle of [{}, { blocked: 'draft' as const }]) expect(idsOf(wrong, toggle)).toEqual([`chess\ntrouble:mark-${PLAN}:${at}`])
+    expect(items(wrong)).toMatchObject([{ tier: 'reply', title: "The reply isn't sent yet" }])
   })
 
   test('a click names the run', () => {
@@ -155,7 +184,7 @@ describe('attention items', () => {
 
   test('on a toggled fix run, only a merge the board will send for stays quiet', () => {
     const repoAt = (mergedAt: number | undefined) =>
-      chess([onlyQueue()], { claims: [fixClaim], agents: [fixEngineer, fixReviewer], prs: [gh(36, 'merged', { branch: FIX, ...(mergedAt === undefined ? {} : { mergedAt }) })] })
+      stopped(chess([onlyQueue()], { claims: [fixClaim], agents: [fixEngineer, fixReviewer], prs: [gh(36, 'merged', { branch: FIX, ...(mergedAt === undefined ? {} : { mergedAt }) })] }), FIX)
     const on = { autoContinue: [{ repoId: 'chess', run: FIX }] }
     const idsOf = (mergedAt: number | undefined) => attentionItems(boardOf([repoAt(mergedAt)], on), NOW).map((i) => i.id)
     // Auto-continue sends this one by itself.
@@ -183,7 +212,7 @@ describe('attention items', () => {
     const claims = [{ ...fixClaim, plan: TASK }]
     const agents = [{ ...fixEngineer, branch: TASK }, { ...fixReviewer, kind: 'task', branch: TASK }]
     const repoWith = (state: PrStatus['state'], mergedAt?: number) =>
-      chess([onlyQueue()], { claims, agents, prs: [gh(36, state, { branch: TASK, ...(mergedAt === undefined ? {} : { mergedAt }) })] })
+      stopped(chess([onlyQueue()], { claims, agents, prs: [gh(36, state, { branch: TASK, ...(mergedAt === undefined ? {} : { mergedAt }) })] }), TASK)
     // Open and reviewed: you merge.
     expect(items(repoWith('open'))).toMatchObject([{ id: 'chess\npr:36', hash: `#/chess/${TASK}`, run: 'Scroll' }])
     // Merged: Send continue, however old the merge, until a toggle sends it.
@@ -194,38 +223,6 @@ describe('attention items', () => {
     expect(attentionItems(boardOf([repoWith('merged', NOW - 45 * MIN)], on('fix-merged:36')), NOW)).toEqual([])
   })
 
-  test('a plan run reads its sent key as it always did: with no session to send to, it waits for you', () => {
-    const noSession = chess([manual, pushed(78), onlyQueue()], { prs: [gh(78, 'merged')] })
-    const on = { autoContinue: [{ repoId: 'chess', run: PLAN, lastKey: 'wave-merged:78' }] }
-    expect(attentionItems(boardOf([noSession], on), NOW).map((i) => i.id)).toEqual(['chess\nwave-merged:78'])
-    // With a session it stays quiet, whatever the key.
-    expect(attentionItems(boardOf([sendable()], on), NOW)).toEqual([])
-  })
-
-  test('a plan run whose send of this key failed raises the item, with a session too', () => {
-    const failed = (lastKey: string) => attentionItems(boardOf([sendable()], { autoContinue: [{ repoId: 'chess', run: PLAN, lastKey, lastFailed: true }] }), NOW).map((i) => i.id)
-    expect(failed('wave-merged:78')).toEqual(['chess\nfailed:wave-merged:78'])
-    // A mark on another key is an older stop: the board sends this one by itself.
-    expect(failed('wave-merged:77')).toEqual([])
-  })
-
-  describe('a failed send on a toggled fix run', () => {
-    const repoAt = chess([onlyQueue()], { claims: [fixClaim], agents: [fixEngineer, fixReviewer], prs: [gh(36, 'merged', { branch: FIX, mergedAt: NOW - 5 * MIN })] })
-    const actions = [{ at: NOW - MIN, action: 'resume', repoId: 'chess', repo: 'chess', target: `${FIX} · continue`, result: 'failed', reply: 'continue', auto: true }] as const
-    const idsWith = (toggle: { lastKey: string; lastFailed?: true }) =>
-      attentionItems(boardOf([repoAt], { autoContinue: [{ repoId: 'chess', run: FIX, ...toggle }], actions: [...actions] }), NOW).map((i) => i.id)
-
-    test('raises the item when the send for this key failed', () => {
-      // Its own id, so it sends a toast even when the stop already did.
-      expect(idsWith({ lastKey: 'fix-merged:36', lastFailed: true })).toEqual(['chess\nfailed:fix-merged:36'])
-    })
-
-    test('stays quiet when the send for this key started, whatever the action log says', () => {
-      // PR #88's fix matched the log's failure by run, so a key that started still toasted `Send continue`.
-      expect(idsWith({ lastKey: 'fix-merged:36' })).toEqual([])
-    })
-  })
-
   test('a bad repo is quiet', () => {
     const good = chess([manual, onlyQueue(BLOCKED)], { id: 'good', path: '/g' })
     const error = chess([manual, onlyQueue(BLOCKED)], { error: 'cannot read repo' })
@@ -234,6 +231,23 @@ describe('attention items', () => {
     const unsupported = chess([manual, onlyQueue(BLOCKED)], { id: 'old', path: '/o' })
     unsupported.model = { ...unsupported.model, docs: { ...unsupported.model.docs, supported: false } }
     expect(ids(unsupported, good)).toEqual([`good\nentry:${BLOCKED}`])
+  })
+
+  test('a session stop raises one toast', () => {
+    const at = NOW - 5 * MIN
+    const run = (over: Partial<HostedSession>) => withAppSession({ ...chess([onlyQueue(PENDING)]), hosted: undefined }, PLAN, over)
+    const stop = run({ turn: { state: 'ended', why: 'done', at } })
+    const first = items(stop)
+    expect(first).toMatchObject([{ tier: 'reply', title: 'Autopilot stopped at its limit' }])
+    // A refresh, a later Board, and the user closing that terminal are the same stop.
+    expect(attentionItems(boardOf([stop]), NOW + 30 * MIN)).toEqual(first)
+    expect(ids(run({ state: 'ended', turn: { state: 'ended', why: 'done', at } }))).toEqual([first[0]!.id])
+    // A new stop, and a session that closed in the middle of the next turn, each raise their own.
+    const later = [run({ turn: { state: 'ended', why: 'error', at: at + MIN } }), run({ state: 'ended', turn: { state: 'working', at: at + 2 * MIN } })].flatMap((r) => ids(r))
+    expect(new Set([first[0]!.id, ...later]).size).toBe(3)
+    // At work, or asking: silent.
+    expect(items(run({ turn: { state: 'working', at } }))).toEqual([])
+    expect(items(run({ turn: { state: 'asks', at } }))).toEqual([])
   })
 
   test('the words come from the existing rules', () => {

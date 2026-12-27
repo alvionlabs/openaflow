@@ -17,12 +17,13 @@ flowchart LR
 ```
 
 - **Host** (`packages/pty-host`): a second `utilityProcess` with `node-pty@1.2.0-beta.18` (pinned) and a headless xterm per session. `started` waits for the pid (about 1 s on Windows). It beats every 5 s. Scrollback comes from the start spec (default 5,000).
-- **Window port** (`terminal-port*.ts`): only the app window's main frame gets one. It may only `beat`, `attach`, `detach`, `input`, `resize`, `ack`. A message type of main's own answers `not allowed`, and any other `bad message`. `attach` sends one `replay`, then live `data`, so a window sends `resize` first.
+- **Window port** (`terminal-port*.ts`): only the app window's main frame gets one. It may only `beat`, `attach`, `detach`, `input`, `resize`, `ack`; it can't ask for a send. A message type of main's own answers `not allowed`, and any other `bad message`. `attach` sends one `replay`, then live `data`, so a window sends `resize` first.
 - **Flow control** (`session.ts`): a port over 100,000 unacked characters pauses the pty; it resumes once every port is under 5,000. The page beats on its port every 5 s (`PAGE_BEAT_MS`, defined once in model's `intervals.ts`; `protocol.ts` re-exports it). A port silent for 150 s (`DEAD_PORT_MS`), beats included, is dead: it counts toward neither rule until it speaks again, from 0.
 - **Starter** (`pty-host-starter.ts`): forks the host after the server is ready, watches the beat (`unresponsive` at 11 s), and restarts a dead host up to 5 times. After that it is `failed`.
 - **Saved screens**: the host writes each screen to `<config>/screens/<marker>.txt` every 10 s, at exit, and at quit (0600).
 - **Ending sessions** (`session-ender.ts`, `quit-sequence.ts`, `windows-jobs.ts`): a quit asks first. A yes flushes screens, runs the record's stop command, then SIGHUP, SIGTERM, SIGKILL on the pty group, its descendants, and anything with the run marker in its env. Windows uses a Job Object helper.
-- **Hooks plugin** (`packages/hooks-plugin`): `record.sh` (POSIX `sh`) appends each hook event to `<config>/hooks/<marker>.jsonl`, folder 0700, file 0600.
+- **Hooks plugin** (`packages/hooks-plugin`): `record.sh` (POSIX `sh`) appends each hook event to `<config>/hooks/<marker>.jsonl`, folder 0700, file 0600. It also records `StopFailure` (an API error) and `Interrupt` (Claude Code 2.1.335 or later).
+- **App input** (`session.ts`, `typing-log.ts`): the server asks, through main, for `keys`, `type`, `enter`, `release`. `type` takes only the three send texts, refuses if you typed since `keys`, and holds your input 3 s at most. The host logs the time and kind of each key, in memory, never the text ([resume.md](resume.md)).
 - **Start command** (`session-command.ts`): `claude --session-id <id> --plugin-dir <dir> "/pod:<skill> <text>"`. No print, permission, or model flag. A set-up repo also gets its workflow's flags ([hosted-sessions.md](hosted-sessions.md)).
 
 **Worked example.** You pick Plan and type "add tags". The server saves a `starting` record and sends `start` with the argv. Main asks the host, which spawns `claude` in the repo and answers `started` with its pid. The tab attaches and replays. The `SessionStart` hook line marks the record hooked. Kill the host: the record reads `stopped · terminals restarted`, and Resume runs `claude --resume`.
@@ -31,7 +32,7 @@ flowchart LR
 
 - **Own process, not the main process:** a server crash or reload never ends a session, and a node-pty crash never takes the board down. Terminal bytes skip main.
 - **node-pty upstream, pinned** ([decision](../decisions.md#2026-11-13--keep-node-pty-after-the-windows-test-human-decision)): VS Code's terminal runs on it. Turned down: forks with prebuilds and `zigpty`; `@lydell/node-pty` is the fallback.
-- **No automatic input** ([decision](../decisions.md#2026-11-13--the-terminal-host-is-three-plans-in-a-row-human-decision)): the skill goes in the start argument; nothing is written into a running session. Turned down: writing the command into the pty.
+- **One narrow automatic input** (run-from-board, replaces "no automatic input"): only the send path types, only three texts, one Enter ([automatic-input.md](../research/automatic-input.md)). The start skill still goes in the start argument.
 - **Quit asks, then ends the tree:** a session's dev servers would otherwise outlive the app. Turned down: leaving them running.
 - **Linux as an AppImage:** no root, updatable in place. Turned down: `.deb`, `.rpm`, Flatpak.
 
@@ -45,7 +46,7 @@ flowchart LR
 - On Windows a program's children can start before the job assign (0.4-1.4 s); the helper adds them later. The helper's C# travels encoded; keep its command line under 24,000 characters.
 - `pnpm test:electron <name>` matches by substring: `real-terminal` also runs `real-terminal-tab`.
 - A window hidden to the tray runs its timers once a minute after about 1 minute hidden, so its beats come 60 s apart. `DEAD_PORT_MS` must stay over two of those gaps, or a live hidden window loses flow control.
-- Not in CI: `real-exit`, `real-layout`, `real-token` (run them by hand), and every real-`claude` proof. The Windows hand checks are in the queue.
+- Not in CI: `real-layout` (run it by hand), and every real-`claude` proof. The Windows hand checks are in the queue.
 
 ## History
 
@@ -70,3 +71,4 @@ flowchart LR
 - 2026-12-06 · task pty-page-beat · the page beats on its port every 5 s, and a port silent for 150 s is dead at any count, so a dead window no longer keeps a paused session paused. Replaces the 30 s stale rule over 100,000. The 150 s comes from beats measured 60 s apart in a hidden window (Windows, Electron 45).
 - 2026-12-13 · task page-beat-once · `PAGE_BEAT_MS` is defined once, in model's `intervals.ts`: pty-host's `protocol.ts` re-exports it, with model as a devDependency and pty-host → model in `ALLOWED`. `test/one-page-beat.test.ts` fails on a second binding of the name in any package (a declaration in a list, a destructured name, a function, a class, an enum, a parameter, or an alias); the desktop equality test is gone. Model's `"sideEffects": false` lets esbuild drop all model code it doesn't use, so `pty-host.cjs` stays byte-identical to the build before.
 - 2026-12-23 · task fewer-desktop-tests · changed: with `OPENAFLOW_PACKAGED_APP`, `real-resume` runs one test, `resume args`. The other tests repeat the unpackaged run.
+- 2026-12-26 · run-from-board · the host types the app's word with your keys held, logs key kinds, and records errors and interrupts · [report](../reports/run-from-board.html)

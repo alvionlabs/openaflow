@@ -14,8 +14,10 @@ let from: string
 let to: string
 let logs: string[]
 let errors: string[]
-/** `alive`: only this test's own process runs, so `DEAD_PID` reads as gone. */
-const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l), alive: (pid: number) => pid === process.pid })
+/** The live server on the old folder, if any. How a folder tells is folder-mark.test.ts's. */
+let user: number | undefined
+const inUseBy = (dir: string) => (dir === from ? user : undefined)
+const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l), inUseBy })
 
 /** Every file under `dir`, as forward-slash paths relative to it, sorted. */
 const filesIn = async (dir: string): Promise<string[]> =>
@@ -33,7 +35,10 @@ const OLD_FILES: Record<string, string> = {
   'resume-logs/one.log': 'stderr one\n',
   'resume-logs/deep/two.log': 'stderr two\n',
   'auto-continue-owner.json': `{"pid":${DEAD_PID}}\n`,
+  // A server that crashed there left its mark.
+  [`servers/${DEAD_PID}-1-a`]: '',
 }
+const COPIED = Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json' && !n.startsWith('servers/')).sort()
 
 const writeOld = async () => {
   for (const [name, text] of Object.entries(OLD_FILES)) {
@@ -48,6 +53,7 @@ beforeEach(() => {
   to = join(root, 'openaflow-server')
   logs = []
   errors = []
+  user = undefined
 })
 
 afterEach(async () => {
@@ -57,12 +63,11 @@ afterEach(async () => {
 })
 
 describe('moveOldConfig', () => {
-  test('copies every file but the owner file, and leaves the old folder as it was', async () => {
+  test('copies every file but the owner file and the marks, and leaves the old folder as it was', async () => {
     await writeOld()
     expect(await moveOldConfig({ from, to, ...io() })).toBe('copied')
-    const want = Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json').sort()
-    expect(await filesIn(to)).toEqual(want)
-    for (const name of want) expect(await readFile(join(to, name), 'utf8')).toBe(OLD_FILES[name])
+    expect(await filesIn(to)).toEqual(COPIED)
+    for (const name of COPIED) expect(await readFile(join(to, name), 'utf8')).toBe(OLD_FILES[name])
     expect(await filesIn(from)).toEqual(Object.keys(OLD_FILES).sort())
   })
 
@@ -105,19 +110,13 @@ describe('moveOldConfig', () => {
 
   test('an old folder a live server holds is not copied: the start runs there, and one line says so', async () => {
     await writeOld()
-    await writeFile(join(from, 'auto-continue-owner.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }))
+    user = 4242
     expect(await moveOldConfig({ from, to, ...io() })).toBe('in-use')
     expect(existsSync(to)).toBe(false)
     expect(await readdir(root)).toEqual(['pod-board'])
     expect(logs).toHaveLength(1)
     expect(logs[0]).toContain(from)
-    expect(logs[0]).toContain(String(process.pid))
-  })
-
-  test('an owner file with no usable pid does not hold the old folder', async () => {
-    await writeOld()
-    await writeFile(join(from, 'auto-continue-owner.json'), 'not json')
-    expect(await moveOldConfig({ from, to, ...io() })).toBe('copied')
+    expect(logs[0]).toContain('4242')
   })
 
   test('an old path that is a file, not a folder, copies nothing', async () => {
@@ -185,7 +184,7 @@ describe('moveOldConfig', () => {
     const { fn, calls } = failing((s) => s === bad, 'EPERM')
     expect(await moveOldConfig({ from, to, copyFile: fn, retry: fast, ...io() })).toBe('copied')
     expect(calls.get(bad)).toBe(1)
-    const want = Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json' && n !== 'resume-logs/one.log').sort()
+    const want = COPIED.filter((n) => n !== 'resume-logs/one.log')
     expect(await filesIn(to)).toEqual(want)
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain(bad)
@@ -242,7 +241,7 @@ describe('moveOldConfig', () => {
     await writeOld()
     const { fn } = failingUtimes((p) => partFile(p, 'config.json') || partFile(p, 'two.log'), 'ENOTSUP')
     expect(await moveOldConfig({ from, to, utimes: fn, platform: 'darwin', ...io() })).toBe('copied')
-    expect(await filesIn(to)).toEqual(Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json').sort())
+    expect(await filesIn(to)).toEqual(COPIED)
     expect(errors).toHaveLength(2)
     expect(errors.some((e) => e.includes(join(from, 'config.json')))).toBe(true)
     expect(errors.some((e) => e.includes(join(from, 'resume-logs', 'deep', 'two.log')))).toBe(true)

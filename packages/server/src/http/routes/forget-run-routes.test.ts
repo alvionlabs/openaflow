@@ -5,6 +5,7 @@ import type { AgentRun, Board, NewActionEntry } from '@openaflow/model'
 import { listRuns } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { withAppRuns } from '@openaflow/model/testing'
 import { createApp } from '../app.ts'
 import { createBoardService } from '../../board/board-service.ts'
 import { createForgetRunRoutes, type ForgetRunRouteDeps } from './forget-run-routes.ts'
@@ -86,7 +87,7 @@ async function setup(opts: SetupOpts = {}) {
     gh: createGhReader({ exec: ghExec, now: () => NOW }),
     now: () => NOW,
   })
-  const build = async () => (opts.mapBoard ?? ((b: Board) => b))(await service.build())
+  const build = async () => (opts.mapBoard ?? ((b: Board) => b))(asApp(await service.build()))
   let board: Board = await build()
   const source = {
     board: () => board,
@@ -126,6 +127,9 @@ async function setup(opts: SetupOpts = {}) {
   const runs = () => listRuns(board, NOW).map((r) => r.plan)
   return { post, logged, events, board: () => board, idOf, runs }
 }
+
+/** Every run of the Board started in the app. */
+const asApp = (b: Board): Board => ({ ...b, repos: b.repos.map(withAppRuns) })
 
 const runningEngineer: AgentRun = { id: 'eng', session: 's', type: 'pod:engineer', tokens: 0, ended: false, branch: 'fix-scroll', startedAt: NOW - 10 * MIN, lastAt: NOW - MIN }
 const withAgent = (b: Board): Board => ({ ...b, repos: b.repos.map((r) => (r.path === webPath ? { ...r, agents: [runningEngineer] } : r)) })

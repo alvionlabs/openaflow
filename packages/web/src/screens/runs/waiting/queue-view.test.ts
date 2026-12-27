@@ -140,7 +140,7 @@ describe('waiting on you', () => {
 
 describe('Done and Value in use on the rows', () => {
   const archived = (slug: string) => plan(slug, 'one').replace('Status: active', 'Status: archived')
-  const GATE = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` gate 4 (wave-check-failed): A1 stuck. Value in use: skip A1. **Resolution:** pending'
+  const DOOR = '- `[2026-10-20 · PENDING · orchestrator → human · plan: old]` one-way door in PR #12 — drops a table, undo: none. Value in use: skip A1. **Resolution:** pending'
   const DECISION = '- `[2026-10-21 · PENDING · engineer → human · plan: old]` decision: the badge colour. value in use: `white`. Answer to change. **Resolution:** pending'
   const PLAIN = '- `[2026-10-21 · PENDING · engineer → human · plan: old]` someday: tidy the logs. **Resolution:** pending'
   const TO_POD = '- `[2026-10-21 · BLOCKED · engineer → orchestrator · plan: old]` gate 1 (blocked-concern): for pod. **Resolution:** pending'
@@ -149,16 +149,16 @@ describe('Done and Value in use on the rows', () => {
     const model = buildRepoModel({
       'pod-docs/README.md': README,
       'pod-docs/plans/archive/old.md': archived('old'),
-      'pod-docs/handoff-queue.md': ['# Handoff queue', '', GATE, DECISION, PLAIN, TO_POD, ''].join('\n'),
+      'pod-docs/handoff-queue.md': ['# Handoff queue', '', DOOR, DECISION, PLAIN, TO_POD, ''].join('\n'),
     })
-    return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model, agents: [], prs: [], claims: [] }
+    return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model, agents: [], prs: [{ number: 12, state: 'merged', checks: 'pass', checkedAt: 1 }], claims: [] }
   }
 
   it('a Done entry shows its reason and no default; a value in use shows as the default', () => {
-    const [gate, decision, plain, toPod] = waitingRows(oldRepo(), run({ plan: 'old' }))
-    // Done wins over the gate's own value in use.
-    expect(gate).toMatchObject({ done: 'plan old is archived' })
-    expect(gate?.keep).toBeUndefined()
+    const [door, decision, plain, toPod] = waitingRows(oldRepo(), run({ plan: 'old' }))
+    // Done wins over the door's own value in use.
+    expect(door).toMatchObject({ done: 'PR #12 merged' })
+    expect(door?.keep).toBeUndefined()
     expect(decision).toMatchObject({ keep: 'white' })
     expect(decision?.done).toBeUndefined()
     for (const r of [plain, toPod]) {
@@ -170,7 +170,7 @@ describe('Done and Value in use on the rows', () => {
   it('the Next step card carries the same row', () => {
     const steps = nextSteps(run({ plan: 'old' }), oldRepo(), Date.UTC(2026, 9, 31))
     const items = steps ? [steps.card, ...steps.rest] : []
-    expect(items.find((i) => i.entry?.done !== undefined)?.entry?.done).toBe('plan old is archived')
+    expect(items.find((i) => i.entry?.done !== undefined)?.entry?.done).toBe('PR #12 merged')
     expect(items.find((i) => i.entry?.keep !== undefined)?.entry?.keep).toBe('white')
   })
 })

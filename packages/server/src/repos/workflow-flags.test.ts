@@ -46,9 +46,4 @@ describe('workflowFlags', () => {
   test('deny: false leaves the rule out', () => {
     expect(workflowFlags(WIN_WF, { platform: 'win32', deny: false })).toEqual(['--add-dir', WIN_WF, '--plugin-dir', WIN_WF])
   })
-
-  test('quote wraps each value, the rule too', () => {
-    const q = (w: string) => `"${w}"`
-    expect(workflowFlags('D:\\x y\\wf', { platform: 'win32', quote: q })).toEqual(['--add-dir', '"D:\\x y\\wf"', '--disallowedTools', '"Edit(//d/x y/wf/**)"', '--plugin-dir', '"D:\\x y\\wf"'])
-  })
 })

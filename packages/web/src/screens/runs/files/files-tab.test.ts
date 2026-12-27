@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildRepoModel, listRuns, type BoardRepo, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { elementsIn } from '../../../../test/markup.ts'
 import { FilesTab } from './FilesTab.tsx'
 
@@ -16,7 +16,7 @@ type Edit = (files: Files) => void
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const runOf = (repo: BoardRepo, plan: string | undefined = PLAN): RunSummary => {
   const r = listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((x) => x.plan === plan)

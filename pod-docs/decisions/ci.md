@@ -16,6 +16,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass |
 | Jobs on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
 | Time | On a PR, about as long as `unit` on Windows: 208 to 278 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
+| Not in CI | `real-layout`, and every real-`claude` proof: run them by hand |
 | Cost | Free: the repo is public |
 | Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub, and tests unless the PR changes only `pod-docs/` |
 | When `main` is red | Fix it before the next merge |
@@ -26,7 +27,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Job | Runs | Catches |
 |---|---|---|
 | `unit (<os>)` | `pnpm verify`, which runs `pnpm typecheck`, `pnpm test`, and `pnpm build`: a type check of every package, about 2,800 unit tests, and the build. On Windows it also runs the Windows-only tests that skip on Linux (`packages/pty-host/test/real-pty.test.ts`, and the real-jobs part of `packages/desktop/src/windows-jobs.test.ts`). | Logic and type errors, build breaks, and Windows terminal and job-object bugs |
-| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file runs in one half. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then tests from four of the files on the packaged app (of `real-resume`, only `resume args`). | Wiring, process, window, and timing bugs that no unit test sees |
+| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file but `real-layout` runs in one half. `real-exit` and `real-toast` run on Windows only. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then tests from four of the files on the packaged app (of `real-resume`, only `resume args`). | Wiring, process, window, and timing bugs that no unit test sees |
 
 `e2e` doesn't run the unit tests, and `unit` never starts the app, so neither one replaces the other.
 
@@ -148,7 +149,7 @@ _Partly replaced on 2026-12-23 by Decision 6: a PR into `main` now runs `unit`, 
 
 **For autopilot:** zero checks on a wave PR or a final PR is expected in this repo, and is not a reason to wait or to halt. The local wave check (`pnpm verify` and `pnpm test:electron`) stands in for CI. No one opens a draft PR to get a CI run.
 
-**The halves:** half 2 holds the package step, because the four packaged runs need its output, and `real-quit` and `real-terminal-tab`. Half 1 holds the other unpackaged files. A new `real-*.test.ts` file goes in the shorter half. `ci-workflow.test.ts` fails on a file that is in no half or in both.
+**The halves:** half 2 holds the package step, because the four packaged runs need its output, and `real-quit`, `real-terminal-tab`, `real-token`, and `real-exit`. Half 1 holds the other unpackaged files. A new `real-*.test.ts` file goes in the shorter half. `ci-workflow.test.ts` fails on a file that is in no half or in both.
 
 **Order in a half:** free, except that the packaged runs come after the package step. Until 2026-12-23, `real-terminal-tab` could not come first: as the first start of the app on a fresh Ubuntu runner, `the form by keys` timed out (run 51265510282). The cause was in the test. The first frame of that start comes seconds after the page's DOM, and Chromium drops a key sent before the first frame. A harness launch now ends when the window is on the screen (`windowShown`).
 
@@ -306,3 +307,4 @@ Re-open these decisions only if one of these happens:
 - 2026-12-23 — Decision 6: a PR into `main` runs `unit`; `e2e` stays on `main` (task `ci-pr-checks`).
 - 2026-12-23 — The packaged `real-resume` run is one test, `resume args` (task `fewer-desktop-tests`). `real-frame-links` takes about 11 s less on Linux. No file moved. The package step took 46 s and 73 s on Windows in two runs on `main` (51415271707 and 51281313570). With the shorter tests, half 2 is about 42 s shorter than half 1 for the first and 10 s for the second (an estimate). A move would save about 5 s. Look again after a few runs on `main`.
 - 2026-12-26 — Decision 7: a PR that changes only `pod-docs/` skips the tests in `unit` (task `ci-skip-docs`).
+- 2026-12-26 — `real-exit` (Windows only) and `real-token` (both systems) run in half 2, unpackaged (human; task `ci-real-exit-token`). Both ran by hand only, so a change could break them unseen; the human works mostly on Linux, where `real-exit` always skips. `real-token` stays in the other half from `real-toast`, because both use the dev Start-menu shortcut. `real-exit` takes about 45 s on Windows. In the four runs on `main` before this change (52024326866 to 52035368231), half 2 on Windows was 18 to 66 s shorter than half 1, about 43 s on average.

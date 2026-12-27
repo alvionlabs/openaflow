@@ -10,9 +10,10 @@ import {
   handBackPr,
   parseAgentTranscript,
   stagingBranches,
-  stagingPrOf,
+  settlingPr,
   type ActionEntry,
   type AutoToggle,
+  type AutoToggleView,
   type AgentRun,
   type Board,
   type BoardRepo,
@@ -21,6 +22,7 @@ import {
   type HostedSession,
   type PrStatus,
   type RepoModel,
+  type SendTrouble,
   repoPathKey,
   sessionLabel,
 } from '@openaflow/model'
@@ -48,6 +50,10 @@ export type BoardServiceDeps = {
   actions?: () => ActionEntry[]
   /** The auto-continue toggles, read on every build. No dep, no `autoContinue` on the Board. */
   autoContinue?: () => AutoToggle[]
+  /** Why nothing goes out by itself for this toggle, by its `repoPathKey` and run. */
+  blockedOf?: (path: string, run: string) => AutoToggleView['blocked']
+  /** The sends that went wrong (send-path.ts), read on every build: each goes on the repo of its session. */
+  sendTroubles?: () => Promise<SendTrouble[]>
   /**
    * The session store's records and their hook files, read on every build. No dep, no `hosted` on any repo.
    * `labels` gets every open session's label at the first build, then whenever the list differs from the last one.
@@ -236,7 +242,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       .filter((pr): pr is PrStatus => pr !== undefined)
     const found = [...numbered.filter((p) => !byBranch.some((b) => b.number === p.number)), ...byBranch]
     // A staging branch's PR to main, once a plan reached its final PR (its base may name the branch). It
-    // replaces the same PR found by number (a pending gate 7 names it), which has no `branch`, so the staging
+    // replaces the same PR found by number, which has no `branch`, so the staging
     // rules still find it; a PR a fix or plan branch found stays as it is.
     const stagingHeads = stagingBranches({ model, claims: entry.claims, prs: found })
     const staging = stagingHeads
@@ -261,6 +267,11 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       agentRuns.retain(listed)
       sessionCwds.retain(sessionFiles)
       repos.sort((a, b) => compare(a.name.toLowerCase(), b.name.toLowerCase()) || compare(a.path, b.path))
+      const troubles = (await deps.sendTroubles?.()) ?? []
+      for (const repo of repos) {
+        const mine = troubles.filter((t) => repo.hosted?.some((h) => h.marker === t.marker))
+        if (mine.length > 0) repo.sendTrouble = mine
+      }
       sendLabels(repos)
       const board: Board = { generatedAt: now(), gh: deps.gh.status(), repos, transcriptDays: deps.transcriptDays }
       const checkedAt = deps.gh.checkedAt()
@@ -269,11 +280,12 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       if (deps.actions) board.actions = deps.actions()
       const bundle = deps.workflow?.()
       if (bundle) board.workflow = { source: bundle.source, version: bundle.version }
-      // The toggles that are on, under each repo's id now, with the stop each last sent, so a sent stop raises no toast.
+      // The toggles that are on, under each repo's id now, with the stop each last sent, so a sent stop is never due again.
       if (deps.autoContinue) {
-        board.autoContinue = deps.autoContinue().flatMap(({ path, run, lastKey, lastFailed }) => {
+        board.autoContinue = deps.autoContinue().flatMap(({ path, ...toggle }) => {
           const repo = repos.find((r) => repoPathKey(r) === path)
-          return repo ? [{ repoId: repo.id, run, ...(lastKey === undefined ? {} : { lastKey }), ...(lastFailed ? { lastFailed } : {}) }] : []
+          const blocked = deps.blockedOf?.(path, toggle.run)
+          return repo ? [{ repoId: repo.id, ...toggle, ...(blocked ? { blocked } : {}) }] : []
         })
       }
       return board
@@ -293,8 +305,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
 /**
  * The PRs the board asks gh about: per plan that isn't archived, the open PRs
  * of its current sprint's slices, plus its hand-back PR (the model's `handBackPr`). An archived plan a
- * claim names (pod archives it before the final merge) gives its hand-back PR too. Then the staging PR each
- * pending gate 7 entry names, so its merged state can make the entry Done (queue-triage.ts); once each, and
+ * claim names (pod archives it before the final merge) gives its hand-back PR too. Then the PR
+ * that settles each pending entry (`settlingPr`), so its merged state can make the entry Done; once each, and
  * only while the entry is pending (a merged PR is final in the gh cache, so it is asked once). In first-seen order.
  */
 export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = []): number[] {
@@ -313,8 +325,8 @@ export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = 
     if (handBack !== undefined) numbers.add(handBack)
   }
   for (const e of model.queue) {
-    const staging = e.isPending ? stagingPrOf(e) : undefined
-    if (staging !== undefined) numbers.add(staging)
+    const n = settlingPr(e)
+    if (n !== undefined) numbers.add(n)
   }
   return [...numbers]
 }

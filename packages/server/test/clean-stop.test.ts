@@ -1,27 +1,22 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test as base } from 'vitest'
-import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
+import { writeAppSession } from '@openaflow/model/testing'
 import { bundleApp } from '../scripts/bundle-app.ts'
-import { projectDirName } from '../src/sessions/session-paths.ts'
 import { cleanupInTime } from './cleanup-limit.ts'
 import { alive, leftRunning, stopOwned } from './owned-pids.ts'
 
-// The real bundle, with fake-claude.mjs behind OPENAFLOW_CLAUDE_BIN and temp folders for everything.
-// Never a real claude, a real repo, or the real config. Teardown ends each fake and each helper-started server that
-// still runs and is still ours: its command line names this test's temp folder (a fake) or the bundle's (a server).
+// The real bundle, with a fake `gh` and temp folders for everything. Never a real claude, a real repo, or the real config.
+// Teardown ends each helper-started server that still runs and is still ours: its command line names the bundle's folder.
 
-const here = dirname(fileURLToPath(import.meta.url))
-const FAKE = join(here, '..', 'test', 'fake-claude.mjs')
 const WIN = process.platform === 'win32'
-const CASELESS = WIN || process.platform === 'darwin'
 const RUN_MS = 90_000
 const BOOT_MS = 30_000
-const SESSION = 'sess-1'
+const SHA = 'a'.repeat(40)
 const STOP = { type: 'openaflow:stop' }
 const META = /<meta name="openaflow-token" content="([^"]+)"/
 const SYS32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
@@ -81,8 +76,25 @@ const plan = (rows: string[]) => ['# Plan: alpha', '', '_Generated: 2026-11-01 �
 const sprint = (row: string) =>
   ['# Sprint: one', '', '_From plan: pod-docs/plans/alpha.md · Slug: one · Status: active · Generated: 2026-11-01_', '', '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', '|---|---|---|---|---|---|---|---|', row, ''].join('\n')
 
-/** An npm-style shim the runner reads and runs directly. */
-const npmShim = (rel: string) => ['@ECHO off', 'SET dp0=%~dp0', `"%dp0%\\${rel}" %*`, ''].join('\r\n')
+/**
+ * A fake `gh pr`, for a `gh.exe` that is a copy of node: started in the repo folder, node runs that folder's `pr.js`. Its
+ * `merge` writes `merging`, waits for `go-on`, and then the PR reads merged. `dir` holds the three files.
+ */
+const fakePr = (dir: string) => `
+const { existsSync, writeFileSync } = require('node:fs')
+const at = (name) => ${JSON.stringify(dir)} + '/' + name
+const op = process.argv[2]
+if (op === 'list') console.log('[]')
+if (op === 'view') console.log(JSON.stringify({ number: 7, state: existsSync(at('merged')) ? 'MERGED' : 'OPEN', url: 'https://github.com/o/r/pull/7', title: 'Wave 1', headRefOid: '${SHA}', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', statusCheckRollup: [], autoMergeRequest: null }))
+if (op === 'merge') {
+  writeFileSync(at('merging'), '')
+  const poll = setInterval(() => {
+    if (!existsSync(at('go-on'))) return
+    writeFileSync(at('merged'), '')
+    clearInterval(poll)
+  }, 50)
+}
+`
 
 describe.runIf(WIN)('the bundle stops cleanly', () => {
   let built: string
@@ -93,7 +105,19 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     const web = join(root, 'web-dist')
     mkdirSync(web)
     writeFileSync(join(web, 'index.html'), '<!doctype html><html><head><title>fake board</title></head><body></body></html>')
+    // The fake `gh.exe` is node itself, so one copy serves every test.
+    copyFileSync(process.execPath, join(root, 'gh.exe'))
     built = join(root, 'out', 'server.mjs')
+    // Electron's `parentPort` over the IPC channel, so the server has a terminal host, as the desktop's has: only then does
+    // it take the owner file. The host answers nothing, and its messages stay out of the test's.
+    writeFileSync(
+      join(root, 'desktop.mjs'),
+      `process.parentPort = {
+  on: (event, fn) => process.on(event, (data) => fn({ data })),
+  postMessage: (m) => m.type !== 'openaflow:terminal' && process.send(m),
+}
+`,
+    )
     await bundleApp({ webDist: web, outDir: join(root, 'out') })
   }, RUN_MS)
 
@@ -117,70 +141,54 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     tokens.push(basename(tmp))
     const cfg = join(tmp, 'cfg')
     const repo = join(tmp, 'repos', 'alpha-repo')
-    const pidsFile = join(tmp, 'fake-pids.txt')
+    const ghDir = join(tmp, 'gh')
     const children: ChildProcess[] = []
     const otherPids: number[] = []
     mkdirSync(cfg)
     mkdirSync(join(tmp, 'ports'))
     mkdirSync(join(tmp, 'bin'))
-    copyFileSync(FAKE, join(tmp, 'bin', 'fake-claude.mjs'))
-    writeFileSync(join(tmp, 'bin', 'claude.cmd'), npmShim('fake-claude.mjs'))
+    mkdirSync(ghDir)
     // Files that exist, so all three read found. Nothing here reaches this machine's real tools.
-    for (const name of ['git.exe', 'gh.exe']) writeFileSync(join(tmp, 'bin', name), '')
-    writeFileSync(join(cfg, 'tool-paths.json'), JSON.stringify({ git: join(tmp, 'bin', 'git.exe'), gh: join(tmp, 'bin', 'gh.exe') }))
+    for (const name of ['git.exe', 'claude.exe']) writeFileSync(join(tmp, 'bin', name), '')
+    writeFileSync(join(cfg, 'tool-paths.json'), JSON.stringify({ git: join(tmp, 'bin', 'git.exe'), gh: join(root, 'gh.exe') }))
 
     const ownerFile = () => join(cfg, OWNER)
-    const fakePids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
 
-    /** Sprint one stopped: `continue` is sendable. */
-    const writeStopped = () => {
-      writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprint('| 1 | A1 | a | one-A1 | merged | done | high | — |'))
-      writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), plan(['| one | goal | done | — |', '| two | goal | planned | — |']))
-    }
-    /** Sprint one still at work: nothing is sendable. */
-    const writeWorking = () => {
-      writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprint('| 1 | A1 | a | one-A1 | — | in progress | — | — |'))
-      writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), plan(['| one | goal | active | — |', '| two | goal | planned | — |']))
-    }
-
-    /** A registered repo, and one ended engineer of its session, quiet for two hours. */
-    const writeFixture = (stopped: boolean) => {
+    /** A registered repo whose wave 1 waits on you to merge PR #7. */
+    const writeFixture = () => {
       mkdirSync(join(repo, 'pod-docs', 'plans'), { recursive: true })
       mkdirSync(join(repo, 'pod-docs', 'sprints'), { recursive: true })
       writeFileSync(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
       writeFileSync(join(repo, 'pod-docs', 'handoff-queue.md'), '# Handoff Queue\n')
-      if (stopped) writeStopped()
-      else writeWorking()
+      writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprint('| 1 | A1 | a | one-A1 | [#7](https://github.com/o/r/pull/7) | pushed | high | — |'))
+      writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), plan(['| one | goal | active | — |']))
+      writeFileSync(join(repo, 'auth.js'), '')
+      writeFileSync(join(repo, 'pr.js'), fakePr(ghDir))
       writeFileSync(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
-
-      const project = join(tmp, 'claude', 'projects', projectDirName(repo))
-      const sub = join(project, SESSION, 'subagents')
-      mkdirSync(sub, { recursive: true })
-      const old = new Date(Date.now() - 7_200_000)
-      const at = old.toISOString()
-      const mainFile = join(project, `${SESSION}.jsonl`)
-      writeFileSync(mainFile, JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'go' } }) + '\n')
-      const meta = join(sub, 'agent-eng1.meta.json')
-      writeFileSync(meta, JSON.stringify({ agentType: 'pod:engineer', description: 'Build A1' }))
-      const agent = join(sub, 'agent-eng1.jsonl')
-      writeFileSync(
-        agent,
-        [
-          { type: 'user', cwd: repo, timestamp: at, message: { role: 'user', content: '- **sprint slug:** one\n- **slice code:** A1\n- **branch name:** one-A1\n' } },
-          { type: 'assistant', cwd: repo, timestamp: at, message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'x.ts' } }] } },
-        ]
-          .map((l) => JSON.stringify(l))
-          .join('\n') + '\n',
-      )
-      for (const p of [mainFile, meta, agent, sub, join(project, SESSION)]) utimesSync(p, old, old)
+      writeAppSession(cfg, repo, ['alpha'])
     }
 
-    const toggleOn = async () => {
-      const key = CASELESS ? repo.toLowerCase() : repo
-      await createAutoContinueStore({ file: join(cfg, 'auto-continue.json') }).set(key, 'alpha', true)
+    /** Lets the fake `gh pr merge` end. */
+    const endMerge = () => writeFileSync(join(ghDir, 'go-on'), '')
+
+    /** Merges PR #7 through the route, and comes back once `gh` runs. `answer` is the route's, after `endMerge`. */
+    const startMerge = async (base: string, token: string, out?: () => string) => {
+      const headers = { Origin: base, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token }
+      type Seen = { gh: string; repos: { id: string }[] }
+      let board: Seen | undefined
+      await until('gh on the Board', async () => {
+        board = (await (await fetch(`${base}/api/board`, { headers })).json()) as Seen
+        return board.gh === 'ok' && board.repos.length === 1
+      }, BOOT_MS, out)
+      const answer = fetch(`${base}/api/actions/merge`, { method: 'POST', headers, body: JSON.stringify({ repoId: board!.repos[0]!.id, number: 7, headSha: SHA }) }).then(async (res) => (await res.json()) as unknown)
+      // Handled here too, so a server that dies fails the test's own wait and not the whole file.
+      let refused = ''
+      answer.then((a) => (refused = JSON.stringify(a)), (err: unknown) => (refused = String(err)))
+      await until('gh to merge', () => existsSync(join(ghDir, 'merging')), 30_000, () => refused)
+      return { answer }
     }
 
-    /** The bundle's env: a stripped Path, tool-paths.json naming fakes, and a fake claude that waits. */
+    /** The bundle's env: a stripped Path, and tool-paths.json naming fakes. */
     const bundleEnv = (port: number, over: Record<string, string> = {}): NodeJS.ProcessEnv => {
       const env: NodeJS.ProcessEnv = {}
       for (const [k, v] of Object.entries(process.env)) {
@@ -193,20 +201,20 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
         OPENAFLOW_CONFIG_DIR: cfg,
         OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
         OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
-        OPENAFLOW_CLAUDE_BIN: join(tmp, 'bin', 'claude.cmd'),
-        FAKE_CLAUDE_MODE: 'wait:600000',
-        FAKE_CLAUDE_PIDS: pidsFile,
+        OPENAFLOW_CLAUDE_BIN: join(tmp, 'bin', 'claude.exe'),
         ...over,
       }
     }
 
     type Run = { c: ChildProcess; port: number; base: string; out(): string; messages: unknown[] }
 
-    /** Starts the bundle, with an IPC channel unless `ipc` is false. Doesn't wait for it. */
+    /** Starts the bundle, as the desktop's server unless `ipc` is false. Doesn't wait for it. */
     const startBundle = async (o: { port?: number; env?: Record<string, string>; ipc?: boolean } = {}): Promise<Run> => {
       const port = o.port ?? (await freePort())
       const stdio = o.ipc === false ? (['ignore', 'pipe', 'pipe'] as const) : (['ignore', 'pipe', 'pipe', 'ipc'] as const)
-      const c = spawn(process.execPath, [built], { cwd: tmp, env: bundleEnv(port, o.env), stdio: [...stdio], windowsHide: true })
+      const desktop = o.ipc === false ? [] : ['--import', pathToFileURL(join(root, 'desktop.mjs')).href]
+      const env = bundleEnv(port, { ...(o.ipc === false ? {} : { OPENAFLOW_TERMINALS: '1' }), ...o.env })
+      const c = spawn(process.execPath, [...desktop, built], { cwd: tmp, env, stdio: [...stdio], windowsHide: true })
       children.push(c)
       let text = ''
       c.stdout!.on('data', (d) => (text += String(d)))
@@ -234,19 +242,6 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       const ready = r.messages.find((m) => (m as { type?: unknown }).type === 'openaflow:ready') as { token?: string } | undefined
       return ready?.token ?? ''
     }
-
-    /** The Board has the repo with its session, so a new stop can be sent on. */
-    const boardKnowsSession = (r: Run) =>
-      until(
-        'the session on the Board',
-        async () => {
-          const board = (await (await fetch(`${r.base}/api/board`, { headers: { 'X-OpenAFlow-Token': readyToken(r) } })).json()) as { repos: { agents: { session: string }[] }[] }
-          // The ready message can come a moment after the listening line: a 403 until then.
-          return (board.repos ?? []).some((x) => x.agents.some((a) => a.session === SESSION))
-        },
-        BOOT_MS,
-        r.out,
-      )
 
     const actionLog = () => {
       const file = join(cfg, 'actions.jsonl')
@@ -287,17 +282,17 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
     /**
      * The cleanup: ends what this test started and still runs, and waits for it to end. A child through its handle, and
-     * only while it runs. A fake or a helper's server by its recorded ID, and only while its command line is still ours:
+     * only while it runs. A helper's server by its recorded ID, and only while its command line is still ours:
      * once it ends, Windows can give its ID to another program (`owned-pids.ts`).
      */
     const stopTestProcesses = async () => {
+      endMerge()
       for (const c of children) {
         if (c.exitCode === null && c.signalCode === null) {
           c.kill()
           await exitOf(c)
         }
       }
-      await stopOwned(fakePids(), basename(tmp), { ms: 10_000 })
       await stopOwned(otherPids, basename(root), { ms: 10_000 })
     }
 
@@ -309,7 +304,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       }
     }
 
-    return { pidsFile, cfg, otherPids, ownerFile, fakePids, writeStopped, writeFixture, toggleOn, startBundle, running, healthy, boardKnowsSession, actionLog, startHelper, stopTestProcesses, remove }
+    return { cfg, otherPids, ownerFile, writeFixture, startMerge, endMerge, startBundle, running, healthy, readyToken, actionLog, startHelper, stopTestProcesses, remove }
   }
 
   /** Each test gets its own world. A failed test's processes and folders are cleaned too. */
@@ -325,14 +320,12 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     },
   })
 
-  // A fake or a helper's server ended, and Windows gave its ID to another program. A stand-in this test holds plays
-  // that program.
-  test.for(['fake', 'server'] as const)("the cleanup leaves alone a program that took a %s's ID", async (kind, { world: { pidsFile, otherPids, stopTestProcesses } }) => {
+  // A helper's server ended, and Windows gave its ID to another program. A stand-in this test holds plays that program.
+  test("the cleanup leaves alone a program that took a server's ID", async ({ world: { otherPids, stopTestProcesses } }) => {
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true })
     try {
       await until('the stand-in', () => alive(other.pid!))
-      if (kind === 'fake') writeFileSync(pidsFile, `${other.pid}\n`)
-      else otherPids.push(other.pid!)
+      otherPids.push(other.pid!)
       await stopTestProcesses()
       const end = await Promise.race([exitOf(other).then((code) => `exit ${code}, signal ${other.signalCode}`), sleep(250).then(() => 'running')])
       expect(end).toBe('running')
@@ -344,9 +337,9 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
   // The rest run at the same time, five at once (Vitest's `maxConcurrency`).
   test.concurrent(
-    'a dead parent stops the server and leaves the run',
-    async ({ world: { ownerFile, fakePids, writeFixture, healthy, actionLog, startHelper } }) => {
-      writeFixture(true)
+    'a dead parent stops the server, after a running merge has ended',
+    async ({ world: { writeFixture, startMerge, endMerge, healthy, actionLog, startHelper } }) => {
+      writeFixture()
       const port = await freePort()
       const helper = startHelper('watch', port)
       const server = await helper.serverPid()
@@ -354,56 +347,32 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       await until('health', async () => healthy(base).catch(() => false))
       const page = await (await fetch(`${base}/`)).text()
       const token = META.exec(page)![1]!
-      await until('the session on the Board', async () => {
-        const board = (await (await fetch(`${base}/api/board`)).json()) as { repos: { agents: { session: string }[] }[] }
-        return board.repos.some((x) => x.agents.some((a) => a.session === SESSION))
-      })
-      const board = (await (await fetch(`${base}/api/board`)).json()) as { repos: { id: string }[] }
-      expect(existsSync(ownerFile())).toBe(true)
 
-      // A press: the request is still running when the parent dies, so the drain has something to wait for,
-      // and it writes its "waiting" line into the dead pipe.
-      void fetch(`${base}/api/actions/resume`, {
-        method: 'POST',
-        headers: { Origin: base, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-        body: JSON.stringify({ repoId: board.repos[0]!.id, run: 'alpha', reply: 'continue' }),
-      }).catch(() => {})
-      await until('the fake to start', () => fakePids().length === 1, 30_000)
-      const [fake] = fakePids()
-
+      // The merge still runs when the parent dies, so the drain has something to wait for, and it writes its "waiting"
+      // line into the dead pipe.
+      const { answer } = await startMerge(base, token)
       helper.c.kill()
       await exitOf(helper.c)
-      // The run's 10 s window and the 2 s poll, with room for a busy machine.
+      // The 2 s poll, with room for a busy machine. It takes no new request, and it waits for the merge.
+      await until('the server to stop', async () => !(await healthy(base).catch(() => false)), 30_000)
+      expect(alive(server)).toBe(true)
+      endMerge()
+      expect(await answer).toMatchObject({ outcome: 'merged', logged: true })
       await until('the server to exit', () => !alive(server), 30_000)
-      // The drain finished: a forced or crashed end leaves the file behind.
-      expect(existsSync(ownerFile())).toBe(false)
-      expect(actionLog()).toContain('"result":"started"')
-      expect(alive(fake!)).toBe(true)
+      expect(actionLog()).toContain('"result":"merged"')
     },
     RUN_MS,
   )
 
   test.concurrent(
     'one auto-continue owner',
-    async ({ world: { cfg, ownerFile, fakePids, writeStopped, writeFixture, toggleOn, running, healthy, boardKnowsSession } }) => {
-      writeFixture(false)
-      await toggleOn()
+    async ({ world: { cfg, ownerFile, running, healthy } }) => {
       const first = await running()
       const second = await running()
       // The line follows the listening line.
       await until("the holder's line", () => second.out().includes(`process ${first.c.pid}`), BOOT_MS, second.out)
       expect(second.out()).toContain(cfg)
       expect(first.out()).not.toContain(String(second.c.pid))
-      expect(fakePids()).toEqual([])
-      await boardKnowsSession(first)
-      await boardKnowsSession(second)
-
-      // Both see the same stop at the same moment, and both toggles are on: only the owner sends.
-      writeStopped()
-      await until('the fake to start', () => fakePids().length > 0, 30_000, first.out)
-      // Long enough for the other one's check on its new Board. `the second stays off until restart` waits past the tick.
-      await sleep(3_000)
-      expect(fakePids()).toHaveLength(1)
       expect(await healthy(second.base)).toBe(true)
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: first.c.pid })
     },
@@ -412,22 +381,17 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
   test.concurrent(
     'the second stays off until restart',
-    async ({ world: { ownerFile, fakePids, writeStopped, writeFixture, toggleOn, running, healthy, boardKnowsSession } }) => {
-      writeFixture(false)
-      await toggleOn()
+    async ({ world: { ownerFile, running, healthy } }) => {
       const first = await running()
       const second = await running()
-      await boardKnowsSession(second)
+      await until("the holder's line", () => second.out().includes(`process ${first.c.pid}`), BOOT_MS, second.out)
 
       first.c.send(STOP)
       expect(await exitOf(first.c)).toBe(0)
       expect(existsSync(ownerFile())).toBe(false)
-      expect(await healthy(second.base)).toBe(true)
 
-      // A stop is due now, with no owner running. The second looked only at its start. Past a 15 s tick (`AUTO_TICK_MS`).
-      writeStopped()
-      await sleep(17_000)
-      expect(fakePids()).toEqual([])
+      // No owner runs now. The second looked only at its start.
+      await sleep(3_000)
       expect(existsSync(ownerFile())).toBe(false)
       expect(await healthy(second.base)).toBe(true)
 
@@ -435,7 +399,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       expect(await exitOf(second.c)).toBe(0)
 
       const third = await running()
-      await until('the fake to start', () => fakePids().length === 1, 30_000, third.out)
+      await until('the owner file', () => existsSync(ownerFile()), BOOT_MS, third.out)
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: third.c.pid })
     },
     RUN_MS,
@@ -509,21 +473,26 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
   )
 
   test.concurrent(
-    'a stop leaves a resumed run alive',
-    async ({ world: { ownerFile, fakePids, writeFixture, toggleOn, running, actionLog } }) => {
-      writeFixture(true)
-      await toggleOn()
+    'a stop waits for a running merge',
+    async ({ world: { ownerFile, writeFixture, startMerge, endMerge, running, actionLog, readyToken } }) => {
+      writeFixture()
       const r = await running()
-      await until('the fake to start', () => fakePids().length === 1, 30_000, r.out)
-      const [fake] = fakePids()
+      await until('the ready message', () => readyToken(r) !== '', BOOT_MS, r.out)
+      const { answer } = await startMerge(r.base, readyToken(r), r.out)
 
-      // During the send: the drain waits for its log line, and then the server exits.
       r.c.send(STOP)
+      await until('the drain', () => r.out().includes('waiting for 1 action'), BOOT_MS, r.out)
+      expect(r.c.exitCode).toBeNull()
+      endMerge()
+      // This process is busy until the server is gone, so it reads the answer only then. On Windows, a process that ends
+      // with an open socket resets it, and the bytes that nobody read yet are lost.
+      const pause = new Int32Array(new SharedArrayBuffer(4))
+      for (const end = Date.now() + 20_000; alive(r.c.pid!) && Date.now() < end; ) Atomics.wait(pause, 0, 0, 20)
+      expect(alive(r.c.pid!)).toBe(false)
+      expect(await answer).toMatchObject({ outcome: 'merged', logged: true })
       expect(await exitOf(r.c)).toBe(0)
-      expect(actionLog()).toContain('"result":"started"')
+      expect(actionLog()).toContain('"result":"merged"')
       expect(existsSync(ownerFile())).toBe(false)
-      await sleep(1000)
-      expect(alive(fake!)).toBe(true)
     },
     RUN_MS,
   )

@@ -10,7 +10,8 @@ import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { beforeAll, describe, expect, test } from 'vitest'
 import type { Board } from '@openaflow/model'
-import { baseUrl, DESKTOP, desktopLog, getBoard, harnessDir, killOurs, launchHarness as launchApp, pageRequest, packagedApp, removeWithRetry, sleep, type Harness } from '../electron-harness.ts'
+import { writeAppSession } from '@openaflow/model/testing'
+import { baseUrl, DESKTOP, desktopLog, getBoard, harnessDir, killOurs, launchHarness as launchApp, pageRequest, packagedApp, removeWithRetry, sleep, standInClaude, type Harness } from '../electron-harness.ts'
 import { clsidKeys, DEV_LNK, serverOf } from '../start-menu.ts'
 
 const PACKAGED = packagedApp() !== undefined
@@ -27,7 +28,7 @@ const WINDOWS = process.platform === 'win32'
  * and a CLSID key behind. Off in main, before any item can send: the first Board of a repo sends nothing.
  */
 async function launchHarness(o: { dir: string }): Promise<Harness> {
-  const h = await launchApp(o)
+  const h = await launchApp({ ...o, env: { OPENAFLOW_CLAUDE_BIN: standInClaude(o.dir) } })
   const supported = await h.app.evaluate(({ Notification }) => {
     Notification.isSupported = () => false
     return Notification.isSupported()
@@ -55,6 +56,7 @@ function makeWorld(): World {
   writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), PLAN)
   writeFileSync(join(repo, 'pod-docs', 'handoff-queue.md'), `# Handoff Queue\n\n${QUEUE_LINE}\n`)
   writeFileSync(join(dir, 'cfg', 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+  writeAppSession(join(dir, 'cfg'), repo, ['alpha', 'beta'])
   return { dir, repo }
 }
 

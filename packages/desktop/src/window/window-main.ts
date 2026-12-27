@@ -8,7 +8,6 @@ import { API_TOKEN_CHANNEL, createTokenGate } from './api-bridge.ts'
 import { createFolderBridge, PICK_FOLDER_CHANNEL } from './folder-bridge.ts'
 import { isLoginStart } from '../login/login-item.ts'
 import { startLoginItem } from '../login/login-item-main.ts'
-import { APP_NAME } from '../app/shell-config.ts'
 import type { ShellContext } from '../app/shell-main.ts'
 import { recordExternalOpens } from '../app/test-hooks-main.ts'
 import { trayMenu } from '../tray/tray-menu.ts'
@@ -32,7 +31,7 @@ const PRELOAD = join(__dirname, 'preload.cjs')
 export function startWindow(ctx: ShellContext): void {
   const { bus, host } = ctx
   const stateFile = join(app.getPath('userData'), 'window-state.json')
-  const assets = join(app.getAppPath(), 'assets')
+  const assets = join(app.getAppPath(), ctx.app.icons)
   // A path with no file gives an empty image: an empty tray icon, and no throw.
   const icon = (name: string) => nativeImage.createFromPath(join(assets, name))
   let appWindow: BrowserWindow | undefined
@@ -44,11 +43,13 @@ export function startWindow(ctx: ShellContext): void {
     )
     const { maximized, ...bounds } = state
     const win = new BrowserWindow({
-      ...windowOptions(bounds, PRELOAD),
-      // Windows takes the window's icon from the exe. Linux has none unless it is set here.
-      ...(process.platform === 'linux' ? { icon: icon('icon.png') } : {}),
+      ...windowOptions(bounds, PRELOAD, ctx.app.name),
+      // Windows takes the window's icon from the exe, and a run from source has Electron's exe. Linux has none unless it is set here.
+      ...(process.platform === 'linux' || !app.isPackaged ? { icon: icon('icon.png') } : {}),
     })
     appWindow = win
+    // The page's own title is the product's name. The window keeps this version's name.
+    win.on('page-title-updated', (e) => e.preventDefault())
     const load = (next: string) => void win.loadURL(next).catch(() => {})
     const save = () => {
       if (!win.isDestroyed()) saveWindowState(stateFile, { ...win.getNormalBounds(), maximized: win.isMaximized() })
@@ -147,11 +148,11 @@ export function startWindow(ctx: ShellContext): void {
     appWindow: () => (appWindow?.isDestroyed() === false ? appWindow : undefined),
   })
   ipcMain.handle(API_TOKEN_CHANNEL, (e) => tokens.answer(callerOf(e)))
-  startLoginItem({ env: ctx.env, origin: () => flow.origin(), appWindow: () => (appWindow?.isDestroyed() === false ? appWindow : undefined) })
+  startLoginItem({ app: ctx.app, env: ctx.env, origin: () => flow.origin(), appWindow: () => (appWindow?.isDestroyed() === false ? appWindow : undefined) })
 
   // Tray first: a login start has nothing else on the screen.
   tray = new Tray(icon('tray.png'))
-  tray.setToolTip(APP_NAME)
+  tray.setToolTip(ctx.app.name)
   tray.on('click', () => bus.showWindow())
   tray.setContextMenu(Menu.buildFromTemplate(trayMenu({ onOpen: () => bus.showWindow(), onSettings: () => bus.showWindow('#settings'), onQuit: () => app.quit() })))
   bus.onAttention((on) => tray?.setImage(icon(on ? 'tray-dot.png' : 'tray.png')))

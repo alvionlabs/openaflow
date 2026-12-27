@@ -6,9 +6,8 @@
 
 export { processStartTime } from './auto-continue/owner-file.ts'
 export { envKey, resolveBin } from './tools/bin-path.ts'
-export { createClaudeRunner, type StartResult } from './sessions/claude-runner.ts'
 export { readHookState } from './sessions/hook-state.ts'
 export { denySettingsFile, resumeCommand, sessionCommand, type SessionCommand } from './sessions/session-command.ts'
 export { projectDirName } from './sessions/session-paths.ts'
 export { editDenyRule } from './repos/workflow-flags.ts'
-export { commandLines, killOwned, ownedPids, runningWith, signalOwned, stopOwned, tempToken } from '../test/owned-pids.ts'
+export { commandLines, killOwned, ownedPids, runningWith, signalOwned, stopOwned, tempToken, type Processes } from '../test/owned-pids.ts'

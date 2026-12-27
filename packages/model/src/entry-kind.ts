@@ -1,5 +1,6 @@
 // The kind word a queue entry body starts with (`ask:`, `now:`, `decision:`, `before hosting:`, `someday (pod side):`),
-// which says when the entry matters. Pure; web's queue-view.ts reads it, its next-step.ts sorts by it, and `stopsRun` and `handBackPr` read it.
+// which says when the entry matters. Pure; web's queue-view.ts reads it, and next-steps.ts sorts by it.
+// A label only: no kind stops a run.
 
 export type EntryKind = 'ask' | 'now' | 'decision' | 'before' | 'other' | 'someday'
 

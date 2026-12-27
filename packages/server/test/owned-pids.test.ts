@@ -1,15 +1,17 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { describe, expect, test as base } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test as base, vi } from 'vitest'
 import { cleanupInTime } from './cleanup-limit.ts'
-import { alive, commandLines, killOwned, leftRunning, ownedPids, parseLines, runningWith, signalOwned, stopOwned, tempToken } from './owned-pids.ts'
+import { alive, commandLines, killOwned, leftRunning, ownedPids, parseLines, runningWith, signalOwned, stopOwned, tempToken, type Processes } from './owned-pids.ts'
 
-// A "stand-in" is a program this test starts and holds the handle of, so its process ID can't go to anyone else. It
-// plays the program that took a recorded ID after the test's own process ended: its command line lacks the token.
+// The rule is a decision over a list of processes, so its tests give it a made-up list and a fake clock. Only the
+// first tests start real programs: they prove that the real list and the real kill fit the rule. Each real read of
+// the list starts a PowerShell on Windows, about 0.5 s, so add a case to the made-up list first.
 
-const LOOP = 'setInterval(() => {}, 1000)'
+const LOOP = "console.log('up'); setInterval(() => {}, 1000)"
 
 /**
  * Resolves with the program's exit code and signal, or with `running` once `ms` pass. Reading command lines blocks this
@@ -24,38 +26,37 @@ const endOf = async (c: ChildProcess, ms: number): Promise<string> => {
   return ended() ? `exit ${c.exitCode}, signal ${c.signalCode}` : 'running'
 }
 
-/** Waits until the OS lists the program with its full command line (a new process can show an empty one). */
-const listed = async (c: ChildProcess) => {
-  for (let i = 0; i < 100; i++) {
-    if ((commandLines([c.pid!]).get(c.pid!) ?? '').includes(process.execPath.slice(-8))) return
-    await new Promise((r) => setTimeout(r, 50))
-  }
-  throw new Error(`process ${c.pid} never listed`)
-}
-
 /** One test's own temp folder, its token, and the programs it starts. */
 const makeWorld = () => {
   const dir = mkdtempSync(join(tmpdir(), 'owned-pids-'))
-  writeFileSync(join(dir, 'loop.mjs'), LOOP)
-  writeFileSync(join(dir, 'quick.mjs'), '')
   const held: ChildProcess[] = []
-  const start = (args: string[]): ChildProcess => {
-    const c = spawn(process.execPath, args, { stdio: 'ignore', windowsHide: true })
+  /** Resolves once the program's own code runs: the OS then lists its full command line. */
+  const start = async (args: string[]): Promise<ChildProcess> => {
+    const c = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
     held.push(c)
+    await once(c.stdout!, 'data')
     return c
   }
   return {
     dir,
     token: basename(dir),
-    start,
     /** A program with the token in its command line: what a test's own fake looks like. */
-    ours: (): ChildProcess => {
+    ours: () => {
       const script = join(dir, 'ours.mjs')
-      copyFileSync(join(dir, 'loop.mjs'), script)
+      writeFileSync(script, LOOP)
       return start([script])
     },
-    /** A program without the token: what a program that took a freed ID looks like. */
-    standIn: (): ChildProcess => start(['-e', LOOP]),
+    /**
+     * A program without the token: what a program that took a freed ID looks like. This test holds its handle, so its
+     * ID can't go to anyone else.
+     */
+    standIn: () => start(['-e', LOOP]),
+    /** The ID of a program that ended. */
+    gone: async () => {
+      const c = await start(['-e', "console.log('up')"])
+      await endOf(c, 10_000)
+      return c.pid!
+    },
     remove: async () => {
       // Through the handle only, and only while it runs: the handle keeps the ID ours.
       for (const c of held) {
@@ -82,15 +83,24 @@ const test = base.extend<{ world: ReturnType<typeof makeWorld> }>({
   },
 })
 
-describe('commandLines', () => {
-  test('reads the command line of a running process and skips a gone one', async ({ world: { token, ours } }) => {
-    const c = ours()
-    await listed(c)
-    const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
-    await endOf(gone, 10_000)
-    const lines = commandLines([c.pid!, gone.pid!])
-    expect(lines.get(c.pid!)).toContain(token)
-    expect(lines.has(gone.pid!)).toBe(false)
+describe('real programs', () => {
+  test('both queries read a running command line, and skip a gone program', async ({ world: { token, ours, standIn, gone } }) => {
+    const [mine, , ended] = await Promise.all([ours(), standIn(), gone()])
+    const byId = commandLines([mine.pid!, ended])
+    expect(byId.get(mine.pid!)).toContain(token)
+    expect(byId.has(ended)).toBe(false)
+    // Every process: on Windows, another query.
+    expect(runningWith([token])).toEqual([mine.pid])
+  })
+
+  // The flake: a recorded process ended, Windows gave its ID to another program (a vitest worker, a server under
+  // test, the user's app), and a cleanup that signals every live recorded ID ended that program: exit 1, signal null.
+  test('stopOwned ends the owned one, and leaves alone a program that now holds a recorded ID', async ({ world: { token, ours, standIn, gone } }) => {
+    const [mine, other, ended] = await Promise.all([ours(), standIn(), gone()])
+    expect(await stopOwned([other.pid!, ended, mine.pid!], token)).toEqual([mine.pid])
+    expect(alive(mine.pid!)).toBe(false)
+    expect(await endOf(mine, 5_000)).not.toBe('running')
+    expect(await endOf(other, 250)).toBe('running')
   })
 
   test('no IDs: an empty map, and no process is started to ask', () => {
@@ -122,23 +132,6 @@ describe('parseLines', () => {
 
   test('skips a line with no ID', () => {
     expect(parseLines('header\n  \n0 idle\n-5 x\n', ' ')).toEqual(new Map())
-  })
-})
-
-describe('ownedPids', () => {
-  test('keeps a running process with the token, drops one without it and one that is gone', async ({ world: { token, ours, standIn } }) => {
-    const mine = ours()
-    const other = standIn()
-    await Promise.all([listed(mine), listed(other)])
-    const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
-    await endOf(gone, 10_000)
-    expect(ownedPids([mine.pid!, other.pid!, gone.pid!], token)).toEqual([mine.pid])
-  })
-
-  test('an empty token owns nothing', async ({ world: { ours } }) => {
-    const mine = ours()
-    await listed(mine)
-    expect(ownedPids([mine.pid!], '')).toEqual([])
   })
 })
 
@@ -177,158 +170,134 @@ describe('tempToken', () => {
   })
 })
 
-describe('signalOwned', () => {
-  test('a kill that throws (the process ended in between) still answers the ID', async ({ world: { token, ours } }) => {
-    const mine = ours()
-    await listed(mine)
-    const kill = (pid: number) => {
-      process.kill(pid)
+describe('the rule', () => {
+  const TOKEN = 'owned-pids-aB3dE9'
+  const [MINE, MINE2, OTHER, GONE] = [101, 102, 201, 301]
+  let lines: Map<number, string>
+  let os: Processes & { commandLines: ReturnType<typeof vi.fn<typeof commandLines>> }
+  let signalled: number[]
+  /** Ends the process at once, as a signal to a real one does. */
+  const kill = (pid: number) => {
+    signalled.push(pid)
+    lines.delete(pid)
+  }
+  /** Signals a process that stays. */
+  const noKill = (pid: number) => void signalled.push(pid)
+
+  beforeEach(() => {
+    lines = new Map([
+      [MINE, `node /tmp/${TOKEN}/fake.mjs`],
+      [MINE2, `node /tmp/${TOKEN}/child.mjs`],
+      [OTHER, '/opt/OpenAFlow/openaflow'],
+    ])
+    os = {
+      alive: (pid) => lines.has(pid),
+      commandLines: vi.fn((pids?: number[]) => new Map([...lines].filter(([pid]) => pids?.includes(pid) ?? true))),
+    }
+    signalled = []
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Whether the promise has settled by now, on the fake clock. */
+  const watch = (p: Promise<unknown>) => {
+    const state = { done: false }
+    const done = () => void (state.done = true)
+    p.then(done, done)
+    return state
+  }
+
+  test('ownedPids keeps each running process with the token, once', () => {
+    expect(ownedPids([OTHER, MINE, GONE, MINE], TOKEN, os)).toEqual([MINE])
+  })
+
+  test('ownedPids: an empty token owns nothing', () => {
+    expect(ownedPids([MINE, OTHER], '', os)).toEqual([])
+  })
+
+  test('signalOwned signals only the owned ones, each once', () => {
+    expect(signalOwned([OTHER, MINE, GONE, MINE], TOKEN, noKill, os)).toEqual([MINE])
+    expect(signalled).toEqual([MINE])
+  })
+
+  test('a kill that throws (the process ended in between) stops no other kill, and the answer holds both IDs', async () => {
+    const late = (pid: number) => {
+      kill(pid)
       throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
     }
-    expect(signalOwned([mine.pid!], token, kill)).toEqual([mine.pid])
-  })
-})
-
-describe('killOwned', () => {
-  test('signals a running process that is ours, once', async ({ world: { token, ours } }) => {
-    const mine = ours()
-    await listed(mine)
-    const signalled: number[] = []
-    killOwned(mine.pid!, token, (pid) => void signalled.push(pid))
-    expect(signalled).toEqual([mine.pid])
+    await expect(stopOwned([MINE, MINE2], TOKEN, { kill: late, os })).resolves.toEqual([MINE, MINE2])
+    expect(signalled).toEqual([MINE, MINE2])
   })
 
-  test('throws for a process that ended on its own, and signals nothing', async ({ world: { dir, token, start } }) => {
-    const quick = start([join(dir, 'quick.mjs')])
-    await endOf(quick, 10_000)
-    const signalled: number[] = []
-    expect(() => killOwned(quick.pid!, token, (pid) => void signalled.push(pid))).toThrow(`process ${quick.pid} is not this test's`)
-    expect(signalled).toEqual([])
-  })
-})
-
-describe('stopOwned', () => {
-  test('ends a recorded process that is still ours and waits for it', async ({ world: { token, ours } }) => {
-    const mine = ours()
-    await listed(mine)
-    expect(await stopOwned([mine.pid!], token)).toEqual([mine.pid])
-    expect(alive(mine.pid!)).toBe(false)
-    expect(await endOf(mine, 5_000)).not.toBe('running')
+  test('killOwned signals a process that is ours, once', () => {
+    killOwned(MINE, TOKEN, noKill, os)
+    expect(signalled).toEqual([MINE])
   })
 
-  test('a process that ends on its own before the cleanup is not signalled', async ({ world: { dir, token, start } }) => {
-    const quick = start([join(dir, 'quick.mjs')])
-    await endOf(quick, 10_000)
-    const signalled: number[] = []
-    expect(await stopOwned([quick.pid!], token, { kill: (pid) => void signalled.push(pid) })).toEqual([])
+  test.each([
+    ['a program that now holds the ID', OTHER],
+    ['a process that ended', GONE],
+  ])('killOwned throws for %s, and signals nothing', (_what, pid) => {
+    expect(() => killOwned(pid, TOKEN, kill, os)).toThrow(`process ${pid} is not this test's`)
     expect(signalled).toEqual([])
   })
 
-  test('a kill that throws (the process ended in between) still resolves', async ({ world: { token, ours } }) => {
-    const mine = ours()
-    await listed(mine)
-    const kill = (pid: number) => {
-      process.kill(pid)
-      throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
-    }
-    await expect(stopOwned([mine.pid!], token, { kill })).resolves.toEqual([mine.pid])
+  test('stopOwned resolves only once the signalled processes ended', async () => {
+    const stopped = stopOwned([MINE, OTHER], TOKEN, { kill: noKill, os })
+    const state = watch(stopped)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(state.done).toBe(false)
+    lines.delete(MINE)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(state.done).toBe(true)
+    await expect(stopped).resolves.toEqual([MINE])
+    expect(signalled).toEqual([MINE])
   })
 
-  test('the wait gives up on a process that took a stopped ID: it is not ours to wait for', async ({ world: { token, ours } }) => {
-    // The kill is a no-op, so the owned process stays alive. Then its command line stops matching, as when the ID
-    // went to another program; the wait must end without a timeout.
-    const mine = ours()
-    await listed(mine)
-    let calls = 0
-    const owned = (pids: number[], t: string) => (++calls === 1 ? ownedPids(pids, t) : [])
-    await expect(stopOwned([mine.pid!], token, { kill: () => {}, ms: 5_000, owned })).resolves.toEqual([mine.pid])
-    expect(calls).toBeGreaterThan(1)
+  test('stopOwned gives up the wait on a program that took a stopped ID', async () => {
+    const stopped = stopOwned([MINE], TOKEN, { kill: noKill, ms: 5_000, os })
+    const state = watch(stopped)
+    lines.set(MINE, lines.get(OTHER)!)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(state.done).toBe(true)
+    await expect(stopped).resolves.toEqual([MINE])
+    // The kill's own read and the wait's: a read on each poll would slow every cleanup on Windows.
+    expect(os.commandLines).toHaveBeenCalledTimes(2)
   })
 
-  test('a process that stays ours past the limit fails the wait, naming it', async ({ world: { token, ours } }) => {
-    const mine = ours()
-    await listed(mine)
-    await expect(stopOwned([mine.pid!], token, { kill: () => {}, ms: 300 })).rejects.toThrow(`still running after 300 ms: ${mine.pid}`)
+  test('stopOwned fails for a process that stays ours past the limit, and names only that one', async () => {
+    const failed = expect(stopOwned([MINE, MINE2], TOKEN, { kill: (pid) => pid === MINE2 && kill(pid), ms: 300, os })).rejects.toThrow(/still running after 300 ms: 101$/)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await failed
   })
 
-  test('nothing recorded: resolves at once', async ({ world: { token } }) => {
-    await expect(stopOwned([], token)).resolves.toEqual([])
-  })
-})
-
-describe('runningWith', () => {
-  test('finds every running process with one of the tokens, and none once they end', async ({ world: { token, ours, standIn } }) => {
-    const a = ours()
-    const other = standIn()
-    await Promise.all([listed(a), listed(other)])
-    expect(runningWith([token])).toEqual([a.pid])
-    a.kill()
-    await endOf(a, 10_000)
-    expect(runningWith([token])).toEqual([])
-    expect(runningWith([])).toEqual([])
-  })
-
-  test('leftRunning waits for a process that ends a moment later', async ({ world: { token, ours } }) => {
-    const a = ours()
-    await listed(a)
-    setTimeout(() => a.kill(), 500)
-    expect(await leftRunning([token], 10_000)).toEqual([])
-  })
-
-  test('leftRunning names a process that stays past the limit', async ({ world: { token, ours } }) => {
-    const a = ours()
-    await listed(a)
-    expect(await leftRunning([token], 300)).toEqual([a.pid])
-  })
-})
-
-// Each waits up to 1 s to prove that a program still runs, so they run at the same time.
-describe('a program that is not ours keeps running', () => {
-  test.concurrent('signalOwned: signals only the running owned ones, at once, without waiting', async ({ world: { token, ours, standIn } }) => {
-    const mine = ours()
-    const other = standIn()
-    await Promise.all([listed(mine), listed(other)])
-    const signalled: number[] = []
-    expect(signalOwned([other.pid!, mine.pid!], token, (pid) => void signalled.push(pid))).toEqual([mine.pid])
-    expect(signalled).toEqual([mine.pid])
-    expect(await endOf(other, 500)).toBe('running')
-  })
-
-  test.concurrent('signalOwned: a program that now holds a recorded ID is not signalled', async ({ world: { token, standIn } }) => {
-    const other = standIn()
-    await listed(other)
-    expect(signalOwned([other.pid!], token)).toEqual([])
-    expect(await endOf(other, 250)).toBe('running')
-  })
-
-  test.concurrent('killOwned: throws for a program that now holds the ID, and leaves it running', async ({ world: { token, standIn } }) => {
-    const other = standIn()
-    await listed(other)
-    expect(() => killOwned(other.pid!, token)).toThrow(`process ${other.pid} is not this test's`)
-    expect(await endOf(other, 250)).toBe('running')
-  })
-
-  // The flake: a recorded process ended, Windows gave its ID to another program (a vitest worker, a server under
-  // test, the user's app), and a cleanup that signals every live recorded ID ended that program: exit 1, signal null.
-  test.concurrent('stopOwned: leaves alone a program that now holds a recorded ID', async ({ world: { token, standIn } }) => {
-    const other = standIn()
-    await listed(other)
-    const signalled = await stopOwned([other.pid!], token)
-    expect(await endOf(other, 250)).toBe('running')
+  test('nothing recorded that runs: resolves at once, and reads no command line', async () => {
+    await expect(stopOwned([GONE], TOKEN, { kill, os })).resolves.toEqual([])
     expect(signalled).toEqual([])
+    expect(os.commandLines).not.toHaveBeenCalled()
   })
 
-  test.concurrent('stopOwned: signals only the owned ones of a mixed list, each once', async ({ world: { token, ours, standIn } }) => {
-    const mine = ours()
-    const other = standIn()
-    await Promise.all([listed(mine), listed(other)])
-    const signalled: number[] = []
-    const kill = (pid: number) => {
-      signalled.push(pid)
-      process.kill(pid)
-    }
-    await stopOwned([other.pid!, mine.pid!, mine.pid!], token, { kill })
-    expect(signalled).toEqual([mine.pid])
-    expect(await endOf(other, 250)).toBe('running')
+  test('runningWith finds every process with one of the tokens, never this one, and none for an empty token', () => {
+    lines.set(process.pid, `node vitest ${TOKEN}`)
+    expect(runningWith([TOKEN, 'OpenAFlow'], os)).toEqual([MINE, MINE2, OTHER])
+    expect(runningWith([''], os)).toEqual([])
+  })
+
+  test('leftRunning waits for a process that ends a moment later', async () => {
+    lines.delete(MINE2)
+    setTimeout(() => lines.delete(MINE), 500)
+    const left = leftRunning([TOKEN], 10_000, os)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(left).resolves.toEqual([])
+  })
+
+  test('leftRunning names the processes that stay past the limit', async () => {
+    const left = leftRunning([TOKEN], 300, os)
+    const state = watch(left)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(state.done).toBe(true)
+    await expect(left).resolves.toEqual([MINE, MINE2])
   })
 })

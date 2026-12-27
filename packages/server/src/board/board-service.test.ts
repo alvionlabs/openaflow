@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { Board } from '@openaflow/model'
 import * as model from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { withAppRuns } from '@openaflow/model/testing'
 import { createAutoContinueStore } from '../auto-continue/auto-continue-store.ts'
 import { createBoardService, finalPrBranches, livePrNumbers, type BoardServiceDeps } from './board-service.ts'
 import { createGhReader, PR_CACHE_MS, type GhExec, type GhReader, type GhStatus, type PrStatus } from '../github/gh.ts'
@@ -122,6 +123,9 @@ function deps(gh: GhReader = fakeGh()): BoardServiceDeps {
   return { configFile, portsDir, claudeDir, transcriptDays: 30, platform, gh, now: () => NOW }
 }
 
+/** The Board with every run started in the app, for a test of what else decides its rows. */
+const asApp = (b: model.Board): model.Board => ({ ...b, repos: b.repos.map(withAppRuns) })
+
 const ENGINEER_PROMPT = '- **sprint slug:** ladder\n- **slice code:** T1\n- **branch name:** ladder-T1\n'
 
 describe('board service', () => {
@@ -169,17 +173,18 @@ describe('board service', () => {
 
   test('carries auto-continue toggles', async () => {
     let toggles: model.AutoToggle[] = []
-    const withToggles = createBoardService({ ...deps(), autoContinue: () => toggles })
+    let key = ''
+    const withToggles = createBoardService({ ...deps(), autoContinue: () => toggles, blockedOf: (path, run) => (path === key && run === 'fix-scroll' ? 'draft' : undefined) })
     expect((await withToggles.build()).autoContinue).toEqual([])
     const repo = copyFixture()
     await register(repo)
-    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one' }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true }, { path: '/not/on/the/board', run: 'alpha' }]
+    key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
+    toggles = [{ path: key, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] }, { path: key, run: 'fix-scroll', lastKey: 'fix-merged:36' }, { path: '/not/on/the/board', run: 'alpha' }]
     // Read on every build, under the repo's id now, with the stop it last sent. A repo that isn't on the Board reads off.
     const id = repoId(repo, platform, caseless)
     expect((await withToggles.build()).autoContinue).toEqual([
-      { repoId: id, run: 'alpha', lastKey: 'sprint-done:one' },
-      { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', lastFailed: true },
+      { repoId: id, run: 'alpha', lastKey: 'sprint-done:one', answeredKeys: ['answered:alpha:1:x'] },
+      { repoId: id, run: 'fix-scroll', lastKey: 'fix-merged:36', blocked: 'draft' },
     ])
     expect(await createBoardService(deps()).build()).not.toHaveProperty('autoContinue')
   })
@@ -253,7 +258,7 @@ describe('board service', () => {
     const byName = (n: string) => board.repos.find((r) => r.name === n)!
     expect(byName('a').hosted).toEqual([
       { marker: M2, sessionId: S, liveSession: S, sessions: [S], skill: 'plan', startedAt: 2000, state: 'ended', exitCode: 1, endedAt: 2500, hooked: false, prompted: false, resume: 'no conversation' },
-      { marker: M1, sessionId: S, liveSession: B2, sessions: [S, B2], skill: 'plan', startedAt: 3000, state: 'live', hooked: true, prompted: true },
+      { marker: M1, sessionId: S, liveSession: B2, sessions: [S, B2], skill: 'plan', startedAt: 3000, state: 'live', hooked: true, prompted: true, turn: { state: 'ended', why: 'done', at: 3, atStart: 'clear' } },
     ])
     // A repo with none has no field; a repo whose folder is gone still lists its sessions, so they can be dismissed.
     expect(byName('b')).not.toHaveProperty('hosted')
@@ -265,6 +270,12 @@ describe('board service', () => {
     // A new hook line is on the next build.
     await appendFile(join(hooks, `${M2}.jsonl`), row(4, { hook_event_name: 'SessionStart', session_id: S, source: 'startup' }) + '\n')
     expect((await service.build()).repos.find((r) => r.name === 'a')!.hosted![0]!.hooked).toBe(true)
+    // A send that went wrong is on the repo of its session only, and leaves the Board with it.
+    let troubles: model.SendTrouble[] = [{ run: 'alpha', marker: M1, at: NOW, word: 'continue', outcome: 'left' }]
+    const sends = createBoardService({ ...deps(), hosted: { list: store.list, hooks: createHookReader(hooks) }, sendTroubles: async () => troubles })
+    expect((await sends.build()).repos.map((r) => [r.name, r.sendTrouble])).toEqual([['a', troubles], ['b', undefined], ['gone', undefined]])
+    troubles = []
+    expect((await sends.build()).repos.some((r) => 'sendTrouble' in r)).toBe(false)
     // With no store, no repo has the field.
     expect((await createBoardService(deps()).build()).repos.every((r) => !('hosted' in r))).toBe(true)
   })
@@ -473,6 +484,37 @@ describe('board service', () => {
     })
     // Only ended and stopped sessions carry the field.
     for (const h of board.repos.flatMap((r) => r.hosted ?? [])) expect('resume' in h).toBe(h.state === 'ended' || h.state === 'stopped')
+  })
+
+  test("a dismissed session's run leaves", async () => {
+    const a = copyFixture('a')
+    await register(a)
+    // The engineer ran in `session-1`, which no app session holds: only the plan file it wrote names the run.
+    await transcript(a, 'eng1', 'pod:engineer', ENGINEER_PROMPT)
+    const hooks = join(root, 'config', 'hooks')
+    await mkdir(hooks, { recursive: true })
+    const id = (n: number) => `${n}${'1'.repeat(7)}-1111-4111-8111-111111111111`
+    const start = async (n: number) => {
+      const session = `${n}${'a'.repeat(7)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
+      const rows = [
+        { hook_event_name: 'SessionStart', session_id: session, source: 'startup' },
+        { hook_event_name: 'UserPromptSubmit', session_id: session, prompt: '/pod:autopilot sparring-ladder' },
+      ]
+      await writeFile(join(hooks, `${id(n)}.jsonl`), rows.map((payload, i) => JSON.stringify({ v: 1, at: NOW - 1000 + i, payload })).join('\n') + '\n')
+      await store.add({ marker: id(n), repoPath: normalizeRepoPath(a, platform), sessionId: session, skill: 'plan', startedAt: NOW - 1000, state: 'live' })
+    }
+    const store = createSessionStore({ file: join(root, 'config', 'sessions.json'), writable: true, now: () => NOW, log: () => {} })
+    const service = createBoardService({ ...deps(), hosted: { list: store.list, hooks: createHookReader(hooks) } })
+    const runs = async () => model.listRuns(await service.build(), NOW).map((r) => r.plan)
+    expect(await runs()).toEqual([undefined])
+    await start(1)
+    await start(2)
+    expect(await runs()).toEqual(['sparring-ladder'])
+    // Another app session of the same run keeps it.
+    await store.remove(id(1))
+    expect(await runs()).toEqual(['sparring-ladder'])
+    await store.remove(id(2))
+    expect(await runs()).toEqual([undefined])
   })
 
   test('labels', async () => {
@@ -703,10 +745,10 @@ describe('board service', () => {
         // Resolved: not the hand-back.
         '- `[2026-10-02 · PENDING · orchestrator → human · plan: p]` Final PR https://github.com/o/r/pull/30 awaiting you. **Resolution:** done',
         // The last pending orchestrator hand-back wins.
-        '- `[2026-10-03 · PENDING · orchestrator → human · plan: p]` Plan complete: final PR https://github.com/o/r/pull/20 is awaiting your merge. **Resolution:** pending',
+        '- `[2026-10-03 · PENDING · orchestrator → human · plan: p]` plan p complete — final PR https://github.com/o/r/pull/20, review pass, 0 open entries. **Resolution:** pending',
         // Not from the orchestrator.
         '- `[2026-10-04 · PENDING · engineer → orchestrator · plan: p]` See https://github.com/o/r/pull/40 hand-back. **Resolution:** pending',
-        // From the orchestrator but no hand-back words.
+        // From the orchestrator but no plan-complete entry.
         '- `[2026-10-04 · PENDING · orchestrator → human · plan: p]` Look at https://github.com/o/r/pull/41 when free. **Resolution:** pending',
         '',
       ].join('\n'),
@@ -728,7 +770,7 @@ describe('board service', () => {
     expect(vi.mocked(model.handBackPr)).toHaveBeenCalledWith(expect.objectContaining({ slug: 'p' }))
   })
 
-  test("refreshGh asks about a claimed archived plan's hand-back PR, and only while it's claimed", async () => {
+  test("refreshGh asks about an archived plan's final PR while its entry is pending, claimed or not", async () => {
     // chess-web's ui-polish close-out: archived, its hand-back links PR #91.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
     await register(repo)
@@ -737,7 +779,7 @@ describe('board service', () => {
     const unclaimed = fakeGh()
     const before = createBoardService(deps(unclaimed))
     await before.refreshGh(await before.build())
-    expect(unclaimed.refreshed).toEqual([{ repoPath: path, numbers: [] }])
+    expect(unclaimed.refreshed).toEqual([{ repoPath: path, numbers: [91] }])
 
     await claim(3200, repo, 'ui-polish')
     const gh = fakeGh({ 91: 'merged' })
@@ -777,7 +819,7 @@ describe('board service', () => {
       ['eng1', 'fix-clock', undefined, undefined],
       ['rev1', 'fix-clock', 'fix', 95],
     ])
-    expect(model.listRuns(board, NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'fix-clock', where: 'review', state: 'running', portBase: 3200 })
+    expect(model.listRuns(asApp(board), NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'fix-clock', where: 'review', state: 'running', portBase: 3200 })
   })
 
   test('a /pod:task claim: refreshGh asks gh for its branch; the Board has its branch PR, its agents, and a task run', async () => {
@@ -799,7 +841,7 @@ describe('board service', () => {
       ['eng1', 'task-clock', undefined, undefined],
       ['rev1', 'task-clock', 'task', 95],
     ])
-    expect(model.listRuns(board, NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'task-clock', where: 'review', state: 'running', portBase: 3200 })
+    expect(model.listRuns(asApp(board), NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'task-clock', where: 'review', state: 'running', portBase: 3200 })
     expect(model.oneOffKind('task-clock')).toBe('task')
   })
 
@@ -870,16 +912,16 @@ describe('board service', () => {
     ])
   })
 
-  test('a pending gate 7 naming the staging PR keeps it found by branch: the staging Merge stays', async () => {
-    // As above, plus the gate 7 entry, which makes the server ask gh about #95 by number too.
+  test('a pending door entry naming the staging PR keeps it found by branch: the staging Merge stays', async () => {
+    // As above, plus a door entry on #95, which makes the server ask gh about #95 by number too.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
-    const gate7 =
-      '- `[2026-10-28 · PENDING · orchestrator → human · plan: ui-polish]` gate 7 (plan-complete): plan ui-polish merged to `ui-polish-staging` (final PR https://github.com/o/r/pull/91); review it and merge the staging PR https://github.com/o/r/pull/95 to `main` when ready. **Resolution:** pending'
-    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), `# Handoff Queue\n\n${gate7}\n`)
+    const door = '- `[2026-10-28 · PENDING · orchestrator → human · plan: ui-polish]` one-way door in PR #95 — ships the new store, undo: none. **Resolution:** pending'
+    const complete = '- `[2026-10-28 · PENDING · orchestrator → human · plan: ui-polish]` plan ui-polish complete — final PR https://github.com/o/r/pull/91, review pass **Resolution:** pending'
+    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), `# Handoff Queue\n\n${complete}\n${door}\n`)
     await claim(3200, repo, 'ui-polish')
     const final: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'ui-polish', base: 'ui-polish-staging' }
     const staging: PrStatus = { number: 95, state: 'open', checks: 'pass', checkedAt: NOW, branch: 'ui-polish-staging', base: 'main' }
-    // gh by number gives no branch: #91 (the gate 7's final PR, read as its hand-back) with its base, #95 bare.
+    // gh by number gives no branch: #91 (the hand-back) with its base, #95 bare.
     const byNumber: Record<number, PrStatus> = {
       91: { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, base: 'ui-polish-staging' },
       95: { number: 95, state: 'open', checks: 'pass', checkedAt: NOW, base: 'main' },
@@ -1156,11 +1198,10 @@ describe('transcript cache', () => {
     const board = await createBoardService(deps()).build()
     const onBoard = board.repos[0]!
     expect(onBoard.agents).toEqual([])
-    // The plan gets no session from it, so no send.
-    const key = model.repoPathKey({ path: normalizeRepoPath(repo, platform), caseless })
-    expect(model.autoSends(board, [{ path: key, run: 'sparring-ladder' }], NOW, () => true)).toEqual([])
-    // The fix run stays listed, with no session to send to.
-    expect(model.listRuns(board, NOW).map((r) => r.plan)).toContain('fix-old')
+    // The plan gets no session from it.
+    expect(model.replySession(onBoard, 'sparring-ladder', NOW)).toBeUndefined()
+    // The fix run stays listed, with no session either.
+    expect(model.listRuns(asApp(board), NOW).map((r) => r.plan)).toContain('fix-old')
     expect(model.replySession(onBoard, 'fix-old', NOW)).toBeUndefined()
   })
 
@@ -1307,27 +1348,25 @@ describe('finalPrBranches', () => {
   })
 })
 
-describe('livePrNumbers: the staging PR a pending gate 7 names', () => {
+describe('livePrNumbers: the PR a pending entry waits on', () => {
   const README = '# pod docs\n\npod docs: 2\n'
-  const archived = ['# Plan: old', '', '_Generated: 2026-10-18 · Status: archived · Grilled-with: grilling_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', ''].join('\n')
-  const gate7 = (resolution = 'pending', plan = ' · plan: old') =>
-    `- \`[2026-10-20 · PENDING · orchestrator → human${plan}]\` gate 7 (plan-complete): plan old merged to \`pod-staging\` (final PR https://github.com/o/r/pull/20); review it and merge the staging PR https://github.com/o/r/pull/21 to \`main\` when ready. **Resolution:** ${resolution}`
+  const archived = ['# Plan: old', '', '_Generated: 2026-10-18 · Status: archived_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', ''].join('\n')
+  const note = (body: string, resolution = 'pending', plan = ' · plan: old') => `- \`[2026-10-20 · PENDING · orchestrator → human${plan}]\` ${body} **Resolution:** ${resolution}`
+  const COMPLETE = 'plan old complete — final PR https://github.com/o/r/pull/20, review pass, 0 open entries sorted in the hand-back'
+  const DOOR = 'one-way door in PR #21 — drops the old table, undo: restore the dump'
   const numbers = (queue: string[]) =>
     livePrNumbers(
       model.buildRepoModel({ 'pod-docs/README.md': README, 'pod-docs/plans/archive/old.md': archived, 'pod-docs/handoff-queue.md': ['# Handoff Queue', '', ...queue, ''].join('\n') }),
     )
 
-  test('asked by number while the entry is pending, whatever the plan, once', () => {
-    // The archived, unclaimed plan gives nothing else; the gate 7 gives its staging PR, not its final PR.
-    expect(numbers([gate7()])).toEqual([21])
-    // An entry that joins no plan counts too; two entries naming the same PR ask once.
-    expect(numbers([gate7('pending', ''), gate7()])).toEqual([21])
-    // `#N` instead of a URL.
-    expect(numbers([gate7().replace('https://github.com/o/r/pull/21', '#22')])).toEqual([22])
+  test('the final PR and the door PR are asked by number while the entry is pending, whatever the plan, once', () => {
+    // The archived, unclaimed plan gives nothing else.
+    expect(numbers([note(COMPLETE), note(DOOR)])).toEqual([20, 21])
+    expect(numbers([note(DOOR, 'pending', ''), note(DOOR)])).toEqual([21])
   })
 
-  test('not once resolved, nor for an entry that names no staging PR', () => {
-    expect(numbers([gate7('2026-10-21 — merged')])).toEqual([])
-    expect(numbers([gate7().replace('the staging PR https://github.com/o/r/pull/21', 'the staging branch')])).toEqual([])
+  test('not once resolved, nor for a PR another note names', () => {
+    expect(numbers([note(COMPLETE, '2026-10-21 — final PR merged'), note(DOOR, '2026-10-21 — accepted, PR #21 merged')])).toEqual([])
+    expect(numbers([note('gate 7 (plan-complete): merge the staging PR https://github.com/o/r/pull/22'), note('PR #23 waits')])).toEqual([])
   })
 })

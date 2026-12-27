@@ -1,7 +1,7 @@
 # A dead engineer under a gate reads running for up to 1 hour
 
 Severity: medium
-Status: open · found 2026-11-03 · PR #81
+Status: fixed · found 2026-11-03 · PR #81 · fixed 2026-12-26 in plan run-from-board (PR https://github.com/alvionlabs/openaflow/pull/273): the gates are gone, and the session's turn decides over the age of an engineer's transcript
 
 **Who it affects:** anyone whose session dies while a `PENDING` gate 5 or 6 is open and an engineer on an unfinished slice has no end record.
 

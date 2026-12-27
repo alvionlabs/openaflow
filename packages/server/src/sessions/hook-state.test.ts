@@ -47,8 +47,8 @@ describe('readHookState', () => {
   })
 
   test('bad and cut lines', () => {
-    expect(readHookState('')).toEqual({ events: [] })
-    expect(readHookState('\n\n')).toEqual({ events: [] })
+    expect(readHookState('')).toEqual({ events: [], prompts: [], questions: [] })
+    expect(readHookState('\n\n')).toEqual({ events: [], prompts: [], questions: [] })
     const good = start(1000, 'A', 'startup')
     const half = row(5000, { hook_event_name: 'Stop', session_id: 'A' }).slice(0, 30)
     const state = readHookState(
@@ -68,5 +68,153 @@ describe('readHookState', () => {
     expect(state.events[0]!.promptHash).toBe(createHash('sha256').update(prompt).digest('hex'))
     expect(JSON.stringify(state)).not.toContain('secret')
     expect(Object.keys(state.events[0]!)).not.toContain('prompt')
+    // Of a pod command, a plan file, and a question, only the slugs leave: no other word, path, or tool input.
+    const more = JSON.stringify(
+      readHookState(
+        text(
+          row(1, { hook_event_name: 'SessionStart', session_id: 'A', source: 'startup', cwd: '/home/secret/repo' }),
+          row(2, { hook_event_name: 'UserPromptSubmit', session_id: 'A', prompt: '/pod:code my-plan secret words' }),
+          row(3, { hook_event_name: 'PreToolUse', session_id: 'A', tool_name: 'Write', tool_input: { file_path: '/home/secret/repo/pod-docs/plans/tags.md', content: 'secret' } }),
+          row(4, { hook_event_name: 'PreToolUse', session_id: 'A', tool_name: 'AskUserQuestion', tool_input: { questions: ['secret?'] } }),
+          row(5, { hook_event_name: 'Stop', session_id: 'A', last_assistant_message: 'secret', background_tasks: [{ command: 'secret' }], session_crons: [{ prompt: 'secret' }] }),
+        ),
+      ),
+    )
+    expect(more).toContain('my-plan')
+    expect(more).toContain('tags')
+    expect(more).not.toContain('secret')
+  })
+})
+
+test('prompts and questions', () => {
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
+  const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)
+  const cut = (at: number, event: string, more: Record<string, unknown> = {}) => JSON.stringify({ v: 1, at, cut: true, event, session: 'A', ...more })
+  const hash = (prompt: string) => createHash('sha256').update(prompt).digest('hex')
+  // Every prompt in time order, of any session, also two of the same within 2 s. A cut line has no hash.
+  // Claude Code's own have a mark: they start with one of its tags.
+  const own = ['<task-notification>\nsecret', '<agent-message from="secret">']
+  const state = readHookState(text(says(3000, 'secret go'), says(1000, 'continue'), says(1500, 'continue'), says(5000, 'secret', 'B'), cut(4000, 'UserPromptSubmit'), says(6000, own[0]!), says(7000, own[1]!), says(8000, `see ${own[0]}`)))
+  expect(state.prompts.map(({ enterFrom: _, ...p }) => p)).toEqual([
+    { at: 1000, session: 'A', hash: hash('continue') },
+    { at: 1500, session: 'A', hash: hash('continue') },
+    { at: 3000, session: 'A', hash: hash('secret go') },
+    { at: 4000, session: 'A' },
+    { at: 5000, session: 'B', hash: hash('secret') },
+    { at: 6000, session: 'A', hash: hash(own[0]!), byClaude: true },
+    { at: 7000, session: 'A', hash: hash(own[1]!), byClaude: true },
+    { at: 8000, session: 'A', hash: hash(`see ${own[0]}`) },
+  ])
+  // They count for the turn as any other.
+  expect(readHookState(text(start(0, 'A', 'startup'), says(10, own[0]!))).turn).toEqual({ state: 'working', at: 10 })
+  expect(JSON.stringify(state)).not.toContain('secret')
+
+  // The Enter that sent a prompt came just before it, or in the turn that it waited for.
+  const S = 1000
+  const turns = [
+    says(100 * S, 'x'), // At the box: 15 s back.
+    says(200 * S, 'in the turn'),
+    ev(300 * S, 'Stop'),
+    says(301 * S, 'after the turn'),
+    ev(310 * S, 'Stop', { background_tasks: [{ id: 'y' }] }),
+    ev(800 * S, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), // Work in the background is no turn.
+    says(900 * S, 'a wake-up'),
+  ]
+  expect(readHookState(text(start(0, 'A', 'startup'), ...turns)).prompts.map((p) => p.enterFrom / S)).toEqual([85, 100, 100, 885])
+
+  const questions = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ...rows)).questions
+  const ask = ev(2000, 'PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: ['secret?'] } })
+  const sub = ev(2500, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
+  const note = ev(3000, 'Notification', { notification_type: 'permission_prompt' })
+  expect(questions(ask)).toEqual([{ from: 2000 }])
+  // Its own agent's next line ends it. A note, or another agent's line, doesn't.
+  expect(questions(ask, note, ev(3500, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }))).toEqual([{ from: 2000 }])
+  expect(questions(ask, note, ev(4000, 'PreToolUse', { tool_name: 'Read' }))).toEqual([{ from: 2000, to: 4000 }])
+  expect(questions(ask, sub, ev(4000, 'PreToolUse', { tool_name: 'Read' }), cut(5000, 'PreToolUse', { agent: 'x', tool: 'Write' }))).toEqual([{ from: 2000, to: 4000 }, { from: 2500, to: 5000 }])
+  // The turn's end, a close, and a new session end them all; a stop with that agent still at work doesn't.
+  for (const end of [ev(4000, 'Stop'), ev(4000, 'Interrupt'), ev(4000, 'StopFailure'), ev(4000, 'SessionEnd'), start(4000, 'B', 'clear')]) {
+    expect(questions(sub, end), end).toEqual([{ from: 2500, to: 4000 }])
+  }
+  expect(questions(sub, ev(4000, 'Stop', { background_tasks: [{ id: 'x' }] }))).toEqual([{ from: 2500 }])
+  // One question right after another is two.
+  expect(questions(ask, ev(2010, 'PermissionRequest', { tool_name: 'AskUserQuestion' }))).toEqual([{ from: 2000, to: 2010 }, { from: 2010 }])
+})
+
+describe('the turn', () => {
+  type P = Record<string, unknown>
+  const ev = (at: number, name: string, more: P = {}) => row(at, { hook_event_name: name, session_id: 'A', ...more })
+  const tool = (at: number, name: string, more: P = {}) => ev(at, 'PreToolUse', { tool_name: name, ...more })
+  const stop = (at: number, tasks: unknown[] = [], crons: unknown[] = []) => ev(at, 'Stop', { background_tasks: tasks, session_crons: crons })
+  /** The turn after a start, a prompt at 1000, and these lines. */
+  const turn = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ev(1000, 'UserPromptSubmit'), ...rows)).turn
+
+  test('how the turn ended', () => {
+    expect(readHookState('').turn).toBeUndefined()
+    // Claude waits at an empty prompt.
+    for (const source of ['startup', 'resume', 'clear'] as const) {
+      expect(readHookState(text(start(5, 'A', source))).turn).toEqual({ state: 'ended', why: 'done', at: 5, atStart: source })
+    }
+    // A start with a source the app doesn't know, or none, reads as a new session. It stays one until a prompt or a tool comes.
+    expect(readHookState(text(start(5, 'A', 'other'), ev(9, 'StopFailure'))).turn).toEqual({ state: 'ended', why: 'error', at: 9, atStart: 'startup' })
+    // Resume of the same session after a stop: the stop keeps its time.
+    expect(turn(stop(2000), start(5000, 'A', 'resume'))).toEqual({ state: 'ended', why: 'done', at: 2000, atStart: 'resume' })
+    expect(turn()).toEqual({ state: 'working', at: 1000 })
+    expect(turn(stop(2000))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    // Work or a wake-up left: it goes on by itself, until a newer stop has none.
+    expect(turn(stop(2000, [{ id: 't' }]))).toEqual({ state: 'working', at: 2000 })
+    expect(turn(stop(2000, [], [{ id: 'c' }]))).toEqual({ state: 'working', at: 2000 })
+    expect(turn(stop(2000, [{ id: 't' }]), stop(9000))).toEqual({ state: 'ended', why: 'done', at: 9000 })
+    expect(turn(ev(2000, 'StopFailure', { error: 'rate_limit' }))).toEqual({ state: 'ended', why: 'error', at: 2000 })
+    expect(turn(ev(2000, 'Interrupt', { source: 'user' }))).toEqual({ state: 'ended', why: 'interrupted', at: 2000 })
+    // A cut stop, or one with neither list, is done.
+    expect(turn(JSON.stringify({ v: 1, at: 2000, cut: true, event: 'Stop', session: 'A' }))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    expect(turn(ev(2000, 'Stop'))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    // Two stops within 2 s: the newer one counts, both ways.
+    expect(turn(stop(2000, [{ id: 't' }]), stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    expect(turn(stop(2000), stop(3000, [{ id: 't' }]))).toEqual({ state: 'working', at: 3000 })
+    // Lines out of order: the time decides, then the place in the file.
+    expect(turn(stop(3000), tool(2000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    expect(turn(tool(3000, 'Bash'), stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    // Once the turn ended, a late line moves nothing: it is the same stop. The same end again doesn't either.
+    const ends = [['done', stop(2000)], ['error', ev(2000, 'StopFailure')], ['interrupted', ev(2000, 'Interrupt')]] as const
+    const late = [ev(3000, 'SubagentStop', { agent_id: 'x' }), ev(3000, 'Notification', { notification_type: 'other' }), ev(3000, 'SessionEnd')]
+    for (const [why, end] of ends) {
+      for (const line of [...late, end.replace('2000', '3000')]) expect(turn(end, line), `${why}: ${line}`).toEqual({ state: 'ended', why, at: 2000 })
+      // What starts a new state does: a prompt, a question, another end, and a tool line, also of a subagent that still works.
+      expect(turn(end, late[0]!, ev(4000, 'UserPromptSubmit'))).toEqual({ state: 'working', at: 4000 })
+      expect(turn(end, tool(4000, 'Read', { agent_id: 'x' }))).toEqual({ state: 'working', at: 4000 })
+      expect(turn(end, ev(4000, 'PermissionRequest', { agent_id: 'x' }))).toEqual({ state: 'asks', at: 4000 })
+      const [other, next] = why === 'error' ? (['interrupted', 'Interrupt'] as const) : (['error', 'StopFailure'] as const)
+      expect(turn(end, ev(4000, next))).toEqual({ state: 'ended', why: other, at: 4000 })
+    }
+    // While it works, any line is activity.
+    expect(turn(stop(2000, [{ id: 'x' }]), late[0]!)).toEqual({ state: 'working', at: 3000 })
+    // A close in the middle of a turn keeps that turn's own time.
+    expect(turn(stop(2000), ev(3000, 'UserPromptSubmit'), ev(4000, 'SessionEnd'))).toEqual({ state: 'working', at: 3000 })
+    expect(turn(stop(2000), ev(62_000, 'Notification', { notification_type: 'idle_prompt' }))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    // A compact in the middle of a turn, and a subagent's own API error, end nothing.
+    expect(turn(start(2000, 'A', 'compact'))).toEqual({ state: 'working', at: 2000 })
+    expect(turn(ev(2000, 'StopFailure', { agent_id: 'x' }))).toEqual({ state: 'working', at: 2000 })
+    // After /clear, only the new session's lines count.
+    expect(turn(start(2000, 'B', 'clear'), tool(3000, 'Bash'))).toEqual({ state: 'ended', why: 'done', at: 2000, atStart: 'clear' })
+  })
+
+  test('an open question', () => {
+    const asks = [ev(2000, 'PermissionRequest', { tool_name: 'Bash' }), tool(2000, 'AskUserQuestion'), tool(2000, 'ExitPlanMode')]
+    for (const ask of asks) {
+      expect(turn(ask)).toEqual({ state: 'asks', at: 2000 })
+      // Another agent at work, or the note about the prompt, doesn't answer it. The agent's own next line does.
+      expect(turn(ask, tool(3000, 'Read', { agent_id: 'x' }), ev(4000, 'Notification', { notification_type: 'permission_prompt' }))).toEqual({ state: 'asks', at: 4000 })
+      expect(turn(ask, tool(3000, 'Read'))).toEqual({ state: 'working', at: 3000 })
+      expect(turn(ask, stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
+    }
+    // A subagent's question: the main agent's next tool, or its stop with that agent left, keeps it open.
+    const sub = ev(2000, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
+    expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000 })
+    expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000 })
+    // A cut line says which agent it is from.
+    expect(turn(sub, JSON.stringify({ v: 1, at: 3000, cut: true, event: 'PreToolUse', session: 'A', agent: 'x', tool: 'Write' }))).toEqual({ state: 'working', at: 3000 })
+    expect(turn(sub, ev(3000, 'SubagentStop', { agent_id: 'x' }))).toEqual({ state: 'working', at: 3000 })
+    expect(turn(sub, ev(3000, 'Interrupt'))).toEqual({ state: 'ended', why: 'interrupted', at: 3000 })
   })
 })

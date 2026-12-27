@@ -1,6 +1,6 @@
 // How production stops when something else runs it: a parent's stop message, or the parent's process
-// going away. Both end in the same shutdown as Ctrl+C. Nothing here ends another process: a resumed
-// `claude` is detached and keeps running. Dev doesn't use this file. The rules are in
+// going away. Both end in the same shutdown as Ctrl+C. Nothing here ends another process: the
+// sessions run in the desktop's terminal host. Dev doesn't use this file. The rules are in
 // pod-docs/feature-details/server.md.
 
 import { envValue, type Env } from '../settings/config.ts'
@@ -146,8 +146,8 @@ export function guardOutput(stream: { on(event: 'error', fn: (err: Error) => voi
  * Production's link to whatever started it, made before `startServer`. Throws on a bad
  * `OPENAFLOW_PARENT_PID`, before it attaches anything. `ready` sends once, with the token when given. `linked`: a
  * channel exists, so the parent can take the token. `terminals`: the channel for the terminal
- * link, only with `OPENAFLOW_TERMINALS=1` and a real `parentPort`. Every `OPENAFLOW_*` reaches a resumed `claude -p`
- * too, and that process has no `parentPort`.
+ * link, only with `OPENAFLOW_TERMINALS=1` and a real `parentPort`. The value alone isn't enough: a child process
+ * inherits it, and has no `parentPort`.
  */
 export function linkParent(o: { env: Env; stops: StopPath; proc?: ProcessLike }): {
   linked: boolean
