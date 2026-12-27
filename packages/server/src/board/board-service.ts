@@ -1,7 +1,7 @@
 // Builds the Board: every registered repo plus every repo a port claim names,
 // each with its run model, its pod agents, its live PRs, and its claims.
 // Reads only; the one file the board writes is its config (repos-config.ts).
-// The rules and why are in pod-docs/feature-details/server.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import path from 'node:path'
 import {

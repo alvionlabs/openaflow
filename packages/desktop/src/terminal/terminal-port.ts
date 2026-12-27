@@ -1,6 +1,6 @@
 // The window link's rules: who gets a port to the terminal host, when, and what each window hears about the host.
 // The ipcMain glue is terminal-port-main.ts; the page's side is in preload-main.ts. The rules are in
-// pod-docs/sprints/host-core.md (§5) and pod-docs/feature-details/desktop.md (Terminal host).
+// .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§5) and .openaflow/workflows/claude-pod/state/feature-details/desktop.md (Terminal host).
 
 import { senderAllowed, type BridgeCaller } from '../window/folder-bridge.ts'
 import type { PtyHostStarter, StarterEvent, StarterState } from './pty-host-starter.ts'

@@ -1,7 +1,7 @@
 // The setup-workflow and use-workflow-version routes, mounted at /api/actions behind the action guard (app.ts).
 // Setup creates a repo's `.openaflow/` with the bundled workflow's `workflow.json` and template state; Use rewrites
 // one workflow's `version` to the bundled one. These are the only writes the app makes in a repo besides the queue
-// line. The rules and why are in pod-docs/feature-details/actions.md.
+// line. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/actions.md.
 
 import { randomBytes } from 'node:crypto'
 import { cp, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'

@@ -1,6 +1,6 @@
 // A session's screen file: its snapshot text, saved where main asked (`StartSpec.screenFile`), so the page can show
 // the last screen after the session is gone. service.ts says when to save; this file says how. The rules are in
-// pod-docs/sprints/session-life.md (§2).
+// .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§2).
 
 import { randomBytes } from 'node:crypto'
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'

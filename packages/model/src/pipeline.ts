@@ -2,7 +2,7 @@
 // waves → Check → Ship), and the slice log with each slice's time and tokens.
 // Also the join rules the runs list shares: which agents belong to a plan, to
 // which slice, wave fix, review round, or fix pass, and the plan's hand-back
-// and halt. Pure. The rules and why are in pod-docs/feature-details/runs-and-pipeline.md.
+// and halt. Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { planComplete, type PlanComplete } from './formats.ts'

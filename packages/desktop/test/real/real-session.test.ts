@@ -14,7 +14,7 @@ import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
 // `claude` (OPENAFLOW_CLAUDE_BIN). The fake writes one line per start beside its own copy, and its `SessionStart`
 // hook line only once the test makes a gate file there. Temp folders only; never the real `claude`.
 // With OPENAFLOW_PACKAGED_APP, only the new session and the Windows shims run, on that build.
-// `pnpm test:electron real-session` runs this after `pnpm build`. The rules are in pod-docs/sprints/terminal-tab.md.
+// `pnpm test:electron real-session` runs this after `pnpm build`. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/terminal-tab.md.
 
 const WIN = process.platform === 'win32'
 const PACKAGED = packagedApp() !== undefined

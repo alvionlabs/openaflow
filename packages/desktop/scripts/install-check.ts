@@ -1,6 +1,6 @@
 // What every install proof uses: a temp place, the machine-wide lock, the machine's state before and after, and the
 // install, launch, and uninstall steps. On Linux: the AppImage's temp place, its unpack, its start, and its end. No
-// `electron` import. The rules are in pod-docs/sprints/installer-and-updates.md and pod-docs/sprints/host-core.md (P1).
+// `electron` import. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/installer-and-updates.md and .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (P1).
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { readdir, readFile, readlink } from 'node:fs/promises'

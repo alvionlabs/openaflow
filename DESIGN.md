@@ -90,7 +90,7 @@ A layout follows a named container, not the window, because the sidebar resizes 
 - A dialog renders outside `app` and `main`, so it can't use them.
 - When code needs the same switch as the classes, measure the same container with a `ResizeObserver` (`RunFlow.tsx`, `ViewerScreen.tsx`). Keep the number beside the classes.
 
-The reason for each size is in `decisions.md`: [the run screen](pod-docs/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults) and [the other screens](pod-docs/decisions.md#2026-12-22--the-other-screens-on-classes-and-the-end-of-the-old-layer-human-with-agent-defaults).
+The reason for each size is in `decisions.md`: [the run screen](.openaflow/workflows/claude-pod/state/decisions.md#2026-12-21--run-screen-layouts-named-containers-and-their-sizes-human-with-agent-defaults) and [the other screens](.openaflow/workflows/claude-pod/state/decisions.md#2026-12-22--the-other-screens-on-classes-and-the-end-of-the-old-layer-human-with-agent-defaults).
 
 ### Plain CSS
 
@@ -117,7 +117,7 @@ Rules for these files:
 
 ## Components
 
-Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` puts our theme on top of it ([decision](pod-docs/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
+Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` puts our theme on top of it ([decision](.openaflow/workflows/claude-pod/state/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
 
 - Every control is a stock shadcn component (Nova style, on Base UI) from `packages/web/src/components/ui`. Never draw a control in CSS.
 - Our theme sets the colors, the fills, the focus ring, the menu, and the dialog. The rules below say how.
@@ -131,7 +131,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
   - Smaller: the same variant with `size="sm"`. Icon only: `size="icon"` or `size="icon-sm"`, with an `aria-label`.
 - A button is 32 px tall, or 28 px with `size="sm"` or `size="icon-sm"`, at every width.
-- On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](pod-docs/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
+- On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](.openaflow/workflows/claude-pod/state/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
 - Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
@@ -269,7 +269,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - White on `--destructive-solid`.
   - `--ring` on `--background` and `--card` (the link hover).
 - The focus ring (`--ring`) reaches 3:1 on `--background` and `--card`.
-- Light red text is `#c10007`, not the stock `#e7000b`: the stock red is about 4.38:1 on the light fill. The solid red button is `#d0262f` with white text in both themes (about 5.2:1), because white on the dark stock red is about 2.9:1. Both are agent defaults ([decision](pod-docs/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
+- Light red text is `#c10007`, not the stock `#e7000b`: the stock red is about 4.38:1 on the light fill. The solid red button is `#d0262f` with white text in both themes (about 5.2:1), because white on the dark stock red is about 2.9:1. Both are agent defaults ([decision](.openaflow/workflows/claude-pod/state/decisions.md#2026-12-21--shadcn-look-calm-black-the-blue-ring-and-the-auto-continue-switch-human-with-two-agent-defaults)).
 - Before you add a color or raise a fill, add its pairs to `contrast.test.ts`. The test does not see a color that a class mixes, such as the tint of the urgent banner: check it in the page.
 
 ### Accepted misfits
@@ -288,7 +288,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ## Forms and errors
 
-Decided on 2026-11-13 in the Add repo dialog ([choices](pod-docs/design-drafts/add-repo-error-choices.html)).
+Decided on 2026-11-13 in the Add repo dialog ([choices](.openaflow/workflows/claude-pod/state/design-drafts/add-repo-error-choices.html)).
 
 - Show each error in one place only. Never show the same error on the field and in a box.
 - An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (the `FieldError` component). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.

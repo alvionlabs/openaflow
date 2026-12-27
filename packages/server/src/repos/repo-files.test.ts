@@ -204,7 +204,7 @@ describe('links that point outside the repo', () => {
 })
 
 describe('workflow state folders', () => {
-  // Every path here comes from the resolved temp root (pod-docs/known-issues/temp-paths-resolve-differently.md).
+  // Every path here comes from the resolved temp root (.openaflow/workflows/claude-pod/state/known-issues/temp-paths-resolve-differently.md).
   let base: string
   let repoDir: string
 
@@ -403,7 +403,7 @@ describe('workflow state folders', () => {
 })
 
 describe('view files', () => {
-  // Every path here comes from the resolved temp root (pod-docs/known-issues/temp-paths-resolve-differently.md).
+  // Every path here comes from the resolved temp root (.openaflow/workflows/claude-pod/state/known-issues/temp-paths-resolve-differently.md).
   let base: string
   let repoDir: string
 

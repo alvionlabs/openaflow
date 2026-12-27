@@ -1,7 +1,7 @@
 // Whether a run's own Claude session works, asks, or stands still, from the turns of the sessions joined to the run.
 // Run state, the flow, the Log, the wave board, the replies, the Next step card and the toasts all read this one rule.
 // Pure. The shapes are sprint true-status's shared contract §4; the rules and why are in
-// pod-docs/feature-details/runs-and-pipeline.md.
+// .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 // It imports hosted.ts, which imports pipeline.ts, which imports this file: functions only, so the loop is safe. The join
 // (`joinedRun`, `isRun`) must never read a run's turn, or the two would call each other for ever.
 

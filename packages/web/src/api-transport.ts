@@ -1,7 +1,7 @@
 // How the page reaches the API, picked in one place. The desktop app's preload gives `window.openaflow.request` and
 // `events`, which add the session token in the preload's own world: the page's script never holds the token and reads
 // no meta. The browser build (`pnpm dev`, a plain `pnpm start`) adds the token from the page's
-// `<meta name="openaflow-token">` and uses an EventSource. The rules are in pod-docs/feature-details/desktop.md
+// `<meta name="openaflow-token">` and uses an EventSource. The rules are in .openaflow/workflows/claude-pod/state/feature-details/desktop.md
 // (Token flow).
 
 import type { StreamSource } from './board-stream.ts'

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Urgent banner — stacked look (draft 3)</title>
+<style>
+  @font-face { font-family: "Geist"; font-weight: 400; src: url("../../../../../packages/web/public/fonts/geist-400.woff2") format("woff2"); }
+  @font-face { font-family: "Geist"; font-weight: 500; src: url("../../../../../packages/web/public/fonts/geist-500.woff2") format("woff2"); }
+  @font-face { font-family: "Geist"; font-weight: 600; src: url("../../../../../packages/web/public/fonts/geist-600.woff2") format("woff2"); }
+  @font-face { font-family: "Geist Mono"; font-weight: 500; src: url("../../../../../packages/web/public/fonts/geist-mono-500.woff2") format("woff2"); }
+  @font-face { font-family: "Geist Mono"; font-weight: 400; src: url("../../../../../packages/web/public/fonts/geist-mono-400.woff2") format("woff2"); }
+
+  .dark  { --bg:#000; --fg:#ededed; --muted:#a1a1a1; --blocked:#ff5f5f; --needs-you:#f5a623; }
+  .light { --bg:#fff; --fg:#171717; --muted:#666; --blocked:#d0262f; --needs-you:#b25d00; }
+  :root { --font:"Geist","Segoe UI",system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,Consolas,monospace; }
+  *, *::before, *::after { box-sizing:border-box; }
+
+  body { margin:0; background:#111; color:#ededed; font:16px/1.5 var(--font); }
+  .page { max-width:1320px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:24px; margin:0 0 8px; letter-spacing:-0.02em; }
+  .lead { color:#a1a1a1; max-width:80ch; margin:0 0 8px; }
+  h2 { font-size:18px; margin:40px 0 4px; }
+  h2 small { font-weight:400; color:#a1a1a1; font-size:14px; margin-left:8px; }
+  .why { color:#a1a1a1; font-size:14px; margin:0 0 12px; max-width:90ch; }
+  .row { display:grid; grid-template-columns:1fr 375px; gap:16px; margin-bottom:16px; }
+  .frame { background:var(--bg); color:var(--fg); border-radius:12px; padding:24px; border:1px solid #2a2a2a; min-width:0; }
+  .frame.phone { padding:16px; }
+  .tag { font:12px var(--mono); color:#8f8f8f; margin-bottom:8px; }
+
+  /* The banner, as in PR #70 (look B) */
+  .stack { position:relative; isolation:isolate; margin-bottom:24px; --tone:var(--blocked); }
+  .urgent, .layer { border-radius:8px; border:1px solid color-mix(in srgb, var(--tone) 50%, var(--bg)); background:color-mix(in srgb, var(--tone) 10%, var(--bg)); }
+  .urgent { position:relative; z-index:3; display:flex; align-items:center; gap:12px; padding:12px 8px 12px 16px; font:14px/1.4 var(--font); }
+  .status { display:inline-flex; align-items:center; gap:8px; flex:none; font:500 13px/1.2 var(--mono); white-space:nowrap; color:color-mix(in srgb, var(--tone) 95%, var(--fg)); }
+  .status::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--tone); }
+  .text { display:flex; flex:1; align-items:baseline; gap:8px; min-width:0; }
+  .title { font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .where, .more { flex:none; font-size:13px; white-space:nowrap; color:var(--muted); }
+  .repo, .more { font-family:var(--mono); }
+  .btn { display:inline-flex; align-items:center; gap:6px; flex:none; height:32px; padding:0 10px 0 12px; border-radius:6px; font:500 14px var(--font); color:var(--fg); text-decoration:none; }
+  .btn:hover { background:color-mix(in srgb, var(--tone) 16%, transparent); }
+  .btn svg { width:16px; height:16px; }
+
+  /* The layers: same box behind the banner, at most two, each offset one more step */
+  .layer { position:absolute; inset:0; }
+  .layer.l1 { z-index:2; } .layer.l2 { z-index:1; }
+
+  /* A · Diagonal: down and right. The top card gives up the room, so the stack's right edge stays on the column's edge. */
+  .diag.n1 { padding-right:8px; padding-bottom:8px; }
+  .diag.n2 { padding-right:16px; padding-bottom:16px; }
+  .diag .l1 { transform:translate(8px, 8px); }
+  .diag .l2 { transform:translate(16px, 16px); }
+  .diag.n1 .layer, .diag.n2 .layer { right:auto; bottom:auto; width:calc(100% - var(--off)); height:calc(100% - var(--off)); }
+  .diag.n1 { --off:8px; } .diag.n2 { --off:16px; }
+
+  /* C · Straight down: narrower layers peek out under the card */
+  .down.n1 { padding-bottom:8px; } .down.n2 { padding-bottom:16px; }
+  .down .layer { top:auto; height:32px; }
+  .down .l1 { left:8px; right:8px; bottom:8px; }
+  .down.n1 .l1 { bottom:0; }
+  .down .l2 { left:16px; right:16px; bottom:0; }
+
+  /* Run header, for context */
+  .head { display:flex; justify-content:space-between; align-items:flex-start; }
+  .head b { font:600 24px/1.2 var(--font); letter-spacing:-0.02em; }
+  .head p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  .head .q { color:var(--muted); font-size:14px; padding-top:6px; }
+
+  /* Phone */
+  .phone .urgent { flex-wrap:wrap; align-items:baseline; gap:8px 12px; padding:12px; }
+  .phone .at { display:none; }
+  .phone .text { display:block; }
+  .phone .title, .phone .where { white-space:normal; }
+  .phone .btn { width:100%; min-height:44px; justify-content:center; }
+  .phone .head b { font-size:22px; }
+  .phone .head .q { display:none; }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>Urgent banner — stack the others behind it</h1>
+  <p class="lead">Your idea: on run C, the most important item stays on top, and the other blocked runs stack behind it on a diagonal, with <code>+1</code> saying how many. Each row shows no extra item, <code>+1</code>, <code>+2</code> and <code>+5</code>. The stack never grows past two layers.</p>
+  <div id="out"></div>
+</main>
+
+<script>
+  const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  const variants = [
+    { key:'diag', tones:false, name:'A · Diagonal', small:'your idea, one colour', why:'Two layers at most, offset 8 px down and right (on the 4 px scale). Every layer takes the top item\'s tone. The stack\'s right edge stays on the column\'s edge, so the banner gives up 8 to 16 px of width.' },
+    { key:'diag', tones:true,  name:'B · Diagonal, each layer its own status', small:'needs more data', why:'A layer shows the next item\'s own colour: here a red top card with an amber item behind it. It says more, but the picker has to return the next items\' statuses, not only a count.' },
+    { key:'down', tones:false, name:'C · Straight down', small:'for comparison', why:'The notification-stack shape: narrower layers peek out under the card. The banner keeps its full width, and it adds height only.' },
+  ];
+  const counts = [0, 1, 2, 5];
+  function banner(k, more, tones) {
+    const n = Math.min(more, 2);
+    const cls = n ? `${k} n${n}` : '';
+    const tone = i => tones ? ' style="--tone:var(--needs-you)"' : '';
+    const layers = Array.from({ length:n }, (_, i) => `<div class="layer l${i + 1}"${tone(i)} aria-hidden="true"></div>`).join('');
+    return `<div class="stack ${cls}">${layers}<div class="urgent">
+      <span class="status">Blocked</span>
+      <span class="text"><span class="title">Autopilot stopped: the wave check failed</span>
+        <span class="where"><span class="at">· <span class="repo">repo-a</span> </span>· Run A</span>
+        ${more ? `<span class="more">+${more} more</span>` : ''}</span>
+      <a class="btn" href="#" onclick="return false">Open run ${arrow}</a>
+    </div></div>`;
+  }
+  const head = '<div class="head"><div><b>Run C</b><p>repo-c · Plan · started 3 days ago</p></div><span class="q">Open the wave board</span></div>';
+  const out = document.getElementById('out');
+  for (const v of variants) {
+    let html = `<section><h2>${v.name}<small>${v.small}</small></h2><p class="why">${v.why}</p>`;
+    for (const theme of ['dark', 'light']) {
+      for (const phone of [false]) {
+        html += `<div class="row"><div class="frame ${theme}"><div class="tag">${theme} · desktop</div>`
+          + counts.map(c => banner(v.key, c, v.tones)).join('') + head
+          + `</div><div class="frame phone ${theme}"><div class="tag">${theme} · 375 px</div>`
+          + [1, 2].map(c => banner(v.key, c, v.tones)).join('') + head + '</div></div>';
+      }
+    }
+    out.insertAdjacentHTML('beforeend', html + '</section>');
+  }
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // Glue: the quit question's native box and the windows' `openaflow:quitting` event. The rules are in quit-sequence.ts and
-// pod-docs/sprints/session-life.md (§8). A test-hooks build never calls `showQuitDialog`: shell-main.ts answers from
+// .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§8). A test-hooks build never calls `showQuitDialog`: shell-main.ts answers from
 // the test hook instead.
 
 import { app, BrowserWindow, dialog, type MessageBoxOptions } from 'electron'

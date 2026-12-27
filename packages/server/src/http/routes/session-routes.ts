@@ -1,7 +1,7 @@
 // The New session, Resume, and Dismiss routes, mounted at /api/actions behind the action guard (app.ts). New session
 // starts the user's own interactive `claude` in the desktop's terminal host; Resume starts an ended or stopped one's
 // conversation again in a new session; Dismiss forgets a session that has ended or stopped. The rules are sprint
-// terminal-tab's shared contract §5 and session-life's §5; the why is in pod-docs/feature-details/hosted-sessions.md.
+// terminal-tab's shared contract §5 and session-life's §5; the why is in .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
 
 import { randomUUID } from 'node:crypto'
 import { unlink } from 'node:fs/promises'

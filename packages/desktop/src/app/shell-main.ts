@@ -1,5 +1,5 @@
 // Glue: the app's start, for main.ts and the guarded probe. The logic is in the plain modules. The
-// rules are in pod-docs/feature-details/desktop.md.
+// rules are in .openaflow/workflows/claude-pod/state/feature-details/desktop.md.
 
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'

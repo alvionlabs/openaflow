@@ -1,5 +1,5 @@
 // The pty host's messages with the main process and with each window's port. The rules are in
-// pod-docs/sprints/host-core.md (§4). No `electron` import: the host runs under Node in tests.
+// .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§4). No `electron` import: the host runs under Node in tests.
 
 export const PROTOCOL_VERSION = 1
 

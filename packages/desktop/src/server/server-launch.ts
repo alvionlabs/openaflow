@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { hooksPluginDir, workflowsRoot, type Place } from '../terminal/pty-host-launch.ts'
 
 const PARENT_PID = 'OPENAFLOW_PARENT_PID'
-/** `1` tells the server it has the terminal channel on its parent port (pod-docs/sprints/terminal-tab.md §2). */
+/** `1` tells the server it has the terminal channel on its parent port (.openaflow/workflows/claude-pod/state/sprints/archive/terminal-tab.md §2). */
 const TERMINALS = 'OPENAFLOW_TERMINALS'
 /** The hooks plugin's absolute folder, for each session's `--plugin-dir`. */
 const HOOKS_PLUGIN = 'OPENAFLOW_HOOKS_PLUGIN'

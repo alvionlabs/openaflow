@@ -1,6 +1,6 @@
 // What Ctrl+C does: stop taking new work, wait for actions and auto-continue
 // checks already running (a merge can take up to a minute; a send into a session ends at once), then exit. A second
-// signal quits at once. The rules and why are in pod-docs/feature-details/server.md.
+// signal quits at once. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'

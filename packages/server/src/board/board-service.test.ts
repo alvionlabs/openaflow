@@ -190,7 +190,7 @@ describe('board service', () => {
   })
 
   // A toggle saved before keys upper-cased the drive letter reads on through the store, in a caseless folder and in a
-  // case-sensitive one (pod-docs/known-issues/drive-letter-case.md).
+  // case-sensitive one (.openaflow/workflows/claude-pod/state/known-issues/drive-letter-case.md).
   test.runIf(platform === 'win32')('a toggle saved with a lower-case drive letter reads on', async (ctx) => {
     const caselessRepo = copyFixture()
     const sensitive = join(root, 'cs')
@@ -1095,7 +1095,7 @@ describe('repo ids', () => {
   })
 
   // Linux skips it: the claim reader stats the other spelling, and a case-sensitive file system has no such folder.
-  // pod-docs/known-issues/caseless-repo-test-skips-on-linux.md
+  // .openaflow/workflows/claude-pod/state/known-issues/caseless-repo-test-skips-on-linux.md
   test.skipIf(platform === 'linux')('two spellings of one repo on a file system that ignores case are one repo, with no suffix', async () => {
     const repo = copyFixture('chess-web')
     await register(repo)

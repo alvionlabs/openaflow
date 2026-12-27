@@ -1,6 +1,6 @@
 // The gate of every send into a live session: is it safe to type this word there now? It reads the hook file and the
 // transcripts from disk, never from the Board; the docs and PRs come from the Board. Each failed check has one word.
-// The rules are sprint card-actions's shared contract §4 and §5; the why is in pod-docs/research/automatic-input.md.
+// The rules are sprint card-actions's shared contract §4 and §5; the why is in .openaflow/workflows/claude-pod/state/research/automatic-input.md.
 
 import { autoWillSend, runStep, turnNow, type Board, type BoardRepo, type HostedSession, type SendBlock, type SendWord } from '@openaflow/model'
 import { sentPrompts, type HookState } from './hook-state.ts'

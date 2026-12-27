@@ -4,7 +4,7 @@
 # five files with no token. `publish` runs no code from the repo, and only a pushed tag reaches it: a dry run creates no
 # release, so it does not test `gh release create` or the `contents: write` token.
 # Dry run (the file must be on the default branch first): gh workflow run release.yml --ref <branch> [-f tag=v<version>]
-# See pod-docs/codebase-structure.md (## CI).
+# See .openaflow/workflows/claude-pod/state/codebase-structure.md (## CI).
 name: release
 
 on:

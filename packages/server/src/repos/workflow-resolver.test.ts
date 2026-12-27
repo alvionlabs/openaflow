@@ -4,7 +4,7 @@ import { isAbsolute, join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createWorkflowResolver } from './workflow-resolver.ts'
 
-// Every path comes from the resolved temp root (pod-docs/known-issues/temp-paths-resolve-differently.md).
+// Every path comes from the resolved temp root (.openaflow/workflows/claude-pod/state/known-issues/temp-paths-resolve-differently.md).
 let base: string
 let root: string
 

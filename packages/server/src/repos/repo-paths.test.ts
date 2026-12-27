@@ -176,7 +176,7 @@ describe('repoIds', () => {
 })
 
 // A Windows drive letter ignores case on every file system, even in a case-sensitive folder, so `e:` and `E:` are one
-// drive whatever `ignoresCase` says (pod-docs/known-issues/drive-letter-case.md, fixed).
+// drive whatever `ignoresCase` says (.openaflow/workflows/claude-pod/state/known-issues/drive-letter-case.md, fixed).
 describe('drive letter case on a case-sensitive folder', () => {
   test('sameRepoPath matches e: and E:', () => {
     expect(sameRepoPath('e:/x/repo', 'E:/x/repo', 'win32', false)).toBe(true)

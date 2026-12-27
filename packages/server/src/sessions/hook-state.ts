@@ -1,5 +1,5 @@
 // Reads a run's hook-state file (the plugin's `record.sh` writes it; the line format is in
-// pod-docs/sprints/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
+// .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
 
 import { createHash } from 'node:crypto'
 import type { SessionTurn, TurnStart } from '@openaflow/model'

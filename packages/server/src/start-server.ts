@@ -1,6 +1,6 @@
 // All the server's wiring, for both modes. Dev keeps its two ports and its token file. Production
 // serves the web app on one port and keeps the token in memory. The table is in
-// pod-docs/feature-details/server.md.
+// .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { mkdir } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'

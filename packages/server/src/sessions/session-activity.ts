@@ -1,5 +1,5 @@
 // Whether a Claude session is quiet enough for the board to resume it. Checks file times only:
-// the main chat is never read. The rules and why are in pod-docs/feature-details/resume.md.
+// the main chat is never read. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/resume.md.
 
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'

@@ -1,5 +1,5 @@
 // The shell's log file: what the console shows, kept small, with no token and no home folder. The rules are in
-// pod-docs/feature-details/desktop.md.
+// .openaflow/workflows/claude-pod/state/feature-details/desktop.md.
 
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'

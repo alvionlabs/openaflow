@@ -3,9 +3,11 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 
-// The app is OpenAFlow, inside and out. The old names stay only in history: pod-docs reports, sprints, plans,
+// The app is OpenAFlow, inside and out. The old names stay only in history: pod's reports, sprints, plans,
 // research, design drafts, the handoff queue, decisions, and the History part of each feature-details file.
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
+/** Pod's docs of this repo. */
+const STATE = '.openaflow/workflows/claude-pod/state'
 
 /** Pod Board, then Open AFlow. `open_aflow` alone is a test repo name with an underscore, not the old name. */
 const OLD_NAMES = [/pod[-_ ]board|open[- ]aflow/i, /OPEN_AFLOW/]
@@ -32,10 +34,10 @@ const currentFiles = () => [
   join(ROOT, 'package.json'),
   ...filesUnder('.github/workflows', /\.ya?ml$/),
   ...['README.md', 'CLAUDE.md', 'DESIGN.md', 'docs/design/preview.html'].map((f) => join(ROOT, f)),
-  ...['pod-docs/codebase-structure.md', 'pod-docs/features.md'].map((f) => join(ROOT, f)),
-  ...filesUnder('pod-docs/known-issues', /\.md$/),
-  ...filesUnder('pod-docs/ideas', /\.(md|html)$/),
-  ...filesUnder('pod-docs/feature-details', /\.md$/),
+  ...['codebase-structure.md', 'features.md'].map((f) => join(ROOT, STATE, f)),
+  ...filesUnder(`${STATE}/known-issues`, /\.md$/),
+  ...filesUnder(`${STATE}/ideas`, /\.(md|html)$/),
+  ...filesUnder(`${STATE}/feature-details`, /\.md$/),
 ]
 
 /**
@@ -55,7 +57,7 @@ const MOVES: Record<string, RegExp> = {
 function currentText(file: string): string {
   const rel = relative(ROOT, file).replaceAll('\\', '/')
   let text = readFileSync(file, 'utf8')
-  if (rel.startsWith('pod-docs/feature-details/')) text = text.replace(/^## History\n[\s\S]*?(?=^## |(?![\s\S]))/m, '')
+  if (rel.startsWith(`${STATE}/feature-details/`)) text = text.replace(/^## History\n[\s\S]*?(?=^## |(?![\s\S]))/m, '')
   text = text.replace(/github\.com\/iamphduc\/pod-board\/pull\/\d+/g, '')
   // A link to an older decision keeps that decision's heading, old name and all.
   text = text.replace(/decisions\.md#[a-z0-9-]+/g, '')

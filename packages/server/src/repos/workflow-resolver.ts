@@ -1,5 +1,5 @@
 // Finds the bundled workflow plugin and picks the one a repo's workflows ask for.
-// The rules are in pod-docs/feature-details/server.md (Workflow resolver).
+// The rules are in .openaflow/workflows/claude-pod/state/feature-details/server.md (Workflow resolver).
 
 import { readFileSync } from 'node:fs'
 import path from 'node:path'

@@ -1,7 +1,7 @@
 // The forget-run route, mounted at /api/actions behind the action guard (app.ts), beside remove-repo. It deletes
 // one run's leftover port claim file, and nothing else: never git, a worktree, a branch, the config, or a toggle.
 // The file name is built from the integer port base only. The rules and why are in
-// pod-docs/feature-details/server.md.
+// .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'

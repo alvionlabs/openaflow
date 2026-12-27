@@ -1,5 +1,5 @@
 // The files the view route serves from one state folder. Each request names the file by its path segments, already
-// percent-decoded once; nothing here trusts them. The rules and why are in pod-docs/sprints/file-viewer.md (§1, §3).
+// percent-decoded once; nothing here trusts them. The rules and why are in .openaflow/workflows/claude-pod/state/sprints/archive/file-viewer.md (§1, §3).
 
 import { open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'

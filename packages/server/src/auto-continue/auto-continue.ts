@@ -1,5 +1,5 @@
 // The automatic check: on each new Board and every 15 s, sends `continue` to each toggled run whose stop is new, through
-// the one send path (sessions/send-path.ts). The rules and why are in pod-docs/research/automatic-input.md.
+// the one send path (sessions/send-path.ts). The rules and why are in .openaflow/workflows/claude-pod/state/research/automatic-input.md.
 
 import { autoDue, repoPathKey, type AutoToggleView, type Board } from '@openaflow/model'
 import type { SendPath } from '../sessions/send-path.ts'

@@ -1,6 +1,6 @@
 // Queue answers: the lines `parseQueue` reads, an entry's answer apart from its body, which
 // entries you can answer, the answer text's rules, and the line with an answer appended.
-// Pure. The format and why are in pod-docs/feature-details/run-model.md.
+// Pure. The format and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 /** `parseQueue`'s entry line, kept identical so the line list matches its entries one for one. */
 export const QUEUE_LINE = /^-\s*`?\[([^\]]+)\]`?\s*(.*)$/

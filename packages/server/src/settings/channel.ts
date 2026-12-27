@@ -1,6 +1,6 @@
 // The three versions of the app, and what the server keeps apart for each: its config folder, the port claims it
 // reads, and its default port. The version decides these, not the user. The rules are in
-// pod-docs/feature-details/server.md, under "Versions".
+// .openaflow/workflows/claude-pod/state/feature-details/server.md, under "Versions".
 
 /** `dev`: a run from the project folder. `nightly`: a package of `main`. `release`: a tagged release. */
 export type Channel = 'release' | 'nightly' | 'dev'

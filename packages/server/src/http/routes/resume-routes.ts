@@ -1,5 +1,5 @@
 // The auto-continue switch's route, mounted at /api/actions behind the action guard. The repo comes from the current
-// Board by id, never a path. The rules and why are in pod-docs/feature-details/resume.md.
+// Board by id, never a path. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/resume.md.
 
 import { listRuns, repoPathKey, type Board } from '@openaflow/model'
 import { Hono } from 'hono'

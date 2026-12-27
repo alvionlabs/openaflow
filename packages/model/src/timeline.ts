@@ -4,7 +4,7 @@
 // only from the tool name, file paths, and fixed words, never from assistant
 // text, prompts, tool output, command arguments, patterns, or URLs beyond the
 // host. Transcripts can hold secrets. The rules and why are in
-// pod-docs/feature-details/run-model.md.
+// .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 export type ToolEvent = { at: number; tool: string; summary: string; result?: 'ok' | 'failed' }
 export type TestProgress = { testFiles: number; runs: number; failedRuns: number; last?: 'pass' | 'fail'; testFirst?: boolean }
