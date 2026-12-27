@@ -1,25 +1,28 @@
-// New session (sprint terminal-tab §5 and §7): the form's words, and the flow that posts `new-session`, waits for the
+// New session (sprint terminal-tab §5 and §7): the page's words, and the flow that posts `new-session`, waits for the
 // Board to list the new session's marker (at most MARKER_WAIT_MS), then goes to the repo row and asks for its Terminal
-// tab. Also the "type it yourself" lines, kept by marker for the page's life. Pure but for its timer; NewSessionForm.tsx
+// tab. Also the "type it yourself" lines, kept by marker for the page's life. Pure but for its timer; NewSessionPage.tsx
 // is the glue. Sprint default-workflow §9 adds the workflow's lines: the version line, the mismatch notice with Use, and
 // the setup offer with Set up. Use and Set up post through the same flow, so only one post is out at a time.
 
 import {
+  canOpenNewSession,
+  emptyMessage,
+  listRuns,
   SKILLS,
+  unsupportedCase,
   type Board,
   type BoardRepo,
   type HostedSession,
   type NewSessionResult,
   type SetupWorkflowResult,
+  type Skill,
   type SkillId,
   type UseWorkflowVersionResult,
 } from '@openaflow/model'
 import { postAction, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import { PODDOCS_WARNING } from '../../../add-repo.ts'
-import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { requestTab } from '../../../open-tab.ts'
-import { hashFor } from '../../../selection.ts'
-import { canOpenNewSession } from '../flow/next-step.ts'
+import { hashFor, SETTINGS_HASH } from '../../../selection.ts'
 import { refusalText, warnUnknown, type Post } from '../repo-actions/remove-flow.ts'
 import { WORKFLOW_MISSING, WORKFLOW_MISSING_TEXT } from './workflow-missing.ts'
 
@@ -29,7 +32,7 @@ export const MARKER_WAIT_MS = 10_000
 export const TEXT_MAX = 2000
 
 export const BAD_TEXT = 'Use plain text on one line, up to 2,000 characters'
-export const PLAIN_DASH = "A plain session can't start with a dash"
+export const PLAIN_DASH = "With Just talk, the text can't start with a dash"
 /** The session started, but the Board didn't list it in time: the page stays where it is. */
 export const NOT_SHOWN = 'The session started. It shows here once the board catches up'
 
@@ -88,9 +91,6 @@ export function wrapperError(message: string): WrapperError | undefined {
   return undefined
 }
 
-/** The Open settings action's target: the settings page's literal hash. */
-export const SETTINGS_HASH = '#settings'
-
 export type NewSessionInput = { repoId: string; skill: SkillId; text: string }
 
 /**
@@ -102,7 +102,7 @@ export type NewSessionInput = { repoId: string; skill: SkillId; text: string }
 export type NewSessionState =
   | { kind: 'idle'; fieldError?: string; error?: string; wrapper?: WrapperError; note?: string; done?: true; focusText?: true }
   | { kind: 'starting'; input: NewSessionInput }
-  | { kind: 'waiting'; repoId: string; marker: string }
+  | { kind: 'waiting'; marker: string }
   /** Use or Set up is out. `focusText` on the idle state after it: its button leaves with the next Board, so focus goes to the text field. */
   | { kind: 'posting'; action: 'use' | 'setup' }
 
@@ -112,12 +112,14 @@ export type NewSessionFlow = {
   state(): NewSessionState
   /** Posts once; ignored while busy. */
   start(input: NewSessionInput): void
-  /** Each Board's repo, as it arrives: the flow moves once the repo it started in lists the marker. */
+  /** Each repo of each Board, as it arrives: the flow moves once one lists the marker. */
   board(repo: BoardRepo | undefined): void
   /** Open settings: moves the page to `#settings`. */
   openSettings(): void
   /** The text changed: a field error no longer applies. */
   edit(): void
+  /** Another repo is picked: an answer about the last one no longer applies. A request that is out goes on. */
+  repoChanged(): void
   /** Use: sets the version of `repo`'s mismatched workflow (`workflowNotice`) to the bundle's. Posts once; ignored while busy or with no notice. */
   useVersion(repo: BoardRepo, workflow: BundledWorkflow): void
   /** Set up: creates `.openaflow/` at `repo`'s path. Posts once; ignored while busy or when the repo has no setup offer. */
@@ -176,8 +178,11 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     timer = undefined
   }
   const moveIfListed = () => {
-    if (state.kind !== 'waiting' || !listed.get(state.repoId)?.has(state.marker)) return
-    const repoId = state.repoId
+    if (state.kind !== 'waiting') return
+    const { marker } = state
+    // By marker alone: the repo's id can change while the session starts.
+    const repoId = [...listed].find(([, markers]) => markers.has(marker))?.[0]
+    if (repoId === undefined) return
     stopWaiting()
     set({ kind: 'idle', done: true })
     go(hashFor({ repoId }))
@@ -194,7 +199,7 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     }
     const { marker, typeYourself } = reply.data
     if (typeYourself !== undefined) typed.remember(marker, typeYourself)
-    set({ kind: 'waiting', repoId: input.repoId, marker })
+    set({ kind: 'waiting', marker })
     timer = setTimeout(() => {
       timer = undefined
       if (state.kind === 'waiting') set({ kind: 'idle', done: true, note: NOT_SHOWN })
@@ -241,6 +246,9 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     edit() {
       if (state.kind === 'idle' && state.fieldError !== undefined) set({ kind: 'idle' })
     },
+    repoChanged() {
+      if (state.kind === 'idle') set({ kind: 'idle' })
+    },
     dispose() {
       seq++
       stopWaiting()
@@ -283,28 +291,31 @@ export function createTypedLines(): TypedLines {
 /** The page's own lines: the form and the card on the repo row share them. */
 export const TYPED: TypedLines = createTypedLines()
 
-/** One row of the "Start with" list: an option, or the rule before Plain session. */
-export type ListboxItem = { kind: 'option'; value: SkillId; label: string; command?: string; line?: string } | { kind: 'divider' }
+/** A set-up repo with no docs, or older ones: `init` has to write them before the other kinds of work can use them. */
+const needsMap = (repo: BoardRepo | undefined): boolean =>
+  repo !== undefined && repo.error === undefined && !repo.model.docs.supported && ['no-state', 'old-state'].includes(unsupportedCase(repo))
 
-/** The "Start with" options: the skills in order, Plain session after a divider. Each shows its bare name, not its command. */
-export function skillItems(): ListboxItem[] {
-  const option = (s: (typeof SKILLS)[number]): ListboxItem => ({ kind: 'option', value: s.id, label: s.label, ...(s.name ? { command: s.name } : {}), line: s.line })
-  const pod = SKILLS.filter((s) => s.command !== undefined).map(option)
-  const plain = SKILLS.filter((s) => s.command === undefined).map(option)
-  return [...pod, { kind: 'divider' }, ...plain]
+/** The kinds of work the page offers for `repo`, in order. Map is there only for a repo that needs it. */
+export const kindsFor = (repo: BoardRepo | undefined): readonly Skill[] => (needsMap(repo) ? SKILLS : SKILLS.filter((s) => s.id !== 'init'))
+
+/** The kind that shows as picked: the user's own pick while the repo offers it, else Map where it is needed, else Plan. */
+export function kindFor(repo: BoardRepo | undefined, pick: SkillId | undefined): Skill {
+  const kinds = kindsFor(repo)
+  const at = (id: SkillId) => kinds.find((s) => s.id === id)
+  return (pick && at(pick)) ?? at('init') ?? at('plan')!
 }
 
-/** The text field's label: what to build, or an optional first message for a plain session. */
-export const textLabel = (skill: SkillId) => (skill === 'plain' ? 'Message (optional)' : 'What to build')
-
-/**
- * The repo the ⋯ menu's New session starts in: only in the desktop app (its terminal bridge), and only a repo the app
- * reads. A repo without `.openaflow/` counts with or without docs (§9): its session starts as today and offers setup.
- */
-export function menuRepo(repo: BoardRepo | undefined, bridge: TerminalBridge | undefined): BoardRepo | undefined {
-  if (!bridge || !repo || !canOpenNewSession(repo)) return undefined
-  return repo
+/** Why no session can start in `repo` (it can't be read, or its docs are newer than the app), and undefined when one can. */
+export function cannotStart(repo: BoardRepo): string | undefined {
+  if (canOpenNewSession(repo)) return undefined
+  return emptyMessage(listRuns({ generatedAt: 0, gh: 'ok', repos: [repo] }, 0)[0]!, repo)
 }
+
+/** The page names a repo that is not on the board: removed while the page was open, or an old link. */
+export const REPO_GONE = "This repo isn't on the board anymore. Pick another one"
+
+/** The server refuses a line break and a tab. A line break, with the space around it, is one space here, and so is a tab. */
+export const oneLine = (text: string): string => text.replace(/[^\S\r\n]*[\r\n]\s*|\t/g, ' ')
 
 /** The bundle as the Board carries it: absent with no bundle. */
 export type BundledWorkflow = Board['workflow']

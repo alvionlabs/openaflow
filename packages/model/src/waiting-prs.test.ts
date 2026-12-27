@@ -117,7 +117,7 @@ describe('waitingPrs', () => {
       replies: ['alpha', 'task-scroll'].flatMap((run) => runReplies(r, run, NOW).map((x) => x.signal)),
       sends: autoDue({ generatedAt: NOW, gh: 'ok', repos: [atRest(r)], autoContinue: [{ repoId: r.id, run: 'alpha' }] }, NOW).length,
       other: otherActivity(r, NOW).map((a) => a.role),
-      entries: waitingEntries(r, { repoId: r.id, repo: r.name, where: '', state: 'idle' }).map((e) => e.body),
+      entries: [{}, { plan: 'task-scroll', fix: 'scroll' }].flatMap((row) => waitingEntries(r, { repoId: r.id, repo: r.name, where: '', state: 'idle', ...row }, NOW).map((e) => e.body)),
     })
     const app = withAppSession(repo({}), 'none', { sessionId: 'sess-app', plans: [] }).hosted
     const cache = 'Check the npm cache.'
@@ -128,7 +128,7 @@ describe('waitingPrs', () => {
     // The same runs, named by an app session, ask for all of it.
     const shown = (state: 'open' | 'merged') => withAppSession(withAppSession(at(state, app), 'alpha'), 'task-scroll')
     expect(asked(shown('open'))).toMatchObject({ prs: [7, 36], replies: ['wave-waiting', 'fix-waiting'], sends: 0 })
-    expect(asked(shown('merged'))).toEqual({ prs: [], replies: ['wave-merged', 'fix-merged'], sends: 1, other: ['researcher'], entries: ['Pick a scroll speed.', cache] })
+    expect(asked(shown('merged'))).toEqual({ prs: [], replies: ['wave-merged', 'fix-merged'], sends: 1, other: ['researcher'], entries: [cache, 'Pick a scroll speed.'] })
   })
 
   it('final PR waits until merged', () => {

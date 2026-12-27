@@ -5,7 +5,7 @@
 import {
   autoWillSend,
   hashFor,
-  listRuns,
+  listRows,
   nextStepItems,
   runName,
   runReplies,
@@ -23,10 +23,10 @@ export type AttentionItem = {
   /** The repo the item belongs to. */
   repoId: string
   tier: AttentionTier
-  /** The run's human name. */
+  /** The run's human name; the repo's for a note for the whole repo. */
   run: string
   title: string
-  /** Opens the run. */
+  /** Opens the run, or the repo's own page. */
   hash: string
 }
 
@@ -36,10 +36,10 @@ const TIERS: Partial<Record<NextStepItem['tier'], AttentionTier>> = { blocked: '
 /** A bad repo's row has nothing the human can act on from a toast. */
 const unreadable = (run: RunSummary) => run.state === 'error' || run.state === 'unsupported'
 
-/** Every item, in list order: by run, then by tier inside a run. An item two runs list belongs to the first. */
+/** Every item, in list order: by run, then each repo's own row with the notes for the whole repo, then by tier inside each. */
 export function attentionItems(board: Board, now: number): AttentionItem[] {
   const items = new Map<string, AttentionItem>()
-  for (const run of listRuns(board, now)) {
+  for (const run of listRows(board, now)) {
     const repo = board.repos.find((r) => r.id === run.repoId)
     const steps = unreadable(run) ? undefined : nextStepItems(run, repo, now)
     if (!repo || !steps) continue

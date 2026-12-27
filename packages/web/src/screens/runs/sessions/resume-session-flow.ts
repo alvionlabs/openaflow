@@ -4,7 +4,8 @@
 
 import type { ResumeSessionResult } from '@openaflow/model'
 import { resumeSession, UNREACHABLE, type ActionReply, type ResumeSessionInput } from '../../../actions-client.ts'
-import { SETTINGS_HASH, START_ERRORS, wrapperError, type WrapperError } from './new-session-flow.ts'
+import { SETTINGS_HASH } from '../../../selection.ts'
+import { START_ERRORS, wrapperError, type WrapperError } from './new-session-flow.ts'
 import { refusalText, warnUnknown } from '../repo-actions/remove-flow.ts'
 import { RESUME_BLOCKED } from '../terminal/terminal-tab.ts'
 

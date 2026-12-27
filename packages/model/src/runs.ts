@@ -54,19 +54,36 @@ export function listRuns(board: Board, now: number): RunSummary[] {
   return rows.sort(byOrder).map((r) => r.run)
 }
 
+/**
+ * Every row the page can open: the runs in `listRuns`' order, then each repo that has no row of its own there yet. So a
+ * repo's own page (no `plan`) is there once, whether the repo has runs or not. It holds the notes for the whole repo.
+ */
+export function listRows(board: Board, now: number): RunSummary[] {
+  const runs = listRuns(board, now)
+  const own = new Set(runs.filter((r) => r.plan === undefined).map((r) => r.repoId))
+  return [...runs, ...board.repos.filter((repo) => !own.has(repo.id)).map((repo) => repoRow(repo, now))]
+}
+
 /** How many runs are blocked, need you, or are running. */
 export const activeRuns = (runs: RunSummary[]) => runs.filter((r) => ACTIVE.has(r.state)).length
 
-function repoRuns(repo: BoardRepo, now: number): RunSummary[] {
+/** The repo's own row, with no plan: why it can't be read, else its session that joins no run, else nothing to show. */
+function repoRow(repo: BoardRepo, now: number): RunSummary {
   const base = { repoId: repo.id, repo: repo.name }
-  if (repo.error !== undefined) return [{ ...base, where: repo.error || 'cannot read repo', state: 'error' }]
-  if (!repo.model.docs.supported) return [{ ...base, where: 'update pod', state: 'unsupported', unsupported: unsupportedCase(repo) }]
+  if (repo.error !== undefined) return { ...base, where: repo.error || 'cannot read repo', state: 'error' }
+  if (!repo.model.docs.supported) return { ...base, where: 'update pod', state: 'unsupported', unsupported: unsupportedCase(repo) }
+  const unjoined = shownSession(rowSessions(repo, undefined, now))
+  return unjoined ? { ...base, ...SESSION_ROW[sessionView(unjoined, now)] } : { ...base, where: 'no active plan', state: 'idle' }
+}
+
+function repoRuns(repo: BoardRepo, now: number): RunSummary[] {
+  if (repo.error !== undefined || !repo.model.docs.supported) return [repoRow(repo, now)]
+  const base = { repoId: repo.id, repo: repo.name }
   const runs = repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => planRun(repo, p, now))
   runs.push(...fixRuns(repo, now).map((f) => ({ ...base, ...f })))
   const raised = runs.map((run) => raiseForWaiting(repo, run, now))
-  const unjoined = shownSession(rowSessions(repo, undefined, now))
-  if (unjoined) raised.push({ ...base, ...SESSION_ROW[sessionView(unjoined, now)] })
-  return raised.length > 0 ? raised : [{ ...base, where: 'no active plan', state: 'idle' }]
+  if (raised.length === 0 || rowSessions(repo, undefined, now).length > 0) raised.push(repoRow(repo, now))
+  return raised
 }
 
 /** The repo row of a session that joins no run, by its shown session's view (terminal-tab §4). */

@@ -1,5 +1,5 @@
 // Which run and view the page shows, from the URL hash:
-//   #/<repoId>                        a repo's plan-less run (idle, unsupported, or error)
+//   #/<repoId>                        a repo's own page: its session with no plan, and the notes for the whole repo
 //   #/<repoId>/<plan>                 a run's pipeline (screen 1)
 //   #/<repoId>/<plan>/board           its wave board (screen 2)
 //   #/<repoId>/<plan>/board/<code>    the board with slice <code> open (screen 3)
@@ -9,7 +9,8 @@
 //   #/<repoId>/<plan>/file/<path>     the viewer on one of the run's state files, full window. Never rewritten: the
 //                                     viewer itself says when the run or the file is gone.
 //   #settings                         the settings page beside the sidebar, with no run selected
-// A hash that names no run falls back to the first run's pipeline; no runs means
+//   #new/<repoId>                     the New session page for that repo, with no run selected; #new names none
+// A hash that names no run falls back to the page of its repo, else to the first run's pipeline; no runs means
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
@@ -29,6 +30,8 @@ export type Selection = {
   hash: string | undefined
   /** `#settings`: the settings page in the main column, with no run selected. */
   settings?: true
+  /** `#new` and `#new/<repoId>`: the New session page in the main column, with no run selected. The repo can be gone. */
+  newSession?: { repoId?: string }
   /** The `file` view's path inside the plan's state folder (`reports/x.html`). */
   file?: string
 }
@@ -36,12 +39,26 @@ export type Selection = {
 /** The settings page's hash (settings §8). No slash, so `parseHash` never reads it as a repo. */
 export const SETTINGS_HASH = '#settings'
 
+/** The New session page's hash, for a repo or for none. No slash after the `#`, so `parseHash` never reads it as a repo. */
+export const newSessionHash = (repoId?: string): string => (repoId === undefined ? '#new' : `#new/${enc(repoId)}`)
+
+/** What a New session hash names; undefined for any other hash. A repo id that can't be read counts as none. */
+export function parseNewSession(hash: string): { repoId?: string } | undefined {
+  const m = /^#new(?:\/([^/]+))?$/.exec(hash)
+  if (!m) return undefined
+  try {
+    return m[1] === undefined ? {} : { repoId: decodeURIComponent(m[1]) }
+  } catch {
+    return {}
+  }
+}
+
 /** Where Back on the settings page goes: the hash the page had before `#settings`, or none. */
 export const backHash = (back: string | undefined): string => back ?? ''
 
-/** Where a finished remove or forget moves the page: nowhere while the settings page is open, since it shows no run. */
-export function moveAfterRemoval(go: string | undefined, onSettings: boolean): string | undefined {
-  return onSettings ? undefined : go
+/** Where a finished remove or forget moves the page: nowhere while a page that shows no run is open (settings, New session). */
+export function moveAfterRemoval(go: string | undefined, showsNoRun: boolean): string | undefined {
+  return showsNoRun ? undefined : go
 }
 
 /** The Back target after the hash moves `from` → `to`: kept while the page stays on `#settings`, dropped when it leaves. */
@@ -52,7 +69,7 @@ export function nextBack(back: string | undefined, from: string, to: string): st
 
 /**
  * The run, view, and open slice or agent a hash names, corrected: an unknown run → the
- * `fallback` hash's run when it names one, else the first run's pipeline; a plan-less run → its pipeline; a fix run never gets the board, and
+ * `fallback` hash's run when it names one, else its repo's own page, else the first run's pipeline; a plan-less run → its pipeline; a fix run never gets the board, and
  * a plan run never the agent view; a slice that `slicesOf(run)` doesn't list → the board
  * with none open; an agent that `agentsOf(run)` doesn't list → the pipeline. Without
  * `slicesOf` or `agentsOf`, a slice or agent is kept as named.
@@ -66,13 +83,17 @@ export function resolveSelection(
 ): Selection {
   // The settings page selects no run and asks for no hash, so nothing rewrites `#settings`.
   if (hash === SETTINGS_HASH) return { run: undefined, view: 'pipeline', slice: undefined, hash: undefined, settings: true }
+  // The New session page selects none either. It keeps its own hash, which `followRepoId` moved to the repo's id now.
+  const newSession = parseNewSession(hash)
+  if (newSession) return { run: undefined, view: 'pipeline', slice: undefined, hash, newSession }
   const key = parseHash(hash)
   const named = key && runs.find((r) => r.repoId === key.repoId && r.plan === key.plan)
   // The viewer: the named run or none, never another, and no hash, so nothing rewrites a `file` hash.
   if (key?.view === 'file' && key.file !== undefined) return { run: named, view: 'file', slice: undefined, file: key.file, hash: undefined }
   // A run that vanished (its repo was just removed) goes to `fallback`, the run the remove planned, when it names one.
   const back = fallback === undefined ? undefined : parseHash(fallback)
-  const run = named ?? (back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)) ?? runs[0]
+  const planned = back && runs.find((r) => r.repoId === back.repoId && r.plan === back.plan)
+  const run = named ?? planned ?? (key && runs.find((r) => r.repoId === key.repoId && r.plan === undefined)) ?? runs[0]
   // No runs: an empty hash, so a removed run's hash leaves the URL.
   if (!run) return { run: undefined, view: 'pipeline', slice: undefined, hash: '' }
   const fix = run.fix !== undefined
@@ -97,10 +118,10 @@ export function rememberRepoPaths(known: Map<string, string>, repos: readonly Re
  * to the id of the repo that last had it, found by path, so the page stays on that repo. Any other hash stays.
  */
 export function followRepoId(hash: string, known: ReadonlyMap<string, string>, repos: readonly RepoRef[]): string {
-  const key = parseHash(hash)
-  if (!key || repos.some((r) => r.id === key.repoId)) return hash
-  const moved = repos.find((r) => r.path === known.get(key.repoId))
-  return moved ? hash.replace(/^#\/[^/]+/, () => `#/${enc(moved.id)}`) : hash
+  const repoId = parseHash(hash)?.repoId ?? parseNewSession(hash)?.repoId
+  if (repoId === undefined || repos.some((r) => r.id === repoId)) return hash
+  const moved = repos.find((r) => r.path === known.get(repoId))
+  return moved ? hash.replace(/^#(new)?\/[^/]+/, (_, page = '') => `#${page}/${enc(moved.id)}`) : hash
 }
 
 /** Calls `onNow` with the time every `every` ms until the returned stop is called. */

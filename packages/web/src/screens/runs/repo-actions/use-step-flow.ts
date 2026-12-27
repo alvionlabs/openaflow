@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { RunStep, RunSummary } from '@openaflow/model'
-import { SETTINGS_HASH } from '../sessions/new-session-flow.ts'
+import { SETTINGS_HASH } from '../../../selection.ts'
 import { createStepFlow, stepId, STEP_IDLE, type Sent, type StepState } from './resume-flow.ts'
 
 export type StepControl = {

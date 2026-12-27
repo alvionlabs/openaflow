@@ -1,6 +1,5 @@
-// The Waiting on you list on screen 1: the queue entries that wait on you for the selected run.
-// The selected plan's own entries first, then the repo's entries that join no plan. Other plans'
-// entries show under their own run. Pure; WaitingOnYou.tsx is the glue.
+// The Waiting on you list on screen 1: the queue entries that wait on you for the selected run, or on a repo's own page
+// the ones for the whole repo (the model's `waitingEntries`). Pure; WaitingTab.tsx is the glue.
 
 import { entryRows, waitingEntries, type BoardRepo, type EntryRow, type RunSummary } from '@openaflow/model'
 import type { AnswerState } from './answer-flow.ts'
@@ -25,10 +24,10 @@ const TYPE_CLS: Record<string, ChipClass> = { BLOCKED: 's-bad', PENDING: 's-you'
 
 const typeChip = (type: string): Chip => ({ cls: TYPE_CLS[type] ?? 's-idle', label: type || 'ENTRY' })
 
-export function waitingRows(repo: BoardRepo | undefined, selected: RunSummary | undefined): WaitingRow[] {
+export function waitingRows(repo: BoardRepo | undefined, selected: RunSummary | undefined, now: number): WaitingRow[] {
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
-  const entries = waitingEntries(repo, selected)
-  return entryRows(repo, selected).map(({ key, line, ...rest }, i) => ({ key, line, chip: typeChip(entries[i]!.type), ...rest }))
+  const entries = waitingEntries(repo, selected, now)
+  return entryRows(repo, selected, now).map(({ key, line, ...rest }, i) => ({ key, line, chip: typeChip(entries[i]!.type), ...rest }))
 }
 
 /**

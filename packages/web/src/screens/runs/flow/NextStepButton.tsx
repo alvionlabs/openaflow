@@ -7,7 +7,7 @@ import { DotLine } from '../../../components/DotLine.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
 import { stepView } from '../repo-actions/resume-flow.ts'
 import type { StepControl } from '../repo-actions/use-step-flow.ts'
-import { WrapperErrorBox } from '../sessions/NewSessionForm.tsx'
+import { WrapperErrorBox } from '../sessions/WrapperErrorBox.tsx'
 
 type ButtonProps = { step: RunStep; control: StepControl } & Pick<Parameters<typeof Button>[0], 'variant' | 'size'>
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,7 +18,6 @@ import { MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { overlayView } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
-import { RunsList } from './list/RunsList.tsx'
 import { RunsScreen } from './RunsScreen.tsx'
 import type { TabStorage } from './tab-memory.ts'
 import { useOpenTab } from './use-open-tab.ts'
@@ -101,6 +100,8 @@ function render({ repo, others = [], run, plan = PLAN, view = 'pipeline', stream
   return { html, run: selected }
 }
 
+/** The main column's own markup. */
+const mainOf = (html: string) => tagIn(html, 'main').html
 /** The Next step card. */
 const cardOf = (html: string): Part => partIn(html, 'next-step')
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
@@ -122,8 +123,8 @@ describe('runs screen', () => {
     // Its session ended, so the terminal's own line under the card doesn't say `Live`.
     const { html } = render({ repo: withAppSession(chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')], hosted: [] }), PLAN, { state: 'ended' }) })
     const card = cardOf(html)
-    // The card: Merge as its one primary button, the only primary button on the page.
-    expect(primaryIn(html)).toEqual(['Merge'])
+    // The card: Merge as its one primary button, the only one in the main column.
+    expect(primaryIn(mainOf(html))).toEqual(['Merge'])
     expect(primaryIn(card.html)).toEqual(['Merge'])
     expect(buttonsIn(card.html).map((b) => b.attrs['id'])).toEqual(['merge-pr-78'])
     expect(card.text).toMatch(/Merge PR #78/)
@@ -592,7 +593,7 @@ const tagIn = (html: string, tag: string): Part => {
 const sideOf = (html: string): string => tagIn(html, 'aside').html
 /** The run header's own markup, or nothing where the screen has none. */
 const headerOf = (html: string): string => elementsIn(html, 'header')[0]?.html ?? ''
-/** The sidebar card that links to `href`. */
+/** The run in the sidebar that links to `href`. */
 const runCardOf = (side: string, href: string): Part => {
   const card = elementsIn(side, 'a').find((a) => a.attrs['href'] === href)
   if (!card) throw new Error(`no card for ${href}`)
@@ -603,16 +604,14 @@ describe('sidebar', () => {
   /** Add repo in a piece of markup: its place, or -1. */
   const addAt = (html: string) => html.search(/>Add repo<\/button>/)
 
-  it('runs top to bottom: title, runs head, runs list, Add repo', () => {
+  it('runs top to bottom: title, New session, the repos with their runs, Add repo', () => {
     const { html } = render({ repo: chess([onlyQueue()]) })
     const side = sideOf(html)
     const at = (needle: string) => side.indexOf(needle)
     expect(at('OpenAFlow')).toBeGreaterThan(-1)
-    // Just "Runs": the cards already show each run's state, so no `· N active` count.
-    expect(elementsIn(side, 'nav')[0]!.html).toMatch(/^<span[^>]*>Runs<\/span><ul/)
-    expect(text(side)).not.toMatch(/active/)
-    expect(at('>Runs<')).toBeGreaterThan(at('OpenAFlow'))
-    expect(at('<ul')).toBeGreaterThan(at('>Runs<'))
+    expect(primaryIn(side)).toEqual(['New session'])
+    expect(at('href="#new/chess"')).toBeGreaterThan(at('OpenAFlow'))
+    expect(at('<nav')).toBeGreaterThan(at('href="#new/chess"'))
     expect(addAt(side)).toBeGreaterThan(at('</ul>'))
     // The button opens a dialog, and nothing is open at start.
     const add = buttonsIn(side).find((b) => b.name === 'Add repo')!
@@ -621,44 +620,22 @@ describe('sidebar', () => {
     expect(html).not.toMatch(/role="dialog"/)
   })
 
-  it('names each card as its run header does, with the repo as a muted line; no sprint or wave', () => {
+  it('names each run as its run header does; no sprint or wave', () => {
     const { html, run } = render({ repo: chess([onlyQueue()]) })
     const side = sideOf(html)
-    const card = runCardOf(side, hashFor(run))
-    // The name, the state, then the repo: nothing else.
-    expect(card.text).toBe('Sparring ladder to Liem idle chess-web')
-    expect(tagIn(card.html, 'b').text).toBe('Sparring ladder to Liem')
-    expect(statusesIn(card.html)).toEqual([{ word: 'idle', tone: 's-idle' }])
-    expect(partIn(partIn(card.html, 'run-line').html, 'run-repo').text).toBe('chess-web')
+    expect(runCardOf(side, hashFor(run)).text).toBe('Sparring ladder to Liem')
+    expect(tagIn(headerOf(html), 'h1').text).toBe('Sparring ladder to Liem')
     expect(text(side)).not.toMatch(/sparring-ladder|wave/i)
   })
 
-  it('names a fix card by its PR title, with one fix tag', () => {
-    const name = 'fix-sprint-column'
-    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
-    const pr = gh(58, 'open', { branch: name, title: 'fix(server): gh pr list times out' })
-    const { html } = render({ repo: chess([onlyQueue()], { claims: [claim], prs: [pr] }), plan: name })
-    const side = sideOf(html)
-    const card = runCardOf(side, '#/chess/fix-sprint-column')
-    expect(tagIn(card.html, 'b').text).toBe('gh pr list times out')
-    expect(partIn(card.html, 'run-line').text).toBe('chess-web fix')
-    expect(partIn(card.html, 'tag').text).toBe('fix')
-    // `fix` once: the tag, never also in the name.
-    expect(count(card.text, /\bfix\b/)).toBe(1)
-    // The same name as the run header.
-    expect(tagIn(headerOf(html), 'h1').text).toBe('gh pr list times out')
-  })
-
-  it('names a /pod:task card by its PR title, with one task tag and no fix tag', () => {
+  it('names a one-off run by its PR title, with no tag', () => {
     const name = 'task-sprint-column'
     const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
     const pr = gh(58, 'open', { branch: name, title: 'fix(server): gh pr list times out' })
     const { html } = render({ repo: chess([onlyQueue()], { claims: [claim], prs: [pr] }), plan: name })
     const side = sideOf(html)
     const card = runCardOf(side, '#/chess/task-sprint-column')
-    expect(card.attrs['aria-label']).toMatch(/^gh pr list times out .* chess-web task$/)
-    expect(partIn(card.html, 'run-line').text).toBe('chess-web task')
-    expect(partsIn(card.html, 'tag').map((t) => t.text)).toEqual(['task'])
+    expect(card.text).toBe('gh pr list times out')
     expect(tagIn(headerOf(html), 'h1').text).toBe('gh pr list times out')
     // No wave board link on a one-off run, and the /board view falls back to the run.
     expect(headerOf(html)).not.toMatch(/wave board/i)
@@ -668,7 +645,7 @@ describe('sidebar', () => {
     const repo = chess([onlyQueue()])
     const lost = sideOf(render({ repo, stream: 'lost' }).html)
     expect(lost).toMatch(/<svg[^>]*aria-label="OpenAFlow"/)
-    expect(text(lost)).toMatch(/^\s*retrying\s+Runs/)
+    expect(text(lost)).toMatch(/^\s*retrying\s+New session/)
     expect(statusesIn(lost)[0]).toEqual({ word: 'retrying', tone: 's-bad' })
     expect(sideOf(render({ repo, stream: 'live' }).html)).not.toMatch(/retrying/)
   })
@@ -698,37 +675,26 @@ describe('sidebar', () => {
     ['needs-you', 'needs you', 's-you'],
     ['running', 'running', 's-run'],
     ['idle', 'idle', 's-idle'],
-    ['error', 'error', 's-bad'],
-    ['unsupported', 'update pod', 's-you'],
-  ] as const)('header status matches the card (%s)', (state, word, tone) => {
-    const at = (s: RunSummary['state'], over: Partial<RunSummary> = {}) => {
+  ] as const)('the header says in words what the sign in the sidebar shows (%s)', (state, word, tone) => {
+    const at = (s: RunSummary['state']) => {
       const props = propsOf([chess([onlyQueue()])])
-      const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: s, ...over } : r))
+      const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: s } : r))
       return { ...props, runs, selected: runs.find((r) => r.plan === PLAN) }
     }
-    const shown = (dom: Dom, w: string, t: string) => {
+    const shown = (dom: Dom, s: string, w: string, t: string) => {
       const header = dom.getByRole('heading', { level: 1 }).closest('header')!
-      const card = dom.getByRole('link', { current: true })
-      // One dot and word in each, with the same word and tone.
+      const link = dom.getByRole('link', { current: true })
       expect(statusesIn(header.innerHTML)).toEqual([{ word: w, tone: t }])
-      expect(statusesIn(card.innerHTML)).toEqual([{ word: w, tone: t }])
-      expect(card.getAttribute('aria-label')).toBe(`Sparring ladder to Liem ${w} chess-web`)
+      expect(link.querySelector('[data-sign]')!.getAttribute('data-sign')).toBe(s)
+      expect(link.getAttribute('aria-label')).toBe(`Sparring ladder to Liem, ${w}`)
     }
     const dom = renderDom(screenOf(at(state)))
-    shown(dom, word, tone)
+    shown(dom, state, word, tone)
     // The run's state changes: both change with it.
     const next = state === 'running' ? 'idle' : 'running'
     dom.rerender(screenOf(at(next)))
-    shown(dom, next, next === 'idle' ? 's-idle' : 's-run')
+    shown(dom, next, next, next === 'idle' ? 's-idle' : 's-run')
     expect(within(dom.getByRole('heading', { level: 1 }).closest('header')!).queryByText(word)).toBeNull()
-  })
-
-  it('an unsupported run shows the fix its card names, in the header too', () => {
-    const props = propsOf([chess([onlyQueue()])])
-    const runs = props.runs.map((r) => (r === props.selected ? { ...r, state: 'unsupported' as const, unsupported: 'newer-state' as const } : r))
-    const dom = renderDom(screenOf({ ...props, runs, selected: runs.find((r) => r.plan === PLAN) }))
-    expect(within(dom.getByRole('heading', { level: 1 }).closest('header')!).getAllByText('update app')).toHaveLength(1)
-    expect(within(dom.getByRole('link', { current: true })).getAllByText('update app')).toHaveLength(1)
   })
 
   it('heads the run with a plain title and one muted meta line, no crumb', () => {
@@ -889,7 +855,6 @@ describe('urgent banner', () => {
   function other(...lines: string[]): BoardRepo {
     return { ...chess([onlyQueue(...lines), manual]), id: 'other', name: 'other-web', path: '/o' }
   }
-  const mainOf = (html: string) => tagIn(html, 'main').html
   /** The live region: the first part of the main column. */
   const slotOf = (main: string): Part => {
     const [first] = elementsIn(main, 'div')
@@ -910,9 +875,9 @@ describe('urgent banner', () => {
     expect(noticeAt(main)).toBeLessThan(main.indexOf('<header'))
     expect(slot.text).toBe('Blocked Gate 1: T1 is blocked, the rates file is missing. · other-web · Sparring ladder to Liem Open run')
     expect(tagIn(slot.html, 'a').attrs).toMatchObject({ href: '#/other/sparring-ladder', 'aria-label': 'Open run Sparring ladder to Liem' })
-    // X's own card is still the decision, with the page's one primary button.
+    // X's own card is still the decision, with the main column's one primary button.
     expect(cardOf(html).text).toMatch(/pick the port/)
-    expect(primaryIn(html)).toHaveLength(1)
+    expect(primaryIn(main)).toHaveLength(1)
   })
 
   it('no banner when nothing outranks', () => {
@@ -943,28 +908,17 @@ describe('urgent banner', () => {
 describe('one remove dialog', () => {
   const repo = chess([onlyQueue()])
   const runs = listRuns(boardOf(repo), NOW)
-  const run = runs.find((r) => r.plan === PLAN)!
 
   it('the header and sidebar ⋯ open the same dialog, which differs only in where focus goes back', () => {
     const open = (returnTo: string) => confirmView({ kind: 'confirm', seq: 1, target: removeTarget(repo, { repos: [repo], runs, returnTo })! })!
     const header = open(MENU_TRIGGER_ID)
-    const side = open(moreButtonId(run))
+    const side = open(moreButtonId(repo))
     expect(header.returnFocusTo).toBe(MENU_TRIGGER_ID)
-    expect(side.returnFocusTo).toBe(moreButtonId(run))
+    expect(side.returnFocusTo).toBe(moreButtonId(repo))
     expect({ ...side, returnFocusTo: '' }).toEqual({ ...header, returnFocusTo: '' })
     expect(header.details).toEqual([{ label: 'Folder', value: '/c' }])
   })
 
-  it('leaves no inline remove panel: one ConfirmDialog on the screen, no panel slot under a card', () => {
-    const src = readFileSync(join(import.meta.dirname, 'RunsScreen.tsx'), 'utf8')
-    expect(count(src, /<ConfirmDialog\b/)).toBe(1)
-    expect(src).not.toMatch(/RemoveConfirm|panelFor|panelAt/)
-    expect(existsSync(join(import.meta.dirname, 'RemoveConfirm.tsx'))).toBe(false)
-    const list = renderToStaticMarkup(createElement(RunsList, { runs, selected: run, repos: [repo], removable: () => true, onRemove: () => {}, panelFor: () => 'PANEL' } as never))
-    expect(list).not.toContain('PANEL')
-    // Nothing is open at start.
-    expect(render({ repo }).html).not.toMatch(/<dialog|role="dialog"/)
-  })
 })
 
 /** The header's top row (title, Auto-continue, ⋯) and its progress row (strip, wave, wave board link). */
@@ -1134,9 +1088,9 @@ describe('auto-continue switch', () => {
 })
 
 describe('focus after a confirm', () => {
-  // Two repos: the open run's, and one whose card holds the ⋯ that opens the confirm.
+  // Two repos: the open run's, and one whose row holds the ⋯ that opens the confirm.
   const other = (): BoardRepo => ({ ...chess([onlyQueue(), manual]), id: 'other', name: 'other-web', path: '/o' })
-  const MORE = 'More for Sparring ladder to Liem (other-web)'
+  const MORE = 'More for other-web'
   const headerMore = (dom: Dom) => dom.getByRole('button', { name: 'Menu' })
   async function confirmFrom(dom: Dom, opener: HTMLElement, item: string, dialog: RegExp) {
     opener.focus()
@@ -1153,7 +1107,7 @@ describe('focus after a confirm', () => {
   /** Past each return of focus, which runs one tick after the dialog leaves. */
   const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
 
-  it.each(['{Enter}', '{Escape}'])('a cancelled removal gives focus back to the card ⋯ that opened it (%s)', async (key) => {
+  it.each(['{Enter}', '{Escape}'])('a cancelled removal gives focus back to the ⋯ that opened it (%s)', async (key) => {
     const dom = renderDom(screenOf(propsOf([chess([onlyQueue()]), other()])))
     await confirmFrom(dom, dom.getByRole('button', { name: MORE }), 'Remove repo', /Remove other-web/)
     await dom.user.keyboard(key)
@@ -1162,7 +1116,7 @@ describe('focus after a confirm', () => {
     expect(focused()).toBe(dom.getByRole('button', { name: MORE }))
   })
 
-  it("goes to the header's ⋯ when that card is gone", async () => {
+  it("goes to the header's ⋯ when that repo is gone", async () => {
     const dom = renderDom(screenOf(propsOf([chess([onlyQueue()]), other()])))
     await confirmFrom(dom, dom.getByRole('button', { name: MORE }), 'Remove repo', /Remove other-web/)
     dom.rerender(screenOf(propsOf([chess([onlyQueue()])])))

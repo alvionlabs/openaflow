@@ -3,15 +3,16 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
+import { MORE_DETAIL, MORE_TITLE } from '@openaflow/model'
 import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
-import { menuRepo } from '../sessions/new-session-flow.ts'
+import { newSessionHash } from '../../../selection.ts'
+import { cannotStart } from '../sessions/new-session-flow.ts'
 import { STEP_IDLE } from '../repo-actions/resume-flow.ts'
 import { WaitingTab } from '../waiting/WaitingTab.tsx'
 import { NextStepCard } from './NextStepCard.tsx'
 
-const BRIDGE = { connect: async () => {}, onHostState: () => () => {} }
 
 // Boards built from the chess-web fixture: plan sparring-ladder, an autopilot run on wave 3 of sprint ladder
 // (T1 pending), with three PENDING entries routed to you (H1, U1, wave 2). Each case edits the files first.
@@ -263,18 +264,18 @@ describe('next step', () => {
     expect(oldRun.state).toBe('unsupported')
     // Without .openaflow/ it is the start card (setup start card), and the empty message is its detail.
     expect(nextSteps(oldRun, old, NOW)?.card.detail).toBe(emptyMessage(oldRun, old))
-    // A set-up repo with no readable docs (a bare .openaflow/): the start card too, so init can run; its detail names init.
+    // A set-up repo with no readable docs (a bare .openaflow/): the start card too, so Map can run; its detail names it.
     const bare: BoardRepo = { ...chess([], { hosted: [] }), model: buildRepoModel({ '.openaflow/': '' }) }
     const bareRun = runs(bare)[0]!
     expect(bareRun.state).toBe('unsupported')
     expect(nextSteps(bareRun, bare, NOW)?.card).toMatchObject({ key: 'new-session', title: 'No active plan', detail: emptyMessage(bareRun, bare), action: { kind: 'new-session', repoId: 'chess' } })
-    expect(emptyMessage(bareRun, bare)).toMatch(/init/)
+    expect(emptyMessage(bareRun, bare)).toBe(NO_STATE)
     // An error stays the nothing card, set up or not.
     const gone: BoardRepo = { ...bare, error: 'folder not found' }
     expect(nextSteps(runs(gone)[0]!, gone, NOW)?.card).toMatchObject({ key: 'nothing', action: { kind: 'none' } })
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     // A plan-less row is the place to start a session: the start card (N1), still calm.
-    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: 'No active plan', detail: START_DETAIL })
+    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: MORE_TITLE, detail: MORE_DETAIL })
 
     // No run, no repo, or another repo's run: nothing at all.
     expect(nextSteps(undefined, chess(), NOW)).toBeUndefined()
@@ -361,9 +362,9 @@ describe('next step', () => {
     const rev = engineer({ id: 'f2', plan: undefined, sprint: undefined, slice: undefined, type: 'pod:reviewer', kind: 'fix', branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
     const repo = chess([addQueue(UNJOINED)], { claims: [claim], agents: [eng, rev], prs: [gh(36, 'open', { branch: name })] })
 
-    // The fix run: its own PR and reply, and only the entries that join no plan.
+    // The fix run: its own PR and reply, and nothing for the whole repo.
     const fix = steps(repo, name)
-    expect(order(fix)).toEqual(['merge pr:36', `reply reply:${name}`, `pending ${entryKey(UNJOINED)}`])
+    expect(order(fix)).toEqual(['merge pr:36', `reply reply:${name}`])
     expect(fix.card).toMatchObject({ title: 'Merge PR #36', detail: 'The fix PR is reviewed and waits for you.', action: { kind: 'merge', repoId: 'chess', number: 36 } })
 
     // A /pod:task run: the same items, its PR named a task PR.
@@ -374,7 +375,7 @@ describe('next step', () => {
       prs: [gh(36, 'open', { branch: tname })],
     })
     const tsteps = steps(task, tname)
-    expect(order(tsteps)).toEqual(['merge pr:36', `reply reply:${tname}`, `pending ${entryKey(UNJOINED)}`])
+    expect(order(tsteps)).toEqual(['merge pr:36', `reply reply:${tname}`])
     expect(tsteps.card).toMatchObject({ title: 'Merge PR #36', detail: 'The task PR is reviewed and waits for you.', action: { kind: 'merge', repoId: 'chess', number: 36 } })
     // A /pod:task --no-review PR: no reviewer ran, so the card says the review was skipped.
     const noReview = chess([], {
@@ -398,7 +399,7 @@ describe('next step', () => {
     expect(steps(tmerged, tname).card).toMatchObject({ tier: 'reply', title: 'Send continue', detail: 'PR #36 merged.' })
 
     // The plan run never gets the fix PR, nor the fix's reply.
-    expect(order(steps(repo))).toEqual([`pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`, `pending ${entryKey(UNJOINED)}`])
+    expect(order(steps(repo))).toEqual([`pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`])
 
     // A repo row: only the entries that join no plan; no PR, no reply.
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
@@ -592,11 +593,11 @@ describe('hosted sessions', () => {
     const halted = bare({ model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/handoff-queue.md': `${UNJOINED.replace('PENDING', 'BLOCKED')}\n` }) })
     expect(rowSteps(halted).card.tier).toBe('blocked')
 
-    // The desktop app shows the form; the browser build says to open the desktop app, with no form.
+    // The desktop app links to the New session page; the browser build says to open the desktop app.
     const card = rowSteps(none).card
-    expect(cardTerminal(card, true)).toEqual({ detail: START_DETAIL, form: true, openTerminal: false })
+    expect(cardTerminal(card, true)).toEqual({ detail: START_DETAIL, newSession: newSessionHash('notes'), openTerminal: false })
     // The browser says it too, then where to start one.
-    expect(cardTerminal(card, false)).toEqual({ detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, form: false, openTerminal: false })
+    expect(cardTerminal(card, false)).toEqual({ detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, openTerminal: false })
     expect(DESKTOP_START).toBe('Open the desktop app to start a session.')
   })
 
@@ -614,42 +615,42 @@ describe('hosted sessions', () => {
       detail: noOpenaflow,
       action: { kind: 'new-session', repoId: 'notes' },
     })
-    expect(menuRepo(empty, BRIDGE)?.id).toBe('notes')
-    // The card keeps that line over the form in the desktop app; the browser adds the desktop note.
+    expect(cannotStart(empty)).toBeUndefined()
+    // The card keeps that line over the link in the desktop app; the browser adds the desktop note.
     const card = nextSteps(emptyRun, empty, NOW)!.card
-    expect(cardTerminal(card, true)).toEqual({ detail: noOpenaflow, form: true, openTerminal: false })
-    expect(cardTerminal(card, false)).toEqual({ detail: noOpenaflow, form: false, openTerminal: false, note: DESKTOP_START })
+    expect(cardTerminal(card, true)).toEqual({ detail: noOpenaflow, newSession: newSessionHash('notes'), openTerminal: false })
+    expect(cardTerminal(card, false)).toEqual({ detail: noOpenaflow, openTerminal: false, note: DESKTOP_START })
     // Older pod docs, no .openaflow/: the start card too, its detail the version message.
     const old: BoardRepo = { ...bare(), model: buildRepoModel(loadFixture('speak-out')) }
     const oldRun = runs(old)[0]!
     expect(oldRun.state).toBe('unsupported')
     expect(nextSteps(oldRun, old, NOW)?.card).toMatchObject({ action: { kind: 'new-session' }, detail: emptyMessage(oldRun, old) })
-    expect(menuRepo(old, BRIDGE)?.id).toBe('notes')
-    // pod-docs v2, no .openaflow/: the start card as today, and the menu.
+    expect(cannotStart(old)).toBeUndefined()
+    // pod-docs v2, no .openaflow/: the start card as today, and a start on the page.
     expect(rowSteps(bare()).card).toMatchObject({ action: { kind: 'new-session' }, detail: START_DETAIL })
-    expect(menuRepo(bare(), BRIDGE)?.id).toBe('notes')
-    // A set-up repo with readable state: the start card and the menu.
+    expect(cannotStart(bare())).toBeUndefined()
+    // A set-up repo with readable state: the start card and the page.
     const setUp = bare({ model: buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/state/README.md': '# pod docs\n\npod docs: 2\n' }) })
     expect(rowSteps(setUp).card).toMatchObject({ action: { kind: 'new-session' }, detail: START_DETAIL })
-    expect(menuRepo(setUp, BRIDGE)?.id).toBe('notes')
-    // A set-up repo with no docs in its state: the start card and the menu item, so init can write them; the detail names init.
+    expect(cannotStart(setUp)).toBeUndefined()
+    // A set-up repo with no docs in its state: the start card and the page, so Map can write them; the detail names it.
     const unread = bare({ model: buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' }) })
     const unreadRun = runs(unread)[0]!
     expect(unreadRun.state).toBe('unsupported')
     expect(nextSteps(unreadRun, unread, NOW)?.card).toMatchObject({ action: { kind: 'new-session' }, detail: NO_STATE })
-    expect(menuRepo(unread, BRIDGE)?.id).toBe('notes')
-    // A set-up repo whose docs are newer than the app reads: no start card and no menu item, since the app's pod is older.
+    expect(cannotStart(unread)).toBeUndefined()
+    // A set-up repo whose docs are newer than the app reads: no start card and no start on the page, since the app's pod is older.
     const newer = bare({ model: buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/state/README.md': '# pod docs\n\npod docs: 3\n' }) })
     expect(nextSteps(runs(newer)[0]!, newer, NOW)?.card).toMatchObject({ action: { kind: 'none' }, detail: emptyMessage(runs(newer)[0]!, newer) })
-    expect(menuRepo(newer, BRIDGE)).toBeUndefined()
+    expect(cannotStart(newer)).toBeDefined()
     // An older version: init updates them, so both.
     const older = bare({ model: buildRepoModel({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/state/README.md': '# pod docs\n\npod docs: 1\n' }) })
     expect(nextSteps(runs(older)[0]!, older, NOW)?.card.action.kind).toBe('new-session')
-    expect(menuRepo(older, BRIDGE)?.id).toBe('notes')
+    expect(cannotStart(older)).toBeUndefined()
     // An error repo: neither, with or without .openaflow/.
     const broken = bare({ model: buildRepoModel({}), error: 'folder not found' })
     expect(nextSteps(runs(broken)[0]!, broken, NOW)?.card.action.kind).toBe('none')
-    expect(menuRepo(broken, BRIDGE)).toBeUndefined()
+    expect(cannotStart(broken)).toBeDefined()
     // A live session in a no-docs repo: the running card, not a second start.
     const live = bare({ model: buildRepoModel({}), hosted: [session({ hooked: true })] })
     expect(rowSteps(live).card.action.kind).toBe('open-terminal')
@@ -679,8 +680,8 @@ describe('hosted sessions', () => {
     const blocked = chess([onlyQueue(T1_BLOCKED)], { agents: [engineer({ session: 'sess-x' })], hosted: [session({ hooked: false })] })
     expect(order(steps(blocked))).toEqual([`blocked ${entryKey(T1_BLOCKED)}`, 'pending waiting:mark-1'])
     // Open terminal in the desktop app; the desktop note in the browser.
-    expect(cardTerminal(s.card, true)).toEqual({ detail: WAITING_DETAIL, form: false, openTerminal: true })
-    expect(cardTerminal(s.card, false)).toEqual({ detail: WAITING_DETAIL, form: false, openTerminal: false, note: DESKTOP_TERMINAL })
+    expect(cardTerminal(s.card, true)).toEqual({ detail: WAITING_DETAIL, openTerminal: true })
+    expect(cardTerminal(s.card, false)).toEqual({ detail: WAITING_DETAIL, openTerminal: false, note: DESKTOP_TERMINAL })
     expect(DESKTOP_TERMINAL).toBe('Open the desktop app to use the terminal.')
   })
 
@@ -712,8 +713,8 @@ describe('hosted sessions', () => {
     expect(detail('plain')).toBe('It started with no prompt.')
     // Open terminal in the desktop app; the desktop note and no button in the browser.
     const card = rowSteps(bare({ hosted: [session()] })).card
-    expect(cardTerminal(card, true)).toEqual({ detail: 'It started with `/pod:plan`.', form: false, openTerminal: true })
-    expect(cardTerminal(card, false)).toEqual({ detail: 'It started with `/pod:plan`.', form: false, openTerminal: false, note: DESKTOP_TERMINAL })
+    expect(cardTerminal(card, true)).toEqual({ detail: 'It started with `/pod:plan`.', openTerminal: true })
+    expect(cardTerminal(card, false)).toEqual({ detail: 'It started with `/pod:plan`.', openTerminal: false, note: DESKTOP_TERMINAL })
     // Ten seconds live with no SessionStart: the waiting card takes over.
     expect(rowSteps(bare({ hosted: [session({ hooked: false, startedAt: NOW - WAITING_AFTER_MS })] })).card.key).toBe('waiting:mark-1')
     // A real stop on the repo row outranks it.
@@ -739,7 +740,7 @@ describe('hosted sessions', () => {
     const outside = steps(merged()).card
     expect(outside).toMatchObject({ tier: 'reply', status: 'needs-you', title: 'Send continue' })
     expect(outside.action.kind === 'reply' && outside.action.panel.hosted).toBeUndefined()
-    expect(cardTerminal(outside, true)).toEqual({ form: false, openTerminal: false })
+    expect(cardTerminal(outside, true)).toEqual({ openTerminal: false })
 
     // A hosted run whose session says nothing yet: the same title, and Open terminal with the word to type.
     for (const over of [{ state: 'live' as const }, { state: 'starting' as const }, { state: 'live' as const, hooked: false }]) {
@@ -749,8 +750,8 @@ describe('hosted sessions', () => {
       expect(card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: false })
       // No `claude --resume` to copy: the session lives in the app's terminal.
       expect(card.action.panel.session).toBeUndefined()
-      expect(cardTerminal(card, true)).toEqual({ detail: 'Open the terminal and type `continue`.', form: false, openTerminal: true })
-      expect(cardTerminal(card, false)).toEqual({ detail: 'Open the terminal and type `continue`.', form: false, openTerminal: false, note: DESKTOP_TERMINAL })
+      expect(cardTerminal(card, true)).toEqual({ detail: 'Open the terminal and type `continue`.', openTerminal: true })
+      expect(cardTerminal(card, false)).toEqual({ detail: 'Open the terminal and type `continue`.', openTerminal: false, note: DESKTOP_TERMINAL })
     }
     // A session held under a later id (after /clear) is hosted too.
     const cleared = steps(merged([session({ sessionId: 'sess-0', liveSession: 'sess-1', sessions: ['sess-0', 'sess-1'] })])).card
@@ -765,7 +766,7 @@ describe('hosted sessions', () => {
   })
 
   it('stopped hosted reply', () => {
-    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, start a New session with \`/pod:code ${PLAN}\`.`
+    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, press New session, pick Just talk, and enter \`/pod:code ${PLAN}\`.`
     for (const over of [{ state: 'ended' as const, exitCode: 0 }, { state: 'stopped' as const, stopReason: 'app closed' as const }, { state: 'stopped' as const, stopReason: 'terminals restarted' as const }]) {
       const card = steps(merged([held(over)])).card
       expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)

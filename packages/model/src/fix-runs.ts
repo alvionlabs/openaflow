@@ -6,8 +6,9 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, isOneOffReviewKind, isPlanAgent, prByBranch, spend, type Stage, type Step, type StepState } from './pipeline.ts'
+import { appSessionIds, isOneOffReviewKind, isPlanAgent, prByBranch, spend, stopsRun, type Stage, type Step, type StepState } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
+import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
 import { agentState } from './transcript.ts'
 import { appSessionsOf, canStay, staysUnclaimed } from './unclaimed-runs.ts'
@@ -29,6 +30,12 @@ const oneOff = (name: string) => ONE_OFF.find((o) => name.startsWith(o.prefix) &
 
 /** The kind of a one-off run's claim name (`task-<slug>` or `fix-<slug>`); undefined for any other name. */
 export const oneOffKind = (name: string): OneOffKind | undefined => oneOff(name)?.kind
+
+/** The one-off run a queue entry names (its `plan:`, or a `slice:` with no plan or sprint). */
+export function oneOffOf(e: Pick<QueueItem, 'plan' | 'sprint' | 'slice'>): string | undefined {
+  const name = e.plan ?? (e.sprint === undefined ? e.slice : undefined)
+  return name !== undefined && oneOffKind(name) !== undefined ? name : undefined
+}
 
 /** The slug after the claim name's one-off prefix. */
 const slugOf = (name: string) => name.slice(oneOff(name)?.prefix.length ?? 0)
@@ -190,7 +197,7 @@ const isReviewSkipped = (pr: PrStatus | undefined, agents: FixAgent[]): boolean 
 
 const phase = (x: FixAgent): string => (x.role === 'reviewer' ? (x.round !== undefined && x.round >= 2 ? 'review round 2' : 'review') : x.role === 'engineer' ? 'build' : 'fix pass')
 
-export type FixRunSummary = { plan: string; fix: string; where: string; state: 'running' | 'needs-you' | 'idle'; portBase?: number }
+export type FixRunSummary = { plan: string; fix: string; where: string; state: 'blocked' | 'running' | 'needs-you' | 'idle'; portBase?: number }
 
 /**
  * The review is done: the agent that wrote last is a reviewer that ended. Last write, not start: an
@@ -207,7 +214,7 @@ const isReviewed = (agents: FixAgent[]) => {
  * (its review hasn't run since the last build, and it isn't a finished no-review PR); else `PR` once
  * there is one; else the newest agent's step; else `build` (pod claims the ports before it
  * dispatches the engineer).
- * State, first match: the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
+ * State, first match: a stop that names the run (`stopsRun`) → `blocked`, as its card says; the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
  * (`isWaiting`) → `needs-you`; the session works → `running`; it stopped before the PR merged → `needs-you`; else `idle`.
  */
 function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTurn | undefined): FixRunSummary {
@@ -227,7 +234,8 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTur
   const stopped = turn?.state === 'stopped' && pr?.state !== 'merged'
   const state =
     turn?.state === 'asks' ? 'needs-you' : running.length > 0 ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : stopped ? 'needs-you' : 'idle'
-  const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state }
+  const blocked = repo.model.queue.some((e) => oneOffOf(e) === name && stopsRun(e))
+  const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state: blocked ? 'blocked' : state }
   const portBase = repo.claims.find((c) => c.plan === name)?.portBase
   if (portBase !== undefined) run.portBase = portBase
   return run

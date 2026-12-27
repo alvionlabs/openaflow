@@ -1,4 +1,4 @@
-// Remove a repo from the board: the header's or a sidebar card's ⋯ item opens the shared confirm dialog.
+// Remove a repo from the board: the header's or a repo row's ⋯ item opens the shared confirm dialog.
 // A pure reducer (idle → confirm → removing → idle on success, or → error; cancel → idle) and a
 // small driver that sends the request. Every reply carries the number of the request it answers,
 // so a reply that arrives after a cancel or another open is dropped.
@@ -21,8 +21,8 @@ export type ConfirmDialogView = Omit<ConfirmDialogProps, 'onConfirm' | 'onCancel
 /** The ⋯ menus' item. The confirm names the repo. */
 export const REMOVE_ITEM = 'Remove repo'
 
-/** A sidebar card's ⋯ button id. */
-export const moreButtonId = (run: Pick<RunSummary, 'repoId' | 'plan' | 'fix'>) => `run-more-${hashFor(run)}`
+/** The id of the ⋯ button on a repo's row in the sidebar. */
+export const moreButtonId = (repo: Pick<BoardRepo, 'path'>) => `repo-more-${repo.path}`
 export type Post = <T>(path: string, body: object) => Promise<ActionReply<T>>
 
 export type RemoveState =
@@ -191,6 +191,3 @@ export function navigateAfterRemove(selected: RunSummary | undefined, target: Re
   if (!selected || isRunOf(selected, target.repoId, target.name) || hashFor(selected) === after) return after
   return undefined
 }
-
-/** The sidebar ⋯ label's run part: `<run name> (<repo>)`, or just the name when the run is named after its repo. */
-export const moreName = (name: string, repo: string) => (name === repo ? name : `${name} (${repo})`)

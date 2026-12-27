@@ -2,15 +2,15 @@
 // that waits on you. The rules are the model's (`nextStepItems`, next-steps.ts), which the desktop shell's toasts read
 // too; this file adds the page's chips and the card's terminal parts. Pure; the card and the tab only render these.
 
-import { nextStepItems, ONLY_APP_RUNS, PLAN_DONE_TITLE, START_DETAIL, type AutoToggleView, type BoardRepo, type NextStepItem, type RunStep, type RunSummary } from '@openaflow/model'
+import { nextStepItems, PLAN_DONE_TITLE, START_DETAIL, type AutoToggleView, type BoardRepo, type NextStepItem, type RunStep, type RunSummary } from '@openaflow/model'
 import { waitingRows, type WaitingRow } from '../waiting/queue-view.ts'
 import { kindChip } from '../waiting/waiting-tab.ts'
+import { newSessionHash } from '../../../selection.ts'
 import type { Chip } from '../runs-view.ts'
 
 export {
   AT_WORK_DETAIL,
   BLOCKED_DETAIL,
-  canOpenNewSession,
   hostedResumable,
   hostedStopped,
   NOTHING_TITLE,
@@ -35,7 +35,7 @@ export type NextItem = Omit<NextStepItem, 'entry'> & {
 /** `card` is the first action item; `rest` is every other item (the Waiting tab's count is its length). */
 export type NextSteps = { card: NextItem; rest: NextItem[] }
 
-/** The browser build's words in place of the form, and of Open terminal (sprint terminal-tab §7's browser rule). */
+/** The browser build's words in place of New session, and of Open terminal (sprint terminal-tab §7's browser rule). */
 export const DESKTOP_START = 'Open the desktop app to start a session.'
 export const DESKTOP_TERMINAL = 'Open the desktop app to use the terminal.'
 
@@ -47,7 +47,7 @@ export function nextSteps(run: RunSummary | undefined, repo: BoardRepo | undefin
   const steps = nextStepItems(run, repo, now, toggle)
   if (!steps) return undefined
   // waitingRows maps the model's entry rows one to one, with the same keys.
-  const rows = new Map(waitingRows(repo, run).map((r) => [r.key, r]))
+  const rows = new Map(waitingRows(repo, run, now).map((r) => [r.key, r]))
   const dress = ({ entry, ...item }: NextStepItem): NextItem => {
     const row = entry && rows.get(entry.key)
     if (!row) return item
@@ -71,25 +71,25 @@ export function terminalOf({ action, step }: NextItem): string | undefined {
 }
 
 /**
- * What the card draws for a terminal: `detail` (in place of the item's), the New session `form`, the button of the run's
- * `step`, the Open terminal button, or the desktop `note` in place of both. `terminals`: the desktop app's terminal bridge
- * is there.
+ * What the card draws for a terminal: `detail` (in place of the item's), the link to the New session page (`newSession`),
+ * the button of the run's `step`, the Open terminal button, or the desktop `note` in place of them. `terminals`: the
+ * desktop app's terminal bridge is there.
  */
-export type CardTerminal = { detail?: string; form: boolean; step?: RunStep; openTerminal: boolean; note?: string }
+export type CardTerminal = { detail?: string; newSession?: string; step?: RunStep; openTerminal: boolean; note?: string }
 
 export function cardTerminal(card: NextItem, terminals: boolean): CardTerminal {
   const a = card.action
   if (a.kind === 'new-session') {
     // A start card with its own message (an unsupported repo's) keeps it; the browser then adds the desktop note.
-    // The browser has no form, so its own words say which runs show here, then where to start one.
+    // The browser can't start one, so its own words say which runs show here, then where to start one.
     const own = card.detail !== undefined && card.detail !== START_DETAIL ? card.detail : undefined
-    if (terminals) return { detail: own ?? START_DETAIL, form: true, openTerminal: false }
-    if (own !== undefined) return { detail: own, form: false, openTerminal: false, note: DESKTOP_START }
-    return { detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, form: false, openTerminal: false }
+    if (terminals) return { detail: own ?? START_DETAIL, newSession: newSessionHash(a.repoId), openTerminal: false }
+    if (own !== undefined) return { detail: own, openTerminal: false, note: DESKTOP_START }
+    return { detail: `${START_DETAIL} ${DESKTOP_START}`, openTerminal: false }
   }
-  if (terminalOf(card) === undefined) return { form: false, openTerminal: false }
+  if (terminalOf(card) === undefined) return { openTerminal: false }
   const detail = card.detail === undefined ? {} : { detail: card.detail }
-  return terminals ? { ...detail, form: false, ...(card.step ? { step: card.step } : {}), openTerminal: true } : { ...detail, form: false, openTerminal: false, note: DESKTOP_TERMINAL }
+  return terminals ? { ...detail, ...(card.step ? { step: card.step } : {}), openTerminal: true } : { ...detail, openTerminal: false, note: DESKTOP_TERMINAL }
 }
 
 /**
@@ -114,8 +114,9 @@ export function codeParts(text: string): { code: boolean; text: string }[] {
   return out
 }
 
-/** One button of the card's button row, in order. Open report is a link to the viewer hash (`href`). */
+/** One button of the card's button row, in order. Open report and New session are links to a hash (`href`). */
 export type CardButton =
+  | { kind: 'new-session'; href: string; primary: boolean; small: boolean }
   | { kind: 'report'; href: string; primary: boolean; small: boolean }
   | { kind: 'step'; step: RunStep; primary: boolean; small: boolean }
   | { kind: 'answer' | 'merge' | 'open-terminal'; primary: boolean; small: boolean }
@@ -128,7 +129,8 @@ export type CardButton =
  */
 export function cardButtons(card: NextItem, terminals: boolean): CardButton[] {
   const a = card.action
-  const { step, openTerminal } = cardTerminal(card, terminals)
+  const { step, openTerminal, newSession } = cardTerminal(card, terminals)
+  if (newSession !== undefined) return [{ kind: 'new-session', href: newSession, primary: true, small: false }]
   const own = a.kind === 'answer' || a.kind === 'merge' ? a.kind : openTerminal ? 'open-terminal' : undefined
   const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: card.mergeSecondary !== true && step === undefined, small: false }]
   if (step) ownButtons.unshift({ kind: 'step', step, primary: true, small: false })

@@ -8,8 +8,13 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 
 | Name | What it is | Code |
 |---|---|---|
-| Sidebar card | One run in the sidebar | `SidebarCard` |
-| Sidebar card menu | The ⋯ menu on a sidebar card | `SidebarCardMenu` |
+| Runs list | The repos in the sidebar, with their runs under them | `RunsList` |
+| Repo group | One repo in the sidebar: its repo row, then its runs | `RepoGroup` |
+| Repo row | The fold chevron, the repo's name, its count of notes, the ⋯, and the + | `RepoGroup` |
+| Repo menu | The ⋯ menu on a repo row | `RepoMenu` |
+| Repo page | A repo's own page: the notes for the whole repo, and its session with no plan | hash `#/<repoId>` |
+| Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
+| Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
 | Run header | Title, status, progress, and actions of the open run | `RunHeader` |
@@ -29,6 +34,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
 | Next step button | Moves a stopped run on: **Continue**, **Go**, **Resume autopilot**, or **Resume** | `NextStepButton` |
 | Send trouble card | The Next step card after the app typed a word and Claude did not receive exactly that word | tier `trouble` |
+| New session page | Where work starts: the text, the repo, and the kind of work | `NewSessionPage` |
+| Kind buttons | The small round buttons that pick the kind of work, on the New session page | `RadioGroup`, `RadioGroupButton` |
 | Wave board | The slices of a sprint and their dependencies. `WaveBoardView` is its data | `WaveBoard` |
 | Wave column | The slices of one wave | `WaveColumn` (type) |
 | Slice card | One node of the wave board. `SliceCardView` is its data | `SliceCard` |
@@ -43,9 +50,17 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 ## Layout
 
 - Center the main content column in the space beside the sidebar: give it a max-width and `margin-inline: auto`, so the empty space splits evenly on both sides. Never let a capped column hug the left edge with a large empty area on the right.
-- Pick the cap by content type: screen 1 uses one shared column as wide as the run flow (about 1120 px max), with text inside cards capped near 72ch; the wave board may use the full width.
+- Pick the cap by content type: screen 1 uses one shared column as wide as the run flow (about 1120 px max), with text inside cards capped near 72ch; the wave board may use the full width. Settings and the New session page are 720 px wide.
+- The New session page, from top to bottom: the heading, the repo list, the text field, the kind buttons, one line of help for the picked kind, any error, then **Start** at the right. What concerns the repo's workflow comes last, under a line: the version, **Use**, and the setup offer with its warning before **Set up**.
+- Nothing on the New session page ever covers the text field. The kinds are all in view, and the repo list opens upward, over the heading.
 - When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
-- Sidebar run items are separate cards with a small gap, not one bordered box with divider rows.
+- The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Add repo** and **Settings**. Only the runs list scrolls.
+- Runs are grouped by repo, on two levels only. The repos keep one order, by name: no activity, state, or pick moves one, so each + stays in its place. Inside a repo, the newest activity is first.
+- The ⋯ and the + on a repo row show on hover, on focus, and on a touch screen, the ⋯ left of the +. Their places are always kept, on one rail at the right.
+- A sidebar run is a plain row, not a card. Its sign starts under its repo's name (32 px), so the two levels are clear. Its fill for hover and for the open run covers the full width of the list. Its name takes as many lines as it needs, and is never cut.
+- A muted line under a repo's name says `No runs yet`, or why the app can't show its runs.
+- The chevron folds a repo, and each browser keeps the fold. The name opens the repo page. A folded repo shows an orange dot when one of its runs needs you or is blocked. When it holds the open run, its row has the fill of a selected run.
+- Two repos with one name show, after the name, the folder that each is in.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
 - Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current step.
 - The run flow sits in the run flow canvas: a box as wide as the shared column, with the page color, a thin border, and a dot grid.
@@ -81,9 +96,8 @@ A layout follows a named container, not the window, because the sidebar resizes 
 |-----------|------------|--------------|
 | `@container/app` | The page | 768 px (`@3xl/app`): the sidebar goes on top, and the file viewer shows its dropdown. 448 px (`@md/app`): less padding |
 | `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`), 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
-| `@container/card` | A sidebar card's link | 190 px (`@card-row/card`): the status goes under the name |
 
-- Take a stock Tailwind size first. Add a `--container-*` size in `theme/index.css` only where no stock size works, and name it for its use. `card-row` is the only one.
+- Take a stock Tailwind size first. Add a `--container-*` size in `theme/index.css` only where no stock size works, and name it for its use. There is none now.
 - Never use a viewport width query: no `sm:`, `md:`, or `max-lg:` class, no `@media` on a width, and no `matchMedia` on a width. Only the classes of the stock parts in `components/ui` keep theirs. `prefers-color-scheme`, `prefers-reduced-motion`, and `hover` queries are fine.
 - An element can't query itself. So the padding of the main column reads `app`, not `main`.
 - Put a container on a block that stretches, or give it a width. A container that takes its width from its content collapses to 0.
@@ -134,7 +148,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
 - On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](.openaflow/workflows/claude-pod/state/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
-- Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
+- Fields are `Input` and `Textarea`. A list to pick from is `Select`. A choice of a few, all in view, is a `RadioGroup` of `RadioGroupButton`: small round buttons, where the picked one is filled as the primary button. They are 44 px high on a touch screen. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
 - A setting that changes how a run behaves is a `Switch` with its `Label` where you watch the run, never hidden in a menu. See **Auto-continue**.
 
 ### Theme
@@ -158,10 +172,9 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 - **Fills, not borders, mark a group.** Four steps go up from the page: the page, the fill, the raised fill, and the hover.
   - **The fill:** the sidebar, the `Card` component, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
-  - **The raised fill:** the selected sidebar card, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
-  - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus. The `Select` trigger keeps the stock hover.
-- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, the dialog's details box, and the selected sidebar card. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
-  - A sidebar card is the page color with a border, on the sidebar's fill. The selected card is raised, with the same border.
+  - **The raised fill:** the hover on a sidebar run, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
+  - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus, and the selected sidebar run: the raised fill is too faint on the sidebar's own fill. The `Select` trigger keeps the stock hover.
+- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, and the dialog's details box. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
   - The wave board's frame has the fill and a border. A wave board card in it is the page color with a border. The open card has the hover fill and a border in the text color.
   - An inline panel (`InlinePanel`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`Card` with `calm`) is transparent, with a dashed outline.
@@ -195,10 +208,10 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Status
 
-- A run's status is its dot and its word. It sits at the right end of the title row, in each sidebar card and in the run header. The header and the cards put it on one right-hand rail, so the dots line up.
-- The run header's title row holds the title and the meta line, then the status, then ⋯. The header shows the same word as the selected run's card (`runChip`).
-- A sidebar card's title row holds the name, then the fast-forward icon while Auto-continue is on, then the status. The second line holds the repo and the tag. The card's ⋯ sits at the bottom right, on the second line.
-- Below a 257 px sidebar, the card stacks: the status line goes under the name.
+- In the run header and on every card in the main column, a status is a dot and a word, never color alone. In the run header it sits at the right end of the title row.
+- In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, and a hollow gray circle is idle. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
+- The name of a run that needs you is bold.
+- The run header's title row holds the title and the meta line, then the status, then ⋯. The word is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
 
 ### Auto-continue
 
@@ -211,7 +224,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   - A repo row with no plan: no switch, and no progress row when the row has nothing else.
 - While it saves, the switch is `aria-disabled`, not `disabled`, so it keeps keyboard focus. It looks faded and ignores presses.
 - A failed save shows one message (`role="alert"`), and the switch goes back to its value before. The next press clears the message.
-- While it is on, the sidebar card shows the blue fast-forward icon on its title row.
+- While it is on, the sidebar run shows a small blue fast-forward icon after its name.
 
 ### Next step buttons
 
@@ -228,14 +241,13 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Menus
 
-- Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The sidebar card's menu keeps the stock width. The file viewer's menu uses the same panel.
+- Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The repo menu keeps the stock width. The file viewer's menu uses the same panel.
 - The header's ⋯ menu, from top to bottom. The rules for when each part shows do not change.
   1. The theme switch: System (`Monitor`), Dark (`Moon`), and Light (`Sun`), as three segments in one row.
   2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
-  3. New session (`Terminal`), in the desktop app.
-  4. A separator.
-  5. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
-- The sidebar card's menu has one item: Remove repo (`Trash2`), as `variant="destructive"`.
+  3. A separator.
+  4. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
+- The repo menu has New session (`Plus`), a separator, then Remove repo (`Trash2`), as `variant="destructive"`.
 - An item that removes something uses `variant="destructive"` and comes last, after a separator.
 - **The theme switch:**
   - Each segment is a `DropdownMenuRadioItem` in a `DropdownMenuRadioGroup`. It keeps the role `menuitemradio`, its name (`System`, `Dark`, or `Light`), and its checked state. The group's name stays `Theme`, with its label `sr-only`.
@@ -294,6 +306,8 @@ Decided on 2026-11-13 in the Add repo dialog ([choices](.openaflow/workflows/cla
 - An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (the `FieldError` component). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.
 - Use the alert box (`AlertMessage`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
 - Keep the submit button off only while the same input would fail again, such as a path that is already added. After an error where a retry can work, keep it on.
+- A page or a dialog that asks for text keeps that text when a request fails, when a new Board arrives, and when another choice on it changes.
+- A field for a text of one line that can get long is a `Textarea`. Enter submits it, Shift+Enter does nothing, and pasted lines become one line in the field, where the user sees it.
 - Open a form with its field first. A picker button fills the field; it never submits by itself.
 - Put a picker button, such as **Browse…**, on the same row as its field, at the right. On a narrow screen it may wrap under the field.
 - In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group, in every dialog too.

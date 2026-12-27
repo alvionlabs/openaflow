@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildFixPipeline, listRuns, type Board, type RunSummary } from '@openaflow/model'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { buildFixPipeline, listRows, type Board, type RunSummary } from '@openaflow/model'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { openBoardStream } from './board-client.ts'
 import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
+import { useDraft, type Draft } from './screens/runs/sessions/draft.ts'
 import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
 import { linkDropper, viewLink } from './view-client.ts'
 import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
@@ -16,6 +17,8 @@ export function App() {
   const [hash, setHash] = useState(() => window.location.hash)
   // Counts the stream changes that can mean an API restart, so the viewer drops its view ids and asks again.
   const [linkEpoch, setLinkEpoch] = useState(0)
+  // Here, above every screen: the viewer takes the place of the runs screen, and the typed text must outlive it.
+  const draft = useDraft()
 
   useEffect(() => {
     const dropLinks = linkDropper(viewLink, () => setLinkEpoch((n) => n + 1))
@@ -40,16 +43,16 @@ export function App() {
 
   return (
     <ErrorBoundary resetKey={board?.generatedAt}>
-      <BoardView board={board} stream={stream} now={now} hash={hash} setHash={setHash} linkEpoch={linkEpoch} />
+      <BoardView board={board} stream={stream} now={now} hash={hash} setHash={setHash} linkEpoch={linkEpoch} draft={draft} />
     </ErrorBoundary>
   )
 }
 
-type BoardViewProps = { board: Board | undefined; stream: StreamState; now: number; hash: string; setHash: (h: string) => void; linkEpoch: number }
+type BoardViewProps = { board: Board | undefined; stream: StreamState; now: number; hash: string; setHash: (h: string) => void; linkEpoch: number; draft: RefObject<Draft> }
 
 /** Everything computed from the Board, inside the error boundary so a throw here can't unmount the stream. */
-function BoardView({ board, stream, now, hash, setHash, linkEpoch }: BoardViewProps) {
-  const runs = useMemo(() => (board ? listRuns(board, now) : []), [board, now])
+function BoardView({ board, stream, now, hash, setHash, linkEpoch, draft }: BoardViewProps) {
+  const runs = useMemo(() => (board ? listRows(board, now) : []), [board, now])
   const slicesOf = (run: RunSummary) =>
     run.plan === undefined ? [] : boardSlices(board?.repos.find((r) => r.id === run.repoId), run.plan, now)
   const agentsOf = (run: RunSummary) => {
@@ -96,6 +99,8 @@ function BoardView({ board, stream, now, hash, setHash, linkEpoch }: BoardViewPr
       now={now}
       planFallback={setFallback}
       navigate={navigate}
+      newSession={selection.newSession}
+      draft={draft}
       settings={selection.settings ? { back: backHash(trail.current.back) } : undefined}
     />
   )

@@ -7,7 +7,6 @@ import {
   formatTokens,
   type AgentState,
   type Board,
-  type BoardRepo,
   type FixLogRow,
   type LogGroup,
   type LogRow,
@@ -19,7 +18,6 @@ import {
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, type View } from '../../selection.ts'
 import type { NextStatus } from './flow/next-step.ts'
-import { runName } from './flow/plan-view.ts'
 import { toggleTab, type Tab } from './tab-memory.ts'
 
 export type ChipClass = 's-run' | 's-ok' | 's-you' | 's-bad' | 's-idle'
@@ -35,8 +33,8 @@ const RUN_CHIPS: Record<Exclude<RunState, 'unsupported'>, Chip> = {
 
 /** An unsupported run's chip names the fix its card gives (`emptyMessage`): never `update pod` for a set-up repo. */
 const UNSUPPORTED_LABELS: Record<Unsupported, string> = {
-  'no-state': 'needs init',
-  'old-state': 'needs init',
+  'no-state': 'needs map',
+  'old-state': 'needs map',
   'newer-state': 'update app',
   'old-pod': 'update pod',
   'no-workflow': 'set up',
@@ -53,15 +51,6 @@ const LOST: Chip = { cls: 's-bad', label: 'lost · retrying' }
  * beside the logo at the default sidebar width.
  */
 export const connectionStatus = (s: StreamState): Chip | undefined => (s === 'lost' ? { cls: LOST.cls, label: 'retrying' } : undefined)
-
-/** A runs list card's text: the run's name, and its repo as a muted line unless the name already is the repo. */
-export type RunCard = { name: string; repo?: string }
-
-/** A runs list card: the run header's own name (`runName`), so the two always agree; the `task` or `fix` tag is the card's, never in the name. */
-export function runCard(r: RunSummary, repo: BoardRepo | undefined): RunCard {
-  const name = runName(r, repo)
-  return r.plan === undefined ? { name } : { name, repo: r.repo }
-}
 
 const NEXT_STATUS: Record<NextStatus, Chip> = {
   blocked: { cls: 's-bad', label: 'Blocked' },
