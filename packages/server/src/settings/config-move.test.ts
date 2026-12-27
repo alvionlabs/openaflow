@@ -3,7 +3,6 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, unlink, utimes, writeFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { folderUser } from '../auto-continue/folder-mark.ts'
 import { moveOldConfig } from './config-move.ts'
 
 /** A pid no process can have: the largest one `process.kill` takes. The pid of an ended child can be reused while the suite runs. */
@@ -15,8 +14,9 @@ let from: string
 let to: string
 let logs: string[]
 let errors: string[]
-/** Only this test's own process runs, so `DEAD_PID` reads as gone. It started at 10,000. */
-const inUseBy = (dir: string) => folderUser(dir, { alive: (pid) => pid === process.pid, startTime: () => 10_000 })
+/** The live server on the old folder, if any. How a folder tells is folder-mark.test.ts's. */
+let user: number | undefined
+const inUseBy = (dir: string) => (dir === from ? user : undefined)
 const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l), inUseBy })
 
 /** Every file under `dir`, as forward-slash paths relative to it, sorted. */
@@ -53,6 +53,7 @@ beforeEach(() => {
   to = join(root, 'openaflow-server')
   logs = []
   errors = []
+  user = undefined
 })
 
 afterEach(async () => {
@@ -108,35 +109,14 @@ describe('moveOldConfig', () => {
   })
 
   test('an old folder a live server holds is not copied: the start runs there, and one line says so', async () => {
-    // An owner file is all that an older version leaves; one from before `startedAt` can't be told from a reused ID.
-    const uses: [string, string][] = [
-      ['auto-continue-owner.json', JSON.stringify({ pid: process.pid, startedAt: 10_001 })],
-      ['auto-continue-owner.json', JSON.stringify({ pid: process.pid })],
-      [`servers/${process.pid}-10001-b`, ''],
-    ]
-    for (const [name, text] of uses) {
-      logs = []
-      await rm(from, { recursive: true, force: true })
-      await writeOld()
-      await writeFile(join(from, name), text)
-      expect(await moveOldConfig({ from, to, ...io() }), name).toBe('in-use')
-      expect(existsSync(to)).toBe(false)
-      expect(await readdir(root)).toEqual(['pod-board'])
-      expect(logs).toHaveLength(1)
-      expect(logs[0]).toContain(from)
-      expect(logs[0]).toContain(String(process.pid))
-    }
-    // On a system that can't say when a process started, a live ID holds the folder.
-    expect(folderUser(from, { alive: () => true, startTime: () => undefined })).toBeDefined()
-  })
-
-  test('a file with no usable pid, or with a reused one, does not hold the old folder', async () => {
     await writeOld()
-    await writeFile(join(from, 'auto-continue-owner.json'), 'not json')
-    await writeFile(join(from, 'servers', 'notes.txt'), '')
-    // The process started long after this mark: its ID was another server's.
-    await writeFile(join(from, 'servers', `${process.pid}-1000-c`), '')
-    expect(await moveOldConfig({ from, to, ...io() })).toBe('copied')
+    user = 4242
+    expect(await moveOldConfig({ from, to, ...io() })).toBe('in-use')
+    expect(existsSync(to)).toBe(false)
+    expect(await readdir(root)).toEqual(['pod-board'])
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toContain(from)
+    expect(logs[0]).toContain('4242')
   })
 
   test('an old path that is a file, not a folder, copies nothing', async () => {
