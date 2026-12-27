@@ -74,6 +74,12 @@
 - **Test hooks.** A bundle built with `__OPENAFLOW_TEST_HOOKS__` sets `globalThis.__openaflowTest.terminals` (`start(spec)`, `snapshot(id)`, `list()`, `kill(id)`, `hostPid()`, the current host's process ID) and `globalThis.__openaflowTest.quit`. Such a build never opens the quit box: it answers `end`, or `cancel` for the one question after `quit.answer('cancel')`, so the harness's `close()` still quits. Only the Electron harness (`test/electron-harness.ts`) and `pnpm package --test-hooks` build it; every other bundle drops the code, and `release:check` refuses a `main.cjs` that names it.
 - **Tray** (`tray-menu.ts`). Open, Settings, and Quit. Settings shows the window on the settings page (`bus.showWindow('#settings')`, which sets the page's hash with no reload; [settings.md](settings.md)). After the server failed for good, Open starts a fresh copy, as a second launch does. The dot comes from `bus.onAttention`.
 - **Login item** (`login-item.ts`, `login-autostart.ts`, glue in `login-item-main.ts`; full rules in [settings.md](settings.md)). The settings page's Open at login switch turns it on and off through the preload's `openAtLogin()` and `setOpenAtLogin(on)`, on `openaflow:login-item:get` and `openaflow:login-item:set`, with the folder bridge's sender rule (`forbidden`), `bad request` for a non-boolean, and `login item failed` for a read that throws. Windows and macOS: Electron's login item API, with `--hidden` (unpackaged: the app folder, then `--hidden`). Linux: Electron's API does nothing there, so the app writes its version's file (`openaflow.desktop`, `openaflow-nightly.desktop`, or `openaflow-dev.desktop`) in `OPENAFLOW_AUTOSTART_DIR`, else `$XDG_CONFIG_HOME/autostart`, else `~/.config/autostart`. At each start from an AppImage, an on entry of the app's own that names another program (an update moved the AppImage) is pointed at `$APPIMAGE`; a failure logs one line and the start goes on. A login start runs with `--hidden`, in the tray with no window. Uninstall still removes the Windows value.
+- **App entry** (`app-entry.ts`, glue in `app-entry-main.ts`; the file code it shares with the login item is in `desktop-file.ts`). Linux only, and only when the packaged app runs from its own AppImage (`ownAppImage`). At each start, a `--hidden` one too, the app looks at `<data>/applications/<fileName>.desktop`. `<data>` is an absolute `XDG_DATA_HOME`, else `~/.local/share`. The release has `openaflow.desktop`, and Nightly has `openaflow-nightly.desktop`.
+  - No file: it writes the icon, then the entry. The entry holds `X-OpenAFlow-Entry=<fileName>`, which marks it as the app's own.
+  - The app's own entry: `Exec=` follows the AppImage, and `Icon=` follows the icon. Every other line stays. A command or an icon that the user put in stays too. Nothing to change: no write.
+  - Any other file, or a link, a dangling one too: the app writes nothing, no icon either, and logs nothing.
+  - The icon is `<data>/<fileName>/icon-<hash of the picture>.png`. The app never writes over a file there.
+  - A failure logs one line, and the start goes on.
 
 ```mermaid
 sequenceDiagram
@@ -107,7 +113,7 @@ sequenceDiagram
 
 **Example, measured on this machine with `pnpm test:electron`.** A normal quit ends the main process and the server, and the owner file goes. `taskkill /F` on the server gives a new one within seconds; a second kill within 60 s ends in `failed`, with no third start.
 
-**Logic lives in:** `packages/desktop/src/`: `server/server-host.ts`; `terminal/pty-host-starter.ts`, `terminal-relay.ts`, `terminal-port.ts`, `session-roster.ts`, `session-ender.ts`, `proc-scan.ts`, and `windows-jobs.ts`; `quit/quit-sequence.ts`; `window/window-rules.ts`, `open-gate.ts`, `view-bridge.ts`, and `folder-bridge.ts`; `login/login-item.ts` and `login-autostart.ts`; `tray/tray-menu.ts`; and `app/shell-main.ts`.
+**Logic lives in:** `packages/desktop/src/`: `server/server-host.ts`; `terminal/pty-host-starter.ts`, `terminal-relay.ts`, `terminal-port.ts`, `session-roster.ts`, `session-ender.ts`, `proc-scan.ts`, and `windows-jobs.ts`; `quit/quit-sequence.ts`; `window/window-rules.ts`, `open-gate.ts`, `view-bridge.ts`, and `folder-bridge.ts`; `login/login-item.ts` and `login-autostart.ts`; `tray/tray-menu.ts`; and `app/app-entry.ts` and `shell-main.ts`.
 
 ## Why it's this way
 
@@ -123,6 +129,10 @@ sequenceDiagram
 - **A fetch stream in the preload, not events through main.** It reuses the main process's SSE parser, keeps one connection per page, and needs no new IPC relay. The page keeps its retry and health probe as they are.
 - **Close hides to the tray.** Runs and auto-continue need the server alive. Trade-off: Quit is only in the tray menu.
 - **A silent start's replacement starts at once.** A `kill` with no exit event must not hang the app.
+
+- **A marker says which app entry is ours.** A user can make an entry by hand at the same path, with the same name in it, because the file must have the window's app ID. So neither the path nor `Name=` proves who wrote it. Turned down: a second entry under another name, because the menu would show the app twice.
+- **The icon has a folder of its own, and its hash in its name.** So a file at that path is the app's picture, a new picture gets a new name, and a desktop that caches icons by path shows it. Turned down: `<data>/icons/<fileName>.png`, where users put their own icons; and the icon in the AppImage, whose mount goes away at the quit.
+- **A deleted app entry comes back at the next start.** The app can't tell a deleted entry from a first start without a record of its own, and a wrong record would leave a user with no entry. To hide the entry, add `NoDisplay=true` to it: the app keeps that line.
 
 ## Watch out
 
@@ -154,7 +164,7 @@ sequenceDiagram
 - Never give an unpackaged run the release's app ID (`APP_ID`): its toasts make an `Electron.lnk` and a CLSID key for a dev `electron.exe`, and these took the installed app's toast clicks. `install-check`, the install proofs, and `build-config` use `APP_ID`, because they check a packaged app.
 - `session-end` is a window's event. With no window, a session end relies on the parent watch alone.
 - A login start while the app runs arrives as a second launch and shows the window.
-- `test/electron-harness.ts` starts the app with Playwright's `_electron` (`playwright-core`, pinned). It bundles `test/harness-main.ts` and the preload with test hooks into a temp folder and sets five temp folders (config, ports, Claude, shell data, and autostart) and a free port. With `OPENAFLOW_PACKAGED_APP=<absolute path>`, it starts that `--test-hooks` executable instead. A relative path is refused.
+- `test/electron-harness.ts` starts the app with Playwright's `_electron` (`playwright-core`, pinned). It bundles `test/harness-main.ts` and the preload with test hooks into a temp folder and sets six temp folders (config, ports, Claude, shell data, autostart, and `XDG_DATA_HOME`) and a free port. With `OPENAFLOW_PACKAGED_APP=<absolute path>`, it starts that `--test-hooks` executable instead. A relative path is refused.
 - A test that starts the app takes the server's port from `test/free-port.ts` (20000 to 29999), never from `listen(0)`. The app opens its own "any free port" ports (debug, DevTools) before its server starts. When the OS gave one of them the test's port, the server failed with `EADDRINUSE` twice, main showed its error box, and the launch waited 120 s for a window.
 - When a harness launch fails, its error holds the end of `desktop.log`, main's stderr, and how many windows main has. With a server that can't start, the harness's app quits at once. A packaged `--test-hooks` build still shows the error box, so it waits the full limit.
 - A real test sends keys only after the window is on the screen; `launchHarness` waits for that (`windowShown`). The page's DOM can be ready seconds before its first frame, and Chromium drops a key that Playwright sends in that gap, with no error. A normal start keeps the window hidden until the first frame (`ready-to-show`). The exception: a second launch, a tray click, or a toast click during a slow start shows the window at once (`bus.showWindow()`), before its first frame.
@@ -165,6 +175,10 @@ sequenceDiagram
 - Code that must act when the app quits listens on `ctx.onQuitThrough`, not `app.on('before-quit')`: `before-quit` also fires for a quit that the quit box's Cancel stops.
 - Not checked by any agent: the native quit box (`showQuitDialog`; every check answers through the test hook), a quit after the server failed for good with a live session, `endSessions()` on the real path (Restart now calls it through `ctx.endSessions()` in `updater-main.ts`; no real proof drives Restart now with a live session), a real `session-end`. A real Windows session's job `assign` succeeds in CI (`real-quit`, session-life W3-fix).
 - Not checked by any agent: the native folder dialog from the bridge, the tray menu's look, real clicks on the icon and on its Settings item (`real-settings` sets `#settings` from main the way Settings does), the native error box, a real `session-end`, and the 80 s kill on a real process.
+
+- **An app entry that the user made stays the user's, also when it is out of date.** To get the app's own, delete the file and start the app again. To make the app's entry yours, delete its `X-OpenAFlow-Entry` line.
+- **GNOME shows no entry for an AppImage whose path has a `%`.** The entry says `%%`, as the spec asks, but GLib looks for a program with that name before it reads the `%%`. A space, `$`, a quote, and a backslash work. To fix it, rename the file or folder.
+- **A packaged AppImage writes in the data home.** Give every test start a temp `XDG_DATA_HOME`, not only a temp `OPENAFLOW_CONFIG_DIR`.
 
 ## History
 
@@ -203,3 +217,4 @@ sequenceDiagram
 - 2026-12-26 · task-real-quit-no-window · fixed: the app's own debug port can no longer take the port that a real test chose for the server, which left the test with no window.
 - 2026-12-26 · task-app-channels · added: three versions, Dev, Nightly, and release, each with its own name, app ID, data folder, icon, and autostart file. A run from source is always Dev, and `pnpm desktop:dev` builds and starts it. `readIdentity` replaces `appIdFor`.
 - 2026-12-26 · run-from-board · passes the app's input requests to the terminal host; the detached `claude -p` runs are gone · [report](../reports/run-from-board.html)
+- 2026-12-26 · task-linux-app-entry · added: on Linux, the packaged app adds its app entry and icon, and keeps them on the current AppImage. The Electron harness sets a temp `XDG_DATA_HOME`.
