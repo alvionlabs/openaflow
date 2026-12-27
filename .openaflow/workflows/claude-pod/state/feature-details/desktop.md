@@ -177,7 +177,7 @@ sequenceDiagram
 - Not checked by any agent: the native folder dialog from the bridge, the tray menu's look, real clicks on the icon and on its Settings item (`real-settings` sets `#settings` from main the way Settings does), the native error box, a real `session-end`, and the 80 s kill on a real process.
 
 - **An app entry that the user made stays the user's, also when it is out of date.** To get the app's own, delete the file and start the app again. To make the app's entry yours, delete its `X-OpenAFlow-Entry` line.
-- **GNOME shows no entry for an AppImage whose path has a `%`.** The entry says `%%`, as the spec asks, but GLib looks for a program with that name before it reads the `%%`. A space, `$`, a quote, and a backslash work. To fix it, rename the file or folder.
+- **A `%` in the AppImage's path needs `env` in the app entry.** `Exec=` says `%%`, as the spec asks, but GLib looks for a program with that name before it reads the `%%`, and then shows no entry. So for such a path the app writes `Exec=env "…"`. A path that has a `=` too stays without `env`, which would take it for a variable, so GNOME shows no entry for it: rename the file or folder. Open at login has no `env`.
 - **A packaged AppImage writes in the data home.** Give every test start a temp `XDG_DATA_HOME`, not only a temp `OPENAFLOW_CONFIG_DIR`.
 
 ## History
@@ -219,3 +219,4 @@ sequenceDiagram
 - 2026-12-26 · run-from-board · passes the app's input requests to the terminal host; the detached `claude -p` runs are gone · [report](../reports/run-from-board.html)
 - 2026-12-26 · task-linux-app-entry · added: on Linux, the packaged app adds its app entry and icon, and keeps them on the current AppImage. The Electron harness sets a temp `XDG_DATA_HOME`.
 - 2026-12-26 · task-linux-app-entry fix · fixed: a user's command in the app's own entry stays, also when it is one quoted path.
+- 2026-12-26 · task-linux-app-entry fix · fixed: GNOME shows the app entry for an AppImage whose path has a `%`.

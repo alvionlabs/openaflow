@@ -43,6 +43,15 @@ function keyLine(lines: readonly string[], key: string): { at: number; value: st
 }
 
 /**
+ * The `Exec=` value for this AppImage. GLib, and so GNOME, looks for the program before it reads `%%`, and refuses the
+ * entry when no such file is there. With `env` first, it finds `env`. But `env` takes a word with a `=` for a variable.
+ */
+function commandFor(image: string): string {
+  const quoted = execValue(image, [])
+  return image.includes('%') && !image.includes('=') ? `env ${quoted}` : quoted
+}
+
+/**
  * At every start: adds the entry and the icon, or points the app's own entry at this AppImage. Nothing to change: no
  * write. It leaves any file that the app did not write. Never throws: a failure is logged.
  */
@@ -81,7 +90,7 @@ export function syncAppEntry(o: AppEntryPlace): void {
       return stringValue(join(iconDir, iconName))
     }
 
-    const exec = execValue(image, [])
+    const exec = commandFor(image)
     if (old === undefined) {
       const keys = ['Type=Application', `Name=${o.app.name}`, `Exec=${exec}`, `Icon=${placeIcon()}`, `StartupWMClass=${fileName}`, 'Categories=Development;', 'Terminal=false', `${MARKER}=${fileName}`, `${WROTE}=${exec}`]
       replaceFile(o.fs, dir, name, ['[Desktop Entry]', ...keys, ''].join('\n'))

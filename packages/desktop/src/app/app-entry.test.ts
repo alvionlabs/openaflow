@@ -195,12 +195,19 @@ describe.skipIf(process.platform === 'win32')('the app entry', () => {
     data = join(root, 'a b\\c%d$')
     start(`/a b/$x%"q${tick}\\w.AppImage`)
     // Written out by hand. Exec= has quoting, then string escapes, then field codes. Icon= has string escapes only.
-    expect(valueOf('Exec')).toBe(String.raw`"/a b/\\$x%%\\"q\\${tick}\\\\w.AppImage"`)
+    expect(valueOf('Exec')).toBe(String.raw`env "/a b/\\$x%%\\"q\\${tick}\\\\w.AppImage"`)
     expect(valueOf('Icon')).toMatch(/\/a b\\\\c%d\$\/openaflow\/icon-/)
     expect(existsSync(valueOf('Icon')!.replaceAll('\\\\', '\\'))).toBe(true)
-    // Its own entry again: a later start follows the move.
-    start('/apps/openaflow.AppImage')
-    expect(valueOf('Exec')).toBe('"/apps/openaflow.AppImage"')
+    // Its own entry again: later starts follow the moves, with and without a `%`.
+    for (const [image, exec] of [
+      ['/apps/openaflow.AppImage', '"/apps/openaflow.AppImage"'],
+      ['/a%b/x.AppImage', 'env "/a%%b/x.AppImage"'],
+      // `env` would take a path with a `=` for a variable, and start nothing.
+      ['/a%b=c/x.AppImage', '"/a%%b=c/x.AppImage"'],
+    ] as const) {
+      start(image)
+      expect(valueOf('Exec')).toBe(exec)
+    }
   })
 
   test('with no absolute XDG_DATA_HOME, the entry goes in ~/.local/share', () => {
