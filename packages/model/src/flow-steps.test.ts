@@ -389,6 +389,18 @@ describe('one step is always live', () => {
   })
 })
 
+const ASKS = [['permission', 'asks for permission'], ['question', 'has a question'], ['plan', 'has a plan for you to approve'], [undefined, 'waits for your answer']] as const
+
+it('an orange step says what Claude asks for', () => {
+  for (const [kind, words] of ASKS) {
+    const over: Partial<HostedSession> = { turn: { state: 'asks', at, ...(kind && { kind }) } }
+    expect(named(stepsOf(plan(over), 'alpha'), 'Wave 2').detail).toBe(words)
+    expect(named(stepsOf(task(over, [engineer(30)]), TASK), 'Round 1').detail).toBe(words)
+  }
+  // A trust or sign-in prompt comes before any hook line.
+  expect(named(stepsOf(plan({ hooked: false }), 'alpha'), 'Wave 2').detail).toBe('asks before it starts')
+})
+
 describe('the Start step', () => {
   const ID = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
   const planless = (over: Partial<HostedSession>, kind: SavedRun['kind'] = 'work', extra: Partial<BoardRepo> = {}) => {

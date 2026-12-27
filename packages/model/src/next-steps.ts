@@ -33,6 +33,7 @@ import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
+import { askWords } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
@@ -210,7 +211,7 @@ export const MORE_DETAIL = 'Its runs are in the sidebar.'
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
 export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
-/** The waiting card while Claude asks a question or for permission, or shows a plan to approve. */
+/** The waiting card while Claude asks for something, and no hook line said what. */
 export const ASKS_DETAIL = 'It has a question, a permission request, or a plan for you. The app never answers for you.'
 
 // The stop card: a run whose session stopped, with nothing else on the board that says how to go on.
@@ -403,6 +404,13 @@ const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
 const runStatus = (run: RunSummary): NextStatus =>
   run.state === 'blocked' || run.state === 'needs-you' || run.state === 'running' ? run.state : 'idle'
 
+/** What the waiting card says: the words of the orange step, when the Board knows what Claude asks for. */
+function waitingDetail(s: HostedSession): string {
+  if (s.turn?.state !== 'asks') return WAITING_DETAIL
+  const words = askWords(s)
+  return words ? `It ${words}. The app never answers for you.` : ASKS_DETAIL
+}
+
 /**
  * The waiting card: pending, but pod goes on without it, so it outranks nothing elsewhere and sends no toast. It needs
  * you, unless the run is blocked: then it wears Blocked, as the sidebar does (a waiting session never lowers a run).
@@ -413,7 +421,7 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
   status: run.state === 'blocked' ? 'blocked' : 'needs-you',
   goesOn: true,
   title: WAITING_TITLE,
-  detail: s.turn?.state === 'asks' ? ASKS_DETAIL : WAITING_DETAIL,
+  detail: waitingDetail(s),
   action: { kind: 'open-terminal', marker: s.marker },
 })
 
