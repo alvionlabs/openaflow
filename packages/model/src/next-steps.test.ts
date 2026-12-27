@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
-import { BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, REPO_BLOCKED_DETAIL, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
 import { buildFlow } from './flow-steps.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRows, listRuns, type RunSummary } from './runs.ts'
@@ -338,6 +338,43 @@ describe('a session that stopped', () => {
 })
 
 // Sprint file-viewer §10: a finished plan's card opens its report.
+describe('a run with no plan yet', () => {
+  const stop = entry('BLOCKED', 'orchestrator → human', '', 'Sign in to npm again.')
+  const session = (over: Partial<HostedSession>): HostedSession => ({ marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - 60_000, state: 'live', hooked: true, prompted: true, ...over })
+  const files = (docs: string) => ({ 'pod-docs/README.md': `# pod docs\n\npod docs: ${docs}\n`, [QUEUE]: `${stop}\n${UNJOINED}\n` })
+  const repoWith = (over: Partial<HostedSession>, docs = '2'): BoardRepo => ({
+    id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files(docs)), agents: [], prs: [], claims: [],
+    hosted: [session(over)],
+    saved: [{ id: 'a', kind: 'work', startedAt: NOW - 60_000, sessions: ['m'] }],
+  })
+  const rows = (repo: BoardRepo) => listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
+  const stepsOf = (repo: BoardRepo) => nextStepItems(rows(repo).find((r) => r.id === 'a'), repo, NOW)
+
+  it('its card is about its session, with none of the notes of the repo', () => {
+    const open = { kind: 'open-terminal', marker: 'm' }
+    // Also in a repo whose docs can't be read. Nothing here is a stop, so nothing raises a toast or a banner.
+    for (const docs of ['2', '1']) {
+      expect(stepsOf(repoWith({}, docs))).toMatchObject({ card: { tier: 'nothing', status: 'running', title: RUNNING_TITLE, action: open }, rest: [] })
+      expect(stepsOf(repoWith({ turn: { state: 'asks', at: NOW } }, docs))).toMatchObject({ card: { tier: 'pending', goesOn: true, status: 'needs-you', detail: ASKS_DETAIL, action: open }, rest: [] })
+      for (const state of ['ended', 'stopped'] as const) {
+        const [can, cannot] = (['ok', 'no conversation'] as const).map((resume) => stepsOf(repoWith({ state, resume }, docs))!)
+        for (const steps of [can!, cannot!]) expect(steps).toMatchObject({ card: { tier: 'nothing', status: 'idle', title: SESSION_ENDED_TITLE, action: open }, rest: [] })
+        expect(can!.card.detail).toMatch(/^Resume it in the Terminal tab/)
+        expect(cannot!.card.detail).toMatch(/^Resume can't start it again/)
+      }
+    }
+  })
+
+  it("the notes stay on the repo's page, which knows that the repo has a run", () => {
+    const repo = repoWith({})
+    const page = rows(repo).find((r) => r.id === undefined)
+    expect(waitingEntries(repo, rows(repo).find((r) => r.id === 'a'), NOW)).toEqual([])
+    expect(all(nextStepItems(page, repo, NOW)).flatMap((i) => (i.entry ? [i.entry.line] : []))).toEqual([stop, UNJOINED])
+    const quiet = { ...repo, model: buildRepoModel({ ...files('2'), [QUEUE]: '' }) }
+    expect(nextStepItems(rows(quiet).find((r) => r.id === undefined), quiet, NOW)?.card).toMatchObject({ key: 'new-session', title: MORE_TITLE })
+  })
+})
+
 describe('plan report', () => {
   const MIN = 60_000
   const REPORT = `#/chess/${PLAN}/file/${encodeURIComponent(`reports/${PLAN}.html`)}`
