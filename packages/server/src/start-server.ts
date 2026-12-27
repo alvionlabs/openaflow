@@ -25,6 +25,7 @@ import { createFoundGhExec, createGhReader, defaultGhExec } from './github/gh.ts
 import { openWithFallback, wantedPort } from './http/listen.ts'
 import { blocksSideload, managedSettingsPath } from './settings/managed-settings.ts'
 import { createRemoveRepoRoutes } from './http/routes/remove-repo-routes.ts'
+import { createRenameRunRoutes } from './http/routes/rename-run-routes.ts'
 import { createForgetRunRoutes } from './http/routes/forget-run-routes.ts'
 import { addRepo, removeRepo } from './repos/repos-config.ts'
 import { createResumeRoutes } from './http/routes/resume-routes.ts'
@@ -225,6 +226,7 @@ export async function startServer(
         .route('/', createAnswerRoutes({ board: () => watcher.board(), rebuild: () => watcher.rebuild(), log }))
         .route('/', createSettingsActions(settingsDeps()))
         .route('/', createResumeRoutes({ ...boardNow, store }))
+        .route('/', createRenameRunRoutes({ ...boardNow, runs, writable }))
         .route('/', createSendRoutes({ board: () => watcher.board(), send: sendPath, now: Date.now }))
         .route(
           '/',
