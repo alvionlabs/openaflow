@@ -29,7 +29,7 @@ flowchart TD
   K -->|Quit and end sessions| X[End every hosted session under the Ending overlay]
   X --> S
   S --> I[Installer ends what runs from the install folder, by process ID, with no tree]
-  I --> N[Installer starts the new app; a detached resumed claude -p run lives on]
+  I --> N[Installer starts the new app]
 ```
 
 **Example.** A proof installs 0.1.0 and serves 0.1.1 from `http://127.0.0.1:3111/`. The app finds it and logs the ask. On `restart`, it stops the server and quits. About 25 s after the feed's answer, the same install folder runs 0.1.1 (Windows reports `0.1.1.0`) and health answers. A detached `fake-claude` run (a resumed `-p` run, not a hosted session), `config.json`, and the Start at login value all stay.
@@ -54,7 +54,7 @@ flowchart TD
 - **electron-builder drops `.gitkeep` and `.DS_Store` in every copy, and nothing brings them back.** A folder that holds only a `.gitkeep` vanishes from the package, also when an `afterPack` hook writes it back: the AppImage stage copies `linux-unpacked` again with the same walk. Setup makes the template's empty folders instead. `init`'s own copy of its scaffold in the installed app still lacks them.
 - **A proof reaches the installed app's API only through its page.** The page holds no token, and every read and action from outside gets `403 bad token`. So a proof starts the exe with `--remote-debugging-port` (`devtoolsArg`) and sends each request through the preload's `window.openaflow.request` over CDP (`packages/desktop/test/installed-page.ts`). A `--hidden` start has no page: a second launch shows the window first, as the tray's Open does.
 - **Start the app's exe with `windowsHide: false` in a proof.** `windowsHide` starts it with SW_HIDE, and Windows applies that to the first `ShowWindow`, so the window never shows on a sound app. The exe has no console, so nothing extra opens. `hidden-processes.test.ts` allows this only in the files it names. After a failed `installed app runs`, the next tests fail too: that test throws before it stops the app, so the app keeps the lock and later launches exit at once.
-- **Quit and update must never tree-kill.** electron-builder 26.18.1 uses `Stop-Process -Id` or `taskkill /IM`. `build-config.test.ts` fails if a bump adds `taskkill /T`. Hosted sessions end before that, through the quit question; a resumed `claude -p` run must live on.
+- **Quit and update must never tree-kill.** electron-builder 26.18.1 uses `Stop-Process -Id` or `taskkill /IM`. `build-config.test.ts` fails if a bump adds `taskkill /T`. Hosted sessions end before that, through the quit question.
 - **Restart now's question is unproved on the real path.** No proof drives a packaged app with a feed and a live session: the update proof runs on Windows with no hosted session, and the Electron harness runs unpackaged, with no updater. `update-sequence.test.ts` holds the order with fakes.
 - **No tag has run the release workflow yet.** A dry run (`gh workflow run release.yml --ref <branch>`) on `main` passed on 2026-12-03, before `check-main` was added. Still unproved: `check-main` on GitHub, `gh release create`, and the GitHub provider.
 - **The green-`main` check is in the tagged commit's own `release.yml`.** GitHub runs the file of that commit. So a tag on a commit from before 2026-12-23 runs with no check: tag only new commits on `main`.
@@ -106,3 +106,4 @@ To pull a bad release, delete it on the Releases page, then tag a higher version
 - 2026-12-07 · task-action-token fix · the install and update proofs send their reads and actions through the installed app's page over CDP, and the install proof checks that the page holds no token
 - 2026-12-23 · task-ci-on-main · a pushed tag publishes only from a commit on `main` whose `pod-ci` run succeeded (`check-main`, before the builds). A dry run still works from any branch.
 - 2026-12-23 · task-faster-unit-tests · tests only: the tag step runs with 3 inputs per build job, not 18. The 15 malicious ones are now one: with the old bug put back on Linux, all of them still passed, and the check of the command's text failed.
+- 2026-12-26 · run-from-board · no detached `claude -p` run outlives a quit or an update any more · [report](../reports/run-from-board.html)

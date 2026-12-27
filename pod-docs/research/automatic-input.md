@@ -72,8 +72,8 @@ A session that got no prompt yet has no transcript to wait for. After a `/clear`
 
 The host keeps the time and kind of each user key, in memory only, and never the text. There is a draft when a key is left after these are taken out:
 
-- Every key before the first `SessionStart`.
-- Every key up to the newest Enter at or before a later `SessionStart` or prompt. An Enter that answered a question doesn't count here, so text you typed before the question stays a draft.
+- A first key that is a digit, before the first `SessionStart`: it answered the trust prompt. Text typed while Claude starts or resumes stays a draft, because Claude keeps it in its input box (seen with a real Claude on 2026-12-26).
+- Every key up to the newest Enter that a later `SessionStart` or a sent prompt explains. A prompt explains an Enter up to 15 s before it, or in the turn it waited for. The prompts that Claude Code writes itself (`<task-notification>`, `<agent-message from=…>`) explain none. An Enter that answered a question doesn't count here, so text you typed before the question stays a draft.
 - In a question's span, every key up to its newest Enter, and a first key that is a digit. Text in the first second of the span isn't taken out: it may have begun in the input box.
 - An Esc at or before an `Interrupt`.
 
@@ -86,15 +86,15 @@ In doubt it reads as a draft. A missed send is safe.
 | Question dialog, plan approval, permission request | Enter picks the highlighted answer | Tested with hook lines: each blocks the send (`send-gate.test.ts`). No real dialog was opened for this sprint |
 | A dialog that opens in the 300 ms between the word and Enter | Enter could answer it | Tested: the second gate leaves out the Enter (`send-path.test.ts`). A dialog whose hook line isn't written yet at that check isn't seen. The turn must be over and the transcripts quiet for 60 s first, so a new dialog there is unlikely |
 | Folder-trust prompt | Enter picks **No, exit** | Tested: no hook state means `busy` |
-| Subagents or background work after `Stop` | The hooks say idle while work goes on | Tested: the 60 s rule covers it, with `STOP_LISTS_PROVED` on and off |
+| Subagents or background work after `Stop` | The hooks say idle while work goes on | Proved with a real Claude (2.1.358) on 2026-12-26: `Stop` lists background shells, background agents, and wake-ups. The 60 s rule for transcripts stays as a second check |
 | The hook state file is missing or late | The gate sees old state | Missing: tested, `busy`. Late: the 60 s rule and the second check cover it |
 | Text and Enter in one chunk | Claude Code may take it as a paste | Tested: they are two writes |
 | Text cleared with Ctrl+U or Backspace | The send stays blocked until the next prompt | Accepted: a missed send is safe |
-| An Enter that picks from a menu, such as the `@` file list, and leaves text in the box | A prompt queued before it, or an automatic compact, then takes that text out of the log, and a send adds the word to it | Not covered: the log holds no text, so this Enter looks like a send. The prompt line then differs, so Auto-continue goes off and the trouble shows |
+| An Enter that picks from a menu, such as the `@` file list, and leaves text in the box | A prompt that goes out within 15 s, a scheduled wake-up, or an automatic compact then takes that text out of the log, and a send adds the word to it | Not covered: the log holds no text, so this Enter looks like a send. The prompt line then differs, so Auto-continue goes off and the trouble shows |
 | macOS writes hook times in whole seconds | A prompt's line can read older than its Enter, so a sent prompt reads as a draft | Accepted: a missed send is safe |
-| `claude --resume` may show a dialog at its start, and `SessionStart` may come before it | A press could answer the dialog | Unknown. The real run checks it |
-| Esc in a turn may put the old prompt back in the box | A send adds the word to it. The prompt line then differs, and the trouble shows | Unknown. The real run checks it |
-| A user with `defaultMode: auto` | Fewer dialogs, so fewer chances to see a dialog bug in testing | The real run uses `--permission-mode default` |
+| `claude --resume` may show a dialog at its start, and `SessionStart` may come before it | A press could answer the dialog | In the real run, a small session resumed with no dialog, and `SessionStart` came when the input box was ready. A long session can still ask how to resume: not tried |
+| Esc in a turn may put the old prompt back in the box | A send adds the word to it. The prompt line then differs, and the trouble shows | In the real run, Esc after the first tool call left the box empty, and **Continue** sent exactly `continue`. Esc before the first answer: not tried |
+| A user with `defaultMode: auto` | Fewer dialogs, so fewer chances to see a dialog bug in testing | The real run of 2026-12-26 used the maintainer's own settings, in auto mode, so it met no permission dialog |
 
 ## Tests each input needs
 

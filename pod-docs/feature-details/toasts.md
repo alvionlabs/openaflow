@@ -6,16 +6,15 @@ The Electron shell's notifier reads the live Board in the main process, so it wo
 
 ## How it works
 
-**Items.** For each run of `listRuns(board, now)`, take `card` plus `rest` of the model's `nextStepItems` (the same items the web's Next step card shows, without its chips), and keep the tiers `blocked`, `merge`, and `reply`. `pending` and `info` never count. These cases give no item of their own:
+**Items.** For each run of `listRuns(board, now)`, take `card` plus `rest` of the model's `nextStepItems` (the same items the web's Next step card shows, without its chips), and keep the tiers `blocked`, `trouble` (a send that went wrong), `merge`, and `reply` (a stopped session's card is one). `pending` and `info` never count. These cases give no item of their own:
 
 - a reply on a PR that is already a merge item of that run
-- a `continue` on a run with auto-continue on and a session, because the board sends it itself. An old `fix-merged` is an item, because the board won't send it (`autoMaySend`)
-- a `fix-merged` whose key the run's toggle already sent (`lastKey` on `Board.autoContinue`), by the board or by your press. The key is saved before the start. A send that started and then stalled has only its card
+- a reply that Auto-continue is about to send (`autoWillSend`), unless half-typed text holds it (`blocked: 'draft'`). Any stop it won't send is an item
+- a `fix-merged` whose key the run's toggle already sent (`lastKey` on `Board.autoContinue`), by the board or by your press
 - anything from a repo in `error` or `unsupported`
 
-One case overrides the two auto-continue rules above: a send that failed to start. The board or your press can send it, on any run. The toggle's `lastFailed` then raises the stop as an item, with the key `failed:<key>`. The item stays until a send of that stop starts, because the board won't retry that key. Its own key gives it one toast, even when this app run already showed the stop
 
-**Identity.** `<repoId>\n<key>`, where the key is `entry:<line>`, `pr:<number>`, the model's key for one stop, or `failed:` and that key. The seen set lasts the app run and only grows.
+**Identity.** `<repoId>\n<key>`, where the key is `entry:<line>`, `pr:<number>`, the model's key for one stop, or `trouble:<marker>:<time>`. One stop keeps one key, so it raises one toast. The seen set lasts the app run and only grows.
 
 **A repo's first Board is its baseline.** The first Board that shows a repo with no `error` marks its items seen and sends none of them. The dot still counts them. On the app's first Board, this is every repo. A repo added later, or one that first shows with an `error`, gets the same rule on its own first readable Board. A repo leaves the Board when a Board doesn't list it, such as after Remove or when its claim ends. When it comes back, its first readable Board is its baseline again, so a re-add is the same as a first add. A repo that shows with an `error` is still on the Board, so a read error doesn't make it leave. The burst count leaves out the items of a repo's first Board.
 
@@ -61,7 +60,7 @@ flowchart TD
 - **The run in the toast's `launch`, not a table in memory.** A toast outlives the app run, and a file of ids would need its own cleanup. Trade-off: the shell writes the toast's XML itself, so it must escape the text and drop what XML can't hold: control characters, U+FFFE, U+FFFF, and a surrogate with no partner. One of these makes Windows refuse the whole toast, and the log reads `toast sent`, then `toast failed`.
 - **One rule set.** `attention.ts` imports `nextStepItems`, `hashFor`, and `runName` from `@openaflow/model`, and the web page builds its card from the same `nextStepItems`. Turned down: a copy of the rules, and the shell importing web's own modules. Trade-off: the card's words (titles and details) live in the model; only the chips stay in web.
 - **`fetch`, not `EventSource`.** The main process has no `EventSource`, and one can't send the token header that `/api/events` needs in the desktop app.
-- **Only three tiers.** `pending` entries aren't urgent enough to interrupt. Trade-off: a pending decision never toasts.
+- **Only urgent tiers.** `pending` entries aren't urgent enough to interrupt. Trade-off: a pending decision never toasts.
 - **Each item gets one try.** It is marked seen before its send, so a send that throws can't repeat on every tick.
 - **A summary over 3 new items.** Agent default, so a burst doesn't fill the screen.
 - **No toast for a repo you add.** Agent default: you added it, so the page shows its items, and the dot counts them. Turned down: one summary toast for each add, and a time window that sums up toasts over several passes.
@@ -114,3 +113,4 @@ To uninstall: Settings, Apps, Installed apps, OpenAFlow, Uninstall.
 - 2026-12-10 · task-fix-wrong-way-imports · changed: the shell reads its items, run hash, and run name from `@openaflow/model`, not from web. No change to which toasts send.
 - 2026-12-13 · task-toast-click · fixed (test only): `real-toast` failed with `expected 1 to be +0` when a dev `Electron.lnk` was left over. The probe read the CLSID before Electron took the shortcut's. Clicking an old toast in the installed app was never affected. The test now starts the app twice, so the click always goes to a run that took an earlier shortcut's CLSID, and CI runs it on Windows.
 - 2026-12-13 · task-dev-app-id · fixed: an unpackaged run (`pnpm desktop`, `pnpm test:electron`) used the installed app's AppID, so its `Electron.lnk` could take the installed app's toast clicks. It now uses `com.alvionlabs.openaflow.dev`. The installed app's ID is the same.
+- 2026-12-26 · run-from-board · a stopped session and a failed send raise toasts; nothing for a stop that Auto-continue will answer · [report](../reports/run-from-board.html)

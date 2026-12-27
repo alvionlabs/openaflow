@@ -20,25 +20,26 @@ stateDiagram-v2
 ```
 
 - **Channel** (`terminal-channel.ts`): only a server that main started has one (a real `parentPort` and `OPENAFLOW_TERMINALS=1`). Dev and `pnpm start` have none, so New session answers `409 no terminal host`.
-- **Store** (`session-store.ts`, `<config>/sessions.json`): written whole, by temp file and rename. Per record: repo, marker, pid, state, stop command, scrollback, times. No typed text.
+- **Store** (`session-store.ts`, `<config>/sessions.json`): written whole, by temp file and rename. Per record: repo, marker, pid, state, stop command, scrollback, times, and the plans it named (a Resume copies them). No typed text.
+- **Runs** (run-from-board): only a run that one of these sessions worked on shows on the board. The Board also carries each session's `turn` and `plans`, read from its hook file.
 - **Reconcile** at each start: asks the host to `list`. Listed and live stays `live`; listed and ended becomes `ended`; unlisted becomes `stopped · app closed`. Records that changed during the wait keep their state.
 - **Plugins** (sprint default-workflow §6): every session loads the hooks plugin with `--plugin-dir`. A repo with `.openaflow/` (`model.openaflow`) also gets `--add-dir <workflow> --disallowedTools "Edit(//<workflow>/**)" --plugin-dir <workflow>` (`workflow-flags.ts`), right after the hooks plugin; a prompt stays last. The `--add-dir` lets claude read the workflow's own files (pod skills read `${CLAUDE_PLUGIN_ROOT}/…` early) with no "Do you want to proceed?" prompt. The one resolver (`workflow-resolver.ts`, from `OPENAFLOW_WORKFLOWS_DIR`) picks it. A repo without `.openaflow/` starts with the hooks plugin only, so an installed claude-pod writes `pod-docs/`.
 - **Routes**: `new-session`, `resume-session`, `dismiss-session`. First-match errors: `400 bad request`, `409 no terminal host`, `404`, `409 claude not found`, `409 workflow missing` (set-up repos only: no bundle, or only unknown sources), `409 run wrapper: …`, `409 session starting`, `409 too many sessions` (10 live or starting). Dismiss refuses a live session. Resume re-checks everything.
-- **Board**: `HostedSession` joins the hook file (`hooked`, `prompted`, `liveSession`) and carries no pid and no text. `Board.workflow` is the bundle's source and version. An `ended` session with no hook line and no prompt gets `blocked: 'sideload'` when Claude Code's managed settings file (`managed-settings.ts`) sets `disableSideloadFlags: true`. The Board reads that file at most once per build, and only when such a session exists. A session joins a run only when an agent of that run holds one of its IDs.
+- **Board**: `HostedSession` joins the hook file (`hooked`, `prompted`, `liveSession`) and carries no pid and no text. `Board.workflow` is the bundle's source and version. An `ended` session with no hook line and no prompt gets `blocked: 'sideload'` when Claude Code's managed settings file (`managed-settings.ts`) sets `disableSideloadFlags: true`. The Board reads that file at most once per build, and only when such a session exists. A session joins one run: the one it touched last, by an agent that holds one of its IDs or by a plan it named.
 - **Screen** (`screen-routes.ts`): `GET /api/sessions/<marker>/screen` with the token answers the saved text.
 
 **Worked example.** New session with Plan and "add tags" saves `starting`. `started` makes it `live`. You kill the app. At the next start the reconcile finds it unlisted and writes `stopped · app closed`. The tab shows the faded saved screen with Resume. Resume starts `claude --resume <id>` as a new record; once it has started, the old record, hook file, and screen are deleted.
 
 ## Why it's this way
 
-- **A real `parentPort` turns the channel on:** every `OPENAFLOW_*` reaches a resumed `claude -p`, so the env alone would turn it on in a process main never answers.
+- **A real `parentPort` turns the channel on:** the env alone would turn it on in a process that main never answers.
 - **No typed text in the store, log, or Board:** only the start itself carries it.
 - **Screens on disk, owner-only:** a Resume or restart needs something to show. Never on the Board or in a log; read with the token. Turned down: keeping no screen.
 - **The record keeps its stop command** ([settings.md](settings.md)): a sweep after a crash must use the stop its start used. Turned down: the current setting.
 - **A timeout keeps the record `starting`** ([decision](../decisions.md#2026-11-19--a-start-or-resume-that-times-out-keeps-the-record-starting-agent-default--override-anytime)). Turned down: dropping it.
 - **A repo without `.openaflow/` starts as before** ([decision](../decisions.md#2026-11-24--a-repo-without-openaflow-starts-hosted-sessions-as-today-human)): blocking it until setup would take hosted sessions away from every `pod-docs/` repo. Turned down: block both until setup; block new sessions but allow Resume.
 - **The managed settings file, not claude's printed text, marks a sideload block:** the text can change in any release.
-- **Join a run only by session ID** ([decision](../decisions.md#2026-11-19--a-hosted-session-joins-a-run-only-through-an-agents-session-id-agent-default--override-anytime)). Turned down: the first transcript mention.
+- **Join by session ID, or by a named plan** ([decision](../decisions.md#2026-11-19--a-hosted-session-joins-a-run-only-through-an-agents-session-id-agent-default--override-anytime), widened by run-from-board so a new plan with no agent shows). Turned down: any mention in the transcript.
 
 ## Watch out
 
@@ -48,6 +49,7 @@ stateDiagram-v2
 - `stopped · app closed` has no end time.
 - The scope probe's first run can take about 6 s; the first New session waits for it.
 - Records from before the settings sprint have no `stop`; the sweep sends none for them.
+- Dismiss removes the record, so the run leaves the board unless another app session holds it.
 - Tests start sessions only with a fake `claude` behind `OPENAFLOW_CLAUDE_BIN`.
 - Resume reads the repo as it is now: a session started before setup resumes with the workflow plugin.
 - The settings preview shows the workflow folder whenever there is a bundle, even though a repo without `.openaflow/` doesn't load it.
@@ -71,3 +73,4 @@ stateDiagram-v2
 - 2026-11-15 · settings S4 · changed: the start takes its run wrapper and stop command from `settings.json`, with a wrapper check for a changed wrapper and `409 run wrapper: …` / `409 stop command: …` refusals; the record keeps `scrollback` and `stop`, and the sweep sends each record's own `stop`.
 - 2026-11-15 · session-life S3 · added: the Resume route, the `resume` check on the Board, saved screens and their route, the Linux run wrapper on New session and Resume, `sweep` after the reconcile, `labels` after each Board change, and `resume-session` log entries.
 - 2026-11-15 · terminal-tab S1 · added: the session store, the terminal channel, the reconcile, the New session and Dismiss routes, `hosted` on the Board, the watch on hook files, and the two action log kinds.
+- 2026-12-26 · run-from-board · a session's turn and named plans decide which runs show and their state; Resume keeps the plans · [report](../reports/run-from-board.html)
