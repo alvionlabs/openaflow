@@ -1074,10 +1074,11 @@ Context: plan [run-from-board](plans/run-from-board.md) left these open. Each on
 - **Typing:** your keys wait up to 3 s while the app types. In doubt, text counts as half typed and nothing is sent. A sent prompt explains an Enter only up to 15 s before it, or in the turn it waited for.
 - **After the update:** Auto-continue stays on, but an old send that had failed isn't sent again.
 
-## 2026-12-26 — A press waits for 60 s of quiet after a stop (agent default — override anytime)
-Context: the card shows its button as soon as Claude stops, but the send check also waits until the transcripts have been quiet for 60 s. In the real run, a press right after Esc was refused with "Claude may still be working".
-Decision: the wait stays, as a second check beside `Stop`.
-Options: skip the wait for a press when `Stop` lists nothing (a press then works at once); keep the button off until the 60 s are over.
+## 2026-12-26 — A press doesn't wait for 60 s of quiet when nothing can still run (human)
+Context: the card shows its button as soon as Claude stops, but the send check also waited until the transcripts were quiet for 60 s. In the real run, a press right after Esc was refused with "Claude may still be working". This replaces the agent default "A press waits for 60 s of quiet after a stop".
+Decision: a press skips that wait in two cases. (1) The session's last `Stop` lists no background work and no wake-up. (2) After Esc or an API error, which give no list, no agent of the session may still be at work. Every other check stays, and Auto-continue keeps the 60 s.
+In doubt, the 60 s stay: a `Stop` line that was cut or has no lists, a line after the turn's end, an agent whose transcript has no end and that wrote in the last hour, or an agent that started in the last minute (agent default for these limits).
+Options not chosen: keep the wait (the old value); keep the button off until the 60 s are over.
 
 ## 2026-12-26 — An app run shows until its PR merged and pod cleaned up, also with no port claim (human)
 Context: pod archives a plan before its final merge, and then only pod's port claim kept its run on the board. A task run always needed the claim. The OS can delete that file, and OpenAFlow Dev reads `pod-ports-dev`, where pod never writes. This replaces the agent default "A finished plan shows only while pod's port claim is there".

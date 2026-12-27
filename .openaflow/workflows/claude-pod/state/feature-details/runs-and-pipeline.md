@@ -24,7 +24,7 @@ flowchart TD
   2. You told pod `continue` after the merge, and that turn ended. While gh hasn't answered, a `continue` after the run's last agent counts.
   3. 7 days passed with no activity (`LEFTOVER_MS`).
 - **One session, one run** (`joinedRun`): the run it touched last.
-- **A session's turn** (`turnNow`): `asks` while a question, permission request, or plan approval is open. `stopped` at once after an API error, an interrupt, a closed session, or a start with no prompt. After a normal `Stop` with no background task and no wake-up left, `stopped` once 60 s pass with no hook line and no agent write (`STOP_LISTS_PROVED` is `false`).
+- **A session's turn** (`turnNow`): `asks` while a question, permission request, or plan approval is open. `stopped` at once after an API error, an interrupt, a closed session, or a start with no prompt. A normal `Stop` with no background task and no wake-up left also reads `stopped` at once (`STOP_LISTS_PROVED` is `true`: a real session proved that `Stop` lists them).
 - **The run's turn** (`runTurn`): over its open sessions, any working, else any asking, else any stopped. No open one → stopped, `session-ended`. No turn data → the run reads by its docs and agents alone.
 - **State:** `blocked`, then `needs-you` (`holdsRun`, or a PR in `waitingPrs`), then what the session does (working → running, asks or stopped → needs you), then running by agents and slices, then `idle`.
 - **What stops a run** (`stopsRun`): a pending `BLOCKED` to you, or the plan's own `plan <slug> complete — final PR …` entry. A `PENDING` never does, whatever its words. A plan-complete entry stops holding while pod works past it (`holdsRun`).

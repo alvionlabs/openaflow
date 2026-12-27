@@ -1,10 +1,11 @@
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { buildRepoModel, repoPathKey, type AutoToggle, type AutoToggleView, type Board, type BoardRepo, type NewActionEntry, type PrStatus, type SendTrouble } from '@openaflow/model'
 import { createAutoContinueStore, type AutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { createIdleCheck } from '../src/sessions/session-activity.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
+import { createRestCheck } from '../src/sessions/session-rest.ts'
 import { createHookReader, hostedSession, type StoredSession } from '../src/sessions/session-store.ts'
 import type { Key } from '../src/sessions/terminal-channel.ts'
 
@@ -18,6 +19,8 @@ export const S = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 /** The key of a stop after PR 7's merge. */
 export const MERGED = 'wave-merged:7'
 export const PATH = '/r'
+/** The payload of a `Stop` with no background work and no wake-up left. */
+export const NOTHING_LEFT = { background_tasks: [], session_crons: [] }
 
 type RepoOpts = { autopilot?: boolean; pr?: number; prState?: PrStatus['state']; fresh?: boolean; nextSprint?: boolean }
 
@@ -111,6 +114,14 @@ export function sendWorld(o: RepoOpts = {}) {
     writeFileSync(file, '{}\n')
     utimesSync(file, new Date(at), new Date(at))
   }
+  /** The transcript of a subagent of the session, of no pod type, last written at `at`. */
+  const subagent = (name: string, at: number, ended: boolean) => {
+    const file = join(project, S, 'subagents', dirname(name), `agent-${name.split('/').at(-1)}.jsonl`)
+    mkdirSync(dirname(file), { recursive: true })
+    const last = { type: 'assistant', timestamp: new Date(at).toISOString(), message: { content: [], stop_reason: ended ? 'end_turn' : 'tool_use' } }
+    writeFileSync(file, JSON.stringify(last) + '\n')
+    utimesSync(file, new Date(at), new Date(at))
+  }
   hookLine(NOW - 60 * MIN, 'SessionStart', { source: 'startup' })
   hookLine(NOW - 59 * MIN, 'UserPromptSubmit', { prompt: '/pod:code alpha' })
   hookLine(NOW - 5 * MIN, 'Stop')
@@ -126,6 +137,7 @@ export function sendWorld(o: RepoOpts = {}) {
     logged,
     hookLine,
     transcript,
+    subagent,
     toggleFile,
     store: createAutoContinueStore({ file: toggleFile }) as AutoContinueStore,
     /** The docs and PRs. A change shows on the Board after a `rebuild`, as in the app. */
@@ -153,6 +165,7 @@ export function sendWorld(o: RepoOpts = {}) {
       sessions: () => records,
       hooks,
       idle: createIdleCheck({ claudeDir, now }),
+      rested: createRestCheck({ claudeDir, now }),
       now,
       terminals: host.terminals,
       rebuild: world.rebuild,

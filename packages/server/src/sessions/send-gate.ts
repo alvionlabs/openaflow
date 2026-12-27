@@ -3,7 +3,7 @@
 // The rules are sprint card-actions's shared contract §4 and §5; the why is in .openaflow/workflows/claude-pod/state/research/automatic-input.md.
 
 import { autoWillSend, runStep, turnNow, type Board, type BoardRepo, type HostedSession, type SendBlock, type SendWord } from '@openaflow/model'
-import { sentPrompts, type HookState } from './hook-state.ts'
+import { sentPrompts, type HookState, type Rest } from './hook-state.ts'
 import { hostedSession, type HookReader, type StoredSession } from './session-store.ts'
 import type { Key } from './terminal-channel.ts'
 
@@ -24,6 +24,8 @@ export type SendGateDeps = {
   hooks: Pick<HookReader, 'read'>
   /** The session's transcripts have been quiet for a minute (session-activity.ts). */
   idle(repo: BoardRepo, session: string): boolean
+  /** The turn's end alone says that nothing of the session runs (session-rest.ts). */
+  rested(repo: BoardRepo, session: string, rest: Rest | undefined): boolean
   now(): number
 }
 
@@ -85,7 +87,9 @@ export function createSendGate(d: SendGateDeps): (ask: SendAsk, box?: InputBox) 
 
     if (target?.turn?.state === 'asks' || hook?.questions.some((q) => q.to === undefined)) return fail('asks')
     if (!target || !hook || turnNow(repo, target, now) !== 'stopped') return fail('busy')
-    if (![...promptedSessions(target, hook)].every((session) => d.idle(repo, session))) return fail('busy')
+    // A press needs no quiet minute when the turn's end says that nothing runs. Auto-continue always waits for it.
+    const isQuiet = (session: string) => (!ask.auto && d.rested(repo, session, hook.rests?.[session])) || d.idle(repo, session)
+    if (![...promptedSessions(target, hook)].every(isQuiet)) return fail('busy')
 
     // Auto-continue sends less than a press, so its own rule reads the fresh turn too.
     const step = runStep(repo, ask.run, now)

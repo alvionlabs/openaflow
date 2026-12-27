@@ -86,6 +86,35 @@ describe('readHookState', () => {
   })
 })
 
+test('how a session rests once its turn ended', () => {
+  const S = 1000
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at * S, { hook_event_name: name, session_id: session, ...more })
+  const none = { background_tasks: [], session_crons: [] }
+  const rests = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ev(1, 'UserPromptSubmit', { prompt: 'x' }), ...rows)).rests
+  const listed = { A: { why: 'listed' } }
+  const unlisted = { A: { why: 'unlisted' } }
+
+  expect(rests(ev(2, 'Stop', none), ev(62, 'Notification', { notification_type: 'idle_prompt' }), ev(70, 'SessionEnd'))).toEqual(listed)
+  // Work is left, or the line has no list: a cut one, or one of an older Claude Code.
+  for (const more of [{ ...none, background_tasks: [{ id: 'x' }] }, { ...none, session_crons: [{ id: 'x' }] }, {}, { background_tasks: [] }]) expect(rests(ev(2, 'Stop', more)), JSON.stringify(more)).toBeUndefined()
+  expect(rests(JSON.stringify({ v: 1, at: 2 * S, cut: true, event: 'Stop', session: 'A' }))).toBeUndefined()
+  // Anything newer, of the main agent, of a subagent, or of a session that the line doesn't name.
+  for (const later of [ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(3, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), ev(3, 'SubagentStop', { agent_id: 'y' }), ev(3, 'UserPromptSubmit', { prompt: 'x' }, '')]) expect(rests(ev(2, 'Stop', none), later)).toBeUndefined()
+
+  for (const end of ['Interrupt', 'StopFailure']) {
+    expect(rests(ev(2, end))).toEqual(unlisted)
+    // The list of an earlier turn says nothing for this one, unless it says that work was left.
+    expect(rests(ev(2, 'Stop', none), ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(4, end))).toEqual(unlisted)
+    expect(rests(ev(2, 'Stop', { ...none, background_tasks: [{ id: 'x' }] }), ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(4, end))).toBeUndefined()
+    // A subagent that wrote and didn't stop, until its stop comes.
+    const sub = [ev(2, 'PreToolUse', { tool_name: 'Agent' }), ev(3, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), ev(4, end)]
+    expect(rests(...sub)).toEqual({ A: { why: 'unlisted', agentAt: 3 * S, launchedAt: 2 * S } })
+    expect(rests(...sub, ev(5, 'SubagentStop', { agent_id: 'y' }))).toEqual({ A: { why: 'unlisted', launchedAt: 2 * S } })
+  }
+  // After a /clear, each session stands on its own.
+  expect(rests(ev(2, 'Stop', none), ev(3, 'SessionEnd'), start(4 * S, 'B', 'clear'), ev(5, 'UserPromptSubmit', { prompt: 'x' }, 'B'))).toEqual(listed)
+})
+
 test('the newest continue whose turn ended by itself', () => {
   const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
   const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)

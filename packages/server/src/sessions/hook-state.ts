@@ -47,9 +47,18 @@ export type HookState = {
   prompts: Prompt[]
   /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
   questions: { from: number; to?: number }[]
+  /** By session: its newest line ends its turn, and nothing it wrote says that work is left. Missing: no session stands so. */
+  rests?: Record<string, Rest>
   /** The newest `continue` whose turn then ended by itself with no work left, by the prompt's time. */
   continuedAt?: number
 }
+
+/**
+ * A session whose turn ended. `listed`: its `Stop` listed no background work and no wake-up, so nothing runs. `unlisted`: an
+ * API error or an Esc, which lists nothing, so an agent may still be at work. `agentAt`: the newest line of an agent that
+ * hasn't stopped since. `launchedAt`: when Claude last started one.
+ */
+export type Rest = { why: 'listed' } | { why: 'unlisted'; agentAt?: number; launchedAt?: number }
 
 /** One line with what the turn and the plans need. It stays in this file: it holds a path. */
 type Line = {
@@ -58,6 +67,8 @@ type Line = {
   agent?: string
   /** A `Stop` that still has background work or a wake-up. */
   workLeft: boolean
+  /** Both of a `Stop`'s lists came, and both are empty. A cut line, or an older Claude Code, has no lists. */
+  listsNone?: true
   /** The prompt starts with `continue`. */
   goesOn?: true
   /** The working folder of a `SessionStart`. */
@@ -96,6 +107,7 @@ const planFile = (file: string): Line['file'] => {
 }
 
 const hasItems = (value: unknown): boolean => Array.isArray(value) && value.length > 0
+const isEmpty = (value: unknown): boolean => Array.isArray(value) && value.length === 0
 /** The word that tells pod to go on, which also starts its cleanup after a merge. */
 const GO_ON = /^\s*continue\b/i
 
@@ -136,6 +148,7 @@ const parseLine = (line: string): Line | undefined => {
     event: out,
     agent: str(payload.agent_id),
     workLeft: hasItems(payload.background_tasks) || hasItems(payload.session_crons),
+    ...(isEmpty(payload.background_tasks) && isEmpty(payload.session_crons) ? { listsNone: true as const } : {}),
     ...(event === 'UserPromptSubmit' && prompt !== undefined && GO_ON.test(prompt) ? { goesOn: true as const } : {}),
     cwd: event === 'SessionStart' ? str(payload.cwd) : undefined,
     command: event === 'UserPromptSubmit' && prompt !== undefined ? PLAN_COMMAND.exec(prompt)?.[1] : undefined,
@@ -243,6 +256,45 @@ function readPrompts(lines: readonly Line[]): Prompt[] {
   return all
 }
 
+/** The tools that start a subagent. */
+const AGENT_TOOLS = new Set(['Agent', 'Task'])
+
+/**
+ * How each session rests, from its lines in time order. In doubt a session has no rest: any line after the turn's end
+ * takes it away, but for the idle note and the close, which say nothing of work.
+ */
+function readRests(lines: readonly Line[]): Record<string, Rest> {
+  const rests = new Map<string, Rest>()
+  /** By session. `isLeft`: its last `Stop` listed work, or no list came. `agents`: the newest line of each that hasn't stopped since. */
+  const work = new Map<string, { isLeft: boolean; launchedAt?: number; agents: Map<string, number> }>()
+  for (const { event: e, agent, listsNone } of lines) {
+    if ((e.event === 'Notification' && e.kind === 'idle_prompt') || e.event === 'SessionEnd') continue
+    // A line with no session can be of any.
+    if (e.session === '') {
+      rests.clear()
+      continue
+    }
+    let w = work.get(e.session)
+    if (!w) work.set(e.session, (w = { isLeft: false, agents: new Map() }))
+    const before = rests.get(e.session)
+    rests.delete(e.session)
+    if (agent !== undefined && e.event !== 'SubagentStop') w.agents.set(agent, e.at)
+    if (agent !== undefined && e.event === 'SubagentStop') w.agents.delete(agent)
+    if (e.event === 'PreToolUse' && AGENT_TOOLS.has(e.tool ?? '')) w.launchedAt = e.at
+    if (agent === undefined && e.event === 'Stop') {
+      w.isLeft = !listsNone
+      if (listsNone) rests.set(e.session, { why: 'listed' })
+    }
+    const isCut = agent === undefined && (e.event === 'StopFailure' || e.event === 'Interrupt')
+    // An Esc ends the subagents that Claude waited for, and their stops can come after it.
+    if ((isCut && !w.isLeft) || (e.event === 'SubagentStop' && before?.why === 'unlisted')) {
+      const agentAt = w.agents.size > 0 ? Math.max(...w.agents.values()) : undefined
+      rests.set(e.session, { why: 'unlisted', ...(agentAt === undefined ? {} : { agentAt }), ...(w.launchedAt === undefined ? {} : { launchedAt: w.launchedAt }) })
+    }
+  }
+  return Object.fromEntries(rests)
+}
+
 /** The newest `continue` that a normal end with no work left came after, in its own session, with no Esc or error between. */
 function readContinued(lines: readonly Line[]): number | undefined {
   const asked = new Map<string, number>()
@@ -298,6 +350,7 @@ export const readHookState = (text: string): HookState => {
   const session = live?.session
   const turn = session === undefined ? undefined : readTurn(lines.filter((l) => l.event.session === session))
   const plans = readPlans(lines)
+  const rests = readRests(lines)
   const continuedAt = readContinued(lines)
   return {
     ...(live ? { live } : {}),
@@ -306,6 +359,7 @@ export const readHookState = (text: string): HookState => {
     ...(plans.length > 0 ? { plans } : {}),
     prompts: readPrompts(lines),
     questions: readQuestions(lines),
+    ...(Object.keys(rests).length > 0 ? { rests } : {}),
     ...(continuedAt === undefined ? {} : { continuedAt }),
   }
 }
