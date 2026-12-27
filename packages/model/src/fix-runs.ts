@@ -1,4 +1,4 @@
-// Fix runs: a one-off run, read from its port claim and its agents. pod 0.10.0+ names it
+// Fix runs: a one-off run, read from its port claim or its agents. pod 0.10.0+ names it
 // `/pod:task` (`<repo> task-<slug>`, a `kind: task` reviewer); older pod names it `/pod:fix`
 // (`<repo> fix-<slug>`, a `kind: fix` reviewer). Both forms are read.
 // Its pipeline (Build → Review → Ship), its agent log, and the repo's other activity:
@@ -6,10 +6,11 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, hasAppSession, isOneOffReviewKind, isPlanAgent, prByBranch, spend, type Stage, type Step, type StepState } from './pipeline.ts'
+import { appSessionIds, isOneOffReviewKind, isPlanAgent, prByBranch, spend, type Stage, type Step, type StepState } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
 import { agentState } from './transcript.ts'
+import { appSessionsOf, canStay, staysUnclaimed } from './unclaimed-runs.ts'
 
 /** How far back the Other activity strip looks, and how many agents it shows at most. */
 export const OTHER_WINDOW_MS = 2 * 60 * 60 * 1000
@@ -42,11 +43,23 @@ type FixAgent = { a: AgentRun; turn?: number; role: FixRole; round?: number; sta
 const isType = (a: AgentRun, role: string) => new RegExp(`(^|:)${role}$`).test(a.type)
 const byStart = (x: { a: AgentRun }, y: { a: AgentRun }) => (x.a.startedAt ?? 0) - (y.a.startedAt ?? 0)
 
-/** The claims named `task-<slug>` or `fix-<slug>` that name no plan of the repo, once each, in claim order. */
-export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims'>): string[] {
+const isOneOffReviewer = (a: AgentRun) => isType(a, 'reviewer') && isOneOffReviewKind(a.kind)
+
+/** The branch of a one-off run's own agent. A slice's engineer has none: a sprint's name can start with `task-` too. */
+function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | undefined {
+  if (!isOneOffReviewer(a) && !(isType(a, 'engineer') && a.slice === undefined && !repo.model.plans.some((p) => isPlanAgent(a, p)))) return undefined
+  return a.branch
+}
+
+/**
+ * Every one-off run the repo knows, listed or not, once each: the claims named `task-<slug>` or `fix-<slug>`, in claim order,
+ * then the branches of that form that an agent of the app's sessions works on. One that names a plan is that plan's run.
+ */
+export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims' | 'agents' | 'hosted'>): string[] {
   const plans = new Set(repo.model.plans.map((p) => p.slug))
-  const names = repo.claims.map((c) => c.plan).filter((n) => oneOffKind(n) !== undefined && !plans.has(n))
-  return [...new Set(names)]
+  const app = appSessionIds(repo)
+  const names = [...repo.claims.map((c) => c.plan), ...repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? '')]
+  return [...new Set(names.filter((n) => oneOffKind(n) !== undefined && !plans.has(n)))]
 }
 
 /**
@@ -56,11 +69,27 @@ export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims'>): string[]
 export function isAppFixRun(repo: BoardRepo, name: string): boolean {
   const { engineers, reviewers } = matchFixAgents(repo, name)
   const own = new Set([...engineers, ...reviewers])
-  return hasAppSession(repo, name, (a) => own.has(a))
+  return appSessionsOf(repo, name, (a) => own.has(a)).length > 0
 }
 
-/** The one-off runs the board lists, in claim order: `fixRunNames` from a session started in OpenAFlow. */
-export const listedFixRuns = (repo: BoardRepo): string[] => fixRunNames(repo).filter((name) => isAppFixRun(repo, name))
+const isClaimedFixRun = (repo: BoardRepo, name: string) => repo.claims.some((c) => c.plan === name)
+
+/** An agent of the run runs, by its transcript alone: the join must never read the run's turn (run-turn.ts). */
+const isFixRunWorking = (repo: BoardRepo, name: string, now: number) => fixRunAgents(repo, name).some((a) => agentState(a, now) === 'running')
+
+/** The one-off runs that the board can list, whatever gh says of their PRs: a claimed one, or one that pod hasn't cleaned up (`canStay`). */
+export const possibleFixRuns = (repo: BoardRepo, now: number): string[] =>
+  fixRunNames(repo).filter((name) => isClaimedFixRun(repo, name) || canStay(repo, { branch: name, working: isFixRunWorking(repo, name, now) }))
+
+/** The one-off runs the board lists, from a session started in OpenAFlow: claimed, or unclaimed until its PR merged and pod cleaned up (`staysUnclaimed`). */
+export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
+  possibleFixRuns(repo, now).filter((name) => {
+    if (!isAppFixRun(repo, name)) return false
+    if (isClaimedFixRun(repo, name)) return true
+    const agents = fixRunAgents(repo, name)
+    const sessions = appSessionsOf(repo, name, (a) => agents.includes(a))
+    return staysUnclaimed(repo, { branch: name, pr: fixPr(repo, name), working: isFixRunWorking(repo, name, now), agents, sessions }, now)
+  })
 
 /** The PR gh found by the run's head branch. */
 export const fixPr = (repo: BoardRepo, name: string): PrStatus | undefined => prByBranch(repo, name)
@@ -113,7 +142,7 @@ function fixAgents(repo: BoardRepo, name: string, now: number): FixAgent[] {
 }
 
 /** The run's agents, once each, oldest first: the engineers and reviewers its pipeline is built from. */
-export function fixRunAgents(repo: BoardRepo, name: string, _now: number): AgentRun[] {
+export function fixRunAgents(repo: BoardRepo, name: string): AgentRun[] {
   if (!fixRunNames(repo).includes(name)) return []
   const { engineers, reviewers } = matchFixAgents(repo, name)
   return [...engineers, ...reviewers].sort((x, y) => (x.startedAt ?? 0) - (y.startedAt ?? 0))
@@ -125,8 +154,7 @@ export function fixRunAgents(repo: BoardRepo, name: string, _now: number): Agent
  */
 function matchFixAgents(repo: BoardRepo, name: string): { engineers: AgentRun[]; reviewers: AgentRun[] } {
   const pr = fixPr(repo, name)?.number
-  const isReviewer = (a: AgentRun) =>
-    isType(a, 'reviewer') && isOneOffReviewKind(a.kind) && (a.branch === name || (a.pr !== undefined && a.pr === pr))
+  const isReviewer = (a: AgentRun) => isOneOffReviewer(a) && (a.branch === name || (a.pr !== undefined && a.pr === pr))
   return {
     engineers: repo.agents.filter((a) => isType(a, 'engineer') && a.branch === name),
     reviewers: repo.agents.filter(isReviewer),
@@ -205,9 +233,9 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTur
   return run
 }
 
-/** The repo's listed fix runs, in claim order. A run is listed while its claim exists, also long after its PR merged: only cleanup frees the claim. */
+/** The repo's listed fix runs, in `fixRunNames` order. A claimed run is listed while its claim exists, also long after its PR merged: only cleanup frees the claim. */
 export function fixRuns(repo: BoardRepo, now: number): FixRunSummary[] {
-  return listedFixRuns(repo).map((name) => summary(repo, name, fixAgents(repo, name, now), runTurn(repo, name, now)))
+  return listedFixRuns(repo, now).map((name) => summary(repo, name, fixAgents(repo, name, now), runTurn(repo, name, now)))
 }
 
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`}`
@@ -287,7 +315,7 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number): Fi
 
 /**
  * The repo's agents tied to no run, newest first: not an agent of any plan in the repo, and not
- * one of a fix run's, and from a session started in OpenAFlow. Only those that wrote in the last OTHER_WINDOW_MS, OTHER_CAP at most.
+ * one of a fix run's (a finished one too, so its agents don't come back here when it leaves the list), and from a session started in OpenAFlow. Only those that wrote in the last OTHER_WINDOW_MS, OTHER_CAP at most.
  * Each has its role (the type without `pod:`) and one dispatch field (branch, else plan, else sprint), never text.
  */
 export function otherActivity(repo: BoardRepo, now: number): OtherAgent[] {

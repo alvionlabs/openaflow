@@ -240,9 +240,9 @@ describe('waitingPrs', () => {
   })
 
   it('only listed runs', () => {
-    // An archived plan with no claim is off the runs list: neither its pending hand-back nor a pushed wave waits.
+    // An archived plan that pod cleaned up is off the runs list: neither its pending hand-back nor a pushed wave waits.
     const archived = files({ status: 'archived', docs: { one: PUSHED }, queue: [handBack(12)] })
-    expect(waitingPrs(repo(archived), NOW)).toEqual([])
+    expect(waitingPrs(repo(archived, { branches: [] }), NOW)).toEqual([])
     // A claim lists it again (closing out), so its hand-back waits.
     expect(waitingPrs(repo(archived, { claims: [claim('alpha')] }), NOW).map((w) => w.kind)).toContain('final')
     // Once gh says it merged, the run stays listed (pod waits for continue) but the final PR no longer waits.
@@ -252,7 +252,7 @@ describe('waitingPrs', () => {
     // A repo with an error or unsupported docs lists no runs.
     expect(waitingPrs(pushed({ error: 'folder not found' }), NOW)).toEqual([])
     expect(waitingPrs(repo({ 'pod-docs/README.md': 'pod docs: 1\n' }), NOW)).toEqual([])
-    // A fix claim that is gone lists no fix run, so its PR doesn't wait.
+    // A fix run from another terminal is no run, so its PR doesn't wait.
     const name = 'fix-scroll'
     const agents = [ended({ branch: name, lastAt: NOW - 60 * MIN }), ended({ type: 'pod:reviewer', kind: 'fix', branch: name })]
     expect(waitingPrs(repo({ 'pod-docs/README.md': README }, { agents, prs: [gh(36, 'open', { branch: name })] }), NOW)).toEqual([])

@@ -33,7 +33,7 @@ export function isAppRun(repo: BoardRepo, run: string): boolean {
 /** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, then one-off runs). */
 function listedRuns(repo: BoardRepo, now: number): string[] {
   if (repo.error !== undefined || !repo.model.docs.supported) return []
-  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo)]
+  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now)]
 }
 
 /**

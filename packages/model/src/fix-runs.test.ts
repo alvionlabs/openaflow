@@ -75,7 +75,7 @@ describe('fix runs on the runs list', () => {
     expect(runs.map((x) => [x.plan, x.fix, x.where])).toEqual([['fix-thing', undefined, 'one · not drafted']])
   })
 
-  it('an engineer on a fix branch with no claim is not a run, and the count stays 0', () => {
+  it('an engineer on a fix branch from another terminal, with no claim, is not a run, and the count stays 0', () => {
     const r = repo({ agents: [engineer('fix-scroll', 10, 1)] })
     const runs = listRuns(board(r), NOW)
     expect(runs.map((x) => [x.plan, x.where, x.state])).toEqual([[undefined, 'no active plan', 'idle']])
@@ -187,11 +187,11 @@ describe('fix runs on the runs list', () => {
       expect(steps([reviewer(30, 10, { ended: true })]).find((s) => s.key === 'engineer')).toMatchObject(waiting)
     })
 
-    it('its agents stay out of Other activity while its claim exists, and join it once the claim goes', () => {
-      const late = [reviewer(80, 44, { ended: true })]
-      const rolesOf = (claims: Claim[]) => others(repo({ claims, agents: late, prs: [mergedPr(36, 45)] })).map((a) => a.role)
+    it('its agents stay out of Other activity, also once the run left the list', () => {
+      const late = [engineer('fix-scroll', 90, 81, { ended: true }), reviewer(80, 44, { ended: true })]
+      const rolesOf = (claims: Claim[]) => others(repo({ claims, agents: late, prs: [mergedPr(36, 45)], branches: [] })).map((a) => a.role)
       expect(rolesOf([claim('fix-scroll')])).toEqual([])
-      expect(rolesOf([])).toEqual(['reviewer'])
+      expect(rolesOf([])).toEqual([])
     })
   })
 
@@ -384,12 +384,12 @@ describe('otherActivity', () => {
       agent({ type: 'pod:researcher', ...span(50, 40), ended: true }),
       agent({ type: 'pod:scout', ...span(30, 20), ended: true }),
       agent({ type: 'pod:sprint-planner', ...span(15, 10), ended: true }),
-      engineer('fix-old', 9, 8, { ended: true }),
+      engineer('old', 9, 8, { ended: true }),
       agent({ type: 'pod:reviewer', kind: 'fix', ...span(5, 1) }),
     ]
     expect(of(repo({ agents }))).toEqual([
       ['reviewer', undefined, 'running'],
-      ['engineer', 'fix-old', 'ended'],
+      ['engineer', 'old', 'ended'],
       ['sprint-planner', undefined, 'ended'],
       ['scout', undefined, 'ended'],
       ['researcher', undefined, 'ended'],
@@ -457,16 +457,16 @@ describe('fixRunAgents', () => {
       agent({ type: 'pod:researcher', branch: 'fix-scroll', ...span(10, 1) }),
     ]
     const r = repo({ claims: [claim('fix-scroll')], agents: [byPr, rev1, ...strays, eng, cont], prs: [pr(36, 'open')] })
-    const ids = fixRunAgents(r, 'fix-scroll', NOW).map((a) => a.id)
+    const ids = fixRunAgents(r, 'fix-scroll').map((a) => a.id)
     // The run's engineers and reviewers, once each, oldest first.
     expect(ids).toEqual([cont.id, eng.id, rev1.id, byPr.id])
     // The same agents the pipeline's agent log is built from.
     const log = buildFixPipeline(r, 'fix-scroll', NOW)!.log.map((x) => x.agentId)
     expect(new Set(ids)).toEqual(new Set(log))
     // Each is the agent itself, not one of its turns.
-    expect(fixRunAgents(r, 'fix-scroll', NOW)[0]).toBe(cont)
+    expect(fixRunAgents(r, 'fix-scroll')[0]).toBe(cont)
     // No such run → none.
-    expect(fixRunAgents(r, 'fix-nope', NOW)).toEqual([])
+    expect(fixRunAgents(r, 'fix-nope')).toEqual([])
   })
 })
 
@@ -511,13 +511,13 @@ describe('task runs (/pod:task)', () => {
       taskReviewer(20, 1, { kind: 'plan' }),
       taskReviewer(20, 1, { branch: 'task-other' }),
     ]
-    expect(fixRunAgents(repo({ claims: [claim(T)], agents, prs: [taskPr(36, 'open')] }), T, NOW).map((a) => a.id)).toEqual([agents[0]!.id, agents[1]!.id])
+    expect(fixRunAgents(repo({ claims: [claim(T)], agents, prs: [taskPr(36, 'open')] }), T).map((a) => a.id)).toEqual([agents[0]!.id, agents[1]!.id])
   })
 
   it('a reviewer of either one-off kind joins either run by its branch', () => {
     const r = repo({ claims: [claim(T), claim('fix-old')], agents: [taskReviewer(10, 1, { kind: 'fix' }), reviewer(10, 1, { kind: 'task', branch: 'fix-old' })] })
-    expect(fixRunAgents(r, T, NOW)).toHaveLength(1)
-    expect(fixRunAgents(r, 'fix-old', NOW)).toHaveLength(1)
+    expect(fixRunAgents(r, T)).toHaveLength(1)
+    expect(fixRunAgents(r, 'fix-old')).toHaveLength(1)
   })
 
   it('task-<slug> and fix-<slug> claims are two runs; task- alone or a claim named like a plan is none', () => {
@@ -543,10 +543,9 @@ describe('task runs (/pod:task)', () => {
     expect(listRuns(board(r), NOW).find((x) => x.plan === 'alpha')?.state).not.toBe('running')
   })
 
-  it('its agents stay out of Other activity while its claim exists', () => {
+  it('its agents stay out of Other activity, with a claim and with none', () => {
     const agents = [taskEngineer(10, 1), taskReviewer(5, 1)]
-    expect(others(repo({ agents, claims: [claim(T)] }))).toEqual([])
-    expect(others(repo({ agents })).map((x) => x.role).sort()).toEqual(['engineer', 'reviewer'])
+    for (const claims of [[claim(T)], []]) expect(others(repo({ agents, claims }))).toEqual([])
   })
 
   it('a merged task PR gives Send continue, as a merged fix PR does', () => {

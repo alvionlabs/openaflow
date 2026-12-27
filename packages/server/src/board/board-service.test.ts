@@ -11,6 +11,7 @@ import { withAppRuns } from '@openaflow/model/testing'
 import { createAutoContinueStore } from '../auto-continue/auto-continue-store.ts'
 import { createBoardService, finalPrBranches, livePrNumbers, type BoardServiceDeps } from './board-service.ts'
 import { createGhReader, PR_CACHE_MS, type GhExec, type GhReader, type GhStatus, type PrStatus } from '../github/gh.ts'
+import { createBranchReader } from '../repos/local-branches.ts'
 import { normalizeRepoPath, repoId } from '../repos/repo-paths.ts'
 import { blocksSideload } from '../settings/managed-settings.ts'
 import { createHookReader, createSessionStore, type StoredSession } from '../sessions/session-store.ts'
@@ -845,6 +846,50 @@ describe('board service', () => {
     expect(model.oneOffKind('task-clock')).toBe('task')
   })
 
+  test('app runs with no claim: gh is asked about each until pod deletes its branch, and then the run leaves', async () => {
+    const repo = copyFixture('chess-web', 'chess-web-ui-polish')
+    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), '# Handoff Queue\n')
+    await register(repo)
+    const git = (...args: string[]) => {
+      const r = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8', windowsHide: true })
+      expect(r.status, r.stderr).toBe(0)
+    }
+    git('init', '-q', '-b', 'main')
+    git('commit', '-q', '--allow-empty', '-m', 'x')
+    for (const branch of ['ui-polish', 'task-clock', 'task-packed', 'mine']) git('branch', branch)
+    git('pack-refs', '--all')
+    const dispatch = (branch: string) => `Standalone /pod:task dispatch.\n\n- **task:** x.\n- **branch name:** ${branch}\n- **merge-target branch:** main`
+    for (const name of ['clock', 'packed', 'old']) await transcript(repo, name, 'pod:engineer', dispatch(`task-${name}`))
+    // An old one: its engineer ended, and pod deleted its branch.
+    await appendFile(join(subagentsOf(repo), 'agent-old.jsonl'), JSON.stringify({ type: 'assistant', timestamp: ts(3), message: { id: 'm2', stop_reason: 'end_turn', content: [] } }) + '\n')
+
+    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 1000, state: 'live', plans: [{ slug: 'ui-polish', at: 1 }] }
+    const list = vi.fn(() => [record])
+    const byBranch: Record<string, PrStatus> = {}
+    const gh = fakeGh({}, 'ok', byBranch)
+    const service = createBoardService({ ...deps(gh), hosted: { list, hooks: createHookReader(join(root, 'hooks')) } })
+    const step = async () => {
+      gh.refreshed.length = 0
+      const board = await service.build()
+      await service.refreshGh(board)
+      return { runs: model.listRuns(board, NOW).map((r) => r.plan).sort(), asked: gh.refreshed[0]!.branches, branches: board.repos[0]!.branches }
+    }
+    const pr = (branch: string, number: number, state: PrStatus['state']): PrStatus => ({ number, state, checks: 'pass', checkedAt: NOW, branch, mergedAt: NOW - 1000 })
+    byBranch['ui-polish'] = pr('ui-polish', 91, 'open')
+    // Only the branches of the repo's runs are on the Board.
+    expect(await step()).toEqual({ runs: ['task-clock', 'task-packed', 'ui-polish'], asked: ['task-clock', 'task-packed', 'ui-polish'], branches: ['ui-polish', 'task-clock', 'task-packed'] })
+    // Merged, and pod deleted two of the branches.
+    for (const [i, branch] of ['ui-polish', 'task-clock', 'task-packed'].entries()) byBranch[branch] = pr(branch, 91 + i, 'merged')
+    for (const name of ['clock', 'packed']) await appendFile(join(subagentsOf(repo), `agent-${name}.jsonl`), JSON.stringify({ type: 'assistant', timestamp: ts(3), message: { id: 'm2', stop_reason: 'end_turn', content: [] } }) + '\n')
+    git('branch', '-D', 'ui-polish', 'task-packed')
+    expect(await step()).toEqual({ runs: ['task-clock'], asked: ['task-clock'], branches: ['task-clock'] })
+    // The same repo from one of its worktrees, where `.git` is a file.
+    const worktree = join(root, 'repos', 'wt')
+    git('worktree', 'add', '-q', worktree, 'mine')
+    expect(await createBranchReader()(worktree, ['task-clock', 'task-packed', 'mine'])).toEqual(['task-clock', 'mine'])
+    expect(await createBranchReader()(join(root, 'repos'), ['mine'])).toBeUndefined()
+  })
+
   test("a claimed archived plan with no hand-back yet: refreshGh asks gh for the plan's branch; the Board has its final PR", async () => {
     // chess-web's ui-polish close-out before pod writes the hand-back: the final PR is open on `ui-polish`.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
@@ -1319,14 +1364,16 @@ describe('finalPrBranches', () => {
   const handBack = (slug: string, pending = true) =>
     `- \`[2026-10-20 · PENDING · orchestrator → human · plan: ${slug}]\` plan ${slug} complete — final PR https://github.com/o/r/pull/9 **Resolution:** ${pending ? 'pending' : '2026-10-20 — merged'}`
   const branches = (plans: Record<string, string>, claimed: string[] = [], queue: string[] = []) =>
-    finalPrBranches(
-      model.buildRepoModel({
-        'pod-docs/README.md': README,
-        'pod-docs/handoff-queue.md': ['# Handoff Queue', '', ...queue, ''].join('\n'),
-        ...Object.fromEntries(Object.entries(plans).map(([slug, doc]) => [`pod-docs/plans/${slug}.md`, doc])),
-      }),
-      claimed.map((p) => ({ plan: p })),
-    )
+    finalPrBranches(repoOf(plans, claimed, queue), NOW)
+  const repoOf = (plans: Record<string, string>, claimed: string[], queue: string[] = []): model.BoardRepo => ({
+    id: 'r', name: 'r', path: '/r', source: 'registered', agents: [], prs: [],
+    model: model.buildRepoModel({
+      'pod-docs/README.md': README,
+      'pod-docs/handoff-queue.md': ['# Handoff Queue', '', ...queue, ''].join('\n'),
+      ...Object.fromEntries(Object.entries(plans).map(([slug, doc]) => [`pod-docs/plans/${slug}.md`, doc])),
+    }),
+    claims: claimed.map((plan) => ({ portBase: 3100, repoPath: '/r', plan })),
+  })
 
   test('a plan with every sprint done (final review, close-out) gives its slug; one mid-sprint gives none', () => {
     expect(branches({ alpha: plan('alpha', 'active', [['one', 'done'], ['two', 'done']]) })).toEqual(['alpha'])
@@ -1335,10 +1382,12 @@ describe('finalPrBranches', () => {
     expect(branches({ alpha: plan('alpha', 'active', []) })).toEqual([])
   })
 
-  test('an archived or done plan only while a claim names it', () => {
+  test('an archived or done plan only while a claim names it, or an app session did and its branch is there', () => {
     const plans = { alpha: plan('alpha', 'archived', [['one', 'done']]), beta: plan('beta', 'done', [['b', 'done']]) }
     expect(branches(plans)).toEqual([])
     expect(branches(plans, ['alpha', 'beta'])).toEqual(['alpha', 'beta'])
+    const app = { ...repoOf(plans, []), claims: [], hosted: withAppRuns(repoOf(plans, [])).hosted }
+    expect(finalPrBranches({ ...app, branches: ['alpha'] }, NOW)).toEqual(['alpha'])
   })
 
   test('a pending hand-back is asked by number, not by branch; a resolved one is no hand-back', () => {

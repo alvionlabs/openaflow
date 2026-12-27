@@ -6,9 +6,11 @@
 import path from 'node:path'
 import {
   buildRepoModel,
+  canFinishedPlanStay,
   fixRunNames,
   handBackPr,
   parseAgentTranscript,
+  possibleFixRuns,
   stagingBranches,
   settlingPr,
   type ActionEntry,
@@ -29,6 +31,7 @@ import {
 import { readClaims } from './claims.ts'
 import type { GhReader } from '../github/gh.ts'
 import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
+import { createBranchReader } from '../repos/local-branches.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
 import { hostedSession, resumeFacts, resumeOf, type HookReader, type StoredSession } from '../sessions/session-store.ts'
 import type { SessionLabel } from '../sessions/terminal-channel.ts'
@@ -84,6 +87,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
   const agentRuns = createAgentFileCache((text) => parseAgentTranscript(text))
   // Which folder each session started in, from the head of its own file: its agents are placed by it.
   const sessionCwds = createSessionCwdCache()
+  const localBranches = createBranchReader()
   // An unreadable config (a half-saved edit, say) keeps the last list it read.
   let lastRegistered: string[] = []
   // The labels last sent; none yet, so the first build sends.
@@ -231,12 +235,17 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     } catch (err) {
       return { ...base, error: folderError(err), model: buildRepoModel({}), agents: [], prs: [] }
     }
+    const agents = await agentsOf(entry, listed, sessionFiles)
+    // The runs gh is asked about need the sessions, the agents, and the branches, but no PR.
+    const known: BoardRepo = { ...base, model, agents, prs: [] }
+    const branches = await localBranches(entry.path, [...model.plans.map((p) => p.slug), ...fixRunNames(known)])
+    if (branches) known.branches = branches
     const numbers = livePrNumbers(model, entry.claims)
     const numbered = numbers
       .map((n) => deps.gh.get(entry.path, n))
       .filter((pr): pr is PrStatus => pr !== undefined)
     // A fix run's PR or a plan's final PR, found by its head branch; it replaces the same PR found by number.
-    const heads = prBranches({ model, claims: entry.claims })
+    const heads = prBranches(known, now())
     const byBranch = heads
       .map((b) => deps.gh.getBranch(entry.path, b))
       .filter((pr): pr is PrStatus => pr !== undefined)
@@ -249,9 +258,9 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       .map((b) => deps.gh.getBranch(entry.path, b))
       .filter((pr): pr is PrStatus => pr !== undefined && !byBranch.some((p) => p.number === pr.number))
     const prs = [...found.filter((p) => !staging.some((s) => s.number === p.number)), ...staging]
-    // Before the first await after the reads above, so a read mark and its PR are from one moment.
+    // With no await after the reads above, so a read mark and its PR are from one moment.
     const ghReads = readsOf(entry.path, numbers, heads, stagingHeads)
-    return { ...base, model, agents: await agentsOf(entry, listed, sessionFiles), prs, ...(ghReads.length > 0 ? { ghReads } : {}) }
+    return { ...known, prs, ...(ghReads.length > 0 ? { ghReads } : {}) }
   }
 
   return {
@@ -295,7 +304,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       // One repo at a time: the first call settles `gh auth status` for the rest.
       for (const repo of board.repos) {
         if (repo.error !== undefined) continue
-        if (await deps.gh.refresh(repo.path, livePrNumbers(repo.model, repo.claims), prBranches(repo), stagingBranches(repo))) changed = true
+        if (await deps.gh.refresh(repo.path, livePrNumbers(repo.model, repo.claims), prBranches(repo, now()), stagingBranches(repo))) changed = true
       }
       return changed
     },
@@ -334,22 +343,22 @@ export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = 
 /**
  * The plan branches the board asks gh about by head, for a final PR pod opened before it wrote the
  * hand-back: per plan in its final review or close-out with no pending hand-back (that PR is asked by
- * number). In close-out: an archived or done plan a claim names, or any other plan with every sprint
- * done. Any PR on the branch counts, whatever its base (a plan doc doesn't record its merge-target).
+ * number). In close-out: an archived or done plan that can still be a run (`canFinishedPlanStay`), or any other plan with
+ * every sprint done. Any PR on the branch counts, whatever its base (a plan doc doesn't record its merge-target).
  */
-export function finalPrBranches(model: RepoModel, claims: Pick<Claim, 'plan'>[] = []): string[] {
+export function finalPrBranches(repo: BoardRepo, now: number): string[] {
   const finished = new Set(['archived', 'done'])
-  return model.plans
+  return repo.model.plans
     .filter((plan) => {
       if (handBackPr(plan) !== undefined) return false
-      if (finished.has(plan.status)) return claims.some((c) => c.plan === plan.slug)
+      if (finished.has(plan.status)) return canFinishedPlanStay(repo, plan, now)
       return plan.sprints.length > 0 && plan.sprints.every((s) => s.status === 'done')
     })
     .map((plan) => plan.slug)
 }
 
-/** The head branches gh is asked about: each one-off (task or fix) run's, then each final PR's. */
-const prBranches = (repo: Pick<BoardRepo, 'model' | 'claims'>) => [...fixRunNames(repo), ...finalPrBranches(repo.model, repo.claims)]
+/** The head branches gh is asked about: those of the one-off (task or fix) runs that can be listed, then each final PR's. */
+const prBranches = (repo: BoardRepo, now: number) => [...possibleFixRuns(repo, now), ...finalPrBranches(repo, now)]
 
 function folderError(err: unknown): string {
   const code = (err as NodeJS.ErrnoException | undefined)?.code

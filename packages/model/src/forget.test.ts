@@ -82,6 +82,18 @@ describe('forgetCheck', () => {
     expect(forgetCheck(r, 'fix-scroll', NOW)).toEqual({ ok: true, portBase: 3100 })
   })
 
+  it('a run that its app session keeps on the board is refused until it would leave', () => {
+    const hosted = [{ marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan' as const, startedAt: 1, state: 'ended' as const, hooked: true, prompted: true }]
+    const task = (merged: PrStatus, branches: string[]) => repo({ claims: [claim('fix-scroll')], agents: [endedEngineer(), endedReviewer()], prs: [merged], hosted, branches })
+    const old = { ...mergedPr(), mergedAt: NOW - 8 * 24 * 60 * MIN }
+    expect(forgetCheck(task(mergedPr(), ['fix-scroll']), 'fix-scroll', NOW)).toEqual({ ok: false, reason: 'still listed' })
+    expect(forgetCheck(task({ ...mergedPr(), state: 'open' }, ['fix-scroll']), 'fix-scroll', NOW)).toEqual({ ok: false, reason: 'still listed' })
+    expect(forgetCheck(task(mergedPr(), []), 'fix-scroll', NOW)).toEqual({ ok: true, portBase: 3100 })
+    const late = { ...task(old, ['fix-scroll']) }
+    late.agents = late.agents.map((a) => ({ ...a, lastAt: NOW - 9 * 24 * 60 * MIN }))
+    expect(forgetCheck(late, 'fix-scroll', NOW)).toEqual({ ok: true, portBase: 3100 })
+  })
+
   it('refusal reasons', () => {
     const leftover = { agents: [endedEngineer(), endedReviewer()], prs: [mergedPr()] }
     // 1. Not on the runs list: an unknown name, a claim that names no run, a repo that can't be read.
@@ -105,7 +117,9 @@ describe('forgetCheck', () => {
     const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass')
     const files = planFiles({ status: 'archived', sprints: [['one', 'done']], queue: [handBack] })
     const merged: PrStatus = { number: 12, state: 'merged', checks: 'pass', checkedAt: NOW }
-    const r = repo({ claims: [claim('alpha', 3200)], prs: [merged] }, files)
-    expect(forgetCheck(r, 'alpha', NOW)).toEqual({ ok: true, portBase: 3200 })
+    const r = (branches: string[]) => repo({ claims: [claim('alpha', 3200)], prs: [merged], branches }, files)
+    expect(forgetCheck(r([]), 'alpha', NOW)).toEqual({ ok: true, portBase: 3200 })
+    // Not cleaned up: with its claim gone, the run would still show.
+    expect(forgetCheck(r(['alpha']), 'alpha', NOW)).toEqual({ ok: false, reason: 'still listed' })
   })
 })

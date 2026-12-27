@@ -151,7 +151,7 @@ const EDGE = DAY
  */
 function startedText(run: RunSummary, repo: BoardRepo, now: number, transcriptDays: number): string | undefined {
   if (run.fix !== undefined) {
-    const at = earliest(fixRunAgents(repo, run.plan!, now))
+    const at = earliest(fixRunAgents(repo, run.plan!))
     return at === undefined ? undefined : startedAgo(at, now)
   }
   const plan = repo.model.plans.find((p) => p.slug === run.plan)

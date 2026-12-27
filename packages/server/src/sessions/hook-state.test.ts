@@ -86,6 +86,20 @@ describe('readHookState', () => {
   })
 })
 
+test('the newest continue whose turn ended by itself', () => {
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
+  const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)
+  const at = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ...rows)).continuedAt
+  expect(at(says(1, 'continue'), ev(2, 'Stop'))).toBe(1)
+  expect(at(says(1, 'Continue, please'), ev(2, 'Stop'), says(3, 'what is next?'), ev(4, 'Stop'))).toBe(1)
+  // Still at work, cut off, with work left, in another session, or another word.
+  expect(at(says(1, 'continue'))).toBeUndefined()
+  expect(at(says(1, 'continue'), ev(2, 'Interrupt'), says(3, 'x'), ev(4, 'Stop'))).toBeUndefined()
+  expect(at(says(1, 'continue'), ev(2, 'Stop', { background_tasks: [{ id: 'x' }] }))).toBeUndefined()
+  expect(at(says(1, 'continue'), ev(2, 'Stop', {}, 'B'))).toBeUndefined()
+  expect(at(says(1, 'do not continue'), ev(2, 'Stop'))).toBeUndefined()
+})
+
 test('prompts and questions', () => {
   const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
   const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)

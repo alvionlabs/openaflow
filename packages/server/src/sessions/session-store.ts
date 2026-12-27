@@ -355,6 +355,7 @@ export function hostedSession(r: StoredSession, hook: HookState | undefined): Ho
   if (r.typeYourself) out.typeYourself = true
   if (r.scrollback !== undefined) out.scrollback = r.scrollback
   if (hook?.turn) out.turn = hook.turn
+  if (hook?.continuedAt !== undefined) out.continuedAt = hook.continuedAt
   const plans = plansOf(r, sessions, hook)
   if (plans.length > 0) out.plans = plans
   return out

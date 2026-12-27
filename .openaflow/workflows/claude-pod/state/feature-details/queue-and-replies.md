@@ -9,7 +9,7 @@ Which reply pod waits for on a run (`continue`, `go`, or `try`), why, and the ha
 - **No reply** while the run isn't listed, or while pod works (an agent at work and the session not stopped, a wave that runs, or a pushed slice that autopilot holds). A halted run gets only `answered`.
 - **Plan run, first match:** `final-waiting` (merge first; also `try`), `final-merged`, `wave-waiting` (merge first), `wave-merged`, `sprint-done`, `not-started` (`go`), then `answered` (you answered at least one entry, and no `BLOCKED` to you is unanswered).
 - **Autopilot run:** only `final-waiting`, `final-merged`, and `answered`, because pod merges its waves and drafts its sprints by itself.
-- **One-off run:** `fix-waiting` (merge first), then `fix-merged` while its claim exists.
+- **One-off run:** `fix-waiting` (merge first), then `fix-merged` while the run is listed.
 - **Sendable:** `continue` on `wave-merged`, `sprint-done`, `final-merged`, `fix-merged`, and `answered`; `go` on `not-started`. The app never sends an answer's text.
 - **Stop key:** each reply names one pod stop (`<signal>:<pr>`, `sprint-done:<sprint>`, `not-started:<plan>`, `answered:<plan>:<count>:<hash>`). Auto-continue sends a key once.
 - **Queue entries:** only a `BLOCKED` to you, and the plan's own `plan <slug> complete` entry, stop a run. A `PENDING`, orchestrator to human, `one-way door in PR #<n> — <what>, undo: <how>` is a warning on that PR's card. Every other entry stays in the Waiting tab, counted and answerable.
@@ -40,7 +40,7 @@ Which reply pod waits for on a run (`continue`, `go`, or `try`), why, and the ha
 - A kind is read only from the first words of the body. A reviewer entry that starts with anything else (for example `Someday maybe:`) is `other`, and it sorts above Someday.
 - One-off runs (task and fix) get no `answered`: no queue field joins an entry to `task-<slug>` or `fix-<slug>`.
 - The `cd` line is `cd '<path>'` for a POSIX path (each `'` written `'\''`) and `cd "<path>"` for a Windows path. A Windows path holding `$`, `(`, `)`, a backtick, or a curly double quote (`“`, `”`, `„`, which PowerShell reads as closing the string) gets no `cd` line: no one quoting is safe in cmd.exe, PowerShell and bash at once. `Run it yourself` then shows the folder as plain text, with no Copy. `%NAME%` keeps its line: cmd.exe puts the variable's value in, so the `cd` can fail or land elsewhere, but a Windows folder name can't hold the `"` or `:` that would let it run a command.
-- An archived plan is a run only while a claim names it and it has a halt, a hand-back, or a recent agent, so most archived plans' entries show nowhere and get no Close. Closing its last halt can drop the run from the list at once.
+- An archived plan is a run only while its final PR is open, or it has a halt, a hand-back, or a recent agent, and with no claim only until pod cleaned up, so most archived plans' entries show nowhere and get no Close. Closing its last halt can drop the run from the list at once.
 
 ## History
 

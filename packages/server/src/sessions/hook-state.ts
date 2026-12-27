@@ -47,6 +47,8 @@ export type HookState = {
   prompts: Prompt[]
   /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
   questions: { from: number; to?: number }[]
+  /** The newest `continue` whose turn then ended by itself with no work left, by the prompt's time. */
+  continuedAt?: number
 }
 
 /** One line with what the turn and the plans need. It stays in this file: it holds a path. */
@@ -56,6 +58,8 @@ type Line = {
   agent?: string
   /** A `Stop` that still has background work or a wake-up. */
   workLeft: boolean
+  /** The prompt starts with `continue`. */
+  goesOn?: true
   /** The working folder of a `SessionStart`. */
   cwd?: string
   /** The plan of a pod command. */
@@ -92,6 +96,8 @@ const planFile = (file: string): Line['file'] => {
 }
 
 const hasItems = (value: unknown): boolean => Array.isArray(value) && value.length > 0
+/** The word that tells pod to go on, which also starts its cleanup after a merge. */
+const GO_ON = /^\s*continue\b/i
 
 /** One line to one event, or `undefined` for a line that holds none (bad JSON, no time, no event name, empty payload). */
 const parseLine = (line: string): Line | undefined => {
@@ -130,6 +136,7 @@ const parseLine = (line: string): Line | undefined => {
     event: out,
     agent: str(payload.agent_id),
     workLeft: hasItems(payload.background_tasks) || hasItems(payload.session_crons),
+    ...(event === 'UserPromptSubmit' && prompt !== undefined && GO_ON.test(prompt) ? { goesOn: true as const } : {}),
     cwd: event === 'SessionStart' ? str(payload.cwd) : undefined,
     command: event === 'UserPromptSubmit' && prompt !== undefined ? PLAN_COMMAND.exec(prompt)?.[1] : undefined,
     file: file === undefined ? undefined : planFile(file),
@@ -236,6 +243,21 @@ function readPrompts(lines: readonly Line[]): Prompt[] {
   return all
 }
 
+/** The newest `continue` that a normal end with no work left came after, in its own session, with no Esc or error between. */
+function readContinued(lines: readonly Line[]): number | undefined {
+  const asked = new Map<string, number>()
+  let at: number | undefined
+  for (const { event: e, agent, workLeft, goesOn } of lines) {
+    if (agent !== undefined || saysNothing(e)) continue
+    if (goesOn) asked.set(e.session, e.at)
+    const since = asked.get(e.session)
+    if (since === undefined || !TURN_ENDS.has(e.event) || (e.event === 'Stop' && workLeft)) continue
+    asked.delete(e.session)
+    if (e.event === 'Stop' && !e.cut) at = Math.max(since, at ?? since)
+  }
+  return at
+}
+
 /** The prompts that you or the app sent. Only these say what became of the text in the input box. */
 export const sentPrompts = (hook: Pick<HookState, 'prompts'>): Prompt[] => hook.prompts.filter((p) => !p.byClaude)
 
@@ -276,5 +298,14 @@ export const readHookState = (text: string): HookState => {
   const session = live?.session
   const turn = session === undefined ? undefined : readTurn(lines.filter((l) => l.event.session === session))
   const plans = readPlans(lines)
-  return { ...(live ? { live } : {}), events, ...(turn ? { turn } : {}), ...(plans.length > 0 ? { plans } : {}), prompts: readPrompts(lines), questions: readQuestions(lines) }
+  const continuedAt = readContinued(lines)
+  return {
+    ...(live ? { live } : {}),
+    events,
+    ...(turn ? { turn } : {}),
+    ...(plans.length > 0 ? { plans } : {}),
+    prompts: readPrompts(lines),
+    questions: readQuestions(lines),
+    ...(continuedAt === undefined ? {} : { continuedAt }),
+  }
 }

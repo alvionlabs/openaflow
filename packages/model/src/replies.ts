@@ -52,7 +52,7 @@ export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[
   if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return planReplies(repo, plan, now)
-  if (listedFixRuns(repo).includes(run)) return fixReplies(repo, run, now)
+  if (listedFixRuns(repo, now).includes(run)) return fixReplies(repo, run, now)
   return []
 }
 
@@ -130,7 +130,7 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
 }
 
 function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
-  if (!isRunStopped(repo, name, now) && fixRunAgents(repo, name, now).some((a) => isRunning(a, now))) return []
+  if (!isRunStopped(repo, name, now) && fixRunAgents(repo, name).some((a) => isRunning(a, now))) return []
   const waiting = fixWaitingPr(repo, name, now)
   if (waiting) return [mergeFirst('fix-waiting', waiting.number)]
   const pr = fixPr(repo, name)
@@ -138,10 +138,10 @@ function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
 }
 
 /** The run's agents a session can come from: a plan's agents, or a fix run's engineers and reviewers. */
-export function runAgents(repo: BoardRepo, run: string, now: number): AgentRun[] {
+export function runAgents(repo: BoardRepo, run: string, _now: number): AgentRun[] {
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return repo.agents.filter((a) => isPlanAgent(a, plan))
-  return fixRunAgents(repo, run, now)
+  return fixRunAgents(repo, run)
 }
 
 /**
