@@ -9,7 +9,7 @@ import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { freePort } from '../free-port.ts'
 import { LOG_FILE } from '../../src/app/shell-log.ts'
 import { IDENTITIES } from '../../src/app/shell-config.ts'
-import { clsidKey, clsidKeys, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shortcutAppId, shortcutClsid, shortcutsOnAppId } from '../start-menu.ts'
+import { clsidKey, clsidKeys, COMMAND_MS, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shortcutAppId, shortcutClsid, shortcutsOnAppId } from '../start-menu.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
@@ -25,8 +25,17 @@ const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
 const WINDIR = process.env.SystemRoot ?? 'C:\\Windows'
 const CSC = join(WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
 const BOOT_MS = 60_000
-/** Two starts of the probe, and the test's own work. */
-const TEST_MS = 2 * BOOT_MS + 120_000
+const QUIT_MS = 15_000
+/** How long a killed probe may take to be gone. */
+const KILL_MS = 10_000
+const WINDOW_MS = 30_000
+const CLICK_MS = 20_000
+const OPENS_MS = 15_000
+/**
+ * More than all the waits of the click test together, with room for 20 slow commands. Vitest leaves a test that takes
+ * longer at its open wait, so its cleanup would never run, and the developer's Electron.lnk would be lost.
+ */
+const TEST_MS = 2 * (BOOT_MS + QUIT_MS + KILL_MS + CLICK_MS + OPENS_MS) + WINDOW_MS + 20 * COMMAND_MS
 
 const CLIENT = `
 using System;
@@ -65,6 +74,7 @@ const until = async (what: string, ok: () => boolean, ms: number, extra: () => s
     await sleep(100)
   }
 }
+const isGone = (p: ChildProcess) => p.exitCode !== null || p.signalCode !== null
 const removeWithRetry = async (path: string) => {
   for (let tries = 1; ; tries++) {
     try {
@@ -76,7 +86,7 @@ const removeWithRetry = async (path: string) => {
     }
   }
 }
-const mainWindow = (pid: number) => spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).MainWindowHandle`], { encoding: 'utf8', windowsHide: true }).stdout.trim()
+const mainWindow = (pid: number) => spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).MainWindowHandle`], { encoding: 'utf8', windowsHide: true, timeout: COMMAND_MS }).stdout.trim()
 const stamp = (file: string) => (existsSync(file) ? statSync(file).mtimeMs : 'none')
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform === 'win32')('a toast click from the notification center', () => {
@@ -96,6 +106,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   /** What the installed app's key read after the run, when a run changed it. */
   let installedKeyChanged: string | undefined
   let clsidUsed: string | undefined
+  /** The probes that a kill didn't end. Each could still write its own shortcut over the one put back. */
+  const stillOpen: number[] = []
   const status = (file: string): Status | undefined => {
     try {
       return JSON.parse(readFileSync(file, 'utf8')) as Status
@@ -108,11 +120,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       let out = ''
       const c = spawn(client, [clsid, IDENTITIES.dev.appId, args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
       c.stdout!.on('data', (d) => (out += String(d)))
-      const timer = setTimeout(() => c.kill(), 20_000)
-      c.once('exit', (code) => {
+      const done = (code: number | null) => {
         clearTimeout(timer)
         resolve({ code, out: out.trim() })
-      })
+      }
+      const timer = setTimeout(() => {
+        c.kill()
+        out += `no answer in ${CLICK_MS} ms`
+        done(null)
+      }, CLICK_MS)
+      c.once('exit', done)
     })
 
   /** One start of the probe, in its own data folder. The temp config and ports are shared. */
@@ -164,7 +181,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     }
     const quit = async () => {
       writeFileSync(quitFile, '')
-      await new Promise<void>((resolve) => (proc.exitCode !== null ? resolve() : proc.once('exit', () => resolve())))
+      await until(`the ${name} probe to quit`, () => isGone(proc), QUIT_MS, details)
     }
     return { proc, read, details, registered, quit, data }
   }
@@ -238,15 +255,15 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
       // An activator registered at the start must leave the normal start alone: the window comes up.
       const pid = shell.proc.pid!
-      await until('the window', () => !['', '0'].includes(mainWindow(pid)), 30_000, shell.details)
+      await until('the window', () => !['', '0'].includes(mainWindow(pid)), WINDOW_MS, shell.details)
 
       // No toast ever showed in this run, as after a restart with old toasts still in the center.
       expect(await activate(clsid, 'openaflow-toast:#/repo%20x/fix-a')).toEqual({ code: 0, out: '' })
-      await until('the run from the toast', () => shell.read()?.hashes.includes('#/repo%20x/fix-a') === true, 15_000, shell.details)
+      await until('the run from the toast', () => shell.read()?.hashes.includes('#/repo%20x/fix-a') === true, OPENS_MS, shell.details)
 
       // A toast from a version before this one has no run in it: the window still opens.
       expect(await activate(clsid, '')).toEqual({ code: 0, out: '' })
-      await until('the window with no run', () => shell.read()?.hashes.includes(null) === true, 15_000, shell.details)
+      await until('the window with no run', () => shell.read()?.hashes.includes(null) === true, OPENS_MS, shell.details)
       expect(shell.read()!.hashes.length).toBe(2)
 
       await shell.quit()
@@ -261,15 +278,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       // A dev run never touches a real install's shortcut, which holds its activator.
       expect(stamp(INSTALLED_LNK)).toBe(installedBefore)
     } finally {
-      for (const p of started) if (p.exitCode === null) p.kill()
+      // A probe that still runs could write its own shortcut over the old one, so each must be gone first.
+      for (const p of started) {
+        if (!isGone(p)) p.kill()
+        for (const end = Date.now() + KILL_MS; !isGone(p) && Date.now() < end; ) await sleep(50)
+        if (!isGone(p)) stillOpen.push(p.pid!)
+      }
       // Put back what the runs changed: the key of the CLSID they used, and Electron.lnk, which they point at this
       // exe, and a dead exe once this checkout is gone, so one the runs made goes. The old shortcut's own CLSID
       // counts too, in case a start took it after all. Only a key that wasn't there before is deleted; the installed
       // app's key is never touched.
       for (const c of new Set([clsidUsed, lnkClsidBefore])) {
         if (c === undefined || c === installedClsid || keysBefore === undefined) continue
-        if (!keysBefore.has(c)) spawnSync('reg', ['delete', clsidKey(c), '/f'], { windowsHide: true })
-        else if (c === lnkClsidBefore && keyBefore !== undefined) spawnSync('reg', ['add', `${clsidKey(c)}\\LocalServer32`, '/ve', '/d', keyBefore, '/f'], { windowsHide: true })
+        if (!keysBefore.has(c)) spawnSync('reg', ['delete', clsidKey(c), '/f'], { windowsHide: true, timeout: COMMAND_MS })
+        else if (c === lnkClsidBefore && keyBefore !== undefined) spawnSync('reg', ['add', `${clsidKey(c)}\\LocalServer32`, '/ve', '/d', keyBefore, '/f'], { windowsHide: true, timeout: COMMAND_MS })
       }
       if (lnkBefore) writeFileSync(DEV_LNK, lnkBefore)
       else rmSync(DEV_LNK, { force: true })
@@ -277,13 +299,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       // clicks keep working, and note it for the cleanup test to fail on.
       if (installedClsid && installedKeyBefore !== undefined && serverOf(installedClsid) !== installedKeyBefore) {
         installedKeyChanged = serverOf(installedClsid) ?? 'missing'
-        spawnSync('reg', ['add', `${clsidKey(installedClsid)}\\LocalServer32`, '/ve', '/d', installedKeyBefore, '/f'], { windowsHide: true })
+        spawnSync('reg', ['add', `${clsidKey(installedClsid)}\\LocalServer32`, '/ve', '/d', installedKeyBefore, '/f'], { windowsHide: true, timeout: COMMAND_MS })
       }
     }
   }, TEST_MS)
 
   test('leaves the dev shortcut and the activator key as they were', () => {
     expect(clsidUsed, 'the click test registered no activator').toBeDefined()
+    expect(stillOpen, 'probes that a kill did not end').toEqual([])
     expect(existsSync(DEV_LNK) ? readFileSync(DEV_LNK) : undefined).toEqual(lnkBefore)
     // A key the run made is gone, and the shortcut's key, if it had one, holds its old value.
     if (!keysBefore!.has(clsidUsed!)) expect(serverOf(clsidUsed!)).toBeUndefined()
