@@ -17,12 +17,12 @@
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
 // card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
 
-import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './board.ts'
+import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { isAppRun, rowSessions, runSessions, sessionView, shownSession } from './hosted.ts'
-import { finalMerged, holdsRun, isAutopilot, isHalted, reviewStillFails, stopsRun } from './pipeline.ts'
+import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, terminalSession } from './hosted.ts'
+import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -219,6 +219,10 @@ export const ERROR_TITLE = 'Claude stopped on an API error'
 export const INTERRUPTED_TITLE = 'Claude was interrupted'
 export const LIMIT_TITLE = 'Autopilot stopped at its limit'
 export const READ_TERMINAL = 'Open the terminal and read its last message.'
+/** A talk whose turn ended: nothing waits for you there. */
+export const TALK_TITLE = 'Claude answered in the terminal'
+export const FIRST_TITLE = 'Claude waits for your first message'
+export const FIRST_DETAIL = 'Open the terminal and type it.'
 /** What to type in a terminal that is still open. */
 export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
 /** The same, when the app can send the word itself. It names no button: the browser build has none. */
@@ -300,7 +304,7 @@ function entryItem(e: QueueItem, row: EntryRow, key: string, repoId: string, sto
     if (!stops) return { key, tier: 'pending', status: runStatus(run), goesOn: true, title, detail: lifted ? AT_WORK_DETAIL : PENDING_DETAIL, entry: row, action: answer }
     return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), title, detail: stopDetail, entry: row, action: answer }
   }
-  return { key, tier: 'info', status: blocked ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
+  return { key, tier: 'info', status: blocked && !isAnsweredBlocked(e) ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
 }
 
 function prDetail(pr: WaitingPr): string {
@@ -358,16 +362,16 @@ const stepText = (step: RunStep, run: string): string => {
 
 /**
  * One item for the whole panel, worded by its step's word, else its first row. A hosted run's with no step says to type
- * it in the terminal.
+ * it in the terminal. It needs you, unless the run reads running: you answered a BLOCKED, and an agent may be at work.
  */
-function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: RunStep | undefined): NextStepItem | undefined {
+function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: RunStep | undefined, runState: RunSummary['state']): NextStepItem | undefined {
   const [first] = panel.rows
   if (!first) return undefined
   const { run } = panel.target
   const item = (word: string, detail: string): NextStepItem => ({
     key: `reply:${run}`,
     tier: 'reply',
-    status: 'needs-you',
+    status: runState === 'running' ? 'running' : 'needs-you',
     title: `Send ${word}`,
     detail,
     action: { kind: 'reply', panel },
@@ -418,8 +422,8 @@ const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-mer
 
 /**
  * The stop card of a run whose session stopped (`runTurn`) before the run finished: why it stopped, and what moves it on
- * (`step`, else what to type). None when something else says how to go on: `held` (a BLOCKED, a plan-complete entry, or a
- * PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
+ * (`step`, else what to type). None when something else says how to go on: `held` (a BLOCKED, the reply to an answered one, a
+ * plan-complete entry, or a PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
  * normal end that none of these explains is its safety limit, because pod writes nothing at one; a session that only just
  * came back or was cleared had no turn that could reach it. With a step, the card speaks for the step's session: the run's
  * open session can be an older one. The key names one stop, so it raises one toast.
@@ -503,14 +507,20 @@ function startCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem 
 }
 
 /**
- * The card of a saved run with no plan yet, by its shown session: it waits for you, it runs, or it has ended. None of these
- * is a stop of pod's, so none raises a toast or a banner.
+ * The card of a saved run with no plan yet, by its shown session: it waits for you, it runs, its turn ended, or it has
+ * ended. It wears the run's state. None of these is a stop of pod's, so none raises a toast or a banner.
  */
 function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem {
   const shown = shownSession(runSessions(repo, run, now))
-  if (!shown) return { key: 'nothing', tier: 'nothing', status: runStatus(run), title: NOTHING_TITLE, detail: emptyMessage(run, repo), action: { kind: 'none' } }
+  if (!shown) {
+    // Another run has its session now. The Terminal tab here still shows it.
+    const shared = terminalSession(repo, run, now)
+    return { key: 'nothing', tier: 'nothing', status: runStatus(run), title: NOTHING_TITLE, detail: emptyMessage(run, repo), action: shared ? { kind: 'open-terminal', marker: shared.marker } : { kind: 'none' } }
+  }
   const view = sessionView(shown, now)
   if (view === 'waiting') return waitingItem(shown, run)
+  const turn = endedTurn(repo, shown, now)
+  if (turn) return turnItem(shown, turn, run)
   if (view === 'starting' || view === 'live') return runningCard(shown, run)
   return {
     key: `ended:${shown.marker}`,
@@ -519,6 +529,22 @@ function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepIt
     title: SESSION_ENDED_TITLE,
     detail: shown.resume === 'ok' ? RESUME_HERE : cannotResume(undefined),
     action: { kind: 'open-terminal', marker: shown.marker },
+  }
+}
+
+/** The turn of an open session ended, or no prompt came yet: why, and that Claude's last message says what is next. */
+function turnItem(s: HostedSession, turn: Extract<SessionTurn, { state: 'ended' }>, run: RunSummary): NextStepItem {
+  const isEmpty = turn.atStart === 'startup' || turn.atStart === 'clear'
+  const calm = isEmpty ? FIRST_TITLE : run.state === 'idle' ? TALK_TITLE : WAITING_TITLE
+  // A start line still for you to type: the card's Type line says what to do.
+  const detail = !isEmpty ? { detail: READ_TERMINAL } : s.typeYourself && !s.prompted ? {} : { detail: FIRST_DETAIL }
+  return {
+    key: `turn:${s.marker}:${turn.at}`,
+    ...(run.state === 'needs-you' ? { tier: 'pending' as const, goesOn: true as const } : { tier: 'nothing' as const }),
+    status: runStatus(run),
+    title: turn.why === 'error' ? ERROR_TITLE : turn.why === 'interrupted' ? INTERRUPTED_TITLE : calm,
+    ...detail,
+    action: { kind: 'open-terminal', marker: s.marker },
   }
 }
 
@@ -552,7 +578,9 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
   const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
   items.push(...prs.map((pr) => prItem(pr, repo, plan, run)))
-  const held = prs.length > 0 || (plan !== undefined && isHalted(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line))
+  // An answered BLOCKED holds nothing, but pod reads the answer on its reply, so that reply says how to go on.
+  const replied = entries.some((e) => joined.has(e.line) && isAnsweredBlocked(e)) && replyPanel(run, repo, now) !== undefined
+  const held = prs.length > 0 || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line))
   const trouble = run.plan === undefined ? [] : troubleItems(repo, run)
   if (trouble.length > 0) {
     // Nothing else offers a word then: a second one could follow the first into the terminal.
@@ -561,7 +589,7 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
     const step = run.plan === undefined ? undefined : runStep(repo, run.plan, now)
     const stop = stopItem(repo, run, plan, held, step, now)
     const panel = stop ? undefined : replyPanel(run, repo, now)
-    const reply = stop ?? (panel && replyItem(panel, plan, step))
+    const reply = stop ?? (panel && replyItem(panel, plan, step, run.state))
     if (reply) items.push(toggle?.blocked === 'draft' && autoWillSend(repo, toggle, now) ? { ...reply, detail: DRAFT_HOLDS } : reply)
   }
   const shown = shownSession(rowSessions(repo, run.plan, now))

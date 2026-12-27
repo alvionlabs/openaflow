@@ -3,11 +3,12 @@
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { BoardRepo, HostedSession, SavedRun } from './board.ts'
+import type { BoardRepo, HostedSession, SavedRun, SessionTurn } from './board.ts'
 import { isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import type { RunState, RunSummary } from './runs.ts'
+import { turnNow } from './session-turn.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
@@ -142,8 +143,26 @@ export const sessionDot = (view: SessionView): SessionDot => DOTS[view]
 
 const STATES: Record<SessionDot, RunState> = { run: 'running', you: 'needs-you', idle: 'idle' }
 
-/** The state that a session alone gives its row: a run with no plan yet, or the repo's own page. */
+/** The state that its shown session gives the repo's own page. A run with no plan yet has its own rule (`planlessState`). */
 export const sessionState = (s: HostedSession, now: number): RunState => STATES[sessionDot(sessionView(s, now))]
+
+/**
+ * A run with no plan yet: its shown session, and the state that it gives the run. The list and the run keeper both read this.
+ * An open session whose turn ended needs you, except in a talk, where only an API error does. No session of its own: idle.
+ */
+export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'>, now: number): { state: RunState; session?: HostedSession } {
+  const session = shownSession(runSessions(repo, { id: run.id }, now))
+  if (!session) return { state: 'idle' }
+  if (!isOpen(session)) return { state: 'idle', session }
+  if (sessionView(session, now) === 'waiting') return { state: 'needs-you', session }
+  const turn = endedTurn(repo, session, now)
+  if (!turn) return { state: 'running', session }
+  return { state: run.kind === 'talk' && turn.why !== 'error' ? 'idle' : 'needs-you', session }
+}
+
+/** The turn of a live session that stands still: it ended, or no prompt came yet. */
+export const endedTurn = (repo: BoardRepo, s: HostedSession, now: number): Extract<SessionTurn, { state: 'ended' }> | undefined =>
+  s.state === 'live' && s.turn?.state === 'ended' && turnNow(repo, s, now) === 'stopped' ? s.turn : undefined
 
 /** The session's name in the quit dialog: `<repo name> · <joined run>`, or `<repo name> · no plan yet` on the repo row. */
 export const sessionLabel = (repo: BoardRepo, session: HostedSession, now: number): string =>

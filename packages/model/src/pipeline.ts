@@ -51,9 +51,18 @@ export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanMod
 export const reviewStillFails = (repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'slug' | 'queue'>): boolean =>
   pendingHandBack(repo, plan) !== undefined && handBack(plan)?.stillFailing === true
 
-/** A pending BLOCKED entry from the orchestrator halts the plan. */
+/**
+ * A pending BLOCKED entry from the orchestrator halts the plan, answered or not: pod reads the answer when it resumes.
+ * The listing, the replies, and the sends read this. What the run looks like reads `isHaltedNow`.
+ */
 export const isHalted = (plan: Pick<PlanModel, 'queue'>) =>
   plan.queue.some((e) => e.isPending && e.type === 'BLOCKED' && FROM_ORCHESTRATOR.test(e.route.trim()))
+
+/** A BLOCKED that has your answer. It stays pending, and listed, until pod resolves it, but it makes no run red. */
+export const isAnsweredBlocked = (e: Pick<QueueItem, 'type' | 'answer'>) => e.type.trim().toUpperCase() === 'BLOCKED' && e.answer !== undefined
+
+/** The plan is halted, and a halt of it has no answer yet: what the run's state, its steps, and its words read. */
+export const isHaltedNow = (plan: Pick<PlanModel, 'queue'>) => isHalted({ queue: plan.queue.filter((e) => !isAnsweredBlocked(e)) })
 
 /** A `/pod:autopilot` run (see `PlanModel.autopilot`): pod merges its wave PRs itself unless it halts. */
 export const isAutopilot = (plan: Pick<PlanModel, 'autopilot'>) => plan.autopilot === true
@@ -68,8 +77,8 @@ const namesOpenSlice = (e: Pick<QueueItem, 'slice' | 'sprint'>, plan: Pick<PlanM
 /**
  * The one rule for what stops a run: a BLOCKED to you, or the plan's own plan-complete entry (`planComplete`). Any
  * other PENDING stays listed and answerable, whatever its words are, and pod goes on with it.
- * An answer doesn't clear a stop: pod reads it when it resumes. With no `plan` (an entry that joins none), only a
- * BLOCKED stops. Run state, the flow, the Log, the wave board, Next step and the banner all read this.
+ * An answer doesn't clear a stop for the replies and the sends: pod reads it when it resumes. What the run looks like
+ * leaves an answered BLOCKED out (`holdsRun`). With no `plan` (an entry that joins none), only a BLOCKED stops.
  */
 export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean {
   if (!e.isPending || !TO_HUMAN.test(e.route.trim())) return false
@@ -79,17 +88,17 @@ export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean 
 /**
  * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry while the run's
  * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. It stays listed and
- * answerable. A BLOCKED always holds: pod must resolve it before it resumes.
+ * answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
  */
 export const holdsRun = (repo: BoardRepo, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !(planComplete(e) !== undefined && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now)))
+  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(planComplete(e) !== undefined && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now)))
 
 /**
- * A stop on the plan as a whole: halted (`isHalted`), its session asks you, or an entry that holds the run and names no open slice.
+ * A stop on the plan as a whole: halted with no answer (`isHaltedNow`), its session asks you, or an entry that holds the run and names no open slice.
  * It reads first on the wave in progress: pod has stopped, so nothing it holds reads running.
  */
 export const isPlanHeld = (repo: BoardRepo, plan: PlanModel, now: number) =>
-  isHalted(plan) || runTurn(repo, plan.slug, now)?.state === 'asks' || plan.queue.some((e) => holdsRun(repo, plan, e, now) && !namesOpenSlice(e, plan))
+  isHaltedNow(plan) || runTurn(repo, plan.slug, now)?.state === 'asks' || plan.queue.some((e) => holdsRun(repo, plan, e, now) && !namesOpenSlice(e, plan))
 
 /** What a step with a PR waiting on you says: under autopilot, only a stop hands the merge to you. */
 export const waitingWords = (plan: Pick<PlanModel, 'autopilot'>) => (isAutopilot(plan) ? 'autopilot stopped' : 'you merge')
@@ -300,10 +309,10 @@ export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
 
 /**
  * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is halted
- * (`isHalted`: the merge is then yours to override with) or its session stopped (`runTurn`); else `waveHandedPr`.
+ * with no answer (`isHaltedNow`: the merge is then yours to override with) or its session stopped (`runTurn`); else `waveHandedPr`.
  */
 export function waveWaitingPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
-  if (isAutopilot(plan) && !isHalted(plan) && !isRunStopped(repo, plan.slug, now)) return undefined
+  if (isAutopilot(plan) && !isHaltedNow(plan) && !isRunStopped(repo, plan.slug, now)) return undefined
   return waveHandedPr(repo, plan, s, w, now)
 }
 
@@ -380,14 +389,14 @@ export const stagingWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number):
 export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
 
 /**
- * First match wins: blocked → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
+ * First match wins: blocked (`isHaltedNow`, or a slice that the docs call blocked) → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
  * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged → with no
  * turn data, running or idle by its agents.
  */
 export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanState {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   const slices = current?.waves.flatMap((w) => w.slices) ?? []
-  if (isHalted(plan) || slices.some(isBlockedSlice)) return 'blocked'
+  if (isHaltedNow(plan) || slices.some(isBlockedSlice)) return 'blocked'
   if (
     plan.queue.some((e) => holdsRun(repo, plan, e, now)) ||
     current?.waves.some((w) => waveWaitingPr(repo, plan, current, w, now) !== undefined) ||
@@ -404,11 +413,12 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
 
 /**
  * The run reads running on a wave, so pod isn't waiting for a reply: `planReplies` reads this, so the card and
- * `runStep` agree with the running views. A stop or a PR waiting on you doesn't read running, so it doesn't wait.
+ * `runStep` agree with the running views. A stop or a PR waiting on you doesn't read running, so it doesn't wait. Nor does
+ * a BLOCKED that you answered, though the run can read running then: pod needs the reply to go on.
  */
 export function waitsOnWave(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
-  if (!current || planState(repo, plan, now) !== 'running') return false
+  if (!current || isHalted(plan) || plan.queue.some((e) => stopsRun(e)) || planState(repo, plan, now) !== 'running') return false
   return current.waves.some((w) => isWaveRunning(repo, plan, current, w, now))
 }
 
