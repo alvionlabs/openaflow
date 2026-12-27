@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from 'vitest'
+import { execValue, type DesktopFileFs } from '../app/desktop-file.ts'
 import { ownAppImage } from '../app/own-appimage.ts'
 import { IDENTITIES } from '../app/shell-config.ts'
-import type { AutostartFs } from './login-autostart.ts'
-import { autostartDir, execValue } from './login-autostart.ts'
+import { autostartDir } from './login-autostart.ts'
 import {
   createLoginBridge,
   createLoginItem,
@@ -56,7 +56,7 @@ const fakeFs = (files: Record<string, string> = {}) => {
     remove: vi.fn((path: string) => {
       if (!store.delete(path)) throw missing(path)
     }),
-  } satisfies AutostartFs & Record<string, unknown>
+  } satisfies DesktopFileFs & Record<string, unknown>
   return fs
 }
 

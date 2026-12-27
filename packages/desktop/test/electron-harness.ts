@@ -89,6 +89,8 @@ function appEnv(dir: string, port: number, extra: Record<string, string>): Recor
     OPENAFLOW_DESKTOP_DATA_DIR: folder('shell'),
     // Open at login on Linux writes here, never in the user's ~/.config/autostart.
     OPENAFLOW_AUTOSTART_DIR: folder('autostart'),
+    // A packaged AppImage writes its app entry and icon here, never in the user's ~/.local/share.
+    XDG_DATA_HOME: folder('data'),
     OPENAFLOW_API_PORT: String(port),
     ...extra,
   }

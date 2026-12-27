@@ -15,6 +15,7 @@ import { extractFile } from '@electron/asar'
 import { LINUX_UPDATE_FILE } from './build-config.ts'
 import {
   appImagePlace,
+  checkAppEntry,
   checkNoPodDocs,
   checkReleaseFolders,
   checkWorkflowCopy,
@@ -129,6 +130,7 @@ async function startAppImage(file: string): Promise<void> {
     pid = (await step('launch', () => launchAppImage(file, place))).pid
     await step('health', () => waitForHealth(place, HEALTH_MS))
     await step('folders', () => checkReleaseFolders(place.env.XDG_CONFIG_HOME!))
+    await step('app entry', () => checkAppEntry(file, place))
   } catch (err) {
     failure = err
   } finally {
