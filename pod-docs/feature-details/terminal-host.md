@@ -45,7 +45,7 @@ flowchart LR
 - On Windows a program's children can start before the job assign (0.4-1.4 s); the helper adds them later. The helper's C# travels encoded; keep its command line under 24,000 characters.
 - `pnpm test:electron <name>` matches by substring: `real-terminal` also runs `real-terminal-tab`.
 - A window hidden to the tray runs its timers once a minute after about 1 minute hidden, so its beats come 60 s apart. `DEAD_PORT_MS` must stay over two of those gaps, or a live hidden window loses flow control.
-- Not in CI: `real-exit`, `real-layout`, `real-token` (run them by hand), and every real-`claude` proof. The Windows hand checks are in the queue.
+- Not in CI: `real-layout` (run it by hand), and every real-`claude` proof. The Windows hand checks are in the queue.
 
 ## History
 
