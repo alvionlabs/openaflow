@@ -308,6 +308,8 @@ describe('a session that stopped', () => {
           return s.card.key
         }
         expect(key([onlyQueue(T1_BLOCKED)], [])).toBe(`entry:${T1_BLOCKED}`)
+        // Answered: pod reads the answer on its reply, so that is the card.
+        for (const line of [T1_BLOCKED, T1_BLOCKED.replace('engineer', 'orchestrator')]) expect(key([onlyQueue(`${line} **Answer (human):** retry`)], [])).toBe(`reply:${PLAN}`)
         expect(key([onlyQueue(complete)], [gh(80, 'open')])).toBe('pr:80')
         expect(key([onlyQueue(), t1Pushed], [gh(78, 'open')])).toBe('pr:78')
         expect(key([onlyQueue(), t1Pushed], [gh(78, 'merged')])).toBe(`reply:${PLAN}`)

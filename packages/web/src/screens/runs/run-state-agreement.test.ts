@@ -121,6 +121,7 @@ const PUSHED: Row[] = [
 ]
 const ANSWERED_DECISION = `${DECISION} **Answer (human):** blue`
 const ANSWERED_BLOCKED = `${BLOCKED_TO_YOU} **Answer (human):** the new one`
+const ANSWERED_HALT = `${HALT} **Answer (human):** go on`
 const FINAL_MERGED = { prs: [gh(80, 'merged')] }
 
 describe("the session's turn", () => {
@@ -154,6 +155,59 @@ describe("the session's turn", () => {
     // No turn yet: as with no session data.
     expect(views(turned({}, [DECISION], [engineer()]))).toMatchObject(RUNNING)
     expect(views(turned({}, [DECISION]))).toMatchObject(IDLE)
+  })
+
+  describe('an answered BLOCKED', () => {
+    const { next: _, ...idle } = IDLE
+    const { board: _b, ...running } = RUNNING
+    const ANSWERED = [ANSWERED_HALT, ANSWERED_BLOCKED]
+
+    it('every view reads what the session does', () => {
+      for (const line of ANSWERED) {
+        for (const agents of [[], [engineer()]]) {
+          expect(views(turned(turn('working'), [line], agents)), line).toMatchObject({ ...running, board: { you: 0, running: 1, blocked: 0 } })
+          for (const over of [turn('asks'), ...STOPS]) {
+            const v = views(turned(over, [line], agents))
+            expect(v, `${line} ${JSON.stringify(over)}`).toMatchObject(STOPPED)
+            expect(v.title).not.toBe('Nothing to do')
+          }
+        }
+        // No turn yet: by its agents, else idle.
+        expect(views(turned({}, [line], [engineer()])), line).toMatchObject(RUNNING)
+        expect(views(turned({}, [line], [quiet(STALE_MS + 15 * MIN)])), line).toMatchObject(RUNNING)
+        expect(views(turned({}, [line])), line).toMatchObject(idle)
+      }
+    })
+
+    it('one with no answer beside it still stops the run, and so does a slice that the docs call blocked', () => {
+      for (const over of [{}, turn('working'), turn('asks'), ...STOPS]) {
+        for (const line of ANSWERED) {
+          const v = views(turned(over, [line, HALT], [engineer()]))
+          expect(v, JSON.stringify(over)).toMatchObject(HALTED)
+          expect(v.steps.card.entry?.line).toBe(HALT)
+        }
+        expect(views(turned(over, [ANSWERED_HALT, BLOCKED_TO_YOU], [engineer()])), JSON.stringify(over)).toMatchObject(STOPPED)
+        expect(views(turned(over, [ANSWERED_HALT], [], [[1, 'P1', '—', 'blocked'], [2, 'Q1', '—', 'pending']])).sidebar).toBe('blocked')
+      }
+    })
+
+    it('it stays in the Waiting tab, and only one with no answer says blocked there', () => {
+      const item = (line: string) => {
+        const { card, rest } = views(turned(STOPS[2]!, [line, HALT])).steps
+        return [card, ...rest].find((i) => i.entry?.line === line)
+      }
+      for (const line of ANSWERED) expect(item(line), line).toMatchObject({ tier: 'info', status: 'idle', entry: { yourAnswer: expect.any(String) } })
+      const between = tagged('BLOCKED', 'engineer → orchestrator', 'the tool is missing.')
+      expect(item(between)).toMatchObject({ tier: 'info', status: 'blocked' })
+    })
+
+    it('under autopilot, the wave PR is pod\'s again while it works, and yours when it stops', () => {
+      const rows: Row[] = [[1, 'P1', '#9', 'pushed'], [2, 'Q1', '—', 'pending']]
+      const at = (over: Partial<HostedSession>, line = ANSWERED_HALT) => views(turned(over, [line], [engineer({ ended: true })], rows, { prs: [gh(9, 'open')] }, true))
+      expect(at(turn('working'))).toMatchObject({ flow: 'live', detail: 'PR #9 · autopilot merges', sidebar: 'running', log: 'running', next: 'Running', board: { you: 0, running: 1 } })
+      expect(at(STOPS[2]!)).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'PR #9 open', next: 'Needs you', title: 'Merge PR #9' })
+      expect(at(turn('working'), HALT)).toMatchObject({ flow: 'you', sidebar: 'blocked', log: 'PR #9 open' })
+    })
   })
 
   it('a review or a fix pass cut off by the stop never reads done', () => {
@@ -511,10 +565,10 @@ describe('the reply follows the running rule', () => {
     expect(ENGINEER_QUIET_MS).toBe(60 * MIN)
   })
 
-  it('a stopped run does not wait for the window: past the live window, continue is offered', () => {
-    for (const line of [`${HALT} **Answer (human):** go on`, ANSWERED_BLOCKED]) {
+  it('an answered BLOCKED does not wait for the window: past the live window, continue is offered, though the engineer may be at work', () => {
+    for (const line of [ANSWERED_HALT, ANSWERED_BLOCKED]) {
       const repo = repoOf([line], { agents: [quiet(STALE_MS + 15 * MIN)] })
-      expect(views(repo).sidebar).not.toBe('running')
+      expect(views(repo)).toMatchObject({ ...RUNNING, title: 'Send continue' })
       expect(runReplies(repo, PLAN, NOW).map((r) => r.reply)).toEqual(['continue'])
     }
   })
@@ -532,13 +586,6 @@ describe('the Log on a wave pod is merging', () => {
     expect(merging.detail).toBe('PR #9 · autopilot merges')
     const stopped = views(repoOf([HALT], { prs: [gh(9, 'open')] }, rows, undefined, true))
     expect(stopped).toMatchObject({ flow: 'you', sidebar: 'blocked', log: 'PR #9 open', logChip: 's-you', next: 'Blocked', board: { you: 1, running: 0, waiting: 1, blocked: 0 } })
-  })
-})
-
-describe('the card says the run state', () => {
-  it('an answered BLOCKED naming the slice, an open decision and a live engineer read needs you, never Idle', () => {
-    const v = views(repoOf([ANSWERED_BLOCKED, DECISION], { agents: [engineer()] }))
-    expect(v).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'needs you', next: 'Needs you', board: { you: 1 } })
   })
 })
 

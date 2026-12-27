@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
-import type { AgentRun, Board, BoardRepo, Claim, PrStatus } from './board.ts'
+import type { AgentRun, Board, BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
 import { buildFixPipeline, fixRunAgents, fixRunNames, oneOffKind, otherActivity, OTHER_CAP, OTHER_WINDOW_MS } from './fix-runs.ts'
+import { nextStepItems } from './next-steps.ts'
 import { isPlanAgent, roleOf } from './pipeline.ts'
 import { replySession, runReplies } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -560,6 +561,37 @@ describe('task runs (/pod:task)', () => {
 
 // A `/pod:task --no-review` PR: pod's PR template writes `skipped (--no-review)` in its body, which gh
 // reads into `reviewSkipped`. No reviewer comes, so the PR is yours once the engineer handed back.
+describe('an answered BLOCKED', () => {
+  const RUN = 'task-tabs'
+  const stop = `- \`[2026-10-20 · BLOCKED · engineer → human · slice: ${RUN}]\` No access. **Resolution:** pending`
+  const answered = `${stop} **Answer (human):** you have it now`
+  const at = NOW - 5 * MIN
+  const read = (queue: string[], over: Partial<HostedSession>, extra: Partial<BoardRepo> = {}) => {
+    const r = withAppSession({ ...repo({ claims: [claim(RUN)], ...extra }, { ...NO_PLANS, 'pod-docs/handoff-queue.md': queue.join('\n') }), hosted: [] }, RUN, over)
+    const run = listRuns(board(r), NOW).find((x) => x.plan === RUN)!
+    return { state: run.state, card: nextStepItems(run, r, NOW)!.card }
+  }
+  const ended = (why: 'done' | 'error' | 'interrupted') => ({ turn: { state: 'ended' as const, why, at } })
+  const stops: Partial<HostedSession>[] = [{ state: 'ended' }, ended('done'), ended('error'), ended('interrupted')]
+
+  it('the run reads what its session does, and the card of a stopped one opens the terminal', () => {
+    expect(read([answered], { turn: { state: 'working', at } }).state).toBe('running')
+    expect(read([answered], { turn: { state: 'asks', at } })).toMatchObject({ state: 'needs-you', card: { status: 'needs-you', action: { kind: 'open-terminal' } } })
+    for (const over of stops) {
+      expect(read([answered], over), JSON.stringify(over)).toMatchObject({ state: 'needs-you', card: { key: expect.stringMatching(/^stop:/), status: 'needs-you', action: { kind: 'open-terminal' } } })
+    }
+    // No turn yet: by its agents, else idle.
+    expect(read([answered], {}, { agents: [engineer(RUN, 10, 1)] }).state).toBe('running')
+    expect(read([answered], {}).state).toBe('idle')
+  })
+
+  it('one with no answer beside it still blocks the run', () => {
+    for (const over of [{}, { turn: { state: 'working' as const, at } }, ...stops]) {
+      expect(read([answered, stop], over), JSON.stringify(over)).toMatchObject({ state: 'blocked', card: { tier: 'blocked', status: 'blocked', entry: { line: stop } } })
+    }
+  })
+})
+
 describe('no-review task PRs', () => {
   const T = 'task-scroll'
   const eng = (from: number, to: number, over: Partial<AgentRun> = {}) => engineer(T, from, to, over)
