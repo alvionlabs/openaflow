@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsoluteFor, resolveBin } from '../tools/bin-path.ts'
 import { fillWords, splitCommand } from '../settings/command-text.ts'
-import { sessionBaseEnv, UUID_V4 } from './session-command.ts'
+import { sessionBaseEnv } from './session-command.ts'
 
 /** How long the probe's `systemd-run` may take before the probe reads it as off. */
 export const SCOPE_PROBE_MS = 5_000
@@ -93,20 +93,6 @@ function run(file: string, args: string[], env: Record<string, string>, timeoutM
     })
     child.on('close', () => done(killed ? late : exitWord()))
   })
-}
-
-/**
- * The start for `cmd`, inside the transient user scope `openaflow-run-<marker>.scope` when the probe is on, with
- * the stop that ends that scope. Off, or a marker that isn't a run id (it names the unit): `cmd` as it is, no stop.
- */
-export function wrapStart(cmd: { program: string; args: string[] }, marker: string, probe: ScopeProbe): WrappedStart {
-  if (!probe.on || !UUID_V4.test(marker)) return { program: cmd.program, args: cmd.args }
-  const unit = `openaflow-run-${marker}.scope`
-  return {
-    program: probe.systemdRun,
-    args: ['--user', '--scope', '--quiet', `--unit=${unit}`, cmd.program, ...cmd.args],
-    stop: [probe.systemctl, '--user', 'stop', unit],
-  }
 }
 
 /**
