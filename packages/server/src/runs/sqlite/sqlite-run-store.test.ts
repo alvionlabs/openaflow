@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -42,6 +42,7 @@ test('while another server replaces a damaged file, a start moves nothing and sa
   const file = join(dir, 'runs.db')
   const open = () => openSqliteRunStore({ configDir: dir, writable: true, log: () => {} })
   writeFileSync(file, 'not a database\n')
+  chmodSync(file, 0o644)
   const other = new DatabaseSync(`${file}.lock`)
   try {
     other.exec('BEGIN EXCLUSIVE')
@@ -50,6 +51,9 @@ test('while another server replaces a damaged file, a start moves nothing and sa
     await store.close()
     expect(readdirSync(dir).filter((f) => f.includes('damaged'))).toEqual([])
     expect(readFileSync(file, 'utf8')).toBe('not a database\n')
+    // It didn't even open the file, or it would have set its mode. A file that is open while another server moves it takes
+    // the new file's journal for its own: that changes the kept file, and breaks the other server's save.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o644)
     // The other server is gone, and its lock file is still there.
     other.close()
     const next = await open()
@@ -57,6 +61,64 @@ test('while another server replaces a damaged file, a start moves nothing and sa
     await next.close()
   } finally {
     if (other.isOpen) other.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a file that a running server has open is never moved, also when it is damaged', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openaflow-runs-'))
+  const file = join(dir, 'runs.db')
+  const open = () => openSqliteRunStore({ configDir: dir, writable: true, log: () => {} })
+  const running = await open()
+  const kept = () => readdirSync(dir).filter((f) => f.includes('damaged'))
+  try {
+    // Two servers can share a good file.
+    const second = await open()
+    expect(second.status()).toEqual({ state: 'ok' })
+    await second.close()
+
+    const noise = readFileSync(file).fill(0x5a, 4096)
+    writeFileSync(file, noise)
+    const late = await open()
+    expect(late.status()).toEqual({ state: 'unavailable' })
+    await late.close()
+    expect(kept()).toEqual([])
+    await running.close()
+    const next = await open()
+    expect(next.status()).toMatchObject({ state: 'replaced' })
+    await next.close()
+    expect(kept()).toHaveLength(1)
+  } finally {
+    await running.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a broken lock file stops no good store, and noise in it stops no repair', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openaflow-runs-'))
+  const file = join(dir, 'runs.db')
+  const opened = async () => {
+    const store = await openSqliteRunStore({ configDir: dir, writable: true, log: () => {} })
+    await store.close()
+    return store.status().state
+  }
+  try {
+    // No lock can be taken on a folder.
+    mkdirSync(`${file}.lock`)
+    expect(await opened()).toBe('ok')
+    // With no lock, a damaged file stays where it is.
+    const good = readFileSync(file)
+    writeFileSync(file, 'not a database\n')
+    expect(await opened()).toBe('unavailable')
+    expect(readFileSync(file, 'utf8')).toBe('not a database\n')
+
+    rmSync(`${file}.lock`, { recursive: true })
+    writeFileSync(`${file}.lock`, 'noise '.repeat(1_000))
+    expect(await opened()).toBe('replaced')
+    writeFileSync(file, good)
+    writeFileSync(`${file}.lock`, 'noise '.repeat(1_000))
+    expect(await opened()).toBe('ok')
+  } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
