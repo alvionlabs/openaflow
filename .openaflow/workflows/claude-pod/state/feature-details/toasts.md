@@ -116,3 +116,4 @@ To uninstall: Settings, Apps, Installed apps, OpenAFlow, Uninstall.
 - 2026-12-26 · run-from-board · a stopped session and a failed send raise toasts; nothing for a stop that Auto-continue will answer · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: a `BLOCKED` for the whole repo is an item of the repo's own page (`listRows`), so its one toast names the repo and opens that page. Before, it took the name and the page of the first run in the list.
 - 2026-12-27 · task real-test-fixes · fixed (test only): `real-toast` timed out at "the run from the toast" while an OpenAFlow Dev was open, because the click went to that app. The test now makes its own shortcut and CLSID ([known issue](../known-issues/toast-click-activation.md)).
+- 2026-12-27 · real-runs, sprint saved-runs · changed: a toast shows a run's saved name. A run with no plan yet raises none · [saved-runs.md](saved-runs.md)

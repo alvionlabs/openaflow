@@ -1,18 +1,16 @@
 # Sprint: Saved runs
 
-_From plan: .openaflow/workflows/claude-pod/state/plans/real-runs.md · Slug: saved-runs · Status: active · Generated: 2026-12-27_
-
-<!-- autopilot-run: started=2026-12-27T11:49:16-08:00 sprints=0 waves=1 -->
+_From plan: .openaflow/workflows/claude-pod/state/plans/real-runs.md · Slug: saved-runs · Status: archived · Generated: 2026-12-27_
 
 ## Status board
 
 | Wave | Slice | Title | Branch | PR | Status | Depends on |
 |------|-------|-------|--------|----|--------|------------|
-| 1 | S1 | Run store on SQLite, proved on each system and Node version | saved-runs-S1 | — | pushed | — |
-| 2 | M1 | Model: a saved run in the runs list, with its name, hash, sessions, and card | saved-runs-M1 | — | pending | S1 |
-| 2 | K1 | Run keeper: make, name, and join runs, and take over the runs of today | saved-runs-K1 | — | pending | S1 |
-| 3 | U1 | The page opens on the new run, and the sidebar lists saved runs | saved-runs-U1 | — | pending | M1, K1 |
-| 3 | R1 | Rename a run | saved-runs-R1 | — | pending | M1, K1 |
+| 1 | S1 | Run store on SQLite, proved on each system and Node version | saved-runs-S1 | https://github.com/alvionlabs/openaflow/pull/311 | done | — |
+| 2 | M1 | Model: a saved run in the runs list, with its name, hash, sessions, and card | saved-runs-M1 | https://github.com/alvionlabs/openaflow/pull/314 | done | S1 |
+| 2 | K1 | Run keeper: make, name, and join runs, and take over the runs of today | saved-runs-K1 | https://github.com/alvionlabs/openaflow/pull/314 | done | S1 |
+| 3 | U1 | The page opens on the new run, and the sidebar lists saved runs | saved-runs-U1 | https://github.com/alvionlabs/openaflow/pull/314 | done | M1, K1 |
+| 3 | R1 | Rename a run | saved-runs-R1 | https://github.com/alvionlabs/openaflow/pull/314 | done | M1, K1 |
 
 ## Gate after wave 1 (orchestrator)
 
@@ -38,7 +36,7 @@ export type SavedRun = {
   nameFrom?: 'text' | 'claude' | 'user'
   startedAt: number
   ref?: string                  // the plan slug, or the one-off run's `task-<slug>` / `fix-<slug>`
-  sessions: string[]            // session markers, oldest first
+  sessions: string[]            // session markers, in the order they joined the run
   was?: string[]                // ids of runs that were folded into this one
 }
 // BoardRepo: saved?: SavedRun[]        missing: none, or the server has no store
@@ -74,7 +72,7 @@ The rest of this item is the SQLite provider:
 - **Who writes:** only a server with a terminal channel, as with `sessions.json`. Any other server opens the file read-only, never creates it, and reads it again at each Board.
 - **Text leaves no trace:** `secure_delete` is on and the journal mode is `DELETE`, so a replaced name isn't left in the file or beside it.
 - **Each change** is one transaction: all of it or nothing.
-- **Damaged** (not a database, or its check fails): close it, rename it to `runs.db.damaged-<time>`, and start a new one. `runStore` is `replaced`, with the kept file's name, until the app restarts.
+- **Damaged** (not a database, or its check fails): one server at a time handles it, and it checks the file again first, because another server may have replaced it. Close it, rename it to `runs.db.damaged-<time>`, and start a new one. `runStore` is `replaced`, with the kept file's name, until the app restarts.
 - **Can't be used, but not damaged** (locked, no permission, disk full, a newer schema version, or a Node with no `node:sqlite`): leave the file as it is. `runStore` is `unavailable`. The server starts, sessions start, and the runs list works as today. A write that fails later does the same.
 - The store closes when the server stops, and when a start fails. Windows can't delete or rename an open file.
 
@@ -220,6 +218,17 @@ The rest of this item is the SQLite provider:
 - **One-way door:** none
 - **Model:** sonnet
 
+## Notes from M1 for wave 3
+
+- **"No plan" no longer means the repo's page.** Use `isRepoRow(run)`, or compare `id` too. These places still read it the old way: `selection.ts` 90, 95, 96 (`key.id` must match `run.id` or `run.was`); `list/sidebar-view.ts` 81, 83; `RunsScreen.tsx` 139; `terminal/terminal-tab.ts` 102 (it rebuilds the hash without `id`); `sessions/new-session-flow.ts` 311 (`cannotStart` takes the first row, which can now be a saved run: pick the repo's row).
+- **Sessions:** replace `rowSessions(repo, run.plan, now)` with `runSessions` or `terminalSession` in `RunsScreen.tsx` and `flow/NextStepCard.tsx`. `terminalSession` is for the Terminal tab only, never for state. `sidebar-view.ts` still has its own copy of `sessionState`: re-export the model's.
+- **From K1:** with a store that fails, New session answers `200` with no `run`. `rename(id, name)` answers `false` for an unknown run, and rejects when the store can't write, also on a read-only server: map that to `409 no run store`. It doesn't trim or check the name. The keeper is `runs` in `start-server.ts`.
+- **Other exports of `@openaflow/model`:** `savedRun(repo, run)`, `sessionState`, `sessionName`, `RouteKey.id`, and `hashFor` with an `id`. From `plan-view.ts`: `RunHeader.quiet` and `RunHeader.rename`.
+
+## Waves 2 and 3 merge together
+
+Wave 2 is combined on `saved-runs-w2`, and it is **not** merged into `real-runs`. Lint, typecheck, build, and unit tests pass there, but 8 real Electron tests fail: 7 wait for the page of a run with no plan (`real-terminal-tab`, `real-resume`), and `real-session` still expects an empty run store. The human's rule is that a wave merges only when all checks pass on this machine. So U1 and R1 branch off `saved-runs-w2`, and both waves go into `real-runs` in one PR when everything passes.
+
 ## Notes for the orchestrator
 
 - **No look slice (`L1`):** the plan adds no color, font, or control, and `DESIGN.md` and `contrast.test.ts` already hold them.
@@ -227,3 +236,19 @@ The rest of this item is the SQLite provider:
 - **Not in this sprint:** steps and the flow of a run with no plan, a truer state for a talk (`run-steps`); the end, the Archive, and the quit box's names (`run-end`). Dismiss and Forget stay until then.
 - **After wave 3,** run all of `pnpm test:electron` on Linux, and `real-session` on the packaged app.
 - **Docs at the sprint's end:** `server.md`, `hosted-sessions.md` ("no typed text in the store" is no longer true for the name), `runs-and-pipeline.md`, `run-model.md`, `toasts.md`, `features.md`, and `codebase-structure.md` ("No database", the `runs/` folder, and the Node version).
+
+## Sprint summary
+
+- **Synced with merge-target:** up to date. Wave 1 went to `main` as its own PR, and the plan branch was synced with it.
+- **Slices shipped:** S1, M1, K1, U1, R1
+- **Queue entries:** resolved 2 (how Windows is proved, and a name left after a crash), deferred 10: seven sets of defaults or product choices for the human, one for sprint `run-end` (a reused task name), and two known gaps (two servers that save at once; a store damaged while a server runs)
+- **Slice log:**
+  - S1: top · not checked macOS · test-first partly, some by red check · runtime Node 22.12 to 26.15, Electron, the packaged app · 5 NOTEs · time lost: no PowerShell on this machine
+  - M1: top · not checked saved runs from a real store, then checked in the wave · test-first yes · runtime the built server with a proxy · 2 NOTEs · time lost: 2 min on the config file's shape (now in the smoke recipe)
+  - K1: top · not checked Windows · test-first no, each behavior by red check · runtime the server over HTTP · 3 NOTEs · time lost none
+  - U1: top · not checked Windows · test-first yes, but for the restart test · runtime the real app on a hidden screen · 4 NOTEs · time lost none
+  - R1: sonnet · not checked the real app, then checked in the wave · test-first yes · runtime the built app in a browser · 2 NOTEs · time lost: 10 min on demo data, headless hover, and a flaky test
+  - Review of PR #311: two rounds, two `FIX`, both fixed
+  - Wave fix `w2-fix`: top · a server could lose a save when another one moved a damaged file · proved by a repro
+- **Merged together:** waves 2 and 3, because the real app's tests failed on wave 2 alone. In a later sprint, put a change of what the page gets and the page itself in one wave.
+- **Agent context at hand-back:** about 2.1 million tokens over the planner, five engineers, the fix passes, and the reviewer — *each agent's final context size, not tokens billed*

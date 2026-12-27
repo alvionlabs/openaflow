@@ -13,6 +13,7 @@ One line per issue file in this folder.
 - [desktop-log-says-press-ctrl-c](desktop-log-says-press-ctrl-c.md) — The desktop log tells you to press Ctrl+C · Applies to: —
 - [drive-letter-case](drive-letter-case.md) — A drive letter's case splits one repo in a case-sensitive folder · Applies to: —
 - [fix-run-cannot-show-its-blocked](fix-run-cannot-show-its-blocked.md) — A fix run can't show its own BLOCKED · Applies to: —
+- [headless-chrome-has-no-hover](headless-chrome-has-no-hover.md) — Headless Chrome shows hover-only controls all the time · Applies to: —
 - [leftover-run-cannot-be-removed](leftover-run-cannot-be-removed.md) — A leftover fix run can't be removed in the app · Applies to: —
 - [question-in-other-words-reads-calm](question-in-other-words-reads-calm.md) — A question in other words doesn't stop a run · Applies to: —
 - [question-on-archived-plan-shows-nowhere](question-on-archived-plan-shows-nowhere.md) — A question on an archived plan shows on no board · Applies to: —

@@ -33,7 +33,7 @@ stateDiagram-v2
 ## Why it's this way
 
 - **A real `parentPort` turns the channel on:** the env alone would turn it on in a process that main never answers.
-- **No typed text in the store, log, or Board:** only the start itself carries it.
+- **No typed text in `sessions.json` or a log:** only the start itself carries it. Since 2026-12-27, the first line of your text is the run's first name, in the run store and on the Board, until Claude's title replaces it ([saved-runs.md](saved-runs.md)).
 - **Screens on disk, owner-only:** a Resume or restart needs something to show. Never on the Board or in a log; read with the token. Turned down: keeping no screen.
 - **The record keeps its stop command** ([settings.md](settings.md)): a sweep after a crash must use the stop its start used. Turned down: the current setting.
 - **A timeout keeps the record `starting`** ([decision](../decisions.md#2026-11-19--a-start-or-resume-that-times-out-keeps-the-record-starting-agent-default--override-anytime)). Turned down: dropping it.
@@ -77,3 +77,4 @@ stateDiagram-v2
 - 2026-11-15 · terminal-tab S1 · added: the session store, the terminal channel, the reconcile, the New session and Dismiss routes, `hosted` on the Board, the watch on hook files, and the two action log kinds.
 - 2026-12-26 · run-from-board · a session's turn and named plans decide which runs show and their state; Resume keeps the plans · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: a session starts from the New session page, no longer from a dialog or the Next step card. The routes didn't change.
+- 2026-12-27 · real-runs, sprint saved-runs · changed: a Start also saves a run, and New session answers its id. Resume moves the run to the new session · [saved-runs.md](saved-runs.md)
