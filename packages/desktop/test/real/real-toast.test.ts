@@ -278,6 +278,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       // A dev run never touches a real install's shortcut, which holds its activator.
       expect(stamp(INSTALLED_LNK)).toBe(installedBefore)
     } finally {
+      // A hung probe leaves its click waiting in Windows, also with the click client gone. When the probe ends, Windows
+      // starts the exe that the key names for that click, a stray Electron. So a key that the run made goes first.
+      if (clsidUsed !== undefined && !keysBefore.has(clsidUsed)) spawnSync('reg', ['delete', clsidKey(clsidUsed), '/f'], { windowsHide: true, timeout: COMMAND_MS })
       // A probe that still runs could write its own shortcut over the old one, so each must be gone first.
       for (const p of started) {
         if (!isGone(p)) p.kill()
