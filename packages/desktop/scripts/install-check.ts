@@ -9,6 +9,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { CHANNELS, configPath, processAlive } from '@openaflow/server/link'
 import { EXE_NAME, UPDATER_CACHE_DIR } from './build-config.ts'
+import { execValue } from '../src/app/desktop-file.ts'
 import { APP_ID, APP_NAME, IDENTITIES } from '../src/app/shell-config.ts'
 
 const OWNER_FILE = 'auto-continue-owner.json'
@@ -375,6 +376,7 @@ const LINUX_PATH = '/usr/local/bin:/usr/bin:/bin'
 const END_MS = 20_000
 const KILL_MS = 5_000
 const UNPACK_MS = 120_000
+const ENTRY_MS = 10_000
 /** What the release check's temp root is named: openaflow-release-check-*. */
 export const APPIMAGE_ROOT_PREFIX = 'openaflow-release-check-'
 
@@ -431,6 +433,30 @@ export function checkReleaseFolders(configHome: string): void {
   const others = names.filter((name) => !own.includes(name))
   if (missing.length > 0 || others.length > 0) {
     throw new Error(`the app opened another version's folders: ${[...missing.map((name) => `${name} is missing`), ...others.map((name) => `${name} is there`)].join(', ')}`)
+  }
+}
+
+/**
+ * Waits until the started AppImage has its entry in the app menu, in the temp data home: `Exec=` names this file, and
+ * the `Icon=` file is there. Throws after `ms`, with what it last saw.
+ */
+export async function checkAppEntry(file: string, place: ProofPlace, ms = ENTRY_MS): Promise<void> {
+  const entry = join(place.env.XDG_DATA_HOME!, 'applications', `${IDENTITIES.release.fileName}.desktop`)
+  const program = execValue(realpathSync.native(file), [])
+  const problem = (): string | undefined => {
+    if (!existsSync(entry)) return `the app added no ${entry}`
+    const lines = readFileSync(entry, 'utf8').split('\n')
+    const value = (key: string) => lines.find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1)
+    if (!value('Exec')?.endsWith(program)) return `Exec= is ${value('Exec')}, not ${program}`
+    const icon = value('Icon')
+    return icon !== undefined && existsSync(icon) ? undefined : `no icon at ${icon}`
+  }
+  const end = Date.now() + ms
+  for (;;) {
+    const found = problem()
+    if (found === undefined) return
+    if (Date.now() >= end) throw new Error(found)
+    await sleep(100)
   }
 }
 

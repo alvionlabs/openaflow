@@ -17,6 +17,7 @@ import { createServerHost, type ServerHost } from '../server/server-host.ts'
 import { serverEntry, serverEnv } from '../server/server-launch.ts'
 import { createSessionEnder, realEnderOs } from '../terminal/session-ender.ts'
 import { createSessionRoster } from '../terminal/session-roster.ts'
+import { startAppEntry } from './app-entry-main.ts'
 import { createShellBus, type ShellBus } from './shell-bus.ts'
 import { startTerminalLink } from '../terminal/terminal-port-main.ts'
 import { startTerminalRelay } from '../terminal/terminal-relay.ts'
@@ -193,6 +194,8 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
     startNotifier(ctx)
     updater = startUpdater(ctx)
     host.start()
+    // Last, so it holds nothing up. A --hidden start does it too.
+    startAppEntry(ctx)
   })
   return ctx
 }
