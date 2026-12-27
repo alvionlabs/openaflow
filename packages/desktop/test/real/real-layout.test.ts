@@ -122,6 +122,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
   beforeAll(async () => {
     w = makeLayoutWorld()
     h = await launchLife(w)
+    // The window is on the developer's desktop. When it shows under the real pointer, or something covers it there,
+    // Windows sends it a move or a leave, and the hover that a test set is lost. Playwright's own mouse still works.
+    await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setIgnoreMouseEvents(true))
     await lifeUntil('the runs', async () => (await side().locator('[data-slot="repo-group"]').count()) === OTHERS.length + 1, 60_000, w)
   }, LAUNCH_MS + 90_000)
 
