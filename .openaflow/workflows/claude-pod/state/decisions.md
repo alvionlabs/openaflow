@@ -1093,3 +1093,13 @@ Options not chosen:
 - **Read both folders:** there are two queues, and each pod misses the other's decisions.
 - **A copy:** the two folders drift apart.
 Consequences: `/pod:` in a normal terminal no longer works for this repo, because the installed pod knows only `pod-docs/` and would create it again. The human accepts this. The app still supports other repos that have `pod-docs/`. A later task drops that support ([drop-pod-docs-support](ideas/drop-pod-docs-support.md)).
+
+## 2026-12-26 — The sidebar groups runs by repo, and new work starts on its own page (human)
+Context: issue [#290](https://github.com/alvionlabs/openaflow/issues/290). The options are drawn in [sidebar-and-start-choices.html](design-drafts/sidebar-and-start-choices.html).
+Decision:
+- **Order:** runs are grouped by repo, newest first inside a repo. The repos keep a fixed order, so the **+** on each repo stays in place. A folded repo shows an orange dot when one of its runs needs the user. This replaces "newest run on top" across all repos (PR #108).
+- **A run in the sidebar (1 d):** a sign and the full name, on as many lines as it needs. No status word. Each status has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs the user, a red dot with an exclamation mark is blocked, a green check is finished, and a hollow gray circle is idle. The name of a run that needs the user is bold. Hover shows the status in words, and screen readers read it. With reduced motion, the ring stands still.
+- **Where new work starts (2 b):** its own page in the main column, from **New session** at the top of the sidebar or from a repo's **+**. It can become the chat page later ([#291](https://github.com/alvionlabs/openaflow/issues/291)).
+- **The kind of work (3 a):** small buttons under the text field, with one line of help for the picked one. **Just talk** is the new name of Plain session.
+Options not chosen: 1 a, one line with the status word (it cuts long names); 1 b, two lines per run; 1 c, a box around each repo; 2 a, a better dialog (chat would replace it soon); 3 b, a list with help for each choice (twice as high).
+Consequences: `DESIGN.md` says that a status is a dot and a word. That stays true for the run header and the cards, and changes for the sidebar.
