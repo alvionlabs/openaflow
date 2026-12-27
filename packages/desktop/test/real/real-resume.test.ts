@@ -62,10 +62,11 @@ async function workflowDir(h: Harness): Promise<string> {
 const screen = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-slot="term"]:not([data-saved]) .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 
-/** The repo's page with its Terminal tab open. A restart is a new origin, so the stored open tab is gone. */
-async function openTerminalTab(h: Harness, w: LifeWorld, repoId: string): Promise<void> {
+/** The page of the repo's one run, which has no plan yet, with its Terminal tab open. A restart is a new origin, so the stored open tab is gone. */
+async function openTerminalTab(h: Harness, w: LifeWorld): Promise<void> {
   await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
-  await h.page.evaluate((id) => (location.hash = `#/${id}`), repoId)
+  const repo = (await lifeRepo(h, w))!
+  await h.page.evaluate((hash) => (location.hash = hash), `#/${repo.id}/run/${repo.saved![0]!.id}`)
   await lifeUntil('the Terminal tab', async () => (await terminalTab(h.page).count()) === 1, 30_000, w)
   if ((await terminalTab(h.page).getAttribute('aria-selected')) !== 'true') await terminalTab(h.page).click()
   await lifeUntil('the Terminal tab, open', async () => (await terminalTab(h.page).getAttribute('aria-selected')) === 'true', 15_000, w)
@@ -169,7 +170,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         })()
         writeLifeTranscript(w, repo.path, sessionId)
         await lifeUntil('resume ok on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'ok', 30_000, w)
-        await openTerminalTab(h, w, repo.id)
+        await openTerminalTab(h, w)
 
         const bar = h.page.locator('[data-slot="stop-bar"]')
         await lifeUntil('the stop bar with Resume', async () => (await bar.getByRole('button', { name: 'Resume' }).count()) === 1, 30_000, w)
@@ -200,7 +201,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         // No transcript: the Board reads no conversation, and the route says so.
         await lifeUntil('no conversation on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'no conversation', 15_000, w)
         expect(await postAction(h, 'resume-session', { repoId, marker })).toEqual({ status: 409, body: { error: "can't resume: no conversation" } })
-        await openTerminalTab(h, w, repoId)
+        await openTerminalTab(h, w)
         const bar = h.page.locator('[data-slot="stop-bar"]')
         await lifeUntil("Can't resume on the stop bar", async () => (await bar.locator('[data-slot="status"]').innerText()) === "Can't resume", 15_000, w)
         expect(await bar.innerText()).toContain('The session file is gone.')

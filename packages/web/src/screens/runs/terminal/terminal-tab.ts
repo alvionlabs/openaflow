@@ -2,8 +2,8 @@
 // shown session: the live terminal, or the stop bar over the faded last screen. Also the browser build's note in
 // place of the tab. Pure; TerminalTab.tsx and TerminalView.tsx are the glue.
 
-import { sessionDot, sessionView, sessionWord, type HostedSession, type SessionDot, type SessionResume } from '@openaflow/model'
-import { hashFor, parseHash } from '../../../selection.ts'
+import { sessionDot, sessionView, sessionWord, type HostedSession, type RunSummary, type SessionDot, type SessionResume } from '@openaflow/model'
+import { hashFor, namesRun, parseHash } from '../../../selection.ts'
 import type { TerminalHandlers } from '../../../terminal-link.ts'
 import { DESKTOP_TERMINAL } from '../flow/next-step.ts'
 import type { ITerminalOptions } from '@xterm/xterm'
@@ -94,16 +94,16 @@ export function browserView(s: HostedSession, now: number): BrowserView {
 export type FocusMove = 'take' | 'drop' | 'wait'
 
 /**
- * The run a focus request is for, as the screen's run key (`hashFor` of the run): the run the page's hash names, since
+ * The run a focus request is for, as its hash (`hashFor`): the run the page's hash names, since
  * a started New session moves the page in the same tick, before the screen shows it; else (no hash, or junk) the shown run.
  */
 export function focusRun(hash: string, shown: string): string {
   const route = parseHash(hash)
-  return route === undefined ? shown : hashFor({ repoId: route.repoId, plan: route.plan, fix: undefined })
+  return route === undefined ? shown : hashFor({ repoId: route.repoId, plan: route.plan, id: route.id })
 }
 
-/** A request is dropped once another run shows: it never takes focus on a run it wasn't made for. */
-export const keepFocusAsk = (ask: string | undefined, shown: string): boolean => ask === undefined || ask === shown
+/** Whether a focus request is for the run that shows. A run keeps it when it gets a plan. On any other run it is dropped, so it never takes focus there. */
+export const asksFocusOn = (ask: string | undefined, shown: RunSummary | undefined): boolean => ask !== undefined && namesRun(parseHash(ask), shown)
 
 export function focusMove(v: { attached: boolean; ended: boolean; lost: boolean }): FocusMove {
   if (v.ended || v.lost) return 'drop'

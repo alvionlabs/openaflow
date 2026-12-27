@@ -1,7 +1,7 @@
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { HostedSession } from '@openaflow/model'
+import type { HostedSession, SavedRun } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
@@ -319,7 +319,10 @@ async function windowsShimsCheck(h: Harness, w: World): Promise<void> {
   for (const marker of [npmMarker, cmdMarker]) await until(`${marker} ended`, async () => (await hosted(h, w, marker))?.state === 'ended', 15_000, h, w)
 }
 
-/** The app made its run store, and left it whole and closed: it opens here, with its tables and no journal beside it. */
+/**
+ * The app made its run store, and left it whole and closed: it opens here, with no journal beside it. It holds the run of
+ * plan `alpha`, which the first start took over, and the run of the new session, folded into it once the session joined.
+ */
 function runStoreCheck(w: World): void {
   const file = join(w.cfg, 'runs.db')
   expect(existsSync(file), readText(join(w.dir, 'shell', 'desktop.log')).slice(-6_000)).toBe(true)
@@ -327,9 +330,83 @@ function runStoreCheck(w: World): void {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     expect(db.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
-    expect(db.prepare('SELECT id FROM runs').all()).toEqual([])
+    expect(db.prepare('SELECT ref, name, name_from, from_start FROM runs WHERE folded_into IS NULL').all()).toEqual([{ ref: 'alpha', name: null, name_from: null, from_start: 0 }])
+    expect(db.prepare('SELECT ref, from_start FROM runs WHERE folded_into = (SELECT id FROM runs WHERE ref = ?)').all('alpha')).toEqual([{ ref: null, from_start: 1 }])
   } finally {
     db.close()
+  }
+}
+
+/** The runs in the sidebar, from top to bottom: each link's name, without its status, and its hash. */
+const sidebarRuns = (h: Harness) =>
+  h.page.getByRole('list', { name: 'Runs in alpha-repo' }).getByRole('link').evaluateAll((links) => links.map((a) => [(a.getAttribute('aria-label') ?? '').replace(/, [^,]*$/, ''), a.getAttribute('href')]))
+const heading = (h: Harness) => h.page.locator('main h1').innerText()
+const inTerminal = (h: Harness) => h.page.evaluate(() => document.activeElement?.matches('[data-slot="term"]:not([data-faded]) textarea.xterm-helper-textarea') === true)
+const drawn = (h: Harness) => h.page.evaluate(() => [...document.querySelectorAll('[data-slot="term"] .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
+
+/** Start on the New session page, as a user does. Answers the run that the page opened. */
+async function startOnPage(h: Harness, w: World, kind: string, text: string): Promise<{ run: SavedRun; repoId: string }> {
+  await until('the repo on the Board', async () => (await repoOf(h, w)) !== undefined, 60_000, h, w)
+  const repoId = (await repoOf(h, w))!.id
+  await h.page.evaluate((hash) => (location.hash = hash), `#new/${repoId}`)
+  const form = h.page.locator('main form')
+  await form.getByRole('radio', { name: kind }).click()
+  await form.getByRole('textbox').fill(text)
+  await form.getByRole('button', { name: 'Start' }).click()
+  await until(`the page of the run "${text}"`, async () => (await heading(h)) === text, 30_000, h, w)
+  const run = (await repoOf(h, w))!.saved!.find((r) => r.name === text)!
+  expect(await h.page.evaluate(() => location.hash)).toBe(`#/${repoId}/run/${run.id}`)
+  await until('focus in the terminal', () => inTerminal(h), 30_000, h, w)
+  return { run, repoId }
+}
+
+/** A run opens at once by its name. It keeps its place when it gets a plan, and both runs are there after a restart. */
+async function restartCheck(w: World): Promise<void> {
+  const talk = 'why is the build slow'
+  let runs: string[][] = []
+  await withApp(w, async (h) => {
+    const { run, repoId } = await startOnPage(h, w, 'Task', TEXT)
+    openGate(w)
+    const marker = run.sessions[0]!
+    await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
+    await h.page.keyboard.type('before')
+    await h.page.keyboard.press('Enter')
+    await until('the answer', async () => (await drawn(h)).includes('got:before'), 15_000, h, w)
+
+    // Its session dispatches plan alpha: the hash follows, and the same terminal keeps the focus and the keys.
+    await h.page.evaluate(() => document.querySelector('[data-slot="term"]')!.setAttribute('data-same', ''))
+    joinToRun(w, (await hosted(h, w, marker))!.sessionId)
+    await until('the hash of plan alpha', async () => (await h.page.evaluate(() => location.hash)) === `#/${repoId}/alpha`, 30_000, h, w)
+    expect(await h.page.getByRole('region', { name: 'Run flow' }).or(h.page.getByLabel('Run flow')).count()).toBeGreaterThan(0)
+    expect([await heading(h), await inTerminal(h), await h.page.locator('[data-slot="term"][data-same]').count()]).toEqual([TEXT, true, 1])
+    await h.page.keyboard.type('after')
+    await h.page.keyboard.press('Enter')
+    await until('the answer after the plan', async () => (await drawn(h)).includes('got:after'), 15_000, h, w)
+
+    const second = await startOnPage(h, w, 'Just talk', talk)
+    runs = [[talk, `#/${repoId}/run/${second.run.id}`], [TEXT, `#/${repoId}/alpha`]]
+    await until('both runs in the sidebar', async () => JSON.stringify(await sidebarRuns(h)) === JSON.stringify(runs), 15_000, h, w)
+  })
+  await withApp(w, async (h) => {
+    await until('both runs after the restart', async () => JSON.stringify(await sidebarRuns(h)) === JSON.stringify(runs), 60_000, h, w)
+    await h.page.getByRole('link', { name: talk }).click()
+    await until('the page of the run', async () => (await heading(h)) === talk, 15_000, h, w)
+    expect(await h.page.evaluate(() => location.hash)).toBe(runs[0]![1])
+    // Its last session is there to resume or dismiss. Dismiss ends the run, and the page of its repo shows, with the focus.
+    if ((await h.page.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')) !== 'true') await h.page.getByRole('tab', { name: 'Terminal' }).click()
+    await h.page.locator('[data-slot="stop-bar"]').getByRole('button', { name: 'Dismiss' }).click()
+    await until('the page of the repo', async () => (await heading(h)) === 'alpha-repo', 15_000, h, w)
+    await until('focus on the title', () => h.page.evaluate(() => document.activeElement?.matches('main h1') === true), 5_000, h, w)
+    expect(await sidebarRuns(h)).toEqual([runs[1]])
+  })
+}
+
+async function withApp(w: World, run: (h: Harness) => Promise<void>): Promise<void> {
+  const h = await launch(w)
+  try {
+    await run(h)
+  } finally {
+    await h.close()
   }
 }
 
@@ -435,6 +512,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         await second.close()
       }
       expect(starts(w).every((s) => !stillRuns(s))).toBe(true)
+    } finally {
+      endFakes(w)
+      await removeWithRetry(w.dir)
+    }
+  }, RESTART_MS)
+
+  test.runIf(!PACKAGED)('a started run survives a restart', async () => {
+    const w = makeWorld()
+    try {
+      await restartCheck(w)
     } finally {
       endFakes(w)
       await removeWithRetry(w.dir)
