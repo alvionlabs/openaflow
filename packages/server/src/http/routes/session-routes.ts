@@ -22,6 +22,7 @@ import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
 import { hostedSession, PAST_SESSIONS_MAX, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
+import type { RunKeeper } from '../../runs/run-keeper.ts'
 import type { SettingsStore } from '../../settings/settings-store.ts'
 import { NoAnswer, type TerminalChannel } from '../../sessions/terminal-channel.ts'
 import type { WorkflowResolver } from '../../repos/workflow-resolver.ts'
@@ -33,6 +34,8 @@ export type SessionRouteDeps = {
   rebuild(): Promise<void>
   log: { append(entry: NewActionEntry): Promise<boolean> }
   store: SessionStore
+  /** Saves each new session's run. The session store tells it of a failed start and a Resume. Left out: no run is saved. */
+  runs?: Pick<RunKeeper, 'started'>
   /** The channel to the desktop's main process. None (dev, `pnpm start`): `409 no terminal host`. */
   terminals: Pick<TerminalChannel, 'start' | 'dispose'> | undefined
   /** The found `claude`'s absolute path, read at each start. */
@@ -232,13 +235,16 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       ...(cmd.typeYourself ? { typeYourself: true as const } : {}),
       ...used(start.scrollback, w),
     }
+    // Asked for before the record is there, so no Board shows the session without its run.
+    const saving = deps.runs?.started({ marker, repoPath: repo.path, skill, text: b.text, startedAt: record.startedAt })
     await deps.store.add(record)
+    const savedRun = await saving
     const base = { action: 'new-session', repoId: repo.id, repo: repo.name, target: targetOf(skill, marker) } as const
     const failure = await startSession(terminals, marker, run, { cols, rows }, w, start.scrollback)
     const logged = await settle(() => deps.log.append(failure ? { ...base, result: 'failed', message: failure.message } : { ...base, result: 'started' }))
     await settle(deps.rebuild)
     if (failure) return c.json({ error: failure.error }, failure.status)
-    return c.json({ outcome: 'started', marker, logged: logged === true, ...(typeYourself ? { typeYourself } : {}) } satisfies NewSessionResult)
+    return c.json({ outcome: 'started', marker, logged: logged === true, ...(typeYourself ? { typeYourself } : {}), ...(savedRun === undefined ? {} : { run: savedRun }) } satisfies NewSessionResult)
   })
 
   app.post('/dismiss-session', async (c) => {

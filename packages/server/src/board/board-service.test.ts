@@ -14,6 +14,9 @@ import { createGhReader, PR_CACHE_MS, type GhExec, type GhReader, type GhStatus,
 import { createBranchReader } from '../repos/local-branches.ts'
 import { normalizeRepoPath, repoId } from '../repos/repo-paths.ts'
 import { blocksSideload } from '../settings/managed-settings.ts'
+import { createRunKeeper } from '../runs/run-keeper.ts'
+import { openRunStore } from '../runs/run-store.ts'
+import { createTitleReader } from '../sessions/session-title.ts'
 import { createHookReader, createSessionStore, type StoredSession } from '../sessions/session-store.ts'
 import { projectDirName } from '../sessions/session-paths.ts'
 import { boardSignature, createBoardWatcher } from './watcher.ts'
@@ -516,6 +519,105 @@ describe('board service', () => {
     expect(await runs()).toEqual(['sparring-ladder'])
     await store.remove(id(2))
     expect(await runs()).toEqual([undefined])
+  })
+
+  describe('saved runs', () => {
+    const id = (n: number) => `${n}${'1'.repeat(7)}-1111-4111-8111-111111111111`
+    const conversation = (n: number) => `${n}${'a'.repeat(7)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
+    /** The files that the version before leaves: sessions and hook lines in every kind of repo, and no saved runs. */
+    async function oldFiles() {
+      const [a, b, gone] = [smallRepo('a'), join(root, 'repos', 'b'), join(root, 'repos', 'gone')]
+      await mkdir(b)
+      await register(a, b, gone)
+      await claim(3100, a, 'task-quick')
+      const configDir = dirname(configFile)
+      await mkdir(join(configDir, 'hooks'), { recursive: true })
+      const rec = (n: number, repo: string, state: StoredSession['state']): StoredSession => ({
+        marker: id(n),
+        repoPath: normalizeRepoPath(repo, platform),
+        sessionId: conversation(n),
+        skill: n === 2 ? 'plain' : 'plan',
+        startedAt: NOW - 10_000 + n,
+        state,
+      })
+      const records = [rec(1, a, 'ended'), rec(2, a, 'live'), rec(3, a, 'ended'), rec(4, b, 'live'), rec(5, b, 'live'), rec(6, b, 'ended'), rec(7, gone, 'ended')]
+      await writeFile(join(configDir, 'sessions.json'), JSON.stringify({ v: 1, sessions: records }))
+      const rows = [
+        { hook_event_name: 'SessionStart', session_id: conversation(1), source: 'startup' },
+        { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: '/pod:autopilot sparring-ladder' },
+        { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: '/pod:code task-quick' },
+      ]
+      await writeFile(join(configDir, 'hooks', `${id(1)}.jsonl`), rows.map((payload, i) => JSON.stringify({ v: 1, at: NOW - 5000 + i, payload })).join('\n') + '\n')
+      const store = createSessionStore({ file: join(configDir, 'sessions.json'), writable: true, now: () => NOW, log: () => {} })
+      const hosted = { list: store.list, hooks: createHookReader(join(configDir, 'hooks')) }
+      const openKeeper = async () =>
+        createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader() })
+      return { store, hosted, openKeeper, rec, a }
+    }
+    /** The runs of today's list in the repo, and the session that the repo's page shows. */
+    const shownOn = (r: model.BoardRepo) => ({
+      refs: model.listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).flatMap((x) => x.plan ?? []).sort(),
+      page: model.shownSession(model.rowSessions(r, undefined, NOW))?.marker,
+    })
+
+    test('the first start with saved runs', async () => {
+      const { store, hosted, openKeeper, rec, a } = await oldFiles()
+      const today = await createBoardService({ ...deps(), hosted }).build()
+      expect(today.repos.map(shownOn)).toEqual([
+        { refs: ['sparring-ladder', 'task-quick'], page: id(2) },
+        { refs: [], page: id(5) },
+        { refs: [], page: id(7) },
+      ])
+
+      // A config file that can't be read at that moment: no repo is on the Board, and the first start isn't over.
+      const config = await readFile(configFile, 'utf8')
+      await rm(join(portsDir, '3100'))
+      await writeFile(configFile, '{ half')
+      let keeper = await openKeeper()
+      const half = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
+      expect([half.configError, half.repos]).toEqual(['config unreadable', []])
+      await writeFile(configFile, config)
+      await claim(3100, a, 'task-quick')
+
+      const board = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
+      // Nothing that showed is gone, and each run and session that showed has a record. Session 3 and 6 didn't.
+      expect(board.repos.map(({ saved: _, ...r }) => r)).toEqual(today.repos)
+      const saved = (b: Board) => b.repos.map((r) => (r.saved ?? []).map((s) => [s.ref ?? s.kind, s.sessions]))
+      expect(saved(board)).toEqual([
+        [['talk', [id(2)]], ['sparring-ladder', [id(1)]], ['task-quick', [id(1)]]],
+        [['work', [id(4)]], ['work', [id(5)]]],
+        [['work', [id(7)]]],
+      ])
+      expect(board).not.toHaveProperty('runStore')
+      await keeper.close()
+
+      // A second start adds none, also not for a session that is new since then.
+      keeper = await openKeeper()
+      await store.add(rec(8, a, 'live'))
+      const again = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
+      expect(again.repos.map((r) => r.saved)).toEqual(board.repos.map((r) => r.saved))
+      await keeper.close()
+    })
+
+    test('a broken run store hides nothing', async () => {
+      const { hosted, openKeeper } = await oldFiles()
+      const today = await createBoardService({ ...deps(), hosted }).build()
+      const lines: string[] = []
+      const log = (l: string) => void lines.push(l)
+      const keeper = await openKeeper()
+      const service = createBoardService({ ...deps(), hosted, runs: keeper, log })
+      expect((await service.build()).repos[0]!.saved).toHaveLength(3)
+      // Every later call of the store fails.
+      await keeper.close()
+      expect(await service.build()).toEqual(today)
+      await service.build()
+      expect(lines).toHaveLength(1)
+      // Whatever goes wrong, and with a name in the error.
+      const runs = { sync: () => Promise.reject(new TypeError('my secret name')), status: () => ({ state: 'unavailable' as const }) }
+      expect(await createBoardService({ ...deps(), hosted, runs, log }).build()).toEqual({ ...today, runStore: { state: 'unavailable' } })
+      expect(lines).toHaveLength(2)
+      expect(lines.join('')).not.toContain('secret')
+    })
   })
 
   test('labels', async () => {

@@ -157,7 +157,18 @@ function fileStamp(file: string): string {
   }
 }
 
-export function createSessionStore(o: { file: string; writable: boolean; now: () => number; log: (line: string) => void }): SessionStore {
+/**
+ * Told of a change that the saved runs follow, before the listeners, whether a route or a late event of the host made it.
+ * Not called for a read-only store.
+ */
+export type SessionFollower = {
+  /** A session never started, and its record goes. */
+  startFailed(marker: string): void
+  /** `to` resumed `from`, and it did start. Also when that is known only late: after a `504`, or at the next reconcile. */
+  resumed(from: string, to: string): void
+}
+
+export function createSessionStore(o: { file: string; writable: boolean; now: () => number; log: (line: string) => void; follower?: SessionFollower }): SessionStore {
   let records = readStore(o.file, o.log)
   let readStamp = o.writable ? '' : fileStamp(o.file)
   const listeners = new Set<() => void>()
@@ -190,6 +201,12 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
     return save()
   }
 
+  /** `r` as it leaves `starting` because its program did start. */
+  const didStart = (r: StoredSession): StoredSession => {
+    if (o.writable && r.resumedFrom !== undefined) o.follower?.resumed(r.resumedFrom, r.marker)
+    return leftStarting(r)
+  }
+
   /** Changes one record when `when` holds for it; an unknown marker changes nothing. */
   const change = (marker: string, when: (r: StoredSession) => boolean, to: (r: StoredSession) => StoredSession | undefined): Promise<void> => {
     const i = records.findIndex((r) => r.marker === marker)
@@ -210,9 +227,12 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
       return records
     },
     add: (record) => commit([...records.filter((r) => r.marker !== record.marker), record]),
-    started: (marker, pid) => change(marker, (r) => r.state === 'starting', (r) => ({ ...leftStarting(r), state: 'live', pid })),
-    failed: (marker) => change(marker, (r) => r.state === 'starting', () => undefined),
-    exited: (marker, exitCode) => change(marker, isOpen, (r) => ({ ...leftStarting(r), state: 'ended', exitCode, endedAt: o.now() })),
+    started: (marker, pid) => change(marker, (r) => r.state === 'starting', (r) => ({ ...didStart(r), state: 'live', pid })),
+    failed: (marker) => change(marker, (r) => r.state === 'starting', () => {
+        if (o.writable) o.follower?.startFailed(marker)
+        return undefined
+      }),
+    exited: (marker, exitCode) => change(marker, isOpen, (r) => ({ ...didStart(r), state: 'ended', exitCode, endedAt: o.now() })),
     lost(ids) {
       const named = new Set(ids)
       if (!records.some((r) => named.has(r.marker) && isOpen(r))) return Promise.resolve()
@@ -227,7 +247,12 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
     settle(changes) {
       if (changes.size === 0) return Promise.resolve()
       // Each reconcile change moves its record to `live`, `ended`, or `stopped`: out of `starting`.
-      return commit(records.map((r) => (changes.has(r.marker) ? { ...leftStarting(r), ...changes.get(r.marker) } : r)))
+      return commit(
+        records.map((r) => {
+          const to = changes.get(r.marker)
+          return to ? { ...(to.state === 'live' || to.state === 'ended' ? didStart(r) : leftStarting(r)), ...to } : r
+        }),
+      )
     },
     saved: () => writes,
     onChange(fn) {

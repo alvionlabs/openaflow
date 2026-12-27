@@ -810,8 +810,15 @@ describe('hosted sessions', () => {
     const startMsg = main.sent.find((m) => m.op === 'start')!
     const args = (startMsg.spec as { args: string[] }).args
     expect(args.slice(-9)).toEqual(['--plugin-dir', hooksPlugin, '--add-dir', join(workflows, 'claude-pod'), '--disallowedTools', editDenyRule(join(workflows, 'claude-pod'), process.platform), '--plugin-dir', join(workflows, 'claude-pod'), '/pod:plan'])
-    main.answer({ op: 'started', req: startMsg.req, id: (startMsg.spec as { id: string }).id, pid: 4321 })
-    expect((await res).status).toBe(200)
+    const id = (startMsg.spec as { id: string }).id
+    main.answer({ op: 'started', req: startMsg.req, id, pid: 4321 })
+    const answer = await res
+    expect(answer.status).toBe(200)
+    // Its run is saved, and on the Board when the answer comes. The old session got one at the first start.
+    const { run } = JSON.parse(answer.text) as { run: string }
+    const saved = (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { saved?: { id: string; sessions: string[] }[] }[] }).repos[0]!.saved!
+    expect(saved.map((r) => r.sessions)).toEqual([[M], [id]])
+    expect(saved[1]!.id).toBe(run)
   })
 
   test('with no workflows dir: no Board workflow, and New session and setup answer workflow missing', async () => {
@@ -865,6 +872,7 @@ describe('hosted sessions', () => {
     const board = await send(started.port, '/api/board')
     expect(board.status).toBe(200)
     expect((JSON.parse(board.text) as { repos: { path: string }[] }).repos.map((r) => r.path)).toEqual([repo])
+    expect(JSON.parse(board.text)).toMatchObject({ runStore: { state: 'unavailable' } })
     expect(logs.filter((l) => l.includes('runs.db'))).toHaveLength(1)
   })
 })
