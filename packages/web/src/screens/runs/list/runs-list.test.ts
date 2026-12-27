@@ -100,6 +100,44 @@ describe('runs grouped by repo', () => {
   })
 })
 
+describe('saved runs in the sidebar', () => {
+  const talkId = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const planId = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const board = (nameFrom: 'text' | 'claude' | 'user' = 'text', name = 'why is the build slow') => {
+    const repo = repoOf('notes', { x: { at: NOW - 60 * MIN } })
+    const saved: BoardRepo['saved'] = [
+      { id: planId, kind: 'work', ref: 'x', name: 'Add tags', nameFrom: 'claude', startedAt: NOW - 90 * MIN, sessions: [] },
+      { id: talkId, kind: 'talk', name, nameFrom, startedAt: NOW - MIN, sessions: ['m'] },
+    ]
+    return boardOf([{ ...repo, saved, hosted: [...(repo.hosted ?? []), talk()] }])
+  }
+  const links = (dom: Dom) => side(dom).getAllByRole('link', { name: /, (running|idle)/ }).map((l) => [l.getAttribute('aria-label'), l.getAttribute('href')])
+
+  it("lists a run with no plan by its name, beside the plan runs, and the repo's page doesn't repeat its session", () => {
+    const dom = show(board(), (r) => r.id === talkId)
+    expect(links(dom)).toEqual([['why is the build slow, running', `#/notes/run/${talkId}`], ['Add tags, idle', '#/notes/x']])
+    expect(side(dom).getAllByRole('link', { current: true }).map((l) => l.getAttribute('href'))).toEqual([`#/notes/run/${talkId}`])
+    expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('why is the build slow')
+    dom.unmount()
+    // The page of the repo: its own row is the marked one, and it shows no session.
+    const page = show(board(), (r) => r.plan === undefined && r.id === undefined)
+    expect(side(page).getAllByRole('link', { current: true }).map((l) => l.getAttribute('href'))).toEqual(['#/notes'])
+    expect(within(page.getByRole('main')).queryByText('Just talk')).toBeNull()
+  })
+
+  it("marks a name from the user's text as temporary, until Claude's title or a rename replaces it", () => {
+    const temporary = (b: Board) => {
+      const dom = show(b, (r) => r.id === talkId)
+      const names = [...dom.container.querySelectorAll('nav [data-slot="run-name"][data-temporary]')].map((e) => e.textContent)
+      dom.unmount()
+      return names
+    }
+    expect(temporary(board('text'))).toEqual(['why is the build slow'])
+    expect(temporary(board('claude', 'Slow build'))).toEqual([])
+    expect(temporary(board('user', 'Build time'))).toEqual([])
+  })
+})
+
 describe('the sidebar on the page', () => {
   it('a run is a sign and its full name, and its link says the status that hover shows', () => {
     const long = `${'a'.repeat(80)} keep_the_ports off-the-server`
