@@ -2,8 +2,8 @@
 // pod-docs/feature-details/server.md, under "Config folder".
 
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { copyFile, mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises'
+import { basename, dirname, join, sep } from 'node:path'
 
 /** `copied`: done now. `none`: no old folder. `kept`: the new folder exists. `failed`: logged. `in-use`: a live server runs on the old folder. */
 export type MoveResult = 'copied' | 'none' | 'kept' | 'failed' | 'in-use'
@@ -15,8 +15,8 @@ export type MoveOptions = {
   /** The old folder, or undefined when there is none to copy from (a set `OPENAFLOW_CONFIG_DIR`). */
   from: string | undefined
   to: string
-  /** Whether a process runs. The server passes lifecycle's `processAlive`; settings/ doesn't import lifecycle/. */
-  alive: (pid: number) => boolean
+  /** The process ID of a live server that uses the folder. The server passes auto-continue/'s `folderUser`: settings/ imports neither it nor lifecycle/. */
+  inUseBy: (dir: string) => number | undefined
   log?: (line: string) => void
   error?: (line: string) => void
   /** Default: `fs.copyFile`. Tests pass one that fails. */
@@ -29,9 +29,8 @@ export type MoveOptions = {
   platform?: NodeJS.Platform
 }
 
-/** It names a live process of the old folder's server: a copy would make this server think another one owns auto-continue. */
-const OWNER_FILE = 'auto-continue-owner.json'
-const NOT_COPIED = new Set([OWNER_FILE])
+/** They name processes that use the old folder (owner-file.ts, folder-mark.ts): a copy would say that they use the new one. */
+const NOT_COPIED = new Set(['auto-continue-owner.json', 'servers'])
 /** A lock another program holds for a moment. Windows also says EPERM for a file open with no sharing. */
 const BUSY = new Set(['EBUSY', 'EPERM'])
 /** A copy takes seconds, so a part copy this old has no live owner. */
@@ -51,18 +50,6 @@ async function removeStaleParts(to: string): Promise<void> {
     const info = await stat(path).catch(() => undefined)
     if (info && Date.now() - info.mtimeMs > STALE_MS) await rm(path, { recursive: true, force: true }).catch(() => {})
   }
-}
-
-/** The live process the old folder's owner file names, if any. No file, a bad file, or a dead pid: none. */
-async function liveHolder(from: string, alive: (pid: number) => boolean): Promise<number | undefined> {
-  const text = await readFile(join(from, OWNER_FILE), 'utf8').catch(() => '')
-  let pid: unknown
-  try {
-    pid = (JSON.parse(text) as { pid?: unknown }).pid
-  } catch {
-    return undefined
-  }
-  return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 && alive(pid) ? pid : undefined
 }
 
 /**
@@ -92,7 +79,8 @@ async function filesUnder(dir: string, rel = ''): Promise<string[]> {
 
 /**
  * If `to` doesn't exist and `from` is a folder, copies `from` into `to` and leaves `from` as a backup.
- * - Needed: every top-level file but the owner file. A busy one is tried again; one that still fails fails the copy.
+ * - Not copied: the owner file and the servers' marks.
+ * - Needed: every other top-level file. A busy one is tried again; one that still fails fails the copy.
  * - Best effort: files in folders (`resume-logs/`). One that can't be read is skipped and logged.
  * - Not on Windows, each copy then gets its source's times. One that fails is logged, and the copy goes on.
  * Each call copies into its own `<to>.moving-<id>` and renames it into place, so `to` appears whole or not at all.
@@ -110,7 +98,7 @@ export async function moveOldConfig(o: MoveOptions): Promise<MoveResult> {
   if (await exists(to)) return 'kept'
   if (from === undefined || !(await isFolder(from))) return 'none'
   // A server still runs on the old folder (a start whose copy failed): a copy now would split its writes from ours.
-  const holder = await liveHolder(from, o.alive)
+  const holder = o.inUseBy(from)
   if (holder !== undefined) {
     log(`openaflow: the old config folder ${from} is in use by process ${holder}; this start uses it too, and a later start copies it`)
     return 'in-use'
@@ -121,10 +109,10 @@ export async function moveOldConfig(o: MoveOptions): Promise<MoveResult> {
   try {
     await mkdir(part, { recursive: true })
     for (const rel of await filesUnder(from)) {
+      if (NOT_COPIED.has(rel.split(sep)[0]!)) continue
       const src = join(from, rel)
       const dest = join(part, rel)
       const needed = dirname(rel) === '.'
-      if (needed && NOT_COPIED.has(rel)) continue
       if (!needed) await mkdir(dirname(dest), { recursive: true })
       let copied = false
       for (let tryNo = 1; ; tryNo++) {

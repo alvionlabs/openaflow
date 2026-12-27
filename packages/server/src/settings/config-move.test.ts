@@ -3,6 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, unlink, utimes, writeFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { folderUser } from '../auto-continue/folder-mark.ts'
 import { moveOldConfig } from './config-move.ts'
 
 /** A pid no process can have: the largest one `process.kill` takes. The pid of an ended child can be reused while the suite runs. */
@@ -14,8 +15,9 @@ let from: string
 let to: string
 let logs: string[]
 let errors: string[]
-/** `alive`: only this test's own process runs, so `DEAD_PID` reads as gone. */
-const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l), alive: (pid: number) => pid === process.pid })
+/** Only this test's own process runs, so `DEAD_PID` reads as gone. It started at 10,000. */
+const inUseBy = (dir: string) => folderUser(dir, { alive: (pid) => pid === process.pid, startTime: () => 10_000 })
+const io = () => ({ log: (l: string) => void logs.push(l), error: (l: string) => void errors.push(l), inUseBy })
 
 /** Every file under `dir`, as forward-slash paths relative to it, sorted. */
 const filesIn = async (dir: string): Promise<string[]> =>
@@ -33,7 +35,10 @@ const OLD_FILES: Record<string, string> = {
   'resume-logs/one.log': 'stderr one\n',
   'resume-logs/deep/two.log': 'stderr two\n',
   'auto-continue-owner.json': `{"pid":${DEAD_PID}}\n`,
+  // A server that crashed there left its mark.
+  [`servers/${DEAD_PID}-1-a`]: '',
 }
+const COPIED = Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json' && !n.startsWith('servers/')).sort()
 
 const writeOld = async () => {
   for (const [name, text] of Object.entries(OLD_FILES)) {
@@ -57,12 +62,11 @@ afterEach(async () => {
 })
 
 describe('moveOldConfig', () => {
-  test('copies every file but the owner file, and leaves the old folder as it was', async () => {
+  test('copies every file but the owner file and the marks, and leaves the old folder as it was', async () => {
     await writeOld()
     expect(await moveOldConfig({ from, to, ...io() })).toBe('copied')
-    const want = Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json').sort()
-    expect(await filesIn(to)).toEqual(want)
-    for (const name of want) expect(await readFile(join(to, name), 'utf8')).toBe(OLD_FILES[name])
+    expect(await filesIn(to)).toEqual(COPIED)
+    for (const name of COPIED) expect(await readFile(join(to, name), 'utf8')).toBe(OLD_FILES[name])
     expect(await filesIn(from)).toEqual(Object.keys(OLD_FILES).sort())
   })
 
@@ -104,19 +108,34 @@ describe('moveOldConfig', () => {
   })
 
   test('an old folder a live server holds is not copied: the start runs there, and one line says so', async () => {
-    await writeOld()
-    await writeFile(join(from, 'auto-continue-owner.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }))
-    expect(await moveOldConfig({ from, to, ...io() })).toBe('in-use')
-    expect(existsSync(to)).toBe(false)
-    expect(await readdir(root)).toEqual(['pod-board'])
-    expect(logs).toHaveLength(1)
-    expect(logs[0]).toContain(from)
-    expect(logs[0]).toContain(String(process.pid))
+    // An owner file is all that an older version leaves; one from before `startedAt` can't be told from a reused ID.
+    const uses: [string, string][] = [
+      ['auto-continue-owner.json', JSON.stringify({ pid: process.pid, startedAt: 10_001 })],
+      ['auto-continue-owner.json', JSON.stringify({ pid: process.pid })],
+      [`servers/${process.pid}-10001-b`, ''],
+    ]
+    for (const [name, text] of uses) {
+      logs = []
+      await rm(from, { recursive: true, force: true })
+      await writeOld()
+      await writeFile(join(from, name), text)
+      expect(await moveOldConfig({ from, to, ...io() }), name).toBe('in-use')
+      expect(existsSync(to)).toBe(false)
+      expect(await readdir(root)).toEqual(['pod-board'])
+      expect(logs).toHaveLength(1)
+      expect(logs[0]).toContain(from)
+      expect(logs[0]).toContain(String(process.pid))
+    }
+    // On a system that can't say when a process started, a live ID holds the folder.
+    expect(folderUser(from, { alive: () => true, startTime: () => undefined })).toBeDefined()
   })
 
-  test('an owner file with no usable pid does not hold the old folder', async () => {
+  test('a file with no usable pid, or with a reused one, does not hold the old folder', async () => {
     await writeOld()
     await writeFile(join(from, 'auto-continue-owner.json'), 'not json')
+    await writeFile(join(from, 'servers', 'notes.txt'), '')
+    // The process started long after this mark: its ID was another server's.
+    await writeFile(join(from, 'servers', `${process.pid}-1000-c`), '')
     expect(await moveOldConfig({ from, to, ...io() })).toBe('copied')
   })
 
@@ -185,7 +204,7 @@ describe('moveOldConfig', () => {
     const { fn, calls } = failing((s) => s === bad, 'EPERM')
     expect(await moveOldConfig({ from, to, copyFile: fn, retry: fast, ...io() })).toBe('copied')
     expect(calls.get(bad)).toBe(1)
-    const want = Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json' && n !== 'resume-logs/one.log').sort()
+    const want = COPIED.filter((n) => n !== 'resume-logs/one.log')
     expect(await filesIn(to)).toEqual(want)
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain(bad)
@@ -242,7 +261,7 @@ describe('moveOldConfig', () => {
     await writeOld()
     const { fn } = failingUtimes((p) => partFile(p, 'config.json') || partFile(p, 'two.log'), 'ENOTSUP')
     expect(await moveOldConfig({ from, to, utimes: fn, platform: 'darwin', ...io() })).toBe('copied')
-    expect(await filesIn(to)).toEqual(Object.keys(OLD_FILES).filter((n) => n !== 'auto-continue-owner.json').sort())
+    expect(await filesIn(to)).toEqual(COPIED)
     expect(errors).toHaveLength(2)
     expect(errors.some((e) => e.includes(join(from, 'config.json')))).toBe(true)
     expect(errors.some((e) => e.includes(join(from, 'resume-logs', 'deep', 'two.log')))).toBe(true)
