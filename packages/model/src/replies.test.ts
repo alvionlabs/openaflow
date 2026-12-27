@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { withAppRuns } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, Claim, PrStatus } from './board.ts'
 import { replySession, runReplies, type RunReply } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -56,7 +57,7 @@ function files(opts: Opts = {}): RepoFiles {
 }
 
 function repo(f: RepoFiles, extra: Partial<BoardRepo> = {}): BoardRepo {
-  return { id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'id-r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(f), agents: [], prs: [], claims: [], ...extra })
 }
 
 let seq = 0
@@ -70,7 +71,7 @@ const ended = (over: Partial<AgentRun>) => agent({ startedAt: NOW - 60 * MIN, la
 const queueLine = (type: string, route: string, fields: string, body: string, pending = true) =>
   `- \`[2026-10-21 · ${type} · ${route} · ${fields}]\` ${body} **Resolution:** ${pending ? 'pending' : 'fixed in #9'}`
 const handBack = (n: number, pending = true) =>
-  queueLine('PENDING', 'orchestrator → human', 'plan: alpha', `Plan complete: merge https://github.com/o/r/pull/${n}`, pending)
+  queueLine('PENDING', 'orchestrator → human', 'plan: alpha', `plan alpha complete — final PR https://github.com/o/r/pull/${n}, review pass, 0 open entries`, pending)
 const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Halted at gate 1.')
 
 const link = (n: number) => `[#${n}](https://github.com/o/r/pull/${n})`

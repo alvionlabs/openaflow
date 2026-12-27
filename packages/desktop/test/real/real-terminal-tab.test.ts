@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { writeAppSession } from '@openaflow/model/testing'
 import { projectDirName } from '@openaflow/server/testing'
-import { DESKTOP, getBoard, launchHarness, packagedApp, pageRequest, type Harness } from '../electron-harness.ts'
+import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, pageRequest, removeWithRetry, type Harness } from '../electron-harness.ts'
 
 // The Terminal tab in the real Electron app, through the product path: the page's New session posts the route, the
 // server starts a fake `claude` (test/fixtures/tab-claude.mjs, sprint terminal-tab §9) in the pty host, and the page's
@@ -191,13 +192,17 @@ const count = (text: string, part: string) => text.split(part).length - 1
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (process.platform === 'linux' || WIN))('real terminal tab (unpackaged)', () => {
   let h: Harness
   let dir: string
+  let appDir: string | undefined
   let repo: string
 
   beforeAll(async () => {
     dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-tab-')))
     const bin = fakeClaude(dir)
     repo = makeRepo(dir)
-    h = await launchHarness({ env: { OPENAFLOW_CLAUDE_BIN: bin } })
+    // The last test adds chess-web: its plan shows because an app session named it.
+    appDir = harnessDir()
+    writeAppSession(join(appDir, 'cfg'), join(dir, 'chess-web'), ['sparring-ladder'])
+    h = await launchHarness({ dir: appDir, env: { OPENAFLOW_CLAUDE_BIN: bin } })
     await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
     // Add the repo through the API, as the page does: the preload adds the token.
     const added = await pageRequest(h.page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
@@ -207,6 +212,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
   afterAll(async () => {
     await h?.close()
+    if (appDir) await removeWithRetry(appDir)
     if (dir) rmSync(dir, { recursive: true, force: true })
   }, RUN_MS)
 

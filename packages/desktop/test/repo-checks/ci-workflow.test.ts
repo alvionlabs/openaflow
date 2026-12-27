@@ -33,7 +33,7 @@ const expectTriggers = (flow: Workflow) => {
 /** The two halves of the desktop tests. They run side by side, so neither one needs the other. */
 const HALVES = ['e2e-1', 'e2e-2'] as const
 /** The files both systems run unpackaged. A name ends in `.test` where the bare name would pick a second file too. */
-const UNPACKAGED = ['real-start', 'real-pty-proof', 'real-terminal.test', 'real-session', 'real-terminal-tab', 'real-quit', 'real-resume', 'real-folder-bridge', 'real-settings', 'real-frame-links', 'real-token']
+const UNPACKAGED = ['real-start', 'real-pty-proof', 'real-terminal.test', 'real-session', 'real-terminal-tab', 'real-quit', 'real-resume', 'real-folder-bridge', 'real-settings', 'real-frame-links', 'real-token', 'real-send']
 /** The exit proof and toast activation are Windows only, and each test skips elsewhere. */
 const WINDOWS_ONLY = ['real-exit', 'real-toast']
 /** The files that also run on the packaged app, most with only some of their tests. real-start runs Electron's own binary on dist/main.cjs, so it can't. */

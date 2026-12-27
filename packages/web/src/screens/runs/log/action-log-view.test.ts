@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ActionEntry, AnswerOutcome, MergeOutcome, ResumeOutcome } from '@openaflow/model'
+import type { ActionEntry, AnswerOutcome, MergeOutcome, ResumeOutcome, SendOutcome } from '@openaflow/model'
 import { ACTION_LOG_CAP, NO_ACTIONS, actionLogRows, outcomeChip } from './action-log-view.ts'
 
 const at = (y: number, m: number, d: number, h: number, min: number) => new Date(y, m - 1, d, h, min).getTime()
@@ -103,6 +103,15 @@ describe('action log view', () => {
     const rows = actionLogRows([entry({ at: NOW - 2 }), resume('started', true), entry({ at: NOW - 1, target: 'PR #42' })], NOW)
     expect(rows.map((r) => r.target)).toEqual(['alpha · continue · auto', 'PR #42', 'PR #41'])
     expect(new Set(rows.map((r) => r.key)).size).toBe(3)
+  })
+
+  it('send rows', () => {
+    const send = (result: SendOutcome, auto = false): ActionEntry => ({ at: NOW, action: 'send', repoId: 'r1', repo: 'chess-web', target: 'alpha · continue', word: 'continue', result, auto })
+    const cls: Record<SendOutcome, string> = { sent: 's-ok', blocked: 's-you', unconfirmed: 's-you', left: 's-bad', differs: 's-bad' }
+    for (const [result, want] of Object.entries(cls) as [SendOutcome, string][]) {
+      expect(actionLogRows([send(result)], NOW)[0]).toMatchObject({ target: 'alpha · continue', auto: false, chip: { cls: want, label: result } })
+    }
+    expect(actionLogRows([send('sent', true)], NOW)[0]).toMatchObject({ target: 'alpha · continue · auto', auto: true })
   })
 
   it('remove-repo rows', () => {

@@ -1,5 +1,5 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createServer, Server } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -201,9 +201,12 @@ const start = async (env: Record<string, string>, production?: Production, termi
 }
 
 /** A production server on a port the test owns. */
-const startProduction = async (over: Record<string, string> = {}) => {
+/** The desktop's server: it has a terminal host, whose main process answers nothing here. */
+const silentMain: ParentChannel = { onMessage: () => {}, send: () => {} }
+
+const startProduction = async (over: Record<string, string> = {}, terminals?: ParentChannel) => {
   const port = await freePort()
-  return start(envFor({ OPENAFLOW_API_PORT: String(port), ...over }), { webDir })
+  return start(envFor({ OPENAFLOW_API_PORT: String(port), ...over }), { webDir }, terminals)
 }
 
 const pageToken = async (port: number): Promise<string> => {
@@ -591,6 +594,68 @@ describe('hosted sessions', () => {
     expect((await hosted())![0]!.stopReason).toBe('app closed')
   })
 
+  test('a press types the word into its live session, and Auto-continue the next one', async () => {
+    const repo = join(tmp, 'repo')
+    const docs = join(repo, 'pod-docs')
+    const at = Date.now() - 600_000
+    await mkdir(join(docs, 'plans'), { recursive: true })
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    await writeFile(join(docs, 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await writeFile(join(docs, 'handoff-queue.md'), '')
+    const plan = (one: string) => ['# Plan: alpha', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | goal | ${one} | — |`, '| two | goal | planned | — |', ''].join('\n')
+    await writeFile(join(docs, 'plans', 'alpha.md'), plan('planned'))
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    await writeFile(join(cfg, 'sessions.json'), JSON.stringify({ v: 1, sessions: [{ marker: M, repoPath: repo, sessionId: S, skill: 'plan', startedAt: at, state: 'live', pid: 5 }] }))
+    const hook = (when: number, event: string, over: Record<string, unknown> = {}) =>
+      appendFileSync(join(cfg, 'hooks', `${M}.jsonl`), JSON.stringify({ v: 1, at: when, payload: { hook_event_name: event, session_id: S, ...over } }) + '\n')
+    hook(at, 'SessionStart', { source: 'startup' })
+    hook(at, 'UserPromptSubmit', { prompt: '/pod:code alpha' })
+    hook(at, 'Stop')
+    const project = join(tmp, 'claude', 'projects', projectDirName(repo))
+    await mkdir(project, { recursive: true })
+    const file = join(project, `${S}.jsonl`)
+    await writeFile(file, '{}\n')
+    utimesSync(file, new Date(at), new Date(at))
+
+    // Main and the host: they answer each request, and Claude writes its prompt line after the Enter.
+    const main = fakeMain()
+    const typed: string[] = []
+    let midSend: unknown
+    const { send: push } = main.link
+    main.link.send = (m) => {
+      push(m)
+      const { op, req, text } = m as Record<string, string>
+      if (op === 'list') setImmediate(() => main.answer({ op: 'list', req, sessions: [{ id: M, pid: 5, live: true, startedAt: 1 }] }))
+      if (op === 'keys') setImmediate(() => main.answer({ op: 'keys', req, keys: [], seq: 0 }))
+      if (op !== 'type' && op !== 'enter') return
+      typed.push(op === 'type' ? text! : '\r')
+      if (op === 'enter') hook(Date.now(), 'UserPromptSubmit', { prompt: typed.at(-2) })
+      if (text !== 'continue') return void setImmediate(() => main.answer({ op: 'input-done', req }))
+      // A file changes in the middle of the automatic send: the watcher builds a Board.
+      void writeFile(join(docs, 'handoff-queue.md'), '# Changed\n')
+        .then(() => new Promise((r) => setTimeout(r, 1_500)))
+        .then(async () => void (midSend = (await board()).autoContinue))
+        .then(() => main.answer({ op: 'input-done', req }))
+    }
+    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()) }), { webDir }, main.link)
+    const headers = { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await pageToken(started.port) }
+    const act = async (route: string, body: object) => (await send(started.port, `/api/actions/${route}`, { method: 'POST', headers, body: JSON.stringify({ repoId, run: 'alpha', ...body }) })).text
+    const board = async () => JSON.parse((await send(started.port, '/api/board')).text) as { repos: { id: string }[]; autoContinue: unknown }
+    const repoId = (await board()).repos[0]!.id
+    expect(JSON.parse(await act('send', { word: 'go', key: 'not-started:alpha' }))).toEqual({ outcome: 'sent', logged: true })
+    expect(typed).toEqual(['go', '\r'])
+
+    // The sprint is done and the turn over: the check sends `continue` by itself.
+    await writeFile(join(docs, 'plans', 'alpha.md'), plan('done'))
+    hook(Date.now() - 61_000, 'Stop')
+    await writeFile(join(cfg, 'hooks', `${M}.jsonl`), readFileSync(join(cfg, 'hooks', `${M}.jsonl`), 'utf8').replaceAll(/"at":\d+/g, `"at":${at}`))
+    await act('auto-continue', { on: true })
+    await expect.poll(() => typed, { timeout: 10_000 }).toEqual(['go', '\r', 'continue', '\r'])
+    // It shows the stop as still due; the Board with the result has the stop's key.
+    expect(midSend).toEqual([{ repoId, run: 'alpha' }])
+    await expect.poll(async () => (await board()).autoContinue, { timeout: 10_000 }).toEqual([{ repoId, run: 'alpha', lastKey: 'sprint-done:one' }])
+  })
+
   test('sweep after reconcile', async () => {
     const M2 = '22222222-2222-4222-8222-222222222222'
     const M3 = '33333333-3333-4333-8333-333333333333'
@@ -756,85 +821,6 @@ describe('hosted sessions', () => {
     expect(existsSync(join(bare, '.openaflow'))).toBe(false)
   })
 
-  test('Continue in a set-up repo loads the hooks plugin and the bundle', async () => {
-    // A set-up repo whose sprint `one` ended: `continue` is sendable. Its session ran outside the app (no
-    // sessions.json), so the resume route sends it with `claude -p`.
-    const repo = join(tmp, 'repo')
-    const state = join(repo, '.openaflow', 'workflows', 'claude-pod', 'state')
-    await mkdir(join(state, 'plans'), { recursive: true })
-    await mkdir(join(state, 'sprints'), { recursive: true })
-    await writeFile(join(repo, '.openaflow', 'workflows', 'claude-pod', 'workflow.json'), JSON.stringify({ source: 'claude-pod', version: '0.11.10' }))
-    await writeFile(join(state, 'README.md'), '# pod docs\n\npod docs: 2\n')
-    await writeFile(join(state, 'handoff-queue.md'), '# Handoff Queue\n')
-    const table = (head: string, rows: string[]) => [head, `|${'---|'.repeat(head.split('|').length - 2)}`, ...rows]
-    await writeFile(
-      join(state, 'plans', 'alpha.md'),
-      ['# Plan: alpha', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', ...table('| Sprint | Goal | Status | Depends on |', ['| one | goal | done | — |', '| two | goal | planned | — |']), ''].join('\n'),
-    )
-    await writeFile(
-      join(state, 'sprints', 'one.md'),
-      [
-        '# Sprint: one',
-        '',
-        '_From plan: plans/alpha.md · Slug: one · Status: active · Generated: 2026-11-01_',
-        '',
-        '## Status board',
-        '',
-        ...table('| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', ['| 1 | A1 | a | one-A1 | merged | done | high | — |']),
-        '',
-      ].join('\n'),
-    )
-    // The session's transcript: one engineer of sprint one, quiet for two hours, so the session is idle.
-    const session = 'sess-1'
-    const project = join(tmp, 'claude', 'projects', projectDirName(repo))
-    const sub = join(project, session, 'subagents')
-    await mkdir(sub, { recursive: true })
-    const old = new Date(Date.now() - 7_200_000)
-    const line = (o: unknown) => JSON.stringify(o) + '\n'
-    await writeFile(join(project, `${session}.jsonl`), line({ type: 'user', cwd: repo, message: { role: 'user', content: 'go' } }))
-    await writeFile(join(sub, 'agent-eng1.meta.json'), JSON.stringify({ agentType: 'pod:engineer', description: 'Build A1' }))
-    const brief = '- **sprint slug:** one\n- **slice code:** A1\n- **branch name:** one-A1\n'
-    await writeFile(
-      join(sub, 'agent-eng1.jsonl'),
-      line({ type: 'user', cwd: repo, timestamp: old.toISOString(), message: { role: 'user', content: brief } }) +
-        line({ type: 'assistant', cwd: repo, timestamp: old.toISOString(), message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'x.ts' } }] } }),
-    )
-    for (const p of [join(project, `${session}.jsonl`), join(sub, 'agent-eng1.meta.json'), join(sub, 'agent-eng1.jsonl'), sub, join(project, session)]) await utimes(p, old, old)
-    await mkdir(cfg, { recursive: true })
-    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
-    const workflows = join(tmp, 'workflows')
-    await mkdir(join(workflows, 'claude-pod', '.claude-plugin'), { recursive: true })
-    await writeFile(join(workflows, 'claude-pod', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'pod', version: '0.11.10' }))
-    const hooksPlugin = join(tmp, 'plugin')
-    // A fake claude that writes its args to a file: a POSIX script, or on Windows an npm-style `claude.cmd` shim that
-    // the runner reads and runs with node, as it does the real one.
-    const record = join(tmp, 'claude-args.json')
-    const bin = join(tmp, 'bin')
-    await mkdir(bin)
-    await writeFile(join(bin, 'cli.mjs'), `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)))\n`)
-    let claude: string
-    if (process.platform === 'win32') {
-      claude = join(bin, 'claude.cmd')
-      await writeFile(claude, '@ECHO off\r\nSET dp0=%~dp0\r\n"%dp0%\\cli.mjs" %*\r\n')
-    } else {
-      claude = join(bin, 'claude')
-      await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${join(bin, 'cli.mjs')}" "$@"\n`)
-      await chmod(claude, 0o755)
-    }
-
-    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_HOOKS_PLUGIN: hooksPlugin, OPENAFLOW_WORKFLOWS_DIR: workflows, OPENAFLOW_CLAUDE_BIN: claude }), { webDir })
-    const token = await pageToken(started.port)
-    const board = JSON.parse((await send(started.port, '/api/board')).text) as { repos: { id: string }[] }
-    const res = await send(started.port, '/api/actions/resume', {
-      method: 'POST',
-      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-      body: JSON.stringify({ repoId: board.repos[0]!.id, run: 'alpha', reply: 'continue' }),
-    })
-    expect({ status: res.status, body: JSON.parse(res.text) as unknown }).toEqual({ status: 200, body: expect.objectContaining({ outcome: 'started' }) })
-    await until(() => existsSync(record))
-    expect(JSON.parse(readFileSync(record, 'utf8'))).toEqual(['-p', '--plugin-dir', hooksPlugin, '--add-dir', join(workflows, 'claude-pod'), '--disallowedTools', editDenyRule(join(workflows, 'claude-pod'), process.platform), '--plugin-dir', join(workflows, 'claude-pod'), '--resume', session, 'continue'])
-  })
-
   test('a server with no channel answers no terminal host and writes no store', async () => {
     const { started } = await startProduction()
     const token = await pageToken(started.port)
@@ -928,39 +914,52 @@ describe('the owner file', () => {
     expect(existsSync(ownerFile())).toBe(false)
     await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }), { webDir })).rejects.toThrow(/OPENAFLOW_API_PORT/)
     expect(existsSync(ownerFile())).toBe(false)
+    expect(await readdir(join(cfg, 'servers'))).toEqual([])
     expect(spies.autoStarts).toBe(0)
   })
 
   test('both modes use the owner file', async () => {
-    // Dev first: it takes the file and starts the check.
+    const repo = join(tmp, 'repo')
+    await mkdir(join(repo, 'pod-docs'), { recursive: true })
+    await writeFile(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await mkdir(cfg, { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const toggle = { run: 'alpha' }
+    const caseless = process.platform === 'win32' || process.platform === 'darwin'
+    await writeFile(join(cfg, 'auto-continue.json'), JSON.stringify({ runs: [{ path: repoPathKey({ path: repo, caseless }), ...toggle }] }))
+    const onBoard = async (port: number) => (JSON.parse((await send(port, '/api/board')).text) as { autoContinue: object[] }).autoContinue
+
+    // With no terminal host, neither mode can type: each leaves the file to a server that can, and its Board says so.
     const dev = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()), OPENAFLOW_WEB_PORT: String(await freePort()) }))
+    const plain = await startProduction()
+    expect(existsSync(ownerFile())).toBe(false)
+    expect(spies.autoStarts).toBe(0)
+    for (const { port } of [dev.started, plain.started]) await expect.poll(() => onBoard(port)).toEqual([expect.objectContaining({ ...toggle, blocked: 'no sender' })])
+
+    // The desktop's server takes it beside them, and starts the check.
+    const desktop = await startProduction({}, silentMain)
     const held = JSON.parse(await readFile(ownerFile(), 'utf8')) as { pid: number; id: string }
     expect(held.pid).toBe(process.pid)
     expect(spies.autoStarts).toBe(1)
+    expect((await onBoard(desktop.started.port))[0]).not.toHaveProperty('blocked')
     expect(logs.join('\n')).not.toContain('auto-continue')
 
-    // Production on the same folder keeps serving, and starts no check.
-    const prod = await startProduction()
+    // A second one on the same folder keeps serving, and starts no check.
+    const prod = await startProduction({}, silentMain)
+    await expect.poll(() => onBoard(prod.started.port)).toEqual([expect.objectContaining({ blocked: 'no sender' })])
     expect(spies.autoStarts).toBe(1)
     expect(JSON.parse(await readFile(ownerFile(), 'utf8'))).toEqual(expect.objectContaining({ id: held.id }))
     expect(logs.filter((l) => l.includes(String(process.pid)) && l.includes(cfg))).toHaveLength(1)
     expect((await send(prod.started.port, '/api/health')).status).toBe(200)
 
-    // The second's stop leaves the first's file; the first's stop removes it.
-    prod.started.stop()
-    expect(await prod.exited).toBe(0)
+    // The others' stops leave the first's file; the first's stop removes it.
+    for (const { started, exited } of [prod, dev, plain]) {
+      started.stop()
+      expect(await exited).toBe(0)
+    }
     expect(existsSync(ownerFile())).toBe(true)
-    dev.started.stop()
-    expect(await dev.exited).toBe(0)
-    expect(existsSync(ownerFile())).toBe(false)
-    running.splice(0)
-
-    // Production alone takes it too.
-    const again = await startProduction()
-    expect(existsSync(ownerFile())).toBe(true)
-    expect(spies.autoStarts).toBe(2)
-    again.started.stop()
-    expect(await again.exited).toBe(0)
+    desktop.started.stop()
+    expect(await desktop.exited).toBe(0)
     expect(existsSync(ownerFile())).toBe(false)
     running.splice(0)
   })
@@ -968,7 +967,7 @@ describe('the owner file', () => {
 
 describe('stop', () => {
   test('stop uses the shared shutdown', async () => {
-    const entry = await startProduction()
+    const entry = await startProduction({}, silentMain)
     expect(spies.autoStarts).toBe(1)
     const { port } = entry.started
     entry.started.stop()
@@ -1005,8 +1004,10 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
   }
 
   /** A production server on the given env as it is: startProduction would put OPENAFLOW_CONFIG_DIR back. */
-  const startOwn = async (env: Record<string, string>, channel: Channel = 'release') =>
-    start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, undefined, channel)
+  const startOwn = async (env: Record<string, string>, channel: Channel = 'release', terminals: ParentChannel | undefined = silentMain) =>
+    start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, terminals, channel)
+  /** A plain `pnpm start`: it can't type, so it never takes the owner file. */
+  const startPlain = async (env: Record<string, string>) => start({ ...env, OPENAFLOW_API_PORT: String(await freePort()) }, { webDir }, undefined, 'release')
 
   const repoNames = async (port: number) => {
     const { text } = await send(port, '/api/board')
@@ -1125,23 +1126,24 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     expect(logs.filter((l) => l.includes('copied the old config folder'))).toHaveLength(1)
   })
 
-  test('A is live on the old folder when B starts: B runs there too and copies nothing, so A loses no write', async () => {
+  test.each([['with a terminal host', true], ['with none', false]])('A is live on the old folder when B starts: B runs there too and copies nothing, so A loses no write, %s', async (_, canType) => {
+    const startNext = canType ? startOwn : startPlain
     await writeOld()
     const second = join(tmp, 'second')
     await mkdir(join(second, 'pod-docs'), { recursive: true })
     await writeFile(join(second, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
 
     spies.copyFails = togglesUnreadable
-    const a = await startOwn(ownEnv())
+    const a = await startNext(ownEnv())
     spies.copyFails = undefined
-    const b = await startOwn(ownEnv())
+    const b = await startNext(ownEnv())
     expect(existsSync(newDir())).toBe(false)
     expect(liveConfigDir(ownEnv(), process.platform, tmp, 'release')).toBe(oldDir())
     const inUse = logs.filter((l) => l.includes('in use'))
     expect(inUse).toHaveLength(1)
     expect(inUse[0]).toContain(oldDir())
-    // One owner for both: A took the old folder's owner file, so B runs no automatic check.
-    expect(spies.autoStarts).toBe(1)
+    // One owner for both: A took the old folder's owner file, so B runs no automatic check. With no terminal host, none does.
+    expect(spies.autoStarts).toBe(canType ? 1 : 0)
     expect(await repoNames(b.started.port)).toEqual(['repo:registered'])
 
     const token = await pageToken(a.started.port)
@@ -1151,9 +1153,17 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
       body: JSON.stringify({ path: second }),
     })
     expect(added.status).toBe(201)
+
+    // A stops, and B still runs there: no copy yet.
+    a.started.stop()
+    await a.exited
+    running.splice(running.indexOf(a), 1)
+    const later = await startNext(ownEnv())
+    expect(existsSync(newDir())).toBe(false)
+    expect((await repoNames(later.started.port)).sort()).toEqual(['repo:registered', 'second:registered'])
     await stopAll()
 
-    // A is gone: the next start copies the old folder with A's write in it.
+    // All are gone: the next start copies the old folder with A's write in it.
     const c = await startOwn(ownEnv())
     expect((await repoNames(c.started.port)).sort()).toEqual(['repo:registered', 'second:registered'])
     expect(existsSync(join(newDir(), 'config.json'))).toBe(true)

@@ -80,6 +80,12 @@ function errorText(reply: { status: number; message: string }): string {
   return refusalText(RESUME_ERRORS, reply.message)
 }
 
+/** What a refused Resume shows: its words, and the wrapper error's lines. The stop bar and the Next step card share it. */
+export function resumeRefusal(reply: { status: number; message: string }): { text: string; wrapper?: WrapperError } {
+  const wrapper = wrapperError(reply.message)
+  return wrapper ? { text: RESUME_FAILED_TITLE, wrapper } : { text: errorText(reply) }
+}
+
 /** `onFocus(next)` once the tab shows the session Resume started. */
 export function createResumeFlow(onChange: (s: ResumeState) => void, onFocus: (marker: string) => void, deps: ResumeDeps = {}): ResumeFlow {
   const post = deps.post ?? ((input: ResumeSessionInput) => resumeSession(input))
@@ -105,13 +111,7 @@ export function createResumeFlow(onChange: (s: ResumeState) => void, onFocus: (m
     onFocus(next)
   }
   const answered = (marker: string, reply: ActionReply<ResumeSessionResult>) => {
-    if (!reply.ok) {
-      const wrapper = wrapperError(reply.message)
-      if (wrapper) {
-        return set({ kind: 'idle', error: { marker, text: RESUME_FAILED_TITLE, wrapper } })
-      }
-      return set({ kind: 'idle', error: { marker, text: errorText(reply) } })
-    }
+    if (!reply.ok) return set({ kind: 'idle', error: { marker, ...resumeRefusal(reply) } })
     set({ kind: 'waiting', marker, next: reply.data.marker })
     timer = setTimeout(() => {
       timer = undefined

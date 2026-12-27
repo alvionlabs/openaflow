@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildRepoModel, listRuns, type BoardRepo, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { renderDom } from '../../../../test/dom.ts'
 import { buttonsIn, elementsIn, partIn, partsIn, statusesIn } from '../../../../test/markup.ts'
 import { nextSteps, type NextItem } from '../flow/next-step.ts'
@@ -37,7 +37,7 @@ const gh = (number: number, state: PrStatus['state']): PrStatus => ({ number, st
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const runOf = (repo: BoardRepo, plan: string | undefined = PLAN): RunSummary => {
   const r = listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((x) => x.plan === plan)
@@ -109,35 +109,6 @@ describe('tab panels', () => {
     expect(html).toContain('aria-label="Copy continue"')
     expect(html).not.toContain('Reply pod waits for</span>')
     expect(partIn(html, 'reply-panel').attrs).not.toHaveProperty('data-framed')
-  })
-})
-
-describe('a reply row that left the Board', () => {
-  it('keeps one empty row, for the last result', () => {
-    const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
-    const run = runOf(repo)
-    const reply = nextSteps(run, repo, NOW)!.rest.find((i) => i.tier === 'reply')!
-    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [reply] }))
-    dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
-    expect(partsIn(dom.container.innerHTML, 'wait-row').map((r) => r.html)).toEqual([''])
-  })
-
-  it('keeps the reason of a failed send', async () => {
-    const calls = requests()
-    const repo = chess([manual, t1Pushed, addQueue(T1_BLOCKED)], { prs: [gh(78, 'open')] })
-    const run = runOf(repo)
-    const found = nextSteps(run, repo, NOW)!.rest.find((i) => i.tier === 'reply')!
-    if (found.action.kind !== 'reply') throw new Error('no reply')
-    const panel = found.action.panel
-    const reply: NextItem = { ...found, action: { kind: 'reply', panel: { ...panel, rows: panel.rows.map((r) => ({ ...r, send: 'continue' as const })) } } }
-    const dom = renderDom(createElement(WaitingTab, { repo, run, items: [reply] }))
-    await dom.user.click(dom.getByRole('button', { name: 'Continue' }))
-    calls[0]!.answer(409, { error: 'session is busy' })
-    const reason = (await dom.findByRole('alert')).textContent
-    dom.rerender(createElement(WaitingTab, { repo, run, items: [] }))
-    expect(dom.getByRole('alert').textContent).toBe(reason)
-    await dom.user.click(dom.getByRole('button', { name: 'Close' }))
-    expect(dom.queryByRole('alert')).toBeNull()
   })
 })
 

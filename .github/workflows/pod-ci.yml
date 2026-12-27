@@ -149,6 +149,7 @@ jobs:
       - run: pnpm build
       - run: ${{ matrix.display }} pnpm test:electron real-quit
       - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
+      - run: ${{ matrix.display }} pnpm test:electron real-send
       - run: ${{ matrix.display }} pnpm test:electron real-token
       # The exit proof is Windows only, and the test skips elsewhere.
       - run: pnpm test:electron real-exit

@@ -1,28 +1,24 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { ownedPids, projectDirName, stopOwned, tempToken } from '@openaflow/server/testing'
+import { ownedPids, stopOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { freePort } from '../free-port.ts'
 
-// The real exit proof: Electron's own exe, the real server bundle, a real resume through the route, and
-// fake-claude.mjs behind a claude.cmd. Temp folders only. Every kill here is one process this test still owns: never
+// The real exit proof: Electron's own exe and the real server bundle. Temp folders only. Every kill here is one process this test still owns: never
 // a tree, and never a name. A process it started ends through its handle, while it runs. One it knows by ID only ends
-// only while its command line holds a folder name of this test's: the fakes run from the file's `bin`, and a probe's
-// server has its `--user-data-dir` in the test's own folder. `pnpm test:electron` runs this after `pnpm build`.
+// only while its command line holds a folder name of this test's: a probe's server has its `--user-data-dir` in the test's own folder. `pnpm test:electron` runs this after `pnpm build`.
 
 const here = dirname(fileURLToPath(import.meta.url))
 const DESKTOP = join(here, '..', '..')
 const SERVER_BUNDLE = join(DESKTOP, '..', 'server', 'dist', 'app', 'server.mjs')
-const FAKE = join(DESKTOP, '..', 'server', 'test', 'fake-claude.mjs')
 const SYS32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
 const RUN_MS = 180_000
 const BOOT_MS = 60_000
-const SESSION = 'sess-1'
 const OWNER = 'auto-continue-owner.json'
 
 type Status = {
@@ -81,9 +77,6 @@ const removeWithRetry = async (path: string) => {
 
 const tempDir = (name: string) => realpathSync.native(mkdtempSync(join(tmpdir(), `openaflow-${name}-`)))
 
-const planDoc = ['# Plan: alpha', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | done | — |', '| two | goal | planned | — |', ''].join('\n')
-const sprintDoc = ['# Sprint: one', '', '_From plan: pod-docs/plans/alpha.md · Slug: one · Status: active · Generated: 2026-11-01_', '', '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', '|---|---|---|---|---|---|---|---|', '| 1 | A1 | a | one-A1 | merged | done | high | — |', ''].join('\n')
-
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform === 'win32')('the real exit', () => {
   let root: string
   let exe: string
@@ -97,13 +90,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     root = tempDir('real-exit')
     probe = join(root, 'probe.cjs')
     await bundleDesktop({ entry: join(DESKTOP, 'test', 'probe-main.ts'), outfile: probe })
-    // The shim's own node.exe: with no node at all, a shim under Electron has nothing safe to run.
+    // Files that exist, so all three tools read found. Nothing here starts them.
     bin = join(root, 'bin')
     mkdirSync(bin)
-    copyFileSync(process.execPath, join(bin, 'node.exe'))
-    copyFileSync(FAKE, join(bin, 'fake-claude.mjs'))
-    writeFileSync(join(bin, 'claude.cmd'), ['@ECHO off', 'SET dp0=%~dp0', '"%dp0%\\fake-claude.mjs" %*', ''].join('\r\n'))
-    for (const name of ['git.exe', 'gh.exe']) writeFileSync(join(bin, name), '')
+    for (const name of ['git.exe', 'gh.exe', 'claude.exe']) writeFileSync(join(bin, name), '')
   }, RUN_MS)
 
   afterAll(async () => {
@@ -112,14 +102,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
   let tmp: string
   let cfg: string
-  let repo: string
   let port: number
-  let pidsFile: string
   let children: ChildProcess[]
   /** The probes' servers, by ID: the probe reports them, and the test holds no handle. */
   let recorded: number[]
 
-  const fakePids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, 'utf8').split('\n').filter(Boolean).map(Number) : [])
   const ownerFile = () => join(cfg, OWNER)
   const ownerText = () => (existsSync(ownerFile()) ? readFileSync(ownerFile(), 'utf8') : '(no file)')
   const ownerPid = (): unknown => {
@@ -143,44 +130,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       OPENAFLOW_CONFIG_DIR: cfg,
       OPENAFLOW_PORTS_DIR: join(tmp, 'ports'),
       OPENAFLOW_CLAUDE_DIR: join(tmp, 'claude'),
-      OPENAFLOW_CLAUDE_BIN: join(bin, 'claude.cmd'),
-      FAKE_CLAUDE_MODE: 'wait:600000',
-      FAKE_CLAUDE_PIDS: pidsFile,
+      OPENAFLOW_CLAUDE_BIN: join(bin, 'claude.exe'),
     }
-  }
-
-  /** A registered repo whose sprint stopped, with one ended engineer of its session, quiet for two hours. */
-  const writeFixture = () => {
-    repo = join(tmp, 'repos', 'alpha-repo')
-    mkdirSync(join(repo, 'pod-docs', 'plans'), { recursive: true })
-    mkdirSync(join(repo, 'pod-docs', 'sprints'), { recursive: true })
-    writeFileSync(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
-    writeFileSync(join(repo, 'pod-docs', 'handoff-queue.md'), '# Handoff Queue\n')
-    writeFileSync(join(repo, 'pod-docs', 'sprints', 'one.md'), sprintDoc)
-    writeFileSync(join(repo, 'pod-docs', 'plans', 'alpha.md'), planDoc)
-    writeFileSync(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
-    writeFileSync(join(cfg, 'tool-paths.json'), JSON.stringify({ git: join(bin, 'git.exe'), gh: join(bin, 'gh.exe') }))
-
-    const project = join(tmp, 'claude', 'projects', projectDirName(repo))
-    const sub = join(project, SESSION, 'subagents')
-    mkdirSync(sub, { recursive: true })
-    const old = new Date(Date.now() - 7_200_000)
-    const at = old.toISOString()
-    const mainFile = join(project, `${SESSION}.jsonl`)
-    writeFileSync(mainFile, JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'go' } }) + '\n')
-    const meta = join(sub, 'agent-eng1.meta.json')
-    writeFileSync(meta, JSON.stringify({ agentType: 'pod:engineer', description: 'Build A1' }))
-    const agent = join(sub, 'agent-eng1.jsonl')
-    writeFileSync(
-      agent,
-      [
-        { type: 'user', cwd: repo, timestamp: at, message: { role: 'user', content: '- **sprint slug:** one\n- **slice code:** A1\n- **branch name:** one-A1\n' } },
-        { type: 'assistant', cwd: repo, timestamp: at, message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'x.ts' } }] } },
-      ]
-        .map((l) => JSON.stringify(l))
-        .join('\n') + '\n',
-    )
-    for (const p of [mainFile, meta, agent, sub, join(project, SESSION)]) utimesSync(p, old, old)
   }
 
   type Shell = { c: ChildProcess; statusFile: string; quitFile: string; out(): string; status(): Status | undefined }
@@ -232,37 +183,15 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
   const base = () => `http://127.0.0.1:${port}`
 
-  /** A real resume through the route. The fake is the shim's own node.exe, or the proof proves nothing. */
-  const resumeRun = async (s: Shell) => {
-    // The page holds no token: the probe's status has the current server's, from main.
-    const token = s.status()?.readyTokens.at(-1) ?? ''
-    expect(token).not.toBe('')
-    const readBoard = async () => (await (await fetch(`${base()}/api/board`, { headers: { 'X-OpenAFlow-Token': token } })).json()) as { repos: { id: string; agents: { session: string }[] }[] }
-    await until('the session on the Board', async () => (await readBoard()).repos.some((x) => x.agents.some((a) => a.session === SESSION)), BOOT_MS, details(s))
-    const board = await readBoard()
-    const res = await fetch(`${base()}/api/actions/resume`, {
-      method: 'POST',
-      headers: { Origin: base(), 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
-      body: JSON.stringify({ repoId: board.repos[0]!.id, run: 'alpha', reply: 'continue' }),
-    })
-    expect(await res.json()).toMatchObject({ outcome: 'started' })
-    expect(fakePids()).toHaveLength(1)
-    const fake = fakePids()[0]!
-    const listed = spawnSync(join(SYS32, 'tasklist.exe'), ['/FI', `PID eq ${fake}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
-    expect(listed.stdout.toLowerCase()).toContain('node.exe')
-    return fake
-  }
-
   beforeEach(async () => {
     tmp = tempDir('real-exit-run')
     cfg = join(tmp, 'cfg')
     mkdirSync(cfg)
     mkdirSync(join(tmp, 'ports'))
-    pidsFile = join(tmp, 'fake-pids.txt')
     children = []
     recorded = []
     port = await freePort()
-    writeFixture()
+    writeFileSync(join(cfg, 'tool-paths.json'), JSON.stringify({ git: join(bin, 'git.exe'), gh: join(bin, 'gh.exe') }))
   })
 
   /** A probe's main, through its handle while it runs. */
@@ -278,7 +207,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
   afterEach(async () => {
     for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill()
-    await Promise.all([stopOwned(fakePids(), tempToken(root), { ms: 15_000 }), stopOwned(recorded, tempToken(tmp), { ms: 15_000 })])
+    await stopOwned(recorded, tempToken(tmp), { ms: 15_000 })
     await Promise.all(children.map(exitOf))
     await removeWithRetry(tmp)
   })
@@ -311,12 +240,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   )
 
   test(
-    'a normal quit stops the server and leaves the run',
+    'a normal quit stops the server',
     async () => {
       const s = startProbe('main')
       const status = await waitReady(s)
       const server = status.servers[0]!
-      const fake = await resumeRun(s)
 
       const askedAt = Date.now()
       writeFileSync(s.quitFile, 'quit')
@@ -326,19 +254,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
       expect(existsSync(ownerFile())).toBe(false)
       expect(s.status()!.failed).toBeUndefined()
-      await sleep(2000)
-      expect(alive(fake)).toBe(true)
     },
     RUN_MS,
   )
 
   test(
-    'a killed main process leaves no server and leaves the run',
+    'a killed main process leaves no server',
     async () => {
       const s = startProbe('main')
       const status = await waitReady(s)
       const server = status.servers[0]!
-      const fake = await resumeRun(s)
 
       taskkillMain(s)
       await exitOf(s.c)
@@ -346,14 +271,19 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       console.info(
         `openaflow proof: owner file after a killed main process: ${existsSync(ownerFile()) ? 'left behind' : 'removed'} (old server pid ${server}, file: ${ownerText()})`,
       )
-      await sleep(2000)
-      expect(alive(fake)).toBe(true)
 
       // With either outcome, the next start owns auto-continue.
       const nextPort = await freePort()
-      const next = spawn(process.execPath, [SERVER_BUNDLE], {
+      // A server takes the file only with a terminal host, so this one gets Electron's `parentPort` over its IPC channel.
+      const desktop = join(tmp, 'desktop.mjs')
+      writeFileSync(desktop, `process.parentPort = {
+  on: (event, fn) => process.on(event, (data) => fn({ data })),
+  postMessage: (m) => m.type !== 'openaflow:terminal' && process.send(m),
+}
+`)
+      const next = spawn(process.execPath, ['--import', pathToFileURL(desktop).href, SERVER_BUNDLE], {
         cwd: tmp,
-        env: { ...baseEnv(), OPENAFLOW_API_PORT: String(nextPort) },
+        env: { ...baseEnv(), OPENAFLOW_API_PORT: String(nextPort), OPENAFLOW_TERMINALS: '1' },
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         windowsHide: true,
       })
@@ -366,7 +296,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       await until('the owner file to name the next start', () => ownerPid() === next.pid, 10_000, () => `owner file (old server pid ${server}, next pid ${next.pid}): ${ownerText()}\n${text}`)
       expect(JSON.parse(readFileSync(ownerFile(), 'utf8'))).toMatchObject({ pid: next.pid })
       expect(text).not.toContain("won't auto-continue")
-      expect(alive(fake)).toBe(true)
 
       next.send({ type: 'openaflow:stop' })
       expect(await exitOf(next)).toBe(0)
@@ -375,11 +304,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   )
 
   test(
-    'a killed server restarts once, then fails, and leaves the run',
+    'a killed server restarts once, then fails',
     async () => {
       const s = startProbe('main')
       const first = await waitReady(s)
-      const fake = await resumeRun(s)
 
       taskkillServer(first.servers[0]!)
       const second = await (async () => {
@@ -389,7 +317,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       expect(second.servers).toHaveLength(2)
       expect(second.servers[1]).not.toBe(first.servers[0])
       expect(second.readyPorts[1]).toBe(port)
-      expect(alive(fake)).toBe(true)
       expect(s.status()!.failed).toBeUndefined()
 
       taskkillServer(second.servers[1]!)
@@ -400,8 +327,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       const last = s.status()!
       expect(last.servers).toHaveLength(2)
       for (const pid of last.servers) expect(alive(pid)).toBe(false)
-      expect(alive(fake)).toBe(true)
-      expect(fakePids()).toEqual([fake])
     },
     RUN_MS,
   )

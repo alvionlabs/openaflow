@@ -869,3 +869,152 @@ describe('pty host service', () => {
     })
   })
 })
+
+/** One live session with a window attached, and the server's side of a send. */
+function sender(o: { live?: boolean } = {}) {
+  vi.useFakeTimers()
+  const h = host()
+  if (o.live !== false) h.service.handle({ type: 'start', spec: spec() })
+  const w = h.connect()
+  const key = (data: string) => w.send({ type: 'input', id: 'run-1', data })
+  let req = 0
+  /** Sends one request and gives its one answer, without `req`. */
+  const ask = (m: Record<string, unknown>) => {
+    const from = h.sent.length
+    h.service.handle({ id: 'run-1', ...m, req: ++req })
+    const got = h.sent.slice(from).filter((a) => 'req' in a)
+    expect(got).toHaveLength(1)
+    const { req: answered, ...rest } = got[0] as { req: number }
+    expect(answered).toBe(req)
+    return rest as Record<string, unknown>
+  }
+  const seq = () => ask({ type: 'keys' }).seq as number
+  const kinds = () => (ask({ type: 'keys' }).keys as { kind: string }[]).map((k) => k.kind)
+  return { h, w, key, ask, seq, kinds, pty: () => h.spawned[0]!, type: (text: string, s = seq()) => ask({ type: 'type', text, seq: s }) }
+}
+const DONE = { type: 'input-done', id: 'run-1' }
+const refused = (error: string) => ({ type: 'input-failed', id: 'run-1', error })
+
+describe('a send into a session', () => {
+  test("a send holds the user's keys", async () => {
+    const s = sender()
+    s.key('x')
+    s.key('\r')
+    s.key('\x1b[I')
+    expect(s.ask({ type: 'keys' })).toEqual({ type: 'keys', id: 'run-1', keys: [{ at: Date.now(), kind: 'text' }, { at: Date.now(), kind: 'enter' }], seq: 2 })
+    s.pty().written.length = 0
+
+    expect(s.type('continue')).toEqual(DONE)
+    expect(s.pty().written).toEqual(['continue'])
+    s.key('a')
+    s.key('\x1b[I')
+    s.key('\r')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(s.pty().written).toEqual(['continue'])
+    // A held key counts once it is written.
+    expect(s.seq()).toBe(2)
+    expect(s.ask({ type: 'enter' })).toEqual(DONE)
+    // The Enter stands alone for a moment: a program that reads both at once takes them as a paste, and sends nothing.
+    s.key('b')
+    await vi.advanceTimersByTimeAsync(99)
+    expect(s.pty().written).toEqual(['continue', '\r'])
+    expect(s.ask({ type: 'enter' })).toEqual(refused('not held'))
+    expect(s.ask({ type: 'release' })).toEqual(refused('not held'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(s.pty().written).toEqual(['continue', '\r', 'a', '\x1b[I', '\r', 'b'])
+    expect(s.seq()).toBe(5)
+    expect(s.kinds()).toEqual(['text', 'enter', 'text', 'enter', 'text'])
+    // The hold is over: keys go straight through, and its end later writes nothing more.
+    s.key('c')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(s.pty().written).toEqual(['continue', '\r', 'a', '\x1b[I', '\r', 'b', 'c'])
+    expect(s.ask({ type: 'enter' })).toEqual(refused('not held'))
+    expect(s.pty().written).toHaveLength(7)
+  })
+
+  test('a send that is refused', async () => {
+    const s = sender()
+    const old = s.seq()
+    s.key('x')
+    s.pty().written.length = 0
+    expect(s.type('continue', old)).toEqual(refused('typed'))
+    for (const text of ['', 'yes', 'Continue', 'continue\r', 'continue\n', ' go', 'go on', '/pod:autopilot', '/pod:autopilot -x', '/pod:autopilot a b', `/pod:autopilot ${'a'.repeat(101)}`, undefined, 5]) {
+      expect(s.type(text as string), JSON.stringify(text)).toEqual(refused('bad text'))
+    }
+    expect(s.ask({ type: 'enter' })).toEqual(refused('not held'))
+    expect(s.ask({ type: 'release' })).toEqual(refused('not held'))
+    expect(s.pty().written).toEqual([])
+    // A refusal holds nothing.
+    s.key('y')
+    expect(s.pty().written).toEqual(['y'])
+
+    expect(s.type(`/pod:autopilot ${'a'.repeat(100)}`)).toEqual(DONE)
+    expect(s.type('go')).toEqual(refused('busy'))
+    expect(s.pty().written).toHaveLength(2)
+
+    // The session ends in the middle of a send: no Enter, and nothing later.
+    s.key('z')
+    s.pty().end(0)
+    for (const m of [{ type: 'keys' }, { type: 'type', text: 'go', seq: 0 }, { type: 'enter' }, { type: 'release' }]) expect(s.ask(m), m.type).toEqual(refused('no session'))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(s.pty().written).toHaveLength(2)
+    expect(sender({ live: false }).ask({ type: 'type', text: 'go', seq: 0 })).toEqual(refused('no session'))
+
+    // The pty is closed, and its exit has not come yet: nothing was typed, so nothing is held.
+    const t = sender()
+    const seq = t.seq()
+    t.pty().write = () => {
+      throw new Error('closed')
+    }
+    expect(t.type('go', seq)).toEqual(refused('no session'))
+    expect(t.ask({ type: 'enter' })).toEqual(refused('not held'))
+  })
+
+  test('a hold ends by itself', async () => {
+    const s = sender()
+    expect(s.type('go')).toEqual(DONE)
+    s.key('\r')
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(s.pty().written).toEqual(['go'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(s.pty().written).toEqual(['go', '\r'])
+    expect(s.ask({ type: 'enter' })).toEqual(refused('not held'))
+    expect(s.pty().written).toEqual(['go', '\r'])
+    // The word counts as typed, before the held keys, and makes an older `seq` old.
+    expect(s.kinds()).toEqual(['text', 'enter'])
+    expect(s.type('go', 0)).toEqual(refused('typed'))
+
+    // A release does the same at once.
+    const r = sender()
+    r.type('continue')
+    r.key('1')
+    expect(r.ask({ type: 'release' })).toEqual(DONE)
+    expect(r.pty().written).toEqual(['continue', '1'])
+    expect(r.kinds()).toEqual(['text', 'digit'])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(r.pty().written).toEqual(['continue', '1'])
+
+    // The machine slept: the time is over before the timer ran, so the Enter that comes first is late.
+    const z = sender()
+    z.type('go')
+    z.key('k')
+    vi.setSystemTime(Date.now() + 3_000)
+    expect(z.ask({ type: 'enter' })).toEqual(refused('not held'))
+    expect(z.pty().written).toEqual(['go', 'k'])
+  })
+
+  test("a window can't send for the app", () => {
+    const s = sender()
+    s.type('continue')
+    const before = s.h.sent.length
+    for (const m of [{ type: 'keys' }, { type: 'type', text: 'go', seq: 0 }, { type: 'enter' }, { type: 'release' }]) {
+      s.w.got.length = 0
+      s.w.send({ ...m, id: 'run-1', req: 1 })
+      expect(s.w.got, m.type).toEqual([{ type: 'error', id: 'run-1', error: 'not allowed' }])
+    }
+    expect(s.h.sent).toHaveLength(before)
+    expect(s.pty().written).toEqual(['continue'])
+    // The hold still stands.
+    expect(s.ask({ type: 'enter' })).toEqual(DONE)
+  })
+})

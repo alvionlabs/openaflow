@@ -1,17 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { createClaudeRunner, editDenyRule, readHookState, resolveBin, resumeCommand, sessionCommand, type SessionCommand, type StartResult } from '@openaflow/server/testing'
+import { editDenyRule, readHookState, resolveBin, resumeCommand, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
 import { drivePty, gateFor, hookLines, projectRecords, recText, removeTranscripts, type PtyRun, type Rec } from './real-claude-helpers.ts'
 
-// Both Resume orders with real `claude` in a set-up repo with the bundled workflow (`packages/workflow/dist/claude-pod`,
-// made by `pnpm build`): one hosted start, then the runner's `claude -p … --add-dir <wf> --disallowedTools <rule>
-// --plugin-dir <wf> --resume <id> continue` (claude-runner.ts, run by the runner itself), then the hosted Resume's
+// Resume with real `claude` in a set-up repo with the bundled workflow (`packages/workflow/dist/claude-pod`, made by
+// `pnpm build`): one hosted start, then the hosted Resume's
 // `--resume <id> --plugin-dir <hooks> --add-dir <wf> --disallowedTools <rule> --plugin-dir <wf>` (`resumeCommand`) in a
-// pty, as the pty host runs it. Each must resume the same session with no argument error. Never in `pnpm verify` or CI:
+// pty, as the pty host runs it. It must resume the same session with no argument error. Never in `pnpm verify` or CI:
 // it runs only with OPENAFLOW_REAL_CLAUDE=1 and OPENAFLOW_REAL_CLAUDE_CONFIG_DIR (see real-claude-start.test.ts). The
 // model is haiku, set in the temp repo's settings; the repo path holds a space.
 //
@@ -30,7 +29,6 @@ const TOKEN = 'RESUME-PROOF-6203'
 const FIRST = `Reply with the token ${TOKEN} only. Use no tools.`
 /** The question the hosted Resume asks: only the first turn's reply holds the answer. */
 const RECALL = 'What exact token did you reply with earlier in this conversation? Answer with that token only.'
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** The hosted Resume's flags with the workflow, in order: what `resumeCommand` must end with. */
 const resumeFlags = (sessionId: string) => ['--resume', sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW]
 /** The end of a Resume command's args, as long as `resumeFlags`. */
@@ -50,10 +48,6 @@ describe('resume args (no claude)', () => {
 const seen = {
   sessionId: '',
   start: undefined as PtyRun | undefined,
-  continueAt: 0,
-  continued: undefined as StartResult | undefined,
-  stillRunning: false,
-  continueLog: '',
   resumeCmd: undefined as SessionCommand | undefined,
   resume: undefined as PtyRun | undefined,
   records: [] as Rec[],
@@ -90,18 +84,7 @@ describe.runIf('dir' in GATE)(TITLE, () => {
     if (start.env.CLAUDE_CONFIG_DIR !== claudeDir) throw new Error(`the launch would not use ${claudeDir}`)
     seen.start = await drivePty(start, { hookFile: hookFile(startMarker), done: stopped, timeoutMs: 150_000, claudeDir })
 
-    // 2. Continue: the runner itself, as auto-continue.ts calls it. The window outlasts the run, so the result is the
-    //    exit: `started` for exit 0, `failed` with the log's tail for an argument error.
-    const logDir = join(root, 'with space', 'logs')
-    const runner = createClaudeRunner({ bin: () => claude, logDir, env, windowMs: 240_000 })
-    seen.continueAt = Date.now()
-    seen.continued = await runner.start({ session: seen.sessionId, word: 'continue', cwd: repo, plugins: [HOOKS_PLUGIN], workflowDir: WORKFLOW })
-    const end = Date.now() + 30_000
-    while (runner.isRunning(seen.sessionId) && Date.now() < end) await sleep(500)
-    seen.stillRunning = runner.isRunning(seen.sessionId)
-    seen.continueLog = existsSync(logDir) ? readdirSync(logDir).map((n) => readFileSync(join(logDir, n), 'utf8')).join('\n') : ''
-
-    // 3. The hosted Resume, in a pty: once the session is up, one question about the first turn.
+    // 2. The hosted Resume, in a pty: once the session is up, one question about the first turn.
     const resumeMarker = randomUUID()
     const resume = resumeCommand({ ...base, runMarker: resumeMarker })
     if (typeof resume === 'string') throw new Error(`the command builder refused the resume: ${resume}`)
@@ -133,20 +116,10 @@ describe.runIf('dir' in GATE)(TITLE, () => {
   }
 
   test('the hosted start ran its first turn', () => {
-    expect(replies(seen.start!.spawnedAt, seen.continueAt),`screen:\n${seen.start!.screen}`).toContain(TOKEN)
+    expect(replies(seen.start!.spawnedAt, seen.resume!.spawnedAt),`screen:\n${seen.start!.screen}`).toContain(TOKEN)
     const used = [...new Set(after(0, 'assistant').map((r) => r.message?.model ?? '').filter((m) => m !== '' && m !== '<synthetic>'))]
     expect(used.length, `no reply in this session's transcript. ${ids()}`).toBeGreaterThan(0)
     expect(used.every((m) => /haiku/i.test(m)), `models: ${used.join(', ')}`).toBe(true)
-  })
-
-  test('claude accepts the runner\'s -p … --resume <id> continue', () => {
-    const said = `result: ${JSON.stringify(seen.continued)}; ${ids(seen.continueAt)}\nlog:\n${seen.continueLog}`
-    expect(seen.continued, said).toEqual({ outcome: 'started' })
-    expect(seen.stillRunning, `the run was still going 30 s after the window. ${said}`).toBe(false)
-    expect(seen.continueLog, said).not.toMatch(/unknown option|too many arguments|unexpected argument/i)
-    // The same session took the word and answered it.
-    expect(after(seen.continueAt, 'user').some((r) => recText(r).trim() === 'continue'), said).toBe(true)
-    expect(after(seen.continueAt, 'assistant').length, said).toBeGreaterThan(0)
   })
 
   test('claude accepts the hosted Resume with the workflow flags', () => {

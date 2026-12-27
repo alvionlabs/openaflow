@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AgentRun, BoardRepo, HostedSession } from './board.ts'
 import { isHostedSession, joinedRun, rowSessions, sessionDot, sessionLabel, sessionView, sessionWord, shownSession, WAITING_AFTER_MS } from './hosted.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
+import { runTurn } from './run-turn.ts'
+import { listRuns } from './runs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -83,6 +85,23 @@ describe('join', () => {
     expect(rowSessions(oneOff, 'task-fix-x', NOW)).toEqual([task])
   })
 
+  it('join follows the newest work', () => {
+    const named = (...plans: [string, number][]) => hosted({ plans: plans.map(([slug, ago]) => ({ slug, at: NOW - ago * MIN })) })
+    // It named both plans: the one it named last.
+    const both = named(['alpha', 9], ['beta', 2])
+    const r = repoOf([], [both])
+    expect(joinedRun(r, both, NOW)).toBe('beta')
+    expect(rowSessions(r, 'beta', NOW)).toEqual([both])
+    expect(rowSessions(r, 'alpha', NOW)).toEqual([])
+    // An agent that wrote after the name wins, and one that wrote before it doesn't.
+    const work = (ago: number) => agent({ plan: 'alpha', session: 'sess-start', lastAt: NOW - ago * MIN })
+    expect(joinedRun(repoOf([work(1)], [both]), both, NOW)).toBe('alpha')
+    expect(joinedRun(repoOf([work(5)], [both]), both, NOW)).toBe('beta')
+    // The newest plan isn't on the list (it doesn't exist here): the next one takes it.
+    const gone = named(['alpha', 9], ['gone', 1])
+    expect(joinedRun(repoOf([], [gone]), gone, NOW)).toBe('alpha')
+  })
+
   it('join edges', () => {
     const s = hosted({ sessions: ['sess-start', 'sess-new'] })
     // Two runs hold its ids: the run of the newest agent wins, whichever id it holds.
@@ -130,6 +149,37 @@ describe('join', () => {
   })
 })
 
+describe("the run's turn", () => {
+  const at = NOW - 5 * MIN
+  const named = (marker: string, over: Partial<HostedSession>) => hosted({ marker, sessionId: marker, plans: [{ slug: 'alpha', at: 1 }], ...over })
+  const working = named('w', { turn: { state: 'working', at: NOW - 60 * MIN } })
+  const asks = named('a', { turn: { state: 'asks', at } })
+  const done = named('d', { startedAt: NOW, turn: { state: 'ended', why: 'done', at } })
+  const error = named('e', { turn: { state: 'ended', why: 'error', at: at + 1 } })
+  const closed = named('c', { state: 'ended', startedAt: NOW, turn: { state: 'working', at: NOW } })
+  const quiet = named('q', {})
+  const read = (...sessions: HostedSession[]) => {
+    const r = repoOf([], sessions)
+    const turn = runTurn(r, 'alpha', NOW)
+    return [turn?.state, turn?.state === 'stopped' ? turn.why : undefined, listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.plan === 'alpha')?.state]
+  }
+
+  it('any working session keeps the run running', () => {
+    for (const other of [asks, done, error, closed, quiet]) {
+      expect(read(other, working)).toEqual(['working', undefined, 'running'])
+      expect(read(working, other)).toEqual(['working', undefined, 'running'])
+    }
+    // Then one that asks, then the newest turn of those that stopped. A closed one counts only alone.
+    expect(read(asks, done, closed)).toEqual(['asks', undefined, 'needs-you'])
+    expect(read(error, done, closed)).toEqual(['stopped', 'error', 'needs-you'])
+    expect(read(closed)).toEqual(['stopped', 'session-ended', 'needs-you'])
+    // An open one with no turn yet says nothing.
+    expect(read(quiet, closed)).toEqual([undefined, undefined, 'idle'])
+    // A session that went on to another plan leaves this one.
+    expect(read({ ...working, plans: [{ slug: 'alpha', at: 1 }, { slug: 'beta', at: 2 }] })).toEqual([undefined, undefined, 'idle'])
+  })
+})
+
 describe('shown session', () => {
   const at = (marker: string, state: HostedSession['state'], ago: number) => hosted({ marker, state, startedAt: NOW - ago * MIN })
 
@@ -143,6 +193,9 @@ describe('shown session', () => {
     expect(shownSession([at('stopped', 'stopped', 1), at('ended', 'ended', 9)])?.marker).toBe('stopped')
     // A tie on startedAt goes to the later record.
     expect(shownSession([at('first', 'live', 4), at('second', 'live', 4)])?.marker).toBe('second')
+    // The one the user asked for, open or not, while the row has it.
+    const row = [at('old', 'live', 9), at('ended', 'ended', 5), at('new', 'live', 1)]
+    expect(['old', 'ended', 'dismissed'].map((m) => shownSession(row, m)?.marker)).toEqual(['old', 'ended', 'new'])
   })
 })
 

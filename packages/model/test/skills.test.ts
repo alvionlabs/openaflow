@@ -1,7 +1,20 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { isSkillId, SKILLS, skillCommand } from '../src/index.ts'
 
+/** `packages/workflow/`: the lock, and the plugin the workflow build makes from it. */
+const workflow = new URL('../../workflow/', import.meta.url)
+
 describe('skills', () => {
+  // Needs `pnpm --filter @openaflow/workflow build`, which `pnpm verify` runs before the tests.
+  test('each skill exists in the shipped pod', () => {
+    const lock = readFileSync(new URL('workflow.lock.json', workflow), 'utf8')
+    expect(readFileSync(new URL('dist/claude-pod.stamp.json', workflow), 'utf8'), 'dist is stale: build the workflow').toBe(lock)
+    const names = SKILLS.flatMap((s) => s.name ?? [])
+    const missing = names.filter((name) => !existsSync(new URL(`dist/claude-pod/skills/${name}/SKILL.md`, workflow)))
+    expect(missing).toEqual([])
+  })
+
   test('the skill list', () => {
     expect(SKILLS.map((s) => s.id)).toEqual(['init', 'plan', 'ship', 'task', 'research', 'idea', 'plain'])
     expect(SKILLS.map((s) => s.command)).toEqual(['/pod:init', '/pod:plan', '/pod:ship', '/pod:task', '/pod:research', '/pod:idea', undefined])

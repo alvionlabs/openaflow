@@ -45,6 +45,16 @@ export function processStartTime(pid: number, o: { platform?: NodeJS.Platform; e
   }
 }
 
+/**
+ * Whether a file's live process is the server that wrote it. A server starts before it writes the file, so a later start
+ * means the process ID went to another program. `undefined`: can't tell.
+ */
+export function isServer(holder: { pid: number; startedAt?: number }, startTime: (pid: number) => number | undefined): boolean | undefined {
+  if (holder.startedAt === undefined) return undefined
+  const started = startTime(holder.pid)
+  return started === undefined ? undefined : started <= holder.startedAt + CLOCK_SLACK_MS
+}
+
 export type OwnerFile = {
   /** At start, once: true when this server owns the check. Never throws. */
   take(): boolean
@@ -99,16 +109,6 @@ export function createOwnerFile(o: {
   const remove = () => rmSync(file, { force: true })
   const read = () => readFileSync(file, 'utf8')
 
-  /**
-   * Whether the file's live process is the server that wrote it. A server starts before it writes the
-   * file, so a later start means the process ID went to another program. `undefined`: can't tell.
-   */
-  const isServer = (holder: Holder): boolean | undefined => {
-    if (holder.startedAt === undefined) return undefined
-    const started = startTime(holder.pid)
-    return started === undefined ? undefined : started <= holder.startedAt + CLOCK_SLACK_MS
-  }
-
   /** Ends ownership for good, naming who has the file, when that can be read. */
   const lose = (holder: Holder | undefined) => {
     owner = false
@@ -161,7 +161,7 @@ export function createOwnerFile(o: {
           if (codeOf(err) !== 'ENOENT') throw err
         }
         if (holder && alive(holder.pid)) {
-          const server = isServer(holder)
+          const server = isServer(holder, startTime)
           if (server !== false) {
             log(server ? heldBy(holder) : unsure(holder))
             return false

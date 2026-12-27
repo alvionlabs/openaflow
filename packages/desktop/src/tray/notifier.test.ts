@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildRepoModel, LIVE_TICK_MS, type AgentRun, type Board, type BoardRepo, type GhRead, type PrStatus } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
+import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { createNotifier, type Toast } from './notifier.ts'
 
@@ -28,7 +28,7 @@ function repoWith(names: string[], o: { pr?: PrStatus; agents?: AgentRun[]; id?:
   for (const doc of [PLAN_DOC, LADDER]) f[doc] = f[doc]!.replace(/^<!-- autopilot-run.*-->\r?\n/m, '')
   if (o.pr) f[LADDER] = f[LADDER]!.replace('| ladder-T1 | — | pending | — |', `| ladder-T1 | #${o.pr.number} | pushed | medium |`)
   const id = o.id ?? 'chess'
-  return { id, name: id, path: `/${id}`, source: 'registered', model: buildRepoModel(f), agents: o.agents ?? [], prs: o.pr ? [o.pr] : [], claims: [] }
+  return withAppRuns({ id, name: id, path: `/${id}`, source: 'registered', model: buildRepoModel(f), agents: o.agents ?? [], prs: o.pr ? [o.pr] : [], claims: [] })
 }
 const boardOf = (...repos: BoardRepo[]): Board => ({ generatedAt: NOW, gh: 'ok', repos })
 const withEntries = (...names: string[]) => boardOf(repoWith(names))
@@ -287,7 +287,7 @@ describe('notifier', () => {
       const reviewer: AgentRun = { ...engineer, id: 'f2', type: 'pod:reviewer', kind: 'fix', startedAt: at - 50 * 60_000, lastAt: at - 5 * 60_000 }
       const fixRepo = (reads: GhRead[], pr: boolean): BoardRepo => {
         const base = repoWith([], { id: 'r1' })
-        return { ...base, claims: [{ portBase: 3100, repoPath: base.path, plan: FIX }], agents: [engineer, reviewer], prs: pr ? [{ ...prOf(36, 'open'), branch: FIX }] : [], ghReads: reads }
+        return withAppSession({ ...base, claims: [{ portBase: 3100, repoPath: base.path, plan: FIX }], agents: [engineer, reviewer], prs: pr ? [{ ...prOf(36, 'open'), branch: FIX }] : [], ghReads: reads }, FIX)
       }
       const s = setup()
       s.notifier.board(boardOf())
@@ -374,13 +374,13 @@ describe('notifier', () => {
       const engineer: AgentRun = { id: 'f1', session: 'sess-1', type: 'pod:engineer', tokens: 0, ended: true, branch: FIX, startedAt: at - 90 * 60_000, lastAt: at - 60 * 60_000 }
       const reviewer: AgentRun = { ...engineer, id: 'f2', type: 'pod:reviewer', kind: 'fix', startedAt: at - 50 * 60_000, lastAt: at - 5 * 60_000 }
       const base = repoWith(o.names ?? [], o.slicePr === undefined ? {} : { pr: prOf(o.slicePr, 'open') })
-      const repo: BoardRepo = {
+      const repo = withAppSession({
         ...base,
         claims: [{ portBase: 3100, repoPath: base.path, plan: FIX }],
         agents: o.reviewed === false ? [{ ...engineer, ended: false, lastAt: at }] : [engineer, reviewer],
         prs: [...base.prs, ...(o.pr ? [{ ...prOf(36, 'open'), branch: FIX }] : [])],
         ...(o.reads ? { ghReads: o.reads } : {}),
-      }
+      }, FIX)
       return { ...boardOf(repo), gh: o.gh ?? 'ok' }
     }
     const unread: GhRead[] = [{ branch: FIX, read: false }]

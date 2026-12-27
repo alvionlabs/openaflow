@@ -19,10 +19,10 @@ export type AutoContinueStore = {
    */
   saveKey(path: string, run: string, key: string): Promise<boolean>
   /**
-   * Marks the send of `key` failed, so the stop raises an item again. Only while `key` is still the toggle's `lastKey`: a later
-   * send's key isn't marked. `false` when there is nothing to mark; throws when the save fails, and nothing changes.
+   * Undoes `saveKey` of `key`, whose send typed nothing: the toggle is as `before` again. `false` when it has another key
+   * by now; throws when the save fails, and nothing changes.
    */
-  saveFailed(path: string, run: string, key: string): Promise<boolean>
+  putBack(path: string, run: string, key: string, before: AutoToggle): Promise<boolean>
   /** Forgets every toggle of this repo path. Throws when the save fails, and nothing changes. */
   forgetPath(path: string): Promise<void>
 }
@@ -64,11 +64,9 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
     },
     saveKey: (path, run, key) =>
       update((current) => (current.some((t) => same(t, path, run)) ? current.map((t) => (same(t, path, run) ? saved(t, key) : t)) : undefined)),
-    saveFailed: (path, run, key) =>
+    putBack: (path, run, key, before) =>
       update((current) =>
-        current.some((t) => same(t, path, run) && t.lastKey === key && !t.lastFailed)
-          ? current.map((t) => (same(t, path, run) ? failed(t, key) : t))
-          : undefined,
+        current.some((t) => same(t, path, run) && t.lastKey === key) ? current.map((t) => (same(t, path, run) ? { ...before } : t)) : undefined,
       ),
     async forgetPath(path) {
       await update((current) => {
@@ -79,20 +77,13 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
   }
 }
 
-/** The toggle after a send of `key` failed to start. An `answered` key leaves `answeredKeys`, so the board may send it later. */
-function failed(t: AutoToggle, key: string): AutoToggle {
-  const answeredKeys = t.answeredKeys?.filter((k) => k !== key)
-  const { answeredKeys: _, ...rest } = t
-  return answeredKeys?.length ? { ...rest, lastFailed: true, answeredKeys } : { ...rest, lastFailed: true }
-}
-
-/** The toggle after a send of `key` starts: a new start clears `lastFailed`. */
-function saved({ lastFailed: _, ...t }: AutoToggle, key: string): AutoToggle {
+/** The toggle after a send of `key`. */
+function saved(t: AutoToggle, key: string): AutoToggle {
   const answeredKeys = withAnsweredKey(t.answeredKeys, key)
   return answeredKeys === undefined ? { ...t, lastKey: key } : { ...t, lastKey: key, answeredKeys }
 }
 
-/** The good toggles in the file, each path with an upper-case drive letter, first of each run only. Missing, unreadable, or bad JSON → none. A toggle with no path (saved before toggles had one) reads off. */
+/** The good toggles in the file, each path with an upper-case drive letter, first of each run only. Missing, unreadable, or bad JSON → none. A toggle with no path (saved before toggles had one) reads off. Any other field is dropped, such as `lastFailed` from a version that sent with `claude -p`. */
 function readToggles(file: string): AutoToggle[] {
   let data: unknown
   try {
@@ -105,13 +96,12 @@ function readToggles(file: string): AutoToggle[] {
   const out: AutoToggle[] = []
   for (const r of runs) {
     if (!r || typeof r !== 'object' || Array.isArray(r)) continue
-    const { path: saved, run, lastKey, lastFailed, answeredKeys } = r as Record<string, unknown>
+    const { path: saved, run, lastKey, answeredKeys } = r as Record<string, unknown>
     if (typeof saved !== 'string' || typeof run !== 'string' || (lastKey !== undefined && typeof lastKey !== 'string')) continue
     // A key saved before `repoPathKey` upper-cased the drive letter; the next save writes it so.
     const path = upperDrive(saved)
     if (out.some((t) => t.path === path && t.run === run)) continue
     const t: AutoToggle = lastKey === undefined ? { path, run } : { path, run, lastKey }
-    if (lastKey !== undefined && lastFailed === true) t.lastFailed = true
     // A bad list is dropped and the toggle kept; only its strings count.
     if (Array.isArray(answeredKeys)) t.answeredKeys = answeredKeys.filter((k): k is string => typeof k === 'string')
     out.push(t)

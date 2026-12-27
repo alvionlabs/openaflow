@@ -1,7 +1,8 @@
 // The server side of the terminal link with the desktop's main process, over the parent channel parent-link.ts
-// gives a server that main started with OPENAFLOW_TERMINALS=1. The server asks `start`, `list`, and `dispose`; main
-// answers, and sends each session's `exit` and each host crash's `lost`. The server also sends `sweep` after its
-// reconcile and `labels` after a Board rebuild. The messages are sprint terminal-tab's shared contract §2 and
+// gives a server that main started with OPENAFLOW_TERMINALS=1. The server asks `start`, `list`, `dispose`, and the input
+// requests `keys`, `type`, `enter`, and `release` (sprint card-actions §6); main answers, and sends each session's
+// `exit` and each host crash's `lost`. The server also sends `sweep` after its reconcile and `labels` after a Board
+// rebuild. The messages are sprint terminal-tab's shared contract §2 and
 // session-life's §3; main's side is packages/desktop/src/terminal/terminal-relay.ts. The rules are in
 // pod-docs/feature-details/hosted-sessions.md.
 
@@ -29,6 +30,9 @@ export type SweepSession = { id: string; stop?: string[] }
 export type SessionLabel = { id: string; label: string }
 export type SessionInfo = { id: string; pid: number; live: boolean; startedAt: number }
 
+/** One user key: when and what kind, never the text (sprint card-actions §5). */
+export type Key = { at: number; kind: 'enter' | 'esc' | 'digit' | 'text' }
+
 /** What main tells the server about a session, also with no request waiting. */
 export type TerminalEvent =
   | { op: 'started'; id: string; pid: number }
@@ -44,6 +48,19 @@ export type TerminalChannel = {
   start(spec: StartSpec, stop?: string[]): Promise<{ pid: number }>
   /** Resolves with the host's sessions; rejects with main's word on `list-failed`, or `no answer` after the answer limit. */
   list(): Promise<SessionInfo[]>
+  /**
+   * The four input requests reject with the host's word (`no session`, `bad text`, `typed`, `busy`, `not held`), with
+   * `terminals unavailable`, or with `no answer` (a `NoAnswer`) after `INPUT_ANSWER_MS`.
+   *
+   * The user's keys in a session, by time and kind. `seq` grows with each one.
+   */
+  keys(id: string): Promise<{ keys: Key[]; seq: number }>
+  /** Types one of the app's texts, with no Enter, and holds the user's input for 3 s at most. `seq`: from `keys`. */
+  type(id: string, text: string, seq: number): Promise<void>
+  /** Presses Enter, then lets the held input through. */
+  enter(id: string): Promise<void>
+  /** Lets the held input through, with no Enter. */
+  release(id: string): Promise<void>
   dispose(id: string): void
   /** The sessions the last app life left: main ends whatever still runs under their markers. */
   sweep(sessions: SweepSession[]): void
@@ -57,6 +74,8 @@ export type TerminalChannel = {
 
 /** How long a `start` or `list` waits for main's answer. */
 export const ANSWER_MS = 30_000
+/** How long an input request waits. Short: what the sender checked before it goes old. */
+export const INPUT_ANSWER_MS = 5_000
 export const UNAVAILABLE = 'terminals unavailable'
 
 /** A request main never answered in time. A `start`'s reads `terminals unavailable`, as main's own refusal does. */
@@ -75,6 +94,9 @@ const isReq = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numb
 const isInfo = (s: unknown): s is SessionInfo =>
   isRecord(s) && typeof s.id === 'string' && Number.isSafeInteger(s.pid) && typeof s.live === 'boolean' && typeof s.startedAt === 'number'
 
+const KINDS: ReadonlySet<unknown> = new Set<Key['kind']>(['enter', 'esc', 'digit', 'text'])
+const isKey = (k: unknown): k is Key => isRecord(k) && Number.isFinite(k.at) && KINDS.has(k.kind)
+
 /** The event and the answer a message carries, or why it is bad. Never the message itself: it may hold more than ids. */
 function readMessage(m: Record<string, unknown>): { event?: TerminalEvent; answer?: Answer } | { bad: string } {
   const { op } = m
@@ -92,6 +114,18 @@ function readMessage(m: Record<string, unknown>): { event?: TerminalEvent; answe
   }
   if (op === 'list-failed') {
     if (!isReq(m.req) || typeof m.error !== 'string') return { bad: 'list-failed with a bad shape' }
+    return { answer: { op: 'answer', req: m.req, ok: false, error: m.error } }
+  }
+  if (op === 'keys') {
+    if (!isReq(m.req) || !Array.isArray(m.keys) || !m.keys.every(isKey) || !Number.isSafeInteger(m.seq)) return { bad: 'keys with a bad shape' }
+    return { answer: { op: 'answer', req: m.req, ok: true, value: { keys: m.keys, seq: m.seq } } }
+  }
+  if (op === 'input-done') {
+    if (!isReq(m.req)) return { bad: 'input-done with a bad shape' }
+    return { answer: { op: 'answer', req: m.req, ok: true, value: undefined } }
+  }
+  if (op === 'input-failed') {
+    if (!isReq(m.req) || typeof m.error !== 'string') return { bad: 'input-failed with a bad shape' }
     return { answer: { op: 'answer', req: m.req, ok: false, error: m.error } }
   }
   if (op === 'exit') {
@@ -129,23 +163,29 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
   })
 
   /** Sends a request and waits for its one answer. */
-  const ask = <T>(op: 'start' | 'list', body: Record<string, unknown>, timeoutWord: string): Promise<T> => {
+  const ask = <T>(op: 'start' | 'list' | 'keys' | 'type' | 'enter' | 'release', body: Record<string, unknown>, timeoutWord: string, limitMs = answerMs): Promise<T> => {
     if (!open) return Promise.reject(new Error(UNAVAILABLE))
     const req = nextReq++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(req)
         reject(new NoAnswer(timeoutWord))
-      }, answerMs)
+      }, limitMs)
       timer.unref()
       pending.set(req, { resolve: resolve as (v: unknown) => void, reject, timer })
       o.link.send({ type: TERMINAL_MESSAGE, op, req, ...body })
     })
   }
 
+  const askInput = <T>(op: 'keys' | 'type' | 'enter' | 'release', body: Record<string, unknown>) => ask<T>(op, body, 'no answer', INPUT_ANSWER_MS)
+
   return {
     start: (spec, stop) => ask<{ pid: number }>('start', stop === undefined ? { spec } : { spec, stop }, UNAVAILABLE),
     list: () => ask<SessionInfo[]>('list', {}, 'no answer'),
+    keys: (id) => askInput('keys', { id }),
+    type: (id, text, seq) => askInput('type', { id, text, seq }),
+    enter: (id) => askInput('enter', { id }),
+    release: (id) => askInput('release', { id }),
     dispose(id) {
       if (open) o.link.send({ type: TERMINAL_MESSAGE, op: 'dispose', id })
     },

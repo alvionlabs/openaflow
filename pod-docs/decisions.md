@@ -1049,3 +1049,35 @@ Consequences: pod always writes its claims to the shared folder, so a run that s
 Context: the three versions can be open at once, so people must tell them apart in the taskbar and the tray.
 Decision: Nightly is white on violet `#5B3FD6`, and Dev is ink on mint `#5FD3B0`. Both come from the `alvionlabs/brand` repo ([PR #7](https://github.com/alvionlabs/brand/pull/7)), with the same mark as the release icon. To change one, replace its 512 px `icon.png` in `packages/desktop/channel-icons/`, and run `pnpm --filter @openaflow/desktop icons`.
 Options not chosen: a different logo for each version (it no longer reads as one product); text or a badge (it blurs at 16 px). The brand repo records the rejected colors.
+
+## 2026-12-26 — Run pod from the board: only app runs, and buttons that type into the live session (human)
+Context: the human wants to watch the run flow and act on the Next step card, and never needs the terminal to keep a run going. Plan: [run-from-board](plans/run-from-board.md).
+Decision:
+- **Only runs that start in OpenAFlow show.** A run from a normal terminal is ignored completely. This replaces the "watch-only" part of 2026-11-11.
+- **Current pod only.** No numbered gates, and no guess from the words of a queue note: a `PENDING` never stops a run, and only `BLOCKED` or a finished plan does.
+- **One way to move a run on:** the app types `continue`, `go`, or `/pod:autopilot <plan>` into the run's own live terminal. The `claude -p --resume` sends are gone.
+- **Safety limit:** Auto-continue never restarts autopilot at its limit, because the user set it. The card shows **Resume autopilot**.
+Consequences: Claude's own questions stay in the Terminal tab until the next plan. `Stop` lists the background work (proved with Claude Code 2.1.358 on 2026-12-26), so a normal stop shows at once.
+
+## 2026-12-26 — Defaults for runs, stops, and sends (agent default — override anytime)
+Context: plan [run-from-board](plans/run-from-board.md) left these open. Each one is in use now.
+- **What hides with outside runs:** Other activity from another terminal, and a one-off run's queue notes once no app session holds one of its agents. The queue file keeps them.
+- **How a turn ends:** a compact and Claude's idle notice end nothing, and a subagent's API error doesn't end the main turn.
+- **Pod's queue sentences:** a one-way door note stays in the Waiting tab until its PR merged or closed. A `BLOCKED` card shows pod's own words.
+- **PRs while pod works:** a manual wave, staging, or one-off PR stays yours. The final PR keeps **Merge**, and the card reads Running.
+- **A question from Claude** takes the card after a `BLOCKED` and before a PR, and raises no toast.
+- **Which session gets the word:** the one that touched the run last. When it has ended and can't resume, there is no button. An empty conversation never gets `continue`.
+- **Resume and the word** are two separate presses.
+- **Auto-continue** sends nothing after an error, an interrupt, a Resume, or a `/clear`. It waits 30 s after your last key, with no setting. When a send went wrong, it turns off for that run, and it sends nothing in that session until its next prompt.
+- **Typing:** your keys wait up to 3 s while the app types. In doubt, text counts as half typed and nothing is sent. A sent prompt explains an Enter only up to 15 s before it, or in the turn it waited for.
+- **After the update:** Auto-continue stays on, but an old send that had failed isn't sent again.
+
+## 2026-12-26 — A press waits for 60 s of quiet after a stop (agent default — override anytime)
+Context: the card shows its button as soon as Claude stops, but the send check also waits until the transcripts have been quiet for 60 s. In the real run, a press right after Esc was refused with "Claude may still be working".
+Decision: the wait stays, as a second check beside `Stop`.
+Options: skip the wait for a press when `Stop` lists nothing (a press then works at once); keep the button off until the 60 s are over.
+
+## 2026-12-26 — A finished plan shows only while pod's port claim is there (agent default — override anytime)
+Context: pod archives a plan before its final merge, and then only pod's port claim keeps its run on the board. The OS can delete that file. OpenAFlow Dev reads `pod-ports-dev`, where pod never writes, so there the run always leaves before its final merge.
+Decision: unchanged for now.
+Options: also show an archived plan while its final PR is open and an app session named it.

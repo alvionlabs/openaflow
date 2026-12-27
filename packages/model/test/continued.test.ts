@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import { buildFixPipeline, buildPipeline, listRuns, parseAgentTranscript, type AgentRun, type BoardRepo } from '../src/index.ts'
 import { CONTINUED_ENGINEER, CONTINUED_REVIEWER, jsonlAt } from './continued-agents.ts'
-import { loadFixture } from './load-fixture.ts'
+import { loadFixture, withAppRuns } from './load-fixture.ts'
 import { buildRepoModel } from '../src/run-model.ts'
 
 // openaflow's real /pod:fix run fix-show-fix-runs: the engineer built (17:25–18:08), the reviewer ran
@@ -16,7 +16,7 @@ function fixRepoAt(at: string): BoardRepo {
   const agents = [agentAt('eng', 'pod:engineer', CONTINUED_ENGINEER, at), agentAt('rev', 'pod:reviewer', CONTINUED_REVIEWER, at)].filter(
     (a): a is AgentRun => a !== undefined && a.startedAt !== undefined,
   )
-  return {
+  return withAppRuns({
     id: 'pb',
     name: 'openaflow',
     path: '/r/openaflow',
@@ -25,7 +25,7 @@ function fixRepoAt(at: string): BoardRepo {
     agents,
     prs: [{ number: 23, state: 'open', checks: 'pass', checkedAt: 0, branch: 'fix-show-fix-runs' }],
     claims: [{ portBase: 3500, repoPath: '/r/openaflow', plan: 'fix-show-fix-runs' }],
-  }
+  })
 }
 
 const rowAt = (at: string) => listRuns({ generatedAt: 0, gh: 'ok', repos: [fixRepoAt(at)] }, Date.parse(at)).map((r) => [r.where, r.state])
@@ -107,7 +107,7 @@ describe('a continued plan engineer', () => {
     const recs = CONTINUED_ENGINEER.map((r, i) =>
       i === 0 ? { ...r, message: { ...r.message, content: '- sprint slug: ladder\n- slice code: T1\n- branch name: ladder-T1' } } : r,
     )
-    const repoAt = (at: string): BoardRepo => ({
+    const repoAt = (at: string): BoardRepo => withAppRuns({
       id: 'cw',
       name: 'chess-web',
       path: '/r/chess-web',

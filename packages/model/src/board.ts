@@ -2,9 +2,10 @@
 // its pod agents, its PRs, and its port claims. Types only; times are epoch ms.
 // The shapes are the sprint's shared contract (pod-docs/sprints/server-runs.md).
 
-import type { ActionEntry } from './actions.ts'
+import type { ActionEntry, SendOutcome } from './actions.ts'
 import type { AutoToggle } from './auto-continue.ts'
 import type { RepoModel } from './run-model.ts'
+import type { SendWord } from './send.ts'
 import type { SkillId } from './skills.ts'
 
 /** One pod agent, read from its transcript. Never holds transcript text, tool input, or tool output. */
@@ -94,9 +95,22 @@ export type StoredSessionState = 'starting' | 'live' | 'ended' | 'stopped'
 export type StopReason = 'terminals restarted' | 'app closed'
 
 /**
+ * What a session's newest hook lines say about its turn. `at`: when its newest line came. Turned into what it reads now
+ * by `turnNow` (session-turn.ts).
+ */
+export type SessionTurn =
+  | { state: 'working'; at: number }
+  | { state: 'asks'; at: number }
+  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
+
+/** The turn is a session's start, and no prompt came after it: a new session, a resumed one, or an empty one after `/clear`. */
+export type TurnStart = 'startup' | 'resume' | 'clear'
+
+/**
  * One session the app started in its terminal host, from the session store and its hook state file.
  * `marker` is the run marker (the host's session id); `sessionId` the id it started with.
- * `sessions`: `sessionId` first, then every other `SessionStart` session (after `/clear`), once each.
+ * `sessions`: `sessionId` first, then those that the sessions it resumes held, then every other `SessionStart` session
+ * (after `/clear`), once each.
  * `liveSession`: the newest `SessionStart`'s session, else `sessionId`. Never holds prompt text.
  * The rules that read it are in hosted.ts.
  */
@@ -124,6 +138,10 @@ export type HostedSession = {
   scrollback?: number
   /** Claude Code refused the plugins the start loaded: the org's `disableSideloadFlags` managed setting. Only with state `ended`. */
   blocked?: 'sideload'
+  /** How the live session's turn stands. Absent: no hook line yet. */
+  turn?: SessionTurn
+  /** The plans this session named, by a pod command or a plan file, each once with its newest time, oldest first. */
+  plans?: { slug: string; at: number }[]
 }
 
 /**
@@ -148,7 +166,18 @@ export type BoardRepo = {
   ghReads?: GhRead[]
   /** The repo's hosted sessions, oldest first. Missing when it has none. */
   hosted?: HostedSession[]
+  /** The sends that went wrong, each while its session is open and got no prompt since. Missing when there are none. */
+  sendTrouble?: SendTrouble[]
 }
+
+/** A send into the run's session `marker` that Claude didn't receive as the app typed it, or may not have. */
+export type SendTrouble = { run: string; marker: string; at: number; word: SendWord; outcome: Extract<SendOutcome, 'left' | 'differs' | 'unconfirmed'> }
+
+/**
+ * A run whose auto-continue toggle is on, as the Board shows it. `blocked: 'draft'`: a send is due, and half-typed text
+ * in the terminal holds it. `'no sender'`: this server sends nothing by itself, now or at all.
+ */
+export type AutoToggleView = { repoId: string; blocked?: 'draft' | 'no sender' } & Pick<AutoToggle, 'run' | 'lastKey' | 'answeredKeys'>
 
 export type Board = {
   generatedAt: number
@@ -159,8 +188,8 @@ export type Board = {
   repos: BoardRepo[]
   /** The action log, newest first, at most 50. */
   actions?: ActionEntry[]
-  /** The runs whose auto-continue toggle is on. Missing means all off. `lastFailed`: the last send of `lastKey` failed to start. */
-  autoContinue?: ({ repoId: string } & Pick<AutoToggle, 'run' | 'lastKey' | 'lastFailed'>)[]
+  /** The runs whose auto-continue toggle is on. Missing means all off. */
+  autoContinue?: AutoToggleView[]
   /** OPENAFLOW_TRANSCRIPT_DAYS: agents come only from transcripts written in this many days. Missing on older Boards (read as 30). */
   transcriptDays?: number
   /** The workflow bundled with the app. Missing when the app has no bundle. */

@@ -1,4 +1,4 @@
-// Turns a claude-pod checkout into the plugin the app bundles: only the five plugin parts, with every `pod-docs` renamed
+// Turns a claude-pod checkout into the plugin the app bundles: only the plugin parts, with every `pod-docs` renamed
 // to the workflow's state folder, in file text and in paths. The output is all or nothing: it builds in a temp folder
 // beside `dist/claude-pod`, checks the result, and only then renames it into place and writes the stamp.
 
@@ -8,7 +8,12 @@ import { dirname, join } from 'node:path'
 import { tagVersion } from './lock.ts'
 
 /** The parts of claude-pod that make the plugin. Nothing else is copied. */
-export const PARTS = ['.claude-plugin', 'skills', 'agents', 'docs', 'LICENSE'] as const
+export const PARTS = ['.claude-plugin', 'skills', 'agents', 'docs', 'LICENSE', '.github/ISSUE_TEMPLATE'] as const
+/** The one part that older releases don't have. */
+const FORMS = '.github/ISSUE_TEMPLATE'
+/** `/pod:feedback` reads this form, so a plugin with the skill and no form is broken. */
+const FEEDBACK_SKILL = 'skills/feedback'
+const FEEDBACK_FORM = `${FORMS}/feedback.yml`
 export const OLD_STATE = 'pod-docs'
 export const STATE_PATH = '.openaflow/workflows/claude-pod/state'
 /** The template state, inside the plugin, after the rename. */
@@ -60,6 +65,7 @@ export async function findLeftovers(dir: string): Promise<string[]> {
 async function copyPart(srcDir: string, outDir: string, part: string, tag: string): Promise<void> {
   const from = join(srcDir, part)
   const info = await lstat(from).catch(() => undefined)
+  if (info === undefined && part === FORMS) return
   const what = part === 'LICENSE' ? 'LICENSE' : `${part}/`
   if (info?.isSymbolicLink()) throw new Error(`a link is not copied: ${part}`)
   if (info === undefined || (part === 'LICENSE' ? !info.isFile() : !info.isDirectory())) {
@@ -98,6 +104,8 @@ async function checkOutput(outDir: string, tag: string): Promise<void> {
   if (version !== want) {
     throw new Error(`plugin.json version ${JSON.stringify(version)} differs from the tag's version ${want}`)
   }
+  const has = (rel: string) => stat(join(outDir, rel)).then(() => true, () => false)
+  if ((await has(FEEDBACK_SKILL)) && !(await has(FEEDBACK_FORM))) throw new Error(`the feedback form is missing: ${FEEDBACK_FORM}`)
   const template = await stat(join(outDir, TEMPLATE)).catch(() => undefined)
   if (template === undefined || !template.isDirectory()) throw new Error(`the template state is missing: ${TEMPLATE}`)
 }

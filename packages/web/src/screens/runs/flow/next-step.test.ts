@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { buildRepoModel, listRuns, nextStepItems, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
-import { loadFixture } from '@openaflow/model/testing'
-import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, gateTitle, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
+import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
+import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { menuRepo } from '../sessions/new-session-flow.ts'
+import { STEP_IDLE } from '../repo-actions/resume-flow.ts'
+import { WaitingTab } from '../waiting/WaitingTab.tsx'
 import { NextStepCard } from './NextStepCard.tsx'
 
 const BRIDGE = { connect: async () => {}, onHostState: () => () => {} }
@@ -41,7 +43,7 @@ const T1_BLOCKED_2 = entry('BLOCKED', 'engineer → human', 'sprint: ladder · s
 const TO_ORCHESTRATOR = entry('BLOCKED', 'engineer → orchestrator', 'sprint: ladder · slice: T1', 'Tool missing.')
 const ANSWERED = `${entry('PENDING', 'engineer → human', 'sprint: ladder · slice: T1', 'Pick the step size.')} **Answer (human):** 50`
 const UNJOINED = entry('PENDING', 'orchestrator → human', '', 'Check the npm cache.')
-const HAND_BACK = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete: merge https://github.com/o/r/pull/80')
+const HAND_BACK = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`)
 
 const addQueue = (...lines: string[]): Edit => (f) => {
   f[QUEUE] = `${f[QUEUE]!.trimEnd()}\n${lines.join('\n')}\n`
@@ -80,7 +82,7 @@ const engineer = (over: Partial<AgentRun> = {}): AgentRun => ({
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return { id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra }
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
 }
 const runs = (repo: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
 const runOf = (repo: BoardRepo, plan = PLAN): RunSummary => {
@@ -256,13 +258,13 @@ describe('next step', () => {
       detail: emptyMessage(brokenRun, broken),
       action: { kind: 'none' },
     })
-    const old: BoardRepo = { ...chess(), model: buildRepoModel(loadFixture('speak-out')) }
+    const old: BoardRepo = { ...chess([], { hosted: [] }), model: buildRepoModel(loadFixture('speak-out')) }
     const oldRun = runs(old)[0]!
     expect(oldRun.state).toBe('unsupported')
     // Without .openaflow/ it is the start card (setup start card), and the empty message is its detail.
     expect(nextSteps(oldRun, old, NOW)?.card.detail).toBe(emptyMessage(oldRun, old))
     // A set-up repo with no readable docs (a bare .openaflow/): the start card too, so init can run; its detail names init.
-    const bare: BoardRepo = { ...chess(), model: buildRepoModel({ '.openaflow/': '' }) }
+    const bare: BoardRepo = { ...chess([], { hosted: [] }), model: buildRepoModel({ '.openaflow/': '' }) }
     const bareRun = runs(bare)[0]!
     expect(bareRun.state).toBe('unsupported')
     expect(nextSteps(bareRun, bare, NOW)?.card).toMatchObject({ key: 'new-session', title: 'No active plan', detail: emptyMessage(bareRun, bare), action: { kind: 'new-session', repoId: 'chess' } })
@@ -272,7 +274,7 @@ describe('next step', () => {
     expect(nextSteps(runs(gone)[0]!, gone, NOW)?.card).toMatchObject({ key: 'nothing', action: { kind: 'none' } })
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     // A plan-less row is the place to start a session: the start card (N1), still calm.
-    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: 'No active plan', detail: 'Pick what to start, then describe it.' })
+    expect(nextSteps(row, chess(), NOW)?.card).toMatchObject({ tier: 'nothing', title: 'No active plan', detail: START_DETAIL })
 
     // No run, no repo, or another repo's run: nothing at all.
     expect(nextSteps(undefined, chess(), NOW)).toBeUndefined()
@@ -325,21 +327,16 @@ describe('next step', () => {
     expect(s.card).toMatchObject({ key: entryKey(HALT), tier: 'blocked', status: 'blocked', action: { kind: 'answer', repoId: 'chess', line: HALT } })
     expect(order(s).slice(1)).toEqual(['merge pr:78', `pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`])
 
-    // Stopped by a PENDING gate (gate 6 withholds a PR for you): the plan's order puts the PR first, the halt after.
-    const GATE6 = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Gate 6: PR #78 is yours to merge.')
-    const gate = chess([t1Pushed, onlyQueue(GATE6)], { prs: [gh(78, 'open')] })
-    expect(order(steps(gate))).toEqual(['merge pr:78', `pending ${entryKey(GATE6)}`])
-
-    // The halt answered: only the answered reply (a halted plan hides the rest), sendable once a session is safe.
+    // The halt answered: only the answered reply (a halted plan hides the rest).
     const answered = chess([t1Pushed, onlyQueue(`${HALT} **Answer (human):** rerun it`)], { prs: [gh(78, 'open')], agents: [engineer()] })
     expect(order(steps(answered))).toEqual(['merge pr:78', `reply reply:${PLAN}`, `info ${entryKey(`${HALT} **Answer (human):** rerun it`)}`])
     const reply = steps(answered).rest[0]!
-    expect(reply).toMatchObject({ status: 'ready', title: 'Send continue' })
+    expect(reply).toMatchObject({ status: 'needs-you', title: 'Send continue' })
     expect(reply.action.kind === 'reply' && reply.action.panel.rows.map((r) => r.key)).toEqual(['continue'])
   })
 
   it('reply status', () => {
-    // The final PR waiting: continue (merge first) and try. try is never sendable, so neither row sends.
+    // The final PR waiting: continue (merge first) and try.
     const final = chess([onlyQueue(HAND_BACK), manual], { prs: [gh(80, 'open')], agents: [engineer()] })
     const s = steps(final)
     expect(order(s)).toEqual(['merge pr:80', `reply reply:${PLAN}`, `pending ${entryKey(HAND_BACK)}`])
@@ -347,21 +344,14 @@ describe('next step', () => {
     expect(reply.status).toBe('needs-you')
     expect(reply.action.kind).toBe('reply')
     if (reply.action.kind !== 'reply') return
-    expect(reply.action.panel.rows.map((r) => [r.word, r.send])).toEqual([
-      ['continue', undefined],
-      ['try', undefined],
-    ])
+    expect(reply.action.panel.rows.map((r) => r.word)).toEqual(['continue', 'try'])
     expect(reply.title).toBe('Send continue')
     expect(s.rest[0]?.detail).toBe(reply.action.panel.rows[0]?.why)
 
-    // A sendable continue (the wave merged, a safe session): ready.
+    // The wave merged, and the chat is in another terminal: you paste the word there, so it needs you.
     const merged = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [engineer()] })
-    const card = steps(merged).card
-    expect(card).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: 'ready', title: 'Send continue', detail: 'PR #78 merged.' })
-    expect(card.action.kind === 'reply' && card.action.panel.rows[0]?.send).toBe('continue')
-    // The same stop with no session: the row can't send, so it needs you.
-    const noSession = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')] })
-    expect(steps(noSession).card).toMatchObject({ tier: 'reply', status: 'needs-you' })
+    expect(steps(merged).card).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: 'needs-you', title: 'Send continue', detail: 'PR #78 merged.' })
+    expect(steps(merged).card).not.toHaveProperty('step')
   })
 
   it('fix run and repo row', () => {
@@ -461,10 +451,6 @@ describe('next step', () => {
     const plain = steps(chess([onlyQueue(T1_BLOCKED)])).card
     expect(plain.title).toBe("T1 can't reach the rates file.")
     expect(plain).not.toHaveProperty('kind')
-    // A gate halt keeps its sentence and has no kind.
-    const halt = steps(chess([onlyQueue(HALT)])).card
-    expect(halt.title).toBe('Autopilot stopped: a slice is blocked')
-    expect(halt).not.toHaveProperty('kind')
     // Merge, reply and nothing cards never carry a kind.
     const merge = steps(chess([manual, t1Pushed, onlyQueue()], { prs: [gh(78, 'open')] }))
     expect(merge.card.action.kind).toBe('merge')
@@ -494,55 +480,46 @@ describe('next step', () => {
   })
 })
 
-describe('gate titles', () => {
-  const URL = 'https://github.com/iamphduc/pod-trial/pull/9'
-  it('says each autopilot halt in a plain sentence', () => {
-    expect(gateTitle('gate 1 blocked-concern: T1 is blocked, the rates file is missing.')).toEqual({ title: 'Autopilot stopped: a slice is blocked' })
-    expect(gateTitle('gate 2 plan-review-fail: round 2 still fails')).toEqual({ title: 'Autopilot stopped: the final review still fails' })
-    expect(gateTitle(`gate 3 auto-merge-fail: wave PR ${URL} has no passing CI`)).toEqual({
-      title: "Autopilot stopped: wave PR #9 couldn't merge",
-      link: { text: 'PR #9', href: URL },
-    })
-    expect(gateTitle(`gate 3 auto-merge-fail: final PR ${URL} is behind`)).toEqual({
-      title: "Autopilot stopped: final PR #9 couldn't merge",
-      link: { text: 'PR #9', href: URL },
-    })
-    expect(gateTitle('gate 4 inter-wave-verify: the wave 2 check failed')).toEqual({ title: 'Autopilot stopped: the wave check failed' })
-    expect(gateTitle('gate 5 safety-bound: 6 hours')).toEqual({ title: 'Autopilot stopped: it hit a safety limit' })
-    expect(gateTitle(`gate 6 escalation-valve: ${URL} is mergeable`)).toEqual({
-      title: 'Autopilot held PR #9 for you to merge',
-      link: { text: 'PR #9', href: URL },
-    })
-    expect(gateTitle('gate 7 plan-complete: staging PR open')).toEqual({ title: 'Plan complete: review and merge the staging PR' })
-    // By name alone.
-    expect(gateTitle('safety-bound: 6 hours')).toEqual({ title: 'Autopilot stopped: it hit a safety limit' })
+describe('merge warnings', () => {
+  const COMPLETE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review still failing, 0 open entries`)
+  const DOOR = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'one-way door in PR #78 — drops the rates table, undo: restore the dump')
+  const report: Edit = (f) => {
+    f[`pod-docs/reports/${PLAN}.html`] = ''
+  }
+  const markup = (repo: BoardRepo) => {
+    const run = runs(repo).find((r) => r.plan === PLAN)!
+    return renderToStaticMarkup(createElement(NextStepCard, { repo, run, card: steps(repo).card }))
+  }
+
+  it('merge is not the main button when the final review still fails, with and without a report', () => {
+    const bare = chess([manual, onlyQueue(COMPLETE)], { prs: [gh(80, 'open')] })
+    expect(cardButtons(steps(bare).card, false)).toEqual([{ kind: 'merge', primary: false, small: false }])
+    const withReport = chess([manual, report, onlyQueue(COMPLETE)], { prs: [gh(80, 'open')] })
+    expect(cardButtons(steps(withReport).card, false)).toMatchObject([
+      { kind: 'report', primary: true },
+      { kind: 'merge', primary: false },
+    ])
+    // review pass: Merge is the main button, as before.
+    const pass = chess([manual, report, onlyQueue(COMPLETE.replace('still failing', 'pass'))], { prs: [gh(80, 'open')] })
+    expect(cardButtons(steps(pass).card, false)).toMatchObject([
+      { kind: 'merge', primary: true },
+      { kind: 'report', primary: false },
+    ])
   })
 
-  it('names a PR given as #N without a link, and leaves wave/final out when the entry says neither', () => {
-    expect(gateTitle('gate 3 auto-merge-fail: PR #78 has no passing CI')).toEqual({ title: "Autopilot stopped: PR #78 couldn't merge" })
-    expect(gateTitle('gate 6 escalation-valve: #12 waits')).toEqual({ title: 'Autopilot held PR #12 for you to merge' })
+  it('each warning is its own line on the card', () => {
+    const repo = chess([manual, t1Pushed, onlyQueue(DOOR)], { prs: [gh(78, 'open', { checks: 'fail' })] })
+    const html = markup(repo)
+    expect(elementsIn(html, 'li').map((li) => li.text)).toEqual(['One-way door: drops the rates table, undo: restore the dump.', 'A check failed.'])
+    expect(markup(chess([manual, t1Pushed, onlyQueue()], { prs: [gh(78, 'open')] }))).not.toContain('next-warnings')
   })
 
-  it('falls back to the cut text when the gate or its PR cannot be read', () => {
-    // Gates 3 and 6 need their PR.
-    expect(gateTitle('gate 3 auto-merge-fail: CI is red')).toBeUndefined()
-    expect(gateTitle('gate 6 escalation-valve: held')).toBeUndefined()
-    // Not a halt.
-    expect(gateTitle('Pick the step size.')).toBeUndefined()
-    expect(gateTitle('now: gate 3 later')).toBeUndefined()
-  })
-
-  it('the card uses the sentence for a gate entry; other entries keep their text', () => {
-    const halt = `- \`[2026-10-19 · BLOCKED · orchestrator → human · plan: ${PLAN}]\` gate 3 auto-merge-fail: wave PR ${URL} has no passing CI and more words that go on past the cut **Resolution:** pending`
-    const s = steps(chess([onlyQueue(halt)]))
-    expect(s.card.title).toBe("Autopilot stopped: wave PR #9 couldn't merge")
-    expect(s.card.titleLink).toEqual({ text: 'PR #9', href: URL })
-    // The full text stays on the entry, for the Waiting tab and the open Answer form.
-    expect(s.card.entry?.body).toContain('has no passing CI and more words')
-    // A non-gate entry keeps its own text and has no link.
-    const plain = steps(chess([onlyQueue(T1_BLOCKED)]))
-    expect(plain.card.title).toBe("T1 can't reach the rates file.")
-    expect(plain.card).not.toHaveProperty('titleLink')
+  it('a PR under a BLOCKED card keeps its warnings in its Waiting row', () => {
+    const repo = chess([t1Pushed, onlyQueue(HALT, DOOR)], { prs: [gh(78, 'open', { checks: 'fail' })] })
+    const s = steps(repo)
+    expect(s.card.tier).toBe('blocked')
+    const row = s.rest.find((i) => i.key === 'pr:78')
+    expect(row?.detail).toMatch(/One-way door: drops the rates table, undo: restore the dump\. A check failed\.$/)
   })
 })
 
@@ -591,7 +568,8 @@ describe('hosted sessions', () => {
       action: { kind: 'new-session', repoId: 'notes' },
     })
     expect(START_TITLE).toBe('No active plan')
-    expect(START_DETAIL).toBe('Pick what to start, then describe it.')
+    // An empty repo row says why a run you know of isn't there.
+    expect(START_DETAIL).toMatch(/OpenAFlow.*another terminal/)
     // Ended or stopped: you can start another.
     for (const state of ['ended', 'stopped'] as const) {
       expect(rowSteps(bare({ hosted: [session({ state })] })).card.action, state).toEqual({ kind: 'new-session', repoId: 'notes' })
@@ -617,7 +595,8 @@ describe('hosted sessions', () => {
     // The desktop app shows the form; the browser build says to open the desktop app, with no form.
     const card = rowSteps(none).card
     expect(cardTerminal(card, true)).toEqual({ detail: START_DETAIL, form: true, openTerminal: false })
-    expect(cardTerminal(card, false)).toEqual({ detail: DESKTOP_START, form: false, openTerminal: false })
+    // The browser says it too, then where to start one.
+    expect(cardTerminal(card, false)).toEqual({ detail: `${ONLY_APP_RUNS} ${DESKTOP_START}`, form: false, openTerminal: false })
     expect(DESKTOP_START).toBe('Open the desktop app to start a session.')
   })
 
@@ -687,7 +666,7 @@ describe('hosted sessions', () => {
       goesOn: true,
       title: WAITING_TITLE,
       detail: WAITING_DETAIL,
-      action: { kind: 'open-terminal' },
+      action: { kind: 'open-terminal', marker: 'mark-1' },
     })
     expect(WAITING_TITLE).toBe('Claude waits for you in the terminal')
     expect(WAITING_DETAIL).toBe('It may ask you to trust this folder or to sign in. The app never answers for you.')
@@ -715,7 +694,7 @@ describe('hosted sessions', () => {
         status: 'running',
         title: 'A session runs in this repo\'s terminal',
         detail: 'It started with `/pod:plan`.',
-        action: { kind: 'open-terminal' },
+        action: { kind: 'open-terminal', marker: 'mark-1' },
       })
       expect(s.rest).toEqual([])
     }
@@ -756,20 +735,18 @@ describe('hosted sessions', () => {
   const held = (over: Partial<HostedSession> = {}) => session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'], ...over })
 
   it('hosted reply', () => {
-    // An outside run keeps Continue.
+    // An outside run keeps its panel.
     const outside = steps(merged()).card
-    expect(outside).toMatchObject({ tier: 'reply', status: 'ready', title: 'Send continue' })
-    expect(outside.action.kind === 'reply' && outside.action.panel.rows[0]?.send).toBe('continue')
+    expect(outside).toMatchObject({ tier: 'reply', status: 'needs-you', title: 'Send continue' })
     expect(outside.action.kind === 'reply' && outside.action.panel.hosted).toBeUndefined()
     expect(cardTerminal(outside, true)).toEqual({ form: false, openTerminal: false })
 
-    // A hosted run: the same title, no row sends, Open terminal with the word to type.
+    // A hosted run whose session says nothing yet: the same title, and Open terminal with the word to type.
     for (const over of [{ state: 'live' as const }, { state: 'starting' as const }, { state: 'live' as const, hooked: false }]) {
       const card = steps(merged([held(over)])).card
       expect(card, JSON.stringify(over)).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: 'needs-you', title: 'Send continue', detail: 'Open the terminal and type `continue`.' })
       if (card.action.kind !== 'reply') throw new Error('not a reply')
-      expect(card.action.panel.rows.every((r) => r.send === undefined)).toBe(true)
-      expect(card.action.panel.hosted).toEqual({ word: 'continue', stopped: false })
+      expect(card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: false })
       // No `claude --resume` to copy: the session lives in the app's terminal.
       expect(card.action.panel.session).toBeUndefined()
       expect(cardTerminal(card, true)).toEqual({ detail: 'Open the terminal and type `continue`.', form: false, openTerminal: true })
@@ -788,33 +765,88 @@ describe('hosted sessions', () => {
   })
 
   it('stopped hosted reply', () => {
+    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, start a New session with \`/pod:code ${PLAN}\`.`
     for (const over of [{ state: 'ended' as const, exitCode: 0 }, { state: 'stopped' as const, stopReason: 'app closed' as const }, { state: 'stopped' as const, stopReason: 'terminals restarted' as const }]) {
       const card = steps(merged([held(over)])).card
-      expect(card.detail, JSON.stringify(over)).toBe("This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before.")
-      expect(card.detail).not.toContain('type')
+      expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)
       if (card.action.kind !== 'reply') throw new Error('not a reply')
-      expect(card.action.panel.hosted).toEqual({ word: 'continue', stopped: true })
-      expect(card.action.panel.rows.every((r) => r.send === undefined)).toBe(true)
+      expect(card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true })
       expect(cardTerminal(card, true)).toMatchObject({ openTerminal: true })
     }
 
-    // Resume works (`resume` is ok): the card says to resume it in the Terminal tab, then type the word.
+    // Resume works (`resume` is ok): it is the step, before the word.
     const resumable = steps(merged([held({ state: 'ended', exitCode: 0, resume: 'ok' })])).card
-    expect(resumable.detail).toBe("This run's terminal has stopped. Resume it in the Terminal tab, then type `continue`.")
+    expect(resumable.detail).toBe("This run's terminal has stopped. Resume it, then send `continue`.")
     if (resumable.action.kind !== 'reply') throw new Error('not a reply')
-    expect(resumable.action.panel.hosted).toEqual({ word: 'continue', stopped: true, resumable: true })
-    expect(cardTerminal(resumable, true)).toMatchObject({ openTerminal: true, detail: resumable.detail })
+    expect(resumable.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true, resumable: true })
+    expect(cardTerminal(resumable, true)).toMatchObject({ openTerminal: true, detail: resumable.detail, step: { kind: 'resume', marker: 'mark-1', word: 'continue' } })
     const stopped = steps(merged([held({ state: 'stopped', stopReason: 'app closed', resume: 'ok' })])).card
-    expect(stopped.detail).toBe("This run's terminal has stopped. Resume it in the Terminal tab, then type `continue`.")
-    // Any other answer keeps today's line: Dismiss it first.
+    expect(stopped.detail).toBe("This run's terminal has stopped. Resume it, then send `continue`.")
+    // Any other answer names a new session. Dismiss would take the run off the board.
     for (const resume of ['no folder', 'no conversation', 'in use'] as const) {
       const card = steps(merged([held({ state: 'ended', exitCode: 0, resume })])).card
-      expect(card.detail, resume).toBe("This run's terminal has stopped. Dismiss it in the Terminal tab, then Continue works as before.")
-      expect(card.action.kind === 'reply' && card.action.panel.hosted).toEqual({ word: 'continue', stopped: true })
+      expect(card.detail, resume).toBe(CANT_RESUME)
+      expect(card.action.kind === 'reply' && card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true })
     }
     // A session still open never says to resume, whatever `resume` holds.
     const open = steps(merged([held({ state: 'live', resume: 'ok' })])).card
     expect(open.detail).toBe('Open the terminal and type `continue`.')
+  })
+})
+
+// Sprint card-actions: the button that moves a stopped run on, wherever its item shows.
+describe('the button that moves the run on', () => {
+  const at = NOW - 5 * MIN
+  const done = { turn: { state: 'ended' as const, why: 'done' as const, at } }
+  const control = { state: STEP_IDLE, press: () => {}, openSettings: () => {} }
+  const merged = { prs: [gh(78, 'merged')] }
+  const base = (edits: Edit[], extra: Partial<BoardRepo> = {}) => ({ ...chess(edits, extra), hosted: undefined })
+  const fresh: Edit = (f) => {
+    for (const [name, text] of Object.entries(f)) if (name.startsWith('pod-docs/plans/')) f[name] = text.replace(/\| (done|active|merged) \|/g, '| planned |')
+    for (const name of Object.keys(f)) if (name.startsWith('pod-docs/sprints/')) delete f[name]
+  }
+  const cases: [string, BoardRepo][] = [
+    ['Continue', withAppSession(base([manual, onlyQueue(), t1Pushed], merged), PLAN, done)],
+    ['Go', withAppSession(base([manual, onlyQueue(), fresh]), PLAN, done)],
+    ['Resume autopilot', withAppSession(base([onlyQueue()]), PLAN, done)],
+    ['Resume', withAppSession(base([onlyQueue()]), PLAN, { ...done, state: 'ended', resume: 'ok' })],
+  ]
+  /** The item's markup on the card, and as a row of the Waiting tab; `terminals`: in the desktop app. */
+  const draw = (repo: BoardRepo, terminals: boolean) => {
+    const page = globalThis as { window?: unknown }
+    const { card } = steps(repo)
+    const run = runOf(repo)
+    if (terminals) page.window = { openaflow: { connectTerminals: async () => {} } }
+    try {
+      return {
+        card: renderToStaticMarkup(createElement(NextStepCard, { repo, run, card, control })),
+        row: renderToStaticMarkup(createElement(WaitingTab, { repo, run, items: [card], control })),
+      }
+    } finally {
+      delete page.window
+    }
+  }
+
+  it.each(cases)('%s, then Open terminal: main on the card, not in the Waiting tab', (name, repo) => {
+    const { card, row } = draw(repo, true)
+    expect(buttonsIn(card).map((b) => b.name)).toEqual([name, 'Open terminal'])
+    expect(primaryIn(card)).toEqual([name])
+    expect(buttonsIn(row).map((b) => b.name)).toEqual([name, 'Open terminal'])
+    expect(primaryIn(row)).toEqual([])
+  })
+
+  it.each(cases)('%s: the browser build gives the note, and no button', (_name, repo) => {
+    for (const html of Object.values(draw(repo, false))) {
+      expect(buttonsIn(html)).toEqual([])
+      expect(html).toContain(DESKTOP_TERMINAL)
+    }
+  })
+
+  it('a send that went wrong has Open terminal alone', () => {
+    const repo = { ...cases[0]![1], sendTrouble: [{ run: PLAN, marker: `mark-${PLAN}`, at, word: 'continue' as const, outcome: 'left' as const }] }
+    const { card, row } = draw(repo, true)
+    for (const html of [card, row]) expect(buttonsIn(html).map((b) => b.name)).toEqual(['Open terminal'])
+    expect(card).toContain('Auto-continue is off for this run.')
   })
 })
 
@@ -824,7 +856,9 @@ describe('open report', () => {
   const withReport: Edit = (f) => {
     f[`pod-docs/reports/${PLAN}.html`] = ''
   }
-  const DONE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — read the report.`)
+  const DONE = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`)
+  // The final PR merged and an engineer works on, so no Merge and no reply hides the hand-back.
+  const goneOn = { prs: [gh(80, 'merged')], agents: [engineer({ ended: false, lastAt: NOW })] }
   const noReport = ({ report: _report, ...card }: NextItem): NextItem => card
   const labels = (card: NextItem, terminals = true) => cardButtons(card, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}${b.small ? ' sm' : ''}`)
 
@@ -833,7 +867,7 @@ describe('open report', () => {
     const done = steps(chess([manual, withReport, onlyQueue(DONE, T1_BLOCKED)]))
     expect(done.card).toMatchObject({ tier: 'blocked', report: REPORT })
     expect(done.rest.filter((i) => 'report' in i)).toEqual([])
-    const handBack = steps(chess([manual, withReport, onlyQueue(DONE)])).card
+    const handBack = steps(chess([manual, withReport, onlyQueue(DONE)], goneOn)).card
     expect(handBack).toMatchObject({ title: 'The plan is done', detail: 'Read what it built.', report: REPORT, action: { kind: 'answer' } })
 
     // The hand-back card: Open report first, primary and small; Answer after it, small and not primary.
@@ -841,18 +875,18 @@ describe('open report', () => {
     expect(cardButtons(handBack, true)[0]).toMatchObject({ kind: 'report', href: REPORT })
     // Any other card: its own button stays primary, and Open report follows, small and not primary.
     expect(labels(done.card)).toEqual(['answer primary', 'report sm'])
-    const merge = steps(chess([manual, withReport, onlyQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, 'Plan complete: merge https://github.com/o/r/pull/80'))], { prs: [gh(80, 'open')] })).card
+    const merge = steps(chess([manual, withReport, onlyQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`))], { prs: [gh(80, 'open')] })).card
     expect(merge).toMatchObject({ key: 'pr:80', report: REPORT })
     expect(labels(merge)).toEqual(['merge primary', 'report sm'])
     // Open terminal (the waiting card) in the desktop app; the browser shows its note, so Open report is alone.
-    const waiting: NextItem = { key: 'waiting:m', tier: 'pending', status: 'needs-you', goesOn: true, title: WAITING_TITLE, action: { kind: 'open-terminal' }, report: REPORT }
+    const waiting: NextItem = { key: 'waiting:m', tier: 'pending', status: 'needs-you', goesOn: true, title: WAITING_TITLE, action: { kind: 'open-terminal', marker: 'm' }, report: REPORT }
     expect(labels(waiting)).toEqual(['open-terminal primary', 'report sm'])
     expect(labels(waiting, false)).toEqual(['report sm'])
     // A reply's own buttons are its panel's rows, and the calm card has none: Open report alone.
-    const reply = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: [engineer()] })).card
+    const reply = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { prs: [gh(80, 'merged')], agents: [engineer()] })).card
     expect(reply).toMatchObject({ tier: 'reply', report: REPORT })
     expect(labels(reply)).toEqual(['report sm'])
-    const calm = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { agents: [engineer({ ended: false, lastAt: NOW })] })).card
+    const calm = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], goneOn)).card
     expect(calm).toMatchObject({ tier: 'nothing', report: REPORT })
     expect(labels(calm)).toEqual(['report sm'])
 
@@ -860,12 +894,13 @@ describe('open report', () => {
     // a reply's panel, then the link.
     const html = (repo: BoardRepo, card: NextItem) => renderToStaticMarkup(createElement(NextStepCard, { repo, run: runOf(repo), card }))
     const reportLink = (page: string) => elementsIn(page, 'a').find((l) => l.text === 'Open report')!
-    const handBackHtml = html(chess([manual, withReport, onlyQueue(DONE)]), handBack)
+    const handBackHtml = html(chess([manual, withReport, onlyQueue(DONE)], goneOn), handBack)
     // A link, not a button, with the document icon first; it is the one primary part on the hand-back card.
     expect(reportLink(handBackHtml).attrs['href']).toBe(REPORT)
     expect(reportLink(handBackHtml).html).toMatch(/^<svg[^>]*data-icon="inline-start"/)
     expect(primaryIn(handBackHtml)).toEqual(['Open report'])
-    expect(buttonsIn(handBackHtml).map((b) => b.name)).toEqual(['Answer'])
+    // Its PR merged, so Close is there too.
+    expect(buttonsIn(handBackHtml).map((b) => b.name)).toEqual(['Answer', 'Close'])
     expect(handBackHtml.indexOf('Open report')).toBeLessThan(handBackHtml.indexOf('>Answer<'))
     const mergeHtml = html(chess([manual, withReport], { prs: [gh(80, 'open')] }), merge)
     expect(reportLink(mergeHtml).attrs['href']).toBe(REPORT)
@@ -886,7 +921,7 @@ describe('open report', () => {
     const plain = steps(chess([manual, onlyQueue(DONE, T1_BLOCKED)])).card
     expect(plain).not.toHaveProperty('report')
     expect(labels(plain)).toEqual(['answer primary'])
-    expect(labels(steps(chess([manual, onlyQueue(DONE)])).card)).toEqual(['answer primary'])
+    expect(labels(steps(chess([manual, onlyQueue(DONE)], goneOn)).card)).toEqual(['answer primary'])
     expect(labels(noReport(merge))).toEqual(['merge primary'])
     expect(labels(noReport(waiting))).toEqual(['open-terminal primary'])
     expect(labels(noReport(reply))).toEqual([])
