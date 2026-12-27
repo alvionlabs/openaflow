@@ -186,7 +186,7 @@ describe("a launch's clean-up", () => {
     const dir = harnessFolder()
     standIn()
     const main = ours(dir)
-    expect(await launchSilent(dir, main, 'its process ID')).toMatch(/^the app's main did not give its process ID within \d+ ms$/)
+    expect(await launchSilent(dir, main, 'its process ID')).toMatch(/^the app's main did not give its process ID within \d+ ms\nmain's windows: Error: main did not answer/)
     expect(signals).toEqual([[main, 'SIGKILL']])
   })
 
@@ -204,7 +204,7 @@ describe("a launch's clean-up", () => {
     // It ignores SIGTERM, as a frozen main does.
     writeFileSync(script, `process.on('SIGTERM', () => {}); ${loop}`)
     const [main, wrapper, other] = await Promise.all([start([script]), start(['-e', loop]), start(['-e', loop])])
-    expect(await launchSilent(dir, main.pid!, 'its window', wrapper)).toMatch(/^the app's window did not show within \d+ ms$/)
+    expect(await launchSilent(dir, main.pid!, 'its window', wrapper)).toMatch(/^the app's window did not show within \d+ ms$/m)
     expect(await endOf(main, 10_000)).toBe('ended')
     expect(await endOf(wrapper, 10_000)).toBe('ended')
     expect(await endOf(other, 250)).toBe('running')

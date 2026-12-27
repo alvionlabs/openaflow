@@ -4,7 +4,7 @@
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { connect, createServer } from 'node:net'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,8 @@ import type { Board, HostedSession } from '@openaflow/model'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { killOwned, projectDirName, runningWith, signalOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../scripts/bundle-desktop.ts'
+import { LOG_FILE } from '../src/app/shell-log.ts'
+import { freePort } from './free-port.ts'
 import { alive, knownNow, stillRuns, type KnownProcess } from './known-process.ts'
 
 /** The desktop package folder. */
@@ -47,16 +49,6 @@ export function packagedApp(env: NodeJS.ProcessEnv = process.env): string | unde
  * unpackaged run. Chromium and the app ignore it.
  */
 export const HARNESS_FLAG = '--openaflow-harness'
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -166,6 +158,32 @@ export async function windowShown(app: ElectronApplication, ms: number): Promise
   await within(shown(), ms, "the app's window did not show").finally(() => (over = true))
 }
 
+/** The end of what main and Chromium write to stderr, from now on. Main's own lines are also in its log. */
+function mainErrors(app: ElectronApplication): () => string {
+  let tail = ''
+  app.process().stderr?.on('data', (data: Buffer | string) => (tail = (tail + String(data)).slice(-4_000)))
+  return () => tail
+}
+
+/** Why a launch failed, as far as the app can say: a main that hangs, a window that Playwright missed, a server that failed. */
+async function launchDetails(app: ElectronApplication, dir: string, errors: () => string): Promise<string> {
+  const windows = await within(
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())),
+    2_000,
+    'main did not answer',
+  ).then(
+    (all) => `main has ${all.length} window${all.length === 1 ? '' : 's'}, ${all.filter(Boolean).length} visible`,
+    (err: unknown) => `main's windows: ${String(err)}`,
+  )
+  let log: string
+  try {
+    log = `\n${readText(join(dir, 'shell', LOG_FILE)).slice(-4_000)}`
+  } catch (err) {
+    log = ` could not be read: ${String(err)}`
+  }
+  return [windows, `${LOG_FILE}:${log}`, `main's stderr:\n${errors() || '(none)'}`].join('\n')
+}
+
 /**
  * Starts the app, and resolves once its window is on the screen, so the page takes keys. With `dir`, it runs on that folder's `cfg`, `ports`, `claude`, and `shell`, which outlive `close()`:
  * a second launch on the same `dir` is an app restart. Without it, a new temp folder that `close()` removes.
@@ -182,6 +200,7 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     throw err
   }
   const { app, port, left } = started
+  const errors = mainErrors(app)
   // Read once, now: once Playwright has closed its connection, `app.process()` throws (`reading '_object'`). On
   // Windows it is the `cmd.exe` that runs main's electron.exe, so main's own pid comes from main itself.
   const proc = app.process()
@@ -208,6 +227,13 @@ export async function launchHarness(o: { env?: Record<string, string>; dir?: str
     await windowShown(app, left())
     return { app, page, port, dir, pid: main.pid, exited, close }
   } catch (err) {
+    // Playwright's own error says only that no window came. Read before `close()`, which can remove the folder.
+    // Whatever fails here, `close()` still runs and `err` is still the one to show.
+    try {
+      if (err instanceof Error) err.message += `\n${await launchDetails(app, dir, errors)}`
+    } catch (details) {
+      console.error(`electron-harness: no details of a failed launch: ${String(details)}`)
+    }
     await close().catch(cleanupFailed)
     throw err
   }

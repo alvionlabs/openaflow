@@ -1,12 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
+import { freePort } from '../free-port.ts'
 import { LOG_FILE } from '../../src/app/shell-log.ts'
 import { IDENTITIES } from '../../src/app/shell-config.ts'
 import { clsidKey, clsidKeys, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shortcutAppId, shortcutClsid, shortcutsOnAppId } from '../start-menu.ts'
@@ -64,15 +64,6 @@ const until = async (what: string, ok: () => boolean, ms: number, extra: () => s
     await sleep(100)
   }
 }
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
 const removeWithRetry = async (path: string) => {
   for (let tries = 1; ; tries++) {
     try {

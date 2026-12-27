@@ -1,13 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { knownNow, stillRuns } from '../known-process.ts'
+import { freePort } from '../free-port.ts'
 
 // The start proof: the built app (dist/main.cjs, the same file `pnpm desktop` runs) on Electron's own binary,
 // with a plain spawn and temp folders. It answers, logs no crash, and its server ends with it. Every kill here ends
@@ -37,16 +37,6 @@ const until = async (what: string, ok: () => boolean | Promise<boolean>, ms: num
     await sleep(100)
   }
 }
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
 
 /** Chromium's helpers let go of the data folder a moment after the main process ends. */
 const removeWithRetry = async (path: string) => {
