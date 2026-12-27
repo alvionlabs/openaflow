@@ -97,6 +97,20 @@ function appEnv(dir: string, port: number, extra: Record<string, string>): Recor
 /** A new temp folder for `launchHarness({ dir })`. The caller removes it with `removeWithRetry`. */
 export const harnessDir = (): string => realpathSync.native(mkdtempSync(join(tmpdir(), 'openaflow-harness-')))
 
+/**
+ * A file the server's tool finder takes as `claude`, for `OPENAFLOW_CLAUDE_BIN`; nothing runs it. Without one, a machine
+ * with no `claude`, such as CI, shows the setup check after a page load. It goes in `<dir>/bin`: `<dir>/claude` is the
+ * harness's folder.
+ */
+export function standInClaude(dir: string): string {
+  const bin = join(dir, 'bin')
+  mkdirSync(bin, { recursive: true })
+  const file = join(bin, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+  writeFileSync(file, '')
+  chmodSync(file, 0o755)
+  return file
+}
+
 type Started = { app: ElectronApplication; port: number; left: () => number }
 
 // The launch's own error is the one to show, never a later one from the clean-up.
