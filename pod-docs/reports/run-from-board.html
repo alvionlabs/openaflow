@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Run pod from the board</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Run pod from the board</h1>
+<p class="meta">Plan <code>run-from-board</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/283">#283</a> (pass) · written 2026-12-26 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> you watch the run flow and act on the Next step card, and never need the terminal to keep a run going.</p>
+<p>In your words, quoted in the plan: "an ideal workflow is you should just monitor the run flow and checks the next step card".</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>Only runs started in OpenAFlow show on the board.</li>
+  <li>A stopped or asking Claude session makes its run say it needs you, and why.</li>
+  <li><b>Continue</b>, <b>Go</b>, <b>Resume autopilot</b>, and <b>Resume</b> on the card.</li>
+  <li>Auto-continue types into the live session. No more <code>claude -p</code>.</li>
+  <li>A <code>PENDING</code> note no longer stops a run. The app ships claude-pod v0.26.22.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>2 · 6 · 11</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>11</b><span>PRs</span></div>
+  <div class="stat"><b>203 · +8,295 −6,519</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~17 h</b><span>wall time</span></div>
+  <div class="stat"><b>~4,270k</b><span>agent context</span></div>
+  <div class="stat"><b>pass</b><span>review, 2 rounds + follow-up</span></div>
+</div>
+<p class="note">Time from commit times, idle gap included. Context: sprint agents only, final size.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><code>server/src/sessions/send-gate.ts</code> and <code>send-path.ts</code>: they type into your live session. A real Claude got <code>continue</code> only: <b>Go</b>, <b>Resume autopilot</b>, and a permission dialog are untried.</li>
+  <li><code>server/src/sessions/hook-state.ts</code> (draft rule): text left by an Enter from a menu can still go out with the word in three rare cases.</li>
+  <li><code>model/src/pipeline.ts</code> (<code>isRun</code>): a finished plan waiting for its merge shows only while pod's port claim exists. In OpenAFlow Dev it always leaves the board.</li>
+  <li><code>model/src/hosted.ts</code> (<code>isAppRun</code>): every run from a normal terminal leaves the board, this repo's own included.</li>
+  <li><code>server/src/settings/config-move.ts</code>: a late fix so the one-time copy never runs under a live server. It got a follow-up review, not a full round.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">The card now says why a run stopped and moves it on with one press.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Stopped runs</td><td>Limit, API error, interrupt, question, or ended session</td><td>screenshots 1 and 2</td></tr>
+  <tr><td>Buttons on the card</td><td>Types the run's word, or says why it can't</td><td>screenshots 1 and 2</td></tr>
+  <tr><td>Merge warnings</td><td>One-way door, failed check, failing final review</td><td>screenshot 3</td></tr>
+  <tr><td>Only app runs</td><td>Outside runs don't show</td><td>screenshot 4</td></tr>
+  <tr><td>Auto-continue</td><td>Sends <code>continue</code> once per stop into the live session</td><td>one send after a merge, real Claude</td></tr>
+  <tr><td>Queue notes</td><td>Only <code>BLOCKED</code> or a finished plan stops a run</td><td>the note stays in Waiting</td></tr>
+</table></div>
+<p class="note">Browser build on fixture copies with handwritten session events. A stand-in terminal bridge shows the desktop buttons.</p>
+<h3>1. Autopilot stopped at its limit</h3>
+<div class="shots">
+  <figure><img alt="Card reading Autopilot stopped at its limit, with Resume autopilot and Open terminal" src="run-from-board/limit-desktop.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="The same card at 375 pixels" src="run-from-board/limit-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>2. API error, then a refused send</h3>
+<div class="shots">
+  <figure><img alt="Card reading Claude stopped on an API error, Continue, and a note that text may be in the input box" src="run-from-board/error-desktop.jpg"><figcaption>Desktop. The refusal is a stubbed server reply.</figcaption></figure>
+  <figure><img alt="The same card at 375 pixels" src="run-from-board/error-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>3. Merge with a one-way door warning</h3>
+<div class="shots">
+  <figure><img alt="Merge PR 79 card with a one-way door warning" src="run-from-board/door-desktop.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="The same card at 375 pixels" src="run-from-board/door-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>4. A repo with no run from the app</h3>
+<div class="shots">
+  <figure><img alt="Start card saying only runs started in OpenAFlow show here" src="run-from-board/empty-desktop.jpg"><figcaption>Desktop</figcaption></figure>
+  <figure><img alt="The same card at 375 pixels" src="run-from-board/empty-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">8 of 10 criteria met, 1 not met, 1 not checked. The final review passed.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>A real autopilot run with no typing in the terminal</td><td><span class="pill bad">not met</span></td><td>orchestrator</td><td>reached a merged plan, but <code>/pod:autopilot</code> was typed by hand</td></tr>
+  <tr><td>The board test's 17 cases read right</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>not run on linux-machine</td></tr>
+  <tr><td>Each button sends once; unsafe states send nothing</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>fake <code>claude</code>; real one for <code>continue</code></td></tr>
+  <tr><td>A stopped turn reads stopped; background work reads running</td><td><span class="pill ok">met</span></td><td>orchestrator</td><td>real Claude 2.1.358 <code>Stop</code> lists it; reviewer drove stops</td></tr>
+  <tr><td>Outside runs don't show</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>browser rows; also this report</td></tr>
+  <tr><td>A <code>PENDING</code> never stops a run; no gate is read</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>code breaks and browser rows; source search</td></tr>
+</table></div>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>No tests, build, app, or real <code>claude</code> run by this report. Desktop tests: 15 of 15 files on Windows on <code>731d41d4</code>.</li>
+  <li>The verdict covers <code>078b17db</code>, not the later sync <code>731d41d4</code> (lint, typecheck, build; 3,470 passed, 173 skipped).</li>
+  <li>Real Claude: <b>Go</b>, <b>Resume autopilot</b>, a permission dialog, and a long session's resume. Also Linux, macOS, and install proofs.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">The app now types into a live session. Everything here is undone by reverting PR #283.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>A wrong word answers something you never saw<span class="small"><code>server/src/sessions/send-path.ts</code></span></td><td>Turn Auto-continue off; don't press the buttons</td></tr>
+  <tr><td>New route <code>/api/actions/send</code>; <code>/api/actions/resume</code> removed<span class="small"><code>server/src/http/routes/</code></span></td><td>Revert PR #283</td></tr>
+  <tr><td>Toggle file drops <code>lastFailed</code>; session records gain <code>plans</code><span class="small"><code>auto-continue-store.ts</code>, <code>session-store.ts</code></span></td><td>Revert; this report didn't test a downgrade</td></tr>
+  <tr><td>Servers now mark their config folder to guard the one-time copy<span class="small"><code>server/src/settings/config-move.ts</code></span></td><td>Revert PR #287's fix; this reopens the lost-save bug</td></tr>
+  <tr><td>Two new hook events recorded<span class="small"><code>hooks-plugin/plugin/hooks/hooks.json</code></span></td><td>Remove <code>StopFailure</code> and <code>Interrupt</code></td></tr>
+  <tr><td>Bundled pod jumps to v0.26.22; older gate formats no longer read<span class="small"><code>workflow/workflow.lock.json</code></span></td><td>Pin the old tag and revert the queue rules</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">One rule in the model picks the word; one server module types it.</p>
+<pre class="mermaid">
+flowchart LR
+  Card["NextStepCard.tsx"] -- "nextStepItems" --> Next["next-steps.ts"]
+  Card -- "POST send" --> Route["send-routes.ts"]
+  Next -- "runStep" --> Word["send.ts"]
+  Route -- "runStep" --> Word
+  Auto["auto-continue.ts"] -- "autoDue" --> Word
+  Route -- "send" --> Path["send-path.ts"]
+  Auto -- "send" --> Path
+  Path -- "gate" --> Gate["send-gate.ts"]
+  Path -- "keys, type, enter" --> Chan["terminal-channel.ts"]
+  Chan -- "via Electron main" --> Host["pty-host session.ts"]
+  Gate -- "runStep" --> Word
+  Gate -- "hook state" --> Hook["hook-state.ts"]
+  Word -- "runTurn" --> Turn["run-turn.ts"]
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>The word rule is its own model file, <code>send.ts</code>, so card, route, and Auto-continue can't disagree.</li>
+  <li>Desktop main relays four input requests between server and host. The plan's parts list didn't name it.</li>
+  <li>The plan said nothing new is stored. Session records now keep named plans, and the host keeps key times in memory.</li>
+  <li>The gate reads the hook file from disk, not the Board's session state, and runs twice.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">When unsure, the app shows the stop and doesn't send.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td>Only runs started in OpenAFlow show</td><td>human</td><td>"if I start pod session outside then just completely ignore it"</td><td>watch-only rows</td><td>Terminal runs disappear</td></tr>
+  <tr><td>A <code>PENDING</code> never stops a run</td><td>human</td><td>Current pod halts only with <code>BLOCKED</code></td><td>guessing from a note's words</td><td>Notes wait in the Waiting tab</td></tr>
+  <tr><td>Current pod only, pinned at v0.26.22</td><td>human</td><td>No old formats to support</td><td>keeping gate rules</td><td>Older pod repos read worse</td></tr>
+  <tr><td>Buttons now, Claude's questions next plan</td><td>human</td><td>A wrong status sends a wrong word</td><td>both at once</td><td>Questions stay in the terminal</td></tr>
+  <tr><td>Stopped means turn ended, nothing in background</td><td>agent</td><td>A CI wait isn't a stop</td><td>transcript age alone</td><td>A never-ending task hides a stop</td></tr>
+  <tr><td>A finished turn reads stopped at once</td><td>agent</td><td>A real run proved what <code>Stop</code> lists</td><td>60 s quiet first</td><td>A press is still refused for 60 s</td></tr>
+  <tr><td>A press after an error saves no key</td><td>agent</td><td>It caused a second <code>continue</code></td><td>saving every press</td><td>One send per reply</td></tr>
+  <tr><td>API error and interrupt show as stopped</td><td>human</td><td>They end a turn with no <code>Stop</code></td><td>ignoring them</td><td>Two more hook events</td></tr>
+  <tr><td>Autopilot's limit is never restarted automatically</td><td>human</td><td>You set the limit</td><td>auto resume</td><td>You press Resume autopilot</td></tr>
+  <tr><td>Send only into a safe, idle session, one path</td><td>agent</td><td>A wrong send can approve something</td><td><code>claude -p --resume</code></td><td>Safe presses are sometimes refused</td></tr>
+  <tr><td>After a merge, Auto-continue sends, else a button</td><td>human</td><td>Pod waits for <code>continue</code></td><td>sending with Auto off</td><td>One press or none</td></tr>
+  <tr><td>Resume and the word are two presses</td><td>agent</td><td>See the session first</td><td>one press doing both</td><td>One more press</td></tr>
+  <tr><td>30 s typing wait, no setting</td><td>agent</td><td>Plan lists no setting</td><td>the <a href="../decisions.md">2026-11-11</a> setting</td><td>Waiting on your answer</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">23 queue entries are open. 2 are marked now, 2 before hosting; the rest are defaults or someday.</p>
+<h3>Fix next</h3>
+<ul>
+  <li>The card's button shows at once, but a press is refused for 60 s with "Claude may still be working".</li>
+  <li>A finished plan leaves the board without pod's port claim, always in OpenAFlow Dev.</li>
+  <li>Run the board test's 17 cases on linux-machine.</li>
+  <li>Accept or override the 12 queued <code>decision:</code> defaults in <a href="../handoff-queue.md">the handoff queue</a>.</li>
+</ul>
+<h3>Before hosting</h3>
+<ul>
+  <li>Test an older Claude Code with the <code>Interrupt</code> entry.</li>
+  <li>Close or accept the two rare gaps in the send check.</li>
+  <li>Release notes: terminal runs leave the board. Run <code>pnpm test:install</code> and the new send test on Linux.</li>
+</ul>
+<h3>Someday</h3>
+<ul>
+  <li><b>New session</b> can't start an existing plan.</li>
+  <li>A never-ending background task keeps a session reading as working.</li>
+  <li>The limit card can show on a resumed or cleared autopilot session; the Terminal tab doesn't name its session.</li>
+  <li>A hidden run's port claim can't be removed; digit-only answers block the button until your next prompt.</li>
+  <li>Rebalance the CI desktop-test halves.</li>
+</ul>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

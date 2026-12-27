@@ -1,6 +1,6 @@
 # Plan: Run pod from the board
 
-_Generated: 2026-12-26 · Status: active_
+_Generated: 2026-12-26 · Status: archived_
 
 Port base: 4200
 
