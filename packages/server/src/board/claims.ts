@@ -1,14 +1,15 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Claim } from '@openaflow/model'
+import { CHANNELS, type Channel } from '../settings/channel.ts'
 import { envValue, type Env } from '../settings/config.ts'
 
 /** A port claim pod writes while a run is live: `<ports dir>/<port base>` holding `<repo path> <plan>`. */
 export type { Claim }
 
-/** `OPENAFLOW_PORTS_DIR`, else `<os temp>/pod-ports`. */
-export function portsDir(env: Env, tmp: string): string {
-  return envValue(env, 'OPENAFLOW_PORTS_DIR') ?? path.join(tmp, 'pod-ports')
+/** `OPENAFLOW_PORTS_DIR`, else this version's folder in the OS temp folder: `pod-ports`, which pod writes, but for Dev. */
+export function portsDir(env: Env, tmp: string, channel: Channel): string {
+  return envValue(env, 'OPENAFLOW_PORTS_DIR') ?? path.join(tmp, CHANNELS[channel].portsDirName)
 }
 
 /** Absolute in either OS's style, whatever OS reads it: a claim may name a Windows path. */

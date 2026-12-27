@@ -12,13 +12,17 @@ const isText = (v: unknown): v is string => typeof v === 'string'
 /** The answer of GET /api/settings and POST /api/actions/settings, or undefined when it isn't one. */
 export function parseSettingsView(data: unknown): SettingsView | undefined {
   if (!isObject(data) || typeof data.scrollback !== 'number' || !Number.isInteger(data.scrollback)) return undefined
-  if (data.wrapper === undefined) return { scrollback: data.scrollback }
+  const a = data.app
+  if (a !== undefined && (!isObject(a) || !isText(a.name) || !(a.build === undefined || isText(a.build)))) return undefined
+  const app = a === undefined ? {} : { app: { name: a.name as string, ...(a.build === undefined ? {} : { build: a.build as string }) } }
+  if (data.wrapper === undefined) return { ...app, scrollback: data.scrollback }
   const w = data.wrapper
   if (!isObject(w) || !isText(w.runWrapper) || !isText(w.stopCommand) || typeof w.isDefault !== 'boolean' || !isText(w.preview)) return undefined
   if (!isObject(w.defaults) || !isText(w.defaults.runWrapper) || !isText(w.defaults.stopCommand)) return undefined
   if (w.fallback !== undefined && !isText(w.fallback)) return undefined
   if (w.stopSkipped !== undefined && w.stopSkipped !== true) return undefined
   return {
+    ...app,
     scrollback: data.scrollback,
     wrapper: {
       runWrapper: w.runWrapper,

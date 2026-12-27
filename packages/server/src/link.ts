@@ -3,7 +3,8 @@
 // is a new contract with the shell, so add one on purpose. The only other door is `./testing` (testing.ts), for other
 // packages' tests only. The boundary test lets no other server subpath out.
 
-export { CONFIG_DIR_NAME, DEFAULT_API_PORT, configPath, envValue, liveConfigDir, portFromEnv, type Env } from './settings/config.ts'
+export { CHANNELS, isChannel, serverArgs, type Channel } from './settings/channel.ts'
+export { DEFAULT_API_PORT, configPath, envValue, liveConfigDir, portFromEnv, type Env } from './settings/config.ts'
 export { STOP_MESSAGE, processAlive } from './lifecycle/parent-link.ts'
 export { DRAIN_CAP_MS } from './lifecycle/shutdown.ts'
 export { tokenMetaPlugin } from './http/session-token.ts'

@@ -71,9 +71,10 @@ For more, see the [pod documentation](https://github.com/iamphduc/claude-pod#rea
 git clone https://github.com/alvionlabs/openaflow.git
 cd openaflow
 pnpm install
-pnpm build
-pnpm desktop
+pnpm desktop:dev
 ```
+
+The app you build is **OpenAFlow Dev**. It keeps its data apart from an installed OpenAFlow.
 
 **3. Ship your first idea.** Select **Add repo** and add a Git repo, then select it in the sidebar. Under **Start with**, select **ship**. Type what you want to build, then select **New session**. pod asks its questions in the terminal. After you reply `go`, autopilot builds the plan. For a small change, pod offers to skip the plan and make one PR.
 

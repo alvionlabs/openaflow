@@ -11,7 +11,7 @@ import { RELOAD } from '../../add-repo.ts'
 import type { SettingsRead } from './settings-client.ts'
 import { Field, SettingsPage } from './SettingsScreen.tsx'
 import {
-  createSettingsFlow,
+  createSettingsFlow, parseSettingsView,
   LOGIN_FAILED,
   LOGIN_UNREAD,
   pageSections,
@@ -130,6 +130,20 @@ describe('sections per build and platform', () => {
     expect(page.indexOf('>General<')).toBeLessThan(page.indexOf('>Terminals<'))
     expect(switchIn(page)?.attrs['aria-checked']).toBe('true')
     expect(text(page)).toMatch(/Start OpenAFlow in the tray when you sign in\./)
+  })
+
+  it('names the version it runs in, and shows a Nightly build line with Copy', async () => {
+    const build = 'OpenAFlow Nightly 0.1.0, commit 1a2b3c4d5e6f, packaged 2026-12-26 13:41 UTC'
+    const nightly = parseSettingsView({ ...LINUX, app: { name: 'OpenAFlow Nightly', build } })!
+    const { flow } = await started({ view: nightly, login: login() })
+    const page = html(flow.state())
+    expect(text(page)).toContain('Start OpenAFlow Nightly in the tray')
+    expect(text(page)).toContain(build)
+    expect(buttonNamed(page, 'Copy version')).toBeDefined()
+    // The release has no build line, so it has no section for one.
+    const { flow: release } = await started({ view: parseSettingsView({ ...LINUX, app: { name: 'OpenAFlow' } })! })
+    expect(buttonNamed(html(release.state()), 'Copy version')).toBeUndefined()
+    for (const app of ['x', { name: 1 }, { name: 'x', build: 1 }]) expect(parseSettingsView({ ...LINUX, app })).toBeUndefined()
   })
 
   it('Windows (no `wrapper`) has no Run wrapper section, and no wrapper or stop field', async () => {

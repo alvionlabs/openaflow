@@ -1,16 +1,16 @@
 // Glue: one server process in a `utilityProcess`, shaped for server-host.ts.
 
 import { dirname } from 'node:path'
-import { utilityProcess } from 'electron'
+import { app, utilityProcess } from 'electron'
 import type { ServerProcess } from './server-host.ts'
-import { SERVER_SERVICE_NAME } from '../app/shell-config.ts'
+import { serviceName } from '../app/shell-config.ts'
 
-export function forkServer(o: { entry: string; env: NodeJS.ProcessEnv; onSpawn?(pid: number): void }): ServerProcess {
-  const child = utilityProcess.fork(o.entry, [], {
+export function forkServer(o: { entry: string; args?: string[]; env: NodeJS.ProcessEnv; onSpawn?(pid: number): void }): ServerProcess {
+  const child = utilityProcess.fork(o.entry, o.args ?? [], {
     stdio: 'pipe',
     cwd: dirname(o.entry),
     env: o.env,
-    serviceName: SERVER_SERVICE_NAME,
+    serviceName: serviceName(app.getName(), 'server'),
   })
   child.on('spawn', () => {
     if (child.pid !== undefined) o.onSpawn?.(child.pid)

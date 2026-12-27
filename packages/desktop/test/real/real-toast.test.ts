@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 import { LOG_FILE } from '../../src/app/shell-log.ts'
-import { appIdFor } from '../../src/app/shell-config.ts'
+import { IDENTITIES } from '../../src/app/shell-config.ts'
 import { clsidKey, clsidKeys, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shortcutAppId, shortcutClsid, shortcutsOnAppId } from '../start-menu.ts'
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
@@ -114,7 +114,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
   const activate = (clsid: string, args: string) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
       let out = ''
-      const c = spawn(client, [clsid, appIdFor(false), args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+      const c = spawn(client, [clsid, IDENTITIES.dev.appId, args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
       c.stdout!.on('data', (d) => (out += String(d)))
       const timer = setTimeout(() => c.kill(), 20_000)
       c.once('exit', (code) => {
@@ -232,7 +232,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
       const clsidFirst = await first.registered()
       // An unpackaged run's shortcut has its own AppID, so the installed app's toast clicks never go to this exe.
       // Read it here: the cleanup removes a shortcut the run made.
-      expect(shortcutAppId(DEV_LNK)).toBe(appIdFor(false))
+      expect(shortcutAppId(DEV_LNK)).toBe(IDENTITIES.dev.appId)
       expect(shortcutsOnAppId()).toEqual(existsSync(INSTALLED_LNK) ? ['OpenAFlow.lnk'] : [])
       await first.quit()
 
