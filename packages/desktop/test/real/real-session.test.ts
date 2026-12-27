@@ -1,5 +1,6 @@
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { HostedSession } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
@@ -318,8 +319,25 @@ async function windowsShimsCheck(h: Harness, w: World): Promise<void> {
   for (const marker of [npmMarker, cmdMarker]) await until(`${marker} ended`, async () => (await hosted(h, w, marker))?.state === 'ended', 15_000, h, w)
 }
 
-/** Runs `check` on a new world (changed by `prepare` before the launch) and app, and always ends the app, the fakes, and the folders. */
-async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: (w: World) => void = () => {}): Promise<void> {
+/** The app made its run store, and left it whole and closed: it opens here, with its tables and no journal beside it. */
+function runStoreCheck(w: World): void {
+  const file = join(w.cfg, 'runs.db')
+  expect(existsSync(file), readText(join(w.dir, 'shell', 'desktop.log')).slice(-6_000)).toBe(true)
+  expect(existsSync(`${file}-journal`)).toBe(false)
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    expect(db.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
+    expect(db.prepare('SELECT id FROM runs').all()).toEqual([])
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Runs `check` on a new world (changed by `prepare` before the launch) and app, and always ends the app, the fakes, and
+ * the folders. `after` runs once the app has quit, before the folders go.
+ */
+async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: (w: World) => void = () => {}, after: (w: World) => void = () => {}): Promise<void> {
   const w = makeWorld()
   prepare(w)
   try {
@@ -329,6 +347,7 @@ async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: 
     } finally {
       await h.close()
     }
+    after(w)
   } finally {
     endFakes(w)
     await removeWithRetry(w.dir)
@@ -338,7 +357,7 @@ async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform === 'linux' || WIN))(`real session (${PACKAGED ? 'packaged' : 'unpackaged'})`, () => {
   test('a new session through the product path', async () => {
     // An earlier app session named the plan, so its run stays on the Board after the new session is dismissed.
-    await inWorld(productPathCheck, (w) => writeAppSession(w.cfg, w.repo, ['alpha']))
+    await inWorld(productPathCheck, (w) => writeAppSession(w.cfg, w.repo, ['alpha']), runStoreCheck)
   }, RUN_MS)
 
   // The test above runs in a repo with pod-docs/ and no .openaflow/: it starts with the hooks plugin only (§6).

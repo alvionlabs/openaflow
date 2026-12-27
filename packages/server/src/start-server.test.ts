@@ -19,6 +19,7 @@ const spies = vi.hoisted(() => ({
   watcherStarts: 0,
   watcherCloses: 0,
   autoStarts: 0,
+  runStoresOpen: 0,
   watcherStartsAtFirstCheck: undefined as number | undefined,
   /** The folders the fake `gh` was asked to run in. */
   ghCwds: [] as string[],
@@ -70,6 +71,22 @@ vi.mock('./auto-continue/auto-continue.ts', async (original) => {
       return a
     },
   }
+})
+
+vi.mock('./runs/run-store.ts', async (original) => {
+  const real = await original<typeof import('./runs/run-store.ts')>()
+  const openRunStore: typeof real.openRunStore = async (o) => {
+    const store = await real.openRunStore(o)
+    spies.runStoresOpen++
+    return {
+      ...store,
+      close: () => {
+        spies.runStoresOpen--
+        return store.close()
+      },
+    }
+  }
+  return { ...real, openRunStore }
 })
 
 // No real `gh`: a run starts in the repo's folder and can outlive the server's stop, and on Windows its working
@@ -242,6 +259,7 @@ beforeEach(async () => {
   spies.watcherStarts = 0
   spies.watcherCloses = 0
   spies.autoStarts = 0
+  spies.runStoresOpen = 0
   spies.watcherStartsAtFirstCheck = undefined
   spies.copyFails = undefined
   spies.ghCwds = []
@@ -832,6 +850,22 @@ describe('hosted sessions', () => {
     expect(res.status).toBe(409)
     expect(JSON.parse(res.text)).toEqual({ error: 'no terminal host' })
     expect(existsSync(join(cfg, 'sessions.json'))).toBe(false)
+    expect(existsSync(join(cfg, 'runs.db'))).toBe(false)
+  })
+
+  test('starts without a run store', async () => {
+    const repo = join(tmp, 'repo')
+    await mkdir(join(repo, 'pod-docs'), { recursive: true })
+    await writeFile(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    // A folder where the file should be: no database can open it.
+    await mkdir(join(cfg, 'runs.db'), { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const { started } = await startProduction({}, silentMain)
+    expect(spies.runStoresOpen).toBe(1)
+    const board = await send(started.port, '/api/board')
+    expect(board.status).toBe(200)
+    expect((JSON.parse(board.text) as { repos: { path: string }[] }).repos.map((r) => r.path)).toEqual([repo])
+    expect(logs.filter((l) => l.includes('runs.db'))).toHaveLength(1)
   })
 })
 
@@ -912,8 +946,11 @@ describe('the owner file', () => {
     const busy = await holdPort()
     await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }))).rejects.toThrow(/OPENAFLOW_API_PORT/)
     expect(existsSync(ownerFile())).toBe(false)
-    await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }), { webDir })).rejects.toThrow(/OPENAFLOW_API_PORT/)
+    await expect(start(envFor({ OPENAFLOW_API_PORT: String(busy) }), { webDir }, silentMain)).rejects.toThrow(/OPENAFLOW_API_PORT/)
     expect(existsSync(ownerFile())).toBe(false)
+    // The run store was open, and Windows can't remove an open file.
+    expect(existsSync(join(cfg, 'runs.db'))).toBe(true)
+    expect(spies.runStoresOpen).toBe(0)
     expect(await readdir(join(cfg, 'servers'))).toEqual([])
     expect(spies.autoStarts).toBe(0)
   })
@@ -969,10 +1006,12 @@ describe('stop', () => {
   test('stop uses the shared shutdown', async () => {
     const entry = await startProduction({}, silentMain)
     expect(spies.autoStarts).toBe(1)
+    expect(spies.runStoresOpen).toBe(1)
     const { port } = entry.started
     entry.started.stop()
     expect(await entry.exited).toBe(0)
     expect(spies.watcherCloses).toBe(1)
+    expect(spies.runStoresOpen).toBe(0)
     await expect(send(port, '/api/health')).rejects.toThrow()
   })
 })

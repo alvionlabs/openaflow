@@ -34,6 +34,7 @@ import { createRestCheck } from './sessions/session-rest.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
 import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
 import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
+import { openRunStore } from './runs/run-store.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSendRoutes } from './http/routes/send-routes.ts'
 import { createSendPath } from './sessions/send-path.ts'
@@ -138,6 +139,8 @@ export async function startServer(
   const terminals = o.terminals ? createTerminalChannel({ link: o.terminals, log: (line) => console.log(line) }) : undefined
   const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable: terminals !== undefined, now: Date.now, log: (line) => console.log(line) })
   if (terminals) followChannel(sessions, terminals)
+  // The saved runs: like the sessions, written only with a terminal channel. It opens in any case, or says it can't.
+  const runs = await openRunStore({ configDir, writable: terminals !== undefined, log: (line) => console.log(line) })
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.
   const hosted = { list: sessions.list, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
   // The env a session starts from: the tool finder's in production, read at each start.
@@ -286,19 +289,19 @@ export async function startServer(
     })
 
   let bound: Awaited<ReturnType<typeof open>>
-  // Before the watcher: its first Board already asks gh.
-  await tools?.check()
-  if (terminals) {
-    // Started now: it can take seconds, and the first New session or Resume waits for its answer.
-    probe = scopeProbe({ env: sessionEnv(), platform, log: (line) => console.log(line) })
-    void probe()
-  }
-
   try {
+    // Before the watcher: its first Board already asks gh.
+    await tools?.check()
+    if (terminals) {
+      // Started now: it can take seconds, and the first New session or Resume waits for its answer.
+      probe = scopeProbe({ env: sessionEnv(), platform, log: (line) => console.log(line) })
+      void probe()
+    }
     await watcher.start()
     bound = await openWithFallback(want, open)
   } catch (err) {
     await watcher.close().catch(() => {})
+    await runs.close().catch(() => {})
     unmark()
     throw err
   }
@@ -320,8 +323,10 @@ export async function startServer(
     owner.release()
     unmark()
   }
+  // The run store closes last, after the drain and the watcher: a running action or a Board can still use it.
+  const reading = { close: () => watcher.close().finally(() => runs.close()) }
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher, release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher: reading, release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 
