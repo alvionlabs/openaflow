@@ -81,7 +81,8 @@ export function RepoGroup({ group, selected, folded, onFold, auto, onRemove, onN
         {runs.length > 0 ? (
           <ul className="grid min-w-0 gap-0.5" aria-label={`Runs in ${label}`}>
             {runs.map((r) => (
-              <li key={r.href} className="min-w-0">
+              // By its id: the link keeps its focus when the run gets a plan, and so another hash.
+              <li key={r.run.id ?? r.href} className="min-w-0">
                 <SidebarRun item={r} selected={isOpen(r.run)} auto={auto(r.run)} />
               </li>
             ))}

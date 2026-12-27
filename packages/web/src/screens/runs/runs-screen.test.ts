@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRows, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
@@ -19,6 +19,7 @@ import { overlayView } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { confirmView, moreButtonId, removeTarget } from './repo-actions/remove-flow.ts'
 import { RunsScreen } from './RunsScreen.tsx'
+import { TYPED } from './sessions/new-session-flow.ts'
 import type { TabStorage } from './tab-memory.ts'
 import { useOpenTab } from './use-open-tab.ts'
 
@@ -400,6 +401,68 @@ describe('Open terminal opens the session that the card talks about', () => {
   })
 })
 
+describe('the page stays when the run gets its plan', () => {
+  const id = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const planId = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const live = (marker: string, startedAt: number, plans?: HostedSession['plans']): HostedSession => ({ marker, sessionId: marker, liveSession: marker, sessions: [marker], skill: 'plan', startedAt, state: 'live', hooked: true, prompted: true, ...(plans ? { plans } : {}) })
+  const saved = { id, kind: 'work' as const, name: 'add a clock', nameFrom: 'text' as const, startedAt: NOW - 9000, sessions: ['s1'] }
+  const at = (over: Partial<BoardRepo>) => propsOf([{ ...chess([onlyQueue()]), ...over }])
+  const planless = () => at({ hosted: [{ ...live('s1', NOW - 9000), prompted: false, typeYourself: true }], saved: [saved] })
+  const named = [{ slug: PLAN, at: NOW }]
+  const cases: [string, () => ReturnType<typeof propsOf>][] = [
+    ['gets its plan', () => at({ hosted: [live('s1', NOW - 9000, named)], saved: [{ ...saved, ref: PLAN }] })],
+    // The other run has a newer open terminal of its own, which must not take the place of the one on the page.
+    ['is folded into another run', () => at({ hosted: [live('s1', NOW - 9000, named), live('s2', NOW - 5000, named)], saved: [{ ...saved, id: planId, name: 'Clock', ref: PLAN, sessions: ['s2', 's1'], was: [id] }] })],
+  ]
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (window as { openaflow?: unknown }).openaflow
+  })
+
+  it.each(cases)('when it %s', async (_name, after) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    ;(window as { openaflow?: unknown }).openaflow = { connectTerminals: () => new Promise(() => {}), events: () => () => {} }
+    const store = storage('terminal')
+    TYPED.remember('s1', '/pod:plan add a clock')
+    const first = planless()
+    const dom = renderDom(screenOf({ ...first, storage: store, selected: first.runs.find((r) => r.id === id)! }))
+    // A run with no plan yet: its name, its card, and three tabs. No flow and no Auto-continue.
+    expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('add a clock')
+    expect(dom.getAllByRole('tab').map((t) => t.textContent!.replace(/\d/g, '').trim())).toEqual(['Waiting', 'Log', 'Terminal'])
+    expect(dom.queryByLabelText('Run flow')).toBeNull()
+    expect(dom.queryByRole('switch', { name: 'Auto-continue' })).toBeNull()
+    expect(dom.container.querySelector('[data-slot="next-step"]')!.textContent).toContain('Type /pod:plan add a clock in the terminal.')
+    const terminal = dom.container.querySelector('[data-slot="term"]')
+    expect(terminal).toBeTruthy()
+
+    const next = after()
+    dom.rerender(screenOf({ ...next, storage: store, selected: next.runs.find((r) => r.plan === PLAN)! }))
+    expect(dom.getByLabelText('Run flow')).toBeTruthy()
+    expect(dom.container.querySelector('[data-slot="term"]')).toBe(terminal)
+    expect(dom.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')).toBe('true')
+    dom.unmount()
+  })
+
+  it('Dismiss gives the focus to the title of its repo page, where the run with no plan left with its session', async () => {
+    let answer: (reply: { status: number; body: string }) => void = () => {}
+    ;(window as { openaflow?: unknown }).openaflow = { connectTerminals: () => new Promise(() => {}), events: () => () => {}, request: () => new Promise((resolve) => (answer = resolve)) }
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    const page = (hosted: HostedSession[], pick: (r: RunSummary) => boolean) => {
+      const props = at({ hosted, saved: [saved] })
+      const runs = listRows(props.board!, NOW)
+      return screenOf({ ...props, runs, storage: storage('terminal'), selected: runs.find(pick)! })
+    }
+    const dom = renderDom(page([{ ...live('s1', NOW - 9000), state: 'ended', endedAt: NOW }], (r) => r.id === id))
+    await dom.user.click(dom.getByRole('button', { name: 'Dismiss' }))
+    // The Board comes before the answer.
+    dom.rerender(page([], (r) => r.plan === undefined && r.id === undefined))
+    expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('chess-web')
+    await act(async () => answer({ status: 200, body: '{"outcome":"dismissed","logged":true}' }))
+    expect(focused()).toBe(dom.getByRole('heading', { level: 1 }))
+    dom.unmount()
+  })
+})
+
 describe('tabs open and close', () => {
   const page = (over: Partial<ScreenProps> = {}) => propsOf([chess([onlyQueue()])], over)
 
@@ -526,7 +589,7 @@ describe('remembered tab', () => {
     const repo = chess([], { claims: [claim] })
     const runs = listRuns(boardOf(repo), NOW)
     const run = runs.find((r) => r.plan === name)!
-    const page = { storage: storage(), selected: run, view: 'agent' as View, agent: 'f1', terminal: true, files: false }
+    const page = { storage: storage(), selected: run, runKey: name, view: 'agent' as View, agent: 'f1', terminal: true, files: false }
     const hook = renderHook(useOpenTab, { initialProps: page })
     window.location.hash = hashFor(run, 'agent', 'f1')
     const ask = () => act(() => requestTab('terminal'))
@@ -546,7 +609,7 @@ describe('remembered tab', () => {
     act(() => hook.result.current.press('log'))
     expect(now()).toEqual(['log', false])
     ask()
-    hook.rerender({ ...onRun, selected: runs.find((r) => r.plan === PLAN)! })
+    hook.rerender({ ...onRun, runKey: PLAN, selected: runs.find((r) => r.plan === PLAN)! })
     hook.rerender(onRun)
     expect(now()).toEqual(['terminal', false])
   })

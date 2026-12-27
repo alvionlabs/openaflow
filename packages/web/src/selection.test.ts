@@ -115,6 +115,32 @@ describe('routes', () => {
   })
 })
 
+describe("a saved run's hash", () => {
+  const id = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const other = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const hash = `#/notes/run/${id}`
+  const page = run('notes')
+
+  it('opens the run before it has a plan, after it got one, and after it was folded into another', () => {
+    const talk = { ...run('notes'), id }
+    // Its own row, never the page of the repo, whichever comes first.
+    for (const rows of [[talk, page], [page, talk]]) {
+      expect(resolveSelection(rows, hash)).toMatchObject({ run: talk, hash })
+      expect(resolveSelection(rows, '#/notes').run).toBe(page)
+    }
+    // The plan's form then takes the URL, and still opens the run.
+    const planned = { ...run('notes', 'tags'), id }
+    expect(resolveSelection([page, planned], hash)).toMatchObject({ run: planned, hash: '#/notes/tags' })
+    const joined = { ...run('notes', 'tags'), id: other, was: [id] }
+    expect(resolveSelection([page, joined], hash)).toMatchObject({ run: joined, hash: '#/notes/tags' })
+    expect(resolveSelection([page, joined], '#/notes/tags').run).toBe(joined)
+  })
+
+  it('of a run that is gone opens the page of its repo', () => {
+    expect(resolveSelection([{ ...run('notes'), id: other }, page], hash)).toMatchObject({ run: page, hash: '#/notes' })
+  })
+})
+
 describe('live clock', () => {
   afterEach(() => vi.useRealTimers())
 

@@ -140,7 +140,12 @@ const clock = (ms: number) => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-/** What's wrong above the main view, in order: the lost stream, the config error, then gh. Each has a chip. */
+function storeBanner(store: NonNullable<Board['runStore']>): Banner {
+  if (store.state === 'unavailable') return { chip: { cls: 's-you', label: 'runs not saved' }, text: "Runs can't be saved now. Your sessions still work, but the names of new runs are not kept." }
+  return { chip: { cls: 's-you', label: 'new runs list' }, text: `The saved runs couldn't be read, so the app started a new list. The old file is ${store.file}` }
+}
+
+/** What's wrong above the main view, in order: the lost stream, the config error, the run store, then gh. Each has a chip. */
 export function banners(board: Board | undefined, stream: StreamState): Banner[] {
   const out: Banner[] = []
   if (stream === 'lost') out.push({ chip: LOST, text: 'Lost the connection to the server. Showing the last board; retrying.' })
@@ -151,6 +156,7 @@ export function banners(board: Board | undefined, stream: StreamState): Banner[]
       text: "The board's config file can't be read, so the repo list may be out of date. The board never overwrites it.",
     })
   }
+  if (board.runStore) out.push(storeBanner(board.runStore))
   const gh = GH_BANNERS[board.gh]
   if (gh) out.push(board.ghCheckedAt === undefined ? gh : { ...gh, text: `${gh.text} Last checked ${clock(board.ghCheckedAt)}.` })
   return out

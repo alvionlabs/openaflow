@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { rowSessions, shownSession, type BoardRepo, type RunSummary } from '@openaflow/model'
+import { runSessions, shownSession, type BoardRepo, type RunSummary } from '@openaflow/model'
 import { Card } from '../../../components/Card.tsx'
 import { Eyebrow } from '../../../components/Eyebrow.tsx'
 import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
@@ -84,7 +84,7 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
   const panel = terminal === undefined ? cardPanel(log, card) : undefined
   const detail = cardDetail(log, term.detail) ?? (panel ? undefined : card.detail)
   // The line to type yourself, while the card's session (else the row's) is open and not yet prompted (new-session-flow.ts).
-  const shown = shownSession(rowSessions(repo, run.plan, Date.now()), terminal)
+  const shown = shownSession(runSessions(repo, run, Date.now()), terminal)
   const typeLine = shown && TYPED.line(shown)
   // Merge hides while the card still names a PR the list shows merged: the Board hasn't caught up.
   const buttons = cardButtons(card, terminals).filter((b) => b.kind !== 'merge' || !stops.hideMerge)

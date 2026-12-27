@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunSummary } from '@openaflow/model'
 import { returnFocus } from '../../../components/dialog-focus.ts'
-import { hashFor, moveAfterRemoval } from '../../../selection.ts'
+import { moveAfterRemoval } from '../../../selection.ts'
 import { MENU_TRIGGER_ID } from '../header/HeaderMenu.tsx'
 import { INITIAL as FORGET_IDLE, createForgetFlow, forgetView, hashAfterForget, navigateAfterForget, type ForgetState, type ForgetTarget } from './forget-flow.ts'
 import {
@@ -18,6 +18,8 @@ import {
 type Page = {
   runs: RunSummary[]
   selected: RunSummary | undefined
+  /** The open run's key on the page (`useRunKey`): another one closes the dialog. */
+  runKey: string
   /** The settings page or the New session page is open: a removal doesn't move the page off it. */
   showsNoRun: boolean
   /** Sets the run the page falls back to while a removal is in flight; undefined clears it. */
@@ -36,8 +38,7 @@ export type RemovalConfirm = {
  * Remove repo and Forget this run on the page: the two flows (remove-flow.ts, forget-flow.ts), the one confirm dialog
  * they share, where the page goes after a removal, and where focus goes when the dialog closes.
  */
-export function useRemovalConfirm({ runs, selected, showsNoRun, planFallback, navigate }: Page): RemovalConfirm {
-  const runKey = selected ? hashFor(selected) : 'none'
+export function useRemovalConfirm({ runs, selected, runKey, showsNoRun, planFallback, navigate }: Page): RemovalConfirm {
   const latest = useRef({ planFallback, navigate, selected, showsNoRun })
   latest.current = { planFallback, navigate, selected, showsNoRun }
 

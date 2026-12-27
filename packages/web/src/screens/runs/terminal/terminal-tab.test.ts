@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { WAITING_AFTER_MS, type HostedSession } from '@openaflow/model'
+import { WAITING_AFTER_MS, type HostedSession, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn } from '../../../../test/markup.ts'
@@ -9,12 +9,13 @@ import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { createTerminalLink } from '../../../terminal-link.ts'
 import { StopBarPanel, TerminalNote, TerminalTab } from './TerminalTab.tsx'
 import { SavedScreen } from './TerminalView.tsx'
-import { browserView, canAttach, CANT_RESUME, clock, ENDED_NO_TIME, focusMove, screenHandlers, screenUnder, wantSaved, focusRun, keepFocusAsk, RESUME_BLOCKED, RESUME_LINE, SIDELOAD_LINE, stopBar, terminalOptions, DEFAULT_SCROLLBACK, tabDot, terminalBody, UNAVAILABLE } from './terminal-tab.ts'
+import { browserView, canAttach, CANT_RESUME, clock, ENDED_NO_TIME, focusMove, screenHandlers, screenUnder, wantSaved, focusRun, asksFocusOn, RESUME_BLOCKED, RESUME_LINE, SIDELOAD_LINE, stopBar, terminalOptions, DEFAULT_SCROLLBACK, tabDot, terminalBody, UNAVAILABLE } from './terminal-tab.ts'
 
 // Local times, so the HH:MM checks hold in any time zone.
 const START = new Date(2026, 10, 15, 13, 40).getTime()
 const END = new Date(2026, 10, 15, 14, 2).getTime()
 const NOW = START + 60_000
+const RUN = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
 
 const session = (over: Partial<HostedSession> = {}): HostedSession => ({
   marker: '7f3c9a12-0000-4000-8000-000000000001',
@@ -177,10 +178,15 @@ describe('terminal tab', () => {
     // Junk names no run: the shown one.
     expect(focusRun('#junk', '#/notes')).toBe('#/notes')
 
-    // A request stays while its run shows, and while none is asked; another run showing drops it.
-    expect(keepFocusAsk('#/notes', '#/notes')).toBe(true)
-    expect(keepFocusAsk(undefined, '#/notes')).toBe(true)
-    expect(keepFocusAsk('#/notes', '#/other/plan-a')).toBe(false)
+    expect(focusRun(`#/notes/run/${RUN}`, '#/x')).toBe(`#/notes/run/${RUN}`)
+
+    // A request stays while its run shows, also once that run has a plan; another run showing drops it.
+    const row = (repoId: string, over: Partial<RunSummary> = {}): RunSummary => ({ repoId, repo: repoId, where: '', state: 'idle', ...over })
+    expect(asksFocusOn('#/notes', row('notes'))).toBe(true)
+    expect(asksFocusOn('#/notes', row('notes', { id: RUN }))).toBe(false)
+    expect(asksFocusOn(undefined, row('notes'))).toBe(false)
+    expect(asksFocusOn('#/notes', row('other', { plan: 'plan-a' }))).toBe(false)
+    for (const run of [{ id: RUN }, { id: RUN, plan: 'plan-a' }, { id: 'b', plan: 'plan-a', was: [RUN] }]) expect(asksFocusOn(`#/notes/run/${RUN}`, row('notes', run))).toBe(true)
 
     // The view takes focus once attached; waits while it attaches; drops the request on a screen that can't take keys.
     expect(focusMove({ attached: true, ended: false, lost: false })).toBe('take')
