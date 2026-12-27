@@ -516,7 +516,17 @@ describe('readDispatch reads a /pod:task engineer and reviewer', () => {
       ['- **task:** fix it. Branch: main has it too.', '- **slug / branch:** task-clock'],
       ['- **task:** x', `- **worktree path:** \`${tree}/\``],
       ['- **worktree path:** E:\\r\\.claude\\worktrees\\task-clock'],
-    ]) expect(branch(...lines), lines[0]).toBe('task-clock')
+      // The end of a sentence, or of a part of it, ends the name.
+      ['Parent repo: E:/r. Slug / branch: task-clock. Merge-target branch: main.'],
+      ['- **Slug / branch:** task-clock, off main'],
+      ['Slug: clock → branch task-clock.'],
+      ['Slug: clock → branch task-clock, then push.'],
+      [`Worktree path: ${tree}.`],
+      [`Worktree path: ${tree}/, not E:/r/.claude/worktrees/task-old.`],
+      // A `Branch:` sentence with no task name says nothing against the worktree.
+      ['- **task:** fix it. Branch: main has it too.', `- **worktree path:** ${tree}`],
+    ]) expect(branch(...lines), lines.join(' | ')).toBe('task-clock')
+    expect(branch('Branch: task-clock.', '- **worktree path:** E:/r/.claude/worktrees/task-old')).toBe('task-clock')
     expect(readDispatch(`Standalone \`/pod:task\`. Slug: \`clock\` → branch \`task-clock\`, worktree \`${tree}/\`.\n\nPush only it.`, 'pod:engineer').branch).toBe('task-clock')
     // Pod's own field comes first.
     expect(branch('- **slug / branch:** task-other', '- **branch name:** task-clock')).toBe('task-clock')
@@ -530,6 +540,10 @@ describe('readDispatch reads a /pod:task engineer and reviewer', () => {
       'Standalone /pod:task.\n```\n- **Slug / branch:** task-old\n```',
       'Standalone /pod:task.\n- **Slug / branch:** alpha',
       'Standalone /pod:task.\n- **worktree path:** E:/r/.claude/worktrees/task-old/packages/web',
+      'Standalone /pod:task.\n- **worktree path:** E:/r/.claude/worktrees/task-old.md',
+      'Standalone /pod:task.\n- **worktree path:** E:/r/x, beside E:/r/.claude/worktrees/task-old.',
+      'Standalone /pod:task.\n- **Slug / branch:** task-a.b',
+      'Standalone /pod:task.\nSlug: a → branch task-a.b.',
     ]) expect(read(text), text).toBeUndefined()
     const path = '- **worktree path:** E:/r/.claude/worktrees/task-ui-A1'
     expect(read(`Standalone.\n- **sprint slug:** task-ui\n- **slice code:** A1\n${path}`)).toBeUndefined()

@@ -116,12 +116,16 @@ function prField(lines: string[]): number | undefined {
 
 /** Pod dispatched the engineer for one task, outside any sprint. */
 const STANDALONE = /\bstandalone\b/i
+/** A one-off run's branch name. */
+const ONE_OFF_NAME = '(?:task|fix)-[\\w-]+'
+/** Ends the name. A `.` ends it only as the end of a sentence, so `task-a.b` gives nothing, and neither does a path. */
+const NAME_END = '(?![\\w/\\\\-]|\\.(?![\\s`)*]|$))'
 /** `Slug / branch: task-x`, `Task slug / branch: task-x`. */
-const SLUG_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug ?/ ?branch')}[ \\t]*\`?((?:task|fix)-[\\w-]+)(?![\\w./\\\\-])`, 'i')
+const SLUG_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug ?/ ?branch')}[ \\t]*\`?(${ONE_OFF_NAME})${NAME_END}`, 'i')
 /** `Slug: x → branch task-x`, `slug: x (branch task-x)`. */
-const SLUG_THEN_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug')}[ \\t]*\`?[\\w-]+\`?[ \\t]*(?:→|->|\\()[ \\t]*branch[ \\t]+\`?((?:task|fix)-[\\w-]+)(?![\\w./\\\\-])`, 'i')
-/** `worktree path: …/.claude/worktrees/task-x`. A folder inside the worktree gives nothing. */
-const WORKTREE = new RegExp(`^${fieldHead('worktree(?: path)?')}[ \\t]*\`?[^\`\\n]*[/\\\\]\\.claude[/\\\\]worktrees[/\\\\]((?:task|fix)-[\\w-]+)[/\\\\]?(?=[\`\\s]|$)`, 'i')
+const SLUG_THEN_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug')}[ \\t]*\`?[\\w-]+\`?[ \\t]*(?:→|->|\\()[ \\t]*branch[ \\t]+\`?(${ONE_OFF_NAME})${NAME_END}`, 'i')
+/** `worktree path: …/.claude/worktrees/task-x`. A folder or a file inside the worktree gives nothing, nor does a second path in the text after it. */
+const WORKTREE = new RegExp(`^${fieldHead('worktree(?: path)?')}[ \\t]*\`?(?:(?![.,;]\\s)[^\`\\n])*?[/\\\\]\\.claude[/\\\\]worktrees[/\\\\](${ONE_OFF_NAME})[/\\\\]?(?=[.,;]?(?:[\`\\s)]|$))`, 'i')
 
 /** The first match of `form` where a field can start, as in `field`. */
 function firstMatch(lines: string[], form: RegExp): string | undefined {
@@ -150,7 +154,7 @@ const readsPlanProse = (type: string) => isType(type, 'sprint-planner') || isTyp
  * the next one. Branch: the `branch name` field, then a `branch` field, so a `Branch: …` sentence in a
  * /pod:task engineer's task text (which comes before `branch name`) never counts. A standalone engineer with no
  * `branch name` field, no sprint, and no slice also gets the `task-…` or `fix-…` name of its slug field, which wins over a
- * `branch` field, or of its worktree path. Engineers get no plan.
+ * `branch` field, or of its worktree path, which wins over a `branch` field with no such name. Engineers get no plan.
  * Reviewers alone get `kind` and `pr`.
  */
 export function readDispatch(prompt: string, agentType: string): DispatchFields {
@@ -168,10 +172,12 @@ export function readDispatch(prompt: string, agentType: string): DispatchFields 
     if (!isType(agentType, 'engineer') || sprint !== undefined || slice !== undefined || !STANDALONE.test(prompt)) return undefined
     return forms.map((form) => firstMatch(lines, form)).find((name) => name !== undefined)
   }
+  const branch = field(lines, 'branch')
+  const byWorktree = branch !== undefined && new RegExp(`^${ONE_OFF_NAME}$`, 'i').test(branch) ? undefined : oneOff(WORKTREE)
   return {
     sprint,
     slice,
-    branch: field(lines, 'branch name') ?? oneOff(SLUG_BRANCH, SLUG_THEN_BRANCH) ?? field(lines, 'branch') ?? oneOff(WORKTREE),
+    branch: field(lines, 'branch name') ?? oneOff(SLUG_BRANCH, SLUG_THEN_BRANCH) ?? byWorktree ?? branch,
     plan,
     round: Number.isInteger(round) && round > 0 ? round : undefined,
     kind: reviewer ? field(lines, 'kind') : undefined,
