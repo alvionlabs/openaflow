@@ -44,11 +44,12 @@ function keyLine(lines: readonly string[], key: string): { at: number; value: st
 
 /**
  * The `Exec=` value for this AppImage. GLib, and so GNOME, looks for the program before it reads `%%`, and refuses the
- * entry when no such file is there. With `env` first, it finds `env`. But `env` takes a word with a `=` for a variable.
+ * entry when no such file is there. With `nice` first, it finds `nice`, which starts the AppImage at the same priority.
+ * Not `env`: it takes a word with a `=` for a variable.
  */
 function commandFor(image: string): string {
   const quoted = execValue(image, [])
-  return image.includes('%') && !image.includes('=') ? `env ${quoted}` : quoted
+  return image.includes('%') ? `nice -n 0 ${quoted}` : quoted
 }
 
 /**
