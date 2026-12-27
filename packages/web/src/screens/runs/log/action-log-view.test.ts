@@ -131,12 +131,12 @@ describe('action log view', () => {
       chip: { cls: 's-ok', label: 'started' },
     })
     expect(actionLogRows([session('new-session', 'plain · 0f3c9a12', 'failed')], NOW)[0]).toMatchObject({
-      target: 'New session · Plain session · 0f3c9a12',
+      target: 'New session · Just talk · 0f3c9a12',
       chip: { cls: 's-bad', label: 'failed' },
     })
-    expect(actionLogRows([session('new-session', '/pod:ship · 0f3c9a12', 'started')], NOW)[0]!.target).toBe('New session · Ship an idea · 0f3c9a12')
+    expect(actionLogRows([session('new-session', '/pod:ship · 0f3c9a12', 'started')], NOW)[0]!.target).toBe('New session · Ship · 0f3c9a12')
     expect(actionLogRows([session('dismiss-session', '/pod:task · 0f3c9a12', 'dismissed')], NOW)[0]).toMatchObject({
-      target: 'Dismissed session · One task · 0f3c9a12',
+      target: 'Dismissed session · Task · 0f3c9a12',
       chip: { cls: 's-ok', label: 'dismissed' },
     })
     // A resume: the skill, then the new session's marker.
@@ -145,7 +145,7 @@ describe('action log view', () => {
       chip: { cls: 's-ok', label: 'started' },
     })
     expect(actionLogRows([session('resume-session', 'plain · 7d41b0c9', 'failed')], NOW)[0]).toMatchObject({
-      target: 'Resumed session · Plain session · 7d41b0c9',
+      target: 'Resumed session · Just talk · 7d41b0c9',
       chip: { cls: 's-bad', label: 'failed' },
     })
     // A skill the page doesn't know keeps its own word; a target of another shape stays as written after the words.
@@ -159,8 +159,8 @@ describe('action log view', () => {
     const row = (action: 'new-session' | 'resume-session', target: string) =>
       actionLogRows([{ at: NOW, action, repoId: 'r1', repo: 'notes', target, result: 'started' } as ActionEntry], NOW)[0]!.target
     // /pod:init reads in words, as every other skill does.
-    expect(row('new-session', '/pod:init · 0f3c9a12')).toBe('New session · Map the project · 0f3c9a12')
-    expect(row('resume-session', '/pod:init · 0f3c9a12')).toBe('Resumed session · Map the project · 0f3c9a12')
+    expect(row('new-session', '/pod:init · 0f3c9a12')).toBe('New session · Map · 0f3c9a12')
+    expect(row('resume-session', '/pod:init · 0f3c9a12')).toBe('Resumed session · Map · 0f3c9a12')
     expect(row('new-session', '/pod:plan · 0f3c9a12')).toBe('New session · Plan · 0f3c9a12')
   })
 

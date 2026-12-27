@@ -29,6 +29,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
 | Next step button | Moves a stopped run on: **Continue**, **Go**, **Resume autopilot**, or **Resume** | `NextStepButton` |
 | Send trouble card | The Next step card after the app typed a word and Claude did not receive exactly that word | tier `trouble` |
+| New session page | Where work starts: the text, the repo, and the kind of work | `NewSessionPage` |
+| Kind buttons | The small round buttons that pick the kind of work, on the New session page | `RadioGroup`, `RadioGroupButton` |
 | Wave board | The slices of a sprint and their dependencies. `WaveBoardView` is its data | `WaveBoard` |
 | Wave column | The slices of one wave | `WaveColumn` (type) |
 | Slice card | One node of the wave board. `SliceCardView` is its data | `SliceCard` |
@@ -43,7 +45,9 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 ## Layout
 
 - Center the main content column in the space beside the sidebar: give it a max-width and `margin-inline: auto`, so the empty space splits evenly on both sides. Never let a capped column hug the left edge with a large empty area on the right.
-- Pick the cap by content type: screen 1 uses one shared column as wide as the run flow (about 1120 px max), with text inside cards capped near 72ch; the wave board may use the full width.
+- Pick the cap by content type: screen 1 uses one shared column as wide as the run flow (about 1120 px max), with text inside cards capped near 72ch; the wave board may use the full width. Settings and the New session page are 720 px wide.
+- The New session page, from top to bottom: the heading, the repo list, the text field, the kind buttons, one line of help for the picked kind, any error, then **Start** at the right. What concerns the repo's workflow comes last, under a line: the version, **Use**, and the setup offer with its warning before **Set up**.
+- Nothing on the New session page ever covers the text field. The kinds are all in view, and the repo list opens upward, over the heading.
 - When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
 - Sidebar run items are separate cards with a small gap, not one bordered box with divider rows.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
@@ -134,7 +138,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
 - On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](.openaflow/workflows/claude-pod/state/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
-- Fields are `Input` and `Textarea`. A list to pick from is `Select`. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
+- Fields are `Input` and `Textarea`. A list to pick from is `Select`. A choice of a few, all in view, is a `RadioGroup` of `RadioGroupButton`: small round buttons, where the picked one is filled as the primary button. They are 44 px high on a touch screen. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
 - A setting that changes how a run behaves is a `Switch` with its `Label` where you watch the run, never hidden in a menu. See **Auto-continue**.
 
 ### Theme
@@ -232,9 +236,8 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The header's ⋯ menu, from top to bottom. The rules for when each part shows do not change.
   1. The theme switch: System (`Monitor`), Dark (`Moon`), and Light (`Sun`), as three segments in one row.
   2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
-  3. New session (`Terminal`), in the desktop app.
-  4. A separator.
-  5. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
+  3. A separator.
+  4. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
 - The sidebar card's menu has one item: Remove repo (`Trash2`), as `variant="destructive"`.
 - An item that removes something uses `variant="destructive"` and comes last, after a separator.
 - **The theme switch:**
@@ -294,6 +297,8 @@ Decided on 2026-11-13 in the Add repo dialog ([choices](.openaflow/workflows/cla
 - An error about one field goes directly under that field: red text (`--destructive`, 14 px) with the 16 px alert icon, and no box (the `FieldError` component). The field gets `aria-invalid="true"`, which gives the stock `Input` or `Textarea` its red border and red ring, and `aria-describedby` points at the error.
 - Use the alert box (`AlertMessage`, or `AlertBox` for other content: a 1 px `--blocked` border, a light red tint, the alert icon) only for an error that is not about one field: the app failed, the server is out of reach, or the page must reload.
 - Keep the submit button off only while the same input would fail again, such as a path that is already added. After an error where a retry can work, keep it on.
+- A page or a dialog that asks for text keeps that text when a request fails, when a new Board arrives, and when another choice on it changes.
+- A field for a text of one line that can get long is a `Textarea`. Enter submits it, Shift+Enter does nothing, and pasted lines become one line in the field, where the user sees it.
 - Open a form with its field first. A picker button fills the field; it never submits by itself.
 - Put a picker button, such as **Browse…**, on the same row as its field, at the right. On a narrow screen it may wrap under the field.
 - In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group, in every dialog too.

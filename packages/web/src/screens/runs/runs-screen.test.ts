@@ -101,6 +101,8 @@ function render({ repo, others = [], run, plan = PLAN, view = 'pipeline', stream
   return { html, run: selected }
 }
 
+/** The main column's own markup. */
+const mainOf = (html: string) => tagIn(html, 'main').html
 /** The Next step card. */
 const cardOf = (html: string): Part => partIn(html, 'next-step')
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
@@ -122,8 +124,8 @@ describe('runs screen', () => {
     // Its session ended, so the terminal's own line under the card doesn't say `Live`.
     const { html } = render({ repo: withAppSession(chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')], hosted: [] }), PLAN, { state: 'ended' }) })
     const card = cardOf(html)
-    // The card: Merge as its one primary button, the only primary button on the page.
-    expect(primaryIn(html)).toEqual(['Merge'])
+    // The card: Merge as its one primary button, the only one in the main column.
+    expect(primaryIn(mainOf(html))).toEqual(['Merge'])
     expect(primaryIn(card.html)).toEqual(['Merge'])
     expect(buttonsIn(card.html).map((b) => b.attrs['id'])).toEqual(['merge-pr-78'])
     expect(card.text).toMatch(/Merge PR #78/)
@@ -668,7 +670,7 @@ describe('sidebar', () => {
     const repo = chess([onlyQueue()])
     const lost = sideOf(render({ repo, stream: 'lost' }).html)
     expect(lost).toMatch(/<svg[^>]*aria-label="OpenAFlow"/)
-    expect(text(lost)).toMatch(/^\s*retrying\s+Runs/)
+    expect(text(lost)).toMatch(/^\s*retrying\s+New session/)
     expect(statusesIn(lost)[0]).toEqual({ word: 'retrying', tone: 's-bad' })
     expect(sideOf(render({ repo, stream: 'live' }).html)).not.toMatch(/retrying/)
   })
@@ -889,7 +891,6 @@ describe('urgent banner', () => {
   function other(...lines: string[]): BoardRepo {
     return { ...chess([onlyQueue(...lines), manual]), id: 'other', name: 'other-web', path: '/o' }
   }
-  const mainOf = (html: string) => tagIn(html, 'main').html
   /** The live region: the first part of the main column. */
   const slotOf = (main: string): Part => {
     const [first] = elementsIn(main, 'div')
@@ -910,9 +911,9 @@ describe('urgent banner', () => {
     expect(noticeAt(main)).toBeLessThan(main.indexOf('<header'))
     expect(slot.text).toBe('Blocked Gate 1: T1 is blocked, the rates file is missing. · other-web · Sparring ladder to Liem Open run')
     expect(tagIn(slot.html, 'a').attrs).toMatchObject({ href: '#/other/sparring-ladder', 'aria-label': 'Open run Sparring ladder to Liem' })
-    // X's own card is still the decision, with the page's one primary button.
+    // X's own card is still the decision, with the main column's one primary button.
     expect(cardOf(html).text).toMatch(/pick the port/)
-    expect(primaryIn(html)).toHaveLength(1)
+    expect(primaryIn(main)).toHaveLength(1)
   })
 
   it('no banner when nothing outranks', () => {

@@ -18,8 +18,8 @@ import {
 type Page = {
   runs: RunSummary[]
   selected: RunSummary | undefined
-  /** The settings page is open: a removal doesn't move the page off it. */
-  onSettings: boolean
+  /** The settings page or the New session page is open: a removal doesn't move the page off it. */
+  showsNoRun: boolean
   /** Sets the run the page falls back to while a removal is in flight; undefined clears it. */
   planFallback?: ((hash: string | undefined) => void) | undefined
   navigate?: ((hash: string) => void) | undefined
@@ -36,10 +36,10 @@ export type RemovalConfirm = {
  * Remove repo and Forget this run on the page: the two flows (remove-flow.ts, forget-flow.ts), the one confirm dialog
  * they share, where the page goes after a removal, and where focus goes when the dialog closes.
  */
-export function useRemovalConfirm({ runs, selected, onSettings, planFallback, navigate }: Page): RemovalConfirm {
+export function useRemovalConfirm({ runs, selected, showsNoRun, planFallback, navigate }: Page): RemovalConfirm {
   const runKey = selected ? hashFor(selected) : 'none'
-  const latest = useRef({ planFallback, navigate, selected, onSettings })
-  latest.current = { planFallback, navigate, selected, onSettings }
+  const latest = useRef({ planFallback, navigate, selected, showsNoRun })
+  latest.current = { planFallback, navigate, selected, showsNoRun }
 
   // Remove repo, from the header's ⋯ or a sidebar card's ⋯. After a removal the page moves on when the open run's repo left.
   const [removeState, setRemoveState] = useState<RemoveState>(REMOVE_IDLE)
@@ -48,7 +48,7 @@ export function useRemovalConfirm({ runs, selected, onSettings, planFallback, na
       createRemoveFlow(setRemoveState, (target, after) => {
         // `after` was planned when Remove was pressed: the new Board may have reached the page first, and
         // the user may have opened another run meanwhile, which stays.
-        const go = moveAfterRemoval(navigateAfterRemove(latest.current.selected, target, after), latest.current.onSettings)
+        const go = moveAfterRemoval(navigateAfterRemove(latest.current.selected, target, after), latest.current.showsNoRun)
         if (go !== undefined) latest.current.navigate?.(go)
         latest.current.planFallback?.(undefined)
       }),
@@ -72,7 +72,7 @@ export function useRemovalConfirm({ runs, selected, onSettings, planFallback, na
   const forgetFlow = useMemo(
     () =>
       createForgetFlow(setForgetState, (target, after) => {
-        const go = moveAfterRemoval(navigateAfterForget(latest.current.selected, target, after), latest.current.onSettings)
+        const go = moveAfterRemoval(navigateAfterForget(latest.current.selected, target, after), latest.current.showsNoRun)
         if (go !== undefined) latest.current.navigate?.(go)
         latest.current.planFallback?.(undefined)
       }),

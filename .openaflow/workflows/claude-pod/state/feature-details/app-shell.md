@@ -54,7 +54,7 @@ The frame around every screen: the web app at `http://127.0.0.1:<web>/`, the ful
 - An inline panel that gives focus back from an effect cleanup: under the dev server's StrictMode the cleanup also runs once on mount, so it takes focus away from the panel that just opened. Check that the panel left the page first (`isConnected`).
 - Base UI places the menus in a portal, so the sidebar's scroll box does not clip them. Keep the card's ⋯ button outside the card's link.
 - The banner hides on `failed`, not only on `ready` and `restarted`: after a failure the app no longer keeps trying, so its note would be false (the Terminal tab words a failure). The overlay has no way back: a confirmed quit always ends the app, and a Cancel sends no `onQuitting`.
-- A dialog's backdrop covers the Reload banner. So a dialog's error box (`DialogAlert`: Add repo, Remove repo, Forget, and the New session dialog, `inDialog`) shows its own small **Reload** beside "Reload, then try again", only while the flag is set; any other error has no button. The Settings load box and the New session form on the Next step card are no dialog and keep none: the banner is in view there, and the page has one Reload.
+- A dialog's backdrop covers the Reload banner. So a dialog's error box (`DialogAlert`: Add repo, Remove repo, and Forget) shows its own small **Reload** beside "Reload, then try again", only while the flag is set; any other error has no button. The Settings load box and the New session page are no dialog and keep none: the banner is in view there, and the page has one Reload.
 - A new request path that sends the page token must call `staleToken` (and `noToken` when the page has none), or a stale token there shows no banner.
 
 ## History

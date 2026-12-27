@@ -10,16 +10,14 @@ describe('skills', () => {
   test('each skill exists in the shipped pod', () => {
     const lock = readFileSync(new URL('workflow.lock.json', workflow), 'utf8')
     expect(readFileSync(new URL('dist/claude-pod.stamp.json', workflow), 'utf8'), 'dist is stale: build the workflow').toBe(lock)
-    const names = SKILLS.flatMap((s) => s.name ?? [])
+    const names = SKILLS.flatMap((s) => (s.command === undefined ? [] : [s.id]))
     const missing = names.filter((name) => !existsSync(new URL(`dist/claude-pod/skills/${name}/SKILL.md`, workflow)))
     expect(missing).toEqual([])
   })
 
   test('the skill list', () => {
-    expect(SKILLS.map((s) => s.id)).toEqual(['init', 'plan', 'ship', 'task', 'research', 'idea', 'plain'])
-    expect(SKILLS.map((s) => s.command)).toEqual(['/pod:init', '/pod:plan', '/pod:ship', '/pod:task', '/pod:research', '/pod:idea', undefined])
-    expect(SKILLS.map((s) => s.name)).toEqual(['init', 'plan', 'ship', 'task', 'research', 'idea', undefined])
-    expect(SKILLS[0]).toEqual({ id: 'init', name: 'init', command: '/pod:init', label: 'Map the project', line: 'Map the codebase and write the smoke recipe.' })
+    expect(SKILLS.map((s) => s.id)).toEqual(['init', 'plain', 'plan', 'task', 'ship', 'research', 'idea'])
+    expect(SKILLS.map((s) => s.command)).toEqual(['/pod:init', undefined, '/pod:plan', '/pod:task', '/pod:ship', '/pod:research', '/pod:idea'])
     expect(skillCommand('research')).toBe('/pod:research')
     expect(skillCommand('plain')).toBeUndefined()
     // only the fixed ids count; nothing else reads as a skill

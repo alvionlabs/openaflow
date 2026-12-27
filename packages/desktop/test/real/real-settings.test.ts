@@ -255,11 +255,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         // The form: the error box, then Open settings shows the page.
         const page = h.page
         await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
-        await page.evaluate((id) => (location.hash = `#/${id}`), repoId)
-        const form = page.locator('[data-slot="next-step"] form')
-        await lifeUntil('the New session form', () => form.isVisible(), 30_000, w)
+        await page.evaluate((id) => (location.hash = `#new/${id}`), repoId)
+        const form = page.locator('main form')
+        await lifeUntil('the New session page', () => form.isVisible(), 30_000, w)
         await form.getByRole('textbox').fill('add a clock')
-        await form.getByRole('button', { name: 'New session' }).click()
+        await form.getByRole('button', { name: 'Start' }).click()
         const box = form.getByRole('alert')
         await lifeUntil('the wrapper error', () => box.isVisible(), 30_000, w)
         expect(await box.getByText("The session didn't start", { exact: true }).count()).toBe(1)

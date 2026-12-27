@@ -96,6 +96,7 @@ function BoardView({ board, stream, now, hash, setHash, linkEpoch }: BoardViewPr
       now={now}
       planFallback={setFallback}
       navigate={navigate}
+      newSession={selection.newSession}
       settings={selection.settings ? { back: backHash(trail.current.back) } : undefined}
     />
   )

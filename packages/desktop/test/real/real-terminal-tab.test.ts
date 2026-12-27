@@ -184,8 +184,9 @@ const column = (page: Page, width: number | undefined) =>
 
 const heightOf = (page: Page, selector: string) => page.locator(selector).evaluate((el) => el.getBoundingClientRect().height)
 
-/** The New session form on the Next step card. */
-const cardForm = (page: Page) => page.locator('[data-slot="next-step"] form')
+/** The New session page's form, and the link to it on the Next step card. */
+const sessionForm = (page: Page) => page.locator('main form')
+const startLink = (page: Page) => page.locator('[data-slot="next-step"]').getByRole('link', { name: 'New session' })
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 const count = (text: string, part: string) => text.split(part).length - 1
 
@@ -207,7 +208,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     // Add the repo through the API, as the page does: the preload adds the token.
     const added = await pageRequest(h.page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
     expect(added.status).toBe(201)
-    await until('the repo row with the New session form', () => cardForm(h.page).isVisible(), h)
+    await until('the repo page with New session', () => startLink(h.page).isVisible(), h)
   }, RUN_MS)
 
   afterAll(async () => {
@@ -217,66 +218,48 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
   }, RUN_MS)
 
   test(
-    'the form by keys',
+    'the New session page by keys',
     async () => {
       const { page } = h
-      // Start with: ArrowDown opens the list on the pick, End goes to its last option, Plain session, and Enter picks it.
-      const option = () => page.evaluate(() => (document.activeElement?.getAttribute('role') === 'option' ? document.activeElement.textContent : ''))
-      const box = cardForm(page).getByRole('combobox', { name: 'Start with' })
-      await box.focus()
-      await page.keyboard.press('ArrowDown')
-      await until('the open list, on Plan', async () => (await option())?.startsWith('Plan') === true && (await box.getAttribute('aria-expanded')) === 'true', h)
-      await page.keyboard.press('End')
-      await until('the last option', async () => (await option())?.startsWith('Plain session') === true, h)
+      const focused = () => page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '').trim())
+      const inText = () => page.evaluate(() => document.activeElement?.matches('main form textarea') === true)
+      // The + of the repo opens the page with that repo, with the focus in the text.
+      await page.getByRole('link', { name: 'New session in notes-app' }).focus()
       await page.keyboard.press('Enter')
-      await until('Plain session picked', async () => (await box.innerText()).includes('Plain session'), h)
-      await until('the list closed, with focus back on the field', async () => (await box.getAttribute('aria-expanded')) === 'false' && (await box.evaluate((el) => el === document.activeElement)), h)
-      expect(await cardForm(page).locator('label', { hasText: 'Message (optional)' }).count()).toBe(1)
-      // Back to Plan for the next test: the second option from the top.
-      await page.keyboard.press('ArrowDown')
-      await until('the open list, on Plain session', async () => (await option())?.startsWith('Plain session') === true, h)
-      await page.keyboard.press('Home')
-      await until('the first option', async () => (await option())?.startsWith('Map the project') === true, h)
-      await page.keyboard.press('ArrowDown')
-      await until('Plan, in the list', async () => (await option())?.startsWith('Plan') === true, h)
+      await until('focus in the text field', inText, h)
+      const form = sessionForm(page)
+      const repo = form.getByRole('combobox', { name: 'Repo' })
+      expect(await repo.innerText()).toContain('notes-app')
+      const picked = () => form.locator('[role="radio"][aria-checked="true"]').allInnerTexts()
+      expect(await picked()).toEqual(['Plan'])
+
+      // The kinds are one tab stop, and the arrow keys pick.
+      await page.keyboard.type('add a clock')
+      await page.keyboard.press('Tab')
+      await until('focus on Plan', async () => (await focused()) === 'Plan', h)
+      await page.keyboard.press('ArrowRight')
+      await until('Task picked', async () => (await picked()).join() === 'Task' && (await focused()) === 'Task', h)
+      await page.keyboard.press('Tab')
+      await until('focus on Start', async () => (await focused()) === 'Start', h)
+
+      // The repo list opens over the heading, never over the text.
+      await repo.focus()
       await page.keyboard.press('Enter')
-      await until('Plan picked', async () => /^Plan\b/.test(await box.innerText()), h)
+      const list = page.locator('[data-slot="select-content"]')
+      await until('the open list', () => list.isVisible(), h)
+      await sleep(300)
+      const [menu, text] = [(await list.boundingBox())!, (await form.getByRole('textbox').boundingBox())!]
+      expect(menu.y).toBeGreaterThanOrEqual(0)
+      expect(menu.y + menu.height).toBeLessThanOrEqual(text.y)
+      await page.keyboard.press('Escape')
       await until('the list closed', async () => (await page.getByRole('listbox').count()) === 0, h)
 
-      // ⋯ New session by keys: Enter opens the menu on its first item, the arrow keys reach New session, and Enter opens
-      // the dialog with focus in the text field.
-      await page.locator('#run-menu-trigger').focus()
-      await page.keyboard.press('Enter')
-      const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')
-      for (const name of ['System', 'Dark', 'Light', 'New session']) {
-        await until(`the menu, on ${name}`, async () => (await focused()) === name, h)
-        await page.keyboard.press(name === 'New session' ? 'Enter' : 'ArrowDown')
-      }
-      const dialog = page.getByRole('dialog', { name: 'New session in notes-app' })
-      await until('the dialog', () => dialog.isVisible(), h)
-      await until('focus in the text field', () => page.evaluate(() => document.activeElement?.matches('[role="dialog"] form input[type="text"]') === true), h)
-      // The menu has left, and it took no focus with it.
-      await until('the menu closed', async () => (await page.getByRole('menu').count()) === 0, h)
-      await sleep(300)
-      expect(await page.evaluate(() => document.activeElement?.matches('[role="dialog"] form input[type="text"]') === true)).toBe(true)
-
-      // Its list opens above the dialog and takes a click: the option is what the pointer hits.
-      const pick = dialog.getByRole('combobox', { name: 'Start with' })
-      await pick.click()
-      const task = page.getByRole('option', { name: /One task/ })
-      await until('the list above the dialog', () => task.evaluate((el) => {
-        const r = el.getBoundingClientRect()
-        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-      }), h)
-      await task.click()
-      await until('One task picked', async () => (await pick.innerText()).includes('One task'), h)
-      await until('the list in the dialog closed', async () => (await page.getByRole('listbox').count()) === 0, h)
-      expect(await dialog.isVisible()).toBe(true)
-
-      // Escape closes the dialog, and focus goes back to the ⋯ button.
-      await page.keyboard.press('Escape')
-      await until('the dialog closed', async () => (await page.getByRole('dialog').count()) === 0, h)
-      await until('focus back on ⋯', () => page.evaluate(() => document.activeElement?.id === 'run-menu-trigger'), h)
+      // A reload keeps the page, the text, and the pick. Back leaves the page.
+      await page.reload()
+      await until('the page after the reload', () => form.isVisible(), h)
+      expect([await form.getByRole('textbox').inputValue(), await picked()]).toEqual(['add a clock', ['Task']])
+      await page.goBack()
+      await until('the page of the repo', () => startLink(page).isVisible(), h)
     },
     RUN_MS,
   )
@@ -285,9 +268,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     'the tab shows a live session',
     async () => {
       const { page } = h
-      const form = cardForm(page)
+      await startLink(page).click()
+      const form = sessionForm(page)
+      await form.getByRole('radio', { name: 'Plan' }).click()
       await form.getByRole('textbox').fill('add a clock')
-      await form.getByRole('button', { name: 'New session' }).click()
+      await form.getByRole('button', { name: 'Start' }).click()
       // The started session opens the Terminal tab on the repo row.
       await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
       await until('the fake claude in xterm', async () => (await screen(page)).includes('ready>'), h)
@@ -669,7 +654,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // Focus goes to the run title, not to the page body.
       expect(await page.evaluate(() => document.activeElement?.matches('main h1') === true)).toBe(true)
       // The repo row offers New session again.
-      await until('the New session form again', () => cardForm(page).isVisible(), h)
+      await until('New session on the card again', () => startLink(page).isVisible(), h)
     },
     RUN_MS,
   )

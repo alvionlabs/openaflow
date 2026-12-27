@@ -7,8 +7,6 @@ import { TRY_AGAIN } from '../add-repo.ts'
 import { createReloadFlag, type ReloadFlag } from '../reload-flag.ts'
 import { AddRepoAdded, AddRepoForm } from '../screens/runs/repo-actions/AddRepoDialog.tsx'
 import type { AddRepoFlow } from '../screens/runs/repo-actions/add-repo-flow.ts'
-import type { NewSessionFlow } from '../screens/runs/sessions/new-session-flow.ts'
-import { NewSessionForm } from '../screens/runs/sessions/NewSessionForm.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { DialogAlert } from './DialogAlert.tsx'
 import { AlertMessage } from './AlertMessage.tsx'
@@ -31,8 +29,6 @@ function drawn(element: ReactElement) {
 }
 const confirm = (error: string) => createElement(ConfirmDialog, { heading: 'Remove x?', detail: 'd', confirmLabel: 'Remove', busy: false, error, returnFocusTo: 'x', onConfirm: noop, onCancel: noop })
 const add = (error: string) => createElement(AddRepoForm, { state: { kind: 'form', path: '/x', busy: false, canChoose: false, error }, flow: { cancel: noop, type: noop, add: noop, choose: noop } as unknown as AddRepoFlow })
-const form = (inDialog: boolean, error: string) =>
-  createElement(NewSessionForm, { repoId: 'r', state: { kind: 'idle', error }, flow: { start: noop, edit: noop, openSettings: noop } as unknown as NewSessionFlow, inDialog })
 const staleReply = { fetch: async () => new Response(JSON.stringify({ error: 'bad token' }), { status: 403 }), token: () => 'k' }
 
 describe('one Reload', () => {
@@ -73,12 +69,5 @@ describe('one Reload', () => {
     const dom = renderDom(createElement(AddRepoAdded, { state: { kind: 'added', path: '/x', error: RELOAD }, flow: { cancel: noop } as unknown as AddRepoFlow }))
     expect((await dom.findAllByRole('button')).map((b) => b.textContent)).toEqual(['Reload', 'Close'])
     await dom.waitFor(() => expect(document.activeElement).toBe(dom.getByRole('button', { name: 'Close' })))
-  })
-
-  it('New session: Reload only in the dialog; the Next step card has the banner in view', async () => {
-    await postAction('new-session', {}, staleReply)
-    expect(drawn(form(true, RELOAD))).toEqual({ alert: RELOAD, reloads: 1 })
-    expect(drawn(form(false, RELOAD))).toEqual({ alert: RELOAD, reloads: 0 })
-    expect(drawn(form(true, TRY_AGAIN))).toEqual({ alert: TRY_AGAIN, reloads: 0 })
   })
 })

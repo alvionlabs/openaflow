@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary } from '@openaflow/model'
-import { backHash, followRepoId, moveAfterRemoval, hashFor, nextBack, parseHash, rememberRepoPaths, resolveSelection, SETTINGS_HASH, startClock, LIVE_TICK_MS } from './selection.ts'
+import { backHash, followRepoId, newSessionHash, moveAfterRemoval, hashFor, nextBack, parseHash, rememberRepoPaths, resolveSelection, SETTINGS_HASH, startClock, LIVE_TICK_MS } from './selection.ts'
 
 const run = (repoId: string, plan?: string): RunSummary => ({
   repoId,
@@ -254,6 +254,31 @@ describe('settings route', () => {
     expect(moveAfterRemoval(undefined, false)).toBeUndefined()
     expect(moveAfterRemoval('#/e--projects-b', true)).toBeUndefined()
     expect(moveAfterRemoval('', true)).toBeUndefined()
+  })
+})
+
+describe('New session route', () => {
+  it('names a repo or none, selects no run, and keeps its hash, also for a repo that is gone', () => {
+    for (const [hash, newSession] of [
+      ['#new', {}],
+      [newSessionHash('e--projects-b'), { repoId: 'e--projects-b' }],
+      [newSessionHash('a b/c'), { repoId: 'a b/c' }],
+      ['#new/nope', { repoId: 'nope' }],
+      ['#new/%E0%A4%A', {}],
+    ] as const) {
+      expect(resolveSelection(runs, hash), hash).toEqual({ run: undefined, view: 'pipeline', slice: undefined, hash, newSession })
+    }
+    // Not this page: a repo with the id `new`, and anything longer.
+    const own = [run('new')]
+    expect(resolveSelection(own, '#/new').run).toBe(own[0])
+    for (const hash of ['#newer', '#new/a/b']) expect(resolveSelection(runs, hash).newSession, hash).toBeUndefined()
+  })
+
+  it('follows its repo to a new id, and Settings goes back to it', () => {
+    const known = new Map([['a', '/x/a']])
+    expect(followRepoId('#new/a', known, [{ id: 'a~2', path: '/x/a' }])).toBe(newSessionHash('a~2'))
+    expect(followRepoId('#new', known, [{ id: 'a~2', path: '/x/a' }])).toBe('#new')
+    expect(nextBack(undefined, '#new/a', SETTINGS_HASH)).toBe('#new/a')
   })
 })
 

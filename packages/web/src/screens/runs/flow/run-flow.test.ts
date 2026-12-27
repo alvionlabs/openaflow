@@ -508,22 +508,18 @@ describe('hosted cards', () => {
   const bare = (extra: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
   const rowOf = (repo: BoardRepo) => listRuns(boardOf(repo), NOW).find((r) => r.plan === undefined)!
 
-  it('the start card: the form in the desktop app, the desktop note in the browser', () => {
+  it('the start card: a link to the New session page in the desktop app, the desktop note in the browser', () => {
     const repo = bare()
     const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
     expect(desk.attrs).not.toHaveProperty('data-calm')
     expect(desk.text).toMatch(/No active plan/)
-    expect(elementsIn(desk.html, 'form')).toHaveLength(1)
-    expect(desk.html).toMatch(/role="combobox"/)
-    expect(desk.text).toMatch(/Start with/)
-    expect(desk.text).toMatch(/What to build/)
-    expect(desk.html).toMatch(/maxLength="2000"/)
-    expect(desk.html).not.toMatch(/autofocus/i)
     expect(primaryIn(desk.html)).toEqual(['New session'])
+    expect(elementsIn(desk.html, 'a').map((a) => a.attrs['href'])).toEqual([`#new/${repo.id}`])
+    expect(desk.html).not.toMatch(/<form/)
 
     const web = cardOf(render({ repo, run: rowOf(repo) }).html)
     expect(web.text).toMatch(/Open the desktop app to start a session\./)
-    expect(web.html).not.toMatch(/<form|<button/)
+    expect(web.html).not.toMatch(/<a |<button/)
   })
 
   it('an entry card shows its status, then its kind, each as a dot and word', () => {

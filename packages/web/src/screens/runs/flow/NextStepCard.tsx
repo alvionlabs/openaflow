@@ -6,14 +6,13 @@ import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { Status } from '../../../components/Status.tsx'
 import { StopList } from '../../../components/StopList.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
-import { FileText, TriangleAlert } from 'lucide-react'
+import { FileText, Plus, TriangleAlert } from 'lucide-react'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { AnswerForm } from '../waiting/AnswerForm.tsx'
 import { INITIAL, createAnswerFlow, formView, type AnswerState } from '../waiting/answer-flow.ts'
 import { MergeConfirm, mergeButtonId, useMergeFlow } from '../repo-actions/MergeConfirm.tsx'
 import { cardButtons, cardTerminal, codeParts, terminalOf, type NextItem } from './next-step.ts'
-import { NewSessionForm, useNewSession } from '../sessions/NewSessionForm.tsx'
 import { TYPE_UNKNOWN, TYPED } from '../sessions/new-session-flow.ts'
 import { answerNote } from '../waiting/queue-view.ts'
 import { ReplyPanel } from '../waiting/ReplyPanel.tsx'
@@ -50,8 +49,6 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
   const titleId = useId()
   // The desktop app's terminal bridge is there or not for the page's life.
   const [terminals] = useState(() => terminalBridge() !== undefined)
-  // Held here, not in the form: the start card leaves once the Board lists the new session, and the flow then moves on.
-  const [session, sessionFlow] = useNewSession(repo)
 
   // The first Board out of running starts a new stop.
   useEffect(() => setLog((l) => logRunState(l, run.state)), [run.state])
@@ -74,7 +71,7 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
 
   const a = card.action
   const status = nextStatus(card.status)
-  // The start card holds a form: it is an action card, drawn solid, not the calm Nothing to do.
+  // The start card has a button: it is an action card, drawn solid, not the calm Nothing to do.
   const calm = card.tier === 'nothing' && a.kind === 'none'
   // One queue write at a time: Answer, Close and Keep wait for each other.
   const saving = answer.kind === 'saving' || resolve.kind === 'saving'
@@ -96,6 +93,14 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
       {buttons.map((b) => {
         const mark = b.primary ? { [PRIMARY_MARK]: '' } : {}
         const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
+        if (b.kind === 'new-session') {
+          return (
+            <a key="new-session" className={cn(buttonVariants(look), 'no-underline')} href={b.href}>
+              <Plus data-icon="inline-start" />
+              New session
+            </a>
+          )
+        }
         if (b.kind === 'report') {
           return (
             // cn merges the variant's border color over the base's transparent one, as `Button` does; no-underline drops the page's link underline.
@@ -197,11 +202,6 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
         )}
         {a.kind === 'answer' && card.entry && <TriageLine row={card.entry} />}
         <StopList items={stops.items} className="mt-4 max-w-[72ch] @max-sm/main:mt-3" />
-        {term.form && (
-          <div className="mt-6 @max-sm/main:mt-4">
-            <NewSessionForm repoId={repo.id} state={session} flow={sessionFlow} />
-          </div>
-        )}
         {/* Open report follows a reply's panel. */}
         {panel && <ReplyPanel view={panel} framed={false} />}
         {acts}

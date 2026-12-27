@@ -214,7 +214,7 @@ describe('waiting tab', () => {
     // reply panel (no Copy, no Run it yourself), which is what a `hostedRow` answer stands for.
     for (const item of [reply({ marker: 'm1', word: 'continue', stopped: false }), reply({ marker: 'm1', word: 'continue', stopped: true }), waiting]) {
       const view = hostedRow(item, true)
-      expect(view, item.key).toEqual({ ...(item.detail === undefined ? {} : { detail: item.detail }), form: false, openTerminal: true })
+      expect(view, item.key).toEqual({ ...(item.detail === undefined ? {} : { detail: item.detail }), openTerminal: true })
     }
     // A stopped session that can resume keeps its own line.
     const resumable = reply({ marker: 'm1', word: 'continue', stopped: true, resumable: true })
