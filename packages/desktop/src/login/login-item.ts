@@ -5,7 +5,8 @@
 
 import { senderAllowed, type BridgeCaller } from '../window/folder-bridge.ts'
 import { ownAppImage } from '../app/own-appimage.ts'
-import { autostartDir, createAutostart, type AutostartFs } from './login-autostart.ts'
+import type { DesktopFileFs } from '../app/desktop-file.ts'
+import { autostartDir, createAutostart } from './login-autostart.ts'
 
 export const HIDDEN_FLAG = '--hidden'
 export const LOGIN_GET_CHANNEL = 'openaflow:login-item:get'
@@ -49,7 +50,7 @@ export function createLoginItem(o: LoginPlace & { api: LoginApi; log?(message: s
   return readAfterWrite((on) => o.api.set(loginItemOptions(on, o)), () => o.api.get({ args: loginArgs(o) }).openAtLogin, o.log)
 }
 
-type LinuxPlace = { packaged: boolean; execPath: string; env: Record<string, string | undefined>; fs: Pick<AutostartFs, 'realPath'> }
+type LinuxPlace = { packaged: boolean; execPath: string; env: Record<string, string | undefined>; fs: Pick<DesktopFileFs, 'realPath'> }
 const appImageOf = (o: LinuxPlace) => (o.packaged ? ownAppImage({ env: o.env, execPath: o.execPath, realPath: (path) => o.fs.realPath(path) }) : undefined)
 
 /** The autostart file's program: the AppImage this app runs from when packaged, else the executable (linux-unpacked, or Electron's). */
@@ -62,7 +63,7 @@ export type LoginPlatform = LoginPlace & {
   execPath: string
   env: Record<string, string | undefined>
   home: string
-  fs: AutostartFs
+  fs: DesktopFileFs
   log?(message: string): void
 }
 
