@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
 import { otherActivity } from './fix-runs.ts'
+import { nextStepItems, waitingEntries } from './next-steps.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
-import { listRuns } from './runs.ts'
+import { listRows, listRuns } from './runs.ts'
 import { runStep } from './send.ts'
 
 // The runs of the app that no port claim names: a finished plan, and a one-off run. Every snapshot is built inline:
@@ -162,6 +163,23 @@ describe('a one-off run with no claim', () => {
     // From another terminal, or after a Dismiss, with a claim and with none.
     for (const claimed of [[], [{ portBase: 3300, repoPath: '/r', plan: TASK }]])
       for (const hosted of [[], [app({ sessions: ['else'] })]]) expect(names(task({ agents, claims: claimed, hosted }))).toEqual([])
+  })
+
+  test('its notes are on its own row, a BLOCKED makes it blocked, and they move to the repo when it leaves', () => {
+    const line = (type: string, body: string) => `- \`[2026-12-26 · ${type} · engineer → human · slice: ${TASK}]\` ${body} **Resolution:** pending`
+    const files = planFiles([line('PENDING', 'Pick a speed.'), line('BLOCKED', 'No access.')])
+    const at = (over: Partial<BoardRepo>) => {
+      const r = repo({ branches: [TASK], agents: [engineer(20 * MIN)], ...over }, files)
+      const all = listRows({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)
+      return { r, rows: all.map((x) => [x.plan, x.state, waitingEntries(r, x, NOW).length]), own: all.find((x) => x.plan === TASK) }
+    }
+    const { r, rows: listed, own } = at({})
+    expect(listed).toEqual([[TASK, 'blocked', 2], [undefined, 'idle', 0]])
+    expect(nextStepItems(own, r, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked' })
+    // pod cleaned up: its live session is on the repo's row, and holds no run.
+    expect(at({ branches: [], prs: mergedPr(HOUR) }).rows).toEqual([[undefined, 'running', 2]])
+    // From another terminal, no row has them.
+    expect(at({ hosted: [] }).rows).toEqual([[undefined, 'idle', 0]])
   })
 
   test('its agents never show under Other activity', () => {
