@@ -17,11 +17,11 @@
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
 // card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
 
-import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble } from './board.ts'
+import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { isAppRun, rowSessions, runSessions, sessionView, shownSession } from './hosted.ts'
+import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, terminalSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
@@ -219,6 +219,10 @@ export const ERROR_TITLE = 'Claude stopped on an API error'
 export const INTERRUPTED_TITLE = 'Claude was interrupted'
 export const LIMIT_TITLE = 'Autopilot stopped at its limit'
 export const READ_TERMINAL = 'Open the terminal and read its last message.'
+/** A talk whose turn ended: nothing waits for you there. */
+export const TALK_TITLE = 'Claude answered in the terminal'
+export const FIRST_TITLE = 'Claude waits for your first message'
+export const FIRST_DETAIL = 'Open the terminal and type it.'
 /** What to type in a terminal that is still open. */
 export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
 /** The same, when the app can send the word itself. It names no button: the browser build has none. */
@@ -503,14 +507,20 @@ function startCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem 
 }
 
 /**
- * The card of a saved run with no plan yet, by its shown session: it waits for you, it runs, or it has ended. None of these
- * is a stop of pod's, so none raises a toast or a banner.
+ * The card of a saved run with no plan yet, by its shown session: it waits for you, it runs, its turn ended, or it has
+ * ended. It wears the run's state. None of these is a stop of pod's, so none raises a toast or a banner.
  */
 function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepItem {
   const shown = shownSession(runSessions(repo, run, now))
-  if (!shown) return { key: 'nothing', tier: 'nothing', status: runStatus(run), title: NOTHING_TITLE, detail: emptyMessage(run, repo), action: { kind: 'none' } }
+  if (!shown) {
+    // Another run has its session now. The Terminal tab here still shows it.
+    const shared = terminalSession(repo, run, now)
+    return { key: 'nothing', tier: 'nothing', status: runStatus(run), title: NOTHING_TITLE, detail: emptyMessage(run, repo), action: shared ? { kind: 'open-terminal', marker: shared.marker } : { kind: 'none' } }
+  }
   const view = sessionView(shown, now)
   if (view === 'waiting') return waitingItem(shown, run)
+  const turn = endedTurn(repo, shown, now)
+  if (turn) return turnItem(shown, turn, run)
   if (view === 'starting' || view === 'live') return runningCard(shown, run)
   return {
     key: `ended:${shown.marker}`,
@@ -519,6 +529,22 @@ function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepIt
     title: SESSION_ENDED_TITLE,
     detail: shown.resume === 'ok' ? RESUME_HERE : cannotResume(undefined),
     action: { kind: 'open-terminal', marker: shown.marker },
+  }
+}
+
+/** The turn of an open session ended, or no prompt came yet: why, and that Claude's last message says what is next. */
+function turnItem(s: HostedSession, turn: Extract<SessionTurn, { state: 'ended' }>, run: RunSummary): NextStepItem {
+  const isEmpty = turn.atStart === 'startup' || turn.atStart === 'clear'
+  const calm = isEmpty ? FIRST_TITLE : run.state === 'idle' ? TALK_TITLE : WAITING_TITLE
+  // A start line still for you to type: the card's Type line says what to do.
+  const detail = !isEmpty ? { detail: READ_TERMINAL } : s.typeYourself && !s.prompted ? {} : { detail: FIRST_DETAIL }
+  return {
+    key: `turn:${s.marker}:${turn.at}`,
+    ...(run.state === 'needs-you' ? { tier: 'pending' as const, goesOn: true as const } : { tier: 'nothing' as const }),
+    status: runStatus(run),
+    title: turn.why === 'error' ? ERROR_TITLE : turn.why === 'interrupted' ? INTERRUPTED_TITLE : calm,
+    ...detail,
+    action: { kind: 'open-terminal', marker: s.marker },
   }
 }
 

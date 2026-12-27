@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
-import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, NOTHING_TITLE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, READ_TERMINAL, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
 import { buildFlow } from './flow-steps.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRows, listRuns, type RunSummary } from './runs.ts'
@@ -344,10 +344,10 @@ describe('a run with no plan yet', () => {
   const stop = entry('BLOCKED', 'orchestrator → human', '', 'Sign in to npm again.')
   const session = (over: Partial<HostedSession>): HostedSession => ({ marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - 60_000, state: 'live', hooked: true, prompted: true, ...over })
   const files = (docs: string) => ({ 'pod-docs/README.md': `# pod docs\n\npod docs: ${docs}\n`, [QUEUE]: `${stop}\n${UNJOINED}\n` })
-  const repoWith = (over: Partial<HostedSession>, docs = '2'): BoardRepo => ({
+  const repoWith = (over: Partial<HostedSession>, docs = '2', kind: 'work' | 'talk' = 'work'): BoardRepo => ({
     id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files(docs)), agents: [], prs: [], claims: [],
     hosted: [session(over)],
-    saved: [{ id: 'a', kind: 'work', startedAt: NOW - 60_000, sessions: ['m'] }],
+    saved: [{ id: 'a', kind, startedAt: NOW - 60_000, sessions: ['m'] }],
   })
   const rows = (repo: BoardRepo) => listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
   const stepsOf = (repo: BoardRepo) => nextStepItems(rows(repo).find((r) => r.id === 'a'), repo, NOW)
@@ -365,6 +365,31 @@ describe('a run with no plan yet', () => {
         expect(cannot!.card.detail).toMatch(/^Resume can't start it again/)
       }
     }
+  })
+
+  it('after an ended turn, it has the state of the run and points to the last message of Claude, and raises no toast', () => {
+    const end = (why: 'done' | 'error' | 'interrupted', atStart?: 'startup' | 'clear' | 'resume'): Partial<HostedSession> => ({ turn: { state: 'ended', why, at: NOW, ...(atStart ? { atStart } : {}) } })
+    const read = (over: Partial<HostedSession>, kind: 'work' | 'talk') => {
+      const repo = repoWith(over, '2', kind)
+      const steps = stepsOf(repo)!
+      expect(steps.rest).toEqual([])
+      expect(steps.card).toMatchObject({ status: rows(repo).find((r) => r.id === 'a')!.state, action: { kind: 'open-terminal', marker: 'm' } })
+      // These two are the only tiers that raise neither a toast nor a banner.
+      if (steps.card.tier !== 'nothing') expect(steps.card).toMatchObject({ tier: 'pending', goesOn: true })
+      expect([RUNNING_TITLE, NOTHING_TITLE]).not.toContain(steps.card.title)
+      return steps.card
+    }
+    for (const over of [end('done'), end('done', 'resume'), end('error'), end('interrupted')]) {
+      for (const kind of ['work', 'talk'] as const) expect(read(over, kind).detail, JSON.stringify(over)).toBe(READ_TERMINAL)
+    }
+    expect([read(end('done'), 'work').status, read(end('done'), 'talk').status, read(end('error'), 'talk').status]).toEqual(['needs-you', 'idle', 'needs-you'])
+    // An empty conversation has no last message.
+    for (const start of ['startup', 'clear'] as const) expect(read({ ...end('done', start), prompted: false }, 'work').detail).not.toBe(READ_TERMINAL)
+  })
+
+  it('its session went on in another run: Open terminal still opens it', () => {
+    const repo = { ...repoWith({ plans: [{ slug: 'alpha', at: NOW }] }), model: buildRepoModel({ ...files('2'), 'pod-docs/plans/alpha.md': '# Plan: Alpha\n\n_Generated: 2026-10-18 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| one | g | planned | — |\n' }) }
+    expect(stepsOf(repo)?.card).toMatchObject({ status: 'idle', action: { kind: 'open-terminal', marker: 'm' } })
   })
 
   it("the notes stay on the repo's page, which knows that the repo has a run", () => {

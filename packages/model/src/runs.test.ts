@@ -584,6 +584,38 @@ describe('hosted sessions on the runs list', () => {
     expect(runsOf(named('other')).map((run) => run.plan)).toEqual([undefined])
   })
 
+  it('the state of a run with no plan', () => {
+    const at = NOW - MIN
+    const end = (why: 'done' | 'error' | 'interrupted', atStart?: 'startup' | 'resume' | 'clear'): Partial<HostedSession> => ({ turn: { state: 'ended', why, at, ...(atStart ? { atStart } : {}) } })
+    const table: [Partial<HostedSession>, work: string, talk: string][] = [
+      [{ state: 'starting', hooked: false }, 'running', 'running'],
+      [{ turn: { state: 'working', at } }, 'running', 'running'],
+      [{}, 'running', 'running'],
+      [{ hooked: false, startedAt: NOW - 9_999 }, 'running', 'running'],
+      [{ turn: { state: 'asks', at } }, 'needs-you', 'needs-you'],
+      [{ hooked: false, startedAt: NOW - 10_000 }, 'needs-you', 'needs-you'],
+      [end('done'), 'needs-you', 'idle'],
+      [{ ...end('done', 'startup'), prompted: false }, 'needs-you', 'idle'],
+      [end('done', 'resume'), 'needs-you', 'idle'],
+      [end('error'), 'needs-you', 'needs-you'],
+      [end('interrupted'), 'needs-you', 'idle'],
+      [{ ...end('error'), state: 'ended' }, 'idle', 'idle'],
+      [{ turn: { state: 'working', at }, state: 'stopped' }, 'idle', 'idle'],
+    ]
+    for (const [over, work, talk] of table) {
+      const read = (kind: SavedRun['kind'], ...more: HostedSession[]) => {
+        const saved: SavedRun = { id: 'a', kind, startedAt: 1, sessions: ['m', 'm-old'] }
+        return runsOf(repo('r', { 'pod-docs/README.md': README }, { hosted: [hosted({ marker: 'm', ...over }), ...more], saved: [saved] })).find((run) => run.id === 'a')?.state
+      }
+      expect([read('work'), read('talk')], JSON.stringify(over)).toEqual([work, talk])
+      // An older session of the run that closed says nothing while a newer one shows.
+      expect(read('work', hosted({ marker: 'm-old', state: 'ended', startedAt: 1 }))).toBe(work)
+      // The page of a repo keeps its own rule: a session that is open reads running, also once its turn ended.
+      const page = repoRow(repo('r', { 'pod-docs/README.md': README }, { hosted: [hosted(over)] }))[0]?.state
+      if (over.turn?.state === 'ended' && over.state === undefined) expect(page).toBe('running')
+    }
+  })
+
   it('saved runs in the list', () => {
     const saved = (id: string, over: Partial<SavedRun> = {}): SavedRun => ({ id, kind: 'work', startedAt: NOW - 5 * MIN, sessions: [], ...over })
     const read = (r: BoardRepo) => runsOf(r).map((run) => [run.id, run.plan, run.state])

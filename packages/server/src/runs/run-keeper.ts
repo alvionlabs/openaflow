@@ -3,7 +3,7 @@
 // (.openaflow/workflows/claude-pod/state/sprints/saved-runs.md).
 
 import { randomUUID } from 'node:crypto'
-import { joinedRun, listRuns, rowSessions, runAgents, sessionDot, sessionView, shownSession, type Board, type BoardRepo, type HostedSession, type RunState, type SavedRun, type SkillId } from '@openaflow/model'
+import { joinedRun, listRuns, planlessState, rowSessions, runAgents, shownSession, type Board, type BoardRepo, type HostedSession, type SavedRun, type SkillId } from '@openaflow/model'
 import { sameRepoPath } from '../repos/repo-paths.ts'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import type { TitleReader } from '../sessions/session-title.ts'
@@ -62,8 +62,6 @@ export function shortName(text: string): string | undefined {
 function toSaved({ repoPath: _path, state: _state, fromStart: _start, ...run }: StoredRun): SavedRun {
   return run
 }
-
-const STATE_OF_DOT = { run: 'running', you: 'needs-you', idle: 'idle' } as const satisfies Record<ReturnType<typeof sessionDot>, RunState>
 
 /** A session (by its marker now) that named or touched a listed run, and when it first did. */
 type Touch = { ref: string; marker: string; at: number }
@@ -196,10 +194,12 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       }
     }
 
+    // The repo as the list will have it, so the saved state is the one that shows. A run with no session left keeps its last one.
+    const after: BoardRepo = { ...repo, hosted: sessions.map(({ session, marker }) => ({ ...session, marker })), saved: saved.map(toSaved) }
+    const isKept = (run: StoredRun) => sessions.some(({ marker }) => run.sessions.includes(marker))
     for (const run of saved) {
       const fields: Extract<RunChange, { do: 'set' }>['fields'] = {}
-      const mine = shownSession(sessions.filter((s) => run.sessions.includes(s.marker)).map((s) => s.session))
-      const state = run.ref !== undefined ? listed.find((l) => l.ref === run.ref)?.state : mine && STATE_OF_DOT[sessionDot(sessionView(mine, now))]
+      const state = run.ref !== undefined ? listed.find((l) => l.ref === run.ref)?.state : isKept(run) ? planlessState(after, run, now).state : undefined
       if (state !== undefined && state !== run.state) fields.state = state
       const file = titleFile(repo, run)
       const title = file === undefined ? undefined : shortName((await deps.titles.read(file)) ?? '')
