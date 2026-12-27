@@ -242,8 +242,8 @@ export async function openSqliteRunStore(o: RunStoreOptions): Promise<RunStore> 
   let replaced: Extract<RunStoreStatus, { state: 'replaced' }> | undefined
   let failed = false
   let closed = false
-  /** A name was dropped, and `VACUUM` has not cleaned up after it yet. */
-  let untidy = false
+  /** The file may hold a dropped name that `VACUUM` has not cleaned up yet. True at the start: the last server may have crashed before it did. */
+  let untidy = true
 
   const fail = (err: unknown) => {
     // Once, not at each Board.

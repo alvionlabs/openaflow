@@ -70,6 +70,17 @@ describe('a replaced name is gone', () => {
     }
     expect(gone.length).toBeGreaterThan(300)
     expect((await store.list()).filter((r) => r.startedAt >= 10).map((r) => r.name).sort()).toEqual([...now.values()].sort())
+
+    // A server that crashed right after a change left a name in the unused part of a page. The next one cleans it up.
+    await store.close()
+    const bytes = readFileSync(file())
+    bytes.write('left by a crash', bytes.indexOf(Buffer.alloc(64)) + 32)
+    writeFileSync(file(), bytes)
+    const next = await open({ writable: true })
+    expect(next.status()).toEqual({ state: 'ok' })
+    expect(left(['left by a crash'])).toHaveLength(1)
+    await next.close()
+    expect(left(['left by a crash'])).toEqual([])
   })
 })
 
