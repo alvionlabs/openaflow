@@ -13,8 +13,9 @@ import { clsidKey, clsidKeys, DEV_LNK, INSTALLED_LNK, POWERSHELL, serverOf, shor
 
 // A click on a toast in the notification center, as Windows makes it: COM by the app's activator CLSID, then
 // INotificationActivationCallback.Activate. No toast shows on the desktop. Temp folders only. The probe starts twice,
-// so the click goes to a start that found an earlier start's Electron.lnk. At the end the test puts back Electron.lnk
-// and its CLSID's key as they were, and deletes only a key the run made. The installed app's key should never
+// so the click goes to a start that found an earlier start's Electron.lnk. An Electron.lnk from before the run is set
+// aside first: an open OpenAFlow Dev can have its CLSID, and would get the click. At the end the test puts back
+// Electron.lnk and its CLSID's key as they were, and deletes only a key the run made. The installed app's key should never
 // change; if a run changed it, the test puts it back and fails.
 // `pnpm test:electron` runs this after `pnpm build`.
 
@@ -216,11 +217,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     keysBefore = clsidKeys()
     const started: ChildProcess[] = []
     try {
-      // A first start leaves Electron.lnk with its CLSID, if no earlier run did. The run that gets the click starts
-      // after it, as after a restart: Electron then takes the shortcut's CLSID a moment after the start.
+      // With no Electron.lnk, the first start makes one, with a CLSID that only this run has. The run that gets the
+      // click starts after it, as after a restart: Electron then takes the shortcut's CLSID a moment after the start.
+      rmSync(DEV_LNK, { force: true })
       const first = await startProbe('first')
       started.push(first.proc)
       const clsidFirst = await first.registered()
+      // A CLSID from before the run can belong to an app that is open now, and Windows would give that app the click.
+      expect(keysBefore.has(clsidFirst), 'the first start took a CLSID from before the run').toBe(false)
       // An unpackaged run's shortcut has its own AppID, so the installed app's toast clicks never go to this exe.
       // Read it here: the cleanup removes a shortcut the run made.
       expect(shortcutAppId(DEV_LNK)).toBe(IDENTITIES.dev.appId)
@@ -259,9 +263,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
     } finally {
       for (const p of started) if (p.exitCode === null) p.kill()
       // Put back what the runs changed: the key of the CLSID they used, and Electron.lnk, which they point at this
-      // exe, and a dead exe once this checkout is gone, so one the runs made goes. The shortcut's own CLSID
-      // counts too: a run that failed before its wait may still have pointed that key at this exe. Only a key that
-      // wasn't there before is deleted; the installed app's key is never touched.
+      // exe, and a dead exe once this checkout is gone, so one the runs made goes. The old shortcut's own CLSID
+      // counts too, in case a start took it after all. Only a key that wasn't there before is deleted; the installed
+      // app's key is never touched.
       for (const c of new Set([clsidUsed, lnkClsidBefore])) {
         if (c === undefined || c === installedClsid || keysBefore === undefined) continue
         if (!keysBefore.has(c)) spawnSync('reg', ['delete', clsidKey(c), '/f'], { windowsHide: true })
