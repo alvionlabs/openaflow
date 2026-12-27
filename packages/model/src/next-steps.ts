@@ -193,6 +193,8 @@ export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 
 export const NOTHING_TITLE = 'Nothing to do'
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
+/** The same for a stop on the repo's own page, where no run is meant. */
+export const REPO_BLOCKED_DETAIL = 'Work in this repo waits for your answer.'
 export const PENDING_DETAIL = 'pod goes on with the value in use until you answer.'
 /** A plan-complete entry that holds nothing right now: pod works past it (`holdsRun`). */
 export const AT_WORK_DETAIL = 'Pod is at work on this run. Answer when you can.'
@@ -287,11 +289,12 @@ function entryItem(e: QueueItem, row: EntryRow, key: string, repoId: string, sto
   const blocked = e.type === 'BLOCKED'
   // The title is the body without its kind prefix; the page shows the kind as a dot and word, as on the rows.
   const title = short(row.text)
+  const stopDetail = run.plan === undefined ? REPO_BLOCKED_DETAIL : BLOCKED_DETAIL
   if (isAnswerable(e)) {
     // A plan's own BLOCKED says what the run says (`planState`): blocked when halted, else needs you.
-    if (blocked) return { key, tier: 'blocked', status: joined && run.state !== 'blocked' ? 'needs-you' : 'blocked', title, detail: BLOCKED_DETAIL, entry: row, action: answer }
+    if (blocked) return { key, tier: 'blocked', status: joined && run.state !== 'blocked' ? 'needs-you' : 'blocked', title, detail: stopDetail, entry: row, action: answer }
     if (!stops) return { key, tier: 'pending', status: runStatus(run), goesOn: true, title, detail: lifted ? AT_WORK_DETAIL : PENDING_DETAIL, entry: row, action: answer }
-    return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), title, detail: BLOCKED_DETAIL, entry: row, action: answer }
+    return { key, tier: 'pending', status: 'needs-you', ...(joined ? {} : { goesOn: true as const }), title, detail: stopDetail, entry: row, action: answer }
   }
   return { key, tier: 'info', status: blocked ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
 }
