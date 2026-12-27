@@ -38,7 +38,7 @@ import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readFolded, saveFolded } from './list/folded-repos.ts'
-import { repoGroups, sidebarOrder } from './list/sidebar-view.ts'
+import { repoGroups, sessionState, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
 import { useAskedSession } from './use-asked-session.ts'
@@ -134,8 +134,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const lost = connectionStatus(stream)
   const waitsText = stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'
   const autoSwitch = switchView(selected, board)
-  // The header's status: the word of the selected run's sign. A repo's own page with no session has none: its runs may be at work.
-  const status = selected && (selected.plan !== undefined || selected.state !== 'idle' || rowSession) ? runChip(selected.state, selected.unsupported) : undefined
+  // The header's status: the word of the selected run's sign, and on a repo's own page the word of its session's sign. A
+  // repo with no session says why its docs can't be read, or nothing: its runs may be at work.
+  const ownSession = repo && selected && selected.plan === undefined ? shownSession(rowSessions(repo, undefined, now)) : undefined
+  const status = ownSession
+    ? runChip(sessionState(ownSession, now))
+    : selected && (selected.plan !== undefined || selected.state !== 'idle')
+      ? runChip(selected.state, selected.unsupported)
+      : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
   const urgent = urgentSlot ? elsewhere(runs, board, selected, now) : undefined

@@ -211,7 +211,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - In the run header and on every card in the main column, a status is a dot and a word, never color alone. In the run header it sits at the right end of the title row.
 - In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, and a hollow gray circle is idle. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
 - The name of a run that needs you is bold.
-- The run header's title row holds the title and the meta line, then the status, then ⋯. The word is the one that the sidebar says for that run (`runChip`). A repo page shows a status only for its session.
+- The run header's title row holds the title and the meta line, then the status, then ⋯. The word is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
 
 ### Auto-continue
 

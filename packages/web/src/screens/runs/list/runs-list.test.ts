@@ -158,6 +158,22 @@ describe('the sidebar on the page', () => {
   })
 })
 
+describe('a session where the docs cannot be read', () => {
+  it('reads the same in the header as in the sidebar', () => {
+    const files = { '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' }
+    const mapping = (over: Partial<HostedSession> = {}) => boardOf([repoOf('notes', {}, { model: buildRepoModel(files), hosted: [talk({ skill: 'init', ...over })] })])
+    const header = (dom: Dom) => dom.getByRole('heading', { level: 1, name: 'notes' }).closest('header')!.querySelector('[data-slot="status"]')?.textContent
+    for (const [over, word] of [[{}, 'running'], [{ turn: { state: 'asks', at: NOW } }, 'needs you'], [{ state: 'ended', endedAt: NOW }, 'idle']] as [Partial<HostedSession>, string][]) {
+      const dom = show(mapping(over), (r) => r.plan === undefined)
+      expect(side(dom).getByRole('link', { current: true }).getAttribute('aria-label')).toBe(`Map session, ${word}`)
+      expect(header(dom)).toBe(word)
+      dom.unmount()
+    }
+    // With no session, the header says what the repo needs.
+    expect(header(show(boardOf([repoOf('notes', {}, { model: buildRepoModel(files) })]), (r) => r.plan === undefined))).toBe('needs map')
+  })
+})
+
 describe("the ⋯ on a repo's row", () => {
   const board = boardOf([repoOf('alpha', { x: {}, y: {} }), repoOf('claimed', {}, { source: 'claim' })])
 

@@ -46,6 +46,9 @@ export type RepoGroup = {
 const SIGNS: Record<RunState, Sign> = { running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
 const SESSION_STATE: Record<SessionDot, RunState> = { run: 'running', you: 'needs-you', idle: 'idle' }
 
+/** The state of a session that joins no run. The repo's row can say something else: that its docs can't be read. */
+export const sessionState = (s: HostedSession, now: number): RunState => SESSION_STATE[sessionDot(sessionView(s, now))]
+
 const TROUBLE: Record<Unsupported, string> = {
   'no-state': 'No docs yet: start with Map',
   'old-state': 'Old docs: start with Map',
@@ -80,7 +83,7 @@ export function repoGroups(repos: readonly BoardRepo[], rows: readonly RunSummar
     const timed = mine.filter((r) => r.plan !== undefined).map((r) => ({ at: Math.max(runActivity(repo, r) ?? 0, ...rowSessions(repo, r.plan, now).map(sessionAt)), item: entry(r, runName(r, repo), r.state) }))
     // A session shows also in a repo whose docs can't be read: you can talk in any repo.
     const session = shownSession(rowSessions(repo, undefined, now))
-    if (session) timed.push({ at: sessionAt(session), item: entry(row, sessionName(session), SESSION_STATE[sessionDot(sessionView(session, now))]) })
+    if (session) timed.push({ at: sessionAt(session), item: entry(row, sessionName(session), sessionState(session, now)) })
     const runs = timed.sort((a, b) => b.at - a.at).map((t) => t.item)
     const hint = hints.get(repo.path)
     const trouble = troubleOf(row)
