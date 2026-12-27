@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { ownedPids, stopOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
@@ -284,9 +284,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && process.platform =
 
       // With either outcome, the next start owns auto-continue.
       const nextPort = await freePort()
-      const next = spawn(process.execPath, [SERVER_BUNDLE], {
+      // A server takes the file only with a terminal host, so this one gets Electron's `parentPort` over its IPC channel.
+      const desktop = join(tmp, 'desktop.mjs')
+      writeFileSync(desktop, `process.parentPort = {
+  on: (event, fn) => process.on(event, (data) => fn({ data })),
+  postMessage: (m) => m.type !== 'openaflow:terminal' && process.send(m),
+}
+`)
+      const next = spawn(process.execPath, ['--import', pathToFileURL(desktop).href, SERVER_BUNDLE], {
         cwd: tmp,
-        env: { ...baseEnv(), OPENAFLOW_API_PORT: String(nextPort) },
+        env: { ...baseEnv(), OPENAFLOW_API_PORT: String(nextPort), OPENAFLOW_TERMINALS: '1' },
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         windowsHide: true,
       })

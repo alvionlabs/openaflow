@@ -92,15 +92,35 @@ test('prompts and questions', () => {
   const cut = (at: number, event: string, more: Record<string, unknown> = {}) => JSON.stringify({ v: 1, at, cut: true, event, session: 'A', ...more })
   const hash = (prompt: string) => createHash('sha256').update(prompt).digest('hex')
   // Every prompt in time order, of any session, also two of the same within 2 s. A cut line has no hash.
-  const state = readHookState(text(says(3000, 'secret go'), says(1000, 'continue'), says(1500, 'continue'), says(5000, 'secret', 'B'), cut(4000, 'UserPromptSubmit')))
-  expect(state.prompts).toEqual([
+  // Claude Code's own have a mark: they start with one of its tags.
+  const own = ['<task-notification>\nsecret', '<agent-message from="secret">']
+  const state = readHookState(text(says(3000, 'secret go'), says(1000, 'continue'), says(1500, 'continue'), says(5000, 'secret', 'B'), cut(4000, 'UserPromptSubmit'), says(6000, own[0]!), says(7000, own[1]!), says(8000, `see ${own[0]}`)))
+  expect(state.prompts.map(({ enterFrom: _, ...p }) => p)).toEqual([
     { at: 1000, session: 'A', hash: hash('continue') },
     { at: 1500, session: 'A', hash: hash('continue') },
     { at: 3000, session: 'A', hash: hash('secret go') },
     { at: 4000, session: 'A' },
     { at: 5000, session: 'B', hash: hash('secret') },
+    { at: 6000, session: 'A', hash: hash(own[0]!), byClaude: true },
+    { at: 7000, session: 'A', hash: hash(own[1]!), byClaude: true },
+    { at: 8000, session: 'A', hash: hash(`see ${own[0]}`) },
   ])
+  // They count for the turn as any other.
+  expect(readHookState(text(start(0, 'A', 'startup'), says(10, own[0]!))).turn).toEqual({ state: 'working', at: 10 })
   expect(JSON.stringify(state)).not.toContain('secret')
+
+  // The Enter that sent a prompt came just before it, or in the turn that it waited for.
+  const S = 1000
+  const turns = [
+    says(100 * S, 'x'), // At the box: 15 s back.
+    says(200 * S, 'in the turn'),
+    ev(300 * S, 'Stop'),
+    says(301 * S, 'after the turn'),
+    ev(310 * S, 'Stop', { background_tasks: [{ id: 'y' }] }),
+    ev(800 * S, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), // Work in the background is no turn.
+    says(900 * S, 'a wake-up'),
+  ]
+  expect(readHookState(text(start(0, 'A', 'startup'), ...turns)).prompts.map((p) => p.enterFrom / S)).toEqual([85, 100, 100, 885])
 
   const questions = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ...rows)).questions
   const ask = ev(2000, 'PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: ['secret?'] } })

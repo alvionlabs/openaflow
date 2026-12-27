@@ -1,7 +1,7 @@
 // The automatic check: on each new Board and every 15 s, sends `continue` to each toggled run whose stop is new, through
 // the one send path (sessions/send-path.ts). The rules and why are in pod-docs/research/automatic-input.md.
 
-import { autoDue, repoPathKey, type Board } from '@openaflow/model'
+import { autoDue, repoPathKey, type AutoToggleView, type Board } from '@openaflow/model'
 import type { SendPath } from '../sessions/send-path.ts'
 
 /** How often the check runs with no new Board: idle depends on time passing. */
@@ -12,11 +12,13 @@ export type AutoContinue = {
   check(): Promise<void>
   /** Checks now, on each new Board, and every 15 s. */
   start(): void
+  /** In place of `start`, on a server that never sends by itself: its Board says so. */
+  standDown(): void
   stop(): void
   /** Resolves when every check started so far has finished. */
   settled(): Promise<void>
-  /** A send is due for this toggle, and half-typed text in the terminal holds it. */
-  isHeldByDraft(path: string, run: string): boolean
+  /** Why nothing goes out by itself for this toggle, as the Board shows it. */
+  blockedOf(path: string, run: string): AutoToggleView['blocked']
 }
 
 export type AutoContinueDeps = {
@@ -44,8 +46,18 @@ export function createAutoContinue(d: AutoContinueDeps): AutoContinue {
   const held = new Set<string>()
   const nameOf = (path: string, run: string) => `${path}\n${run}`
 
+  /** This server sends nothing by itself: another one has the check, or it can't tell. */
+  let noSender = false
+  async function sayNoSender(is: boolean): Promise<void> {
+    if (noSender === is) return
+    noSender = is
+    await d.rebuild()
+  }
+
   async function checkNow(send: NonNullable<AutoContinueDeps['send']>): Promise<void> {
-    if (d.owner && !d.owner()) return
+    const isOwner = d.owner?.() ?? true
+    await sayNoSender(!isOwner)
+    if (!isOwner) return
     await send.retryOff()
     const board = d.board()
     const due = autoDue(board, now()).filter((s) => send.mayAuto(s))
@@ -68,13 +80,16 @@ export function createAutoContinue(d: AutoContinueDeps): AutoContinue {
     if (isNew) await d.rebuild()
   }
 
-  function check(): Promise<void> {
-    if (!d.send) return Promise.resolve()
+  function track(work: Promise<void>): Promise<void> {
     // From a timer, a throw here would crash the server.
-    const done = checkNow(d.send).catch(onError)
+    const done = work.catch(onError)
     pending.add(done)
     void done.finally(() => pending.delete(done))
     return done
+  }
+
+  function check(): Promise<void> {
+    return d.send ? track(checkNow(d.send)) : Promise.resolve()
   }
 
   return {
@@ -85,6 +100,7 @@ export function createAutoContinue(d: AutoContinueDeps): AutoContinue {
       unsubscribe = d.subscribe(() => void check())
       timer = setInterval(() => void check(), d.tickMs ?? AUTO_TICK_MS)
     },
+    standDown: () => void track(sayNoSender(true)),
     stop() {
       if (timer !== undefined) clearInterval(timer)
       timer = undefined
@@ -94,6 +110,6 @@ export function createAutoContinue(d: AutoContinueDeps): AutoContinue {
     settled: async () => {
       while (pending.size > 0) await Promise.all(pending)
     },
-    isHeldByDraft: (path, run) => held.has(nameOf(path, run)),
+    blockedOf: (path, run) => (noSender ? 'no sender' : held.has(nameOf(path, run)) ? 'draft' : undefined),
   }
 }

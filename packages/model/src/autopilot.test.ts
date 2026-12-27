@@ -172,8 +172,8 @@ describe('autopilot run, its session stopped', () => {
       expect(run(r).state, why).toBe('needs-you')
       expect(card(r), why).toMatchObject({ key: 'pr:9', action: { kind: 'merge', number: 9 }, warnings: ['One-way door: drops the old table, undo: restore the dump.'] })
     }
-    // While it works or asks, and in the 60 s after a turn that ended normally, the PR is pod's.
-    for (const turn of [{ state: 'working', at }, { state: 'asks', at }, { state: 'ended', why: 'done', at: NOW - 59_999 }] as const) {
+    // While it works or asks, the PR is pod's.
+    for (const turn of [{ state: 'working', at }, { state: 'asks', at }] as const) {
       const r = live(turn, 'open', [door])
       expect(waitingPrs(r, NOW), turn.state).toEqual([])
       expect(step(build(r), 'one/wave-1')?.detail, turn.state).toBe('PR #9 · autopilot merges')

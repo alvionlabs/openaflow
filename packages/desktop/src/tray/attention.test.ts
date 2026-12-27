@@ -132,8 +132,8 @@ describe('attention items', () => {
     expect(attentionItems(boardOf([sendable()], { autoContinue: [] }), NOW).map((i) => i.id)).toEqual([merged])
     expect(idsOf(sendable(), { repoId: 'other' })).toEqual([merged])
     expect(idsOf(sendable(), {}, 'other')).toEqual([merged])
-    // Half-typed text holds it: the same stop, so it never raises a second toast.
-    expect(idsOf(sendable(), { blocked: 'draft' })).toEqual([merged])
+    // Half-typed text holds it, or no server sends for it: the same stop, so it never raises a second toast.
+    for (const blocked of ['draft', 'no sender'] as const) expect(idsOf(sendable(), { blocked })).toEqual([merged])
     // It already sent for this stop, and it sends a set of answers once: the run waits again, so you hear of it.
     expect(idsOf(sendable(), { lastKey: 'wave-merged:78' })).toEqual([merged])
     const answered = stopped(chess([manual, onlyQueue(`${PENDING} **Answer (human):** 4`)]))

@@ -1,24 +1,12 @@
 import type { SendBlock } from '@openaflow/model'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 import { M, MERGED, MIN, NOW, planAlpha, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSendGate, hasDraft, type SendAsk } from './send-gate.ts'
 import type { HookState } from './hook-state.ts'
 import type { Key } from './terminal-channel.ts'
 
-const proved = vi.hoisted(() => ({ on: false }))
-// `STOP_LISTS_PROVED` on: a turn that ended normally reads stopped at once (session-turn.ts).
-vi.mock('@openaflow/model', async (original) => {
-  const real = await original<typeof import('@openaflow/model')>()
-  const turnNow: typeof real.turnNow = (repo, s, now) => {
-    const turn = real.turnNow(repo, s, now)
-    return proved.on && turn === 'working' && s.turn?.state === 'ended' ? 'stopped' : turn
-  }
-  return { ...real, turnNow }
-})
-
 let w: SendWorld
 afterEach(() => {
-  proved.on = false
   w?.remove()
 })
 
@@ -43,32 +31,41 @@ describe('what blocks a send', () => {
     ['another word', 'changed', undefined, { word: 'go' }],
     ['a merge that is no longer on the Board', 'changed', (w) => void (w.board.repos[0] = { ...w.board.repos[0]!, prs: planAlpha({ prState: 'open' }).prs })],
     ['half-typed text', 'draft', (w) => w.host.press([NOW - 2 * MIN, 'text'])],
+    // An Enter that only picked from a menu leaves the text. Claude Code then writes a prompt line of its own.
+    ['a menu pick in the turn, then a background task that ended', 'draft', (w) => {
+      w.host.press([NOW - 7 * MIN, 'text'], [NOW - 6 * MIN, 'enter'])
+      w.hookLine(NOW - 5 * MIN + 1_000, 'UserPromptSubmit', { prompt: '<task-notification>\n<task-id>b1</task-id>' })
+      w.hookLine(NOW - 2 * MIN, 'Stop')
+    }],
+    ['a menu pick after the turn, then a wake-up', 'draft', (w) => {
+      w.host.press([NOW - 4.5 * MIN, 'text'], [NOW - 4 * MIN, 'enter'])
+      w.hookLine(NOW - 3 * MIN, 'UserPromptSubmit', { prompt: 'check the build' })
+      w.hookLine(NOW - 2 * MIN, 'Stop')
+    }],
+    ['nothing: a prompt that waited for the end of the turn', undefined, (w) => {
+      w.host.press([NOW - 9 * MIN, 'text'], [NOW - 8 * MIN, 'enter'])
+      w.hookLine(NOW - 5 * MIN + 1_000, 'UserPromptSubmit', { prompt: 'x' })
+      w.hookLine(NOW - 2 * MIN, 'Stop')
+    }],
   ]
-  for (const on of [false, true]) {
-    test(`each reason, with STOP_LISTS_PROVED ${on ? 'on' : 'off'}`, async () => {
-      proved.on = on
-      for (const [name, reason, change, over] of cases) {
-        w = sendWorld()
-        await w.rebuild()
-        change?.(w)
-        const answer = await createSendGate(w.deps())({ ...ASK, ...over }, { keys: w.host.keys, wordLeft: false })
-        expect(answer.reason, name).toBe(reason)
-        w.remove()
-      }
-    })
-  }
-
-  test('a stop 10 s ago waits, whatever the flag', async () => {
-    for (const on of [false, true]) {
-      proved.on = on
+  test('each reason', async () => {
+    for (const [name, reason, change, over] of cases) {
       w = sendWorld()
-      w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: 'x' })
-      w.hookLine(NOW - 10_000, 'Stop')
-      w.transcript(NOW - 10_000)
       await w.rebuild()
-      expect((await createSendGate(w.deps())(ASK)).reason).toBe('busy')
+      change?.(w)
+      const answer = await createSendGate(w.deps())({ ...ASK, ...over }, { keys: w.host.keys, wordLeft: false })
+      expect(answer.reason, name).toBe(reason)
       w.remove()
     }
+  })
+
+  test('a stop 10 s ago waits, though its turn reads stopped', async () => {
+    w = sendWorld()
+    w.hookLine(NOW - 20_000, 'UserPromptSubmit', { prompt: 'x' })
+    w.hookLine(NOW - 10_000, 'Stop')
+    w.transcript(NOW - 10_000)
+    await w.rebuild()
+    expect((await createSendGate(w.deps())(ASK)).reason).toBe('busy')
   })
 
   test('the first reason wins', async () => {
@@ -136,7 +133,7 @@ describe('half-typed text', () => {
   const draft = (keys: K[], { starts = [], prompts = [], interrupts = [], questions = [] }: Hook = {}) =>
     hasDraft(keys.map(([at, kind]) => ({ at, kind })), {
       events: [...[1_000, ...starts].map((at) => ({ at, event: 'SessionStart', session: S })), ...interrupts.map((at) => ({ at, event: 'Interrupt', session: S }))],
-      prompts: prompts.map((at) => ({ at, session: S })),
+      prompts: prompts.map((at) => ({ at, session: S, enterFrom: 0 })),
       questions,
     })
   const T = 100_000
@@ -154,7 +151,18 @@ describe('half-typed text', () => {
   test('a sent prompt, a /clear, and keys for the trust prompt leave none', () => {
     expect(draft([[T, 'text'], [T + 1, 'enter']], { prompts: [T + 5] })).toBe(false)
     expect(draft([[T, 'text'], [T + 1, 'enter']], { starts: [T + 5] })).toBe(false)
-    expect(draft([[500, 'digit'], [999, 'text']])).toBe(false)
+    // The trust prompt takes a digit, or arrows and an Enter.
+    expect(draft([[500, 'digit']])).toBe(false)
+    expect(draft([[500, 'text'], [600, 'enter']])).toBe(false)
+  })
+
+  test('text typed while a session starts or resumes stays a draft', () => {
+    for (const keys of [
+      [[999, 'text']],
+      [[500, 'digit'], [999, 'text']],
+      [[500, 'text'], [600, 'enter'], [999, 'text']],
+      [[500, 'digit'], [900, 'digit']],
+    ] as K[][]) expect(draft(keys), JSON.stringify(keys)).toBe(true)
   })
 
   test('text typed after a queued prompt stays a draft when that prompt goes out', () => {

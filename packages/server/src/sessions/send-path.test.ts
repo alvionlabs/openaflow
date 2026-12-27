@@ -55,6 +55,19 @@ describe('one send', () => {
     }
   })
 
+  test("a prompt line of Claude Code's own after the Enter is no answer: the next one is", async () => {
+    const own = () => w.hookLine(NOW, 'UserPromptSubmit', { prompt: '<agent-message from="e1">done' })
+    w.host.onSubmit = (text) => {
+      own()
+      setTimeout(() => w.hookLine(NOW + 1, 'UserPromptSubmit', { prompt: text }), 50)
+    }
+    expect(await press()).toEqual(sent)
+
+    await world()
+    w.host.onSubmit = own
+    expect(await press()).toMatchObject({ outcome: 'unconfirmed' })
+  })
+
   test('a second send into the session while one runs does nothing', async () => {
     const first = press()
     expect(await press({ auto: true })).toBe('in progress')
@@ -166,6 +179,7 @@ describe('a send that went wrong', () => {
       expect(path.mayAuto(ask)).toBe(false)
       // It stands through other lines, and through a toggle turned on again.
       w.hookLine(NOW + 1, 'Notification', { notification_type: 'idle_prompt' })
+      w.hookLine(NOW + 1, 'UserPromptSubmit', { prompt: '<task-notification>' })
       await w.store.set(PATH, 'alpha', true)
       w.clock.now = NOW + MIN
       expect(await path.troubles()).toEqual(trouble(outcome))

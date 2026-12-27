@@ -15,8 +15,24 @@ export type HookEvent = {
   tool?: string
   /** SHA-256 hex of the prompt. The prompt text itself never leaves this reader. */
   promptHash?: string
+  /** Claude Code wrote the prompt itself (`BY_CLAUDE`). */
+  byClaude?: true
   /** The line was over 64 KB, so the plugin kept only the event name and the session. */
   cut?: boolean
+}
+
+export type Prompt = {
+  at: number
+  session: string
+  /** Missing: the line was cut. */
+  hash?: string
+  /** Claude Code wrote it itself, when background work ended or reported. Nobody pressed Enter for it. */
+  byClaude?: true
+  /**
+   * An Enter before this time didn't send it. A prompt goes out at its Enter, or waits for the end of the turn that runs
+   * then. So a wake-up, whose line looks like any other, explains no Enter from long before it.
+   */
+  enterFrom: number
 }
 
 export type HookState = {
@@ -27,8 +43,8 @@ export type HookState = {
   turn?: SessionTurn
   /** Every plan a line named, in time order: the slug, and which session said it. Missing when none did. */
   plans?: { slug: string; session: string; at: number }[]
-  /** Every prompt of the file, in time order, with no duplicate rule. No `hash`: the line was cut. */
-  prompts: { at: number; session: string; hash?: string }[]
+  /** Every prompt of the file, in time order, with no duplicate rule. */
+  prompts: Prompt[]
   /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
   questions: { from: number; to?: number }[]
 }
@@ -47,6 +63,11 @@ type Line = {
   /** The plan file of a `Write` or `Edit`, and the folder its state folder is in. */
   file?: { slug: string; root: string }
 }
+
+/** How a prompt starts that Claude Code writes itself. A scheduled wake-up has no such mark. */
+const BY_CLAUDE = /^<(?:task-notification>|agent-message from=)/
+/** How long after an Enter, or after the turn that a prompt waited for, its line can come. */
+export const PROMPT_LINE_MS = 15_000
 
 /** Events with the same name, session, source, kind, and tool this close count once. */
 const DUPLICATE_WINDOW_MS = 2000
@@ -102,6 +123,7 @@ const parseLine = (line: string): Line | undefined => {
   if (tool !== undefined) out.tool = tool
   const prompt = str(payload.prompt)
   if (prompt !== undefined) out.promptHash = createHash('sha256').update(prompt).digest('hex')
+  if (event === 'UserPromptSubmit' && prompt !== undefined && BY_CLAUDE.test(prompt)) out.byClaude = true
   const input = isRecord(payload.tool_input) ? payload.tool_input : {}
   const file = event === 'PreToolUse' && (tool === 'Write' || tool === 'Edit') ? str(input.file_path) : undefined
   return {
@@ -191,8 +213,31 @@ function readQuestions(lines: readonly Line[]): HookState['questions'] {
   return all
 }
 
-const readPrompts = (lines: readonly Line[]): HookState['prompts'] =>
-  lines.flatMap(({ event: e }) => (e.event === 'UserPromptSubmit' ? [{ at: e.at, session: e.session, ...(e.promptHash === undefined ? {} : { hash: e.promptHash }) }] : []))
+const TURN_WORK = new Set(['UserPromptSubmit', 'PreToolUse', 'PermissionRequest'])
+const TURN_ENDS = new Set(['Stop', 'StopFailure', 'Interrupt', 'SessionStart'])
+
+function readPrompts(lines: readonly Line[]): Prompt[] {
+  const all: Prompt[] = []
+  // The main agent's newest turn. With no `to` it runs. Work left in the background doesn't hold a prompt back.
+  let turn: { from: number; to?: number } | undefined
+  for (const { event: e, agent = MAIN } of lines) {
+    if (agent !== MAIN || saysNothing(e)) continue
+    if (e.event === 'UserPromptSubmit') {
+      const waited = turn && (turn.to === undefined || e.at - turn.to <= PROMPT_LINE_MS) ? turn.from : Number.POSITIVE_INFINITY
+      const prompt: Prompt = { at: e.at, session: e.session, enterFrom: Math.min(e.at - PROMPT_LINE_MS, waited) }
+      if (e.promptHash !== undefined) prompt.hash = e.promptHash
+      if (e.byClaude) prompt.byClaude = true
+      all.push(prompt)
+    }
+    if (TURN_ENDS.has(e.event)) {
+      if (turn) turn.to ??= e.at
+    } else if (TURN_WORK.has(e.event) && (!turn || turn.to !== undefined)) turn = { from: e.at }
+  }
+  return all
+}
+
+/** The prompts that you or the app sent. Only these say what became of the text in the input box. */
+export const sentPrompts = (hook: Pick<HookState, 'prompts'>): Prompt[] => hook.prompts.filter((p) => !p.byClaude)
 
 /** The plans the lines named. A plan file counts only in the repo: the folder the file's first session started in. */
 function readPlans(lines: readonly Line[]): NonNullable<HookState['plans']> {

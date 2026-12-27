@@ -174,7 +174,7 @@ describe('board service', () => {
   test('carries auto-continue toggles', async () => {
     let toggles: model.AutoToggle[] = []
     let key = ''
-    const withToggles = createBoardService({ ...deps(), autoContinue: () => toggles, isHeldByDraft: (path, run) => path === key && run === 'fix-scroll' })
+    const withToggles = createBoardService({ ...deps(), autoContinue: () => toggles, blockedOf: (path, run) => (path === key && run === 'fix-scroll' ? 'draft' : undefined) })
     expect((await withToggles.build()).autoContinue).toEqual([])
     const repo = copyFixture()
     await register(repo)

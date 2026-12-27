@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildRepoModel, repoPathKey, type AutoToggle, type Board, type BoardRepo, type NewActionEntry, type PrStatus, type SendTrouble } from '@openaflow/model'
+import { buildRepoModel, repoPathKey, type AutoToggle, type AutoToggleView, type Board, type BoardRepo, type NewActionEntry, type PrStatus, type SendTrouble } from '@openaflow/model'
 import { createAutoContinueStore, type AutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
 import { createIdleCheck } from '../src/sessions/session-activity.ts'
 import { projectDirName } from '../src/sessions/session-paths.ts'
@@ -19,21 +19,21 @@ export const S = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 export const MERGED = 'wave-merged:7'
 export const PATH = '/r'
 
-type RepoOpts = { autopilot?: boolean; pr?: number; prState?: PrStatus['state']; fresh?: boolean }
+type RepoOpts = { autopilot?: boolean; pr?: number; prState?: PrStatus['state']; fresh?: boolean; nextSprint?: boolean }
 
-/** Plan alpha in sprint one, whose wave-1 PR merged. `fresh`: no sprint has started, so pod waits for `go`. */
-export function planAlpha({ autopilot, pr = 7, prState = 'merged', fresh }: RepoOpts = {}): BoardRepo {
+/** Plan alpha in sprint one, whose wave-1 PR merged. `fresh`: no sprint has started, so pod waits for `go`. `nextSprint`: sprint one is done, and two has no doc yet. */
+export function planAlpha({ autopilot, pr = 7, prState = 'merged', fresh, nextSprint }: RepoOpts = {}): BoardRepo {
   const mark = autopilot ? ['<!-- autopilot-run: started=2026-12-26T00:00:00Z sprints=1 waves=1 -->', ''] : []
   const files: Record<string, string> = {
     'pod-docs/README.md': '# pod docs\n\npod docs: 2\n',
     'pod-docs/handoff-queue.md': '',
-    'pod-docs/plans/alpha.md': ['# Plan: Alpha', '', '_Generated: 2026-12-01 · Status: active_', '', ...mark, '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | g | ${fresh ? 'planned' : 'active'} | — |`, ''].join('\n'),
+    'pod-docs/plans/alpha.md': ['# Plan: Alpha', '', '_Generated: 2026-12-01 · Status: active_', '', ...mark, '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | g | ${fresh ? 'planned' : nextSprint ? 'done' : 'active'} | — |`, ...(nextSprint ? ['| two | g | planned | one |'] : []), ''].join('\n'),
   }
-  if (!fresh) {
+  if (!fresh && !nextSprint) {
     const row = autopilot ? '| 1 | A1 | T | one-A1 | — | in progress | — |' : `| 1 | A1 | T | one-A1 | [#${pr}](https://github.com/o/r/pull/${pr}) | pushed | — |`
     files['pod-docs/sprints/one.md'] = ['# Sprint: one', '', '_From plan: pod-docs/plans/alpha.md · Slug: one · Status: active · Generated: 2026-12-01_', '', ...mark, '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Depends on |', '|---|---|---|---|---|---|---|', row, ''].join('\n')
   }
-  const prs: PrStatus[] = autopilot || fresh ? [] : [{ number: pr, state: prState, checks: 'pass', checkedAt: NOW }]
+  const prs: PrStatus[] = autopilot || fresh || nextSprint ? [] : [{ number: pr, state: prState, checks: 'pass', checkedAt: NOW }]
   return { id: 'id-r', name: 'r', path: PATH, source: 'registered', model: buildRepoModel(files), agents: [], prs, claims: [] }
 }
 
@@ -84,6 +84,8 @@ function fakeHost() {
   return Object.assign(host, { terminals })
 }
 
+const blockedField = (blocked: AutoToggleView['blocked']) => (blocked ? { blocked } : {})
+
 export type SendWorld = ReturnType<typeof sendWorld>
 
 /** The world at a stop: the session got `/pod:code alpha`, and its turn ended 5 minutes ago with quiet transcripts. */
@@ -133,14 +135,14 @@ export function sendWorld(o: RepoOpts = {}) {
     subscribers: new Set<(b: Board) => void>(),
     /** What the send path and the check say of themselves on the Board. */
     troubles: async (): Promise<SendTrouble[]> => [],
-    isHeldByDraft: (_path: string, _run: string) => false,
+    blockedOf: (_path: string, _run: string): AutoToggleView['blocked'] => undefined,
     toggles: undefined as (() => AutoToggle[]) | undefined,
     async rebuild() {
       world.rebuilds++
       const hosted = await Promise.all(records.map(async (r) => ({ ...hostedSession(r, await hooks.read(r.marker)), ...(r.state === 'live' ? {} : { resume: 'ok' as const }) })))
       const sendTrouble = await world.troubles()
       const repo: BoardRepo = { ...world.repo, hosted, ...(sendTrouble.length > 0 ? { sendTrouble } : {}) }
-      const autoContinue = (world.toggles ?? world.store.list)().flatMap(({ path, ...t }) => (path === repoPathKey(repo) ? [{ repoId: repo.id, ...t, ...(world.isHeldByDraft(path, t.run) ? { blocked: 'draft' as const } : {}) }] : []))
+      const autoContinue = (world.toggles ?? world.store.list)().flatMap(({ path, ...t }) => (path === repoPathKey(repo) ? [{ repoId: repo.id, ...t, ...blockedField(world.blockedOf(path, t.run)) }] : []))
       world.board = { generatedAt: now(), gh: 'ok', repos: [repo], autoContinue }
       // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot, as the watcher's.
       for (const fn of [...world.subscribers]) fn(world.board)

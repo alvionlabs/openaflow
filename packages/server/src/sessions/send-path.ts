@@ -3,14 +3,15 @@
 // contract §7; the why is in pod-docs/research/automatic-input.md.
 
 import { createHash } from 'node:crypto'
-import { repoPathKey, sendText, type AutoToggle, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'
+import { isTurnKey, repoPathKey, sendText, type AutoToggle, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'
 import { createSendGate, type SendAsk, type SendGateDeps } from './send-gate.ts'
+import { PROMPT_LINE_MS, sentPrompts } from './hook-state.ts'
 import { NoAnswer, type TerminalChannel } from './terminal-channel.ts'
 
 /** Between the word and Enter: in one write, Claude Code could take both as a paste. */
 export const ENTER_PAUSE_MS = 300
 /** How long Claude has to write the prompt line. */
-export const CONFIRM_MS = 15_000
+export const CONFIRM_MS = PROMPT_LINE_MS
 const CONFIRM_POLL_MS = 200
 
 /** What a send reads and writes of the toggles. The store is auto-continue-store.ts, whose folder uses this one. */
@@ -67,7 +68,7 @@ async function settle<T>(fn: () => Promise<T>): Promise<T | undefined> {
 export function createSendPath(d: SendPathDeps): SendPath {
   const gate = createSendGate(d)
   const sending = new Set<string>()
-  /** By marker. `prompts`: the prompt lines there were, so one more ends the trouble. */
+  /** By marker. `prompts`: the prompt lines of yours or the app's there were, so one more ends the trouble. */
   const wrong = new Map<string, { trouble: SendTrouble; prompts: number }>()
   /** The toggles a trouble must turn off, until that is saved. */
   const offs = new Map<string, { path: string; run: string }>()
@@ -96,7 +97,7 @@ export function createSendPath(d: SendPathDeps): SendPath {
   async function troubles(): Promise<SendTrouble[]> {
     for (const [marker, { prompts }] of wrong) {
       const hook = await settle(() => d.hooks.read(marker))
-      if (!isLive(marker) || (hook?.prompts.length ?? 0) > prompts) wrong.delete(marker)
+      if (!isLive(marker) || (hook ? sentPrompts(hook).length : 0) > prompts) wrong.delete(marker)
     }
     return [...wrong.values()].map((w) => w.trouble)
   }
@@ -112,13 +113,14 @@ export function createSendPath(d: SendPathDeps): SendPath {
     }
   }
 
-  /** The first prompt line after the first `seen`. `undefined`: none came in time. */
+  /** The first prompt line after the first `seen`, past those that Claude Code wrote itself. `undefined`: none came in time. */
   async function newPrompt(marker: string, seen: number) {
     const end = performance.now() + (d.confirmMs ?? CONFIRM_MS)
     for (;;) {
       const live = isLive(marker)
       const hook = await settle(() => d.hooks.read(marker))
-      if (hook && hook.prompts.length > seen) return hook.prompts[seen]
+      const line = hook && sentPrompts(hook)[seen]
+      if (line) return line
       if (!live || performance.now() >= end) return undefined
       await orStop(sleep(CONFIRM_POLL_MS))
     }
@@ -160,7 +162,8 @@ export function createSendPath(d: SendPathDeps): SendPath {
     const toggle = d.store.list().find((t) => t.path === path && t.run === ask.run)
     // The Board can be a moment old: the toggle went off, or this stop had its send.
     if (auto && (!toggle || toggle.lastKey === key || toggle.answeredKeys?.includes(key))) return quiet('blocked', 'changed')
-    const saves = toggle !== undefined && word === 'continue'
+    // Any other key would take the place of the last reply's, and Auto-continue would answer that reply again.
+    const saves = toggle !== undefined && word === 'continue' && !isTurnKey(key)
     const putBack = async () => {
       if (saves) await settle(() => d.store.putBack(path, ask.run, key, toggle))
     }

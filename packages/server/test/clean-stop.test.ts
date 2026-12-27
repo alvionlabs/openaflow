@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test as base } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { bundleApp } from '../scripts/bundle-app.ts'
@@ -107,6 +108,16 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
     // The fake `gh.exe` is node itself, so one copy serves every test.
     copyFileSync(process.execPath, join(root, 'gh.exe'))
     built = join(root, 'out', 'server.mjs')
+    // Electron's `parentPort` over the IPC channel, so the server has a terminal host, as the desktop's has: only then does
+    // it take the owner file. The host answers nothing, and its messages stay out of the test's.
+    writeFileSync(
+      join(root, 'desktop.mjs'),
+      `process.parentPort = {
+  on: (event, fn) => process.on(event, (data) => fn({ data })),
+  postMessage: (m) => m.type !== 'openaflow:terminal' && process.send(m),
+}
+`,
+    )
     await bundleApp({ webDist: web, outDir: join(root, 'out') })
   }, RUN_MS)
 
@@ -197,11 +208,13 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
 
     type Run = { c: ChildProcess; port: number; base: string; out(): string; messages: unknown[] }
 
-    /** Starts the bundle, with an IPC channel unless `ipc` is false. Doesn't wait for it. */
+    /** Starts the bundle, as the desktop's server unless `ipc` is false. Doesn't wait for it. */
     const startBundle = async (o: { port?: number; env?: Record<string, string>; ipc?: boolean } = {}): Promise<Run> => {
       const port = o.port ?? (await freePort())
       const stdio = o.ipc === false ? (['ignore', 'pipe', 'pipe'] as const) : (['ignore', 'pipe', 'pipe', 'ipc'] as const)
-      const c = spawn(process.execPath, [built], { cwd: tmp, env: bundleEnv(port, o.env), stdio: [...stdio], windowsHide: true })
+      const desktop = o.ipc === false ? [] : ['--import', pathToFileURL(join(root, 'desktop.mjs')).href]
+      const env = bundleEnv(port, { ...(o.ipc === false ? {} : { OPENAFLOW_TERMINALS: '1' }), ...o.env })
+      const c = spawn(process.execPath, [...desktop, built], { cwd: tmp, env, stdio: [...stdio], windowsHide: true })
       children.push(c)
       let text = ''
       c.stdout!.on('data', (d) => (text += String(d)))
@@ -325,7 +338,7 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
   // The rest run at the same time, five at once (Vitest's `maxConcurrency`).
   test.concurrent(
     'a dead parent stops the server, after a running merge has ended',
-    async ({ world: { ownerFile, writeFixture, startMerge, endMerge, healthy, actionLog, startHelper } }) => {
+    async ({ world: { writeFixture, startMerge, endMerge, healthy, actionLog, startHelper } }) => {
       writeFixture()
       const port = await freePort()
       const helper = startHelper('watch', port)
@@ -334,7 +347,6 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       await until('health', async () => healthy(base).catch(() => false))
       const page = await (await fetch(`${base}/`)).text()
       const token = META.exec(page)![1]!
-      expect(existsSync(ownerFile())).toBe(true)
 
       // The merge still runs when the parent dies, so the drain has something to wait for, and it writes its "waiting"
       // line into the dead pipe.
@@ -347,8 +359,6 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       endMerge()
       expect(await answer).toMatchObject({ outcome: 'merged', logged: true })
       await until('the server to exit', () => !alive(server), 30_000)
-      // The drain finished: a forced or crashed end leaves the file behind.
-      expect(existsSync(ownerFile())).toBe(false)
       expect(actionLog()).toContain('"result":"merged"')
     },
     RUN_MS,

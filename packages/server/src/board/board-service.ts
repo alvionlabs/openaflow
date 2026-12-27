@@ -13,6 +13,7 @@ import {
   settlingPr,
   type ActionEntry,
   type AutoToggle,
+  type AutoToggleView,
   type AgentRun,
   type Board,
   type BoardRepo,
@@ -49,8 +50,8 @@ export type BoardServiceDeps = {
   actions?: () => ActionEntry[]
   /** The auto-continue toggles, read on every build. No dep, no `autoContinue` on the Board. */
   autoContinue?: () => AutoToggle[]
-  /** Whether half-typed text holds a due send of this toggle, by its `repoPathKey` and run. */
-  isHeldByDraft?: (path: string, run: string) => boolean
+  /** Why nothing goes out by itself for this toggle, by its `repoPathKey` and run. */
+  blockedOf?: (path: string, run: string) => AutoToggleView['blocked']
   /** The sends that went wrong (send-path.ts), read on every build: each goes on the repo of its session. */
   sendTroubles?: () => Promise<SendTrouble[]>
   /**
@@ -283,7 +284,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       if (deps.autoContinue) {
         board.autoContinue = deps.autoContinue().flatMap(({ path, ...toggle }) => {
           const repo = repos.find((r) => repoPathKey(r) === path)
-          return repo ? [{ repoId: repo.id, ...toggle, ...(deps.isHeldByDraft?.(path, toggle.run) ? { blocked: 'draft' as const } : {}) }] : []
+          const blocked = deps.blockedOf?.(path, toggle.run)
+          return repo ? [{ repoId: repo.id, ...toggle, ...(blocked ? { blocked } : {}) }] : []
         })
       }
       return board
