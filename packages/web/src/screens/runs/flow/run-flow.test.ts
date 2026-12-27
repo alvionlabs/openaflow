@@ -201,9 +201,9 @@ describe('run flow', () => {
       expect(c.text).toMatch(/ \([a-z ]+\) ./)
     }
     expect(text(flow.markup)).not.toMatch(/[✓●○→•]/)
-    // The step that needs you has the highlighted border; waiting ones are dim; done ones neither.
+    // The step that needs you has the highlighted border; neither a waiting nor a done one is dim.
     expect(lookOf(flow.cards[6]!)).toEqual({ state: 'you', highlight: true, dim: false })
-    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: true })
+    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: false })
     // Plan interview is done: neither. Research (no report in the fixture) is skipped: dim.
     expect(lookOf(flow.cards[1]!)).toEqual({ state: 'done', highlight: false, dim: false })
     expect(lookOf(flow.cards[0]!)).toEqual({ state: 'skipped', highlight: false, dim: true })
@@ -226,19 +226,19 @@ describe('run flow', () => {
     const labels = ['Research', 'Plan interview', 'Look picked', 'warmup', 'Wave 1', 'Wave 2', 'Wave 3', 'rematch', 'Final review', 'Fix pass', 'Final PR']
     expect(flow.cards).toHaveLength(labels.length)
     flow.cards.forEach((c, i) => expect(c.text.startsWith(labels[i]!), c.text).toBe(true))
-    // The finished sprint folds to one done card; the future one is one dim waiting card.
+    // The finished sprint folds to one done card; the future one is one waiting card.
     expect(lookOf(flow.cards[3]!)).toEqual({ state: 'done', highlight: false, dim: false })
     expect(flow.cards[3]!.text).toMatch(/2 waves/)
-    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: true })
+    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: false })
   })
 
   it('an autopilot run has no Go card; its wave runs (highlighted) only while its own engineer works', () => {
     const flow = flowOf(render({ repo: chess([onlyQueue()]) }).html)
     expect(flow.captions).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
     expect(flow.cards.some((c) => c.text.startsWith('Replied go'))).toBe(false)
-    // Nothing runs and nothing asks: the wave in progress waits, dim.
+    // Nothing runs and nothing asks: the wave in progress waits.
     const idle = flow.cards.find((c) => c.text.startsWith('Wave 3'))!
-    expect(lookOf(idle)).toEqual({ state: 'wait', highlight: false, dim: true })
+    expect(lookOf(idle)).toEqual({ state: 'wait', highlight: false, dim: false })
     expect(idle.text).toMatch(/waiting/)
     // Autopilot merging T1's pushed PR #78: the run is running, so is the wave (highlighted), with no engineer.
     const pod = { id: 'e', session: 's', type: 'pod:engineer', tokens: 0, ended: true, plan: 'sparring-ladder', lastAt: NOW - 10 * 60_000 }

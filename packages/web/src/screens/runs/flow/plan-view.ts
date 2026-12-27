@@ -15,7 +15,7 @@ export type Segment = 'done' | 'current' | 'rest'
 export type RunHeader = { title: string; quiet?: true; meta: string; segments: Segment[]; wave?: string; rename?: { repoId: string; id: string; name: string } }
 
 /** The SVG mark of each state (RunFlow.tsx maps each to a Lucide icon). */
-export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
+export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle' | 'skipped' | 'unknown'
 /** `optional`: a step that only runs if an earlier one fails (Fix pass); the edges into and out of it are dashed. */
 export type FlowStep = { key: string; label: string; detail: string; state: StepState; word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
 export type FlowStage = { key: string; caption: string; steps: FlowStep[] }
@@ -32,12 +32,12 @@ const WORDS: Record<StepState, string> = {
   skipped: 'skipped',
 }
 
-const MARKS: Record<StepState, FlowMark> = { done: 'check', live: 'dot', you: 'alert', blocked: 'blocked', wait: 'circle', unknown: 'circle', skipped: 'circle' }
+const MARKS: Record<StepState, FlowMark> = { done: 'check', live: 'dot', you: 'alert', blocked: 'blocked', wait: 'circle', unknown: 'unknown', skipped: 'skipped' }
 
 /** Steps that ask for an eye: the highlighted border. */
 const HIGHLIGHT = new Set<StepState>(['live', 'you', 'blocked'])
-/** Steps not reached yet, not recorded, or not taken: dim. */
-const DIM = new Set<StepState>(['wait', 'unknown', 'skipped'])
+/** Steps not recorded or not taken: dim. A step that waits isn't, so it differs from a skipped one. */
+const DIM = new Set<StepState>(['unknown', 'skipped'])
 /**
  * Optional steps (only run if a review fails), by full flow key (`<column>:<step>`), and the review
  * step each branches off: a plan's Fix pass after the Final review, a fix run's after Round 1. Full
@@ -57,7 +57,8 @@ export function flowStages(stages: Stage[]): FlowStage[] {
       steps: stage.steps.map((step) => ({
         key: `${stage.key}:${step.key}`,
         label: step.label,
-        detail: step.detail,
+        // The model gives the reason alone, or nothing when it isn't known.
+        detail: step.state !== 'skipped' ? step.detail : step.detail ? `Skipped · ${step.detail}` : 'Skipped',
         state: step.state,
         word: WORDS[step.state],
         mark: MARKS[step.state],

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Stage, StepState } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
-import { Ban, Check, ChevronDown, Circle, CircleAlert, type LucideIcon } from 'lucide-react'
+import { Ban, Check, ChevronDown, Circle, CircleAlert, CircleMinus, CircleQuestionMark, type LucideIcon } from 'lucide-react'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import { CanvasHandle } from './CanvasHandle.tsx'
@@ -13,7 +13,7 @@ import { useFlowLayout } from './use-flow-layout.ts'
 type Props = { stages: Stage[]; canvas: CanvasHeight }
 
 /** A step's mark, as its Lucide icon. The running dot is a filled circle. */
-const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle }
+const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle, skipped: CircleMinus, unknown: CircleQuestionMark }
 
 // The mark takes its state's color, on a line as high as the step's label. The running dot breathes.
 const markVariants = cva('flex h-5 items-center', {
@@ -134,7 +134,12 @@ function FlowFrame({ columns, canvas }: { columns: FlowStage[]; canvas: CanvasHe
 
 const stepClass = (s: FlowStep) =>
   // As high as a title and two detail lines, so most cards are equal. `relative` holds the screen-reader word.
-  cn('relative grid min-h-21 min-w-0 grid-cols-[1rem_minmax(0,1fr)] content-start gap-x-2 gap-y-1 rounded-md border bg-card px-4 py-3', s.highlight && borderClass[s.state])
+  cn(
+    'relative grid min-h-21 min-w-0 grid-cols-[1rem_minmax(0,1fr)] content-start gap-x-2 gap-y-1 rounded-md border bg-card px-4 py-3',
+    // The whole card steps back: it has the page's color, not the fill.
+    s.state === 'skipped' && 'bg-background',
+    s.highlight && borderClass[s.state]
+  )
 
 const stepData = (s: FlowStep) => ({ 'data-state': s.state, 'data-highlight': s.highlight ? '' : undefined, 'data-dim': s.dim ? '' : undefined })
 

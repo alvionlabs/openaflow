@@ -76,6 +76,22 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
 - Every width rule follows a named container, never the window. See **Tailwind**.
 
+### Step signs
+
+Each state of a step has its own sign, so color is never the only sign. The flow summary uses the same signs and words.
+
+| State | Sign | Meaning |
+|---|---|---|
+| Waiting | Empty circle | Nothing of the step has begun. It means only that |
+| Running | Blue dot | Claude works on it |
+| Needs you | Alert | It needs you |
+| Blocked | Circle with a slash (`Ban`) | It is blocked |
+| Done | Check | It happened |
+| Skipped | Circle with a line across (`CircleMinus`) | It will not run. The card says `Skipped · <reason>`, or only `Skipped` when the reason isn't known |
+| Unknown | Question mark | It began or should have ended, and the result can't be read |
+
+- Dim a step by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown step's label is muted.
+
 ## Tailwind
 
 Every screen is Tailwind classes in its markup. No screen has a CSS file of its own.
