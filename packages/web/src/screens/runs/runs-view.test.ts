@@ -109,6 +109,14 @@ describe('banners', () => {
     ])
   })
 
+  it("the run store's notices", () => {
+    const file = '/home/me/.openaflow/runs.db.damaged-2026-12-27'
+    const [replaced, unavailable] = ([{ state: 'replaced', file }, { state: 'unavailable' }] as const).map((runStore) => banners(board({ runStore }), 'live'))
+    expect([replaced!.length, unavailable!.length]).toEqual([1, 1])
+    expect(replaced![0]!.text).toContain(file)
+    expect(unavailable![0]!.text).not.toBe(replaced![0]!.text)
+  })
+
   it('gives none for gh ok or unknown, a live or connecting stream, and no config error', () => {
     expect(banners(board({ gh: 'ok', ghCheckedAt: at(9, 5) }), 'live')).toEqual([])
     expect(banners(board({ gh: 'unknown' }), 'connecting')).toEqual([])
