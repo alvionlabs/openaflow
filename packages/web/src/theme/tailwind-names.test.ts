@@ -69,7 +69,7 @@ const lastInBase = (head: string): string | undefined =>
 
 beforeAll(async () => {
   const theme = await compile(readFileSync(join(here, 'index.css'), 'utf8'), { base: here, loadStylesheet })
-  css = theme.build([...COLORS.map(([name]) => name), '@card-row/card:flex-row', 'animate-breathe', 'rounded-[min(var(--radius-md),12px)]'])
+  css = theme.build([...COLORS.map(([name]) => name), 'animate-breathe', 'rounded-[min(var(--radius-md),12px)]'])
 })
 
 describe('tailwind names', () => {
@@ -84,9 +84,7 @@ describe('tailwind names', () => {
     }
   })
 
-  it('container size and animation', () => {
-    // 11.875rem is 190 px, and the query holds at that width: a card of 189 px stacks.
-    expect(body('@container card (width >= 11.875rem)')).toBe('.\\@card-row\\/card\\:flex-row { flex-direction: row; }')
+  it('animation', () => {
     expect(body('.animate-breathe')).toBe('animation: breathe 2s ease-in-out infinite;')
     expect(body('@keyframes breathe')).toBe('0%, 100% { opacity: 1; } 50% { opacity: 0.45; }')
   })

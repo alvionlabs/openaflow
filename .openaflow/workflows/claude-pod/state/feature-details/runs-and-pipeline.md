@@ -2,7 +2,7 @@
 
 ## What it is
 
-Screen 1: the sidebar's runs list, and the selected run's header, flow, Next step card, and Waiting and Log tabs. A run shows only when a session started in OpenAFlow worked on it. Run rules and the card's words are pure, in `packages/model/src`. The views are in `packages/web/src/screens/runs`. The card's buttons are in [resume.md](resume.md).
+Screen 1: the sidebar's runs list, grouped by repo, and the selected run's header, flow, Next step card, and Waiting and Log tabs. A run shows only when a session started in OpenAFlow worked on it. Run rules and the card's words are pure, in `packages/model/src`. The views are in `packages/web/src/screens/runs`. The card's buttons are in [resume.md](resume.md).
 
 ## How it works
 
@@ -30,7 +30,7 @@ flowchart TD
 - **Autopilot** (`PlanModel.autopilot`): its wave PRs are pod's, unless the run is halted or its session stopped.
 - **Merge card warnings:** the one-way door note's text for that PR, and `A check failed.`. With `review still failing`, the flow's Final review reads blocked, and **Merge** is not the main button (**Open report** is).
 - **What runs a wave:** an unfinished slice that pod holds (`pushed`, an agent of the plan wrote within 1 h), or its engineer not ended and written within 1 h (`ENGINEER_QUIET_MS`). A stopped session overrides this: nothing of the run reads running.
-- **Run order** (`runActivity`): newest activity first (agent writes, tagged queue dates, PR open and merge times); rows with none come last. State never orders the list.
+- **Run order** (`runActivity`): newest activity first (agent writes, tagged queue dates, PR open and merge times); rows with none come last. State never orders the list. The sidebar groups them (`repoGroups`): the repos in the Board's order (name, then path, set by the server), and inside each the newest activity first. There a run's sessions count too, but not each step of a turn at work, which would swap two busy runs under the pointer. The folds are kept by repo path (`openaflow-folded-repos`), since an id can change.
 - **New session page** (`#new/<repoId>`, `NewSessionPage`): the text, the repo, and the kind of work. The text and the pick live in `RunsScreen` (`draft.ts`), so another page loses nothing; a reload carries them in `sessionStorage`, which holds them only for that moment. A repo that left the board stays picked as gone, with Start off: the page never picks another repo by itself. **Map** (`init`) shows only for a set-up repo with no docs or old ones, and is picked first there (`kindsFor`, `kindFor`).
 - **Plan interview** reads done once the plan exists.
 
@@ -195,3 +195,4 @@ flowchart TD
 - 2026-12-26 · run-from-board · only runs from sessions started in OpenAFlow show; the session's turn says working, asks, or stopped; only `BLOCKED` and plan complete stop a run; numbered gates and word rules removed · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: notes for the whole repo left the runs and moved to the repo's own page, which every repo has. The hash of a run that left the list opens its repo's page, not a run of another repo.
 - 2026-12-26 · task sidebar-new-session · added: the New session page. It replaces the ⋯ menu's dialog and the form on the start card, which now links to the page. "Plain session" is "Just talk", `init` is "Map", and Map shows only where a repo needs it.
+- 2026-12-26 · task sidebar-new-session · changed: the sidebar groups runs by repo in a fixed order, with a **+** and a ⋯ on each repo; a run is a status sign and its full name, with no card, word, repo line, or tag; a session with no plan is named by its kind of work.

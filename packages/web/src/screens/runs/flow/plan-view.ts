@@ -1,13 +1,13 @@
 // The run flow (stages of step cards), its flow summary for a narrow main column, and the run header (title, meta
 // line, progress strip, `Wave N of M`), from the model's flow. Pure; RunFlow and RunHeader only render these.
 
-import { buildFlow, fixRunAgents, isPlanAgent, oneOffKind, runName, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+import { buildFlow, fixRunAgents, isPlanAgent, oneOffKind, rowSessions, runName, shownSession, SKILLS, type BoardRepo, type HostedSession, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
 
 // The name lives in the model, so the desktop shell's toasts name a run as the page does.
 export { runName }
 
 export type Segment = 'done' | 'current' | 'rest'
-/** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; empty for a repo row, whose title is the repo. */
+/** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; a repo's own page, whose title is the repo, names its session. */
 export type RunHeader = { title: string; meta: string; segments: Segment[]; wave?: string }
 
 /** The SVG mark of each state (RunFlow.tsx maps each to a Lucide icon). */
@@ -124,9 +124,19 @@ export const runTag = (run: Pick<RunSummary, 'plan' | 'fix'>): OneOffKind | unde
 
 const TAG_WORD: Record<OneOffKind, string> = { task: 'Task', fix: 'Fix' }
 
+/** The name of a session that joins no run, by the kind of work it started with: `Just talk`, or `Plan session`. */
+export function sessionName(session: Pick<HostedSession, 'skill'>): string {
+  const label = SKILLS.find((s) => s.id === session.skill)?.label
+  return session.skill === 'plain' || label === undefined ? (label ?? 'Session') : `${label} session`
+}
+
 /** `<repo> · <Plan|Task|Fix> · started <when>`; a part that isn't known is left out. */
 function runMeta(run: RunSummary, repo: BoardRepo, now: number, transcriptDays: number): string {
-  if (run.plan === undefined) return ''
+  if (run.plan === undefined) {
+    // Beside the sidebar's own name for the session, so the two agree.
+    const session = shownSession(rowSessions(repo, undefined, now))
+    return session ? sessionName(session) : ''
+  }
   const started = startedText(run, repo, now, transcriptDays)
   const tag = runTag(run)
   return [run.repo, tag === undefined ? 'Plan' : TAG_WORD[tag], started === undefined ? undefined : `started ${started}`].filter((x) => x !== undefined).join(' · ')

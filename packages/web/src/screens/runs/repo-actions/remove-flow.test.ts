@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
-import { INITIAL, REMOVE_ERRORS, confirmView, createRemoveFlow, hashAfterRemove, moreName, navigateAfterRemove, reduce, removeTarget, repoOfRun, type Post, type RemoveEvent, type RemoveState, type RemoveTarget } from './remove-flow.ts'
+import { INITIAL, REMOVE_ERRORS, confirmView, createRemoveFlow, hashAfterRemove, navigateAfterRemove, reduce, removeTarget, repoOfRun, type Post, type RemoveEvent, type RemoveState, type RemoveTarget } from './remove-flow.ts'
 
 const A: RemoveTarget = { repoId: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', alsoClaimed: false, runs: 2, returnTo: 'run-menu-trigger' }
 const B: RemoveTarget = { repoId: 'rb', name: 'beta-repo', path: 'C:/code/beta-repo', alsoClaimed: false, runs: 1, returnTo: 'run-menu-trigger' }
@@ -306,12 +306,3 @@ describe('navigateAfterRemove: where the page goes when the reply comes', () => 
   })
 })
 
-describe('moreName: the sidebar ⋯ label', () => {
-  it('adds the repo in brackets when the run has its own name', () => {
-    expect(moreName('Sparring ladder', 'chess-web')).toBe('Sparring ladder (chess-web)')
-  })
-
-  it('drops the brackets when the run is named after its repo', () => {
-    expect(moreName('ytb-feed', 'ytb-feed')).toBe('ytb-feed')
-  })
-})

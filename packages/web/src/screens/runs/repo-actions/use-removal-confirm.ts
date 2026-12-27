@@ -41,7 +41,7 @@ export function useRemovalConfirm({ runs, selected, showsNoRun, planFallback, na
   const latest = useRef({ planFallback, navigate, selected, showsNoRun })
   latest.current = { planFallback, navigate, selected, showsNoRun }
 
-  // Remove repo, from the header's ⋯ or a sidebar card's ⋯. After a removal the page moves on when the open run's repo left.
+  // Remove repo, from the header's ⋯ or a repo row's ⋯. After a removal the page moves on when the open run's repo left.
   const [removeState, setRemoveState] = useState<RemoveState>(REMOVE_IDLE)
   const removeFlow = useMemo(
     () =>

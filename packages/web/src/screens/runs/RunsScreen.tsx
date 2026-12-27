@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { Plus } from 'lucide-react'
-import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
@@ -37,6 +37,8 @@ import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
+import { readFolded, saveFolded } from './list/folded-repos.ts'
+import { repoGroups, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
 import { useAskedSession } from './use-asked-session.ts'
@@ -86,7 +88,7 @@ function pageStorage(): TabStorage | undefined {
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
 /**
- * Screen 1: a sidebar as high as the window (the title, the runs, and Add repo) beside one main column: the run header,
+ * Screen 1: a sidebar as high as the window (the title, New session, the repos with their runs, and Add repo) beside one main column: the run header,
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
  * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
  */
@@ -130,8 +132,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const lost = connectionStatus(stream)
   const waitsText = stream === 'lost' ? 'Waiting for the server…' : 'Connecting to the server…'
   const autoSwitch = switchView(selected, board)
-  // The header's status: the same word and class as the selected run's card.
-  const status = selected ? runChip(selected.state, selected.unsupported) : undefined
+  // The header's status: the word of the selected run's sign. A repo's own page with no session has none: its runs may be at work.
+  const status = selected && (selected.plan !== undefined || selected.state !== 'idle' || rowSession) ? runChip(selected.state, selected.unsupported) : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
   const urgent = urgentSlot ? elsewhere(runs, board, selected, now) : undefined
@@ -155,9 +157,22 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // A click in the sidebar that opens the New session page here, also when it is open already.
   const askFocus = (e: MouseEvent) => opensHere(e) && setFocusAsk((n) => n + 1)
 
-  const removal = useRemovalConfirm({ runs, selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
+  const groups = useMemo(() => repoGroups(repos, runs, now), [board, runs, now])
+  const [folded, setFolded] = useState(() => readFolded(store.current))
+  const latestFolded = useRef(folded)
+  const fold = (path: string, on: boolean) => {
+    const next = new Set(latestFolded.current)
+    if (on) next.add(path)
+    else next.delete(path)
+    latestFolded.current = next
+    setFolded(next)
+    saveFolded(store.current, next)
+  }
+
+  // After a removal the page goes to the next run in the sidebar.
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups), selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
-  const sideTarget = (run: RunSummary) => removeTarget(repoOfRun(repos, run), { repos, runs, returnTo: moreButtonId(run) })
+  const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
 
   // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
@@ -229,15 +244,17 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             </a>
           </div>
           <RunsList
-            runs={runs}
+            groups={groups}
             selected={selected}
-            repos={repos}
+            folded={folded}
+            onFold={fold}
             removable={(r) => sideTarget(r) !== undefined}
             onRemove={(r) => {
               const t = sideTarget(r)
               if (t) removal.openRemove(t)
             }}
             auto={(r) => switchView(r, board)?.on === true}
+            onNewSession={askFocus}
           />
           {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
           <div className="flex min-w-0 flex-wrap gap-2">

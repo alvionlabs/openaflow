@@ -95,7 +95,7 @@ export type FocusMove = 'take' | 'drop' | 'wait'
 
 /**
  * The run a focus request is for, as the screen's run key (`hashFor` of the run): the run the page's hash names, since
- * the started New session moves the page in the same tick, before the screen shows it; else (no hash, or junk) the shown run.
+ * a started New session moves the page in the same tick, before the screen shows it; else (no hash, or junk) the shown run.
  */
 export function focusRun(hash: string, shown: string): string {
   const route = parseHash(hash)

@@ -1,4 +1,4 @@
-// A run's human name, the same in the page's run header, its sidebar card, and the desktop shell's toasts.
+// A run's human name, the same in the page's run header, its place in the sidebar, and the desktop shell's toasts.
 
 import type { BoardRepo } from './board.ts'
 import { fixPr } from './fix-runs.ts'
@@ -13,7 +13,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const readable = (slug: string) => capital(slug.replace(/[-_]+/g, ' ').trim())
 
 /**
- * The run's human name, the same in the run header and its sidebar card: the plan's title; a fix run's
+ * The run's human name, the same in the run header and its place in the sidebar: the plan's title; a fix run's
  * PR title without its prefix, kept as written, else its slug made readable; a repo row's repo. With no
  * repo (not on the Board yet), what the run summary alone says.
  */

@@ -38,7 +38,7 @@ export function useOpenTab({ storage, selected, view, agent, terminal, files }: 
 
   const latest = useRef({ storage, selected, view, agent, runKey })
   latest.current = { storage, selected, view, agent, runKey }
-  // Open terminal and a started New session ask for the Terminal tab. It is stored, not applied to this row only: the
+  // Open terminal and a started New session ask for the Terminal tab. It is stored, not applied to this row only: a
   // started New session moves the page in the same tick, and each row reads the stored tab as it can (`shownTab`).
   useEffect(
     () =>

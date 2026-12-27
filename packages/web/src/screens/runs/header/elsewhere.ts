@@ -13,7 +13,7 @@ export type Elsewhere = {
   run: RunSummary
   /** That run's Next step card. */
   item: NextItem
-  /** The run's name, as its sidebar card and run header say it. */
+  /** The run's name, as its place in the sidebar and run header say it. */
   name: string
   /** The run's repo; absent for a plan-less row, whose name already is the repo. */
   repo?: string

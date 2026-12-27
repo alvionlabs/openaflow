@@ -8,8 +8,8 @@ import type { Chip } from '../runs-view.ts'
 import { ProgressStrip } from './ProgressStrip.tsx'
 
 /**
- * The run's header: the run's title and its muted meta line, then at the right end the run's `status` (the same dot
- * and word as its sidebar card, `runChip`) and `actions` (the header menu); then the progress row: the progress strip,
+ * The run's header: the run's title and its muted meta line, then at the right end the run's `status` (a dot
+ * and a word, `runChip`, for the sign it has in the sidebar) and `actions` (the header menu); then the progress row: the progress strip,
  * `Wave N of M`, and, at its right end, `auto` (the Auto-continue switch) and `Open the wave board` when `boardHref` is
  * given. The row shows when it has any of them, so a fix run's row holds the switch alone. The title takes focus from
  * script only (`titleRef`), after the urgent banner opens this run.
@@ -38,7 +38,7 @@ export function RunHeader({
           </h1>
           {header.meta && <p className="mt-1 text-[0.8125rem] wrap-anywhere text-muted-foreground">{header.meta}</p>}
         </div>
-        {/* 88 px holds the longest word, `update pod`, so the dot sits on a rail as on the sidebar cards. It centers on the title's first line, level with the ⋯. */}
+        {/* 88 px holds the longest word, `update pod`, so the dot sits on a rail on every run. It centers on the title's first line, level with the ⋯. */}
         {status && (
           <Status tone={status.cls} className="min-h-8 w-22 flex-none">
             {status.label}
