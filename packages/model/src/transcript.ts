@@ -58,7 +58,10 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
       if (isObject(record.origin) && record.origin.kind === 'coordinator') turns.push((turn = { ended: false }))
       else turn = Object.assign(turn, { ended: false, endedAt: undefined })
     }
-    const time = typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : Number.NaN
+    // A queued command is stamped with when it was queued, and an agent's transcript can hold copies of
+    // the parent session's, hours older than its own records: that stamp is no time of this agent.
+    const queued = record.type === 'attachment' && isObject(record.attachment) && record.attachment.type === 'queued_command'
+    const time = !queued && typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : Number.NaN
     const answers = record.type === 'user' && message !== undefined && answersCall(message.content, calls)
     if (record.type === 'assistant' && message && Array.isArray(message.content)) {
       for (const b of message.content) if (isObject(b) && b.type === 'tool_use' && typeof b.id === 'string') calls.add(b.id)

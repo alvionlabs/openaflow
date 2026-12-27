@@ -1,13 +1,13 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { ownedPids, stopOwned, tempToken } from '@openaflow/server/testing'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
+import { freePort } from '../free-port.ts'
 
 // The real exit proof: Electron's own exe and the real server bundle. Temp folders only. Every kill here is one process this test still owns: never
 // a tree, and never a name. A process it started ends through its handle, while it runs. One it knows by ID only ends
@@ -60,16 +60,6 @@ const until = async (what: string, ok: () => boolean | Promise<boolean>, ms = BO
 
 const exitOf = (c: ChildProcess): Promise<number | null> =>
   c.exitCode !== null || c.signalCode !== null ? Promise.resolve(c.exitCode) : new Promise((resolve) => c.once('exit', (code) => resolve(code)))
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
 
 /** Chromium's helpers let go of the data folder a moment after the main process ends. */
 const removeWithRetry = async (path: string) => {

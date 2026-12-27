@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { launchHarness } from '../electron-harness.ts'
+import { freePort } from '../free-port.ts'
 import { bundleDesktop } from '../../scripts/bundle-desktop.ts'
 
 // The folder bridge in real Electron: the real window, preload, and IPC. Only the native dialog is a stand-in
@@ -45,15 +45,6 @@ const until = async (what: string, ok: () => boolean, ms: number, extra: () => s
     await sleep(100)
   }
 }
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
 const removeWithRetry = async (path: string) => {
   for (let tries = 1; ; tries++) {
     try {

@@ -641,6 +641,15 @@ describe('PRs found by head branch (fix runs)', () => {
       return { gh, c, reader, elapsed, tickUntil }
     }
 
+    /**
+     * Ticks until `refresh` reports a change, for at most 5 minutes of the fake clock. The loop needs its own bound:
+     * the fake answers at once, so a loop with no end starves the event loop and no test time limit fires.
+     */
+    async function tickUntilChange(c: ReturnType<typeof clock>, tick: () => Promise<boolean>) {
+      for (const end = c.t + MIN_5; c.t <= end; c.advance(PR_CACHE_MS)) if (await tick()) return
+      expect.fail('no change in 5 minutes of ticks')
+    }
+
     test('the limit is the asks of 2 hours at the normal rate, then 5 minutes', () => {
       expect(NO_PR_ASK_LIMIT).toBe(240)
       expect(NO_PR_ASK_LIMIT * PR_CACHE_MS).toBe(HOURS_2)
@@ -758,11 +767,7 @@ describe('PRs found by head branch (fix runs)', () => {
       await tickUntil(HOURS_2 + MIN_5) // the slow ask at 2 h 4 m 30 s has just run
       const opened = c.t
       gh.lists.set(BRANCH, open())
-      let changed = false
-      while (!changed) {
-        changed = await reader.refresh(REPO, [], [BRANCH])
-        if (!changed) c.advance(PR_CACHE_MS)
-      }
+      await tickUntilChange(c, () => reader.refresh(REPO, [], [BRANCH]))
       expect(c.t - opened).toBeLessThanOrEqual(MIN_5)
       expect(reader.getBranch(REPO, BRANCH)?.number).toBe(90)
       // Back at the normal rate: one ask per tick.
@@ -836,7 +841,7 @@ describe('PRs found by head branch (fix runs)', () => {
       }
       const opened = c.t
       gh.lists.set('pod-staging', ok(JSON.stringify([item(5, 'MERGED', 'pod-staging'), item(6, 'OPEN', 'pod-staging')])))
-      while (!(await tick())) c.advance(PR_CACHE_MS)
+      await tickUntilChange(c, tick)
       expect(c.t - opened).toBeLessThanOrEqual(MIN_5)
       expect(reader.getBranch(REPO, 'pod-staging')?.number).toBe(6)
       const before = gh.lists_()

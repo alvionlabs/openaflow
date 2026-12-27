@@ -39,6 +39,15 @@ function assistant(
   }
 }
 
+// A queued command, as Claude Code writes it: stamped with when it was queued, not when the agent read it.
+// An agent's transcript can hold copies of the parent session's, far older than its own records.
+const queued = (minutes: number, kind = 'unclassified') => ({
+  type: 'attachment',
+  timestamp: at(minutes),
+  isSidechain: true,
+  attachment: { type: 'queued_command', timestamp: at(minutes), origin: { kind }, prompt: 'SECRET-QUEUED' },
+})
+
 const jsonl = (...records: unknown[]) => records.map((r) => JSON.stringify(r)).join('\n') + '\n'
 const meta = (agentType: string, description = 'Build M1') => JSON.stringify({ agentType, description })
 
@@ -164,6 +173,9 @@ describe('parseAgentTranscript', () => {
     const empty = parse(meta('pod:engineer'), '')
     expect(empty).toEqual({ id: 'a1', session: 's1', type: 'pod:engineer', tokens: 0, ended: false })
 
+    // Only queued commands so far: nothing says when the agent started.
+    expect(parse(meta('pod:engineer'), jsonl(queued(-4000), queued(-3000)))).toEqual(empty)
+
     // Bad lines, records missing fields, odd values, and a partial last line are skipped.
     const lines = [
       'not json at all',
@@ -238,6 +250,38 @@ describe('continued agents (SendMessage after a hand-back)', () => {
     const done = parse(meta('pod:engineer'), jsonl(user(0, PROMPT), assistant(1, 'm1'), handback(5, 'm2'), toolResult(5), resume(10), assistant(12, 'm3'), handback(15, 'm4')))
     expect(done?.ended).toBe(true)
     expect(done?.turns?.[1]).toEqual({ startedAt: Date.parse(at(10)), endedAt: Date.parse(at(15)), lastAt: Date.parse(at(15)), tokens: 4 })
+  })
+
+  it('a queued command is no time of the agent: not its start, its turns, or its active spans', () => {
+    // Before the prompt, between the hand-back and the resume (older than the hand-back, and newer), and mid-turn.
+    const r = parse(
+      meta('pod:engineer'),
+      jsonl(
+        ...[-4000, -900, -60].map((m) => queued(m)),
+        user(0, PROMPT),
+        assistant(1, 'm1'),
+        handback(5, 'm2'),
+        toolResult(5),
+        queued(-30),
+        queued(40),
+        resume(60),
+        assistant(62, 'm3'),
+        queued(61, 'task-notification'),
+      ),
+    )
+    const ms = (minutes: number) => Date.parse(at(minutes))
+    expect(r).toMatchObject({ startedAt: ms(0), lastAt: ms(62), resumedAt: ms(60) })
+    expect(r?.turns?.map((t) => [t.startedAt, t.lastAt])).toEqual([
+      [ms(0), ms(5)],
+      [ms(60), ms(62)],
+    ])
+    expect(r?.active).toEqual([
+      [ms(0), ms(5)],
+      [ms(60), ms(62)],
+    ])
+    // One copy is enough to matter, and a task notification re-opens the turn after one.
+    const one = parse(meta('pod:engineer'), jsonl(queued(-4000), user(0, PROMPT), handback(5, 'm1'), queued(-30), { ...user(6, 'x'), origin: { kind: 'task-notification' } }, assistant(7, 'm2')))
+    expect(one).toMatchObject({ startedAt: ms(0), lastAt: ms(7), active: [[ms(0), ms(7)]] })
   })
 
   it('an end_turn ends a turn too, and a trailing end_turn after the hand-back stays in that turn', () => {
