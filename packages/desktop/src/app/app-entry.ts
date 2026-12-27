@@ -3,12 +3,14 @@
 // the window to the icon. A user can have an entry of their own at that path: only the marker says that a file is the app's.
 
 import { createHash } from 'node:crypto'
-import { absolute, execValue, join, ownProgram, replaceFile, type DesktopFileFs, type Env } from './desktop-file.ts'
+import { absolute, execValue, join, replaceFile, type DesktopFileFs, type Env } from './desktop-file.ts'
 import { ownAppImage } from './own-appimage.ts'
 import type { AppIdentity } from './shell-config.ts'
 
 /** Its value is the version's `fileName`. A user who removes the line makes the entry theirs. */
 const MARKER = 'X-OpenAFlow-Entry'
+/** The `Exec=` value that the app wrote last. Another value in `Exec=` is the user's own command. */
+const WROTE = 'X-OpenAFlow-Exec'
 
 export type AppEntryFs = DesktopFileFs & {
   /** What is at the path itself: a link, a dangling one too, is `other`. Throws when it can't be told. */
@@ -81,14 +83,18 @@ export function syncAppEntry(o: AppEntryPlace): void {
 
     const exec = execValue(image, [])
     if (old === undefined) {
-      const keys = ['Type=Application', `Name=${o.app.name}`, `Exec=${exec}`, `Icon=${placeIcon()}`, `StartupWMClass=${fileName}`, 'Categories=Development;', 'Terminal=false', `${MARKER}=${fileName}`]
+      const keys = ['Type=Application', `Name=${o.app.name}`, `Exec=${exec}`, `Icon=${placeIcon()}`, `StartupWMClass=${fileName}`, 'Categories=Development;', 'Terminal=false', `${MARKER}=${fileName}`, `${WROTE}=${exec}`]
       replaceFile(o.fs, dir, name, ['[Desktop Entry]', ...keys, ''].join('\n'))
       o.log(`openaflow desktop: added the app entry ${file}`)
       return
     }
-    // A command or an icon that the user put in stays: only values of the app's own form follow the AppImage.
+    // A command or an icon that the user put in stays: only what the app wrote follows the AppImage.
     const execLine = keyLine(lines, 'Exec')
-    if (execLine && ownProgram(execLine.value, []) !== undefined) lines[execLine.at] = `Exec=${exec}`
+    const wrote = keyLine(lines, WROTE)
+    if (execLine && wrote && execLine.value === wrote.value) {
+      lines[execLine.at] = `Exec=${exec}`
+      lines[wrote.at] = `${WROTE}=${exec}`
+    }
     const iconLine = keyLine(lines, 'Icon')
     if (iconLine && new RegExp(`/${fileName}/icon-[0-9a-f]{16}\\.png$`).test(iconLine.value)) {
       const icon = attempt("updating the app entry's icon", placeIcon)

@@ -90,8 +90,9 @@ describe.skipIf(process.platform === 'win32')('the app entry', () => {
     start('/new/openaflow-0.2.0.AppImage', { readIcon: () => Buffer.from('icon 2') })
     const newIcon = valueOf('Icon')!
     expect(readFileSync(newIcon, 'utf8')).toBe('icon 2')
-    // The first Exec= and the Icon=, and no other line: not the user's own action.
-    expect(read()).toBe(edited.replace('Exec="/apps/openaflow-0.1.0.AppImage"', 'Exec="/new/openaflow-0.2.0.AppImage"').replace(oldIcon, newIcon))
+    // The app's own command and icon, and no other line: not the user's own action.
+    const [head, action] = edited.split('\n[Desktop Action x]')
+    expect(read()).toBe(`${head!.replaceAll('/apps/openaflow-0.1.0.AppImage', '/new/openaflow-0.2.0.AppImage').replace(oldIcon, newIcon)}\n[Desktop Action x]${action}`)
 
     // A deleted icon comes back.
     rmSync(newIcon)
@@ -99,10 +100,13 @@ describe.skipIf(process.platform === 'win32')('the app entry', () => {
     expect(readFileSync(newIcon, 'utf8')).toBe('icon 2')
 
     // A command and an icon that the user put in stay.
-    const custom = read().replace('Exec="/new/', 'Exec=env A=1 "/new/').replace(newIcon, '/home/u/mine.png')
-    writeFileSync(entryOf(), custom)
-    start('/newer/openaflow-0.3.0.AppImage')
-    expect(read()).toBe(custom)
+    const ours = read()
+    for (const command of ['env A=1 "/new/openaflow-0.2.0.AppImage"', '"/home/u/.local/bin/openaflow"']) {
+      const custom = ours.replace(/^Exec=.*$/m, `Exec=${command}`).replace(newIcon, '/home/u/mine.png')
+      writeFileSync(entryOf(), custom)
+      start('/newer/openaflow-0.3.0.AppImage')
+      expect(read()).toBe(custom)
+    }
     expect(logs.join('\n')).not.toContain('failed')
   })
 
@@ -110,8 +114,8 @@ describe.skipIf(process.platform === 'win32')('the app entry', () => {
     const nightly = { app: IDENTITIES.nightly }
     const file = entryOf(nightly.app)
     mkdirSync(dirname(file), { recursive: true })
-    // A command in the app's own form: only the marker can keep the app away from these.
-    const quoted = HAND_MADE.replace(/^Exec=.*$/m, 'Exec="/apps/old.AppImage"')
+    // A command that the app could have written: only the marker can keep the app away from these.
+    const quoted = HAND_MADE.replace(/^Exec=.*$/m, 'Exec="/apps/old.AppImage"\nX-OpenAFlow-Exec="/apps/old.AppImage"')
     const own = `${quoted}X-OpenAFlow-Entry=openaflow-nightly\n`
     for (const text of [
       HAND_MADE,
