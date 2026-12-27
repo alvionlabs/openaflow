@@ -34,6 +34,7 @@ import { createRestCheck } from './sessions/session-rest.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
 import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
 import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
+import { createRunKeeper } from './runs/run-keeper.ts'
 import { openRunStore } from './runs/run-store.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSendRoutes } from './http/routes/send-routes.ts'
@@ -43,6 +44,7 @@ import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } fro
 import { createSettingsStore } from './settings/settings-store.ts'
 import { createSetupRoutes } from './http/routes/setup-routes.ts'
 import { createHookReader, createSessionStore, followChannel, reconcileSessions, type StoredSession } from './sessions/session-store.ts'
+import { createTitleReader } from './sessions/session-title.ts'
 import { createSessionToken, writeSessionToken } from './http/session-token.ts'
 import { createResponseTracker, createShutdown, createWorkTracker } from './lifecycle/shutdown.ts'
 import { createTerminalChannel } from './sessions/terminal-channel.ts'
@@ -137,10 +139,12 @@ export async function startServer(
   const gh = createGhReader({ exec: ghExec, ...(tools ? { ghFound: () => tools.path('gh') !== undefined } : {}) })
   // The hosted sessions: written only with a terminal channel, and every change of theirs rebuilds the Board.
   const terminals = o.terminals ? createTerminalChannel({ link: o.terminals, log: (line) => console.log(line) }) : undefined
-  const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable: terminals !== undefined, now: Date.now, log: (line) => console.log(line) })
+  const writable = terminals !== undefined
+  // The saved runs: like the sessions, written only with a terminal channel. The store opens in any case, or says it can't.
+  const runStore = await openRunStore({ configDir, writable, log: (line) => console.log(line) })
+  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader() })
+  const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
-  // The saved runs: like the sessions, written only with a terminal channel. It opens in any case, or says it can't.
-  const runs = await openRunStore({ configDir, writable: terminals !== undefined, log: (line) => console.log(line) })
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.
   const hosted = { list: sessions.list, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
   // The env a session starts from: the tool finder's in production, read at each start.
@@ -174,6 +178,7 @@ export async function startServer(
     hosted,
     workflow: () => workflows.bundled(),
     sideload: () => blocksSideload(managedSettings),
+    runs,
   })
   const watcher = createBoardWatcher({ service, ...settings, poll: env.OPENAFLOW_POLL === '1' })
 
@@ -238,6 +243,7 @@ export async function startServer(
             rebuild: () => watcher.rebuild(),
             log,
             store: sessions,
+            runs,
             terminals,
             claude: () => tools?.path('claude'),
             pluginDir,
