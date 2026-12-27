@@ -1,6 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { openRunStore, type RunChange, type RunStore, type StoredRun } from './run-store.ts'
 import { runStoreSuite } from './run-store-suite.ts'
@@ -71,6 +73,30 @@ describe('a replaced name is gone', () => {
   })
 })
 
+/**
+ * Another server, as a process of its own: in each folder in turn, at the same moment as every other one, it opens the
+ * store and saves `added`. Answers, for each folder, whether the save worked.
+ */
+async function startInRounds(folders: string[], added: StoredRun): Promise<boolean[]> {
+  const code = `
+    import { readdirSync, writeFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    const { store, folders, added } = JSON.parse(process.argv[1])
+    const { openRunStore } = await import(store)
+    const saved = []
+    for (const configDir of folders) {
+      writeFileSync(join(configDir, 'here-' + added.id), '')
+      while (readdirSync(configDir).filter((f) => f.startsWith('here-')).length < 2);
+      const s = await openRunStore({ configDir, writable: true, log() {} })
+      saved.push(await s.apply([{ do: 'add', run: added }]).then(() => true, () => false))
+      await s.close()
+    }
+    console.log(JSON.stringify(saved))`
+  const arg = JSON.stringify({ store: new URL('./run-store.ts', import.meta.url).href, folders, added })
+  const { stdout } = await promisify(execFile)(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', code, arg], { windowsHide: true, timeout: 25_000 })
+  return JSON.parse(stdout) as boolean[]
+}
+
 describe("a file it can't use", () => {
   /** A good store file with one run, closed. */
   const made = async () => {
@@ -106,6 +132,26 @@ describe("a file it can't use", () => {
     }
     expect(logs).toHaveLength(3)
     expect(logs.join('\n')).not.toContain('kept name')
+
+    // Two servers start at the same moment, many times over. Only one moves the file: the other finds it replaced. A second
+    // kept file would be the first server's new one, with its runs.
+    const rounds = Array.from({ length: 40 }, (_, i) => join(dir, `round-${i}`))
+    for (const round of rounds) {
+      mkdirSync(round)
+      writeFileSync(join(round, 'runs.db'), noise)
+    }
+    const saved = await Promise.all([2, 3].map((n) => startInRounds(rounds, run(n))))
+    for (const [i, round] of rounds.entries()) {
+      const kept = readdirSync(round).filter((f) => f.startsWith('runs.db.damaged-'))
+      expect(kept, round).toHaveLength(1)
+      expect(readFileSync(join(round, kept[0]!)).equals(noise), round).toBe(true)
+      const after = await openRunStore({ configDir: round, writable: true, log: () => {} })
+      const ids = (await after.list()).map((r) => r.id)
+      await after.close()
+      expect(ids, round).toEqual([2, 3].filter((_, server) => saved[server]![i]).map(id))
+    }
+    // Not hollow: the servers did save.
+    expect(saved.flat().filter(Boolean).length).toBeGreaterThan(rounds.length)
   })
 
   test('a file of a newer version is not touched, and the store says unavailable', async () => {

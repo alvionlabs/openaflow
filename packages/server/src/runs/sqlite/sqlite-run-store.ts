@@ -10,6 +10,8 @@ import { MIGRATIONS } from './sqlite-schema.ts'
 const FILE = 'runs.db'
 /** How long a call waits for another server's write. The whole server waits with it. */
 const BUSY_MS = 1_000
+/** How long a start waits while another server replaces a damaged file. */
+const LOCK_MS = 3_000
 
 // SQLite's result codes, https://sqlite.org/rescode.html. The low byte of an extended code is the plain one.
 const SQLITE_ERROR = 1
@@ -190,11 +192,47 @@ function openWriter(sqlite: Sqlite, file: string): DatabaseSync {
 
 const isDamage = (err: unknown) => err instanceof DamagedFile || codeOf(err) === SQLITE_CORRUPT || codeOf(err) === SQLITE_NOTADB
 
-/** Moves a damaged file out of the way, and answers its new path. */
+/**
+ * Moves a damaged file out of the way, and answers its new path. Windows refuses while another program has the file open,
+ * such as a server that reads it for its Board, so it tries again for `BUSY_MS`.
+ */
 function keepAside(file: string): string {
   const kept = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`
-  renameSync(file, kept)
-  return kept
+  const end = Date.now() + BUSY_MS
+  for (;;) {
+    try {
+      renameSync(file, kept)
+      return kept
+    } catch (err) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes((err as NodeJS.ErrnoException).code ?? '') || Date.now() > end) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    }
+  }
+}
+
+/**
+ * Replaces a damaged file, one server at a time, and answers the open store, with the kept file's path when this server
+ * moved it. The file is checked again inside the lock: another server may have replaced it already, and moving that new
+ * file would lose its runs.
+ *
+ * The lock is SQLite's own, on an empty file beside the store. The system frees it when its process ends, also in a
+ * crash, so none is ever left behind. The empty file stays: deleting it would let two servers lock two different files.
+ */
+function replaceDamaged(sqlite: Sqlite, file: string): { db: DatabaseSync; kept?: string; reason?: string } {
+  const lock = new sqlite.DatabaseSync(`${file}.lock`)
+  try {
+    lock.exec(`PRAGMA busy_timeout = ${LOCK_MS}; PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE`)
+    try {
+      return { db: openWriter(sqlite, file) }
+    } catch (err) {
+      if (!isDamage(err)) throw err
+      const kept = keepAside(file)
+      return { db: openWriter(sqlite, file), kept, reason: reasonOf(err) }
+    }
+  } finally {
+    // Frees the lock.
+    lock.close()
+  }
 }
 
 export async function openSqliteRunStore(o: RunStoreOptions): Promise<RunStore> {
@@ -275,10 +313,12 @@ export async function openSqliteRunStore(o: RunStoreOptions): Promise<RunStore> 
         writer = openWriter(sqlite, file)
       } catch (err) {
         if (!isDamage(err)) throw err
-        const kept = keepAside(file)
-        replaced = { state: 'replaced', file: kept }
-        o.log(`openaflow: ${FILE} is damaged (${reasonOf(err)}); it is kept as ${kept}, and a new one was started`)
-        writer = openWriter(sqlite, file)
+        const { db, kept, reason } = replaceDamaged(sqlite, file)
+        writer = db
+        if (kept !== undefined) {
+          replaced = { state: 'replaced', file: kept }
+          o.log(`openaflow: ${FILE} is damaged (${reason}); it is kept as ${kept}, and a new one was started`)
+        }
       }
     } else read(readRuns, [])
   } catch (err) {
