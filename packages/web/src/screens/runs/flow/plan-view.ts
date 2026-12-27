@@ -1,14 +1,18 @@
 // The run flow (stages of step cards), its flow summary for a narrow main column, and the run header (title, meta
 // line, progress strip, `Wave N of M`), from the model's flow. Pure; RunFlow and RunHeader only render these.
 
-import { buildFlow, fixRunAgents, isPlanAgent, oneOffKind, rowSessions, runName, shownSession, SKILLS, type BoardRepo, type HostedSession, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+import { buildFlow, fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
 
 // The name lives in the model, so the desktop shell's toasts name a run as the page does.
-export { runName }
+export { runName, sessionName }
 
 export type Segment = 'done' | 'current' | 'rest'
-/** `meta`: `<repo> · <Plan|Fix> · started <when>`, unknown parts left out; a repo's own page, whose title is the repo, names its session. */
-export type RunHeader = { title: string; meta: string; segments: Segment[]; wave?: string }
+/**
+ * `meta`: `<repo> · <Plan|Task|Fix> · started <when>`, unknown parts left out; a repo's own page, whose title is the repo,
+ * names its session. `quiet`: the title is the user's own text, until Claude's title or a rename takes its place.
+ * `rename`: on each saved run, what the rename needs; `name` is the title that shows.
+ */
+export type RunHeader = { title: string; quiet?: true; meta: string; segments: Segment[]; wave?: string; rename?: { repoId: string; id: string; name: string } }
 
 /** The SVG mark of each state (RunFlow.tsx maps each to a Lucide icon). */
 export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle'
@@ -112,9 +116,12 @@ export function runHeader(run: RunSummary | undefined, repo: BoardRepo | undefin
   if (!run || !repo || run.repoId !== repo.id) return undefined
   // A fix run's claim name and a repo row name no plan, so they have no flow and no strip.
   const flow = run.fix === undefined && run.plan !== undefined ? buildFlow(repo, run.plan, now) : undefined
-  const header: RunHeader = { title: runName(run, repo), meta: runMeta(run, repo, now, transcriptDays), segments: flow ? segments(flow.flatMap((s) => s.steps)) : [] }
+  const title = runName(run, repo)
+  const header: RunHeader = { title, meta: runMeta(run, repo, now, transcriptDays), segments: flow ? segments(flow.flatMap((s) => s.steps)) : [] }
   const wave = run.fix === undefined && run.plan !== undefined ? waveText(run, repo) : undefined
   if (wave !== undefined) header.wave = wave
+  if (run.name && run.nameFrom === 'text') header.quiet = true
+  if (run.id !== undefined) header.rename = { repoId: run.repoId, id: run.id, name: title }
   return header
 }
 
@@ -124,22 +131,27 @@ export const runTag = (run: Pick<RunSummary, 'plan' | 'fix'>): OneOffKind | unde
 
 const TAG_WORD: Record<OneOffKind, string> = { task: 'Task', fix: 'Fix' }
 
-/** The name of a session that joins no run, by the kind of work it started with: `Just talk`, or `Plan session`. */
-export function sessionName(session: Pick<HostedSession, 'skill'>): string {
-  const label = SKILLS.find((s) => s.id === session.skill)?.label
-  return session.skill === 'plain' || label === undefined ? (label ?? 'Session') : `${label} session`
-}
-
-/** `<repo> · <Plan|Task|Fix> · started <when>`; a part that isn't known is left out. */
+/**
+ * `<repo> · <Plan|Task|Fix> · started <when>`; a part that isn't known is left out. A plan with another name adds its own
+ * title after `Plan`. A run with no plan yet has its kind of work there, unless that is its name.
+ */
 function runMeta(run: RunSummary, repo: BoardRepo, now: number, transcriptDays: number): string {
-  if (run.plan === undefined) {
+  if (isRepoRow(run)) {
     // Beside the sidebar's own name for the session, so the two agree.
     const session = shownSession(rowSessions(repo, undefined, now))
     return session ? sessionName(session) : ''
   }
   const started = startedText(run, repo, now, transcriptDays)
+  return [run.repo, ...kindParts(run, repo), started === undefined ? undefined : `started ${started}`].filter((x) => x !== undefined).join(' · ')
+}
+
+function kindParts(run: RunSummary, repo: BoardRepo): string[] {
+  const { name, ...unnamed } = run
+  const own = runName(unnamed, repo)
+  if (run.plan === undefined) return name && name !== own ? [own] : []
   const tag = runTag(run)
-  return [run.repo, tag === undefined ? 'Plan' : TAG_WORD[tag], started === undefined ? undefined : `started ${started}`].filter((x) => x !== undefined).join(' · ')
+  if (tag !== undefined) return [TAG_WORD[tag]]
+  return name && name !== own ? ['Plan', own] : ['Plan']
 }
 
 const MIN = 60_000
@@ -153,26 +165,30 @@ const DAY = 24 * HOUR
 const EDGE = DAY
 
 /**
- * When the run started, as words. A fix run: its earliest agent (engineers and reviewers), else nothing.
+ * When the run started, as words: the earlier of its saved start and what the board knows. A run with no plan yet has only the
+ * first. A fix run: its earliest agent (engineers and reviewers), else nothing.
  * A plan: the earliest of these candidates: the autopilot stamp (if any) and every read agent's start;
  * with no stamp and no agent clearly inside the window (none at all, or the earliest near or past its
  * edge, so older agents may be unread), the `Generated:` day too. A time more than a day inside the
  * transcript window reads `N ago`; any other reads as a date (a time's local day, the `Generated:` day as written).
  */
 function startedText(run: RunSummary, repo: BoardRepo, now: number, transcriptDays: number): string | undefined {
-  if (run.fix !== undefined) {
-    const at = earliest(fixRunAgents(repo, run.plan!))
+  const savedAt = savedRun(repo, run)?.startedAt
+  if (run.fix !== undefined || run.plan === undefined) {
+    const at = earliest([...(run.plan === undefined ? [] : fixRunAgents(repo, run.plan)), { startedAt: savedAt }])
     return at === undefined ? undefined : startedAgo(at, now)
   }
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
   if (!plan) return undefined
   const inside = (at: number) => now - at < transcriptDays * DAY - EDGE
   const agent = earliest(repo.agents.filter((a) => isPlanAgent(a, plan)))
-  const times = [plan.autopilotStartedAt, agent].filter((x) => x !== undefined)
+  const times = [plan.autopilotStartedAt, agent, savedAt].filter((x) => x !== undefined)
   const time = times.length > 0 ? Math.min(...times) : undefined
   const generated = plan.autopilotStartedAt === undefined && (agent === undefined || !inside(agent)) ? plan.generated : undefined
   const day = generated === undefined ? undefined : localDay(generated)
-  if (generated !== undefined && day !== undefined && (time === undefined || day <= time)) return dayText(generated, now)
+  // On the plan's own day, the saved time says more than the day does.
+  const isSavedDay = savedAt !== undefined && day !== undefined && new Date(savedAt).setHours(0, 0, 0, 0) <= day
+  if (generated !== undefined && day !== undefined && !isSavedDay && (time === undefined || day <= time)) return dayText(generated, now)
   if (time === undefined) return undefined
   return inside(time) ? startedAgo(time, now) : dateText(time, now)
 }

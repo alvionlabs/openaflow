@@ -3,10 +3,11 @@
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { BoardRepo, HostedSession } from './board.ts'
+import type { BoardRepo, HostedSession, SavedRun } from './board.ts'
 import { isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
+import type { RunState, RunSummary } from './runs.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
@@ -61,9 +62,39 @@ export function joinedRun(repo: BoardRepo, session: HostedSession, now: number):
   return best?.run
 }
 
-/** The hosted sessions on one row, oldest first: a run's (`run` its plan slug or claim name), or the repo row's (`undefined`). */
+/** The saved run of a row, and `undefined` for the repo's own page or a run that isn't saved. */
+export const savedRun = (repo: Pick<BoardRepo, 'saved'>, run: Pick<RunSummary, 'id'>): SavedRun | undefined =>
+  run.id === undefined ? undefined : repo.saved?.find((r) => r.id === run.id)
+
+/** The saved run with no plan yet that has the session. Of several, the newest one, so the session counts for one run. */
+const planlessRun = (repo: BoardRepo, s: HostedSession): SavedRun | undefined => repo.saved?.findLast((r) => r.ref === undefined && r.sessions.includes(s.marker))
+
+/**
+ * The hosted sessions on one row, oldest first: a run's (`run` its plan slug or claim name), or the repo row's
+ * (`undefined`), which leaves out those of a saved run with no plan yet. `runSessions` reads any row.
+ */
 export function rowSessions(repo: BoardRepo, run: string | undefined, now: number): HostedSession[] {
-  return (repo.hosted ?? []).filter((s) => joinedRun(repo, s, now) === run)
+  return (repo.hosted ?? []).filter((s) => joinedRun(repo, s, now) === run && (run !== undefined || planlessRun(repo, s) === undefined))
+}
+
+/**
+ * The sessions of any row, oldest first: a run with a plan, a saved run with no plan yet, or the repo's own page. A session
+ * is on one row only: the listed run it touched last, else its run with no plan yet, else the repo's page.
+ */
+export function runSessions(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'>, now: number): HostedSession[] {
+  if (run.plan !== undefined || run.id === undefined) return rowSessions(repo, run.plan, now)
+  return (repo.hosted ?? []).filter((s) => planlessRun(repo, s)?.id === run.id && joinedRun(repo, s, now) === undefined)
+}
+
+/**
+ * The session that the row's Terminal tab shows: its own (`runSessions`), else one that it shares with another run. A shared
+ * one never counts for the row's state. `asked`: as in `shownSession`; it can name a shared one too.
+ */
+export function terminalSession(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'>, now: number, asked?: string): HostedSession | undefined {
+  const own = runSessions(repo, run, now)
+  const markers = savedRun(repo, run)?.sessions ?? []
+  const shared = (repo.hosted ?? []).filter((s) => markers.includes(s.marker) && !own.includes(s))
+  return shared.find((s) => s.marker === asked) ?? shownSession(own, asked) ?? shownSession(shared)
 }
 
 const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'
@@ -108,6 +139,11 @@ export function sessionWord(s: HostedSession, now: number): string {
 const DOTS: Record<SessionView, SessionDot> = { starting: 'run', live: 'run', waiting: 'you', ended: 'idle', stopped: 'idle' }
 
 export const sessionDot = (view: SessionView): SessionDot => DOTS[view]
+
+const STATES: Record<SessionDot, RunState> = { run: 'running', you: 'needs-you', idle: 'idle' }
+
+/** The state that a session alone gives its row: a run with no plan yet, or the repo's own page. */
+export const sessionState = (s: HostedSession, now: number): RunState => STATES[sessionDot(sessionView(s, now))]
 
 /** The session's name in the quit dialog: `<repo name> · <joined run>`, or `<repo name> · no plan yet` on the repo row. */
 export const sessionLabel = (repo: BoardRepo, session: HostedSession, now: number): string =>

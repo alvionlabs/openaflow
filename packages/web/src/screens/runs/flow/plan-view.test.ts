@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFlow, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type Claim, type PrStatus, type RunSummary, type Stage, type Step } from '@openaflow/model'
+import { buildFlow, buildPipeline, buildRepoModel, listRuns, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type SavedRun, type RunSummary, type Stage, type Step } from '@openaflow/model'
 import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { flowEdges, flowStages, flowSummary, runHeader, startedAgo } from './plan-view.ts'
 
@@ -300,6 +300,42 @@ describe('plan view', () => {
     expect(runHeader(task, chess(() => {}, { claims: [claim], agents: [engineer] }), NOW)?.meta).toBe('chess-web · Task · started 5 min ago')
     const pr: PrStatus = { number: 58, state: 'open', checks: 'none', checkedAt: NOW, branch: name, title: 'feat(model): read task runs' }
     expect(runHeader(task, chess(() => {}, { claims: [claim], prs: [pr] }), NOW)?.title).toBe('read task runs')
+  })
+
+  it('the header of a saved run', () => {
+    const H = 3_600_000
+    const read = (over: Partial<SavedRun>, extra: Partial<BoardRepo> = {}) => {
+      const repo = chess(() => {}, { saved: [{ id: 'a', kind: 'work', startedAt: NOW - H, sessions: [], ref: 'sparring-ladder', ...over }], ...extra })
+      return runHeader(listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.id === 'a'), repo, NOW)
+    }
+    const title = 'Sparring ladder to Liem'
+    const rename = (name: string) => ({ repoId: 'chess', id: 'a', name })
+    // No name, or the plan's own: the small line has nothing to add. The stamp, 2 days ago, is before the saved start.
+    for (const over of [{}, { name: title, nameFrom: 'claude' as const }]) {
+      expect(read(over)).toMatchObject({ title, meta: 'chess-web · Plan · started 2 days ago', rename: rename(title) })
+    }
+    // Another name: the plan's title is on the small line. Only the user's text is a name that will change.
+    for (const nameFrom of ['text', 'claude', 'user'] as const) {
+      const header = read({ name: 'Ladder', nameFrom })
+      expect(header).toMatchObject({ title: 'Ladder', meta: `chess-web · Plan · ${title} · started 2 days ago`, rename: rename('Ladder') })
+      expect(header?.quiet, nameFrom).toBe(nameFrom === 'text' ? true : undefined)
+    }
+    // The saved start is the earlier one.
+    expect(read({ startedAt: NOW - 75 * H })?.meta).toBe('chess-web · Plan · started 3 days ago')
+    // A plan written today, with no agent yet: its saved time says more than its day.
+    const today = (files: Record<string, string>) => {
+      for (const doc of [PLAN, LADDER]) files[doc] = files[doc]!.replace(/^<!-- autopilot-run.*-->\r?\n/m, '').replace(/Generated: \d{4}-\d{2}-\d{2}/, 'Generated: 2026-10-20')
+    }
+    const model = chess(today).model
+    expect(read({ startedAt: NOW - 60_000 }, { model })?.meta).toBe('chess-web · Plan · started 1 min ago')
+
+    // A one-off run, and a run with no plan yet: its name, its kind of work, and its start.
+    const claims = [{ portBase: 3100, repoPath: '/c', plan: 'task-scroll' }]
+    expect(read({ ref: 'task-scroll', name: 'Scroll', nameFrom: 'user' }, { claims })).toMatchObject({ title: 'Scroll', meta: 'chess-web · Task · started 1 h ago' })
+    const session: HostedSession = { marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - H, state: 'live', hooked: true, prompted: true }
+    const talk = { ref: undefined, sessions: ['m'] }
+    expect(read(talk, { hosted: [session] })).toEqual({ title: 'Plan session', meta: 'chess-web · started 1 h ago', segments: [], rename: rename('Plan session') })
+    expect(read({ ...talk, name: 'why', nameFrom: 'text' }, { hosted: [session] })).toEqual({ title: 'why', quiet: true, meta: 'chess-web · Plan session · started 1 h ago', segments: [], rename: rename('why') })
   })
 
   it('run header for a repo row, a plan the repo lacks, and no run', () => {

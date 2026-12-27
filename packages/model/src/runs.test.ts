@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import * as model from './index.ts'
-import type { AgentRun, Board, BoardRepo, HostedSession, PrStatus } from './board.ts'
+import type { AgentRun, Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { rowSessions } from './hosted.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
-import { activeRuns, listRuns, runActivity, type RunSummary } from './runs.ts'
+import { activeRuns, listRows, listRuns, runActivity, type RunSummary } from './runs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -582,5 +582,52 @@ describe('hosted sessions on the runs list', () => {
     // No agent yet: the session that named it is on its row, so the repo row is gone.
     expect(runsOf(named('alpha')).map((run) => [run.plan, run.state])).toEqual([['alpha', 'idle']])
     expect(runsOf(named('other')).map((run) => run.plan)).toEqual([undefined])
+  })
+
+  it('saved runs in the list', () => {
+    const saved = (id: string, over: Partial<SavedRun> = {}): SavedRun => ({ id, kind: 'work', startedAt: NOW - 5 * MIN, sessions: [], ...over })
+    const read = (r: BoardRepo) => runsOf(r).map((run) => [run.id, run.plan, run.state])
+    const own = hosted({ marker: 'm-own', plans: [{ slug: 'alpha', at: 1 }] })
+    const talk = hosted({ marker: 'm-talk', turn: { state: 'asks', at: NOW - MIN } })
+    const loose = hosted({ marker: 'm-loose', state: 'ended' })
+    const plain = repo('r', planFiles(), { hosted: [own, talk, loose] })
+    const plan = saved('id-plan', { ref: 'alpha', name: 'My plan', nameFrom: 'user', was: ['id-old'], sessions: ['m-own'] })
+    const talkRun = saved('id-talk', { kind: 'talk', name: 'why is it slow', nameFrom: 'text', sessions: ['m-talk'] })
+
+    // Nothing saved: today's list, with none of the new fields.
+    expect(runsOf({ ...plain, saved: [] })).toStrictEqual(runsOf(plain))
+    expect(runsOf(plain).map((run) => run.plan)).toEqual([undefined, 'alpha'])
+
+    // The run with a plan is today's row and its saved fields, once, also when two records name the plan.
+    const both = { ...plain, saved: [plan, talkRun, saved('id-twin', { ref: 'alpha' })] }
+    const today = runsOf(plain).find((run) => run.plan === 'alpha')
+    expect(runsOf(both).filter((run) => run.plan === 'alpha')).toStrictEqual([{ ...today, id: 'id-plan', name: 'My plan', nameFrom: 'user', was: ['id-old'] }])
+    // The one with no plan is a row of its own, by its session's state. The repo's page keeps the session of no run.
+    expect(runsOf(both).filter((run) => run.id === 'id-talk')).toStrictEqual([
+      { repoId: 'id-r', repo: 'r', id: 'id-talk', name: 'why is it slow', nameFrom: 'text', where: 'session · waiting for you', state: 'needs-you' },
+    ])
+    expect(runsOf(both).filter((run) => run.plan === undefined && run.id === undefined)).toEqual([rowOf('idle', 'session ended')])
+    // The repo's page is there once, also when no session is left for it.
+    const onlyTalk = repo('r', { 'pod-docs/README.md': README }, { hosted: [talk], saved: [talkRun] })
+    expect(read(onlyTalk)).toEqual([['id-talk', undefined, 'needs-you']])
+    expect(listRows(board(onlyTalk), NOW).map((run) => [run.id, run.where])).toEqual([['id-talk', 'session · waiting for you'], [undefined, 'no active plan']])
+
+    // Its session was dismissed: the run goes. A repo whose docs can't be read still shows it, beside its own row.
+    expect(read({ ...onlyTalk, hosted: [] })).toEqual([[undefined, undefined, 'idle']])
+    for (const bad of [repo('r', { 'pod-docs/README.md': 'pod docs: 1\n' }), repo('r', {}, { error: 'folder not found' })]) {
+      expect(read({ ...bad, hosted: [talk], saved: [talkRun] }).sort()).toEqual([['id-talk', undefined, 'needs-you'], [undefined, undefined, bad.error ? 'error' : 'unsupported']].sort())
+    }
+
+    // Today's rules no longer list its plan: it doesn't show, and its open session is on the repo's page.
+    const over = repo('r', { 'pod-docs/README.md': README }, { hosted: [own], saved: [plan] })
+    expect(runsOf(over)).toStrictEqual([rowOf('running', 'session · no plan yet')])
+
+    // A run with no plan sorts by its start, among the others.
+    const starts = repo('r', planFiles(), {
+      hosted: [own, hosted({ marker: 'm-1' }), hosted({ marker: 'm-2' })],
+      agents: [agent({ sprint: 'one', lastAt: NOW - 20 * MIN })],
+      saved: [saved('older', { startedAt: NOW - 30 * MIN, sessions: ['m-1'] }), saved('newer', { startedAt: NOW - 10 * MIN, sessions: ['m-2'] })],
+    })
+    expect(runsOf(starts).map((run) => run.id ?? run.plan)).toEqual(['newer', 'alpha', 'older'])
   })
 })
