@@ -94,7 +94,7 @@ export function repoGroups(repos: readonly BoardRepo[], rows: readonly RunSummar
       ...(hint === undefined ? {} : { hint }),
       runs,
       ...(trouble === undefined ? {} : { trouble }),
-      notes: waitingEntries(repo, row).length,
+      notes: waitingEntries(repo, row, now).length,
       needsYou: runs.some((r) => r.sign === 'needs-you' || r.sign === 'blocked'),
     }
   })

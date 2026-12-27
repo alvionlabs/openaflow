@@ -87,7 +87,7 @@ describe('next step items', () => {
     expect(nextStepItems(rowOf(stopped, TASK), stopped, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked', detail: BLOCKED_DETAIL, entry: { line: taskStop } })
     expect(rowOf(stopped, PLAN).state).not.toBe('blocked')
     // The one-off run left the list: its note stays readable, on the repo's page.
-    expect(waitingEntries({ ...repo, claims: [] }, rowOf({ ...repo, claims: [] }, undefined)).map((e) => e.line)).toContain(taskNote)
+    expect(waitingEntries({ ...repo, claims: [] }, rowOf({ ...repo, claims: [] }, undefined), NOW).map((e) => e.line)).toContain(taskNote)
   })
 
   it("the page of a repo with runs offers more work, and doesn't say that it has no plan", () => {
@@ -126,11 +126,11 @@ describe('next step items', () => {
   it('entry rows map the waiting entries one to one', () => {
     const repo = chess([onlyQueue(PICK, NOTE)])
     const run = runOf(repo, PLAN)
-    const rows = entryRows(repo, run)
-    expect(rows.map((r) => r.line)).toEqual(waitingEntries(repo, run).map((e) => e.line))
+    const rows = entryRows(repo, run, NOW)
+    expect(rows.map((r) => r.line)).toEqual(waitingEntries(repo, run, NOW).map((e) => e.line))
     expect(rows.map((r) => r.key)).toEqual(rows.map((r, i) => `${i}:${r.line}`))
     expect(rows.find((r) => r.line === PICK)).toMatchObject({ kind: 'decision', text: 'pick the step size.' })
-    expect(entryRows(undefined, run)).toEqual([])
+    expect(entryRows(undefined, run, NOW)).toEqual([])
   })
 })
 

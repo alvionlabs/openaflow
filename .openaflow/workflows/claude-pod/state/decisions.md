@@ -1045,7 +1045,7 @@ Context: the two open questions of [nightly-app](ideas/nightly-app.md).
 Decision:
 - **Port claims:** Dev reads its own folder, `<temp>/pod-ports-dev`. Nightly and the release read the shared one, `<temp>/pod-ports`. Why: a claim in the shared folder puts its repo on the board, and **Forget this run** can remove the claim. Not chosen: the shared folder for Dev, because a test could then remove the claim of a real run.
 - **API port:** one default for each version: 47800 for the release, 47801 for Nightly, and 47802 for Dev. Why: the page keeps its theme, tab, and sidebar width by address, so a version on another's port loses them. A busy default still falls back to a free port. `OPENAFLOW_API_PORT` still wins and has no fallback. Not chosen: one port for all three.
-Consequences: pod always writes its claims to the shared folder, so a run that starts inside Dev shows without its claim. The human accepts this.
+Consequences: pod always writes its claims to the shared folder, so a run that starts inside Dev shows without its claim. The human accepts this. Such a run [stays until its cleanup](#2026-12-26--an-app-run-shows-until-its-pr-merged-and-pod-cleaned-up-also-with-no-port-claim-human).
 
 ## 2026-12-26 — Nightly and Dev have their own brand icons (human)
 Context: the three versions can be open at once, so people must tell them apart in the taskbar and the tray.
@@ -1074,15 +1074,24 @@ Context: plan [run-from-board](plans/run-from-board.md) left these open. Each on
 - **Typing:** your keys wait up to 3 s while the app types. In doubt, text counts as half typed and nothing is sent. A sent prompt explains an Enter only up to 15 s before it, or in the turn it waited for.
 - **After the update:** Auto-continue stays on, but an old send that had failed isn't sent again.
 
-## 2026-12-26 — A press waits for 60 s of quiet after a stop (agent default — override anytime)
-Context: the card shows its button as soon as Claude stops, but the send check also waits until the transcripts have been quiet for 60 s. In the real run, a press right after Esc was refused with "Claude may still be working".
-Decision: the wait stays, as a second check beside `Stop`.
-Options: skip the wait for a press when `Stop` lists nothing (a press then works at once); keep the button off until the 60 s are over.
+## 2026-12-26 — A press doesn't wait for 60 s of quiet when nothing can still run (human)
+Context: the card shows its button as soon as Claude stops, but the send check also waited until the transcripts were quiet for 60 s. In the real run, a press right after Esc was refused with "Claude may still be working". This replaces the agent default "A press waits for 60 s of quiet after a stop".
+Decision: a press skips that wait in two cases. (1) The session's last `Stop` lists no background work and no wake-up. (2) After Esc or an API error, which give no list, no agent of the session may still be at work. Every other check stays, and Auto-continue keeps the 60 s.
+The end of a subagent after the turn counts as a `Stop` when its own lists are empty, because Claude Code runs short agents of its own then.
+In doubt, the 60 s stay: a `Stop` line that was cut or has no lists, any other line after the turn's end, an agent whose transcript has no end and that wrote in the last hour, or an agent that started in the last minute (agent default for these limits).
+Options not chosen: keep the wait (the old value); keep the button off until the 60 s are over.
 
-## 2026-12-26 — A finished plan shows only while pod's port claim is there (agent default — override anytime)
-Context: pod archives a plan before its final merge, and then only pod's port claim keeps its run on the board. The OS can delete that file. OpenAFlow Dev reads `pod-ports-dev`, where pod never writes, so there the run always leaves before its final merge.
-Decision: unchanged for now.
-Options: also show an archived plan while its final PR is open and an app session named it.
+## 2026-12-26 — An app run shows until its PR merged and pod cleaned up, also with no port claim (human)
+Context: pod archives a plan before its final merge, and then only pod's port claim kept its run on the board. A task run always needed the claim. The OS can delete that file, and OpenAFlow Dev reads `pod-ports-dev`, where pod never writes. This replaces the agent default "A finished plan shows only while pod's port claim is there".
+Decision: when an app session named the plan or holds one of the run's agents, a finished plan and a task run stay until the PR merged and pod cleaned up. A run from another terminal never shows. While a claim is there, its rule doesn't change.
+How the board sees it (agent default — override anytime):
+- **Cleaned up:** the run's local branch is gone. pod deletes it after the merge. The board reads git's files and never writes there.
+- **When the branch stays,** because the cleanup failed: the run leaves once you told pod `continue` after the merge and that turn ended.
+- **At the latest,** a run whose PR isn't known to be open leaves 7 days after its last activity. So a gh that gives no answer never keeps a run for ever.
+- **A closed plan-complete entry** ends nothing: the final PR says when the plan is over.
+- **An open PR** keeps its run, however old it is. A PR closed without a merge keeps it for those 7 days.
+Consequences: **Forget this run** shows only when the run would really leave, so not while its PR is open or its cleanup is still to come. Dismiss the session to take such a run off. This narrows [the 2026-11-13 decision](#2026-11-13--forget-on-a-run-whose-pr-waits-on-your-merge-agent-default--override-anytime).
+Options not chosen: only a time limit (a cleaned-up run would stay for days); only the session's turn after the merge (that turn can be about something else).
 
 ## 2026-12-26 — This repo's pod-docs/ move to .openaflow/ (human)
 Context: OpenAFlow runs its bundled pod, and that pod reads and writes only `.openaflow/`. This repo still had `pod-docs/`. The human: "From now on we just use the .openaflow and we don't have to worry about pod-docs anymore."

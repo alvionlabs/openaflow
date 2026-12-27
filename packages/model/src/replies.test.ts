@@ -126,9 +126,10 @@ describe('runReplies', () => {
     expect(replies(closing({ ...old, prs: [gh(12, 'merged')] }, archived))).toEqual([
       { reply: 'continue', signal: 'final-merged', why: 'PR #12 merged: pod cleans up.', pr: 12, key: 'final-merged:12' },
     ])
-    // Once pod resolves the entry, nothing; with no claim, nothing either.
+    // Once pod resolves the entry, nothing; with no claim, continue until pod cleaned up.
     expect(replies(closing({ ...old, prs: [gh(12, 'merged')] }, { ...archived, queue: [handBack(12, false)] }))).toEqual([])
-    expect(replies(repo(files(archived), { ...old, prs: [gh(12, 'merged')] }))).toEqual([])
+    expect(replies(repo(files(archived), { ...old, prs: [gh(12, 'merged')], branches: ['alpha'] })).map((x) => x.key)).toEqual(['final-merged:12'])
+    expect(replies(repo(files(archived), { ...old, prs: [gh(12, 'merged')], branches: [] }))).toEqual([])
     // A hand-back beside a handed-back wave: the hand-back wins.
     expect(replies(pushed({}, PUSHED, [handBack(12)])).map((x) => x.signal)).toEqual(['final-waiting', 'final-waiting'])
   })
@@ -193,8 +194,8 @@ describe('runReplies', () => {
     expect(replies(repo(files(DONE), { agents: [running({ type: 'pod:reviewer', plan: 'alpha' })] }))).toEqual([])
     // An agent of another plan doesn't hold it.
     expect(replies(pushed({ agents: [running({ type: 'pod:reviewer', plan: 'beta' })] }))).toEqual([merge(7)])
-    // Unlisted: archived with no claim, an error, unsupported docs, or no such run.
-    expect(replies(repo(files({ ...DONE, status: 'archived' })))).toEqual([])
+    // Unlisted: archived and cleaned up, an error, unsupported docs, or no such run.
+    expect(replies(repo(files({ ...DONE, status: 'archived' }), { branches: [] }))).toEqual([])
     expect(replies(pushed({ error: 'folder not found' }))).toEqual([])
     expect(replies(repo({ 'pod-docs/README.md': 'pod docs: 1\n', 'pod-docs/plans/alpha.md': planDoc('alpha', [['one', 'planned']]) }))).toEqual([])
     expect(replies(pushed(), 'beta')).toEqual([])

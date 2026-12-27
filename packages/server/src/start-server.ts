@@ -30,6 +30,7 @@ import { addRepo, removeRepo } from './repos/repos-config.ts'
 import { createResumeRoutes } from './http/routes/resume-routes.ts'
 import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
 import { createIdleCheck } from './sessions/session-activity.ts'
+import { createRestCheck } from './sessions/session-rest.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
 import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
 import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
@@ -173,11 +174,11 @@ export async function startServer(
   })
   const watcher = createBoardWatcher({ service, ...settings, poll: env.OPENAFLOW_POLL === '1' })
 
-  const idle = createIdleCheck({ claudeDir: settings.claudeDir, now: Date.now })
+  const activity = { claudeDir: settings.claudeDir, now: Date.now }
   const boardNow = { board: () => watcher.board(), rebuild: () => watcher.rebuild() }
   sessions.onChange(() => void watcher.rebuild())
   // The send route and the automatic check share the one send path. Only a terminal channel can type.
-  const sendPath = terminals ? createSendPath({ ...boardNow, terminals, sessions: sessions.list, hooks: hosted.hooks, idle, now: Date.now, log, store }) : undefined
+  const sendPath = terminals ? createSendPath({ ...boardNow, terminals, sessions: sessions.list, hooks: hosted.hooks, idle: createIdleCheck(activity), rested: createRestCheck(activity), now: Date.now, log, store }) : undefined
   const owner = createOwnerFile({ dir: configDir })
   const auto = createAutoContinue({ ...boardNow, subscribe: (fn) => watcher.subscribe(fn), send: sendPath, owner: owner.check })
 

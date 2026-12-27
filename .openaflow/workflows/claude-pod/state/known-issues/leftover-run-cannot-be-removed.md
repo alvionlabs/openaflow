@@ -16,6 +16,8 @@ Status: fixed · found 2026-11-05 · PR #88 · fixed in plan ui-rework (slice K1
 
 **Fix:** the run header's ⋯ menu has `Forget this run` when the board lists the run only through its one claim and the run isn't running (`forgetCheck`). It asks in the shared confirm dialog, which shows the worktree path and the port base. Forget deletes that one claim file (`POST /api/actions/forget-run`) and logs a `forget-run` line. The worktree and the branch stay.
 
+**Since 2026-12-26:** a run of an app session also shows with no claim until pod deletes its branch, for 7 days at most. Until then Forget isn't offered, because the run would still show. Dismiss the session to take it off now.
+
 **Workaround (before the fix):** press Continue if the session can still run. Otherwise delete `<os temp>\pod-ports\<port base>` by hand; the run's ⋯ menu shows the port base.
 
 **Evidence:** driven by the PR #88 reviewer. One real leftover existed on the human's machine and was removed by hand.

@@ -47,7 +47,7 @@ export function nextSteps(run: RunSummary | undefined, repo: BoardRepo | undefin
   const steps = nextStepItems(run, repo, now, toggle)
   if (!steps) return undefined
   // waitingRows maps the model's entry rows one to one, with the same keys.
-  const rows = new Map(waitingRows(repo, run).map((r) => [r.key, r]))
+  const rows = new Map(waitingRows(repo, run, now).map((r) => [r.key, r]))
   const dress = ({ entry, ...item }: NextStepItem): NextItem => {
     const row = entry && rows.get(entry.key)
     if (!row) return item

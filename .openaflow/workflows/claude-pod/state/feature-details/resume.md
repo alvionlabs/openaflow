@@ -23,7 +23,11 @@ sequenceDiagram
 ```
 
 - **Which word** (`runStep` in `packages/model/src/send.ts`): none while any session of the run works or asks. The target is the session that touched the run last. A merged PR gives `continue`; a PR to merge or an unanswered `BLOCKED` gives nothing; an API error or interrupt gives `continue`; autopilot at its limit, or an empty conversation, gives `/pod:autopilot <plan>`.
-- **Gate**, first failure is the reason: `unavailable`, `closed`, `asks`, `busy` (turn not stopped, or transcripts written in the last 60 s), `changed` (the run is at another stop), `draft` (text may be in the input box), `typing` (Auto-continue only: a key in the last 30 s).
+- **Gate**, first failure is the reason: `unavailable`, `closed`, `asks`, `busy` (turn not stopped, or transcripts written in the last 60 s; a press skips the 60 s when nothing can still run), `changed` (the run is at another stop), `draft` (text may be in the input box), `typing` (Auto-continue only: a key in the last 30 s).
+- **A press with no 60 s wait** (`rests` in `hook-state.ts`, `session-rest.ts`): the newest line of each prompted session of the terminal must be one of these. Auto-continue always waits.
+  - A `Stop` whose `background_tasks` and `session_crons` are both there and empty.
+  - After the end of the turn, a `SubagentStop` with the same empty lists. Claude Code runs short agents of its own after a turn, and an Esc stops the ones that Claude waited for. With work in its lists, or with no lists, the 60 s stay.
+  - An `Interrupt` or a `StopFailure`, when no agent may be at work: the last `Stop` before it left nothing, no agent started in the last minute, and each transcript under `subagents/`, of any agent type, ended or is an hour old.
 - **Outcomes:** `sent`; `blocked` (nothing typed); `left` (the word is in the box, no Enter); `differs` (Claude got another text); `unconfirmed` (no prompt line in 15 s). The last three are **trouble**: Auto-continue turns off for the run, the card and a toast say so, and nothing more goes to that session until its next prompt.
 - **Auto-continue** (`autoDue`): only `continue` for a reply pod waits for, after a turn that ended by itself, once per stop key. Never after an error, interrupt, Resume, or `/clear`; never `go`; never restarts autopilot; a one-off run's merge only within 30 minutes.
 - **Routes:** `POST /api/actions/send` (`repoId`, `run`, `word`, `key`) and `POST /api/actions/auto-continue`. The session comes from the Board, never from the request.
@@ -44,6 +48,7 @@ sequenceDiagram
 
 ## Watch out
 
+- An Esc also ends a subagent that Claude waited for, but its transcript has no end. Until its `SubagentStop` line comes with empty lists, it reads as one that may be at work, and the press waits for the 60 s.
 - Only `send-path.ts` may call the channel's `type` or `enter`. A test holds this. The host accepts only the three texts, and a window's port can't ask.
 - Two rare gaps: an Enter that picks from a menu (the `@` list) can leave text that goes out with the word; a dialog that opens in the last 300 ms may not be seen.
 - After an update, a run whose last old-version send failed keeps Auto-continue on, but that stop isn't sent again. Press **Continue**.
@@ -84,3 +89,4 @@ sequenceDiagram
 - 2026-11-27 · task pre-v010-fixes · fixed: a Continue or Go that fails as `workflow missing` shows "The app doesn't have this repo's workflow. Please reinstall it" in the Reply panel, the words New session and Resume use (shared from `workflow-missing.ts`); it showed the bare route word. Any other failed message still shows as it came.
 - 2026-12-21 · shadcn-look · the Auto-continue toggle button left the header's top row for a switch in the progress row (blue when on); the routes didn't change · [report](../reports/shadcn-look.html)
 - 2026-12-26 · run-from-board · Continue, Go, Resume autopilot, and Auto-continue type into the live session through one gated send path; `claude -p --resume` removed · [report](../reports/run-from-board.html)
+- 2026-12-26 · task-runs-without-claim · a press right after a stop goes out at once when nothing of the session can still run ([decision](../decisions.md#2026-12-26--a-press-doesnt-wait-for-60-s-of-quiet-when-nothing-can-still-run-human)).

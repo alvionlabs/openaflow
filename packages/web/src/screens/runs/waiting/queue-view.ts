@@ -24,10 +24,10 @@ const TYPE_CLS: Record<string, ChipClass> = { BLOCKED: 's-bad', PENDING: 's-you'
 
 const typeChip = (type: string): Chip => ({ cls: TYPE_CLS[type] ?? 's-idle', label: type || 'ENTRY' })
 
-export function waitingRows(repo: BoardRepo | undefined, selected: RunSummary | undefined): WaitingRow[] {
+export function waitingRows(repo: BoardRepo | undefined, selected: RunSummary | undefined, now: number): WaitingRow[] {
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
-  const entries = waitingEntries(repo, selected)
-  return entryRows(repo, selected).map(({ key, line, ...rest }, i) => ({ key, line, chip: typeChip(entries[i]!.type), ...rest }))
+  const entries = waitingEntries(repo, selected, now)
+  return entryRows(repo, selected, now).map(({ key, line, ...rest }, i) => ({ key, line, chip: typeChip(entries[i]!.type), ...rest }))
 }
 
 /**

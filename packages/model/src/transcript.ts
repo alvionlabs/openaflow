@@ -116,6 +116,9 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
   return run
 }
 
+/** Whether an agent of any type ended, by its transcript alone: its last turn handed back, or ended by itself. */
+export const hasTranscriptEnded = (jsonl: string): boolean => parseAgentTranscript({ id: '', session: '', meta: '{"agentType":"pod:any"}', jsonl })?.ended === true
+
 type Turn = { ended: boolean; startedAt?: number; endedAt?: number; lastAt?: number; tokens?: number }
 
 /** A user record that brings a prompt: text, and no tool result (a tool's answer is no prompt). */

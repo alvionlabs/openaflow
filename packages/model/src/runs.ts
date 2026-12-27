@@ -119,7 +119,7 @@ function where(repo: BoardRepo, plan: PlanModel, now: number): string {
   }
   if (!isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => roleOf(a, plan).kind === 'review' && isRunning(a, now))) return 'final review'
   if (pendingHandBack(repo, plan) !== undefined) return 'final PR'
-  // A listed archived plan is closing out: only a claim lists one, and the report comes before the final merge.
+  // A listed archived plan is closing out: the report comes before the final merge.
   if (plan.status === 'archived') return 'closing out'
   return 'all sprints done'
 }
@@ -148,8 +148,7 @@ export function runActivity(repo: BoardRepo, run: RunSummary): number | undefine
 const prTimes = (pr: PrStatus | undefined) => [pr?.openedAt, pr?.mergedAt]
 
 function oneOffTimes(repo: BoardRepo, name: string): (number | undefined)[] {
-  // fixRunAgents reads no clock: its time argument is unused.
-  return [...fixRunAgents(repo, name, 0).map((a) => a.lastAt), ...prTimes(fixPr(repo, name))]
+  return [...fixRunAgents(repo, name).map((a) => a.lastAt), ...prTimes(fixPr(repo, name))]
 }
 
 function planTimes(repo: BoardRepo, slug: string): (number | undefined)[] {

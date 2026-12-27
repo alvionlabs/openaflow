@@ -10,6 +10,7 @@ import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import { agentState, IDLE_GAP_MS, STALE_MS } from './transcript.ts'
+import { appSessionsOf, canStay, staysUnclaimed, type UnclaimedRun } from './unclaimed-runs.ts'
 
 /** `skipped`: the plan didn't take this step (no research, no UI); the flow shows it dim. */
 export type StepState = 'done' | 'live' | 'wait' | 'you' | 'blocked' | 'unknown' | 'skipped'
@@ -31,6 +32,14 @@ export const handBack = (plan: Pick<PlanModel, 'slug' | 'queue'>): PlanComplete 
 
 /** The plan's hand-back PR. */
 export const handBackPr = (plan: Pick<PlanModel, 'slug' | 'queue'>): number | undefined => handBack(plan)?.pr
+
+/** Archived, or every sprint is done. */
+export const isFinishedPlan = (plan: Pick<PlanModel, 'status' | 'sprints'>) =>
+  plan.status === 'archived' || (plan.sprints.length > 0 && plan.sprints.every((s) => s.status === 'done'))
+
+/** A finished plan's final PR by its resolved plan-complete entry, when none is pending: you, or pod, closed it. */
+const closedHandBackPr = (plan: PlanModel): number | undefined =>
+  isFinishedPlan(plan) && handBack(plan) === undefined ? plan.queue.map((e) => planComplete({ ...e, isPending: true })).findLast((c) => c?.slug === plan.slug)?.pr : undefined
 
 /** A hand-back still waiting on you: there is one, and `prs` doesn't say its PR merged. */
 export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'slug' | 'queue'>): number | undefined {
@@ -211,18 +220,15 @@ export const appSessionIds = (repo: Pick<BoardRepo, 'hosted'>): Set<string> =>
   new Set((repo.hosted ?? []).flatMap((s) => s.sessions).filter((id) => id !== ''))
 
 /** An app session, in any state, named `run` or holds the session of one of its agents (`isOwn`). The whole rule is `isAppRun`. */
-export function hasAppSession(repo: Pick<BoardRepo, 'hosted' | 'agents'>, run: string, isOwn: (a: AgentRun) => boolean): boolean {
-  if ((repo.hosted ?? []).some((s) => s.plans?.some((p) => p.slug === run))) return true
-  const ids = appSessionIds(repo)
-  return repo.agents.some((a) => ids.has(a.session) && isOwn(a))
-}
+export const hasAppSession = (repo: Pick<BoardRepo, 'hosted' | 'agents'>, run: string, isOwn: (a: AgentRun) => boolean): boolean =>
+  appSessionsOf(repo, run, isOwn).length > 0
 
 /** The plan is a run of a session started in OpenAFlow. */
 export const isAppPlan = (repo: Pick<BoardRepo, 'hosted' | 'agents'>, plan: PlanModel): boolean =>
   hasAppSession(repo, plan.slug, (a) => isPlanAgent(a, plan))
 
 /** A port claim names the plan. pod deletes it only on resume after the merge, so it can outlive the run. */
-const isClaimed = (repo: BoardRepo, plan: PlanModel) => repo.claims.some((c) => c.plan === plan.slug)
+export const isClaimed = (repo: Pick<BoardRepo, 'claims'>, plan: Pick<PlanModel, 'slug'>) => repo.claims.some((c) => c.plan === plan.slug)
 
 /**
  * One of the plan's agents wrote within the last STALE_MS, ended or not. It bridges the gaps between
@@ -232,28 +238,64 @@ const planAgentRecent = (repo: BoardRepo, plan: PlanModel, now: number) =>
   repo.agents.some((a) => isPlanAgent(a, plan) && a.lastAt !== undefined && now - a.lastAt < STALE_MS)
 
 /**
+ * A finished plan is closing out (pod archives the plan before the final merge) while its hand-back entry is pending
+ * (merged or not: pod waits for `continue` to clean up after the merge), it's halted, or one of its agents wrote recently.
+ */
+const isClosingOut = (repo: BoardRepo, plan: PlanModel, now: number) =>
+  handBackPr(plan) !== undefined || isHalted(plan) || planAgentRecent(repo, plan, now)
+
+function unclaimedPlan(repo: BoardRepo, plan: PlanModel, now: number): UnclaimedRun {
+  const isOwn = (a: AgentRun) => isPlanAgent(a, plan)
+  const notes = plan.queue.filter((e) => e.isPending && (planComplete(e)?.slug === plan.slug || isHalted({ queue: [e] })))
+  return {
+    branch: plan.slug,
+    pr: finalPr(repo, plan),
+    working: planAgentRunning(repo, plan, now),
+    agents: repo.agents.filter(isOwn),
+    sessions: appSessionsOf(repo, plan.slug, isOwn),
+    times: notes.map((e) => (e.date === undefined ? undefined : Date.parse(`${e.date}T00:00:00Z`))),
+  }
+}
+
+/**
+ * The finished plan can be a run, whatever gh says of its final PR: a claim names it, or it's an app run that pod hasn't
+ * cleaned up (`canStay`). So gh is asked about its PR.
+ */
+export const canFinishedPlanStay = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
+  isClaimed(repo, plan) || (isAppPlan(repo, plan) && canStay(repo, { branch: plan.slug, working: planAgentRunning(repo, plan, now) }))
+
+/**
+ * The final PRs that only a closed hand-back entry names, of the plans no claim names and that can still be runs. gh is
+ * asked about them too, or the run would leave the board until gh finds the PR by its branch.
+ */
+export const closedFinalPrs = (repo: BoardRepo, now: number): number[] =>
+  repo.model.plans.flatMap((plan) => {
+    const n = closedHandBackPr(plan)
+    return n !== undefined && !isClaimed(repo, plan) && canFinishedPlanStay(repo, plan, now) ? [n] : []
+  })
+
+/**
  * Only an app run (`isAppPlan`) is a run: one from another terminal shows nowhere, claimed or not.
- * An app run's plan is a run while a claim names it and it isn't archived. A claimed archived plan is closing out
- * (pod archives the plan before the final merge) while its hand-back entry is pending (merged or not: pod
- * waits for `continue` to clean up after the merge), it's halted, or one of its agents wrote recently; else
- * the claim is a leftover and the plan is finished. Unclaimed, a plan is a run
+ * An app run's plan is a run while a claim names it and it isn't archived. A claimed archived plan is a run while it is
+ * closing out (`isClosingOut`); else the claim is a leftover and the plan is finished. Unclaimed, a plan is a run
  * unless it's archived or finished. Finished: every sprint done, no hand-back waiting, no halt, and none of
- * its agents running (a final review runs after the last sprint is done).
+ * its agents running (a final review runs after the last sprint is done). A finished one stays while its final PR is open
+ * or merged, or it is closing out, until pod cleaned up (`staysUnclaimed`).
  */
 export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   if (repo.error !== undefined || !repo.model.docs.supported) return false
   if (!isAppPlan(repo, plan)) return false
-  const claimed = isClaimed(repo, plan)
-  if (claimed && plan.status !== 'archived') return true
-  if (plan.status === 'archived') {
-    return claimed && (handBackPr(plan) !== undefined || isHalted(plan) || planAgentRecent(repo, plan, now))
-  }
-  return (
-    plan.sprints.some((s) => s.status !== 'done') ||
-    pendingHandBack(repo, plan) !== undefined ||
-    isHalted(plan) ||
-    planAgentRunning(repo, plan, now)
+  const isArchived = plan.status === 'archived'
+  if (isClaimed(repo, plan)) return !isArchived || isClosingOut(repo, plan, now)
+  if (
+    !isArchived &&
+    (plan.sprints.some((s) => s.status !== 'done') ||
+      pendingHandBack(repo, plan) !== undefined ||
+      isHalted(plan) ||
+      planAgentRunning(repo, plan, now))
   )
+    return true
+  return (finalPr(repo, plan)?.state === 'open' || finalMerged(repo, plan) || isClosingOut(repo, plan, now)) && staysUnclaimed(repo, unclaimedPlan(repo, plan, now), now)
 }
 
 /**
@@ -295,10 +337,10 @@ export const finalWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number): n
 
 const STAGING = /staging/i
 
-/** The plan's final PR: the hand-back's PR when gh knows it, else the PR gh found on the plan's branch. */
+/** The plan's final PR: the hand-back's PR when gh knows it, else the PR gh found on the plan's branch, else the one its closed hand-back named. */
 export function finalPr(repo: Pick<BoardRepo, 'prs'>, plan: PlanModel): PrStatus | undefined {
-  const n = handBackPr(plan)
-  return (n === undefined ? undefined : repo.prs.find((p) => p.number === n)) ?? prByBranch(repo, plan.slug)
+  const byNumber = (n: number | undefined) => (n === undefined ? undefined : repo.prs.find((p) => p.number === n))
+  return byNumber(handBackPr(plan)) ?? prByBranch(repo, plan.slug) ?? byNumber(closedHandBackPr(plan))
 }
 
 /** The plan's staging branch: its final PR's base when that is a staging branch, else the repo's decision. */
@@ -310,11 +352,11 @@ export function stagingOf(repo: Pick<BoardRepo, 'model' | 'prs'>, plan: PlanMode
 
 /**
  * The final PR merged, as the Ship step reads it: the hand-back's PR once gh says merged, else (no
- * hand-back) the PR gh found on the plan's branch merged.
+ * pending hand-back) the plan's final PR (`finalPr`) merged.
  */
 export function finalMerged(repo: Pick<BoardRepo, 'prs'>, plan: PlanModel): boolean {
   if (handBackPr(plan) !== undefined) return pendingHandBack(repo, plan) === undefined
-  return prByBranch(repo, plan.slug)?.state === 'merged'
+  return finalPr(repo, plan)?.state === 'merged'
 }
 
 /**
