@@ -325,10 +325,15 @@ describe('Open terminal opens the session that the card talks about', () => {
   /** The sessions the tab attached, in order: the host's side of the page's one link, which lasts for the page's life. */
   const attached: string[] = []
   const port = { onmessage: null, postMessage: (m: { type: string; id: string }) => void (m.type === 'attach' && attached.push(m.id)) }
+  /** What the page scrolled to, in order, as `data-slot`s. */
+  const scrolled: (string | null)[] = []
   /** The page of `repo` in the desktop app. */
   function open(repo: BoardRepo) {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
     attached.length = 0
+    scrolled.length = 0
+    // jsdom has no layout, and no scrollIntoView.
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.getAttribute('data-slot')) }
     const posts: { path: string; body: unknown }[] = []
     ;(window as { openaflow?: unknown }).openaflow = {
       connectTerminals: async () => void window.dispatchEvent(Object.assign(new Event('message'), { source: window, data: { type: 'openaflow:terminal-port' }, ports: [port] })),
@@ -345,6 +350,7 @@ describe('Open terminal opens the session that the card talks about', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     delete (window as { openaflow?: unknown }).openaflow
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
   })
 
   it.each(cases)('%s', async (_name, title, repo) => {
@@ -352,10 +358,13 @@ describe('Open terminal opens the session that the card talks about', () => {
     expect(dom.getByRole('heading', { level: 2, name: title })).toBeTruthy()
     await press('Open terminal')
     await shows(old)
+    // The tab can be below the window's end: the press brings it into view, an ended session's too. Only the press does.
+    await dom.waitFor(() => expect(scrolled).toEqual(['terminal-panel']))
     // It stays on the next Board, until the user leaves the run.
     dom.rerender(screenOf({ ...props, now: NOW + 1000 }))
     dom.rerender(screenOf(other))
     await shows('mark-task-scroll')
+    expect(scrolled).toEqual(['terminal-panel'])
     dom.rerender(screenOf(props))
     await shows(newer)
   })

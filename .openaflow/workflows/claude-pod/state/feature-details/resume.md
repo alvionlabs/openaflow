@@ -48,7 +48,7 @@ sequenceDiagram
 - Two rare gaps: an Enter that picks from a menu (the `@` list) can leave text that goes out with the word; a dialog that opens in the last 300 ms may not be seen.
 - After an update, a run whose last old-version send failed keeps Auto-continue on, but that stop isn't sent again. Press **Continue**.
 - Old `resume-logs/` folders and `resume` log lines stay as they are.
-- The new `real-send` test hasn't run on Linux yet. Tests use a fake `claude`, never a real one.
+- Tests use a fake `claude`, never a real one.
 - **A toggle names a path, not an id:** `repoPathKey` (the normalized path, case-folded where the file system ignores case, with the drive letter always upper case). An id changes when a clash forms or ends, and another repo can take it, so never match a toggle by id. A toggle with no path (saved before this rule) reads off and sends nothing; it leaves the file at the next toggle change. Remove always forgets it, also for a repo a port claim still lists, so adding the folder again, or a claim ending, turns nothing back on. With no Remove, a claim-only repo whose claim ends reads off and reads on again when the claim comes back: the toggle was never turned off.
 - **Unlisted runs:** the toggle route answers `404 not a run`, even to turn it off; such a toggle stays in the file but never sends.
 - **The start-time lookup costs about 0.8 s at a server's start.** It starts Windows PowerShell by its absolute path, with no window, and only when a live process holds the file. It reads `Win32_Process`, because `Get-Process` gives no start time for another account's process unless elevated. It blocks the start for up to 5 s.
