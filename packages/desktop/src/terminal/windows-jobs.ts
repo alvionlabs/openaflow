@@ -4,7 +4,7 @@
 // dependency: one hidden `powershell.exe` child of main compiles a small C# class with `Add-Type` and holds the job
 // handles. When that helper ends (its stdin closes, or it is killed), Windows closes its handles, so every job's
 // processes end too. No `electron` import: the glue passes Node's `spawn`. The rules are in
-// pod-docs/sprints/session-life.md (§7, J1).
+// .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§7, J1).
 //
 // The app job: one more kill-on-close job, made at the first `hold`, holds the pty host and so every program it
 // starts, from birth: each session's program, its console host, and all their children, also those whose parent ended

@@ -1,5 +1,5 @@
 // Auto-continue: which reply the board may send for a run, and how a toggle names it. What it sends now is in send.ts.
-// Pure. The rules and why are in pod-docs/feature-details/queue-and-replies.md.
+// Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/queue-and-replies.md.
 
 import type { BoardRepo } from './board.ts'
 import { SEND_SIGNALS, type RunReply } from './replies.ts'

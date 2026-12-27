@@ -37,14 +37,14 @@ Research: [app-channels](../research/app-channels.md).
 4. Package Nightly again. When no run is active, quit it, replace the file, and open it. Keep the last good file, to go back.
 
 ## First use, before all of this is built
-A packaged build from `main` works today for one small `/pod:task`. In this repo, don't press **Set up**: it creates `.openaflow/`, and then the board hides `pod-docs/`.
+A packaged build from `main` works today for one small `/pod:task`. This repo is set up since 2026-12-26: its docs are in `.openaflow/workflows/claude-pod/state/`.
 
 **A habit:** each time you leave the app for the terminal, write down why. That list says what to build next.
 
 ## Later
 - Build Nightly automatically each night. The rule "only the human's tag publishes" needs a new decision then.
 - A **Preview** version for friends, before each release.
-- Move an existing pod project from `pod-docs/` to `.openaflow/`. Nobody has planned this yet, and this repo needs it before it can edit its own workflow ([workflows-in-openaflow](workflows-in-openaflow.md), steps 3 and 4).
+- Move an existing pod project from `pod-docs/` to `.openaflow/`. This repo moved by hand on 2026-12-26 ([decision](../decisions.md#2026-12-26--this-repos-pod-docs-move-to-openaflow-human)). Nobody has planned a Set up that does it for other repos. A repo must move before it can edit its own workflow ([workflows-in-openaflow](workflows-in-openaflow.md), steps 3 and 4).
 - With a [run database](https://github.com/alvionlabs/openaflow/pull/270), each version has its own file. An older app must not change a file that a newer one has changed.
 
 ## Open questions

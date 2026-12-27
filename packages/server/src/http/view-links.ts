@@ -1,5 +1,5 @@
 // The view ids: one random id per state folder, in memory only. A server start builds one map, outside the app, so
-// every app it builds shares it; a restart ends every id. The rules are in pod-docs/sprints/file-viewer.md (§2).
+// every app it builds shares it; a restart ends every id. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/file-viewer.md (§2).
 
 import { randomBytes } from 'node:crypto'
 

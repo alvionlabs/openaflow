@@ -1,6 +1,6 @@
 // The board the server sends to the web app: every repo with its run model,
 // its pod agents, its PRs, and its port claims. Types only; times are epoch ms.
-// The shapes are the sprint's shared contract (pod-docs/sprints/server-runs.md).
+// The shapes are the sprint's shared contract (.openaflow/workflows/claude-pod/state/sprints/archive/server-runs.md).
 
 import type { ActionEntry, SendOutcome } from './actions.ts'
 import type { AutoToggle } from './auto-continue.ts'
@@ -84,7 +84,7 @@ export type Claim = { portBase: number; repoPath: string; plan: string }
 /**
  * One PR the server asks gh about, by number or by head branch, and whether gh has answered that ask once.
  * A failed read isn't one. A branch with no PR is. `staging`: the ask comes from another PR's base, so
- * a PR read can bring it. How the toasts use it is in pod-docs/feature-details/toasts.md.
+ * a PR read can bring it. How the toasts use it is in .openaflow/workflows/claude-pod/state/feature-details/toasts.md.
  */
 export type GhRead = { pr: number; read: boolean } | { branch: string; staging?: true; read: boolean }
 

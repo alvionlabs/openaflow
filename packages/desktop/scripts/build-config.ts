@@ -1,5 +1,5 @@
-// What `pnpm package` asks electron-builder for. The rules are in pod-docs/sprints/installer-and-updates.md and
-// pod-docs/feature-details/desktop.md. No `electron` import: this runs under Node.
+// What `pnpm package` asks electron-builder for. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/installer-and-updates.md and
+// .openaflow/workflows/claude-pod/state/feature-details/desktop.md. No `electron` import: this runs under Node.
 
 import { existsSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'

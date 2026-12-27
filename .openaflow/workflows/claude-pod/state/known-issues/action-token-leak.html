@@ -273,7 +273,7 @@ a{color:var(--slate)}
 <li>In the desktop app, the buttons still work: New session, Merge, Answer, Settings.</li>
 </ul>
 <h3>Status</h3>
-<p class="note">Fixed for the desktop app in PR #179. The leak itself was found by reading the code; after the fix, the real-token e2e shows that from outside the app the page has no token and every read gets 403. A plain <code>pnpm start</code> in a browser keeps the old behavior. The queue entry is in <a href="../handoff-queue.md">pod-docs/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
+<p class="note">Fixed for the desktop app in PR #179. The leak itself was found by reading the code; after the fix, the real-token e2e shows that from outside the app the page has no token and every read gets 403. A plain <code>pnpm start</code> in a browser keeps the old behavior. The queue entry is in <a href="../handoff-queue.md">.openaflow/workflows/claude-pod/state/handoff-queue.md</a> (2026-11-03, "before hosting": the token from <code>GET /</code>).</p>
 </div>
 </section>
 </main>

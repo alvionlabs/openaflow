@@ -1,6 +1,6 @@
 // The click rule: a framed file opens the system browser only after the user's own click or Enter in a frame, once per
 // press. The rule reads only the input that the main process sees, which a frame's script can't fake. window-main.ts is
-// the glue. The reasons and limits are in pod-docs/feature-details/desktop.md.
+// the glue. The reasons and limits are in .openaflow/workflows/claude-pod/state/feature-details/desktop.md.
 
 import { frameNavigateAction, newWindowAction } from './window-rules.ts'
 

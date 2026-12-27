@@ -1,6 +1,6 @@
 // Only a test-hooks build calls this (`pnpm package --test-hooks`, or the Electron harness). Every other build drops
 // it at bundle time, and the release check refuses a main.cjs that holds its name. The rules are in
-// pod-docs/sprints/host-core.md (§6).
+// .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§6).
 
 import type { SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
 import type { PtyHostStarter } from '../terminal/pty-host-starter.ts'

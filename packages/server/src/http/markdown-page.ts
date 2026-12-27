@@ -1,5 +1,5 @@
 // A state folder's `.md` file as one HTML page, for the view route. Raw HTML in the file shows as text, and the page
-// loads nothing from outside. The rules are in pod-docs/sprints/file-viewer.md (§5).
+// loads nothing from outside. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/file-viewer.md (§5).
 
 import MarkdownIt from 'markdown-it'
 

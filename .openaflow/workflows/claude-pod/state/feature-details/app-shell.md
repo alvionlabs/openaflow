@@ -39,7 +39,7 @@ The frame around every screen: the web app at `http://127.0.0.1:<web>/`, the ful
 
 - The boot script in `index.html` paints before `main.tsx` runs, so it also reads the old theme key when `openaflow-theme` is empty. Without that, the first load after the rename showed Dark for a stored Light or System pick. `brand.test.ts` allows that one old key there.
 - The dev and preview servers refuse framing with the same two headers as production (`server.headers` and `preview.headers` in `vite.config.ts`), because the dev page holds the token too. A framed page's own token and `Origin` pass the guards. Change both places or neither.
-- Build to `DESIGN.md` and `pod-docs/plans/shadcn-look.md` `## Look`, not `docs/design/preview.html`.
+- Build to `DESIGN.md` and `.openaflow/workflows/claude-pod/state/plans/shadcn-look.md` `## Look`, not `docs/design/preview.html`.
 - Muted text (`--muted-foreground`) reaches 4.5:1 on every fill step in both themes (`contrast.test.ts`). A color that a class mixes, such as the tint of the urgent banner, is not in that test: check it in the page.
 - `--muted` is a fill, not a text color. Scripts read some tokens outside the CSS (the terminal, and the tray icon), so those stay plain `#rrggbb` in `tokens.css`; a see-through or `var()` value there gives xterm its own default with no error.
 - Put new CSS in a Tailwind class. What a class can't express goes in a file in `theme/plain/`, which its component imports; `css-files.test.ts` fails on a new CSS file anywhere, `theme/plain/` too. Every CSS file but the three theme files goes in the layer `plain`, below every class.

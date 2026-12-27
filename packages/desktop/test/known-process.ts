@@ -1,6 +1,6 @@
 // Whether a process that a test knew still runs. A process ID alone can't tell: Windows gives the ID of an ended
 // process to a new one, often within seconds, and that can be a process of the restarted app itself
-// (pod-docs/decisions/ci.md, run 51266865138). So a test keeps a time when the process ran for sure, and a process
+// (.openaflow/workflows/claude-pod/state/decisions/ci.md, run 51266865138). So a test keeps a time when the process ran for sure, and a process
 // that started after that time is another one.
 
 import { processStartTime } from '@openaflow/server/testing'

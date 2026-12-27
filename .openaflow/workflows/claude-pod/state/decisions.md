@@ -37,7 +37,7 @@ Consequences: fixtures must still be scrubbed as if public.
 ## 2026-10-19 — light chip text: darker ink tokens
 _Obsolete: the calm-dashboard Look (2026-10-28) draws a state as a dot plus a word in `--fg` or `--muted`, with no fill, so chip text no longer takes a state color and the `--*-ink` and `--*-soft` tokens are gone. See the 2026-10-28 entry below._
 
-Context: the approved light theme's chip text fails 4.5:1 on its soft fills (queue entry from sprint server-runs, slice L1; draft `pod-docs/design-drafts/chip-contrast.html`).
+Context: the approved light theme's chip text fails 4.5:1 on its soft fills (queue entry from sprint server-runs, slice L1; draft `.openaflow/workflows/claude-pod/state/design-drafts/chip-contrast.html`).
 Decision: keep option A as built: light chip text uses the `--*-ink` tokens (the same hue, darkened only enough to pass); dots, card edges, and fills keep the Look's colors. Dark is unchanged.
 Consequences: light chip text is slightly darker than the preview; `tokens.test.ts` keeps the 4.5:1 check.
 
@@ -127,7 +127,7 @@ Decision: keep the rule: a listed run shows its own entries, and a fix run or re
 Consequences: those older entries can be answered only in the chat or by editing the queue. To change it, list them on the repo row in `packages/web/src/screens/runs/queue-view.ts`.
 
 ## 2026-10-22 — headless resume is allowed for your own use (agent default — override anytime)
-Context: the board resumes the orchestrator with `claude -p --resume <session> continue`. Anthropic's support page says "You can still use the Claude Agent SDK, `claude -p`, and third-party apps with your subscription limits", and the legal page allows "an end user … signing in to the unmodified Claude Code binary with their own Claude subscription"; the Consumer Terms forbid scripted access unless Anthropic "explicitly permit[s] it", and steer products built on the Agent SDK to API keys (sources in `pod-docs/research/resume-spike.md`).
+Context: the board resumes the orchestrator with `claude -p --resume <session> continue`. Anthropic's support page says "You can still use the Claude Agent SDK, `claude -p`, and third-party apps with your subscription limits", and the legal page allows "an end user … signing in to the unmodified Claude Code binary with their own Claude subscription"; the Consumer Terms forbid scripted access unless Anthropic "explicitly permit[s] it", and steer products built on the Agent SDK to API keys (sources in `.openaflow/workflows/claude-pod/state/research/resume-spike.md`).
 Decision: allowed for one person's own tool on their own subscription. The board never uses an API key or `--bare`, and auto-continue is off by default.
 Consequences: reread the rules before offering pod-board to anyone else, and when `--bare` becomes the default for `-p` (the headless docs say it will).
 
@@ -174,7 +174,7 @@ Consequences: in that window, Merge on the board races autopilot to the same mer
 ## 2026-10-28 — states are dots plus words; the ink tokens go
 _Replaced in part on 2026-12-19: the palette is stock shadcn `neutral`, and `tokens.test.ts` is gone. See the 2026-12-19 entry below._
 
-Context: the calm-dashboard plan's Look (draft `pod-docs/design-drafts/calm-dashboard-look-3.html`) replaces the board-read look: black and white, Geist fonts, no colored card edges or fills, dark first (sprint calm-screen, slice L1).
+Context: the calm-dashboard plan's Look (draft `.openaflow/workflows/claude-pod/state/design-drafts/calm-dashboard-look-3.html`) replaces the board-read look: black and white, Geist fonts, no colored card edges or fills, dark first (sprint calm-screen, slice L1).
 Decision: every state is a dot in its status color plus a word in `--fg` or `--muted`; status colors and `--faint` are never a text color (`tokens.test.ts` checks every CSS file under `packages/web/src`). This makes the 2026-10-19 "light chip text: darker ink tokens" decision obsolete. Nothing stored for the theme reads as Dark.
 Consequences: an error or a merge reason is plain text with a colored dot before it. The `--*-ink` and `--*-soft` tokens, and the other board-read names, are gone; screens use only the new tokens.
 
@@ -400,7 +400,7 @@ Options not chosen: type the command in the terminal (rejected by the human); wr
 Consequences: unproved that the start argument runs the skill; `host-core` checks it, and the fallback is to type it yourself. The skill list lives in one module so `openaflow-plugin` can change the prefix.
 
 ## 2026-11-13 — The auto tag in two-column sidebar cards (agent default — override anytime)
-Context: in a two-column sidebar card (sidebar 324 px or wider, or stacked at 375 px), `DESIGN.md` keeps the 88 px status column for the status only, so the `auto` tag can't sit after the status as the ui-rework pick drew. As built: `pod-docs/design-drafts/ui-rework-auto-tag-two-column.png`.
+Context: in a two-column sidebar card (sidebar 324 px or wider, or stacked at 375 px), `DESIGN.md` keeps the 88 px status column for the status only, so the `auto` tag can't sit after the status as the ui-rework pick drew. As built: `.openaflow/workflows/claude-pod/state/design-drafts/ui-rework-auto-tag-two-column.png`.
 Decision: keep it under the status, inside the status column. In the default 260 px sidebar it sits right after the status.
 Options not chosen: widen the status column (every card's rail moves); put the tag after the title (it leaves the status it describes).
 
@@ -410,7 +410,7 @@ Decision: keep Forget there. The modal names the run and asks first.
 Options not chosen: hide Forget while a run has a waiting PR (safer, but a stuck run with a stale PR could then never be forgotten from the app).
 
 ## 2026-11-13 — Add repo: Browse… beside the field, path errors under it (human decision)
-Context: on Linux, the H2/H3 modal felt wrong: `Choose folder…` on its own row read as a second field, and a path error showed twice (a red field and a red box). The human picked from `pod-docs/design-drafts/add-repo-error-choices.html`: "1 b, 2 b", and asked for less tight spacing than 2 b drew.
+Context: on Linux, the H2/H3 modal felt wrong: `Choose folder…` on its own row read as a second field, and a path error showed twice (a red field and a red box). The human picked from `.openaflow/workflows/claude-pod/state/design-drafts/add-repo-error-choices.html`: "1 b, 2 b", and asked for less tight spacing than 2 b drew.
 Decision: `Browse…` (the folder icon) sits at the right of the path field, on its row, in the desktop app only. A path error ("already added", "not a folder") shows as red text with the alert icon under the field, with no box. A system error (try again, reload, the folder dialog failed) stays in the shared alert box above the actions; Remove repo and Forget keep the box. The modal spaces its groups 16 px apart and the actions 24 px below (the draft: 8 px and 20 px).
 Options not chosen: `Choose folder…` on its own row under the field (1 a, read as a second field); a folder icon inside the field (1 c, no label, easy to miss); every error in the red box (2 a, a path error shows twice).
 Consequences: the inline error text is `--danger`, not `--blocked`, because `tokens.test.ts` keeps status colours off text; in dark the two are the same red.
@@ -422,13 +422,13 @@ Options not chosen: open the folder dialog at once, as before (no way to type a 
 Consequences: adding a repo by picking takes one more press (Add, or Enter). A dialog failure puts focus in the field, so you can type the path at once.
 
 ## 2026-11-14 — Confirm modals: facts as a labelled list under an open Details disclosure (human decision)
-Context: on Linux, the Forget modal showed its facts (the worktree, `run <name>`, `port base <n>`) as unlabelled mono lines; the human said they read like plain text. Remove repo showed its folder path the same way. The human picked from `pod-docs/design-drafts/confirm-details-choices.html`: "c but using the text color like b, open by default".
+Context: on Linux, the Forget modal showed its facts (the worktree, `run <name>`, `port base <n>`) as unlabelled mono lines; the human said they read like plain text. Remove repo showed its folder path the same way. The human picked from `.openaflow/workflows/claude-pod/state/design-drafts/confirm-details-choices.html`: "c but using the text color like b, open by default".
 Decision: `ConfirmModal` takes `details: { label, value }[]` and shows them as a `<dl>` under `<details open>` with a `<summary>Details</summary>`. No box and no border. Labels are `--muted` at 13 px; values are `--fg` in `--mono` at 13 px and wrap anywhere, in a two-column grid with 6 px by 16 px gaps. It opens each time the modal opens. Forget lists Run, Port base, and Worktree, in that order; Remove repo lists Folder. The details sit 16 px from the groups around them, and the actions sit 24 px below the last group. `DESIGN.md` "Forms and errors" now has the rule.
 Options not chosen: unlabelled mono lines (a, as before: nothing says what each value is); the labelled list in a box (b: the box adds weight to a small modal); option c as drawn, with muted values and closed by default (the facts an undo needs would be hidden, and muted values read as less important).
 Consequences: with no details, there is no disclosure. A fold lasts only while the modal stays open.
 
 ## 2026-11-14 — Auto-continue sign: an icon on the card, a toggle button in the header (human decision)
-Context: on Linux testing, the human found the mono `auto` chip after the status weak, and wanted Auto-continue visible on the main board, not only in the ⋯ menu. Picked over three drawn rounds: `pod-docs/design-drafts/auto-continue-sign-choices.html`, `-2.html`, `-3.html`. This replaces the ui-rework pick 4 b (the `auto` tag after the state) and the 2026-11-13 entry on the tag in two-column cards.
+Context: on Linux testing, the human found the mono `auto` chip after the status weak, and wanted Auto-continue visible on the main board, not only in the ⋯ menu. Picked over three drawn rounds: `.openaflow/workflows/claude-pod/state/design-drafts/auto-continue-sign-choices.html`, `-2.html`, `-3.html`. This replaces the ui-rework pick 4 b (the `auto` tag after the state) and the 2026-11-13 entry on the tag in two-column cards.
 Decision: the sidebar card shows a 16 px blue fast-forward icon in its top-right corner, on the title row, with no word (`Auto-continue on` as its name and tooltip; round 2 1 c, round 3 c). Agent default (reversible): in a two-column card (a sidebar wider than 323 px, or the stacked sidebar at 375 px) the drafts drew no place, so it sits between the name and the status column, and the dots keep one rail. The run header has an `Auto-continue` toggle button just left of the ⋯ (round 2 2 a): pressed with a blue tint and a fast-forward icon when on, plain with a muted pause icon when off. `Open the wave board` moved to the right end of the progress row (round 2 3 a), so the header holds only Auto-continue and ⋯. The human confirmed on 2026-11-14: the switch left the ⋯ menu, so there is one control. "Temporarily keep it like this"; the menu may get more options later.
 Consequences on phones: at 375 × 667 the button narrows the title and `Wave board` takes its own line in the progress row, so the Next step card's button sits about 80 px lower and needs a short scroll.
 Options not chosen: keep the mono chip (the human found it weak); "Auto" with an icon after the status (the status column holds the status only); after the title (long titles push it down); on the repo line (the recommended option, not picked); a switch inside the button (wider); the loop, struck loop, and bolt icons (loop says "repeat", bolt reads as "power"); the wave board link under the flow, or on the Wave node of the flow (parked as `flow-node-opens-wave-board` on another branch).
@@ -744,7 +744,7 @@ Decision: users answer `claude`'s questions on the board, as cards with buttons,
 Consequences: the `automatic-input` plan widens from auto-typing `continue` to answering every `claude` question from the board, using the hook events the app already gets and the same send path. It is the next big feature, after the staging PR #169 merges.
 
 ## 2026-12-07 — Glossary box in feature docs (human)
-Context: the "Words on this page" box in `docs/features/terminal-heartbeat.html`; options drawn in `pod-docs/design-drafts/glossary-box-choices.html`.
+Context: the "Words on this page" box in `docs/features/terminal-heartbeat.html`; options drawn in `.openaflow/workflows/claude-pod/state/design-drafts/glossary-box-choices.html`.
 Decision: two columns, with a thin rule line and 9 px of space between terms (option b), so each term reads as one unit.
 Consequences: use the same look for glossary boxes in later feature docs.
 
@@ -958,7 +958,7 @@ Decision: the README opens with one dark banner (logo, headline, app screenshot)
 Options not chosen: an icon above a plain screenshot (too close to T3 Code); a moving demo (harder to retake when the app changes); a text list of features (nothing to look at); three small cards in a row (the images are too small).
 
 ## 2026-12-24 — Dialog buttons sit 24 px below the last part (human)
-Context: `DESIGN.md` asked for at least 24 px, but every dialog had 16 px, the stock gap. The options are drawn in `pod-docs/design-drafts/dialog-button-space-choices.html`.
+Context: `DESIGN.md` asked for at least 24 px, but every dialog had 16 px, the stock gap. The options are drawn in `.openaflow/workflows/claude-pod/state/design-drafts/dialog-button-space-choices.html`.
 Decision: 24 px (option b). The other parts are 16 px apart, so the extra space sets the buttons apart. The app changes to match in its own task.
 Consequences: `features.md` holds no sizes, colors, or gaps. They go in `DESIGN.md`, so a value has one place and can't go stale in a second one.
 
@@ -1017,6 +1017,8 @@ Consequences:
 - Build it from shadcn parts, as for the step panel. The bar is new: put it in `DESIGN.md` when it is built.
 
 ## 2026-12-26 — A PR that changes only pod-docs/ skips the tests (human)
+
+_The folder is `.openaflow/workflows/claude-pod/state/` now. See [the move](#2026-12-26--this-repos-pod-docs-move-to-openaflow-human)._
 
 - **Decision:** on a PR into `main` that changes only `pod-docs/`, both `unit` jobs start, skip every step after the gate, and pass. Every push to `main` still runs every job.
 - **Why:** docs-only PRs waited 157 to 241 s for `unit` on Windows. The ruleset `protected` requires both `unit` checks, so the workflow must still start.
@@ -1081,3 +1083,13 @@ Options: skip the wait for a press when `Stop` lists nothing (a press then works
 Context: pod archives a plan before its final merge, and then only pod's port claim keeps its run on the board. The OS can delete that file. OpenAFlow Dev reads `pod-ports-dev`, where pod never writes, so there the run always leaves before its final merge.
 Decision: unchanged for now.
 Options: also show an archived plan while its final PR is open and an app session named it.
+
+## 2026-12-26 — This repo's pod-docs/ move to .openaflow/ (human)
+Context: OpenAFlow runs its bundled pod, and that pod reads and writes only `.openaflow/`. This repo still had `pod-docs/`. The human: "From now on we just use the .openaflow and we don't have to worry about pod-docs anymore."
+Decision: move every file of `pod-docs/` to `.openaflow/workflows/claude-pod/state/` now, and set the repo up for the bundled pod. Start pod work in this repo from OpenAFlow only.
+Options not chosen:
+- **Move later:** the two pods keep working in two places until then.
+- **Flows that don't switch folders:** two folders stay.
+- **Read both folders:** there are two queues, and each pod misses the other's decisions.
+- **A copy:** the two folders drift apart.
+Consequences: `/pod:` in a normal terminal no longer works for this repo, because the installed pod knows only `pod-docs/` and would create it again. The human accepts this. The app still supports other repos that have `pod-docs/`. A later task drops that support ([drop-pod-docs-support](ideas/drop-pod-docs-support.md)).

@@ -1,5 +1,5 @@
 // The one-time copy of the config folder from before the rename to OpenAFlow. The rules are in
-// pod-docs/feature-details/server.md, under "Config folder".
+// .openaflow/workflows/claude-pod/state/feature-details/server.md, under "Config folder".
 
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises'

@@ -12,13 +12,13 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Runs on | A PR into `main`, and a push to `main` (Decision 6) |
 | Doesn't run on | A PR into any other branch, such as a wave PR, and a push to any other branch |
 | Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only |
-| Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest`. When the PR changes only `pod-docs/`, both jobs skip the tests and pass (Decision 7) |
+| Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest`. When the PR changes only pod's state folder (`.openaflow/workflows/claude-pod/state/`), both jobs skip the tests and pass (Decision 7) |
 | Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass |
 | Jobs on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
 | Time | On a PR, about as long as `unit` on Windows: 208 to 278 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
 | Not in CI | `real-layout`, and every real-`claude` proof: run them by hand |
 | Cost | Free: the repo is public |
-| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub, and tests unless the PR changes only `pod-docs/` |
+| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub, and tests unless the PR changes only the state folder |
 | When `main` is red | Fix it before the next merge |
 | Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run of a push to `main` succeeded. A PR's run never counts |
 
@@ -178,7 +178,7 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 
 ## Decision 6 — `unit` runs on PRs into `main` (2026-12-23, human)
 
-_Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only `pod-docs/`, `unit` skips the tests._
+_Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only the state folder, `unit` skips the tests._
 
 **Decision:**
 - A PR into `main` runs `unit` on Windows and Linux. A new push cancels that PR's older run.
@@ -205,22 +205,24 @@ _Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only `pod-doc
 
 ## Decision 7 — a PR that changes only `pod-docs/` skips the tests (2026-12-26, human)
 
+_Since 2026-12-26 the folder is `.openaflow/workflows/claude-pod/state/`, called the state folder here. Any other file in `.openaflow/`, such as `workflow.json`, is still tested._
+
 **Decision:**
-- `unit (<os>)` starts on every PR into `main`, under the same name. Its first step, the gate, reads the PR's file list from the API. When every file is in `pod-docs/`, the job skips every later step, prints that it did, and passes.
-- A PR that changes any other file is tested, also when it changes `pod-docs/` too. The gate reads the whole PR, not the last push.
+- `unit (<os>)` starts on every PR into `main`, under the same name. Its first step, the gate, reads the PR's file list from the API. When every file is in the state folder, the job skips every later step, prints that it did, and passes.
+- A PR that changes any other file is tested, also when it changes the state folder too. The gate reads the whole PR, not the last push.
 - The gate skips only when it is sure. The tests run on a push, on an API error, or when the number of files read differs from the PR's `changed_files` (the API stops at 3,000 files). A rename counts both its names.
 - A push to `main` runs every job, because `release.yml` needs the run of its commit.
-- Docs outside `pod-docs/` are still tested. Tests read `README.md`, `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `docs/design/preview.html`, and `LICENSE`.
+- Docs outside the state folder are still tested. Tests read `README.md`, `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `docs/design/preview.html`, and `LICENSE`.
 - The workflow has `pull-requests: read`, to read the file list.
 
-**Why:** PRs that only picked a look in `pod-docs/` (#262 and #265) waited 157 to 241 s for `unit (windows-latest)`, and changed nothing that the app runs.
+**Why:** PRs that only picked a look in pod's docs (#262 and #265) waited 157 to 241 s for `unit (windows-latest)`, and changed nothing that the app runs.
 
 **Accepted:**
-- One test reads part of `pod-docs/`: `brand.test.ts` looks for the app's old name in `codebase-structure.md`, `features.md`, `known-issues/`, `ideas/`, and `feature-details/`. A docs-only PR that writes the old name there passes, and only the push to `main` then fails.
+- One test reads part of the state folder: `brand.test.ts` looks for the app's old name in `codebase-structure.md`, `features.md`, `known-issues/`, `ideas/`, and `feature-details/`. A docs-only PR that writes the old name there passes, and only the push to `main` then fails.
 - A docs-only PR still waits for a runner to start on both systems.
 - The gate is logic in the workflow. A script in the repo would need a checkout first. `ci-workflow.test.ts` runs the gate's script with a fake `gh`.
 
-**For autopilot:** a PR into `main` that changes only `pod-docs/` has both `unit` checks, green in seconds. Wait for them, as for any PR.
+**For autopilot:** a PR into `main` that changes only the state folder has both `unit` checks, green in seconds. Wait for them, as for any PR.
 
 **Rejected:**
 
@@ -231,7 +233,7 @@ _Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only `pod-doc
 | Remove the two required checks from the ruleset | A PR with code could then merge without a green `unit` |
 | Split the Windows tests over two machines | It hides the slow tests and doesn't solve the root cause |
 | Run Windows only after the merge | A Windows break then shows only on `main`, also for code changes |
-| Skip only the `pod-docs/` paths that no test reads | `ideas/` is one of the read paths, so #262 and #265 would still be tested |
+| Skip only the state-folder paths that no test reads | `ideas/` is one of the read paths, so #262 and #265 would still be tested |
 | Skip every `**/*.md` | `packages/model/fixtures/` holds `.md` test data, and a shipped workflow file can be Markdown |
 
 ## Evidence: our runs
@@ -287,7 +289,7 @@ The common words are **unit** for the fast layer and **e2e**, **smoke**, or **in
 
 Re-open these decisions only if one of these happens:
 - A macOS build ships. Then add macOS to both jobs.
-- A test or a build step starts to read more of `pod-docs/`.
+- A test or a build step starts to read more of the state folder.
 - CI minutes stop being free.
 - `main` is red so often, or for so long, that it blocks other work or a release.
 - A bug that only the `e2e` jobs catch costs more to fix after the merge than the wait that they would add to each PR.
@@ -307,4 +309,5 @@ Re-open these decisions only if one of these happens:
 - 2026-12-23 — Decision 6: a PR into `main` runs `unit`; `e2e` stays on `main` (task `ci-pr-checks`).
 - 2026-12-23 — The packaged `real-resume` run is one test, `resume args` (task `fewer-desktop-tests`). `real-frame-links` takes about 11 s less on Linux. No file moved. The package step took 46 s and 73 s on Windows in two runs on `main` (51415271707 and 51281313570). With the shorter tests, half 2 is about 42 s shorter than half 1 for the first and 10 s for the second (an estimate). A move would save about 5 s. Look again after a few runs on `main`.
 - 2026-12-26 — Decision 7: a PR that changes only `pod-docs/` skips the tests in `unit` (task `ci-skip-docs`).
+- 2026-12-26 — Decision 7 follows the docs to `.openaflow/workflows/claude-pod/state/` (task `move-pod-docs`).
 - 2026-12-26 — `real-exit` (Windows only) and `real-token` (both systems) run in half 2, unpackaged (human; task `ci-real-exit-token`). Both ran by hand only, so a change could break them unseen; the human works mostly on Linux, where `real-exit` always skips. `real-token` stays in the other half from `real-toast`, because both use the dev Start-menu shortcut. `real-exit` takes about 45 s on Windows. In the four runs on `main` before this change (52024326866 to 52035368231), half 2 on Windows was 18 to 66 s shorter than half 1, about 43 s on average.

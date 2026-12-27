@@ -1,5 +1,5 @@
 // The plain rules of a release: the tag, the size of the installer and of the AppImage, the update files, and no test build.
-// `scripts/release-check.ts` runs them. The rules are in pod-docs/sprints/installer-and-updates.md.
+// `scripts/release-check.ts` runs them. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/installer-and-updates.md.
 
 import { createHash } from 'node:crypto'
 import { parse } from 'yaml'

@@ -84,7 +84,7 @@ The app ships the claude-pod version that `packages/workflow/workflow.lock.json`
 
 ### First release: the human's hand-off
 
-1. Set `version` in `packages/desktop/package.json` in a PR into `main`, and merge it. Before the first tag, run the dry run once and watch it pass: `gh workflow run release.yml --ref main`. It builds and checks both systems and creates no release. See `pod-docs/codebase-structure.md` (## CI).
+1. Set `version` in `packages/desktop/package.json` in a PR into `main`, and merge it. Before the first tag, run the dry run once and watch it pass: `gh workflow run release.yml --ref main`. It builds and checks both systems and creates no release. See `.openaflow/workflows/claude-pod/state/codebase-structure.md` (## CI).
 2. Wait until the `pod-ci` run of that merge on `main` is green: `gh run list --workflow pod-ci.yml --branch main --event push`. A newer merge cancels it: then rerun it with `gh run rerun <id>`, or tag the newer commit. On an up-to-date `main`, run `git tag v<version>`, then `git push origin v<version>`. Watch the `release` workflow until it passes. Its first job, **check-main**, stops a tag on any other commit and says what to do. Once that is done, run `gh run rerun <release run id>`.
 3. On a machine with no OpenAFlow, download `openaflow-setup-<version>.exe` from Releases, click through SmartScreen (`More info`, `Run anyway`), and open the app from the Start menu.
 4. Set a higher `version`, merge it, and repeat step 2.

@@ -1,5 +1,5 @@
 // The toast rules and the tray dot's value, from the Boards the stream hands in. The seen set lasts the
-// app run and only grows, so nothing sends twice. The rules are in pod-docs/feature-details/toasts.md.
+// app run and only grows, so nothing sends twice. The rules are in .openaflow/workflows/claude-pod/state/feature-details/toasts.md.
 
 import { LIVE_TICK_MS, type Board, type BoardRepo, type GhRead, type PrStatus } from '@openaflow/model'
 import { attentionItems, type AttentionItem, type AttentionTier } from './attention.ts'

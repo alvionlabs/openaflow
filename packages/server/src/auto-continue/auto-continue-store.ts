@@ -1,7 +1,7 @@
 // The auto-continue toggles: `<config dir>/auto-continue.json` = `{ "runs": AutoToggle[] }`.
 // Read once at start, failing closed (missing, unreadable, or bad → off). Each change writes the
 // whole file atomically, one change at a time, and only then takes effect in memory.
-// The rules and why are in pod-docs/feature-details/resume.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/resume.md.
 
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'

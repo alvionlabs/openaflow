@@ -4,7 +4,7 @@
 // `exit` and each host crash's `lost`. The server also sends `sweep` after its reconcile and `labels` after a Board
 // rebuild. The messages are sprint terminal-tab's shared contract §2 and
 // session-life's §3; main's side is packages/desktop/src/terminal/terminal-relay.ts. The rules are in
-// pod-docs/feature-details/hosted-sessions.md.
+// .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
 
 import type { ParentChannel } from '../lifecycle/parent-link.ts'
 

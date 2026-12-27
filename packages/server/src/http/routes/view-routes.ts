@@ -1,7 +1,7 @@
 // The file viewer's two routes. `POST /api/view` gives a state folder's view id; app.ts puts it behind the 64 KB
 // body limit and the action guard. `GET /view/<id>/<path>` serves one file of that folder with no token, sandboxed,
 // and framable only by the app's own origins. It answers every `/view` path itself, so none reaches the web app.
-// The rules and why are in pod-docs/sprints/file-viewer.md (§2–§5).
+// The rules and why are in .openaflow/workflows/claude-pod/state/sprints/archive/file-viewer.md (§2–§5).
 
 import type { Board, BoardRepo } from '@openaflow/model'
 import { Hono, type Context } from 'hono'

@@ -1,6 +1,6 @@
 // Starts the real app for a `real-*.test.ts` with Playwright's `_electron`: unpackaged from test-hooks bundles in a
 // temp folder, or, with OPENAFLOW_PACKAGED_APP=<absolute path>, that `pnpm package --test-hooks` executable. Temp
-// folders only, never the user's config. The rules are in pod-docs/sprints/host-core.md (§6, §7).
+// folders only, never the user's config. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§6, §7).
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'

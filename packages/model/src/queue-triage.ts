@@ -1,6 +1,6 @@
 // Queue triage: the pending entries the board can settle in one click. `Done`: the board's own data
 // shows the entry is settled (Close). `Keep`: the entry states the value pod goes on with (Keep).
-// Never automatic: the human clicks. Pure. The rules and why are in pod-docs/feature-details/queue-and-replies.md.
+// Never automatic: the human clicks. Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/queue-and-replies.md.
 
 import type { BoardRepo } from './board.ts'
 import { doorNote, planComplete } from './formats.ts'

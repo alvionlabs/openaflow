@@ -100,7 +100,7 @@ sequenceDiagram
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
 ## Look
-The app's current look stays (calm-dashboard tokens and Geist, dark by default; [DESIGN.md](../../DESIGN.md)). The human picked where things sit on 2026-12-15:
+The app's current look stays (calm-dashboard tokens and Geist, dark by default; [DESIGN.md](../../../../../DESIGN.md)). The human picked where things sit on 2026-12-15:
 - **Thesis:** your workflow's documents, one click from the run, read in place.
 - **Palette:** unchanged: the tokens in `packages/web/src/theme/tokens.css` (`--bg`, `--surface`, `--fg`, `--muted`, `--border`, `--primary-bg`, `--focus`). The frame shows each file in that file's own colors.
 - **Type:** unchanged: Geist and Geist Mono, self-hosted. File paths in Geist Mono at `--size-small`.

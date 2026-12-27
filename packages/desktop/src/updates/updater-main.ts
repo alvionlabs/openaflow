@@ -1,5 +1,5 @@
 // Glue: the real updater and the real box. The logic is in update-sequence.ts. The rules are in
-// pod-docs/feature-details/desktop.md.
+// .openaflow/workflows/claude-pod/state/feature-details/desktop.md.
 
 import { realpathSync } from 'node:fs'
 import { app, BrowserWindow, dialog } from 'electron'

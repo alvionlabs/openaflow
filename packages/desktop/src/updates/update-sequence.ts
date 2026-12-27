@@ -1,5 +1,5 @@
 // When the app checks for an update, when it asks, and what a Restart now does. No `electron` import: the glue is in
-// updater-main.ts. The rules are in pod-docs/feature-details/installer-and-updates.md.
+// updater-main.ts. The rules are in .openaflow/workflows/claude-pod/state/feature-details/installer-and-updates.md.
 
 import { HIDDEN_FLAG } from '../login/login-item.ts'
 import type { Channel } from '@openaflow/server/link'

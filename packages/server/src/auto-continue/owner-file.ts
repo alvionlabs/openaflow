@@ -1,5 +1,5 @@
 // One automatic check per config folder: dev and production can share a folder, and two checks would
-// send one stop twice. The rules and why are in pod-docs/feature-details/resume.md.
+// send one stop twice. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/resume.md.
 
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'

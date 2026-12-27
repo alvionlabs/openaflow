@@ -1,6 +1,6 @@
 // The action log: one JSON line per merge, answer, resolve, resume, send, remove-repo, forget-run, new-session, dismiss-session, resume-session, setup-workflow, or use-workflow-version request in `<config dir>/actions.jsonl`, and the newest
 // 50 in memory for the Board. Read once at start; bad lines are skipped. The rules and why are in
-// pod-docs/feature-details/actions.md.
+// .openaflow/workflows/claude-pod/state/feature-details/actions.md.
 
 import { readFileSync } from 'node:fs'
 import { appendFile } from 'node:fs/promises'

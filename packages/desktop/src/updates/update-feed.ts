@@ -1,5 +1,5 @@
 // What only a `--test-feed` build reads. A default bundle holds none of this: its imports sit behind a build-time
-// flag. The rules are in pod-docs/sprints/installer-and-updates.md (Update trust).
+// flag. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/installer-and-updates.md (Update trust).
 
 import { readFileSync } from 'node:fs'
 

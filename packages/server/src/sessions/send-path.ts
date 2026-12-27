@@ -1,6 +1,6 @@
 // One send of the app's own word into a live session: the gate, the word, the gate again, one Enter, then Claude's own
 // prompt line as the proof. The only module that types into a session. The rules are sprint card-actions's shared
-// contract §7; the why is in pod-docs/research/automatic-input.md.
+// contract §7; the why is in .openaflow/workflows/claude-pod/state/research/automatic-input.md.
 
 import { createHash } from 'node:crypto'
 import { isTurnKey, repoPathKey, sendText, type AutoToggle, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'

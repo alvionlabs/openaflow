@@ -1,7 +1,7 @@
 // The hosted sessions the app started: `<config dir>/sessions.json`, their state changes, the reconcile at each start,
 // and each one's hook state file. Only a server with a terminal channel writes the file; any server reads it.
 // The shapes are sprint terminal-tab's shared contract §3; the rules and why are in
-// pod-docs/feature-details/hosted-sessions.md.
+// .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
 
 import { readFileSync, statSync } from 'node:fs'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'

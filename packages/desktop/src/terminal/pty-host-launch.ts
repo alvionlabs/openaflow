@@ -1,5 +1,5 @@
 // Where the pty host bundle and the hooks plugin are, the host's env, and the main side of its messages. No
-// `electron` import: pty-host-main.ts is the glue. The rules are in pod-docs/sprints/host-core.md (§2, §4).
+// `electron` import: pty-host-main.ts is the glue. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md (§2, §4).
 
 import { join } from 'node:path'
 import type { HostToMain } from '@openaflow/pty-host/protocol'

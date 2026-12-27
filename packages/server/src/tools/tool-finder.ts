@@ -1,6 +1,6 @@
 // Finds `git`, `gh`, and `claude` when the app doesn't start from a terminal. It only checks that a
 // file exists: a check starts no tool and shows no window. The find order and the path rules are in
-// pod-docs/feature-details/server.md.
+// .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'

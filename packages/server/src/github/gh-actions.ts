@@ -1,6 +1,6 @@
 // The merge action's gh calls: the fresh PR read (preview, and before and after a merge), the
 // merge call itself, the merge-queue question, and how the re-read maps to an outcome. Never passes --admin, --auto,
-// --squash, --rebase, or --delete-branch. The rules and why are in pod-docs/feature-details/actions.md.
+// --squash, --rebase, or --delete-branch. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/actions.md.
 
 import type { MergeOutcome, MergePreview, MergeResult } from '@openaflow/model'
 import { rollupChecks, type ExecResult, type GhExec } from './gh.ts'

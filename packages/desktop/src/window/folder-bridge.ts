@@ -1,5 +1,5 @@
 // The folder bridge's rules: who may ask for the folder dialog, one dialog at a time, and what the page gets back.
-// preload-main.ts and the ipcMain glue in window-main.ts use them. The rules are in pod-docs/feature-details/desktop.md.
+// preload-main.ts and the ipcMain glue in window-main.ts use them. The rules are in .openaflow/workflows/claude-pod/state/feature-details/desktop.md.
 
 export const PICK_FOLDER_CHANNEL = 'openaflow:pick-folder'
 

@@ -2,7 +2,7 @@
 // The final PR (a pending hand-back), the staging → main PR once the final PR merged, a reviewed fix
 // PR, and a wave handed back.
 // Imports only pipeline.ts and fix-runs.ts, so runs.ts can use the same rules without a cycle.
-// Pure. The rules and why are in pod-docs/feature-details/runs-and-pipeline.md.
+// Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { BoardRepo } from './board.ts'
 import { fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'

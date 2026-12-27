@@ -1,6 +1,6 @@
 // The settings file, `<config dir>/settings.json` (sprint settings, shared contract §2). Any server reads and
 // writes it, dev and `pnpm start` too. It is read at each use, with no cache, so a hand edit applies to the next
-// start. The rules and why are in pod-docs/feature-details/settings.md.
+// start. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/settings.md.
 
 import { readFile, rename as fsRename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'

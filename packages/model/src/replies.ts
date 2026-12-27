@@ -1,5 +1,5 @@
 // Replies: which reply pod waits for on a run, and the chat to paste it in.
-// Pure. The rules and why are in pod-docs/feature-details/queue-and-replies.md.
+// Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/queue-and-replies.md.
 
 import type { AgentRun, BoardRepo } from './board.ts'
 import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'

@@ -7,7 +7,7 @@ Port base: 3000
 <!-- autopilot-run: started=2026-10-19T03:31:01-07:00 sprints=1 waves=0 -->
 
 ## Goal
-Build a local, read-only web app that shows every pod run across your repos: each run's stage, the current wave's slices, what needs you, and each engineer's live activity. This is phase 1 of [docs/master-plan.md](../../docs/master-plan.md); approvals come in phase 2 (plan `board-actions`).
+Build a local, read-only web app that shows every pod run across your repos: each run's stage, the current wave's slices, what needs you, and each engineer's live activity. This is phase 1 of [docs/master-plan.md](../../../../../docs/master-plan.md); approvals come in phase 2 (plan `board-actions`).
 
 ## Why
 - Today a pod run lives in one chat. With several repos running, there's no single place to see what's running, what's blocked, and what's waiting on you.
@@ -42,7 +42,7 @@ Build a local, read-only web app that shows every pod run across your repos: eac
 - Publishing to npm (planned for phase 2), a desktop wrapper (Tauri or Electron), hosting, multiple users, and editing plans or sprint docs.
 - A shared parser package between pod-flow and the board.
 
-This plan is the first of several in a row; see the phases in [docs/master-plan.md](../../docs/master-plan.md).
+This plan is the first of several in a row; see the phases in [docs/master-plan.md](../../../../../docs/master-plan.md).
 
 ## Sprint sequence
 
@@ -57,7 +57,7 @@ Status values: `planned` / `active` / `done`. The orchestrator only flips its ro
 The `Depends on` column is the **only** cross-sprint dependency signal. Wave ordering and per-slice deps live inside the sprint doc and are opaque from here.
 
 ## Look
-The approved design in [docs/design/preview.html](../../docs/design/preview.html) ([published preview](https://claude.ai/artifact/H2xCmKqGwKRvvUyqCnx6P8)). The human said: "this is what I want." Build to it; don't propose new directions.
+The approved design in [docs/design/preview.html](../../../../../docs/design/preview.html) ([published preview](https://claude.ai/artifact/H2xCmKqGwKRvvUyqCnx6P8)). The human said: "this is what I want." Build to it; don't propose new directions.
 - **Thesis:** a quiet control room. Neutral slate surfaces, one cobalt accent, and state shown by colored chips and card edges, so what needs you stands out at a glance.
 - **Palette (light / dark):**
   - bg `#f4f5f8` / `#0f121a` (page background)

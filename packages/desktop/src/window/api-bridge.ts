@@ -1,7 +1,7 @@
 // The page's way to the API in the desktop app. The server sends its session token to main over their private link
 // (the ready message). Main gives it only to the app window's main frame on the server's origin. The preload asks for it
 // at each request and adds it itself, so the page's own script never holds it. The ipcMain glue is api-bridge-main.ts;
-// the preload's is preload-main.ts. The rules are in pod-docs/feature-details/desktop.md (Token flow).
+// the preload's is preload-main.ts. The rules are in .openaflow/workflows/claude-pod/state/feature-details/desktop.md (Token flow).
 
 import { sseParser, TOKEN_HEADER } from '../tray/board-stream.ts'
 import { senderAllowed, type BridgeCaller } from './folder-bridge.ts'

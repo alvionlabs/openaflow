@@ -1,7 +1,7 @@
 // How production stops when something else runs it: a parent's stop message, or the parent's process
 // going away. Both end in the same shutdown as Ctrl+C. Nothing here ends another process: the
 // sessions run in the desktop's terminal host. Dev doesn't use this file. The rules are in
-// pod-docs/feature-details/server.md.
+// .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { envValue, type Env } from '../settings/config.ts'
 

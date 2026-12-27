@@ -1,7 +1,7 @@
 // Keeps the Board current: watches the files it is built from, rebuilds after
 // a short quiet spell (or a capped wait while events keep coming), and tells
 // subscribers only when the Board changed.
-// The rules and why are in pod-docs/feature-details/server.md.
+// The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/server.md.
 
 import { stat } from 'node:fs/promises'
 import path from 'node:path'

@@ -1,7 +1,7 @@
 // Open at login: the settings page's switch. Windows and macOS use Electron's login item API; Linux writes an XDG
 // autostart file (login-autostart.ts). A start from either carries --hidden and stays in the tray. On Windows a read
 // compares the arguments too, so a read and a write always carry the same ones. No `node:` import: the sandboxed
-// preload imports the channels and loginAnswerOf. The rules are in pod-docs/sprints/settings.md §7.
+// preload imports the channels and loginAnswerOf. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/settings.md §7.
 
 import { senderAllowed, type BridgeCaller } from '../window/folder-bridge.ts'
 import { ownAppImage } from '../app/own-appimage.ts'

@@ -1,6 +1,6 @@
 # Idea: Read and edit workflows in OpenAFlow
 
-Status: planned — pod-docs/plans/run-from-board.md (step 1 only)
+Status: planned — .openaflow/workflows/claude-pod/state/plans/run-from-board.md (step 1 only)
 
 ## The idea
 The user clicks a step in the run flow, reads its instructions, and changes them in a separate edit mode. `.openaflow/` is the home of every workflow, and pod is one of them. The rules are in the [2026-12-25 decision](../decisions.md#2026-12-25--workflows-are-copied-into-openaflow-and-users-can-read-and-edit-them-human). This file holds the order of the work and what a plan needs to know.

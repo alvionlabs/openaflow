@@ -14,7 +14,7 @@ import type { TestTerminals } from '../../src/app/test-hooks-main.ts'
 // test/fixtures/numbered.mjs. The page's code below connects with `window.openaflow.connectTerminals()`, takes the
 // port, sends `resize` then `attach`, and acks each `data`. What the window got is drawn in a headless terminal
 // here, as the page's terminal would draw it. With OPENAFLOW_PACKAGED_APP, only `packaged` runs, on that build.
-// `pnpm test:electron real-terminal` runs this after `pnpm build`. The rules are in pod-docs/sprints/host-core.md.
+// `pnpm test:electron real-terminal` runs this after `pnpm build`. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md.
 
 const WIN = process.platform === 'win32'
 const PACKAGED = packagedApp() !== undefined

@@ -1,5 +1,5 @@
 // The identity of each version of the app, and the shell's own data folder. The rules are in
-// pod-docs/feature-details/desktop.md, under "Versions". No `electron` import: build-config.ts runs this under Node.
+// .openaflow/workflows/claude-pod/state/feature-details/desktop.md, under "Versions". No `electron` import: build-config.ts runs this under Node.
 
 import { CHANNELS, envValue, isChannel, type Channel, type Env } from '@openaflow/server/link'
 

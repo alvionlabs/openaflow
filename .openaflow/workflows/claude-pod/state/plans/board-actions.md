@@ -9,7 +9,7 @@ Port base: 3000
 
 
 ## Goal
-Let the human do pod's hand-offs from the board instead of the chat: merge a PR that waits on them, answer a `PENDING` or resolve a `BLOCKED` queue entry, and send `continue` or `go` to the run. `continue` can be sent automatically per run with a toggle; `go` only by pressing a button. This is phase 2 of [docs/master-plan.md](../../docs/master-plan.md), plus the resume step the master plan had put in phase 4.
+Let the human do pod's hand-offs from the board instead of the chat: merge a PR that waits on them, answer a `PENDING` or resolve a `BLOCKED` queue entry, and send `continue` or `go` to the run. `continue` can be sent automatically per run with a toggle; `go` only by pressing a button. This is phase 2 of [docs/master-plan.md](../../../../../docs/master-plan.md), plus the resume step the master plan had put in phase 4.
 
 ## Why
 - Approvals need the chat open today. With several repos running, the board already shows what needs you but can't act on it.
@@ -61,7 +61,7 @@ Status values: `planned` / `active` / `done`. The orchestrator only flips its ro
 The `Depends on` column is the **only** cross-sprint dependency signal. Wave ordering and per-slice deps live inside the sprint doc and are opaque from here.
 
 ## Look
-The approved design from phase 1: [docs/design/preview.html](../../docs/design/preview.html) ([published preview](https://claude.ai/artifact/H2xCmKqGwKRvvUyqCnx6P8)). The human chose to keep it for the new controls; don't propose new directions.
+The approved design from phase 1: [docs/design/preview.html](../../../../../docs/design/preview.html) ([published preview](https://claude.ai/artifact/H2xCmKqGwKRvvUyqCnx6P8)). The human chose to keep it for the new controls; don't propose new directions.
 - **Thesis:** a quiet control room. Neutral slate surfaces, one cobalt accent, and state shown by colored chips and card edges, so what needs you stands out at a glance.
 - **Palette (light / dark):**
   - bg `#f4f5f8` / `#0f121a` (page background)
