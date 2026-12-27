@@ -10,6 +10,7 @@ import type { Channel } from './settings/channel.ts'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
 import { readSessionToken } from './http/session-token.ts'
+import { openRunStore } from './runs/run-store.ts'
 import { startServer, type Production, type Started } from './start-server.ts'
 import { projectDirName } from './sessions/session-paths.ts'
 import { editDenyRule } from './repos/workflow-flags.ts'
@@ -874,6 +875,30 @@ describe('hosted sessions', () => {
     expect((JSON.parse(board.text) as { repos: { path: string }[] }).repos.map((r) => r.path)).toEqual([repo])
     expect(JSON.parse(board.text)).toMatchObject({ runStore: { state: 'unavailable' } })
     expect(logs.filter((l) => l.includes('runs.db'))).toHaveLength(1)
+  })
+
+  test('a rename reaches the run store', async () => {
+    const repo = join(tmp, 'repo')
+    await mkdir(repo)
+    await mkdir(cfg, { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    // An open session of the version before: the first start saves a run for it.
+    await writeFile(join(cfg, 'sessions.json'), JSON.stringify({ v: 1, sessions: [{ marker: M, repoPath: repo, sessionId: S, skill: 'plan', startedAt: 1, state: 'live', pid: 5 }] }))
+    const { started } = await startProduction({}, silentMain)
+    const saved = async () => (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { id: string; saved?: { id: string; name?: string }[] }[] }).repos[0]!
+    const before = await saved()
+    expect(before.saved).toHaveLength(1)
+    const res = await send(started.port, '/api/actions/rename-run', {
+      method: 'POST',
+      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await pageToken(started.port) },
+      body: JSON.stringify({ repoId: before.id, id: before.saved![0]!.id, name: 'My run' }),
+    })
+    expect(res).toMatchObject({ status: 200 })
+    expect((await saved()).saved![0]!.name).toBe('My run')
+    // In the file itself, as another server reads it.
+    const other = await openRunStore({ configDir: cfg, writable: false, log: () => {} })
+    expect((await other.list()).map((r) => r.name)).toEqual(['My run'])
+    await other.close()
   })
 })
 
