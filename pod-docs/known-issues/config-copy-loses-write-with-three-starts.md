@@ -1,7 +1,7 @@
 # A rare config-copy case loses one write
 
 Severity: low
-Status: open · found 2026-11-05 · PR #92 final review
+Status: fixed · found 2026-11-05 · PR #92 final review · fixed 2026-12-26 in plan run-from-board (PR https://github.com/alvionlabs/openaflow/pull/287): each server marks the folder it uses
 
 **Who it affects:** someone moving from the old config folder from before the rename whose copy fails once, while several copies of the app run. Only the human has an old folder, and the copy runs once per machine.
 
