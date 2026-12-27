@@ -181,6 +181,36 @@ describe('the New session page', () => {
     expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull()
   })
 
+  it('an error about one repo leaves with that repo, and one that comes later names it', async () => {
+    const dom = open(boardOf(repoOf('notes'), repoOf('web')))
+    const refuse = (i: number) => sent[i]!.answer(409, { error: 'session starting' })
+    const alert = () => dom.queryByRole('alert')?.textContent ?? null
+    const WORDS = 'A session is already starting in this repo'
+    await dom.user.type(field(dom), 'add a clock{Enter}')
+    await refuse(0)
+    // A new Board of the same repo keeps it.
+    dom.newBoard(boardOf(repoOf('notes'), repoOf('web')))
+    expect(alert()).toBe(WORDS)
+    // By the list.
+    await dom.user.click(dom.getByRole('combobox', { name: 'Repo' }))
+    await dom.user.click(await dom.findByRole('option', { name: 'web' }))
+    expect([alert(), field(dom).value]).toEqual([null, 'add a clock'])
+    await dom.user.click(start(dom))
+    await refuse(1)
+    expect(alert()).toBe(WORDS)
+    // By a +.
+    await dom.user.click(dom.getByRole('link', { name: 'New session in notes' }))
+    await dom.waitFor(() => expect(repoName(dom)).toBe('notes'))
+    expect([alert(), field(dom).value]).toEqual([null, 'add a clock'])
+    // The + of another repo while the start is out: the answer is about the first one.
+    await dom.user.click(start(dom))
+    await dom.user.click(dom.getByRole('link', { name: 'New session in web' }))
+    await dom.waitFor(() => expect(repoName(dom)).toBe('web'))
+    await dom.user.type(field(dom), '{Enter}')
+    await refuse(2)
+    expect(alert()).toBe(`notes: ${WORDS}`)
+  })
+
   it('a refused text takes the focus back to the field, which points at its error', async () => {
     const dom = open(boardOf(repoOf('notes')))
     await dom.user.type(field(dom), 'x')

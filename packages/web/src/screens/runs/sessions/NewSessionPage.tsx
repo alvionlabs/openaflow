@@ -114,8 +114,19 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
     else if (idle?.error !== undefined && (document.activeElement === null || document.activeElement === document.body)) startButton.current?.focus()
   }, [state])
 
+  // The repo the last request was for: a + can pick another one while it is out, and the answer must not read as that one's.
+  const asked = useRef<BoardRepo | undefined>(undefined)
+  const shownPath = useRef(repo?.path)
+  useEffect(() => {
+    if (shownPath.current !== repo?.path) flow.repoChanged()
+    shownPath.current = repo?.path
+  }, [repo?.path, flow])
+  const errorText = idle?.error !== undefined && asked.current && asked.current.path !== repo?.path ? `${asked.current.name}: ${idle.error}` : idle?.error
+
   const start = () => {
-    if (canStart && repo) flow.start({ repoId: repo.id, skill: kind.id, text })
+    if (!canStart || !repo) return
+    asked.current = repo
+    flow.start({ repoId: repo.id, skill: kind.id, text })
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -146,7 +157,6 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
         disabled={busy}
         onValueChange={(id) => {
           if (id === null || id === repo?.id) return
-          flow.edit()
           onPick(id)
         }}
       >
@@ -201,9 +211,9 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
       </p>
       {idle?.error &&
         (idle.wrapper ? (
-          <WrapperErrorBox id={errorId} title={idle.error} wrapper={idle.wrapper} onOpenSettings={flow.openSettings} />
+          <WrapperErrorBox id={errorId} title={errorText!} wrapper={idle.wrapper} onOpenSettings={flow.openSettings} />
         ) : (
-          <AlertMessage id={errorId} message={idle.error} />
+          <AlertMessage id={errorId} message={errorText!} />
         ))}
       {/* The live region stays in the page for its first status; while empty it leaves the grid, so it adds no gap. */}
       <p className="text-[0.8125rem] text-muted-foreground empty:absolute" role="status">
@@ -219,7 +229,10 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
           {notice && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
               <p className={mutedClass}>{notice.text}</p>
-              <Button variant="outline" disabled={busy} onClick={() => flow.useVersion(repo, workflow)}>
+              <Button variant="outline" disabled={busy} onClick={() => {
+                asked.current = repo
+                flow.useVersion(repo, workflow)
+              }}>
                 {posting === 'use' ? 'Updating…' : notice.use}
               </Button>
             </div>
@@ -229,7 +242,10 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
               <p className={mutedClass}>
                 Create <code className="font-mono text-[0.8125rem]">.openaflow/</code> in this repo?{warning && ` ${warning}`}
               </p>
-              <Button variant="outline" disabled={busy} onClick={() => flow.setUp(repo)}>
+              <Button variant="outline" disabled={busy} onClick={() => {
+                asked.current = repo
+                flow.setUp(repo)
+              }}>
                 {posting === 'setup' ? 'Setting up…' : 'Set up'}
               </Button>
             </div>

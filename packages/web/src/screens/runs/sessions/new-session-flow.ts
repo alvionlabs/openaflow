@@ -118,6 +118,8 @@ export type NewSessionFlow = {
   openSettings(): void
   /** The text changed: a field error no longer applies. */
   edit(): void
+  /** Another repo is picked: an answer about the last one no longer applies. A request that is out goes on. */
+  repoChanged(): void
   /** Use: sets the version of `repo`'s mismatched workflow (`workflowNotice`) to the bundle's. Posts once; ignored while busy or with no notice. */
   useVersion(repo: BoardRepo, workflow: BundledWorkflow): void
   /** Set up: creates `.openaflow/` at `repo`'s path. Posts once; ignored while busy or when the repo has no setup offer. */
@@ -243,6 +245,9 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     openSettings: () => go(SETTINGS_HASH),
     edit() {
       if (state.kind === 'idle' && state.fieldError !== undefined) set({ kind: 'idle' })
+    },
+    repoChanged() {
+      if (state.kind === 'idle') set({ kind: 'idle' })
     },
     dispose() {
       seq++
