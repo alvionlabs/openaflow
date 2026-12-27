@@ -28,7 +28,7 @@ import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
-import { runHeader } from './flow/plan-view.ts'
+import { flowTone, runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
 import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
@@ -153,6 +153,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }, [runHash])
   // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
   const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
+  // A page with a flow says its status on the flow. Every other page, the wave board view too, says it in the title row.
+  const onFlow = stages.some((s) => s.steps.length > 0)
 
   const repos = board?.repos ?? []
   // New session starts in the repo of the run you were on, also from the settings page; else in the first repo.
@@ -348,9 +350,9 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
-                <RunFlow key={`flow:${runKey}`} stages={stages} canvas={canvas} />
+                <RunFlow key={`flow:${runKey}`} stages={stages} canvas={canvas} status={status} tone={flowTone(selected.state)} />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} control={control} openTerminal={openTerminal} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}

@@ -349,6 +349,34 @@ describe('run flow', () => {
     expect(renderDom(createElement(Flow, { stages: fix.stages })).getByRole('button').textContent).toContain('Engineer · not started')
   })
 
+  it('the border of the flow box', async () => {
+    const page = measuredPage(1000)
+    const board = boardOf(chess([onlyQueue()]))
+    const runs = listRuns(board, NOW)
+    const screen = (state: RunSummary['state']) => {
+      const changed = runs.map((r) => (r.plan === PLAN ? { ...r, state } : r))
+      return createElement(RunsScreen, { board, stream: 'live', runs: changed, selected: changed.find((r) => r.plan === PLAN)!, view: 'pipeline', slice: undefined, now: NOW, storage: window.localStorage })
+    }
+    const dom = renderDom(screen('blocked'))
+    const flow = () => dom.getByRole('region', { name: 'Run flow' })
+    const box = () => flow().querySelector<HTMLElement>('[data-slot="flow-canvas"]')
+    const line = () => flow().querySelector<HTMLElement>('button[aria-expanded]')
+    const toned = [['blocked', 'blocked'], ['needs-you', 'needs-you'], ['running', undefined], ['idle', undefined]] as const
+    for (const [state, tone] of toned) {
+      dom.rerender(screen(state))
+      expect(box()!.dataset['tone'], state).toBe(tone)
+    }
+    // Narrow and folded, the flow summary line has the tone. Opened, the box has it, and the line no more.
+    page.to(383)
+    for (const [state, tone] of toned) {
+      dom.rerender(screen(state))
+      expect(line()!.dataset['tone'], state).toBe(tone)
+    }
+    dom.rerender(screen('needs-you'))
+    await dom.user.click(line()!)
+    expect([line()!.dataset['tone'], box()!.dataset['tone']]).toEqual([undefined, 'needs-you'])
+  })
+
   it('a width change and a run change', async () => {
     const page = measuredPage(383)
     const board = boardOf(chess([onlyQueue()]), chess([onlyQueue()], { id: 'other', name: 'other-web' }))

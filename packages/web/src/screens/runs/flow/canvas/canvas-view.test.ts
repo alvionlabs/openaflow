@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openingMode, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
+import { openingMode, STATUS_WORD, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
 
 const node = (id: string, x: number, y: number, width = 188, height = 84): CanvasNode => ({ id, x, y, width, height })
 /** Where a node shows in the box, in screen px. */
@@ -27,11 +27,16 @@ describe('the opening view', () => {
     expect(shown(node('now', 0, 3000, 188, 500), openingView([node('first', 0, 0), node('now', 0, 3000, 188, 500)], 'now', size)).top).toBeGreaterThan(0)
   })
 
-  it('the whole flow is inside the box and clear of the zoom bar, at any size', () => {
-    const covered = (nodes: CanvasNode[], v: View, s: Size) => nodes.some((n) => shown(n, v).left < ZOOM_BAR.width && shown(n, v).bottom > s.height - ZOOM_BAR.height)
-    // The last one has a step at the bottom left, where the zoom bar is.
-    for (const nodes of [flow(84), flow(200), flow(3000), flow(200, 880), [...flow(200, 880), node('left', 0, 116)]]) {
-      for (const [width, height] of [[300, 298], [300, 398], [442, 398], [1000, 298], [1000, 598]] as const) {
+  it('the whole flow stays clear of the corners', () => {
+    // The zoom bar at the bottom left, and the status word at the top right.
+    const covered = (nodes: CanvasNode[], v: View, s: Size) =>
+      nodes.some((n) => shown(n, v).left < ZOOM_BAR.width && shown(n, v).bottom > s.height - ZOOM_BAR.height) ||
+      nodes.some((n) => shown(n, v).right > s.width - STATUS_WORD.width && shown(n, v).top < STATUS_WORD.height)
+    // The last ones have a step in a corner: at the bottom left, and at the top right. Five stages fill the widest box.
+    const wide = [...flow(200, 880), node('left', 0, 116)]
+    const corners = [node('a', 0, 0), node('top', 880, 0), node('left', 0, 316)]
+    for (const nodes of [flow(84), flow(200), flow(3000), flow(200, 880), wide, corners, [node('a', 0, 0), node('top', 880, 0), node('low', 440, 266)]]) {
+      for (const [width, height] of [[300, 298], [300, 398], [442, 398], [1000, 298], [1000, 598], [1118, 398]] as const) {
         const s = { width, height }
         const v = wholeView(nodes, s)
         for (const n of nodes) {

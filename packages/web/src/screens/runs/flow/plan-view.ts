@@ -1,7 +1,10 @@
 // The run flow (stages of step cards), its flow summary for a narrow main column, and the run header (title, meta
 // line, progress strip, `Wave N of M`), from the model's flow. Pure; RunFlow and RunHeader only render these.
 
-import { buildFlow, fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+import { buildFlow, fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunState, type RunSummary, type Stage, type Step, type StepState } from '@openaflow/model'
+
+// The type is the canvas's: the box that takes the color.
+import type { FlowTone } from './canvas/canvas-view.ts'
 
 // The name lives in the model, so the desktop shell's toasts name a run as the page does.
 export { runName, sessionName }
@@ -46,6 +49,21 @@ const DIM = new Set<StepState>(['unknown', 'skipped'])
 const DETOURS: Record<string, string> = { 'check:fix': 'check:review', 'build:fix-pass': 'review:round-1' }
 /** Steps the strip counts as done once a later step started: the board can't see them happen. */
 const UNSEEN = new Set<StepState>(['unknown', 'skipped'])
+
+/**
+ * The border of the flow box for each state: none while the run runs or is idle, so a colored border always means
+ * something. `finished`: nothing gives it yet. A run that the app can't show asks something of you, as its sign does.
+ */
+const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
+  blocked: 'blocked',
+  error: 'blocked',
+  'needs-you': 'needs-you',
+  unsupported: 'needs-you',
+  finished: 'finished',
+  running: undefined,
+  idle: undefined,
+}
+export const flowTone = (state: RunState | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
 
 /** One column per stage that has steps, in flow order; each step with its mark, word, and look. */
 export function flowStages(stages: Stage[]): FlowStage[] {

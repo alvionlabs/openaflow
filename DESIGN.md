@@ -19,7 +19,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
-| Run header | Title, status, progress, and actions of the open run | `RunHeader` |
+| Run header | Title, progress, and actions of the open run. Also the status, on a page with no run flow | `RunHeader` |
 | Progress strip | One segment for each step, in the run header | `ProgressStrip` |
 | Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` |
 | Header menu | The ⋯ menu in the run header | `HeaderMenu` |
@@ -29,6 +29,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Canvas handle | Resizes the run flow canvas | `CanvasHandle` |
 | Stage | One column of the run flow | `FlowStage` |
 | Step | One node of the run flow | `FlowStep` |
+| Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` |
+| Flow border | The color of the run flow's box, from the run's state | `flowTone`, `FlowTone` |
 | Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `CanvasEdge`, `DrawnEdge` |
 | Walked edge | An edge on the path the run has taken | `walked` |
 | Optional edge | An edge into or out of an optional step | `optional` |
@@ -68,8 +70,10 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current step.
 - The run flow sits in the run flow canvas: a box as wide as the shared column, with the page color, a thin border, and a dot grid.
 - The run flow canvas is 400 px high for every run, so the Next step card stays in the same place. The canvas handle on its bottom edge resizes it from 300 to 600 px. The height is one for all runs, and each browser keeps it. The handle lies on the border and below it, never over the canvas.
-- On the canvas, a stage is 188 px wide, at every width of the page, and steps sit 32 px apart. So five stages fit the 1120 px column at 100%.
-- The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current step. The whole flow never sits under the zoom bar.
+- On the canvas, a stage is 188 px wide, at every width of the page, and steps sit 32 px apart. So five stages fit the 1120 px column at 100%, or a little under when a tall flow must clear the status word.
+- The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current step. The whole flow never sits under the zoom bar or the status word.
+- The status word sits in the top right corner of the run flow canvas, with its dot. It takes no pointer events. In a narrow main column, it sits in the flow summary line instead, also while the flow is open.
+- **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished (nothing gives this state yet). It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the step itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
 - The canvas follows the current step until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current step never moves the view. While the canvas gets higher or lower, the view keeps what it shows: the current step in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
 - Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
@@ -227,13 +231,15 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Status
 
-- In the run header and on every card in the main column, a status is a dot and a word, never color alone. In the run header it sits at the right end of the title row.
+- On the run flow, in the run header, and on every card in the main column, a status is a dot and a word, never color alone.
+- A run's status is on its page exactly once: on the run flow, or, on a page with no flow (a repo page, the wave board view, a run with no steps), at the right end of the run header's title row.
+- A run whose Claude only talks with you reads idle when its turn ends by itself. After you answer a `BLOCKED`, the run is no longer red: it reads as its session does.
 - In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, and a hollow gray circle is idle. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
 - The name of a run that needs you is bold.
 - The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
 - Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.
 - When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. Only the hash changes.
-- The run header's title row holds the title and the meta line, then the status, then ⋯. The word is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
+- The run header's title row holds the title and the meta line, then the status on a page with no flow, then ⋯. The status word, on the flow or in the header, is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
 
 ### Auto-continue
 
