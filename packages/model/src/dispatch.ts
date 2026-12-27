@@ -124,15 +124,29 @@ const NAME_END = '(?![\\w/\\\\-]|\\.(?![\\s`)*]|$))'
 const SLUG_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug ?/ ?branch')}[ \\t]*\`?(${ONE_OFF_NAME})${NAME_END}`, 'i')
 /** `Slug: x → branch task-x`, `slug: x (branch task-x)`. */
 const SLUG_THEN_BRANCH = new RegExp(`^${fieldHead('(?:task )?slug')}[ \\t]*\`?[\\w-]+\`?[ \\t]*(?:→|->|\\()[ \\t]*branch[ \\t]+\`?(${ONE_OFF_NAME})${NAME_END}`, 'i')
-/** `worktree path: …/.claude/worktrees/task-x`. A folder or a file inside the worktree gives nothing, nor does a second path in the text after it. */
-const WORKTREE = new RegExp(`^${fieldHead('worktree(?: path)?')}[ \\t]*\`?(?:(?![.,;]\\s)[^\`\\n])*?[/\\\\]\\.claude[/\\\\]worktrees[/\\\\](${ONE_OFF_NAME})[/\\\\]?(?=[.,;]?(?:[\`\\s)]|$))`, 'i')
+const WORKTREE_FIELD = new RegExp(`^${fieldHead('worktree(?: path)?')}[ \\t]*\`?([^\`\\n]*)`, 'i')
+/** Where a path starts in a text: a drive, `/`, `\\\\`, `~/`, `./`, or `../`, at the text's start or after a space or a `(`. */
+const PATH_START = /(?<=^|[\s(])(?:[A-Za-z]:[/\\]|\/|\\\\|~[/\\]|\.{1,2}[/\\])/g
+/** The worktree folder at the end of its path. A folder or a file inside it doesn't match. */
+const WORKTREE_END = new RegExp(`[/\\\\]\\.claude[/\\\\]worktrees[/\\\\](${ONE_OFF_NAME})[/\\\\]?(?=[.,;]?(?:[\\s)]|$))`, 'i')
 
-/** The first match of `form` where a field can start, as in `field`. */
-function firstMatch(lines: string[], form: RegExp): string | undefined {
+/**
+ * `worktree path: …/.claude/worktrees/task-x`, by the field's first path only. That path goes on to the next one, not to a
+ * `. ` or a `, `, because a folder name can hold those (`E:/1. Projects`).
+ */
+function worktreeName(text: string): string | undefined {
+  const value = WORKTREE_FIELD.exec(text)?.[1]
+  if (value === undefined) return undefined
+  const second = [...value.matchAll(PATH_START)].find((m) => /[/\\]/.test(value.slice(0, m.index)))
+  return WORKTREE_END.exec(value.slice(0, second?.index))?.[1]
+}
+
+/** The first name that `read` finds where a field can start, as in `field`. */
+function firstName(lines: string[], read: (text: string) => string | undefined): string | undefined {
   for (const line of lines) {
     for (const start of fieldStarts(line)) {
-      const m = start.whole ? null : form.exec(start.text)
-      if (m) return m[1]
+      const name = start.whole ? undefined : read(start.text)
+      if (name !== undefined) return name
     }
   }
   return undefined
@@ -168,16 +182,16 @@ export function readDispatch(prompt: string, agentType: string): DispatchFields 
   const reviewer = isType(agentType, 'reviewer')
   const sprint = field(lines, 'sprint slug')
   const slice = field(lines, 'slice code')
-  const oneOff = (...forms: RegExp[]): string | undefined => {
+  const oneOff = (...reads: ((text: string) => string | undefined)[]): string | undefined => {
     if (!isType(agentType, 'engineer') || sprint !== undefined || slice !== undefined || !STANDALONE.test(prompt)) return undefined
-    return forms.map((form) => firstMatch(lines, form)).find((name) => name !== undefined)
+    return reads.map((read) => firstName(lines, read)).find((name) => name !== undefined)
   }
   const branch = field(lines, 'branch')
-  const byWorktree = branch !== undefined && new RegExp(`^${ONE_OFF_NAME}$`, 'i').test(branch) ? undefined : oneOff(WORKTREE)
+  const byWorktree = branch !== undefined && new RegExp(`^${ONE_OFF_NAME}$`, 'i').test(branch) ? undefined : oneOff(worktreeName)
   return {
     sprint,
     slice,
-    branch: field(lines, 'branch name') ?? oneOff(SLUG_BRANCH, SLUG_THEN_BRANCH) ?? byWorktree ?? branch,
+    branch: field(lines, 'branch name') ?? oneOff((text) => SLUG_BRANCH.exec(text)?.[1], (text) => SLUG_THEN_BRANCH.exec(text)?.[1]) ?? byWorktree ?? branch,
     plan,
     round: Number.isInteger(round) && round > 0 ? round : undefined,
     kind: reviewer ? field(lines, 'kind') : undefined,

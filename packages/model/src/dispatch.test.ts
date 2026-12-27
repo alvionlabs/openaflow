@@ -523,6 +523,17 @@ describe('readDispatch reads a /pod:task engineer and reviewer', () => {
       ['Slug: clock → branch task-clock, then push.'],
       [`Worktree path: ${tree}.`],
       [`Worktree path: ${tree}/, not E:/r/.claude/worktrees/task-old.`],
+      // A folder name can hold a `. ` or a `, `. Only another path ends this one.
+      ...['E:/1. Projects/r', 'C:/Acme, Inc/r', 'C:\\Users\\J. Doe\\r', '/home/j. doe/my, repo'].flatMap((repo) => {
+        const path = `${repo}/.claude/worktrees/task-clock`
+        return [
+          [`- **worktree path:** ${path}`],
+          [`- **worktree path:** \`${path}/\``],
+          [`Worktree path: ${path}. Push only it.`],
+          [`Worktree path: ${path}, not E:/r/.claude/worktrees/task-old.`],
+          ['- **task:** fix it. Branch: main has it too.', `- **worktree path:** ${path}`],
+        ]
+      }),
       // A `Branch:` sentence with no task name says nothing against the worktree.
       ['- **task:** fix it. Branch: main has it too.', `- **worktree path:** ${tree}`],
     ]) expect(branch(...lines), lines.join(' | ')).toBe('task-clock')
@@ -542,6 +553,9 @@ describe('readDispatch reads a /pod:task engineer and reviewer', () => {
       'Standalone /pod:task.\n- **worktree path:** E:/r/.claude/worktrees/task-old/packages/web',
       'Standalone /pod:task.\n- **worktree path:** E:/r/.claude/worktrees/task-old.md',
       'Standalone /pod:task.\n- **worktree path:** E:/r/x, beside E:/r/.claude/worktrees/task-old.',
+      'Standalone /pod:task.\n- **worktree path:** <parent-repo>/x, beside E:/r/.claude/worktrees/task-old.',
+      'Standalone /pod:task.\n- **worktree path:** E:/1. Projects/r, not /r/.claude/worktrees/task-old.',
+      'Standalone /pod:task.\n- **worktree path:** `E:/1. Projects/r`, not `E:/r/.claude/worktrees/task-old`.',
       'Standalone /pod:task.\n- **Slug / branch:** task-a.b',
       'Standalone /pod:task.\nSlug: a → branch task-a.b.',
     ]) expect(read(text), text).toBeUndefined()
