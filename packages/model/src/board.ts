@@ -152,6 +152,28 @@ export type HostedSession = {
  */
 export type SessionResume = 'ok' | 'no folder' | 'no conversation' | 'in use'
 
+/**
+ * One run the app keeps in its run store. It is there before it has a plan, and its id never changes.
+ * The shape is sprint saved-runs' shared contract (.openaflow/workflows/claude-pod/state/sprints/saved-runs.md).
+ */
+export type SavedRun = {
+  /** A UUID v4. */
+  id: string
+  /** `talk`: Just talk, until it gets a `ref`. */
+  kind: 'talk' | 'work'
+  /** Missing: the page shows the name it makes itself (`runName`). */
+  name?: string
+  /** Who gave the name: the first line of the user's text, Claude's title, or the user's rename. */
+  nameFrom?: 'text' | 'claude' | 'user'
+  startedAt: number
+  /** The plan slug, or the one-off run's `task-<slug>` or `fix-<slug>`. */
+  ref?: string
+  /** The markers of its sessions, oldest first. */
+  sessions: string[]
+  /** The ids of the runs that were folded into this one. */
+  was?: string[]
+}
+
 export type BoardRepo = {
   id: string
   name: string
@@ -172,6 +194,8 @@ export type BoardRepo = {
   hosted?: HostedSession[]
   /** The sends that went wrong, each while its session is open and got no prompt since. Missing when there are none. */
   sendTrouble?: SendTrouble[]
+  /** The repo's saved runs, oldest first. Missing when it has none, or the server has no run store. */
+  saved?: SavedRun[]
 }
 
 /** A send into the run's session `marker` that Claude didn't receive as the app typed it, or may not have. */
@@ -198,4 +222,9 @@ export type Board = {
   transcriptDays?: number
   /** The workflow bundled with the app. Missing when the app has no bundle. */
   workflow?: { source: 'claude-pod'; version: string }
+  /**
+   * Set when the run store isn't as the user left it. `replaced`: it was damaged, so a new one was started, and `file` is
+   * the path of the old one. `unavailable`: runs aren't saved now. Missing: all is well.
+   */
+  runStore?: { state: 'replaced'; file: string } | { state: 'unavailable' }
 }
