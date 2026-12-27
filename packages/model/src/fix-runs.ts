@@ -289,7 +289,7 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number): Fi
   const ran = (step: Step): Step => (pr?.state === 'merged' && agents.length === 0 ? { ...step, state: 'done', detail: 'no transcript' } : step)
   /** A no-review PR's Round 1 says why no review ran, also with no transcript left. */
   const round1: Step = isReviewSkipped(pr, agents)
-    ? { key: 'round-1', label: 'Round 1', state: 'skipped', detail: 'skipped · --no-review' }
+    ? { key: 'round-1', label: 'Round 1', state: 'skipped', detail: '--no-review' }
     : ran(agentStep('round-1', 'Round 1', of((x) => x.role === 'reviewer' && x.round === 1), 'not started', now, stopped))
   const stages: Stage[] = [
     {

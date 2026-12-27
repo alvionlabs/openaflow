@@ -606,7 +606,7 @@ describe('no-review task PRs', () => {
     const r = run([eng(60, 40, { ended: true })], [flagged(36)])
     expect(row(r)).toEqual(['PR', 'needs-you'])
     expect(step(r, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', merge: { number: 36 } })
-    expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: 'skipped · --no-review' })
+    expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: '--no-review' })
     // The rest of the flow reads as before.
     expect(step(r, 'engineer')).toMatchObject({ state: 'done' })
     expect(step(r, 'round-2')).toMatchObject({ state: 'wait', detail: 'only after a fix pass' })
@@ -666,9 +666,9 @@ describe('no-review task PRs', () => {
     const merged = run([eng(60, 40, { ended: true })], [flagged(36, 'merged')])
     expect(row(merged)).toEqual(['PR', 'idle'])
     expect(step(merged, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'done', detail: 'PR #36 · merged' })
-    expect(step(merged, 'round-1')).toMatchObject({ state: 'skipped', detail: 'skipped · --no-review' })
+    expect(step(merged, 'round-1')).toMatchObject({ state: 'skipped', detail: '--no-review' })
     // With no transcript left, the flag still says why no review ran.
-    expect(step(run([], [flagged(36, 'merged')]), 'round-1')).toMatchObject({ state: 'skipped', detail: 'skipped · --no-review' })
+    expect(step(run([], [flagged(36, 'merged')]), 'round-1')).toMatchObject({ state: 'skipped', detail: '--no-review' })
     const closed = run([eng(60, 40, { ended: true })], [flagged(36, 'closed')])
     expect(row(closed)).toEqual(['PR', 'idle'])
     expect(step(closed, 'pr')?.merge).toBeUndefined()
