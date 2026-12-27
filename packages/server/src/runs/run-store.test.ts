@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -156,10 +156,18 @@ describe("a file it can't use", () => {
       const kept = readdirSync(round).filter((f) => f.startsWith('runs.db.damaged-'))
       expect(kept, round).toHaveLength(1)
       expect(readFileSync(join(round, kept[0]!)).equals(noise), round).toBe(true)
+      if (process.platform !== 'win32') expect(statSync(join(round, 'runs.db')).mode & 0o777, round).toBe(0o600)
       const after = await openRunStore({ configDir: round, writable: true, log: () => {} })
       const ids = (await after.list()).map((r) => r.id)
       await after.close()
       expect(ids, round).toEqual([2, 3].filter((_, server) => saved[server]![i]).map(id))
+    }
+    if (process.platform !== 'win32') {
+      // Rarely, a server finds the old file, the other one moves it, and SQLite itself makes the new one, with this mode.
+      writeFileSync(file(), '')
+      chmodSync(file(), 0o644)
+      await open({ writable: true })
+      expect(statSync(file()).mode & 0o777).toBe(0o600)
     }
     // Not hollow: the servers did save.
     expect(saved.flat().filter(Boolean).length).toBeGreaterThan(rounds.length)

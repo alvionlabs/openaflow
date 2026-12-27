@@ -1,7 +1,7 @@
 // The run store on SQLite: `<config dir>/runs.db`, with Node's own `node:sqlite`. Only this folder knows SQL, the file,
 // and SQLite's errors. Only a server with a terminal channel writes the file; any other opens it for each read.
 
-import { closeSync, existsSync, openSync, renameSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, openSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { RunChange, RunStore, RunStoreOptions, RunStoreStatus, StoredRun } from '../run-store.ts'
@@ -168,12 +168,19 @@ type Sqlite = typeof import('node:sqlite')
 /** Opens the file for reads and writes: makes it, checks it, and brings its tables up to date. */
 function openWriter(sqlite: Sqlite, file: string): DatabaseSync {
   try {
-    // Made here, not by SQLite, so no one else can read it even for a moment. The journal gets the same mode from SQLite.
+    // Made here, not by SQLite, which would let other users read it. The journal gets the same mode from SQLite.
     closeSync(openSync(file, 'wx', 0o600))
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
   }
   const db = new sqlite.DatabaseSync(file)
+  try {
+    // Another server can move a damaged file away after the step above found it. SQLite then made the file itself, for all to
+    // read. Every writer sets the mode here, before it writes, so no name is ever in such a file.
+    chmodSync(file, 0o600)
+  } catch {
+    // The file was moved away just now, or this disk keeps no modes.
+  }
   try {
     db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`)
     // Before anything writes: a newer file stays as it is, whatever is in it.
