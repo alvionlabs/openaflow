@@ -43,6 +43,7 @@ stateDiagram-v2
 
 ## Watch out
 
+- xterm takes the focus without a scroll, and draws nothing while it is outside the window. So `TerminalTab` scrolls to itself when a focus request ends. A test that reads the terminal's text needs the terminal in the window.
 - A `504` leaves the record `starting`, so that repo answers `409 session starting` until a late answer or the next start.
 - A late `started` after a Resume's 504 leaves the old record too. Dismiss it by hand.
 - Remove repo while a session is live leaves it running with no row, and it still counts toward the 10 ([decision](../decisions.md#2026-11-19--remove-repo-while-a-session-is-live-agent-default--override-anytime)).
@@ -60,6 +61,7 @@ stateDiagram-v2
 
 ## History
 
+- 2026-12-26 · task real-send-ci · fixed: **Open terminal**, a started New session, and Resume scroll the Terminal tab into the window. Before, a tab below the window's end opened with no sign, and took the keys unseen.
 - 2026-11-30 · task real-claude-tests · changed: `real-workflow-deny.test.ts` has two no-rule controls, since a file in a `--plugin-dir` root is sensitive to Claude Code: the plugin-root control expects a refusal without the deny text, and the add-dir-only control expects the edit. Direct and settings now pass only on an edit try that failed with the deny text.
 - 2026-11-30 · task real-claude-tests · added (not run yet): `real-workflow-deny.test.ts`, a by-hand real-`claude` check that both forms of the workflow's Edit deny rule refuse an Edit in `acceptEdits`, with a no-rule control; and the real workflow start's argv pin now expects `--disallowedTools <rule>`.
 - 2026-11-30 · task real-claude-tests · added (not run yet): `real-workflow-resume.test.ts`, a by-hand real-`claude` check that a set-up repo's session resumes, with the workflow flags, both through the runner's `-p … --resume <id> continue` and through the hosted Resume's `--resume <id> …`.
