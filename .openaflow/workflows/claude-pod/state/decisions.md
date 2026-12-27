@@ -1118,3 +1118,16 @@ Consequences: `DESIGN.md` says that a status is a dot and a word. That stays tru
 Context: the human used the new sidebar. A repo and its runs looked like one level, because their names started 2 px apart.
 Decision: a run's sign starts under its repo's name. The fill of a run still covers the full width. The **+** and the ⋯ of a repo show on hover, on focus, and on a touch screen. The ⋯ menu also holds **New session**. **New session** at the top always shows. This replaces "the + always shows".
 Options not chosen: an indented fill (compared live: the indent of the text is enough); the **+** only in the ⋯ menu (two clicks, and harder to find).
+
+## 2026-12-27 — The app saves each run, with its name, steps, and end (human)
+Context: issues [#289](https://github.com/alvionlabs/openaflow/issues/289) and [#306](https://github.com/alvionlabs/openaflow/issues/306). Plan: [real-runs](plans/real-runs.md). It isn't built yet, so the older rules apply until it is.
+Decision:
+- **A run:** each **Start** makes one, saved in SQLite. A later session on the same plan joins it. A second task in one session gets its own run. **Just talk** makes a talk.
+- **Name:** the first line of the user's text, then Claude Code's session title, once. A name from the user is never replaced.
+- **Finished:** the PR is merged, and pod's cleanup turn has ended. Work with no PR ends when the user archives it.
+- **Session end:** when the run moves to the Archive, and never while Claude works, asks, or may hold half-typed text.
+- **Archive** by hand replaces **Dismiss** and **Forget this run**, and deletes nothing.
+- **Look:** a step's terminal opens beside the flow, with a smooth transition. The Next step card says **Finished**. The border of the flow box takes a subtle status color: green, red, or orange, and gray otherwise. The status word moves from the title row into the corner of the flow box. The Archive lists runs by day. Drawings: [look](design-drafts/real-runs-look.html) and [border](design-drafts/real-runs-overview.html).
+- **Swappable database:** one interface with providers. The first provider is Node's built-in SQLite, and only its own folder holds SQL.
+Options not chosen: `better-sqlite3` or SQLite as WebAssembly as the first provider (native code to ship, or slower with weaker file locks); a JSON file (the runs must move later); end the session at once (it cuts off pod's last question); guess the end of work with no PR (the app can't see a question in plain text); no status word (color would be the only quick sign); the full border color (it competes with the step); a side panel or a terminal inside the flow; a notice on top or a last step in the flow; the Archive by repo or with a preview.
+Consequences: when it is built, it replaces the 2026-11-05 rule that a merged run stays until its port claim is freed, the 2026-11-13 Forget decision, and the end rules of PR #304.

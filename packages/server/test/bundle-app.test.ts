@@ -76,6 +76,8 @@ describe('bundleApp', () => {
     // The reported list is real: the server can't run on nothing. Its Node imports are listed, and so is the banner's.
     expect(externalImports).toContain('node:http')
     expect(externalImports).toContain('node:module')
+    // Loaded late, and only with its `node:` prefix.
+    expect(externalImports).toContain('node:sqlite')
     expect(externalImports.filter((name) => !isBuiltin(name))).toEqual([])
     // The file's own text agrees, including a require left in place for a CommonJS dependency.
     const named = [

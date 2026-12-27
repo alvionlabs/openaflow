@@ -20,6 +20,7 @@ const NO_FILE_YET = [
   'packages/server/src/github/**/*-view.ts',
   'packages/server/src/lifecycle/**/*-view.ts',
   'packages/server/src/repos/**/*-view.ts',
+  'packages/server/src/runs/**/*-view.ts',
   'packages/server/src/sessions/**/*-view.ts',
   'packages/server/src/settings/**/*-view.ts',
   'packages/server/src/tools/**/*-view.ts',
@@ -60,6 +61,16 @@ describe('the real .oxlintrc.json', () => {
     const hasBan = (file: string) => expectedBans(config, file).some((b) => b.hits('@xyflow/react') && b.hits('@xyflow/react/base.css'))
     expect(files).toEqual(expect.arrayContaining(banned))
     expect([...banned, `${canvas}/FlowCanvas.tsx`].filter((file) => !hasBan(file))).toEqual([`${canvas}/FlowCanvas.tsx`])
+  })
+
+  test('only the SQLite provider uses SQLite, and only openRunStore imports the provider', () => {
+    const src = 'packages/server/src'
+    const server = files.filter((f) => f.startsWith(`${src}/`) && f.endsWith('.ts'))
+    const free = (specifier: string) => server.filter((file) => !expectedBans(config, file).some((b) => b.hits(specifier)))
+    const provider = server.filter((f) => f.startsWith(`${src}/runs/sqlite/`))
+    expect(provider).not.toEqual([])
+    expect(free('node:sqlite')).toEqual(provider)
+    expect(free('x/sqlite/sqlite-run-store.ts')).toEqual([`${src}/runs/run-store.ts`, ...provider])
   })
 
   // The config with one change, for the two ways a ban drops: a ban missing from the override that wins, and a reorder.

@@ -60,8 +60,11 @@ export type ForgetRunResult = { outcome: 'removed'; run: string; portBase: numbe
 
 export type NewSessionOutcome = 'started' | 'failed'
 
-/** What the new-session route sends back on success. `typeYourself`: the line to type in the terminal yourself. */
-export type NewSessionResult = { outcome: 'started'; marker: string; logged: boolean; typeYourself?: string }
+/**
+ * What the new-session route sends back on success. `typeYourself`: the line to type in the terminal yourself.
+ * `run`: the id of the saved run it made; missing when the server saved none.
+ */
+export type NewSessionResult = { outcome: 'started'; marker: string; logged: boolean; typeYourself?: string; run?: string }
 
 export type DismissSessionOutcome = 'dismissed' | 'failed'
 
@@ -72,6 +75,9 @@ export type ResumeSessionOutcome = 'started' | 'failed'
 
 /** What the resume-session route sends back on success: the new session's marker. */
 export type ResumeSessionResult = { outcome: 'started'; marker: string; logged: boolean }
+
+/** What the rename-run route sends back on success: the name as it was saved. It writes no action log line. */
+export type RenameRunResult = { outcome: 'renamed'; name: string }
 
 export type SetupWorkflowOutcome = 'created' | 'failed'
 
