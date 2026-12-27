@@ -178,13 +178,16 @@ describe('a session where the docs cannot be read', () => {
 describe("the ⋯ on a repo's row", () => {
   const board = boardOf([repoOf('alpha', { x: {}, y: {} }), repoOf('claimed', {}, { source: 'claim' })])
 
-  it('is there once for a repo that can be removed, and asks about that repo', async () => {
+  it('is there once for a repo that can be removed, and starts work in that repo or removes it', async () => {
     const dom = show(board, (r) => r.plan === 'x')
     expect(side(dom).getAllByRole('button', { name: /^More for/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['More for alpha'])
     await dom.user.click(side(dom).getByRole('button', { name: 'More for alpha' }))
     await dom.findByRole('menu')
-    expect(dom.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Remove repo'])
-    await dom.user.click(dom.getByRole('menuitem'))
+    expect(dom.getAllByRole('menuitem').map((i) => [i.textContent, i.getAttribute('href')])).toEqual([
+      ['New session', side(dom).getByRole('link', { name: 'New session in alpha' }).getAttribute('href')],
+      ['Remove repo', null],
+    ])
+    await dom.user.click(dom.getByRole('menuitem', { name: 'Remove repo' }))
     expect(await dom.findByRole('dialog', { name: 'Remove alpha?' })).toBeTruthy()
   })
 
@@ -206,7 +209,7 @@ describe("the ⋯ on a repo's row", () => {
     const more = side(dom).getByRole('button', { name: 'More for alpha' })
     more.focus()
     await dom.user.keyboard('{Enter}')
-    await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('Remove repo'))
+    await dom.waitFor(() => expect(document.activeElement?.textContent).toBe('New session'))
     await dom.user.keyboard('{Escape}')
     await dom.waitFor(() => expect(dom.queryByRole('menu')).toBeNull())
     await dom.waitFor(() => expect(document.activeElement).toBe(more))

@@ -194,5 +194,6 @@ flowchart TD
 - 2026-12-26 · task gh-forced-color · fixed: with `CLICOLOR_FORCE=1` in your environment, `gh` colored its JSON and the app read no PR states.
 - 2026-12-26 · run-from-board · only runs from sessions started in OpenAFlow show; the session's turn says working, asks, or stopped; only `BLOCKED` and plan complete stop a run; numbered gates and word rules removed · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: notes for the whole repo left the runs and moved to the repo's own page, which every repo has. The hash of a run that left the list opens its repo's page, not a run of another repo.
+- 2026-12-26 · task sidebar-tweaks · changed: a run is indented under its repo; the **+** and the ⋯ of a repo show on hover; the ⋯ menu has **New session**.
 - 2026-12-26 · task sidebar-new-session · added: the New session page. It replaces the ⋯ menu's dialog and the form on the start card, which now links to the page. "Plain session" is "Just talk", `init` is "Map", and Map shows only where a repo needs it.
 - 2026-12-26 · task sidebar-new-session · changed: the sidebar groups runs by repo in a fixed order, with a **+** and a ⋯ on each repo; a run is a status sign and its full name, with no card, word, repo line, or tag; a session with no plan is named by its kind of work.

@@ -6,7 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../co
 import { hashFor, newSessionHash } from '../../../selection.ts'
 import { moreButtonId } from '../repo-actions/remove-flow.ts'
 import type { RunSummary } from '@openaflow/model'
-import { RepoMenu } from './RepoMenu.tsx'
+import { onRowClass, RepoMenu } from './RepoMenu.tsx'
 import { SidebarRun, WrappedName } from './SidebarRun.tsx'
 import type { RepoGroup as Group } from './sidebar-view.ts'
 import { StatusSign } from './StatusSign.tsx'
@@ -31,7 +31,7 @@ const touchClass = "relative [@media(hover:none)]:after:absolute [@media(hover:n
 
 /**
  * One repo: its row, then its runs. The row holds the fold chevron, the name as a link to the repo's own page with the
- * count of its notes, the needs-you dot while it is folded, the ⋯, and the + that starts work here. The + always shows.
+ * count of its notes, the needs-you dot while it is folded, the ⋯, and the + that starts work here. Both show on hover.
  * A folded repo that holds the open run takes the fill of a selected run, so you see where you are.
  */
 export function RepoGroup({ group, selected, folded, onFold, auto, onRemove, onNewSession }: Props) {
@@ -70,8 +70,8 @@ export function RepoGroup({ group, selected, folded, onFold, auto, onRemove, onN
           </span>
         )}
         <span className="ml-auto flex flex-none items-center gap-1 [@media(hover:none)]:gap-5">
-          {onRemove && <RepoMenu repoName={label} triggerId={moreButtonId(repo)} onRemove={onRemove} />}
-          <a className={cn(buttonVariants({ variant: 'ghost', size: 'icon-xs' }), touchClass, 'text-foreground')} href={newSessionHash(repo.id)} aria-label={`New session in ${label}`} title="New session" onClick={onNewSession}>
+          {onRemove && <RepoMenu repoName={label} triggerId={moreButtonId(repo)} newSession={newSessionHash(repo.id)} onNewSession={onNewSession} onRemove={onRemove} />}
+          <a className={cn(buttonVariants({ variant: 'ghost', size: 'icon-xs' }), touchClass, onRowClass, 'text-foreground')} href={newSessionHash(repo.id)} aria-label={`New session in ${label}`} title="New session" onClick={onNewSession}>
             <Plus className="size-4" />
           </a>
         </span>
