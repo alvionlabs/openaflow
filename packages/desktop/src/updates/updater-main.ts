@@ -1,9 +1,9 @@
 // Glue: the real updater and the real box. The logic is in update-sequence.ts. The rules are in
 // pod-docs/feature-details/desktop.md.
 
+import { realpathSync } from 'node:fs'
 import { app, BrowserWindow, dialog } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import { APP_NAME } from '../app/shell-config.ts'
 import { hideWindows } from '../window/hide-windows.ts'
 import type { ShellContext } from '../app/shell-main.ts'
 import { readTestUpdate } from './update-feed.ts'
@@ -36,8 +36,8 @@ const LATER = 1
 async function askBox(version: string): Promise<'restart' | 'later'> {
   const { response } = await dialog.showMessageBox({
     type: 'info',
-    title: APP_NAME,
-    message: `${APP_NAME} ${version} is ready to install.`,
+    title: app.getName(),
+    message: `${app.getName()} ${version} is ready to install.`,
     detail: 'Restart now to install it. Choose Later to keep this version, and the app asks again the next time it opens.',
     buttons: ['Restart now', 'Later'],
     defaultId: RESTART,
@@ -72,8 +72,10 @@ export function startUpdater(ctx: ShellContext): UpdateFlow | undefined {
 
   const flow = createUpdateFlow({
     packaged: app.isPackaged,
+    channel: ctx.app.channel,
     platform: process.platform,
-    appImage: ctx.env.APPIMAGE,
+    // process.env, as electron-updater reads it.
+    appImage: { env: process.env, execPath: process.execPath, realPath: (path) => realpathSync.native(path) },
     updater: () => realUpdater(feed),
     ask,
     // Before the stop: the windows still show the Ending overlay while the sessions end.

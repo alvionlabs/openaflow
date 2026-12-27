@@ -1037,3 +1037,15 @@ Context: the human wants to develop OpenAFlow in OpenAFlow, before the first rel
 Decision: three versions that can run side by side, each with its own name, app ID, icon, and data: **OpenAFlow Dev** from the project folder, **OpenAFlow Nightly** packaged from `main` for daily work, and **OpenAFlow** for releases. The human picked the name Nightly. The details are in [nightly-app](ideas/nightly-app.md).
 Options not chosen: one app with folders set by hand (easy to forget, and then a test opens the real data); a separate Preview version now (nobody would use it yet).
 Consequences: it is built before v0.1.0. Daily use needs plan `run-from-board`, not the database and not the edit mode. Friends who don't know pod test the app before a public release, because the human knows it too well to see what confuses a new user.
+
+## 2026-12-26 — Each version has its own port, and Dev has its own port claims (human)
+Context: the two open questions of [nightly-app](ideas/nightly-app.md).
+Decision:
+- **Port claims:** Dev reads its own folder, `<temp>/pod-ports-dev`. Nightly and the release read the shared one, `<temp>/pod-ports`. Why: a claim in the shared folder puts its repo on the board, and **Forget this run** can remove the claim. Not chosen: the shared folder for Dev, because a test could then remove the claim of a real run.
+- **API port:** one default for each version: 47800 for the release, 47801 for Nightly, and 47802 for Dev. Why: the page keeps its theme, tab, and sidebar width by address, so a version on another's port loses them. A busy default still falls back to a free port. `OPENAFLOW_API_PORT` still wins and has no fallback. Not chosen: one port for all three.
+Consequences: pod always writes its claims to the shared folder, so a run that starts inside Dev shows without its claim. The human accepts this.
+
+## 2026-12-26 — Nightly and Dev have their own brand icons (human)
+Context: the three versions can be open at once, so people must tell them apart in the taskbar and the tray.
+Decision: Nightly is white on violet `#5B3FD6`, and Dev is ink on mint `#5FD3B0`. Both come from the `alvionlabs/brand` repo ([PR #7](https://github.com/alvionlabs/brand/pull/7)), with the same mark as the release icon. To change one, replace its 512 px `icon.png` in `packages/desktop/channel-icons/`, and run `pnpm --filter @openaflow/desktop icons`.
+Options not chosen: a different logo for each version (it no longer reads as one product); text or a badge (it blurs at 16 px). The brand repo records the rejected colors.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { APP_PORT, openWithFallback, wantedPort } from './listen.ts'
+import { openWithFallback, wantedPort } from './listen.ts'
 
 const failure = (code: string) => Object.assign(new Error(`listen ${code}`), { code })
 
@@ -16,14 +16,16 @@ function opener(...failures: Error[]) {
 }
 
 test('wantedPort', () => {
-  expect(APP_PORT).toBe(47800)
-  expect(wantedPort({})).toEqual({ port: 47800, fallback: true })
-  expect(wantedPort({ OPENAFLOW_API_PORT: '' })).toEqual({ port: 47800, fallback: true })
-  expect(wantedPort({}, 5123)).toEqual({ port: 5123, fallback: true })
-  expect(wantedPort({ OPENAFLOW_API_PORT: '3110' })).toEqual({ port: 3110, fallback: false })
-  expect(wantedPort({ OPENAFLOW_API_PORT: '3110' }, 5123)).toEqual({ port: 3110, fallback: false })
+  // One port for each version: the page keeps its theme, tab, and sidebar by origin.
+  expect(wantedPort({}, 'release')).toEqual({ port: 47800, fallback: true })
+  expect(wantedPort({}, 'nightly')).toEqual({ port: 47801, fallback: true })
+  expect(wantedPort({}, 'dev')).toEqual({ port: 47802, fallback: true })
+  expect(wantedPort({ OPENAFLOW_API_PORT: '' }, 'release')).toEqual({ port: 47800, fallback: true })
+  expect(wantedPort({}, 'release', 5123)).toEqual({ port: 5123, fallback: true })
+  expect(wantedPort({ OPENAFLOW_API_PORT: '3110' }, 'release')).toEqual({ port: 3110, fallback: false })
+  expect(wantedPort({ OPENAFLOW_API_PORT: '3110' }, 'release', 5123)).toEqual({ port: 3110, fallback: false })
   for (const bad of ['abc', '0', '70000', ' 3110', '-1']) {
-    expect(() => wantedPort({ OPENAFLOW_API_PORT: bad })).toThrow(/OPENAFLOW_API_PORT/)
+    expect(() => wantedPort({ OPENAFLOW_API_PORT: bad }, 'release')).toThrow(/OPENAFLOW_API_PORT/)
   }
 })
 

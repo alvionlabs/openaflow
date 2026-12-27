@@ -114,7 +114,7 @@ jobs:
       - run: pnpm test:electron real-toast
         if: runner.os == 'Windows'
 
-  # Two unpackaged files, then a `pnpm package --test-hooks` build, which never leaves the runner, and every packaged run.
+  # Some unpackaged files, then a `pnpm package --test-hooks` build, which never leaves the runner, and every packaged run.
   # This is the only place the installer is built before a release. A packaged run covers what packaging can break, not
   # the whole file again: real-resume runs one test. The files that aren't here again run unpackaged only: real-start,
   # for one, runs Electron's own binary on dist/main.cjs.
@@ -150,6 +150,10 @@ jobs:
       - run: ${{ matrix.display }} pnpm test:electron real-quit
       - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
       - run: ${{ matrix.display }} pnpm test:electron real-send
+      - run: ${{ matrix.display }} pnpm test:electron real-token
+      # The exit proof is Windows only, and the test skips elsewhere.
+      - run: pnpm test:electron real-exit
+        if: runner.os == 'Windows'
       - run: pnpm package --test-hooks
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
         env:

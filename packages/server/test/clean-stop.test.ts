@@ -484,6 +484,11 @@ describe.runIf(WIN)('the bundle stops cleanly', () => {
       await until('the drain', () => r.out().includes('waiting for 1 action'), BOOT_MS, r.out)
       expect(r.c.exitCode).toBeNull()
       endMerge()
+      // This process is busy until the server is gone, so it reads the answer only then. On Windows, a process that ends
+      // with an open socket resets it, and the bytes that nobody read yet are lost.
+      const pause = new Int32Array(new SharedArrayBuffer(4))
+      for (const end = Date.now() + 20_000; alive(r.c.pid!) && Date.now() < end; ) Atomics.wait(pause, 0, 0, 20)
+      expect(alive(r.c.pid!)).toBe(false)
       expect(await answer).toMatchObject({ outcome: 'merged', logged: true })
       expect(await exitOf(r.c)).toBe(0)
       expect(actionLog()).toContain('"result":"merged"')

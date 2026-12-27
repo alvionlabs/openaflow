@@ -13,8 +13,8 @@ const NO_FRAMING = { 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Fra
 
 export default defineConfig({
   // The API writes its session token in its config folder. Each page load asks the server's own rule which
-  // folder that is, so a start whose old-folder copy failed still gets its token in the page.
-  plugins: [react(), plainCssLayer(), tailwindcss(), tokenMetaPlugin(() => liveConfigDir(process.env, process.platform, homedir()))],
+  // folder that is. `pnpm dev` runs from the project folder, so it is always OpenAFlow Dev.
+  plugins: [react(), plainCssLayer(), tailwindcss(), tokenMetaPlugin(() => liveConfigDir(process.env, process.platform, homedir(), 'dev'))],
   server: {
     host: '127.0.0.1',
     port: webPort,

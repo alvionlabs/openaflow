@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import type { Frame, Locator } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
-import { baseUrl, getBoard, harnessDir, launchHarness, LAUNCH_MS, pageRequest, removeWithRetry, sleep, testHooks, type Harness } from '../electron-harness.ts'
+import { baseUrl, getBoard, harnessDir, launchHarness, LAUNCH_MS, pageRequest, removeWithRetry, sleep, standInClaude, testHooks, type Harness } from '../electron-harness.ts'
 
 // The desktop link rules for a framed page (file-viewer §8), in the real app window: a sandboxed frame as the viewer
 // makes it, and main's will-frame-navigate and window-open handlers. A test-hooks build records each external open
@@ -47,17 +47,6 @@ const LONG = 'demo-a-long-draft-name-that-does-not-fit-in-one-row-of-the-menu-at
 
 /** The run's name: longer than the top bar of any window here. */
 const LONG_NAME = `Demo ${'with a very long name '.repeat(20)}end`
-
-/**
- * A file the server's tool finder takes as `claude`; nothing runs it. Without one, a machine with no `claude`, such as
- * CI, shows the setup check after a page load, not the viewer.
- */
-function standInClaude(dir: string): string {
-  const file = join(dir, process.platform === 'win32' ? 'claude.cmd' : 'claude')
-  writeFileSync(file, '')
-  chmodSync(file, 0o755)
-  return file
-}
 
 /** Enough more drafts that the file list is taller than the window. */
 const MORE = Array.from({ length: 24 }, (_, i) => i + 1)

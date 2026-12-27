@@ -44,17 +44,30 @@ The API server (`packages/server`) finds the repos to show, reads their pod docs
   | `Host` and `Origin` | API port and `OPENAFLOW_WEB_PORT` | The bound port only. `OPENAFLOW_WEB_PORT` isn't read |
   | Page routes | 404 on the API port | See **Production answers** |
 
-- **Config folder** (`config.ts`, `config-move.ts`): `CONFIG_DIR_NAME` is `openaflow-server`, under `%APPDATA%`, `~/Library/Application Support`, or `$XDG_CONFIG_HOME` (else `~/.config`). `OPENAFLOW_CONFIG_DIR` replaces it. The first start after the rename copies the old folder from the same place (`oldConfigDir`), right after settings and before any write:
+- **Versions** (`settings/channel.ts`): the app has three versions, and each has its own folders and port. The version decides them, not the user.
+
+  | | `dev` | `nightly` | `release` |
+  |---|---|---|---|
+  | Config folder | `openaflow-server-dev` | `openaflow-server-nightly` | `openaflow-server` |
+  | Port claims it reads | `<temp>/pod-ports-dev` | `<temp>/pod-ports` | `<temp>/pod-ports` |
+  | Default production port | 47802 | 47801 | 47800 |
+  | The old folder from before the rename | never | never | copied once |
+
+  - The server learns its version only from its own arguments (`--channel=<version>`), which the desktop app passes (`serverArgs`). With no argument it is `dev`, so `pnpm dev`, `pnpm start`, and a bare `node server.mjs` are all Dev. A bad value stops the start.
+  - No env variable names the version. A terminal inside Nightly passes its env on, so a variable could make Dev open Nightly's data.
+  - The `OPENAFLOW_*` variables in **Settings** still win in every version.
+- **Config folder** (`config.ts`, `config-move.ts`): the version's folder name, under `%APPDATA%`, `~/Library/Application Support`, or `$XDG_CONFIG_HOME` (else `~/.config`). `OPENAFLOW_CONFIG_DIR` replaces it. The release's first start after the rename copies the old folder from the same place (`oldConfigDir`), right after settings and before any write:
+  - Only the release copies the old folder or falls back to it. For Dev and Nightly, `oldConfigDir` is none.
   - It copies only when the new folder doesn't exist and the old one is a folder, and never when `OPENAFLOW_CONFIG_DIR` is set.
-  - It never copies while the old folder's `auto-continue-owner.json` names a live process (`processAlive`): a server that fell back to the old folder still runs there. That start logs `openaflow: the old config folder <old> is in use by process <pid>; …` and runs on the old folder too, so no new folder appears while the old one is in use, and one server owns auto-continue. A dead pid, or a file with no usable pid, allows the copy. A pid that Windows gave to another program after the old server ended also reads as live, and the copy waits until that process ends.
-  - **Needed files:** every top-level file (`config.json`, `session-token`, `auto-continue.json`, `actions.jsonl`, `tool-paths.json`, and any other) but `auto-continue-owner.json`, which names a live process. A busy one (`EBUSY` or `EPERM`) is tried 5 times, 500 ms apart, about 2 s in all. One that still fails fails the copy.
+  - It never copies while a live server uses the old folder: a server that fell back to it still runs there. Each server marks its folder with an empty file of its own, `servers/<pid>-<start time>-<id>` (`auto-continue/folder-mark.ts`), whether or not it can type into sessions, and a clean quit removes it. The owner file counts too, because an older version writes only that one. That start logs `openaflow: the old config folder <old> is in use by process <pid>; …` and runs on the old folder too, so no new folder appears while the old one is in use, and one server owns auto-continue. A dead pid, or one that Windows gave to another program, allows the copy. Where the system can't say when a process started, a running pid counts as in use. A folder that can't take a mark is logged, and the server goes on.
+  - **Needed files:** every top-level file (`config.json`, `session-token`, `auto-continue.json`, `actions.jsonl`, `tool-paths.json`, and any other) but `auto-continue-owner.json`, which names a live process. The marks in `servers/` aren't copied either. A busy one (`EBUSY` or `EPERM`) is tried 5 times, 500 ms apart, about 2 s in all. One that still fails fails the copy.
   - **Best effort:** files in folders (`resume-logs/`). One that can't be read is skipped, with one `openaflow: skipped <file> …` line, and the copy goes on.
   - **Modified times:** on Linux and macOS, each copied file then gets its source's access and modified times (`utimes`), because `fs.copyFile` keeps them only on Windows and `pruneLogs` deletes resume logs by modified time. A failure (the source's `stat` or the `utimes`) logs one `openaflow: could not keep the modified time of <file> …` line per file, and the copy goes on: a failed time never fails or retries a needed file. Windows sets no times.
   - The old folder stays as it was, as a backup.
   - Each start copies into its own temp folder beside the new one, `<new folder>.moving-<random id>`, then renames it into place. So the new folder appears whole or not at all. When two starts copy at once, the one whose rename loses removes only its own temp folder and counts as `kept`. Each start removes `<new folder>.moving-*` folders older than one hour; a newer one may be another start's copy, so it stays.
   - It logs one line naming both folders. A failure logs `openaflow: could not copy <file> of the old config folder <old> to <new> (<code>); this start uses the old folder, and the next start tries again`, and removes its own temp folder. The new folder is never created then, so `liveConfigDir` picks the old folder: that start reads and writes the human's real repos, settings, and toggles there. The next start tries the copy again and takes the old folder as it is then.
   - **`liveConfigDir`** is the one rule for the folder in use: `OPENAFLOW_CONFIG_DIR` if set, else the new folder, except while only the old folder exists. The server uses it after the copy, and the Vite dev server asks it at each page load for the token file.
-- **Start order:** settings; the config folder copy; the web app and config folder (production) or the token file (dev); the first tool check (production); the watcher; the bind; then the guards, the log line, the owner file ([resume.md](resume.md)), and the automatic check. A failure at any step rejects, and a failed bind closes the watcher. Because the check starts after the bind, a server that can't start sends no `continue`.
+- **Start order:** settings; the config folder copy; the web app and config folder (production) or the token file (dev); the folder's mark; the first tool check (production); the watcher; the bind; then the guards, the log line, the owner file ([resume.md](resume.md)), and the automatic check. A failure at any step rejects, and a failed bind closes the watcher. Because the check starts after the bind, a server that can't start sends no `continue`.
 - **Clean stop** (`parent-link.ts`, production only; `runMain` connects it before `startServer`; dev attaches no channel and doesn't read the variable):
   - **Channel:** `process.parentPort` (Electron's `utilityProcess`; the message is in `e.data`), else Node IPC (`process.send`), else none. A closed channel never throws.
   - **Messages:** only an exact `{ type: 'openaflow:stop' }` counts. `{ type: 'openaflow:ready', port, token }` goes out once, after the bind. A stop that arrives during the start runs once the start ends. A failed start exits 1 with no ready message.
@@ -63,7 +76,7 @@ The API server (`packages/server`) finds the repos to show, reads their pod docs
   - **The drain cap stays `DRAIN_CAP_MS` (70 s).** A parent's kill timeout must be longer.
   - **Closed output:** `EPIPE` on stdout or stderr is ignored, so a dead parent's pipe doesn't end the drain. Other stream errors act as before.
   - **A stop ends only its own process.** A resumed `claude` is detached and keeps running ([resume.md](resume.md)).
-- **Production port** (`listen.ts`): `OPENAFLOW_API_PORT` unset or empty tries `APP_PORT` (47800). On `EADDRINUSE` or `EACCES` (Windows reserved ranges answer `EACCES`), the OS picks a free port for this launch, and the server logs `openaflow: port 47800 is busy; using <port> for this launch`. Set: that port only; busy stops the start, naming the variable and the port. Any other listen error stops the start. The guards are built with the port that was really bound.
+- **Production port** (`listen.ts`): `OPENAFLOW_API_PORT` unset or empty tries the version's own port (47800 for the release). On `EADDRINUSE` or `EACCES` (Windows reserved ranges answer `EACCES`), the OS picks a free port for this launch, and the server logs `openaflow: port 47800 is busy; using <port> for this launch`. Set: that port only; busy stops the start, naming the variable and the port. Any other listen error stops the start. The guards are built with the port that was really bound.
 - **Production answers** (`web-app.ts`, mounted last in `createApp`, so a real API route wins and every answer sits behind the request guard). First match wins, on the path without its query:
   1. `/api`, `/api/`, or `/api/…`, any method → 404.
   2. A method other than GET or HEAD → 404. The request guard checks `Origin` first.
@@ -89,10 +102,10 @@ All optional, set as environment variables:
 
 | Variable | What it does | Default |
 |---|---|---|
-| `OPENAFLOW_API_PORT` | Port of the API server. In production, the one port, with no fallback | `3000`. In production, `47800`, or a free port if it's busy |
+| `OPENAFLOW_API_PORT` | Port of the API server. In production, the one port, with no fallback | `3000`. In production, `47800` (Nightly `47801`, Dev `47802`), or a free port if it's busy |
 | `OPENAFLOW_WEB_PORT` | Port of the web app. Only `pnpm dev` reads it | `3001` |
-| `OPENAFLOW_CONFIG_DIR` | Folder for `config.json` | `%APPDATA%\openaflow-server` on Windows, `~/Library/Application Support/openaflow-server` on macOS, `$XDG_CONFIG_HOME/openaflow-server` (or `~/.config/openaflow-server`) elsewhere |
-| `OPENAFLOW_PORTS_DIR` | Where pod writes its run claims | `<temp>/pod-ports` |
+| `OPENAFLOW_CONFIG_DIR` | Folder for `config.json` | `%APPDATA%\openaflow-server` on Windows, `~/Library/Application Support/openaflow-server` on macOS, `$XDG_CONFIG_HOME/openaflow-server` (or `~/.config/openaflow-server`) elsewhere. Nightly's folder ends in `-nightly`, and Dev's in `-dev` |
+| `OPENAFLOW_PORTS_DIR` | Where the server reads pod's run claims | `<temp>/pod-ports`, which pod writes. Dev: `<temp>/pod-ports-dev` |
 | `OPENAFLOW_CLAUDE_DIR` | Claude's folder, for agent transcripts (read only) | `CLAUDE_CONFIG_DIR`, else `~/.claude` |
 | `OPENAFLOW_CLAUDE_BIN` | The `claude` program that Continue, Go, and auto-continue start | `claude` on `PATH` |
 | `OPENAFLOW_TRANSCRIPT_DAYS` | How many days of sessions to read | `30` |
@@ -127,7 +140,9 @@ All optional, set as environment variables:
 - Point `OPENAFLOW_CONFIG_DIR` and `OPENAFLOW_PORTS_DIR` at temp folders in tests and smoke runs. From Git Bash, send a UNC test path URL-encoded.
 - The rebuild chain must never stay rejected; keep the cap timer apart from the quiet timer.
 - Ctrl+C waits up to 70 s for running actions; don't wait for `server.close()` (open SSE streams keep it from finishing).
-- Tests never bind 47800: set `OPENAFLOW_API_PORT` or pass `preferredPort`.
+- Dev reads its own claims folder, but pod always writes to `<temp>/pod-ports`. So a run that starts inside Dev shows without its claim ([decision](../decisions.md#2026-12-26--each-version-has-its-own-port-and-dev-has-its-own-port-claims-human)).
+- Auto-continue has one owner per config folder. Two versions have two folders, so a repo with Auto-continue on in both can get `continue` from both. Turn it on in one version only.
+- Tests never bind a default port (47800 to 47802): set `OPENAFLOW_API_PORT` or pass `preferredPort`.
 - `/sw.js` differs by mode: production answers 404 JSON, and dev's web port still answers it with HTML from Vite. Only production's rules live in `web-app.ts`.
 - On Windows, Node's `spawn` puts a child that isn't `detached` in a libuv job that ends it with its parent. A Node parent that dies then ends the server at once, with no drain and a stale owner file. The parent watch can't help there. To test the watch, start the server with `detached: true`.
 - Under Electron, a killed main process ends the server's `utilityProcess` at once, on Linux and Windows: no parent watch, no drain, and a stale owner file. The parent watch is the backup for a server that outlives its parent. To kill main in a Playwright test, use `app.evaluate(() => process.pid)`: on Windows, the process Playwright starts is a `cmd.exe` whose child is main.
@@ -200,3 +215,4 @@ All optional, set as environment variables:
 - 2026-12-22 · task-board-cache-test · test only: the transcript cache's byte-for-byte test no longer times out on a busy machine. It made 4,132 disk calls in a row, because each build reads every doc of the repo; four tests on a three-doc repo keep every comparison, with 648 calls at most ([server-tests-fail-on-busy-machine](../known-issues/server-tests-fail-on-busy-machine.md)).
 - 2026-12-23 · find-claude-on-linux · fixed: on Linux, an app opened from the desktop's menu now finds `claude`, `gh`, and `git` in `~/.local/bin`, `~/.npm-global/bin`, and `~/.claude/local` after `PATH`. Not covered: folders that only a shell sets up, such as `fnm` and `nvm`; the setup screen takes a path for those.
 - 2026-12-24 · task-server-tests · tests only: 44 weak or duplicate server tests are gone. New checks: the server listens on `127.0.0.1` only, Remove repo and a terminal host crash work on the real server, a subagent file that can't be read or sits in a subfolder keeps its session busy, and `sessions.json` and `actions.jsonl` are written with mode `0600`.
+- 2026-12-26 · task-app-channels · added: each version (Dev, Nightly, release) has its own config folder and default port, and Dev its own claims folder. `pnpm dev` and `pnpm start` are now Dev, so they no longer open the release's folder.

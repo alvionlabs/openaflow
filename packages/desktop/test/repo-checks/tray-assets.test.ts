@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { describe, expect, test } from 'vitest'
+import { IDENTITIES } from '../../src/app/shell-config.ts'
 import { darkNeedsYou, renderTrayIcons, TRAY_ICONS } from '../../scripts/make-tray-icons.ts'
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -41,16 +42,17 @@ describe('tray icons', () => {
       { name: 'tray-dot@2x.png', size: 32, dot: true },
     ])
 
-    const rendered = renderTrayIcons()
-    const again = renderTrayIcons()
-    for (const { name, size, dot } of TRAY_ICONS) {
-      expect(existsSync(assetPath(name)), name).toBe(true)
+    const sets = Object.values(IDENTITIES).map((app) => ({ app, rendered: renderTrayIcons(app.channel), again: renderTrayIcons(app.channel) }))
+    for (const { app, rendered, again, name: file, size, dot } of sets.flatMap((set) => TRAY_ICONS.map((icon) => ({ ...set, ...icon })))) {
+      const path = join(pkg, app.icons, file)
+      const name = `${app.channel} ${file}`
+      expect(existsSync(path), name).toBe(true)
       // Each icon has its size.
-      const png = PNG.sync.read(committed(name))
+      const png = PNG.sync.read(readFileSync(path))
       expect([png.width, png.height], name).toEqual([size, size])
       // Running the script again gives the same bytes, also on another Node's zlib.
-      expect(rendered[name]!.equals(again[name]!), name).toBe(true)
-      expect(rendered[name]!.equals(committed(name)), name).toBe(true)
+      expect(rendered[file]!.equals(again[file]!), name).toBe(true)
+      expect(rendered[file]!.equals(readFileSync(path)), name).toBe(true)
       if (dot) {
         // The dot sits in the bottom-right corner, in the token's exact color.
         expect(pixelAt(png, size - 4, size - 4), name).toEqual({ color, alpha: 255 })

@@ -18,6 +18,7 @@ import { createBoardService } from './board/board-service.ts'
 import { portsDir } from './board/claims.ts'
 import { resolveBin } from './tools/bin-path.ts'
 import { claudeBin } from './sessions/claude-runner.ts'
+import { CHANNELS, readServerArgs, type Channel } from './settings/channel.ts'
 import { configPath, envValue, listenConfig, liveConfigDir, oldConfigDir, portFromEnv, type Env } from './settings/config.ts'
 import { moveOldConfig } from './settings/config-move.ts'
 import { createFoundGhExec, createGhReader, defaultGhExec } from './github/gh.ts'
@@ -30,7 +31,8 @@ import { createResumeRoutes } from './http/routes/resume-routes.ts'
 import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
 import { createIdleCheck } from './sessions/session-activity.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
-import { createStopPath, guardOutput, linkParent, processAlive, type ParentChannel } from './lifecycle/parent-link.ts'
+import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
+import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSendRoutes } from './http/routes/send-routes.ts'
 import { createSendPath } from './sessions/send-path.ts'
@@ -52,7 +54,7 @@ import { createWorkflowResolver } from './repos/workflow-resolver.ts'
 const HOSTNAME = '127.0.0.1'
 
 /**
- * preferredPort defaults to APP_PORT; tests pass their own. `tokenToParent`: a parent holds the private link (the
+ * preferredPort defaults to the version's own port; tests pass their own. `tokenToParent`: a parent holds the private link (the
  * desktop's main process), so the token goes to it in the ready message, never into the page, and every read needs it.
  */
 export type Production = { webDir: string; preferredPort?: number; tokenToParent?: boolean }
@@ -60,8 +62,8 @@ export type Production = { webDir: string; preferredPort?: number; tokenToParent
 export type Started = { port: number; stop(): void; token?: string }
 
 /** Dev: the API port, no fallback, and the web port is also let in. Production: the port plan, and only the bound port is let in. */
-function portPlan(env: Env, production: Production | undefined) {
-  if (production) return { want: wantedPort(env, production.preferredPort), extraPorts: [] as number[] }
+function portPlan(env: Env, channel: Channel, production: Production | undefined) {
+  if (production) return { want: wantedPort(env, channel, production.preferredPort), extraPorts: [] as number[] }
   const want = { port: listenConfig(env).port, fallback: false }
   return { want, extraPorts: [portFromEnv(env, 'OPENAFLOW_WEB_PORT', 3001)] }
 }
@@ -71,31 +73,33 @@ function portPlan(env: Env, production: Production | undefined) {
  * copy fails, the new folder stays uncreated, so `liveConfigDir` picks the old folder: this start keeps the human's
  * real data, and the next start tries the copy again.
  */
-async function pickConfigDir(env: Env, platform: NodeJS.Platform): Promise<string> {
+async function pickConfigDir(env: Env, platform: NodeJS.Platform, channel: Channel): Promise<string> {
   const home = homedir()
-  await moveOldConfig({ from: oldConfigDir(env, platform, home), to: dirname(configPath(env, platform, home)), alive: processAlive })
-  return liveConfigDir(env, platform, home)
+  await moveOldConfig({ from: oldConfigDir(env, platform, home, channel), to: dirname(configPath(env, platform, home, channel)), inUseBy: folderUser })
+  return liveConfigDir(env, platform, home, channel)
 }
 
 /**
  * `terminals`: the parent channel to the desktop's main process (`linkParent`'s), which relays to the terminal host.
  * With none, the session routes answer `409 no terminal host` and `sessions.json` is only read.
+ * `channel`: which version of the app this server belongs to. It picks the folders and the default port.
+ * `build`: a Nightly's build line, for the settings page.
  * `managedSettings`: Claude Code's managed settings file. Left out: the platform's own (`managedSettingsPath`).
  */
 export async function startServer(
   env: Env,
-  o: { production?: Production; exit?: (code: number) => void; terminals?: ParentChannel | undefined; managedSettings?: string } = {},
+  o: { channel: Channel; build?: string | undefined; production?: Production; exit?: (code: number) => void; terminals?: ParentChannel | undefined; managedSettings?: string },
 ): Promise<Started> {
   const platform = process.platform
-  const production = o.production
-  const { want, extraPorts } = portPlan(env, production)
+  const { channel, production } = o
+  const { want, extraPorts } = portPlan(env, channel, production)
   const others = {
-    portsDir: portsDir(env, tmpdir()),
+    portsDir: portsDir(env, tmpdir(), channel),
     claudeDir: claudeDir(env, homedir()),
     transcriptDays: transcriptDays(env),
     claudeBin: claudeBin(env),
   }
-  const configDir = await pickConfigDir(env, platform)
+  const configDir = await pickConfigDir(env, platform, channel)
   const configFile = join(configDir, 'config.json')
   const settings = { configFile, ...others }
 
@@ -116,6 +120,9 @@ export async function startServer(
   } else {
     await writeSessionToken(configDir, token)
   }
+
+  // The folder is there now. Marked before the slow steps, so another start never copies it under this server.
+  const unmark = markFolder(configDir)
 
   // The action log sits next to the token: `<config dir>/actions.jsonl`, read once here.
   const log = createActionLog({ file: join(configDir, 'actions.jsonl'), now: Date.now })
@@ -143,6 +150,7 @@ export async function startServer(
   const workflows = createWorkflowResolver({ root: envValue(env, 'OPENAFLOW_WORKFLOWS_DIR') })
   const managedSettings = o.managedSettings ?? managedSettingsPath(platform)
   const settingsDeps = (): SettingsRouteDeps => ({
+    app: { name: CHANNELS[channel].name, build: o.build },
     store: settingsStore,
     platform,
     ...(probe ? { probe } : {}),
@@ -290,6 +298,7 @@ export async function startServer(
     bound = await openWithFallback(want, open)
   } catch (err) {
     await watcher.close().catch(() => {})
+    unmark()
     throw err
   }
 
@@ -306,8 +315,12 @@ export async function startServer(
   // Then main ends whatever the sessions it set to `stopped · app closed` left, with each one's scope stop.
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))
 
+  const release = () => {
+    owner.release()
+    unmark()
+  }
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher, release: owner.release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher, release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 
@@ -329,9 +342,11 @@ function sweep(terminals: { sweep(s: { id: string; stop?: string[] }[]): void },
  * Calls startServer. On a rejection, prints `openaflow: <message>` and exits 1. Connects SIGINT and
  * SIGTERM to `stop`. Production also takes a parent's stop message and watches for the parent to go,
  * from before the start. Dev does neither, so it reads no channel and no parent's process ID.
+ * `argv`: the process's own arguments, which say the app's version. None: a run from the project folder.
  */
-export async function runMain(o: { production?: Production } = {}): Promise<void> {
+export async function runMain(o: { production?: Production; argv?: readonly string[] } = {}): Promise<void> {
   try {
+    const { channel, build } = readServerArgs(o.argv ?? [])
     const stops = createStopPath()
     let link: ReturnType<typeof linkParent> | undefined
     if (o.production) {
@@ -341,7 +356,7 @@ export async function runMain(o: { production?: Production } = {}): Promise<void
     }
     // A parent on the link takes the token, so the page never holds it (the desktop app). A plain `pnpm start` has none.
     const production = o.production && link?.linked ? { ...o.production, tokenToParent: true } : o.production
-    const { port, stop, token } = await startServer(process.env, { ...(production ? { production } : {}), terminals: link?.terminals })
+    const { port, stop, token } = await startServer(process.env, { channel, build, ...(production ? { production } : {}), terminals: link?.terminals })
     // Ready first: a stop that waited for the start then exits after it.
     link?.ready(port, token)
     stops.attach(stop)

@@ -5,14 +5,13 @@ import { join } from 'node:path'
 import { app, Notification, shell } from 'electron'
 import { createBoardStream } from './board-stream.ts'
 import { createNotifier, type Toast } from './notifier.ts'
-import { APP_NAME } from '../app/shell-config.ts'
 import type { ShellContext } from '../app/shell-main.ts'
 import { activatorClsid, hashFromActivation, notificationOptions, usesToastActivation, type ShortcutRead } from './toast-activation.ts'
 
 /** The Start-menu shortcut the installer writes. Undefined when there is none. */
-function readShortcut(): ShortcutRead | undefined {
+function readShortcut(appName: string): ShortcutRead | undefined {
   try {
-    return shell.readShortcutLink(join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${APP_NAME}.lnk`))
+    return shell.readShortcutLink(join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${appName}.lnk`))
   } catch {
     return undefined
   }
@@ -24,7 +23,7 @@ export function startNotifier(ctx: ShellContext): void {
   const activation = usesToastActivation(process.platform)
   if (activation) Notification.handleActivation((details) => ctx.bus.showWindow(hashFromActivation(details.arguments)))
   if (activation && ctx.activatorAtStart) {
-    const clsid = activatorClsid(readShortcut(), process.execPath)
+    const clsid = activatorClsid(readShortcut(ctx.app.name), process.execPath)
     if (clsid !== undefined) app.setToastActivatorCLSID(clsid)
     // This registers the activator, so a click works before this run's first toast, and on a start that the click caused.
     Notification.isSupported()

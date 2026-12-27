@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from 'vitest'
+import { ownAppImage } from '../app/own-appimage.ts'
+import { IDENTITIES } from '../app/shell-config.ts'
 import type { AutostartFs } from './login-autostart.ts'
-import { autostartDir, AUTOSTART_FILE, execValue } from './login-autostart.ts'
+import { autostartDir, execValue } from './login-autostart.ts'
 import {
   createLoginBridge,
   createLoginItem,
@@ -33,6 +35,7 @@ const fakeFs = (files: Record<string, string> = {}) => {
     store,
     dirs,
     modes,
+    realPath: (path: string) => path,
     readFile: vi.fn((path: string) => {
       const text = store.get(path)
       if (text === undefined) throw missing(path)
@@ -59,7 +62,7 @@ const fakeFs = (files: Record<string, string> = {}) => {
 
 const DIR = '/tmp/autostart'
 const FILE = `${DIR}/openaflow.desktop`
-const LINUX = { platform: 'linux' as const, packaged: true, appPath: '/opt/OpenAFlow/resources/app.asar', execPath: '/opt/OpenAFlow/openaflow', home: '/home/u' }
+const LINUX = { app: IDENTITIES.release, platform: 'linux' as const, packaged: true, appPath: '/opt/OpenAFlow/resources/app.asar', execPath: '/opt/OpenAFlow/openaflow', home: '/home/u' }
 const linuxItem = (fs: ReturnType<typeof fakeFs>, more: Partial<Parameters<typeof loginItemFor>[0]> = {}) =>
   loginItemFor({ ...LINUX, env: { OPENAFLOW_AUTOSTART_DIR: DIR }, fs, api: fakeApi(), ...more })
 const entry = (exec: string) => `[Desktop Entry]\nType=Application\nName=OpenAFlow\nExec=${exec}\nX-GNOME-Autostart-enabled=true\n`
@@ -114,12 +117,12 @@ describe('login item', () => {
     for (const platform of ['win32', 'darwin'] as const) {
       const fs = fakeFs()
       const api = fakeApi()
-      const unpackaged = loginItemFor({ platform, packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\Users\\u', fs, api })
+      const unpackaged = loginItemFor({ app: IDENTITIES.release, platform, packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\Users\\u', fs, api })
       expect(unpackaged.set(true)).toBe(true)
       expect(api.set).toHaveBeenLastCalledWith({ openAtLogin: true, args: [APP, '--hidden'] })
       expect(api.get).toHaveBeenLastCalledWith({ args: [APP, '--hidden'] })
       const packedApi = fakeApi()
-      const packaged = loginItemFor({ platform, packaged: true, appPath: APP, execPath: 'E:\\OpenAFlow.exe', env: { APPIMAGE: '/x.AppImage' }, home: 'C:\\Users\\u', fs, api: packedApi })
+      const packaged = loginItemFor({ app: IDENTITIES.release, platform, packaged: true, appPath: APP, execPath: 'E:\\OpenAFlow.exe', env: { APPIMAGE: '/x.AppImage' }, home: 'C:\\Users\\u', fs, api: packedApi })
       expect(packaged.set(true)).toBe(true)
       expect(packedApi.set).toHaveBeenLastCalledWith({ openAtLogin: true, args: ['--hidden'] })
       // Windows and macOS never touch the autostart folder.
@@ -140,7 +143,7 @@ describe('login item', () => {
     }
 
     // An AppImage: the AppImage's own path, never the mount it runs from.
-    expect(lineOf({ env: { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: `${odd}/OpenAFlow.AppImage` } })).toBe(`Exec=${expected}/OpenAFlow.AppImage" "--hidden"`)
+    expect(lineOf({ env: { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: `${odd}/OpenAFlow.AppImage`, APPDIR: '/opt/OpenAFlow' } })).toBe(`Exec=${expected}/OpenAFlow.AppImage" "--hidden"`)
     // linux-unpacked: packaged with no APPIMAGE (or an empty one), so the executable.
     expect(lineOf({ execPath: `${odd}/openaflow` })).toBe(`Exec=${expected}/openaflow" "--hidden"`)
     expect(lineOf({ execPath: `${odd}/openaflow`, env: { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: '' } })).toBe(`Exec=${expected}/openaflow" "--hidden"`)
@@ -148,6 +151,24 @@ describe('login item', () => {
     expect(
       lineOf({ packaged: false, execPath: '/repo/node_modules/electron/dist/electron', appPath: `${odd}/desktop`, env: { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: '/x.AppImage' } }),
     ).toBe(`Exec="/repo/node_modules/electron/dist/electron" ${expected}/desktop" "--hidden"`)
+  })
+
+  test('only the AppImage this process runs from counts', () => {
+    const own = (execPath: string, env: Record<string, string>, realPath = (p: string) => p) => ownAppImage({ env, execPath, realPath })
+    const env = { APPIMAGE: '/a/x.AppImage', APPDIR: '/tmp/.mount_x' }
+    expect(own('/tmp/.mount_x/openaflow', env)).toBe('/a/x.AppImage')
+    expect(own('/tmp/.mount_x/openaflow', { ...env, APPDIR: '/tmp/.mount_x/' })).toBe('/a/x.AppImage')
+    // A program's own path has its links followed, and TMPDIR can be a link.
+    expect(own('/real/.mount_x/openaflow', env, (p) => p.replace('/tmp', '/real'))).toBe('/a/x.AppImage')
+    expect(own('/tmp/.mount_xy/openaflow', env)).toBeUndefined()
+    expect(own('/opt/openaflow', env)).toBeUndefined()
+    expect(own('/opt/openaflow', { ...env, APPDIR: '' })).toBeUndefined()
+    expect(own('/opt/openaflow', { ...env, APPDIR: '/' })).toBeUndefined()
+    expect(own('/opt/openaflow', { APPIMAGE: '/a/x.AppImage' })).toBeUndefined()
+    const gone = () => {
+      throw new Error('ENOENT')
+    }
+    expect(own('/opt/openaflow', env, gone)).toBeUndefined()
   })
 
   test('linux autostart on and off', () => {
@@ -205,7 +226,7 @@ describe('login item', () => {
     // electron-updater moves the AppImage to a new versioned name, so an on entry names a file that is gone.
     const OLD = '/home/u/Apps/openaflow-0.1.0-x86_64.AppImage'
     const NEW = '/home/u/Apps/openaflow-0.2.0-x86_64.AppImage'
-    const appImageEnv = { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: NEW }
+    const appImageEnv = { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: NEW, APPDIR: '/opt/OpenAFlow' }
     const repair = (fs: ReturnType<typeof fakeFs>, more: Partial<Parameters<typeof repairLoginItem>[0]> = {}) => {
       const log = vi.fn((_m: string) => {})
       repairLoginItem({ ...LINUX, env: appImageEnv, fs, log, ...more })
@@ -323,12 +344,34 @@ describe('login item', () => {
     expect(autostartDir({ XDG_CONFIG_HOME: 'x' }, '/home/u')).toBe('/home/u/.config/autostart')
     expect(autostartDir({ OPENAFLOW_AUTOSTART_DIR: './a', XDG_CONFIG_HOME: '' }, '/home/u')).toBe('/home/u/.config/autostart')
     expect(autostartDir({}, '/home/u')).toBe('/home/u/.config/autostart')
-    expect(AUTOSTART_FILE).toBe('openaflow.desktop')
 
     // The item writes in that folder.
     const fs = fakeFs()
     linuxItem(fs, { env: { XDG_CONFIG_HOME: '/cfg' } }).set(true)
     expect([...fs.store.keys()]).toEqual(['/cfg/autostart/openaflow.desktop'])
+  })
+
+  test('each version has its own autostart entry, and leaves the others alone', () => {
+    const release = entry(OWN_EXEC)
+    const fs = fakeFs({ [FILE]: release })
+    const env = { OPENAFLOW_AUTOSTART_DIR: DIR, APPIMAGE: '/home/u/Apps/openaflow-nightly.AppImage', APPDIR: '/tmp/.mount_openafN1' }
+    const nightly = { app: IDENTITIES.nightly, env, execPath: '/tmp/.mount_openafN1/openaflow-nightly' }
+    repairLoginItem({ ...LINUX, ...nightly, fs })
+    const item = linuxItem(fs, nightly)
+    expect(item.isOn()).toBe(false)
+    expect(item.set(true)).toBe(true)
+    expect(fs.store.get(`${DIR}/openaflow-nightly.desktop`)).toContain('Name=OpenAFlow Nightly\n')
+    expect(linuxItem(fs, { app: IDENTITIES.dev }).set(true)).toBe(true)
+    expect(item.set(false)).toBe(false)
+    expect(fs.store.get(FILE)).toBe(release)
+    expect([...fs.store.keys()].sort()).toEqual([`${DIR}/openaflow-dev.desktop`, FILE])
+
+    // The release from a terminal inside Nightly inherits Nightly's APPIMAGE and APPDIR: its entry still opens the release.
+    repairLoginItem({ ...LINUX, env, fs })
+    expect(fs.store.get(FILE)).toBe(release)
+    const fresh = fakeFs()
+    expect(linuxItem(fresh, { env }).set(true)).toBe(true)
+    expect(fresh.store.get(FILE)).toBe(release)
   })
 
   test('answers what a read returns', () => {
@@ -352,7 +395,7 @@ describe('login item', () => {
     api.set.mockImplementation(() => {
       throw new Error('registry says no')
     })
-    const win = loginItemFor({ platform: 'win32', packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\', fs: fakeFs(), api })
+    const win = loginItemFor({ app: IDENTITIES.release, platform: 'win32', packaged: false, appPath: APP, execPath: 'E:\\electron.exe', env: {}, home: 'C:\\', fs: fakeFs(), api })
     expect(bridgeOf(win).set(allowed, false)).toEqual({ on: true })
 
     // A read that throws, alone or after a write: `login item failed`.

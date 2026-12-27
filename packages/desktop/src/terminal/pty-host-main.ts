@@ -2,17 +2,17 @@
 // pty-host-launch.ts. A host that fails for good leaves the board running: terminals answer `terminals unavailable`.
 
 import { dirname } from 'node:path'
-import { utilityProcess, type MessagePortMain } from 'electron'
+import { app, utilityProcess, type MessagePortMain } from 'electron'
 import { ptyHostEnv } from './pty-host-launch.ts'
 import { createPtyHostStarter, type HostProcess, type PtyHostStarter, type StarterOptions } from './pty-host-starter.ts'
-import { PTY_HOST_SERVICE_NAME } from '../app/shell-config.ts'
+import { serviceName } from '../app/shell-config.ts'
 
 function forkHost(entry: string, env: NodeJS.ProcessEnv): HostProcess {
   const child = utilityProcess.fork(entry, [], {
     stdio: 'pipe',
     cwd: dirname(entry),
     env: ptyHostEnv(env),
-    serviceName: PTY_HOST_SERVICE_NAME,
+    serviceName: serviceName(app.getName(), 'terminal host'),
   })
   for (const stream of [child.stdout, child.stderr]) {
     stream?.setEncoding('utf8')

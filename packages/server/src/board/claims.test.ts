@@ -40,10 +40,11 @@ describe('parseClaim', () => {
 })
 
 describe('portsDir', () => {
-  test('OPENAFLOW_PORTS_DIR, else <temp>/pod-ports', () => {
-    expect(portsDir({ OPENAFLOW_PORTS_DIR: '/p' }, '/tmp')).toBe('/p')
-    expect(portsDir({}, join('T', 'emp'))).toBe(join('T', 'emp', 'pod-ports'))
-    expect(portsDir({ OPENAFLOW_PORTS_DIR: '' }, 'T')).toBe(join('T', 'pod-ports'))
+  test('OPENAFLOW_PORTS_DIR, else <temp>/pod-ports; Dev has its own folder, so it never lists or forgets a real run', () => {
+    for (const channel of ['release', 'nightly', 'dev'] as const) expect(portsDir({ OPENAFLOW_PORTS_DIR: '/p' }, '/tmp', channel)).toBe('/p')
+    expect(portsDir({}, join('T', 'emp'), 'release')).toBe(join('T', 'emp', 'pod-ports'))
+    expect(portsDir({ OPENAFLOW_PORTS_DIR: '' }, 'T', 'nightly')).toBe(join('T', 'pod-ports'))
+    expect(portsDir({}, 'T', 'dev')).toBe(join('T', 'pod-ports-dev'))
   })
 })
 
