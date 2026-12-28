@@ -7,6 +7,7 @@ import { isPlanAgent, roleOf } from './pipeline.ts'
 import { replySession, runReplies } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { activeRuns, listRuns } from './runs.ts'
+import { waitingPrs } from './waiting-prs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 // Agents carry only the fields readDispatch reads from real /pod:fix dispatches (made-up values).
@@ -229,6 +230,62 @@ describe('fix runs on the runs list', () => {
   it('a PR found for another branch is not this run’s', () => {
     const agents = [engineer('fix-scroll', 60, 40, { ended: true })]
     expect(rows(repo({ claims: [claim('fix-scroll')], agents, prs: [pr(36, 'open', 'fix-other')] }))[0]?.slice(2)).toEqual(['build', 'idle'])
+  })
+})
+
+describe('a review that found problems', () => {
+  const T = 'task-scroll'
+  const built = engineer(T, 60, 50, { ended: true })
+  const review = (from: number, to: number, over: Partial<AgentRun> = {}) => reviewer(from, to, { kind: 'task', branch: T, ended: true, round: 1, fixes: 2, ...over })
+  const WORKING: Partial<HostedSession> = { turn: { state: 'working', at: NOW - MIN } }
+  /** What the runs list, the merge button, the Ship step, and the Next step card say of the PR. */
+  const read = (agents: AgentRun[], over: Partial<HostedSession>) => {
+    const r = withAppSession(repo({ claims: [claim(T)], agents, prs: [pr(36, 'open', T)], hosted: [] }), T, over)
+    const run = listRuns(board(r), NOW).find((x) => x.plan === T)!
+    const { card, rest } = nextStepItems(run, r, NOW)!
+    return {
+      state: run.state,
+      waits: waitingPrs(r, NOW).map((x) => x.number),
+      ship: buildFixPipeline(r, T, NOW)!.stages.at(-1)!.steps[0]!.state,
+      offers: [card, ...rest].some((x) => x.action.kind === 'merge'),
+    }
+  }
+  const HOLDS = { state: 'running', waits: [], ship: 'wait', offers: false }
+  const WAITS = { state: 'needs-you', waits: [36], ship: 'you', offers: true }
+
+  it('holds the PR in round 1 while the session works, and never after that', () => {
+    const agents = [built, review(40, 30)]
+    expect(read(agents, WORKING)).toEqual(HOLDS)
+    // The session stopped, asks, is gone, or says nothing yet: the user can always merge what pod left.
+    const at = NOW - MIN
+    const others: Partial<HostedSession>[] = [
+      { turn: { state: 'ended', why: 'done', at } },
+      { turn: { state: 'ended', why: 'interrupted', at } },
+      { turn: { state: 'asks', at } },
+      { state: 'ended' },
+      {},
+    ]
+    for (const over of others) expect(read(agents, over), JSON.stringify(over)).toEqual(WAITS)
+  })
+
+  it('no number, a pass, and round 2 leave the PR to you while the session works', () => {
+    const fixed = engineer(T, 28, 20, { ended: true })
+    const { round: _, ...again } = review(15, 5)
+    const cases: [string, AgentRun[]][] = [
+      ['no number', [built, review(40, 30, { fixes: undefined })]],
+      ['a pass', [built, review(40, 30, { fixes: 0 })]],
+      ['round 2', [built, review(40, 30), fixed, review(15, 5, { round: 2 })]],
+      ['round 2 with no fix pass of an engineer', [built, review(40, 30), again]],
+    ]
+    for (const [why, agents] of cases) expect(read(agents, WORKING), why).toEqual(WAITS)
+  })
+
+  it('a continued reviewer reads by its last turn', () => {
+    const turns = (first: number, second: number) => [
+      { startedAt: NOW - 40 * MIN, endedAt: NOW - 30 * MIN, lastAt: NOW - 30 * MIN, tokens: 1, fixes: first },
+      { startedAt: NOW - 15 * MIN, endedAt: NOW - 5 * MIN, lastAt: NOW - 5 * MIN, tokens: 1, fixes: second },
+    ]
+    for (const second of [0, 1]) expect(read([built, review(40, 5, { fixes: second, turns: turns(2, second) })], WORKING), `${second}`).toEqual(WAITS)
   })
 })
 

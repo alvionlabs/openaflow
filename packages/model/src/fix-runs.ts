@@ -170,17 +170,20 @@ function matchFixAgents(repo: BoardRepo, name: string): { engineers: AgentRun[];
 }
 
 /**
- * The run's PR while it waits on you: open, and reviewed or done with no review (`isWaiting`). The
+ * The run's PR while it waits on you: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). The
  * Ship step reads `you merge` exactly then.
  */
 export function fixWaitingPr(repo: BoardRepo, name: string, now: number): PrStatus | undefined {
   const pr = fixPr(repo, name)
-  return isWaiting(pr, fixAgents(repo, name, now)) ? pr : undefined
+  return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) ? pr : undefined
 }
 
-/** The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. */
-const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[]): boolean =>
-  pr?.state === 'open' && (isReviewed(agents) || isNoReviewDone(pr, agents))
+/**
+ * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,
+ * a review that asked for fixes (`needsFixes`) holds it. Once the session stops, asks, or is gone, it is yours again.
+ */
+const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[], turn: RunTurn | undefined): boolean =>
+  pr?.state === 'open' && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents))
 
 /**
  * A `/pod:task --no-review` PR (`reviewSkipped`, from its body) that no reviewer joined, and whose
@@ -194,7 +197,7 @@ const isNoReviewDone = (pr: PrStatus, agents: FixAgent[]): boolean => {
 
 /** Round 1 never ran on purpose: a no-review PR with no reviewer, waiting on you or merged. */
 const isReviewSkipped = (pr: PrStatus | undefined, agents: FixAgent[]): boolean =>
-  pr?.reviewSkipped === true && !agents.some((x) => x.role === 'reviewer') && (pr.state === 'merged' || isWaiting(pr, agents))
+  pr?.reviewSkipped === true && !agents.some((x) => x.role === 'reviewer') && (pr.state === 'merged' || (pr.state === 'open' && isNoReviewDone(pr, agents)))
 
 const phase = (x: FixAgent): string => (x.role === 'reviewer' ? (x.round !== undefined && x.round >= 2 ? 'review round 2' : 'review') : x.role === 'engineer' ? 'build' : 'fix pass')
 
@@ -206,13 +209,29 @@ export type FixRunSummary = { plan: string; fix: string; where: string; state: '
  * an open PR isn't the human's to merge (pod hands it back only after the review), like a plan's final PR.
  */
 const isReviewed = (agents: FixAgent[]) => {
-  const last = agents.reduce<FixAgent | undefined>((x, y) => (x === undefined || (y.a.lastAt ?? 0) >= (x.a.lastAt ?? 0) ? y : x), undefined)
+  const last = lastWriter(agents)
   return last !== undefined && last.role === 'reviewer' && last.state === 'ended'
+}
+
+const lastWriter = (agents: FixAgent[]) =>
+  agents.reduce<FixAgent | undefined>((x, y) => (x === undefined || (y.a.lastAt ?? 0) >= (x.a.lastAt ?? 0) ? y : x), undefined)
+
+/**
+ * The review that wrote last found problems in round 1, so pod sends the PR back. pod reviews twice at most, so nothing
+ * goes back after round 2. A review with no `round` field after one that ended is round 2 too, also with no fix pass between
+ * them. No number, or 0: the app can't say that it found any.
+ */
+const needsFixes = (agents: FixAgent[]): boolean => {
+  const last = lastWriter(agents)
+  // A continued reviewer handed back before, so its next turn is round 2.
+  if (last?.role !== 'reviewer' || last.round !== 1 || (last.turn ?? 0) > 0) return false
+  const isAgain = last.a.round === undefined && agents.slice(0, agents.indexOf(last)).some((x) => x.role === 'reviewer' && x.state === 'ended')
+  return !isAgain && (last.a.fixes ?? 0) > 0
 }
 
 /**
  * Where: the newest running agent's step; else `review` for an open PR that doesn't wait on you
- * (its review hasn't run since the last build, and it isn't a finished no-review PR); else `PR` once
+ * (its review hasn't run since the last build, or it asked for fixes, and it isn't a finished no-review PR); else `PR` once
  * there is one; else the newest agent's step; else `build` (pod claims the ports before it
  * dispatches the engineer).
  * State, first match: a stop with no answer that names the run (`stopsRun`) → `blocked`, as its card says; the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
@@ -221,7 +240,7 @@ const isReviewed = (agents: FixAgent[]) => {
 function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTurn | undefined): FixRunSummary {
   const pr = fixPr(repo, name)
   const running = agents.filter((x) => x.state === 'running')
-  const waiting = isWaiting(pr, agents)
+  const waiting = isWaiting(pr, agents, turn)
   const where =
     running.length > 0
       ? phase(running.at(-1)!)
@@ -282,8 +301,8 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
   const agents = fixAgents(repo, name, now)
   const of = (pred: (x: FixAgent) => boolean) => agents.filter(pred)
   const pr = fixPr(repo, name)
-  const waiting = isWaiting(pr, agents)
   const turn = runTurn(repo, name, now)
+  const waiting = isWaiting(pr, agents, turn)
   const run = { agents, state: state ?? summary(repo, name, agents, turn).state }
   const ship: Step = !pr
     ? { key: 'pr', label: 'PR', state: 'wait', detail: NOT_OPEN }
