@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openingMode, STATUS_WORD, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
+import { inView, openingMode, slideView, STATUS_WORD, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
 
 const node = (id: string, x: number, y: number, width = 188, height = 84): CanvasNode => ({ id, x, y, width, height })
 /** Where a node shows in the box, in screen px. */
@@ -46,5 +46,24 @@ describe('the opening view', () => {
         expect(covered(nodes, v, s), `${nodes.length} nodes at ${width} x ${height}`).toBe(false)
       }
     }
+  })
+})
+
+describe('the slide to another width', () => {
+  it('keeps the step in view all the way, from the view of any width to that of any other', () => {
+    const nodes = flow(700)
+    const at = (width: number) => ({ width, view: viewOf(openingMode(nodes, 'now', { width, height: 398 }), nodes, 'now', { width, height: 398 }) })
+    // From a view that the user moved, with the step at the right edge.
+    const moved = { width: 1000, view: { x: 1000 - 588 * 1.2, y: -600, zoom: 1.2 } }
+    for (const [from, to] of [[at(1000), at(318)], [at(318), at(1000)], [moved, at(318)]] as const) {
+      expect(slideView(from, to, from.width)).toEqual(from.view)
+      expect(slideView(from, to, to.width)).toEqual(to.view)
+      for (let i = 0; i <= 10; i++) {
+        const width = from.width + ((to.width - from.width) * i) / 10
+        const card = shown(nodes[1]!, slideView(from, to, width))
+        expect(card.left >= -0.01 && card.right <= width + 0.01, `${from.width} to ${to.width}, at ${width}`).toBe(true)
+      }
+    }
+    expect([inView(nodes[1]!, at(318).view, { width: 318, height: 398 }), inView(nodes[1]!, at(318).view, { width: 200, height: 398 })]).toEqual([true, false])
   })
 })

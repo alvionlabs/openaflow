@@ -60,6 +60,20 @@ const stepView = (node: CanvasNode, size: Size): View => ({
   zoom: 1,
 })
 
+/** Whether the whole node is in the box. */
+export const inView = (node: CanvasNode, view: View, size: Size): boolean =>
+  node.x * view.zoom + view.x >= 0 && node.y * view.zoom + view.y >= 0 && (node.x + node.width) * view.zoom + view.x <= size.width && (node.y + node.height) * view.zoom + view.y <= size.height
+
+/**
+ * The view while the box goes from one width to another. It follows the width in a straight line, as the box's right edge
+ * does, so a node that is in view at both ends is in view all the way.
+ */
+export function slideView(from: { view: View; width: number }, to: { view: View; width: number }, width: number): View {
+  const done = from.width === to.width ? 1 : Math.min(1, Math.max(0, (width - from.width) / (to.width - from.width)))
+  const at = (key: keyof View) => from.view[key] + (to.view[key] - from.view[key]) * done
+  return { x: at('x'), y: at('y'), zoom: at('zoom') }
+}
+
 /** What the canvas shows first: the whole flow when its text is still readable, else the node in focus. */
 export const openingMode = (nodes: readonly CanvasNode[], focusId: string | undefined, size: Size): 'step' | 'whole' =>
   focusId !== undefined && wholeView(nodes, size).zoom < READABLE ? 'step' : 'whole'
