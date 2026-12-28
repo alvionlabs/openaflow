@@ -113,7 +113,7 @@ describe('the end of a session', () => {
     expect(await keeper.archive(w.board.repos[0]!, id, 'user', NOW)).toBe('archived')
     await retry()
     expect(ends).toEqual([])
-    expect(await build()).toMatchObject({ saved: [], hosted: [M] })
+    expect(await build()).toMatchObject({ saved: [], hosted: [M], archive: [{ id, openSessions: [M] }] })
     // Once it rests, the next try ends it.
     w.host.keys = []
     w.host.on = {}
@@ -121,6 +121,7 @@ describe('the end of a session', () => {
     w.hookLine(NOW, 'Stop', NOTHING_LEFT)
     await retry()
     expect(ends).toEqual([[M, w.host.seq]])
+    expect((await build()).archive[0]).not.toHaveProperty('openSessions')
   })
 
   test('the user can end it in any case, and a refused end leaves it open', async () => {
@@ -169,6 +170,7 @@ describe('the end of a session', () => {
     // It works, but nobody is asked: the run that stays keeps it.
     w.hookLine(NOW - 1000, 'UserPromptSubmit', { prompt: 'x' })
     expect(await press(alpha.id)).toMatchObject({ moved: true })
+    expect((await build()).archive[0]).not.toHaveProperty('openSessions')
     // Also once it rests.
     w.hookLine(NOW - 500, 'Stop', NOTHING_LEFT)
     await retry()

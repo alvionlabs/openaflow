@@ -503,7 +503,12 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         const isSettled = await settled()
         const hidden = hiddenOf(runs, records)
         for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
-        const rows = runs.filter((r) => !isLive(r)).map((r) => archivedRow(r, repos, markers))
+        const left = leftOver(runs)
+        const open = records.filter((r) => isOpen(r) && left.has(markerNow(r.marker) ?? ''))
+        const rows = runs.filter((r) => !isLive(r)).map((r) => {
+          const mine = open.filter((s) => r.sessions.includes(markerNow(s.marker)!)).map((s) => s.marker)
+          return { ...archivedRow(r, repos, markers), ...(mine.length > 0 ? { openSessions: mine } : {}) }
+        })
         return { archive: rows.sort((a, b) => b.endedAt - a.endedAt) }
       }),
     rename: (id, name) =>

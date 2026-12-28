@@ -404,6 +404,7 @@ test("a run that is not pod's", async () => {
   r = at()
   const { archive } = await keeper.sync([r], NOW + 2)
   expect([r.saved, r.refs]).toEqual([undefined, []])
-  expect(archive).toEqual([{ id, repo: REPO, name: 'job job', about: 'Job', endedAt: NOW, by: 'finish', pr: { number: 3 }, isNew: true }])
-  expect(await keeper.page(id!, [r], [{ marker: marker(1), state: 'ended' }])).toEqual({ ...archive[0], startedAt: 1, left: [], flow: { slots: [], links: [] }, session: marker(1) })
+  const gone = { id, repo: REPO, name: 'job job', about: 'Job', endedAt: NOW, by: 'finish', pr: { number: 3 }, isNew: true }
+  expect(archive).toEqual([{ ...gone, openSessions: [marker(1)] }])
+  expect(await keeper.page(id!, [r], [{ marker: marker(1), state: 'ended' }])).toEqual({ ...gone, startedAt: 1, left: [], flow: { slots: [], links: [] }, session: marker(1) })
 })

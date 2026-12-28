@@ -10,12 +10,14 @@ import {
   isRepoRow,
   podWork,
   prByBranch,
+  rowSessions,
   runName,
   sessionDot,
   sessionName,
   sessionView,
   sessionWord,
   stagingPr,
+  type ArchivedRun,
   type BoardRepo,
   type HostedSession,
   type RunSummary,
@@ -141,6 +143,21 @@ export function finishLine(repo: BoardRepo, run: RunSummary, now: number): strin
 export function stopWork(repo: BoardRepo, run: RunSummary, session: HostedSession, now: number): StopWork {
   if (isRepoRow(run)) return { name: sessionName(session), about: NO_RUN }
   return { name: runName(run, repo), about: podWork.record(repo, run, now).about, finish: finishLine(repo, run, now) }
+}
+
+/** One session to pick on the page of a repo. `name`: that of its run in the Archive. */
+export type PageSession = { marker: string; name: string; started: string }
+
+/**
+ * The sessions that the page of a repo can show, newest first: each open one that is in no live run, since an archived run
+ * can leave its own open, and the one that shows (`shown`). None on the page of a run.
+ */
+export function pageSessions(repo: BoardRepo, run: RunSummary, shown: string, archive: readonly ArchivedRun[], now: number): PageSession[] {
+  if (!isRepoRow(run)) return []
+  return rowSessions(repo, undefined, now)
+    .filter((s) => isOpen(s, now) || s.marker === shown)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .map((s) => ({ marker: s.marker, name: archive.find((r) => r.openSessions?.includes(s.marker))?.name ?? sessionName(s), started: whenOf(s.startedAt, now) }))
 }
 
 /**
