@@ -34,6 +34,19 @@ function fakeClaude(dir: string): string {
   return bin
 }
 
+/**
+ * The app's PATH, with a `gh` that is logged in and answers nothing. The machine's own asks GitHub, and its notice comes over
+ * the page whenever that answers, also in the middle of a measured move. Windows takes only a `gh.exe`, so it keeps its own.
+ */
+function fakeGh(dir: string): Record<string, string> {
+  if (WIN) return {}
+  const bin = join(dir, 'gh-bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\n')
+  chmodSync(join(bin, 'gh'), 0o755)
+  return { PATH: `${bin}:${process.env.PATH ?? ''}` }
+}
+
 /** A repo the Board reads: pod docs version 2 and an empty queue, so its row offers New session. */
 function makeRepo(dir: string): string {
   const repo = join(dir, 'notes-app')
@@ -208,6 +221,11 @@ const heightOf = (page: Page, selector: string) => page.locator(selector).evalua
 const sessionForm = (page: Page) => page.locator('main form')
 const startLink = (page: Page) => page.locator('[data-slot="next-step"]').getByRole('link', { name: 'New session' })
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
+/**
+ * Scrolls to the terminal, as a user does. The tab opens under the window's edge, and xterm draws nothing while it is out
+ * of view. The exception is one frame after its reset, so whether it has read the replay by then is chance.
+ */
+const toTerminal = (page: Page) => page.locator('[data-slot="term"]').evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
 /** The terminal beside the flow, and the card that opens it. */
 const split = (page: Page) => page.locator('[data-slot="flow-split"]')
 const cardButton = (page: Page) => page.getByRole('button', { name: /opens its terminal$/ })
@@ -228,6 +246,12 @@ const sent = (page: Page): Promise<Sent> =>
       }
     }
     return { resize: w.sent.resize.splice(0), input: w.sent.input.splice(0) }
+  })
+/** From now on, until a reload, the page is slow: its timers with no delay, such as the one xterm reads its input in, run after some frames. */
+const slowTimers = (page: Page) =>
+  page.evaluate(() => {
+    const set = window.setTimeout.bind(window)
+    window.setTimeout = ((fn: () => void, ms?: number, ...args: unknown[]) => set(fn, ms || 100, ...args)) as typeof window.setTimeout
   })
 const resizes = async (page: Page) => (await sent(page)).resize
 /** Holds Enter down on a button, as a keyboard repeats it, until the focus is in the terminal and well after. Answers what reached a session. */
@@ -297,7 +321,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     // The last test adds chess-web: its plan shows because an app session named it.
     appDir = harnessDir()
     writeAppSession(join(appDir, 'cfg'), join(dir, 'chess-web'), ['sparring-ladder'])
-    h = await launchHarness({ dir: appDir, env: { OPENAFLOW_CLAUDE_BIN: bin } })
+    h = await launchHarness({ dir: appDir, env: { OPENAFLOW_CLAUDE_BIN: bin, ...fakeGh(dir) } })
     await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
     // Add the repo through the API, as the page does: the preload adds the token.
     const added = await pageRequest(h.page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: repo }) })
@@ -374,9 +398,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.keyboard.type('hello')
       await page.keyboard.press('Enter')
       await until('the echo', async () => (await screen(page)).includes('got:hello'), h)
-      // The rest is about the tab.
+      // The rest is about the tab. On a slow page it is still empty when the user scrolls to it, and then it must draw.
+      await slowTimers(page)
       await terminalTab(page).click()
       await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
+      await sleep(500)
+      await toTerminal(page)
       await until('the replay in the tab', async () => (await screen(page)).includes('got:hello'), h)
       await until('the split gone', async () => (await split(page).count()) === 0, h)
       const shown = await screen(page)
@@ -404,6 +431,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // A reload keeps the tab open and replays the screen once.
       await page.reload()
       await until('the Terminal tab after the reload', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
+      await toTerminal(page)
       await until('the replay', async () => (await screen(page)).includes('got:hello'), h)
       await sleep(1_000)
       expect(count(await screen(page), 'got:hello')).toBe(1)
@@ -497,6 +525,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // Pressing the tab itself is not Open terminal: it takes no focus.
       await terminalTab(page).click()
       await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
+      await toTerminal(page)
       await until('the replay after the tab press', async () => (await screen(page)).includes('got:focus2'), h)
       await sleep(500)
       expect(await inTerminal(page)).toBe(false)
@@ -960,6 +989,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // At 800 px the terminal goes under the flow, and the page scrolls just until it is in view.
       await terminalTab(page).click()
+      await toTerminal(page)
       await until('the terminal in its tab', async () => (await screen(page)).includes('got:the blue one'), h)
       await page.locator('[data-slot="term"]').click()
       await page.keyboard.type('ask again')
