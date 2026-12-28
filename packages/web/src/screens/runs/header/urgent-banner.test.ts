@@ -79,12 +79,12 @@ describe('urgent banner', () => {
   })
 
   it('stacks one layer for one other item, two for two or more, none for none', () => {
-    const layersOf = (more: number) => partsIn(html(at({ more })), 'urgent-layer')
+    const layersOf = (more: number) => partsIn(html(at({ more })), 'stack-layer')
     expect([0, 1, 2, 5].map((more) => layersOf(more).length)).toEqual([0, 1, 2, 2])
     // Decoration only: hidden from screen readers and empty, so the status region's text doesn't change.
     for (const layer of layersOf(5)) expect(layer).toMatchObject({ html: '', attrs: { 'aria-hidden': 'true' } })
-    // They sit behind the one banner.
-    for (const more of [0, 1, 2, 5]) expect(partsIn(partIn(html(at({ more })), 'urgent').html, 'urgent-layer')).toEqual(layersOf(more))
+    // They sit behind the banner, not in it.
+    expect(partsIn(partIn(html(at({ more: 5 })), 'urgent').html, 'stack-layer')).toEqual([])
   })
 
   it('the count is a pill right before open run, and stays in the status text', () => {

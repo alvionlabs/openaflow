@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, type ReactNode } from 'react'
 import { currentCard, type CardFlow, type CardState, type Who } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
 import { Ban, Check, Circle, CircleAlert, CircleMinus, CircleQuestionMark, Contrast, Sparkle, UserRound, type LucideIcon } from 'lucide-react'
+import { StackLayers } from '../../../components/StackLayers.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
@@ -176,16 +177,14 @@ function CanvasCard({ box, press, id, isOpen, onPress }: { box: SlotBox; press: 
   )
   if (!box.stack) return face
   return (
-    <div className={cn('relative h-full', stackClass(box.stack.count))}>
-      {box.stack.count > 2 && <div className="absolute inset-0 top-3 left-3 rounded-lg border bg-card" />}
-      <div className={cn('absolute top-1.5 left-1.5 rounded-lg border bg-card', box.stack.count > 2 ? 'right-1.5 bottom-1.5' : 'right-0 bottom-0')} />
+    <StackLayers {...stackOf(box.stack.count)} className="h-full">
       {face}
-    </div>
+    </StackLayers>
   )
 }
 
-/** The room for the edges behind a stack's top card, 6 px each. The card gives it up, so the stack is as wide as a card. */
-const stackClass = (count: number) => (count > 2 ? 'pr-3 pb-3' : 'pr-1.5 pb-1.5')
+/** The look of a stack, the same on the canvas and in the list that gives the sizes. */
+const stackOf = (count: number) => ({ count, step: 6, layerClass: 'rounded-lg bg-card' })
 
 type ListProps = Pick<ReturnType<typeof useFlowLayout>, 'gridRef' | 'nodeRef'> & {
   flow: CardFlow
@@ -206,9 +205,13 @@ function CardList({ flow, gridRef, nodeRef, ownedId }: ListProps) {
                 {boxesOf(slot).map((b) => {
                   const owned = ownedId(b)
                   return (
-                    <li key={b.id} ref={nodeRef(b.id)} data-slot="flow-card" data-state={b.card.state} aria-owns={owned} className={cn(b.stack && [stackClass(b.stack.count), 'not-last:mb-1'])}>
-                      <div className={cardClass(b.card.state)} aria-hidden={owned !== undefined}>
-                        <CardContent {...b} />
+                    <li key={b.id} ref={nodeRef(b.id)} data-slot="flow-card" data-state={b.card.state} aria-owns={owned} className={cn(b.stack && 'not-last:mb-1')}>
+                      <div aria-hidden={owned !== undefined}>
+                        <StackLayers {...stackOf(b.stack?.count ?? 1)}>
+                          <div className={cardClass(b.card.state)}>
+                            <CardContent {...b} />
+                          </div>
+                        </StackLayers>
                       </div>
                     </li>
                   )

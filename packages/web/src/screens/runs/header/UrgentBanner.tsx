@@ -1,31 +1,28 @@
 import { cva } from 'class-variance-authority'
 import { ArrowRight } from 'lucide-react'
-import { Status } from '../../../components/Status.tsx'
+import { StackLayers } from '../../../components/StackLayers.tsx'
+import { Status, type Tone } from '../../../components/Status.tsx'
 import { buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import type { Elsewhere } from './elsewhere.ts'
 import { opensHere } from './open-focus.ts'
 import { nextStatus } from '../runs-view.ts'
 
-// The look of the item's status: a 10 % tint on the page and a 50 % border, for blocked, needs you, and ready only.
+// The look of the item's status, for the banner and the layers behind it: a 10 % tint on the page and a 50 % border, for
+// blocked, needs you, and ready only.
+const toneClass: Record<Tone, string> = {
+  's-bad': 'border-[color-mix(in_srgb,var(--blocked)_50%,transparent)] bg-[color-mix(in_srgb,var(--blocked)_10%,var(--background))]',
+  's-you': 'border-[color-mix(in_srgb,var(--needs-you)_50%,transparent)] bg-[color-mix(in_srgb,var(--needs-you)_10%,var(--background))]',
+  's-ok': 'border-[color-mix(in_srgb,var(--ready)_50%,transparent)] bg-[color-mix(in_srgb,var(--ready)_10%,var(--background))]',
+  's-run': 'border-line bg-background',
+  's-idle': 'border-line bg-background',
+}
+
 // Narrow is the base: stacked, with the text on its own rows. One line starts at 576 px of main column with no count,
 // and at 672 px with one, because the pill and the stack need room. Both are stock container sizes.
 const bannerVariants = cva(
   'relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-md border p-3 text-sm leading-[1.4] text-foreground',
-  {
-    variants: {
-      tone: {
-        's-bad': 'border-[color-mix(in_srgb,var(--blocked)_50%,transparent)] bg-[color-mix(in_srgb,var(--blocked)_10%,var(--background))]',
-        's-you': 'border-[color-mix(in_srgb,var(--needs-you)_50%,transparent)] bg-[color-mix(in_srgb,var(--needs-you)_10%,var(--background))]',
-        's-ok': 'border-[color-mix(in_srgb,var(--ready)_50%,transparent)] bg-[color-mix(in_srgb,var(--ready)_10%,var(--background))]',
-        's-run': 'border-line bg-background',
-        's-idle': 'border-line bg-background',
-      },
-      // The stack behind takes its room from the banner, so its right edge stays on the column's edge.
-      layers: { 0: 'mb-6', 1: 'mr-2 mb-8', 2: 'mr-4 mb-10' },
-      counted: { false: '@xl/main:flex @xl/main:pr-2 @xl/main:pl-4', true: '@2xl/main:flex @2xl/main:pr-2 @2xl/main:pl-4' },
-    },
-  }
+  { variants: { counted: { false: '@xl/main:flex @xl/main:pr-2 @xl/main:pl-4', true: '@2xl/main:flex @2xl/main:pr-2 @2xl/main:pl-4' } } }
 )
 
 // The word takes the tone, with just enough of the text color to reach 4.5:1 on the tint in both themes.
@@ -79,10 +76,6 @@ const openVariants = cva('col-span-full min-h-11 w-full text-foreground no-under
   variants: { counted: { false: '@xl/main:min-h-0 @xl/main:w-auto', true: '@2xl/main:min-h-0 @2xl/main:w-auto' } },
 })
 
-// Each layer copies the banner on its border box, so it takes the tone and follows the banner's height. The banner must
-// not be a stacking context: its layers would then paint over its fill.
-const layerClass = 'pointer-events-none absolute -inset-px rounded-[inherit] border border-inherit bg-inherit'
-
 /** `onOpen` gets the run's hash, and only for a click that opens it in this tab. */
 type Props = { at: Elsewhere; onOpen?: (href: string) => void }
 
@@ -98,50 +91,49 @@ export function UrgentBanner({ at, onOpen }: Props) {
   // A note for the whole repo opens the repo's own page.
   const open = at.run.plan === undefined ? 'Open repo' : 'Open run'
   return (
-    // The layers' negative z-index stays in this box: above the page, below the banner. As a container it has no width
-    // of its own, so a long title ends in an ellipsis and never widens the column.
-    <div className="@container isolate min-w-0">
-      <div className={bannerVariants({ tone, counted, layers: at.more >= 2 ? 2 : counted ? 1 : 0 })} data-slot="urgent">
-        {at.more >= 1 && <span className={cn(layerClass, '-z-1 translate-2')} data-slot="urgent-layer" aria-hidden="true" />}
-        {at.more >= 2 && <span className={cn(layerClass, '-z-2 translate-4')} data-slot="urgent-layer" aria-hidden="true" />}
-        <Status tone={tone} className={wordVariants({ tone })}>
-          {status.label}
-        </Status>
-        <span className={textVariants({ counted })}>
-          <span className={titleVariants({ counted })} data-slot="urgent-title">
-            {at.item.title}
-          </span>{' '}
-          <span className={whereVariants({ counted })} data-slot="urgent-where">
-            {/* The repo hides when the banner is narrow: the run's name is enough there. */}
-            {at.repo !== undefined && (
-              <span className={atVariants({ counted })}>
-                ·{' '}
-                <span className="font-mono" data-slot="urgent-repo">
-                  {at.repo}
-                </span>{' '}
-              </span>
-            )}
-            · {at.name}
-          </span>
-        </span>
-        {counted && (
-          <>
-            {' '}
-            <span className={pillVariants({ tone })} data-slot="urgent-more">
-              +{at.more} more
+    // As a container it has no width of its own, so a long title ends in an ellipsis and never widens the column.
+    <div className="@container min-w-0 pb-6">
+      <StackLayers count={at.more + 1} step={8} layerClass={cn('rounded-md', toneClass[tone])}>
+        <div className={cn(bannerVariants({ counted }), toneClass[tone])} data-slot="urgent">
+          <Status tone={tone} className={wordVariants({ tone })}>
+            {status.label}
+          </Status>
+          <span className={textVariants({ counted })}>
+            <span className={titleVariants({ counted })} data-slot="urgent-title">
+              {at.item.title}
+            </span>{' '}
+            <span className={whereVariants({ counted })} data-slot="urgent-where">
+              {/* The repo hides when the banner is narrow: the run's name is enough there. */}
+              {at.repo !== undefined && (
+                <span className={atVariants({ counted })}>
+                  ·{' '}
+                  <span className="font-mono" data-slot="urgent-repo">
+                    {at.repo}
+                  </span>{' '}
+                </span>
+              )}
+              · {at.name}
             </span>
-          </>
-        )}
-        <a
-          className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), openVariants({ counted }))}
-          href={at.href}
-          aria-label={`${open} ${at.name}`}
-          onClick={(e) => opensHere(e) && onOpen?.(at.href)}
-        >
-          {open}
-          <ArrowRight data-icon="inline-end" />
-        </a>
-      </div>
+          </span>
+          {counted && (
+            <>
+              {' '}
+              <span className={pillVariants({ tone })} data-slot="urgent-more">
+                +{at.more} more
+              </span>
+            </>
+          )}
+          <a
+            className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), openVariants({ counted }))}
+            href={at.href}
+            aria-label={`${open} ${at.name}`}
+            onClick={(e) => opensHere(e) && onOpen?.(at.href)}
+          >
+            {open}
+            <ArrowRight data-icon="inline-end" />
+          </a>
+        </div>
+      </StackLayers>
     </div>
   )
 }
