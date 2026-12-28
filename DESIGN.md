@@ -18,6 +18,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
 | Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
+| Archive | The page of the runs that ended, of all repos | hash `#archive`, one run at `#archive/<id>` |
+| Archive link | The way to the Archive, at the bottom of the sidebar | `ArchiveLink` |
 | Main column | Everything beside the sidebar | `MainColumn` |
 | Run header | Title, progress, and actions of the open run. Also the status, on a page with no run flow | `RunHeader` |
 | Progress strip | One segment for each slot, in the run header of a run with two slots or more | `ProgressStrip` |
@@ -65,7 +67,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - The New session page, from top to bottom: the heading, the repo list, the text field, the kind buttons, one line of help for the picked kind, any error, then **Start** at the right. What concerns the repo's workflow comes last, under a line: the version, **Use**, and the setup offer with its warning before **Set up**.
 - Nothing on the New session page ever covers the text field. The kinds are all in view, and the repo list opens upward, over the heading.
 - When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
-- The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Add repo** and **Settings**. Only the runs list scrolls.
+- The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Archive**, then **Add repo** and **Settings**. Only the runs list scrolls.
 - Runs are grouped by repo, on two levels only. The repos keep one order, by name: no activity, state, or pick moves one, so each + stays in its place. Inside a repo, the newest activity is first.
 - The ⋯ and the + on a repo row show on hover, on focus, and on a touch screen, the ⋯ left of the +. Their places are always kept, on one rail at the right.
 - A sidebar run is a plain row, not a card. Its sign starts under its repo's name (32 px), so the two levels are clear. Its fill for hover and for the open run covers the full width of the list. Its name takes as many lines as it needs, and is never cut.
@@ -80,7 +82,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - On the canvas, a card is 188 px wide, at every width of the page, and at least 84 px high. Slots sit 44 px apart, and the boxes in a slot 10 px apart. Every slot is centered on one line, where the arrows run. So five slots fit the 1120 px column at about 95%.
 - The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current card. The whole flow never sits under the zoom bar or the status word.
 - The status word sits in the top right corner of the run flow canvas, with its dot. It takes no pointer events. In a narrow main column, it sits in the flow summary line instead, also while the flow is open.
-- **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished (nothing gives this state yet). It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the card itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
+- **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished. It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the card itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
 - The canvas follows the current card until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current card moves the view only when a new card doesn't fit in it. The line of the arrows stays in place when a slot gets higher. While the canvas gets higher or lower, the view keeps what it shows: the current card in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
 - **Side panel:** it shows one thing at a time, beside the run flow: a terminal (desktop app only), a log, or a list. What opens last takes the place of what shows, and the panel doesn't close in between.
@@ -151,6 +153,14 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 - The flow and the strip show the run's settled cards, so they always agree with the status word.
 - Text on a card is for the user: plain words, with no option names or code words.
 - Dim a card by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown card's label is muted.
+
+## Archive
+
+- **Archive link:** a plain link under the runs list, with the number of runs that finished since the user last saw them. With none, only the word shows. The link's name says the number. With no run store, there is no link.
+- **The list:** one list of all repos under `Today`, `Yesterday`, then the date, newest first. A row has a sign (a green check for a finished run, an empty circle for one that the user archived), the name, the repo and the kind of work, then the PR or `Archived by you`. A new run has a `new` tag until the user leaves the Archive. An empty Archive says so in one line.
+- **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, **Restore** for a run that can come back, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the green flow border and the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
+- **Restore:** an outline button. After a press it is off, and the run's page opens when the run is back in the sidebar, unless the user went to another page. A refusal or a failure says why under the button.
+- In the main column, the list has the width of the Settings page, and one run has the width of the run page.
 
 ## Tailwind
 
@@ -291,7 +301,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - On the run flow, in the run header, and on every card in the main column, a status is a dot and a word, never color alone.
 - A run's status is on its page exactly once: on the run flow, or, on a page with no flow (a repo page, the wave board view), at the right end of the run header's title row.
 - A run whose Claude only talks with you reads idle when its turn ends by itself. After you answer a `BLOCKED`, the run is no longer red: it reads as its session does.
-- In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, and a hollow gray circle is idle. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
+- In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, a hollow gray circle is idle, and a green check is finished. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
 - The name of a run that needs you is bold.
 - The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
 - Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.

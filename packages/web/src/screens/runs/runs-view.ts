@@ -23,12 +23,17 @@ import { toggleTab, type Tab } from './tab-memory.ts'
 export type ChipClass = 's-run' | 's-ok' | 's-you' | 's-bad' | 's-idle'
 export type Chip = { cls: ChipClass; label: string }
 
-const RUN_CHIPS: Record<Exclude<RunState, 'unsupported'>, Chip> = {
+/** The status of a run as the page shows it: its state, or `finished` once it has `finishedAt`. */
+export type ShownStatus = RunState | 'finished'
+export const runStatus = (run: Pick<RunSummary, 'state' | 'finishedAt'>): ShownStatus => (run.finishedAt === undefined ? run.state : 'finished')
+
+const RUN_CHIPS: Record<Exclude<ShownStatus, 'unsupported'>, Chip> = {
   blocked: { cls: 's-bad', label: 'blocked' },
   'needs-you': { cls: 's-you', label: 'needs you' },
   running: { cls: 's-run', label: 'running' },
   idle: { cls: 's-idle', label: 'idle' },
   error: { cls: 's-bad', label: 'error' },
+  finished: { cls: 's-ok', label: 'finished' },
 }
 
 /** An unsupported run's chip names the fix its card gives (`emptyMessage`): never `update pod` for a set-up repo. */
@@ -41,7 +46,7 @@ const UNSUPPORTED_LABELS: Record<Unsupported, string> = {
 }
 
 /** A run's chip. An unsupported run reads its reason (`RunSummary.unsupported`); with none, `update pod` as before. */
-export const runChip = (s: RunState, why?: Unsupported): Chip =>
+export const runChip = (s: ShownStatus, why?: Unsupported): Chip =>
   s === 'unsupported' ? { cls: 's-you', label: why === undefined ? 'update pod' : UNSUPPORTED_LABELS[why] } : RUN_CHIPS[s]
 
 const LOST: Chip = { cls: 's-bad', label: 'lost · retrying' }

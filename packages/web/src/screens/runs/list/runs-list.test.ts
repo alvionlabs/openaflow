@@ -138,6 +138,21 @@ describe('saved runs in the sidebar', () => {
   })
 })
 
+describe('a finished run', () => {
+  it('says so in the sidebar and on its flow, and not by color alone', () => {
+    const repo = repoOf('notes', { x: { at: NOW - MIN } })
+    const saved: BoardRepo['saved'] = [{ id: '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f', kind: 'work', ref: 'x', name: 'Add tags', nameFrom: 'claude', startedAt: NOW - 90 * MIN, finishedAt: NOW - MIN, sessions: [] }]
+    const dom = show(boardOf([{ ...repo, saved }]), (r) => r.plan === 'x')
+    // A check and the word, each apart from the color.
+    expect(side(dom).getByRole('link', { current: true }).getAttribute('aria-label')).toBe('Add tags, finished')
+    expect(signs(dom)).toEqual(['finished'])
+    expect(side(dom).getByTitle('Finished').parentElement!.querySelector('[data-sign] svg')).toBeTruthy()
+    const flow = within(dom.getByRole('region', { name: 'Run flow' }))
+    expect(flow.getByText('finished')).toBeTruthy()
+    expect(dom.container.querySelector('[data-slot="flow-canvas"]')!.getAttribute('data-tone')).toBe('finished')
+  })
+})
+
 describe('the sidebar on the page', () => {
   it('a run is a sign and its full name, and its link says the status that hover shows', () => {
     const long = `${'a'.repeat(80)} keep_the_ports off-the-server`
