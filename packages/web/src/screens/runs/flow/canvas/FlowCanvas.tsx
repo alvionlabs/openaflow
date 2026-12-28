@@ -4,7 +4,7 @@ import '@xyflow/react/base.css'
 import { headPath, stepPath, type Box } from '../../../board/geometry.ts'
 import { flushSync } from 'react-dom'
 import { cn } from '../../../../components/ui/cn.ts'
-import { inView, openingMode, slideView, underArrow, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type UnderArrow, type View } from './canvas-view.ts'
+import { inView, isClear, openingMode, slideView, underArrow, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type UnderArrow, type View } from './canvas-view.ts'
 import { ZoomBar } from './ZoomBar.tsx'
 import '../../../../theme/plain/connectors.css'
 
@@ -140,16 +140,22 @@ function Surface({ label, nodes: cards, edges, renderNode, focusId, keepId, slid
     show(viewOf(mode, nodes, focusId, size), duration())
   }
 
-  // Only a new current step, a new size, or a slide moves the view. A Board refresh changes none. Before the paint, so the
-  // view keeps up with a drag of the handle.
-  const last = useRef({ aim: keepId ?? focusId, ...size, to: slide?.to })
+  // Only a new current step, a new size, a slide, or a flow that grew out of the box moves the view. Any other Board refresh
+  // changes none. Before the paint, so the view keeps up with a drag of the handle.
+  const last = useRef({ aim: keepId ?? focusId, ...size, to: slide?.to, nodes })
   const slidFrom = useRef({ view: opening, width: size.width })
   useLayoutEffect(() => {
     const was = last.current
     const slides = slide !== undefined && was.to !== slide.to
     const aim = showing.current.onFocus && !slides ? focusId : (keepId ?? focusId)
-    const stepped = was.aim !== aim
-    last.current = { aim, ...size, to: slide?.to }
+    /** The flow is another one, and what the view shows of it doesn't fit there any more. */
+    const isOut = () => {
+      const { mode } = showing.current
+      const view = flow.getViewport()
+      return mode === 'whole' ? !isClear(nodes, view, size) : mode === 'step' && nodes.some((n) => n.id === aim && !inView(n, view, size))
+    }
+    const stepped = was.aim !== aim || (was.nodes !== nodes && isOut())
+    last.current = { aim, ...size, to: slide?.to, nodes }
     if (!stepped && !slides && was.width === size.width && was.height === size.height) return
     // Inside the border, as `size` is.
     const end = slide && { ...size, width: slide.to - 2 }

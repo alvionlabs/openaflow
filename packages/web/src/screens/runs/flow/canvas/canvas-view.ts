@@ -64,6 +64,10 @@ const stepView = (node: CanvasNode, size: Size): View => ({
 export const inView = (node: CanvasNode, view: View, size: Size): boolean =>
   node.x * view.zoom + view.x >= 0 && node.y * view.zoom + view.y >= 0 && (node.x + node.width) * view.zoom + view.x <= size.width && (node.y + node.height) * view.zoom + view.y <= size.height
 
+/** Whether the whole flow is in the box, clear of the zoom bar and of the status word. */
+export const isClear = (nodes: readonly CanvasNode[], view: View, size: Size): boolean =>
+  nodes.every((n) => inView(n, view, size)) && !underBar(nodes, view, size) && !underWord(nodes, view, size)
+
 /**
  * The view while the box goes from one width to another. It follows the width in a straight line, as the box's right edge
  * does, so a node that is in view at both ends is in view all the way.

@@ -554,6 +554,28 @@ describe('run flow canvas', () => {
     const page = laidOut(1000)
     const dom = renderDom(flowAt(1))
     expect(middleOf(dom, 'Card 1')).toEqual(CENTER)
+    // A Board refresh that adds a card: the ones on the line stay where they are, and the view doesn't move.
+    const withBack = (flow: CardFlow) => createElement(Flow, { flow: { ...flow, back: { from: 'ship', to: 'build', rest: 'again' } } })
+    const short = renderDom(withBack(tall('live')))
+    const before = middleOf(short, 'Ship')
+    short.rerender(withBack(tall('live', 'live')))
+    middleOf(short, 'Card 1')
+    expect(middleOf(short, 'Ship')).toEqual(before)
+    // With more than the box holds, the whole flow is in view again, or the current card once the text would be too small.
+    short.rerender(withBack(tall('live', 'live', 'live', 'live')))
+    for (const name of ['Card 0', 'Card 3']) {
+      const { y, zoom } = middleOf(short, name)
+      expect([y - 0.42 * zoom >= 0, y + 0.42 * zoom <= 398, zoom < 100], name).toEqual([true, true, true])
+    }
+    short.rerender(withBack(at(0)))
+    expect(middleOf(short, 'Card 0')).toEqual(CENTER)
+    // A view that you moved stays.
+    fireEvent.wheel(short.container.querySelector('[data-slot="canvas-card"]')!, { deltaY: -100, ctrlKey: true, clientX: 10, clientY: 10 })
+    const own = middleOf(short, 'Ship')
+    short.rerender(withBack(tall('live')))
+    short.rerender(withBack(at(0)))
+    expect(middleOf(short, 'Ship')).toEqual(own)
+    short.unmount()
     // The next step starts, and the box gets narrower.
     dom.rerender(flowAt(2))
     expect(middleOf(dom, 'Card 2')).toEqual(CENTER)
