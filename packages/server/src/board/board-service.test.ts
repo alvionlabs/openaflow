@@ -648,6 +648,50 @@ describe('board service', () => {
       }
     })
 
+    test('the first start with a session list that cannot be read', async () => {
+      const { store, openKeeper, rec, a, configDir } = await oldFiles()
+      const file = join(configDir, 'sessions.json')
+      const good = await readFile(file, 'utf8')
+      // A talk whose session is there, and one that was dismissed before.
+      const old = await openRunStore({ configDir, writable: true, log: () => {} })
+      const talk = (n: number, name: string) => ({ do: 'add' as const, run: { id: `${n}${'0'.repeat(7)}-0000-4000-8000-000000000000`, repoPath: normalizeRepoPath(a, platform), kind: 'talk' as const, startedAt: n, sessions: [id(n)], name } })
+      await old.apply([talk(2, 'why is it slow'), talk(9, 'dismissed')])
+      await old.close()
+      /** The app starts, and makes two Boards. */
+      const start = async (during?: (s: typeof store) => Promise<void>) => {
+        const sessions = createSessionStore({ file, writable: true, now: () => NOW, log: () => {} })
+        const keeper = await openKeeper()
+        const hosted = { list: sessions.list, gap: sessions.gap, hooks: createHookReader(join(configDir, 'hooks')) }
+        const service = createBoardService({ ...deps(), hosted, runs: keeper })
+        await service.build()
+        await during?.(sessions)
+        const board = await service.build()
+        await keeper.close()
+        return { talks: (board.repos[0]!.saved ?? []).flatMap((r) => r.name ?? []), archive: board.archive!.map((r) => r.name) }
+      }
+      const both = { talks: ['why is it slow', 'dismissed'], archive: [] }
+      await writeFile(file, good.slice(0, good.length / 2))
+      expect(await start()).toEqual(both)
+      // It can be read again: only now the first start is over.
+      await writeFile(file, good)
+      expect(await start()).toEqual({ talks: ['why is it slow'], archive: ['dismissed'] })
+
+      // A new session writes the list anew, without the ones that could not be read. They are still not dismissed ones.
+      await rm(join(configDir, 'runs.db'))
+      const again = await openRunStore({ configDir, writable: true, log: () => {} })
+      await again.apply([talk(2, 'why is it slow'), talk(9, 'dismissed')])
+      await again.close()
+      await writeFile(file, '{ half')
+      expect(await start(async (sessions) => sessions.add(rec(8, a, 'live')))).toEqual(both)
+      const next = await start()
+      expect(next).toEqual(both)
+      expect(JSON.parse(await readFile(file, 'utf8')).sessions).toHaveLength(1)
+      // That start was whole, and is over.
+      const db = new DatabaseSync(join(configDir, 'runs.db'), { readOnly: true })
+      expect(db.prepare('SELECT done FROM first_start').all()).toHaveLength(1)
+      db.close()
+    })
+
     test('a run finishes', async () => {
       const { hosted, openKeeper, a } = await oldFiles()
       const branch = join(a, '.git', 'refs', 'heads', 'task-quick')

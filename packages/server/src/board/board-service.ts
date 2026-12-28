@@ -35,7 +35,7 @@ import type { GhReader } from '../github/gh.ts'
 import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
 import { createBranchReader } from '../repos/local-branches.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
-import { hostedSession, resumeFacts, resumeOf, type HookReader, type StoredSession } from '../sessions/session-store.ts'
+import { hostedSession, resumeFacts, resumeOf, type HookReader, type SessionGap, type StoredSession } from '../sessions/session-store.ts'
 import type { SessionLabel } from '../sessions/terminal-channel.ts'
 import { loadRepos } from '../repos/repos-config.ts'
 import type { WorkflowBundle } from '../repos/workflow-resolver.ts'
@@ -62,9 +62,9 @@ export type BoardServiceDeps = {
   sendTroubles?: () => Promise<SendTrouble[]>
   /**
    * The session store's records and their hook files, read on every build. No dep, no `hosted` on any repo.
-   * `labels` gets every open session's label at the first build, then whenever the list differs from the last one.
+   * `gap`: why the list can miss sessions. `labels` gets every open session's label at the first build, then whenever the list differs from the last one.
    */
-  hosted?: { list(): StoredSession[]; hooks: Pick<HookReader, 'read'>; labels?: (labels: SessionLabel[]) => void }
+  hosted?: { list(): StoredSession[]; gap?(): SessionGap | undefined; hooks: Pick<HookReader, 'read'>; labels?: (labels: SessionLabel[]) => void }
   /** The bundled workflow plugin, read on every build. No dep, or no bundle: no `workflow` on the Board. */
   workflow?: () => WorkflowBundle | undefined
   /**
@@ -298,6 +298,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       const sessionFiles: string[] = []
       const { ids } = repoIds(entries, deps.platform)
       const records = deps.hosted?.list() ?? []
+      const gap = deps.hosted?.gap?.()
       const start = await withRuns((runs) => runs.before(records, now()))
       const all = await hostedAll(records, start?.hidden)
       const repos = await Promise.all(entries.map((e, i) => buildRepo(e, ids[i]!, listed, sessionFiles, records, all, start)))
@@ -312,7 +313,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       }
       // Named before the runs were: without the store, the list has what is found.
       for (const repo of repos) delete repo.refs
-      const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable, records })))
+      const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable && gap !== 'unreadable', records, hasGap: gap !== undefined })))
       if (synced) runsFailed = false
       sendLabels(repos)
       const board: Board = { generatedAt: now(), gh: deps.gh.status(), repos, transcriptDays: deps.transcriptDays }

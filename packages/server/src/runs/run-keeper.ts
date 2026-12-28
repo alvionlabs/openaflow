@@ -56,10 +56,11 @@ export type RunKeeper = {
   before(records: readonly SessionState[], now: number): Promise<BoardStart>
   /**
    * Brings the saved runs up to date with a new Board's repos, then fills each repo's `saved` and `refs`, and answers the
-   * archived runs. It rejects when the store fails, and then it changed no repo. `isWhole: false`: some repos are
-   * missing, so the first start isn't over yet. `records`: every session the app has. Left out: those of the repos.
+   * archived runs. It rejects when the store fails, and then it changed no repo. `isWhole: false`: some repos or
+   * the sessions are missing, so the first start isn't over yet. `records`: every session the app has. Left out: those of the
+   * repos. `hasGap`: sessions from before are missing in it, so none that isn't there was dismissed.
    */
-  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[] }): Promise<{ archive: ArchivedRun[] }>
+  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[]; hasGap?: boolean }): Promise<{ archive: ArchivedRun[] }>
   /** The user's own name for a run, by its id or that of a run folded into it. `false`: no such run in the list. Rejects when the store fails. */
   rename(id: string, name: string): Promise<boolean>
   /** A saved run by its id, or that of a run folded into it, also an archived one. `alone`: its sessions that no other live run has. */
@@ -388,17 +389,17 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /** The saved runs, once each is up to date. */
-  async function update(repos: readonly BoardRepo[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<StoredRun[]> {
+  async function update(repos: readonly BoardRepo[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean }): Promise<StoredRun[]> {
     const same = await change(async (runs) => {
-      const changes = await changesOfAll(repos, runs, records, now, isWhole)
+      const changes = await changesOfAll(repos, runs, records, now, o)
       return { answer: changes.length === 0 ? runs : undefined, changes }
     })
     return same ?? store.list()
   }
 
-  async function changesOfAll(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<RunChange[]> {
+  async function changesOfAll(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean }): Promise<RunChange[]> {
     const isSettled = await settled()
-    const isFirstStart = !isSettled && isWhole
+    const isFirstStart = !isSettled && o.isWhole !== false
     const changes: RunChange[] = []
     const files: string[] = []
     for (const board of repos) {
@@ -408,7 +409,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       changes.push(...(await changesOf(board, mine, now, { isSettled, isFirstStart })))
     }
     deps.titles.retain(files)
-    if (isFirstStart) changes.push(...dismissed(repos, runs, records, now), { do: 'mark-imported' })
+    if (isFirstStart) changes.push(...(o.hasGap ? [] : dismissed(repos, runs, records, now)), { do: 'mark-imported' })
     return changes
   }
 
@@ -498,7 +499,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       inTurn(async () => {
         const records = o.records ?? repos.flatMap((r) => r.hosted ?? [])
         const markers = markersOf(records)
-        const runs = deps.writable ? await update(repos, markers, now, o.isWhole !== false) : await store.list()
+        const runs = deps.writable ? await update(repos, markers, now, o) : await store.list()
         const isSettled = await settled()
         const hidden = hiddenOf(runs, records)
         for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
