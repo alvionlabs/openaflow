@@ -97,7 +97,7 @@ Each state of a step has its own sign, so color is never the only sign. The flow
 | Unknown | Question mark | It began or should have ended, and the result can't be read |
 
 - **One step is always live** while Claude works, also between two agents: the current step then says that Claude prepares it. When every step is done, the last one says that Claude finishes up. An idle run has no live step.
-- When a run needs you, a step is orange, and it says why in a few plain words, such as `waits for your answer`. A step with a PR to merge names the PR.
+- When a run needs you, a step is orange, and it says why in a few plain words, such as `asks for permission`, `has a question`, or `has a plan for you to approve`. The Next step card says the same. A step with a PR to merge names the PR.
 - The flow and the strip show the run's settled steps, so they always agree with the status word.
 - Text on a step is for the user: plain words, with no option names or code words.
 - Dim a step by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown step's label is muted.
