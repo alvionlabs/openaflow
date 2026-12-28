@@ -58,6 +58,8 @@ type Props = {
    * `onFocusDone` once the request is taken or dropped (a faded screen, or a terminal that is not available).
    */
   focus?: boolean
+  /** Counts the asks: `focus` alone stays true when a new ask comes before the page draws that the last one was taken. */
+  asks?: number
   onFocusDone?: () => void
   /** Beside the flow, not in the tab. */
   beside?: boolean
@@ -65,7 +67,7 @@ type Props = {
   hold?: boolean
 }
 
-export function TerminalView({ id, bridge, attach, ended, scrollback, focus = false, onFocusDone, beside = false, hold = false }: Props) {
+export function TerminalView({ id, bridge, attach, ended, scrollback, focus = false, asks = 0, onFocusDone, beside = false, hold = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<import('@xterm/xterm').Terminal | undefined>(undefined)
   const [ready, setReady] = useState(false)
@@ -177,7 +179,7 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
     if (move === 'wait') return
     if (move === 'take') term.current?.focus()
     onFocusDone?.()
-  }, [focus, hold, attached, ended, lost, onFocusDone])
+  }, [focus, asks, hold, attached, ended, lost, onFocusDone])
 
   useEffect(() => {
     const t = term.current

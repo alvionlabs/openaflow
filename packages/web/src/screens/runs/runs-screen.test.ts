@@ -524,6 +524,27 @@ describe('the terminal beside the flow', () => {
     expect([place(dom), marks(dom)]).toEqual(['beside', ['true']])
   })
 
+  it('a press just after the terminal took the focus gives it the focus again', async () => {
+    const { dom } = openRun(twoSessions([], { turn: asks }), 1000)
+    // Before the page has drawn that the terminal took it: the press asks again for what the page still thinks is asked.
+    const pressed = new Promise<void>((resolve) => {
+      const onFocus = (e: FocusEvent) => {
+        if (!(e.target as Element).closest('[data-slot="term"]')) return
+        document.removeEventListener('focusin', onFocus)
+        queueMicrotask(() => {
+          orange(dom)[0]!.focus()
+          dom.getAllByRole('button', { name: 'Open terminal' }).at(-1)!.click()
+          resolve()
+        })
+      }
+      document.addEventListener('focusin', onFocus)
+    })
+    pressCard(dom)
+    await dom.waitFor(async () => pressed)
+    expect(place(dom)).toBe('beside')
+    await dom.waitFor(() => expect(terms(dom)[0]!.contains(focused())).toBe(true))
+  })
+
   it('a key that is held down on the way in never reaches Claude, and one pressed in the terminal still repeats', async () => {
     const { dom } = openRun(twoSessions([], { turn: asks }), 1000)
     const enter = { key: 'Enter', code: 'Enter', keyCode: 13 }
