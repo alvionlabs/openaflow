@@ -6,13 +6,13 @@
 import path from 'node:path'
 import {
   buildRepoModel,
-  canFinishedPlanStay,
   closedFinalPrs,
   fixRunNames,
   goneRefs,
   handBackPr,
+  isRun,
+  listedFixRuns,
   parseAgentTranscript,
-  possibleFixRuns,
   stagingBranches,
   settlingPr,
   type ActionEntry,
@@ -310,7 +310,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
         const mine = troubles.filter((t) => repo.hosted?.some((h) => h.marker === t.marker))
         if (mine.length > 0) repo.sendTrouble = mine
       }
-      // Named before the runs were: without the store, today's rules list them.
+      // Named before the runs were: without the store, the list has what is found.
       for (const repo of repos) delete repo.refs
       const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable, records })))
       if (synced) runsFailed = false
@@ -354,19 +354,15 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
 
 /**
  * The PRs the board asks gh about: per plan that isn't archived, the open PRs
- * of its current sprint's slices, plus its hand-back PR (the model's `handBackPr`). An archived plan a
- * claim names (pod archives it before the final merge) gives its hand-back PR too. Then the PR
+ * of its current sprint's slices, plus its hand-back PR (the model's `handBackPr`). Then the PR
  * that settles each pending entry (`settlingPr`), so its merged state can make the entry Done; once each, and
  * only while the entry is pending (a merged PR is final in the gh cache, so it is asked once). In first-seen order.
  */
-export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = []): number[] {
+export function livePrNumbers(model: RepoModel): number[] {
   const numbers = new Set<number>()
   for (const plan of model.plans) {
-    if (plan.status === 'archived') {
-      const handBack = claims.some((c) => c.plan === plan.slug) ? handBackPr(plan) : undefined
-      if (handBack !== undefined) numbers.add(handBack)
-      continue
-    }
+    // Its hand-back entry, while it is pending, gives its final PR below.
+    if (plan.status === 'archived') continue
     const sprint = plan.sprints.find((s) => s.slug === plan.currentSprint)
     for (const slice of sprint?.waves.flatMap((w) => w.slices) ?? []) {
       if (slice.pr.state === 'open' && slice.pr.number !== undefined) numbers.add(slice.pr.number)
@@ -382,12 +378,12 @@ export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = 
 }
 
 /** The PRs gh is asked about by number: `livePrNumbers`, then the final PRs that only a closed entry names. */
-const prNumbers = (repo: BoardRepo, now: number) => [...new Set([...livePrNumbers(repo.model, repo.claims), ...closedFinalPrs(repo, now)])]
+const prNumbers = (repo: BoardRepo, now: number) => [...new Set([...livePrNumbers(repo.model), ...closedFinalPrs(repo, now)])]
 
 /**
  * The plan branches the board asks gh about by head, for a final PR pod opened before it wrote the
  * hand-back: per plan in its final review or close-out with no pending hand-back (that PR is asked by
- * number). In close-out: an archived or done plan that can still be a run (`canFinishedPlanStay`), or any other plan with
+ * number). In close-out: an archived or done plan that is a run in the list (`isRun`), or any other plan with
  * every sprint done. Any PR on the branch counts, whatever its base (a plan doc doesn't record its merge-target).
  */
 export function finalPrBranches(repo: BoardRepo, now: number): string[] {
@@ -395,14 +391,14 @@ export function finalPrBranches(repo: BoardRepo, now: number): string[] {
   return repo.model.plans
     .filter((plan) => {
       if (handBackPr(plan) !== undefined) return false
-      if (finished.has(plan.status)) return canFinishedPlanStay(repo, plan, now)
+      if (finished.has(plan.status)) return isRun(repo, plan, now)
       return plan.sprints.length > 0 && plan.sprints.every((s) => s.status === 'done')
     })
     .map((plan) => plan.slug)
 }
 
-/** The head branches gh is asked about: those of the one-off (task or fix) runs that can be listed, each final PR's, and those of saved runs whose plan file is gone. */
-const prBranches = (repo: BoardRepo, now: number) => [...possibleFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo)]
+/** The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, and those of saved runs whose plan file is gone. */
+const prBranches = (repo: BoardRepo, now: number) => [...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo)]
 
 const isLeftOut = (repo: BoardRepo, pr: PrStatus | undefined) => pr !== undefined && !repo.prs.some((p) => p.number === pr.number)
 

@@ -610,7 +610,7 @@ function ArchiveMessage({ archive: { moved, message, failure, clearFailure }, on
         <p className={cn('min-w-0 flex-1 text-sm wrap-anywhere', moved && 'py-1')} role="status" data-slot="archive-message">
           {moved && (
             <>
-              <span className="font-semibold">{moved.name}</span> moved to the Archive.{' '}
+              <span className="font-semibold">"{moved.name}"</span> moved to the Archive.{' '}
               <a href={archiveHash(moved.id)} onClick={message.close}>
                 Open it there
               </a>

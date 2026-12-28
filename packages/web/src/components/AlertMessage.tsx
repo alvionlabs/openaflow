@@ -1,5 +1,5 @@
 // The shared dialog's error: the alert box with the message in it.
-// Every dialog error uses it (Add repo, Remove repo, Forget), so they all look the same.
+// Every dialog error uses it (Add repo, Remove repo, Archive), so they all look the same.
 import { AlertBox } from './AlertBox.tsx'
 import { Button } from './ui/Button.tsx'
 

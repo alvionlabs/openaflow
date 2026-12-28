@@ -4,7 +4,7 @@
 import type { AgentRun, BoardRepo } from './board.ts'
 import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
 import { isCleanedUp } from './hosted.ts'
-import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isClaimed, isFinishedPlan, isFinishedRun, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import type { PlanModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
@@ -101,11 +101,11 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
   if (waiting !== undefined) return [mergeFirst('final-waiting', waiting), { reply: 'try', signal: 'final-waiting', why: 'Starts the app so you can try it.', key: `try:${plan.slug}` }]
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.
   const handed = handBackPr(plan)
-  // A run that the server names stays after the cleanup, while its staging PR waits: a second `continue` has nothing to do.
-  const isOver = repo.refs !== undefined && isCleanedUp(repo, plan.slug, finalPr(repo, plan), now)
+  // A run stays in the list after the cleanup, while its staging PR waits: a second `continue` has nothing to do.
+  const isOver = isCleanedUp(repo, plan.slug, finalPr(repo, plan), now)
   if (handed !== undefined) return isOver ? [] : [merged('final-merged', handed, `PR #${handed} merged: pod cleans up.`)]
-  // The entry was closed after the merge, or never came. With no list from the server, a claim beside it says that pod is done.
-  const final = isOver || (repo.refs === undefined && isClaimed(repo, plan)) || !isFinishedPlan(plan) || !finalMerged(repo, plan) ? undefined : finalPr(repo, plan)
+  // The entry was closed after the merge, or never came.
+  const final = isOver || !isFinishedPlan(plan) || !finalMerged(repo, plan) ? undefined : finalPr(repo, plan)
   if (final) return [merged('final-merged', final.number, `PR #${final.number} merged: pod cleans up.`)]
   // Autopilot merges its waves and drafts the next sprint by itself: it waits for no continue between them. Once its
   // session stopped, a wave PR that merged is the one thing `continue` moves on.
@@ -141,7 +141,7 @@ function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
   const waiting = fixWaitingPr(repo, name, now)
   if (waiting) return [mergeFirst('fix-waiting', waiting.number)]
   const pr = fixPr(repo, name)
-  return pr?.state === 'merged' && !(repo.refs && isCleanedUp(repo, name, pr, now)) ? [merged('fix-merged', pr.number)] : []
+  return pr?.state === 'merged' && !isCleanedUp(repo, name, pr, now) ? [merged('fix-merged', pr.number)] : []
 }
 
 /** The run's agents a session can come from: a plan's agents, or a fix run's engineers and reviewers. */

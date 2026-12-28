@@ -1818,7 +1818,7 @@ describe('Open the wave board in the progress row', () => {
 describe('sidebar settings button', () => {
   const inDesktop = <T>(fn: () => T): T => onPage({ connectTerminals: () => Promise.resolve(), openAtLogin: async () => false, setOpenAtLogin: async (on: boolean) => on }, fn)
   const screen = (over: Partial<Parameters<typeof RunsScreen>[0]> = {}) => {
-    const board = boardOf(chess([onlyQueue()]))
+    const board = boardOf(chess([onlyQueue()], { branches: [] }))
     const runs = listRuns(board, NOW)
     return renderToStaticMarkup(
       createElement(RunsScreen, { board, stream: 'live', runs, selected: runs[0], view: 'pipeline', slice: undefined, now: NOW, storage: storage(), ...over }),

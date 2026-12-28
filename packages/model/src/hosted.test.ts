@@ -131,9 +131,9 @@ describe('join', () => {
     const blank = hosted({ sessionId: '', sessions: [''] })
     expect(joinedRun(repoOf([agent({ plan: 'alpha', session: '' })], [blank]), blank, NOW)).toBeUndefined()
 
-    // A plan the list doesn't show (all sprints done, nothing running) is no row: the repo row takes the session.
+    // A plan the list doesn't show (all sprints done, and its branch gone) is no row: the repo row takes the session.
     const done = files({ 'pod-docs/plans/alpha.md': planDoc('alpha', 'done') })
-    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], {}, done)
+    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], { branches: [] }, done)
     expect(joinedRun(unlisted, fresh, NOW)).toBeUndefined()
     expect(rowSessions(unlisted, undefined, NOW)).toEqual([fresh])
 
@@ -231,7 +231,7 @@ describe('shown session', () => {
     expect(shownSession([at('first', 'live', 4), at('second', 'live', 4)])?.marker).toBe('second')
     // The one the user asked for, open or not, while the row has it.
     const row = [at('old', 'live', 9), at('ended', 'ended', 5), at('new', 'live', 1)]
-    expect(['old', 'ended', 'dismissed'].map((m) => shownSession(row, m)?.marker)).toEqual(['old', 'ended', 'new'])
+    expect(['old', 'ended', 'gone'].map((m) => shownSession(row, m)?.marker)).toEqual(['old', 'ended', 'new'])
   })
 })
 

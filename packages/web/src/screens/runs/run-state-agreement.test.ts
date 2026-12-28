@@ -395,7 +395,7 @@ describe('an untagged entry', () => {
 
   const DONE: Row[] = [[1, 'P1', '#70', 'merged']]
   const repoRow = (line: string) => {
-    const repo = repoOf([line], {}, DONE, 'done')
+    const repo = repoOf([line], { branches: [] }, DONE, 'done')
     return { repo, row: listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)[0]! }
   }
 

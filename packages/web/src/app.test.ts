@@ -190,11 +190,16 @@ describe('a finished run leaves with its page', () => {
     await show('#/notes/side')
     await wait(60_000)
     expect(ids()).toHaveLength(2)
-    // A server that saves no runs ends the tries.
+    // A store that is locked for a moment answers the same as none, so the tries go on until the run moved.
     await show('#/other/side')
     expect(ids()).toHaveLength(3)
     await posts[2]!.answer(409, { error: 'no run store' })
+    await wait(31_000)
+    expect(ids()).toHaveLength(4)
+    await posts[3]!.answer(200, { outcome: 'archived', logged: true })
+    const [notes, other] = board()
+    send({ ...notes!, refs: ['task-clock'], saved: notes!.saved!.slice(1) }, other!)
     await wait(120_000)
-    expect(ids()).toHaveLength(3)
+    expect(ids()).toHaveLength(4)
   })
 })

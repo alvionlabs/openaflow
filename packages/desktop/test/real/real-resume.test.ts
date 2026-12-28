@@ -211,7 +211,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         await lifeUntil('the page of the repo', async () => (await heading()) === 'life-repo', 15_000, w)
         expect((await lifeRepo(h, w))!.saved ?? []).toEqual([])
         const message = page.locator('[data-slot="archive-message"]')
-        expect(await message.innerText()).toContain('Chess clock moved to the Archive')
+        expect(await message.innerText()).toContain('"Chess clock" moved to the Archive')
         await message.getByRole('link').click()
         await lifeUntil('the run in the Archive', async () => (await heading()) === 'Chess clock', 15_000, w)
         await page.getByRole('button', { name: 'Restore' }).click()

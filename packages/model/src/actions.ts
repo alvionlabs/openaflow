@@ -53,10 +53,8 @@ export type RemoveRepoOutcome = 'removed' | 'failed'
 /** What the remove-repo route sends back on success: the path taken out of the board's config. */
 export type RemoveRepoResult = { outcome: 'removed'; path: string; logged: boolean }
 
+/** An old log's `forget-run` entry: a port claim file that the user deleted. Only read now. */
 export type ForgetRunOutcome = 'removed' | 'failed'
-
-/** What the forget-run route sends back on success: the run whose one port claim file was deleted. */
-export type ForgetRunResult = { outcome: 'removed'; run: string; portBase: number; logged: boolean }
 
 export type NewSessionOutcome = 'started' | 'failed'
 
@@ -66,10 +64,8 @@ export type NewSessionOutcome = 'started' | 'failed'
  */
 export type NewSessionResult = { outcome: 'started'; marker: string; logged: boolean; typeYourself?: string; run?: string }
 
+/** An old log's `dismiss-session` entry: a session's record that the user deleted. Only read now. */
 export type DismissSessionOutcome = 'dismissed' | 'failed'
-
-/** What the dismiss-session route sends back on success. */
-export type DismissSessionResult = { outcome: 'dismissed'; logged: boolean }
 
 export type ResumeSessionOutcome = 'started' | 'failed'
 
@@ -110,9 +106,9 @@ export type UseWorkflowVersionResult = { outcome: 'updated'; logged: boolean }
  * `<date> · <TYPE> · <from → to>`, never the answer text or the body; a resolve's (Close or Keep) the same. An old resume's is
  * `<run> · <word>`; `auto` marks one the automatic check sent, a send's too. A remove-repo's is the repo's path.
  * A send's is `<run> · <text>`, the app's own text and never the one Claude received; its `message` is a block's reason.
- * A forget-run's is `<run> · port base <N>`.
+ * An old forget-run's is `<run> · port base <N>`.
  * An archive-run's and a restore-run's is `<ref, or the kind of a run with none> · <first 8 of the run's id>`, never its name.
- * A new-session's and a dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.
+ * A new-session's and an old dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.
  * A resume-session's is the same, with the new session's marker.
  * A setup-workflow's is `.openaflow/workflows/claude-pod · <bundled version>`. A use-workflow-version's is
  * `.openaflow/workflows/<name> · <old version> → <bundled version>`.

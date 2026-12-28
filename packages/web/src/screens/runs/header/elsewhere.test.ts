@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildRepoModel, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRuns, type Board, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns } from '@openaflow/model/testing'
 import { hashFor } from '../../../selection.ts'
 import { elsewhere, type Elsewhere } from './elsewhere.ts'
@@ -39,7 +39,7 @@ const gh = (number: number, state: PrStatus['state']): PrStatus => ({ number, st
 function repoOf(id: string, edits: Edit[], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return withAppRuns({ id, name: `${id}-web`, path: `/${id}`, source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
+  return withAppRuns({ id, name: `${id}-web`, path: `/${id}`, source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], branches: [PLAN], ...extra })
 }
 
 // One recipe per card (pinned by the first case).
@@ -205,9 +205,8 @@ describe('elsewhere', () => {
   it('an entry with no plan on two runs raises nothing', () => {
     // An entry with no plan tag goes to every run of its repo: the plan run and a fix run here.
     const name = 'fix-scroll'
-    const claim: Claim = { portBase: 3100, repoPath: '/y', plan: name }
     const shared = entry('BLOCKED', 'engineer → human', '', 'The npm cache is broken.')
-    const y = repoOf('y', [onlyQueue(shared), manual], { claims: [claim] })
+    const y = repoOf('y', [onlyQueue(shared), manual], { refs: [PLAN, name] })
     const yRuns = listRuns(boardOf(y), NOW)
     const plan = yRuns.find((r) => r.plan === PLAN)!
     const fix = yRuns.find((r) => r.plan === name)!

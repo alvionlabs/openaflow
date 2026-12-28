@@ -22,7 +22,7 @@ export type ChannelFacts = {
 export const CHANNELS: Record<Channel, ChannelFacts> = {
   release: { name: 'OpenAFlow', configDirName: 'openaflow-server', portsDirName: 'pod-ports', port: 47800 },
   nightly: { name: 'OpenAFlow Nightly', configDirName: 'openaflow-server-nightly', portsDirName: 'pod-ports', port: 47801 },
-  // Its own claims: a claim puts its repo on the board, and Forget this run deletes one, so Dev must not see a real run's.
+  // Its own claims: a claim puts its repo on the board, so Dev must not see a real run's.
   dev: { name: 'OpenAFlow Dev', configDirName: 'openaflow-server-dev', portsDirName: 'pod-ports-dev', port: 47802 },
 }
 

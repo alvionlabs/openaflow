@@ -1,4 +1,4 @@
-// Fix runs: a one-off run, read from its port claim or its agents. pod 0.10.0+ names it
+// Fix runs: a one-off run, read from its agents or the session that named it. pod 0.10.0+ names it
 // `/pod:task` (`<repo> task-<slug>`, a `kind: task` reviewer); older pod names it `/pod:fix`
 // (`<repo> fix-<slug>`, a `kind: fix` reviewer). Both forms are read.
 // Its pipeline (Build → Review → Ship), its agent log, and the repo's other activity:
@@ -12,7 +12,7 @@ import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
 import type { StepState } from './steps.ts'
 import { agentState } from './transcript.ts'
-import { appSessionsOf, canStay, staysUnclaimed } from './unclaimed-runs.ts'
+import { appSessionsOf, canStay } from './found-runs.ts'
 
 /** How far back the Other activity strip looks, and how many agents it shows at most. */
 export const OTHER_WINDOW_MS = 2 * 60 * 60 * 1000
@@ -60,28 +60,24 @@ function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | und
 }
 
 /**
- * Every one-off run the repo knows, listed or not, once each: the claims named `task-<slug>` or `fix-<slug>`, in claim order,
- * then the branches of that form that an agent of the app's sessions works on, then those that the server names. One that
- * names a plan is that plan's run.
+ * Every one-off run of the app's sessions, listed or not, once each: the branches named `task-<slug>` or `fix-<slug>` that an
+ * agent of theirs works on, then those that a session named, then those that the server names. One that names a plan is
+ * that plan's run.
  */
-export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims' | 'agents' | 'hosted' | 'refs'>): string[] {
+export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' | 'refs'>): string[] {
   const plans = new Set(repo.model.plans.map((p) => p.slug))
   const app = appSessionIds(repo)
-  const names = [...repo.claims.map((c) => c.plan), ...repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? ''), ...(repo.refs ?? [])]
+  const branches = repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? '')
+  const names = [...branches, ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).map((p) => p.slug), ...(repo.refs ?? [])]
   return [...new Set(names.filter((n) => oneOffKind(n) !== undefined && !plans.has(n)))]
 }
 
-/**
- * The one-off run is a run of a session started in OpenAFlow. It needs no claim, so a finished run's queue entries keep
- * their answer.
- */
+/** The one-off run is a run of a session started in OpenAFlow. A finished one too, so its queue entries keep their answer. */
 export function isAppFixRun(repo: BoardRepo, name: string): boolean {
   const { engineers, reviewers } = matchFixAgents(repo, name)
   const own = new Set([...engineers, ...reviewers])
   return appSessionsOf(repo, name, (a) => own.has(a)).length > 0
 }
-
-const isClaimedFixRun = (repo: BoardRepo, name: string) => repo.claims.some((c) => c.plan === name)
 
 /** An agent of the run runs, by its transcript alone: the join must never read the run's turn (run-turn.ts). */
 const isFixRunWorking = (repo: BoardRepo, name: string, now: number) => fixRunAgents(repo, name).some((a) => agentState(a, now) === 'running')
@@ -90,23 +86,13 @@ const isFixRunWorking = (repo: BoardRepo, name: string, now: number) => fixRunAg
 export const goneRefs = (repo: Pick<BoardRepo, 'refs' | 'model'>): string[] =>
   (repo.refs ?? []).filter((ref) => oneOffKind(ref) === undefined && !repo.model.plans.some((p) => p.slug === ref))
 
-/**
- * The one-off runs that the board can list, whatever gh says of their PRs: those that the server names. With no such list:
- * a claimed one, or one that pod hasn't cleaned up (`canStay`).
- */
-export const possibleFixRuns = (repo: BoardRepo, now: number): string[] =>
-  fixRunNames(repo).filter((name) => repo.refs ? repo.refs.includes(name) : isClaimedFixRun(repo, name) || canStay(repo, { branch: name, working: isFixRunWorking(repo, name, now) }))
+/** The one-off runs that are there: those that pod didn't clean up (`canStay`). */
+export const foundFixRuns = (repo: BoardRepo, now: number): string[] =>
+  fixRunNames(repo).filter((name) => canStay(repo, { branch: name, working: isFixRunWorking(repo, name, now) }))
 
-/** The one-off runs the board lists: those that the server names. With no such list, from a session started in OpenAFlow: claimed, or unclaimed until its PR merged and pod cleaned up (`staysUnclaimed`). */
+/** The one-off runs in the list: those that the server names (`BoardRepo.refs`). With no such list, those that are found. */
 export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
-  possibleFixRuns(repo, now).filter((name) => {
-    if (repo.refs) return true
-    if (!isAppFixRun(repo, name)) return false
-    if (isClaimedFixRun(repo, name)) return true
-    const agents = fixRunAgents(repo, name)
-    const sessions = appSessionsOf(repo, name, (a) => agents.includes(a))
-    return staysUnclaimed(repo, { branch: name, pr: fixPr(repo, name), working: isFixRunWorking(repo, name, now), agents, sessions }, now)
-  })
+  repo.refs ? fixRunNames(repo).filter((name) => repo.refs!.includes(name)) : foundFixRuns(repo, now)
 
 /** The PR gh found by the run's head branch. */
 export const fixPr = (repo: BoardRepo, name: string): PrStatus | undefined => prByBranch(repo, name)
@@ -270,7 +256,7 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTur
   return run
 }
 
-/** The repo's listed fix runs, in `fixRunNames` order. A claimed run is listed while its claim exists, also long after its PR merged: only cleanup frees the claim. */
+/** The repo's listed fix runs, in `fixRunNames` order. */
 export function fixRuns(repo: BoardRepo, now: number): FixRunSummary[] {
   return listedFixRuns(repo, now).map((name) => summary(repo, name, fixAgents(repo, name, now), runTurn(repo, name, now)))
 }

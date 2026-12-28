@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { ArchivedRun, HostedSession } from '@openaflow/model'
+import { podWork, type ArchivedRun, type HostedSession } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { M, MIN, NOTHING_LEFT, NOW, PATH, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSessionCheck } from '../sessions/session-check.ts'
@@ -26,7 +26,7 @@ let retryMs: number | undefined
 
 async function open() {
   const store = await openRunStore({ configDir: w.root, writable: true, log: () => {} })
-  keeper = createRunKeeper({ store, writable: true, platform: process.platform, claudeDir: join(w.root, 'claude'), titles: createTitleReader(), autoOff: (_repo, ref) => w.store.set(PATH, ref, false) })
+  keeper = createRunKeeper({ store, writable: true, platform: process.platform, claudeDir: join(w.root, 'claude'), titles: createTitleReader(), work: podWork, autoOff: (_repo, ref) => w.store.set(PATH, ref, false) })
   const { check } = createSessionCheck({ ...w.deps(), send: { mayHoldWord: async () => false } })
   archive = createRunArchive({
     runs: keeper,

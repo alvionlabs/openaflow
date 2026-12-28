@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { buildRepoModel, listRuns, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
+import { buildRepoModel, listRuns, podWork, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
@@ -27,7 +27,7 @@ let stuck: boolean
 const marker = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`
 const session = (n: number) => `${String(n).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
 
-const open = async (writable = true, work?: RunWork) => {
+const open = async (writable = true, work: RunWork = podWork) => {
   const real = await openRunStore({ configDir: dir, writable, log: () => {} })
   // Each call takes a moment, as with a database on another machine.
   const wait = () => new Promise((done) => setImmediate(done))
@@ -49,7 +49,7 @@ const open = async (writable = true, work?: RunWork) => {
     if (stuck) throw new Error('disk full')
     offs.push(`${r.path} ${ref}`)
   }
-  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, ...(work ? { work } : {}) }) }
+  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work }) }
 }
 
 beforeEach(async () => {
@@ -81,7 +81,7 @@ const hosted = (n: number, named: Record<string, number> = {}, over: Partial<Hos
 })
 const engineer = (n: number, branch: string, startedAt: number): AgentRun => ({ id: `${branch}-${n}`, session: session(n), type: 'pod:engineer', branch, startedAt, lastAt: startedAt + 5, tokens: 1, ended: true })
 
-/** A repo with the plans `alpha` and `beta`, and a claim for each one-off run that an agent works on. */
+/** A repo with the plans `alpha` and `beta`, and a claim for each one-off run that an agent works on: it changes nothing. */
 const repo = (sessions: HostedSession[], agents: AgentRun[] = [], path = REPO): BoardRepo => ({
   id: path,
   name: path,
@@ -147,9 +147,8 @@ test('saves the state that the list shows', async () => {
   expect(await saved(repo(sessions({ state: 'working', at: 9 })))).toEqual(['needs-you', 'idle', 'running', 'needs-you', 'running'])
   expect(await saved(repo(sessions(done)))).toEqual(['needs-you', 'idle', 'needs-you', 'needs-you', 'needs-you'])
 
-  // Its session's record is gone, so the list has no row for it: the last state stays.
-  await board(repo(sessions(done).slice(1)))
-  expect((await store.list()).find((r) => r.id === ids[0])?.state).toBe('needs-you')
+  // Its session's record is gone: the run stays in the list, and nothing goes on in it.
+  expect((await saved(repo(sessions(done).slice(1))))[0]).toBe('idle')
   // A Board from before a Resume still has the old marker.
   keeper.resumed(marker(2), marker(6))
   await board(repo([hosted(2, {}, { turn: { ...done, why: 'error' } })]))

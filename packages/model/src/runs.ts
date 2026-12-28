@@ -135,13 +135,11 @@ function withSaved(repo: BoardRepo, run: RunSummary): RunSummary {
   return saved ? { ...run, ...savedFields(saved), ...finishedFields(saved) } : run
 }
 
-/** The saved runs with no plan yet, each while the repo has the record of one of its sessions, also in a repo whose docs can't be read. */
+/** The saved runs with no plan yet, also when no record of their sessions is left, or the repo's docs can't be read. */
 function planlessRuns(repo: BoardRepo, now: number): RunSummary[] {
-  const kept = new Set(repo.hosted?.map((s) => s.marker))
-  const runs = (repo.saved ?? []).filter((r) => r.ref === undefined && r.sessions.some((marker) => kept.has(marker)))
-  return runs.map((saved) => {
+  return (repo.saved ?? []).filter((r) => r.ref === undefined).map((saved) => {
     const { session, state } = planlessState(repo, saved, now)
-    // None of its own: another run has it now, and the state with it.
+    // None of its own: another run has it now, and the state with it, or no record of it is left.
     return { repoId: repo.id, repo: repo.name, ...savedFields(saved), where: session ? SESSION_WHERE[sessionView(session, now)] : 'no plan yet', state }
   })
 }

@@ -10,7 +10,7 @@ import { stillRuns, type KnownProcess } from '../known-process.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
 import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
 
-// Hosted sessions through the product path, in the real Electron app: the New session and Dismiss routes, the
+// Hosted sessions through the product path, in the real Electron app: the New session route, the
 // server's session store, main's terminal link, and the pty host, with test/fixtures/fake-session-claude.mjs as
 // `claude` (OPENAFLOW_CLAUDE_BIN). The fake writes one line per start beside its own copy, and its `SessionStart`
 // hook line only once the test makes a gate file there. Temp folders only; never the real `claude`.
@@ -217,15 +217,6 @@ function joinToRun(w: World, session: string): void {
   for (const p of [mainFile, meta, agent, sub, join(project, session)]) utimesSync(p, old, old)
 }
 
-/** Dismiss frees the session: the record, the hook file, and the host's session are gone, and a repeat is `404`. */
-async function dismissCheck(h: Harness, w: World, repoId: string, marker: string): Promise<void> {
-  expect(await post(h, 'dismiss-session', { repoId, marker }), await details(h, w)).toEqual({ status: 200, body: { outcome: 'dismissed', logged: true } })
-  expect(await hosted(h, w, marker)).toBeUndefined()
-  expect(existsSync(join(w.cfg, 'hooks', `${marker}.jsonl`))).toBe(false)
-  await until('the host to drop the session', async () => (await hooks(h).list()).every((s) => s.id !== marker), 15_000, h, w)
-  expect(await post(h, 'dismiss-session', { repoId, marker })).toEqual({ status: 404, body: { error: 'no session' } })
-}
-
 // --- The checks ---
 
 async function productPathCheck(h: Harness, w: World): Promise<void> {
@@ -252,9 +243,6 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
   expect(await hosted(h, w, marker)).toMatchObject({ state: 'live', liveSession: sessionId, sessions: [sessionId] })
 
-  // A live session can't be dismissed.
-  expect(await post(h, 'dismiss-session', { repoId, marker })).toEqual({ status: 409, body: { error: 'session is live' } })
-
   // A run joins the session: the automatic check leaves this stop to you, for its turn stopped on an API error.
   const stop = { hook_event_name: 'StopFailure', session_id: sessionId, error: 'rate_limit' }
   appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: stop }) + '\n')
@@ -270,13 +258,12 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   expect(starts(w)).toHaveLength(1)
   expect(readText(join(w.cfg, 'actions.jsonl'))).not.toContain('"action":"resume"')
 
-  // The program ends: the Board reads ended, and Dismiss frees it.
+  // The program ends: the Board reads ended.
   await hooks(h).kill(marker)
   await until('the session ended', async () => (await hosted(h, w, marker))?.state === 'ended', 15_000, h, w)
-  await dismissCheck(h, w, repoId, marker)
 
-  // Dismissed, the session is no longer hosted. The earlier app session keeps the run on the Board with the toggle on,
-  // and Auto-continue still starts no `claude`: it types only into a live session. The Board changed, so it checked.
+  // The run stays on the Board with the toggle on, and Auto-continue still starts no `claude`: it types only into a live
+  // session. The Board changed, so it checked.
   expect((await board(h)).autoContinue).toEqual([{ repoId, run: 'alpha' }])
   await sleep(5_000)
   expect(starts(w)).toHaveLength(1)
@@ -501,7 +488,7 @@ async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: 
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform === 'linux' || WIN))(`real session (${PACKAGED ? 'packaged' : 'unpackaged'})`, () => {
   test('a new session through the product path', async () => {
-    // An earlier app session named the plan, so its run stays on the Board after the new session is dismissed.
+    // An earlier app session named the plan, so its run is on the Board before the new session joins it.
     await inWorld(productPathCheck, (w) => writeAppSession(w.cfg, w.repo, ['alpha']), runStoreCheck)
   }, RUN_MS)
 
@@ -538,7 +525,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
   test.runIf(!PACKAGED)('host crash', async () => {
     await inWorld(async (h, w) => {
-      const { marker, repoId } = await liveSession(h, w)
+      const { marker } = await liveSession(h, w)
       const old = await hooks(h).hostPid()
       expect(old).toBeGreaterThan(0)
       killOurs(h, old!)
@@ -547,7 +534,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       expect(await hosted(h, w, marker)).toMatchObject({ state: 'stopped', stopReason: 'terminals restarted' })
       await until('a new host process', async () => ((await hooks(h).hostPid()) ?? old) !== old, 30_000, h, w)
       expect(starts(w)).toHaveLength(1)
-      await dismissCheck(h, w, repoId, marker)
     })
   }, RUN_MS)
 
@@ -575,7 +561,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         expect(starts(w)).toHaveLength(1)
         await until('the test hook', () => hooks(second).ready(), 60_000, second, w)
         expect(await hooks(second).list()).toEqual([])
-        await dismissCheck(second, w, (await repoOf(second, w))!.id, marker)
       } finally {
         await second.close()
       }

@@ -110,7 +110,7 @@ const WHY: Record<SessionWhy, string> = {
 export function archiveView(s: ArchiveState): ConfirmDialogView | undefined {
   if (s.kind !== 'asks' && s.kind !== 'ending') return undefined
   return {
-    heading: `Archive ${s.target.name}?`,
+    heading: `Archive "${s.target.name}"?`,
     detail: `${WHY[s.why]} If you archive the run now, its Claude session ends. The run moves to the Archive, and nothing is deleted.`,
     confirmLabel: 'End the session and archive',
     busy: s.kind === 'ending',

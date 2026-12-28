@@ -179,14 +179,11 @@ test('an answered BLOCKED', () => {
   const auto = (repo: BoardRepo) => autoWillSend(repo, { repoId: 'r', run: 'alpha' }, NOW)
 
   // Every sprint is done and nothing else keeps the plan: only the halt lists it, answered or not.
-  const over = (queue: string[], extra: Partial<BoardRepo>, status = 'active') => {
+  const over = (queue: string[], extra: Partial<BoardRepo>) => {
     const docs = files({ sprints: [['one', 'done']], rows: [[1, 'A1', 'merged', 'done']], queue })
-    docs['pod-docs/plans/alpha.md'] = docs['pod-docs/plans/alpha.md']!.replace('Status: active', `Status: ${status}`)
     return on({ ...base({}, extra), model: buildRepoModel(docs) }, ended())
   }
   expect([[], [BLOCKED], [ANSWERED]].map((queue) => listed(over(queue, { branches: [] })))).toEqual([false, true, true])
-  const claims = [{ portBase: 1, repoPath: '/r', plan: 'alpha' }]
-  expect([[], [BLOCKED], [ANSWERED]].map((queue) => listed(over(queue, { claims }, 'archived')))).toEqual([false, true, true])
   // A halt hides the reply of a merge, answered or not.
   const mergedToo = on(base({ rows: PUSHED, queue: [ANSWERED] }, { prs: [gh(7, 'merged')] }), ended())
   expect(signals(mergedToo)).toEqual(['answered'])

@@ -18,7 +18,7 @@ export type WaitingPr = { kind: 'wave' | 'fix' | 'task' | 'final' | 'staging'; n
  * Every PR of the repo waiting on you to merge: for each listed plan in model order, its current
  * sprint's handed-back waves in wave order, then its final PR, then its staging branch's open PR to main
  * (several plans that share one staging branch each list it); then each listed fix run's reviewed
- * PR (not while pod still works on the fixes its review asked for), in claim order. `url` only when gh knows it.
+ * PR (not while pod still works on the fixes its review asked for). `url` only when gh knows it.
  */
 export function waitingPrs(repo: BoardRepo, now: number): WaitingPr[] {
   const out: WaitingPr[] = []

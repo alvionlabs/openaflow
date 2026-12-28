@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Board } from '@openaflow/model'
+import { podWork, type Board } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createActionLog } from '../../board/action-log.ts'
@@ -57,7 +57,7 @@ async function serve(writable: boolean) {
   const real = await openRunStore({ configDir: cfg(), writable, log: () => {} })
   let full = false
   const store: RunStore = { ...real, apply: (changes) => (full ? Promise.reject(new Error('disk full')) : real.apply(changes)) }
-  const runs = createRunKeeper({ store, writable, platform, claudeDir, titles: createTitleReader() })
+  const runs = createRunKeeper({ store, writable, platform, claudeDir, titles: createTitleReader(), work: podWork })
   const hooks = createHookReader(join(cfg(), 'hooks'))
   const service = createBoardService({
     configFile: join(cfg(), 'config.json'),
