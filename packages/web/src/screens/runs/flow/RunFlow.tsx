@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Stage, StepState } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
 import { Ban, Check, ChevronDown, Circle, CircleAlert, CircleMinus, CircleQuestionMark, type LucideIcon } from 'lucide-react'
@@ -8,12 +8,28 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../co
 import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
 import type { FlowTone } from './canvas/canvas-view.ts'
-import { FlowCanvas, toneBorderClass, type CanvasNode } from './canvas/FlowCanvas.tsx'
+import { FlowCanvas, toneBorderClass, type CanvasNode, type Slide } from './canvas/FlowCanvas.tsx'
 import { flowEdges, flowStages, flowSummary, type FlowMark, type FlowStage, type FlowStep } from './flow-view.ts'
+import { FlowSplit } from './FlowSplit.tsx'
 import { useFlowLayout } from './use-flow-layout.ts'
 
 /** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that box. */
-type Props = { stages: Stage[]; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined }
+type Props = { stages: Stage[]; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined; split?: Split | undefined }
+
+/** The terminal beside the flow. None where the app has no terminal: no step is a button then. */
+export type Split = {
+  /** The session whose terminal shows, while the split is open. */
+  open: string | undefined
+  /** The line over the terminal. */
+  title: ReactNode
+  /** The terminal, also while the split closes. `hold`: its box moves, so it must wait with its new size. */
+  panel: ((hold: boolean) => ReactNode) | undefined
+  /** Opens the terminal of a session. */
+  onOpen: (session: string) => void
+  onClose: () => void
+  /** The split closed, and no step can take the focus. */
+  onLeave: () => void
+}
 
 /** A step's mark, as its Lucide icon. The running dot is a filled circle. */
 const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle, skipped: CircleMinus, unknown: CircleQuestionMark }
@@ -97,7 +113,7 @@ export function RunFlow({ stages, ...props }: Props) {
  * which of the two shows. The reader's choice lasts while the run is shown: the caller keys the flow by run, so each run
  * starts folded.
  */
-function FlowFrame({ columns, canvas, status, tone }: Omit<Props, 'stages'> & { columns: FlowStage[] }) {
+function FlowFrame({ columns, canvas, status, tone, split }: Omit<Props, 'stages'> & { columns: FlowStage[] }) {
   const frameRef = useRef<HTMLElement>(null)
   const wide = useWide(frameRef)
   const [chosen, setChosen] = useState(false)
@@ -109,12 +125,27 @@ function FlowFrame({ columns, canvas, status, tone }: Omit<Props, 'stages'> & { 
     set(height)
   }
   const summary = flowSummary(columns)
+  // The canvas gets its buttons once: each press reads what the split is now.
+  const latest = useRef(split)
+  useEffect(() => {
+    latest.current = split
+  })
+  const [press] = useState(() => (session: string) => {
+    if (latest.current?.open === session) close()
+    else latest.current?.onOpen(session)
+  })
+  function close() {
+    latest.current?.onClose()
+    const step = frameRef.current?.querySelector<HTMLElement>('button[data-slot="canvas-step"]')
+    if (step) step.focus({ preventScroll: true })
+    else latest.current?.onLeave()
+  }
   const word = status && <Status tone={status.cls}>{status.label}</Status>
   return (
     <Collapsible
       render={<section ref={frameRef} />}
       // Folded, the flow is one line: a tighter gap keeps the Next step card close.
-      className={cn('grid min-w-0 gap-3', wide ? 'mb-8' : 'mb-4')}
+      className={cn('grid min-w-0', wide ? 'mb-8' : 'mb-4')}
       aria-label="Run flow"
       open={open}
       onOpenChange={setChosen}
@@ -135,15 +166,27 @@ function FlowFrame({ columns, canvas, status, tone }: Omit<Props, 'stages'> & { 
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-180')} />
         </CollapsibleTrigger>
       )}
-      <CollapsibleContent className="min-w-0">
-        <FlowDiagram
-          columns={columns}
-          canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }}
-          tone={tone}
-          // A narrow column has the word in its flow summary line.
-          corner={wide ? word : undefined}
-        />
-      </CollapsibleContent>
+      <FlowSplit
+        open={split?.open !== undefined}
+        height={canvas.height}
+        resizing={canvas.moving}
+        title={split?.title}
+        panel={split?.panel}
+        onClose={close}
+        flow={(slide) => (
+          <CollapsibleContent className={cn('min-w-0', !wide && 'mt-3')}>
+            <FlowDiagram
+              columns={columns}
+              canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }}
+              tone={tone}
+              // A narrow column has the word in its flow summary line.
+              corner={wide ? word : undefined}
+              slide={slide}
+              terminals={split && { open: split.open, press }}
+            />
+          </CollapsibleContent>
+        )}
+      />
     </Collapsible>
   )
 }
@@ -173,6 +216,12 @@ function StepContent({ step }: { step: FlowStep }) {
   )
 }
 
+/** What a step needs to open its terminal: the session that shows now, and the press. */
+type Terminals = { open: string | undefined; press: (session: string) => void }
+
+/** A step that opens its terminal. */
+const stepButtonClass = 'w-full cursor-pointer text-left hover:bg-hover aria-expanded:bg-raised'
+
 const captionClass = 'font-mono text-xs font-medium tracking-wider wrap-anywhere text-muted-foreground uppercase'
 
 /** A stage's name is a node of the canvas too. A step's key holds a stage key and a colon, so the two never clash. */
@@ -182,25 +231,28 @@ const captionId = (stage: FlowStage) => `stage ${stage.key}`
  * The flow, twice. The browser lays the stages out as one grid, which nobody sees: screen readers read it as an ordered
  * list, and the canvas takes each card's place and size from it. The canvas draws the same cards for the eye.
  */
-function FlowDiagram({ columns, canvas, ...box }: { columns: FlowStage[]; canvas: CanvasHeight; tone: FlowTone | undefined; corner: ReactNode }) {
+function FlowDiagram({ columns, canvas, ...box }: { columns: FlowStage[]; canvas: Omit<CanvasHeight, 'moving'> } & Box) {
   const { gridRef, nodeRef, layout } = useFlowLayout(columns)
+  const buttonId = useId()
   return (
     <div className="relative">
       {/* Clear, not `hidden` or `invisible`, which screen readers skip. The box cuts off what is wider than the column. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-0">
-        <FlowGrid columns={columns} gridRef={gridRef} nodeRef={nodeRef} />
+        <FlowGrid columns={columns} gridRef={gridRef} nodeRef={nodeRef} buttonId={box.terminals && buttonId} />
       </div>
       {/* Its stages are the ones that `nodes` was measured from. */}
-      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} height={canvas.height} {...box} />
+      <StepCanvas columns={layout?.source ?? NONE} nodes={layout?.nodes ?? NONE} height={canvas.height} buttonId={buttonId} {...box} />
       <CanvasHandle {...canvas} controls={CANVAS_ID} />
     </div>
   )
 }
 
+type Box = { tone: FlowTone | undefined; corner: ReactNode; slide: Slide | undefined; terminals: Terminals | undefined }
 const NONE: never[] = []
 const CANVAS_ID = 'run-flow-canvas'
 
-function StepCanvas({ columns, nodes, height, tone, corner }: { columns: FlowStage[]; nodes: CanvasNode[]; height: number; tone: FlowTone | undefined; corner: ReactNode }) {
+function StepCanvas({ columns, nodes, height, buttonId, terminals, ...box }: { columns: FlowStage[]; nodes: CanvasNode[]; height: number; buttonId: string } & Box) {
+  const { open, press } = terminals ?? {}
   // Walked edges go last, so they sit on top.
   const edges = useMemo(
     () =>
@@ -214,27 +266,45 @@ function StepCanvas({ columns, nodes, height, tone, corner }: { columns: FlowSta
     for (const stage of columns) {
       content.set(captionId(stage), <div className={captionClass}>{stage.caption}</div>)
       for (const step of stage.steps) {
+        const { terminal } = step
         content.set(
           step.key,
-          <div data-slot="canvas-step" {...stepData(step)} className={cn(stepClass(step), 'h-full')}>
-            <StepContent step={step} />
-          </div>
+          press && terminal !== undefined ? (
+            <button
+              type="button"
+              id={buttonId + step.key}
+              data-slot="canvas-step"
+              {...stepData(step)}
+              className={cn(stepClass(step), 'h-full', stepButtonClass)}
+              aria-expanded={open === terminal}
+              onClick={() => press(terminal)}
+            >
+              <StepContent step={step} />
+              <span className="sr-only">, opens its terminal</span>
+            </button>
+          ) : (
+            <div data-slot="canvas-step" {...stepData(step)} className={cn(stepClass(step), 'h-full')}>
+              <StepContent step={step} />
+            </div>
+          )
         )
       }
     }
     return (id: string) => content.get(id)
-  }, [columns])
-  return <FlowCanvas id={CANVAS_ID} height={height} label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} tone={tone} corner={corner} />
+  }, [columns, open, press, buttonId])
+  const buttonIds = useMemo(() => new Set(press ? columns.flatMap((c) => c.steps.flatMap((s) => (s.terminal === undefined ? [] : [s.key]))) : []), [columns, press])
+  return <FlowCanvas id={CANVAS_ID} height={height} label="Run flow canvas" nodes={nodes} edges={edges} renderNode={renderNode} focusId={flowSummary(columns)?.key} buttonIds={buttonIds} {...box} />
 }
 
-type GridProps = { columns: FlowStage[]; gridRef: RefObject<HTMLDivElement | null>; nodeRef: (id: string) => (el: HTMLElement | null) => void }
+type GridProps = { columns: FlowStage[]; gridRef: RefObject<HTMLDivElement | null>; nodeRef: (id: string) => (el: HTMLElement | null) => void; buttonId: string | undefined }
 
 /**
  * One grid: a heading row, then row i holds every column's i-th step card. The columns share the rows (subgrid), so the
  * cards in a row share one height. A column is 188 px wide, with 32 px between cards both ways for the edges: five
- * columns fill the widest canvas at 100%.
+ * columns fill the widest canvas at 100%. `buttonId`: the start of each step button's id on the canvas. Such a step gives
+ * screen readers its button in its place in the list, and not its text too.
  */
-function FlowGrid({ columns, gridRef, nodeRef }: GridProps) {
+function FlowGrid({ columns, gridRef, nodeRef, buttonId }: GridProps) {
   const rows = Math.max(0, ...columns.map((c) => c.steps.length))
   const gridStyle = { '--flow-cols': columns.length, '--flow-rows': rows } as CSSProperties
   return (
@@ -252,11 +322,20 @@ function FlowGrid({ columns, gridRef, nodeRef }: GridProps) {
               {col.caption}
             </h2>
             <ol className="row-[2/-1] grid grid-rows-subgrid">
-              {col.steps.map((s) => (
-                <li key={s.key} ref={nodeRef(s.key)} data-slot="flow-step" {...stepData(s)} className={stepClass(s)}>
-                  <StepContent step={s} />
-                </li>
-              ))}
+              {col.steps.map((s) => {
+                const isButton = buttonId !== undefined && s.terminal !== undefined
+                return (
+                  <li key={s.key} ref={nodeRef(s.key)} data-slot="flow-step" {...stepData(s)} className={stepClass(s)} aria-owns={isButton ? buttonId + s.key : undefined}>
+                    {isButton ? (
+                      <span className="contents" aria-hidden="true">
+                        <StepContent step={s} />
+                      </span>
+                    ) : (
+                      <StepContent step={s} />
+                    )}
+                  </li>
+                )
+              })}
             </ol>
           </li>
         ))}

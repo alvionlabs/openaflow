@@ -38,6 +38,8 @@ const boxVariants = cva('min-w-0 overflow-hidden rounded-md border bg-card px-4 
       faded: 'flex h-[clamp(180px,40vh,480px)] opacity-45',
       saved: 'block h-[clamp(180px,40vh,480px)] opacity-45',
     },
+    // Beside the flow, it takes the height that is left there.
+    beside: { true: '@3xl/main:h-auto @3xl/main:min-h-0 @3xl/main:flex-1' },
   },
 })
 
@@ -57,9 +59,13 @@ type Props = {
    */
   focus?: boolean
   onFocusDone?: () => void
+  /** Beside the flow, not in the tab. */
+  beside?: boolean
+  /** Its box moves: it takes its size, and so the session's screen is drawn again, once the box rests. */
+  hold?: boolean
 }
 
-export function TerminalView({ id, bridge, attach, ended, scrollback, focus = false, onFocusDone }: Props) {
+export function TerminalView({ id, bridge, attach, ended, scrollback, focus = false, onFocusDone, beside = false, hold = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<import('@xterm/xterm').Terminal | undefined>(undefined)
   const [ready, setReady] = useState(false)
@@ -73,9 +79,22 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
   const endedNow = useRef(ended)
   endedNow.current = ended
 
+  const holds = useRef(hold)
+  holds.current = hold
+  /** Takes the size of the box, and starts the terminal the first time. */
+  const settle = useRef<(() => void) | undefined>(undefined)
+  const [rested, setRested] = useState(!hold)
+  if (!hold && !rested) setRested(true)
+
   // The terminal: made once per session, sized to its box, refit on each change of the box.
   useEffect(() => {
     if (!bridge) return
+    if (!rested) {
+      // Not made during the move, which it would slow down. Its code can load.
+      void import('@xterm/xterm')
+      void import('@xterm/addon-fit')
+      return
+    }
     const link = linkFor(bridge)
     let stopped = false
     let stopLook: (() => void) | undefined
@@ -99,9 +118,9 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
         if (!endedNow.current) link.input(id, data)
       })
       t.onResize(({ cols, rows }) => link.resize(id, cols, rows))
-      // A box with no size (closed, or not laid out yet) keeps the last size.
+      // A box with no size (closed, or not laid out yet) keeps the last size, and so does one that moves.
       function refit() {
-        if (el!.clientWidth === 0 || el!.clientHeight === 0) return
+        if (holds.current || el!.clientWidth === 0 || el!.clientHeight === 0) return
         try {
           fit.fit()
         } catch {
@@ -111,11 +130,14 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
       // The cell size comes from the font: fit once it has loaded.
       await document.fonts?.ready.catch(() => {})
       if (stopped) return
-      refit()
-      observer = new ResizeObserver(refit)
-      observer.observe(el)
-      term.current = t
-      setReady(true)
+      const watch = (observer = new ResizeObserver(refit))
+      settle.current = () => {
+        refit()
+        watch.observe(el)
+        term.current = t
+        setReady(true)
+      }
+      if (!holds.current) settle.current()
     })
     return () => {
       stopped = true
@@ -124,8 +146,13 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
       link.close(id)
       made?.dispose()
       term.current = undefined
+      settle.current = undefined
     }
-  }, [id, bridge])
+  }, [id, bridge, rested])
+
+  useEffect(() => {
+    if (!hold) settle.current?.()
+  }, [hold])
 
   // Attach once the terminal has its size: `open` sends `resize`, then `attach`, so the replay comes at this size.
   useEffect(() => {
@@ -145,12 +172,12 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
   }, [id, bridge, ready, attach])
 
   useEffect(() => {
-    if (!focus) return
+    if (!focus || hold) return
     const move = focusMove({ attached, ended, lost: lost !== undefined })
     if (move === 'wait') return
     if (move === 'take') term.current?.focus()
     onFocusDone?.()
-  }, [focus, attached, ended, lost, onFocusDone])
+  }, [focus, hold, attached, ended, lost, onFocusDone])
 
   useEffect(() => {
     const t = term.current
@@ -185,9 +212,9 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
           {under.line}
         </p>
       )}
-      {under.show === 'saved' && <SavedScreen text={saved ?? ''} />}
+      {under.show === 'saved' && <SavedScreen text={saved ?? ''} beside={beside} />}
       {/* xterm opens in the inner box: fit measures its element whole, so the padding stays on the outer one. */}
-      <div className={boxVariants({ screen: ended ? 'faded' : 'live' })} data-slot="term" data-faded={ended ? '' : undefined} hidden={hidden} aria-hidden={ended ? true : undefined}>
+      <div className={boxVariants({ screen: ended ? 'faded' : 'live', beside })} data-slot="term" data-faded={ended ? '' : undefined} hidden={hidden} aria-hidden={ended ? true : undefined}>
         <div ref={box} className="min-h-0 min-w-0 flex-1" />
       </div>
     </>
@@ -195,14 +222,14 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
 }
 
 /** A stopped session's saved screen, faded, as text: scrolled to its end, where the session stopped. */
-export function SavedScreen({ text }: { text: string }) {
+export function SavedScreen({ text, beside = false }: { text: string; beside?: boolean }) {
   const pre = useRef<HTMLPreElement>(null)
   useEffect(() => {
     const el = pre.current
     if (el) el.scrollTop = el.scrollHeight
   }, [text])
   return (
-    <div className={boxVariants({ screen: 'saved' })} data-slot="term" data-faded="" data-saved="" aria-hidden="true">
+    <div className={boxVariants({ screen: 'saved', beside })} data-slot="term" data-faded="" data-saved="" aria-hidden="true">
       <pre ref={pre} className="h-full overflow-auto font-mono text-[0.8125rem] leading-[1.2] wrap-anywhere whitespace-pre-wrap text-foreground">
         {text}
       </pre>

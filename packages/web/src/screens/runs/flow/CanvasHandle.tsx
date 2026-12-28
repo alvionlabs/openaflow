@@ -9,7 +9,7 @@ import { HEIGHT_DEFAULT, HEIGHT_MAX, HEIGHT_MIN, dragHeight, keyHeight, type Can
  * An 8 px strip on the canvas's border and below it, so it covers no part of the canvas. Its 2 px line shows on hover,
  * on focus, and during a drag. The handle captures the pointer, so a drag goes on outside the window.
  */
-export function CanvasHandle({ height, onResize, onCommit, controls }: CanvasHeight & { controls: string }) {
+export function CanvasHandle({ height, onResize, onCommit, controls }: Omit<CanvasHeight, 'moving'> & { controls: string }) {
   const drag = useRef<{ from: number; start: number; height: number } | undefined>(undefined)
 
   const end = (e: PointerEvent<HTMLDivElement>) => {

@@ -49,6 +49,8 @@ export const dragHeight = (start: number, distance: number): number => clampHeig
 
 export type CanvasHeight = {
   height: number
+  /** A drag of the handle is on. */
+  moving: boolean
   /** Each new height while dragging. */
   onResize: (height: number) => void
   /** The height to remember: at the end of a drag, after a key press, or on a reset. */
@@ -58,9 +60,15 @@ export type CanvasHeight = {
 /** The height for this page view. The run screen holds it, so it stays when the run changes. */
 export function useCanvasHeight(storage: Storage): CanvasHeight {
   const [height, setHeight] = useState(() => readHeight(storage))
+  const [moving, setMoving] = useState(false)
+  const onResize = (next: number) => {
+    setHeight(next)
+    setMoving(true)
+  }
   const onCommit = (next: number) => {
     setHeight(next)
+    setMoving(false)
     saveHeight(storage, next)
   }
-  return { height, onResize: setHeight, onCommit }
+  return { height, moving, onResize, onCommit }
 }

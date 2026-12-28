@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A fake `claude` for real-terminal-tab.test.ts (sprint terminal-tab §9). It prints its args, appends a `SessionStart`
 // line for its `--session-id` (or its `--resume`, with source `resume`) to `$OPENAFLOW_HOOKS_DIR/$OPENAFLOW_RUN.jsonl`
-// as the hooks plugin would, then answers each line it reads with `got:<line>`. The line `bye` ends it with code 0.
+// as the hooks plugin would, then answers each line it reads with `got:<line>`. The line `bye` ends it with code 0. The line
+// `ask <prompt>` takes the prompt and then asks a question, and the next line answers that.
 
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,14 +17,25 @@ process.stdout.write(`tab-claude args: ${JSON.stringify(args)}\r\n`)
 
 const dir = process.env.OPENAFLOW_HOOKS_DIR
 const run = process.env.OPENAFLOW_RUN
-if (dir && run && session) {
+const hook = (payload) => {
+  if (!dir || !run || !session) return
   mkdirSync(dir, { recursive: true })
-  const line = { v: 1, at: Date.now(), payload: { hook_event_name: 'SessionStart', session_id: session, source } }
-  appendFileSync(join(dir, `${run}.jsonl`), `${JSON.stringify(line)}\n`)
+  appendFileSync(join(dir, `${run}.jsonl`), `${JSON.stringify({ v: 1, at: Date.now(), payload: { session_id: session, ...payload } })}\n`)
 }
+hook({ hook_event_name: 'SessionStart', source })
 process.stdout.write('ready> ')
 
+const QUESTION = { tool_name: 'AskUserQuestion' }
+let isAsking = false
 createInterface({ input: process.stdin }).on('line', (line) => {
+  if (isAsking) hook({ hook_event_name: 'PostToolUse', ...QUESTION })
+  isAsking = line.startsWith('ask ')
+  if (isAsking) {
+    hook({ hook_event_name: 'UserPromptSubmit', prompt: line.slice(4) })
+    hook({ hook_event_name: 'PreToolUse', ...QUESTION })
+    process.stdout.write('Which one? ')
+    return
+  }
   if (line.trim() === 'bye') {
     process.stdout.write('bye\r\n')
     process.exit(0)

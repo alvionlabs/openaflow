@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildFlow, buildPipeline, buildRepoModel, type BoardRepo, type Stage, type Step } from '@openaflow/model'
 import { loadFixture, withAppRuns } from '@openaflow/model/testing'
-import { flowEdges, flowStages, flowSummary, segments } from './flow-view.ts'
+import { flowEdges, flowStages, flowSummary, hasStepFor, segments } from './flow-view.ts'
 
 const NOW = Date.UTC(2026, 9, 20, 12)
 const PLAN = 'pod-docs/plans/sparring-ladder.md'
@@ -88,6 +88,13 @@ describe('flow view', () => {
     // Keys stay unique across columns, so React keeps each card.
     expect(new Set(steps.map((s) => s.key)).size).toBe(steps.length)
     expect(flowStages([])).toEqual([])
+  })
+
+  it('only a step that needs you in a terminal opens it, never one whose PR waits', () => {
+    const step = (key: string, over: Partial<Step>): Step => ({ key, label: key, detail: '', state: 'you', terminal: key, ...over })
+    const stages: Stage[] = [{ key: 'a', caption: 'A', steps: [step('asks', {}), step('pr', { waitsOnPr: true }), step('works', { state: 'live' }), step('stuck', { state: 'blocked' })] }]
+    expect(flowStages(stages)[0]!.steps.map((s) => s.terminal)).toEqual(['asks', undefined, undefined, undefined])
+    expect(['asks', 'pr', 'works', 'stuck'].map((s) => hasStepFor(stages, s))).toEqual([true, false, false, false])
   })
 
   it('flow columns from a real pipeline', () => {

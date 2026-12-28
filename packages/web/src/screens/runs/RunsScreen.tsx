@@ -28,7 +28,7 @@ import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
-import { flowTone } from './flow/flow-view.ts'
+import { flowTone, hasStepFor } from './flow/flow-view.ts'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
@@ -48,7 +48,7 @@ import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
-import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
+import { TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
 import { banners, connectionStatus, runChip } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
@@ -122,13 +122,13 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const steps = nextSteps(selected, repo, now, toggle)
   const runKey = useRunKey(selected)
   const runHash = selected ? hashFor(selected) : 'none'
-  // The run's hosted session, or the one that Open terminal asked for, and its Terminal tab: desktop app only.
-  const { session: rowSession, openTerminal } = useAskedSession(runKey, selected?.id, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
+  // The run's hosted session, or the one that Open terminal asked for, and where it shows: desktop app only.
+  const { session: rowSession, beside, show, close: closeSplit } = useAskedSession(runKey, selected, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const { shown, press, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, runKey, view, agent, terminal, files })
+  const { shown, press, askTerminal, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, runKey, view, agent, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
@@ -156,6 +156,21 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const stages = repo && selected ? runSteps(repo, selected, now) : []
   // A page with a flow says its status on the flow. Every other page, the wave board view too, says it in the title row.
   const onFlow = stages.some((s) => s.steps.length > 0)
+  // One terminal for a session on the page: beside the flow, or in its tab.
+  const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
+  const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || hasStepFor(stages, marker) ? 'beside' : 'tab') => {
+    show(marker, at === 'beside')
+    askTerminal(at)
+  }
+  const pressTab = (t: Tab) => {
+    if (t === 'terminal') closeSplit()
+    press(t)
+  }
+  // A started session whose page has no flow, such as the page of its repo: the tab has its terminal.
+  const noFlow = beside && terminal && !onFlow
+  useEffect(() => {
+    if (noFlow && rowSession) openTerminal(rowSession.marker, 'tab')
+  }, [noFlow])
 
   const repos = board?.repos ?? []
   // New session starts in the repo of the run you were on, also from the settings page; else in the first repo.
@@ -221,6 +236,23 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     setPicking(false)
     repoButton.current?.focus()
   }
+
+  const terminalPanel = (at: { beside?: boolean; hold?: boolean }) =>
+    repo &&
+    rowSession && (
+      <TerminalTab
+        key={runKey}
+        repoId={repo.id}
+        repoPath={repo.path}
+        session={rowSession}
+        now={now}
+        bridge={bridge}
+        onDismissed={dismissedOn(runKey)}
+        focus={focusTerminal}
+        onFocusDone={focusDone}
+        {...at}
+      />
+    )
 
   const menu = (
     <HeaderMenu
@@ -353,14 +385,34 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 {header && (
                   <RunHeader header={header} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
-                <RunFlow key={`flow:${runKey}`} stages={stages} canvas={canvas} status={status} tone={flowTone(selected.state)} />
+                <RunFlow
+                  key={`flow:${runKey}`}
+                  stages={stages}
+                  canvas={canvas}
+                  status={status}
+                  tone={flowTone(selected.state)}
+                  split={
+                    bridge && {
+                      open: split,
+                      title: rowSession && <TerminalFoot session={rowSession} repoPath={repo.path} now={now} beside />,
+                      // Never two terminals of one session, also while the split closes.
+                      panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,
+                      onOpen: (marker) => openTerminal(marker, 'beside'),
+                      onClose: () => {
+                        closeSplit()
+                        focusDone()
+                      },
+                      onLeave: () => runTitle.current?.focus(),
+                    }
+                  }
+                />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} control={control} openTerminal={openTerminal} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
                 <Tabs value={shown ?? null} className="mt-10">
                   <TabsList variant="line" aria-label="More about this run">
                     {tabs.map((t) => (
-                      <TabsTrigger key={t} value={t} onClick={() => press(t)}>
+                      <TabsTrigger key={t} value={t} onClick={() => pressTab(t)}>
                         {t === 'terminal' && dot && <Status tone={dot} aria-hidden="true" />}
                         {TAB_LABELS[t]}
                         {t === 'waiting' && (
@@ -387,19 +439,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                         />
                       )}
                       {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
-                      {shown === 'terminal' && rowSession && (
-                        <TerminalTab
-                          key={runKey}
-                          repoId={repo.id}
-                          repoPath={repo.path}
-                          session={rowSession}
-                          now={now}
-                          bridge={bridge}
-                          onDismissed={dismissedOn(runKey)}
-                          focus={focusTerminal}
-                          onFocusDone={focusDone}
-                        />
-                      )}
+                      {shown === 'terminal' && terminalPanel({})}
                     </TabsContent>
                   )}
                 </Tabs>

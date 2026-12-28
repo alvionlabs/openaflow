@@ -6,6 +6,7 @@
 import { sessionView, sessionWord, type HostedSession } from '@openaflow/model'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../../components/ui/Button.tsx'
+import { cn } from '../../../components/ui/cn.ts'
 import { AlertMessage } from '../../../components/AlertMessage.tsx'
 import { Status } from '../../../components/Status.tsx'
 import type { WrapperError } from '../sessions/new-session-flow.ts'
@@ -13,7 +14,6 @@ import { WrapperErrorBox } from '../sessions/WrapperErrorBox.tsx'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { barStatus, createDismissFlow, type DismissState } from '../sessions/dismiss-flow.ts'
 import { createResumeFlow, resumeBusy, resumeError, resumeWrapper, type ResumeState, type ResumeTarget } from '../sessions/resume-session-flow.ts'
-import type { ChipClass } from '../runs-view.ts'
 import { browserView, canAttach, SIDELOAD_FLAG, terminalBody, type StopBar } from './terminal-tab.ts'
 import { TerminalView } from './TerminalView.tsx'
 
@@ -31,13 +31,15 @@ type Props = {
   /** Open terminal (or a started New session) asked for focus in the live terminal; `onFocusDone` once taken or dropped. */
   focus?: boolean
   onFocusDone?: () => void
+  /** Beside the flow, not in the tab. The line that TerminalFoot draws is then over it, in the split's own row. */
+  beside?: boolean
+  /** The box moves, so the terminal waits with its new size (TerminalView.tsx). */
+  hold?: boolean
 }
 
-export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismissed, focus = false, onFocusDone }: Props) {
+export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismissed, focus = false, onFocusDone, beside = false, hold = false }: Props) {
   const body = terminalBody(session, now, bridge !== undefined)
   const ended = body.kind === 'stopped'
-  // The live session's dot, under its terminal.
-  const tone: ChipClass = sessionView(session, now) === 'waiting' ? 's-you' : 's-run'
   // Resume lives here, not in the bar: the bar leaves once the new session shows, and the tab then focuses it.
   const [resume, setResume] = useState<ResumeState>({ kind: 'idle' })
   const [own, setOwn] = useState<string | undefined>(undefined)
@@ -49,12 +51,15 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismisse
   // A focus request is the user's ask to see this terminal, also when an ended one drops it. xterm takes the focus
   // without a scroll, and draws nothing while it is out of view, so the page scrolls here.
   const focusDone = useCallback(() => {
-    panel.current?.scrollIntoView?.({ block: 'nearest' })
+    const split = panel.current?.closest('[data-slot="flow-split"]')
+    // Beside or under the flow, the whole split, with its Close button. It just moved in, so the page doesn't jump either.
+    if (split) split.scrollIntoView?.({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    else panel.current?.scrollIntoView?.({ block: 'nearest' })
     setOwn(undefined)
     if (focus) onFocusDone?.()
   }, [focus, onFocusDone])
   return (
-    <div ref={panel} className="grid min-w-0 gap-3 pt-4" data-slot="terminal-panel">
+    <div ref={panel} className={beside ? 'flex min-h-0 min-w-0 flex-1 flex-col gap-3' : 'grid min-w-0 gap-3 pt-4'} data-slot="terminal-panel">
       {body.kind === 'stopped' && (
         <StopBarView
           // Not the view's key: two siblings with one key leave the old bar on the page when Resume moves to a new marker.
@@ -69,17 +74,32 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismisse
           {...(onDismissed ? { onDismissed } : {})}
         />
       )}
-      <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session, now)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} onFocusDone={focusDone} />
-      {!ended && (
-        <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground" data-slot="term-foot">
-          <Status tone={tone}>{sessionWord(session, now)}</Status>
-          <span aria-hidden="true">·</span>
-          <span className="min-w-0 wrap-anywhere">
-            <code className="font-mono tabular-nums">claude</code> in <code className="font-mono tabular-nums">{repoPath}</code>
-          </span>
-        </p>
-      )}
+      <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session, now)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} onFocusDone={focusDone} beside={beside} hold={hold} />
+      {!ended && !beside && <TerminalFoot session={session} repoPath={repoPath} now={now} />}
     </div>
+  )
+}
+
+/**
+ * The line of a terminal: the live session's dot and word, then where `claude` runs. The stop bar has the word of an ended
+ * one. `beside`: one line at every width, since a second one would resize the terminal under it.
+ */
+export function TerminalFoot({ session, repoPath, now, beside = false }: { session: HostedSession; repoPath: string; now: number; beside?: boolean }) {
+  const view = sessionView(session, now)
+  return (
+    <p className={cn('flex min-w-0 items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground', !beside && 'flex-wrap')} data-slot="term-foot">
+      {view !== 'ended' && view !== 'stopped' && (
+        <>
+          <Status tone={view === 'waiting' ? 's-you' : 's-run'} className="shrink-0">
+            {sessionWord(session, now)}
+          </Status>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
+      <span className={cn('min-w-0', beside ? 'truncate' : 'wrap-anywhere')} title={beside ? repoPath : undefined}>
+        <code className="font-mono tabular-nums">claude</code> in <code className="font-mono tabular-nums">{repoPath}</code>
+      </span>
+    </p>
   )
 }
 
