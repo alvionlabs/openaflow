@@ -54,7 +54,7 @@ function laidOut() {
     },
   )
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.getAttribute('data-slot') !== 'flow-card') return new DOMRect(0, 0, width, 400)
+    if (this.getAttribute('data-slot') !== 'flow-card') return new DOMRect(0, 0, width, 500)
     const slot = this.closest('[data-slot="flow-slot"]')!
     const row = [...slot.querySelectorAll('[data-slot="flow-card"]')].indexOf(this)
     const count = slot.querySelectorAll('[data-slot="flow-card"]').length
@@ -115,9 +115,9 @@ describe('the arrows', () => {
   it('are bright up to where the run is, and the one that goes back says why while work goes back', () => {
     const dom = draw({ flow: flowOf(TWO_LIVE) })
     expect([arrows(dom), words(dom)]).toEqual([['bright', 'faint', 'faint', 'faint'], ['sends work back']])
-    // The view has room for its words: the box is 398 px high.
+    // The view has room for its words: the box is 498 px high.
     const [, , y, zoom] = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(dom.container.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform)!.map(Number)
-    expect(Number(dom.container.querySelector('text')!.getAttribute('y')) * zoom! + y!).toBeLessThan(398)
+    expect(Number(dom.container.querySelector('text')!.getAttribute('y')) * zoom! + y!).toBeLessThan(498)
     dom.rerender(createElement(Page, { flow: flowOf([...done(5), card('Fix', 'live')], 'held', '2 fixes needed') }))
     expect([arrows(dom), words(dom)]).toEqual([['bright', 'bright', 'faint', 'active'], ['2 fixes needed']])
     // An arrow back needs both its slots.

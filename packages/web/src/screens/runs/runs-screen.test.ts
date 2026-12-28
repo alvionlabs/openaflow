@@ -923,6 +923,7 @@ describe('the page stays when the run gets its plan', () => {
     expect(dom.getAllByRole('tab').map((t) => t.textContent!.replace(/\d/g, '').trim())).toEqual(['Waiting', 'Log', 'Terminal'])
     const cards = () => [...dom.container.querySelectorAll('[data-slot="flow-card"]')].map((e) => e.textContent)
     const canvas = dom.container.querySelector<HTMLElement>('[data-slot="flow-canvas"]')!
+    const { height } = canvas.style
     expect(cards()).toEqual([expect.stringMatching(/^Start \(running\)/)])
     expect(dom.queryByRole('group', { name: 'Run progress' })).toBeNull()
     expect(dom.queryByRole('switch', { name: 'Auto-continue' })).toBeNull()
@@ -936,7 +937,7 @@ describe('the page stays when the run gets its plan', () => {
     expect(cards().length).toBeGreaterThan(3)
     expect(cards().some((text) => text?.startsWith('Start'))).toBe(false)
     expect(dom.container.querySelector('[data-slot="flow-canvas"]')).toBe(canvas)
-    expect(canvas.style.height).toBe('400px')
+    expect(canvas.style.height).toBe(height)
     expect(dom.container.querySelector('[data-slot="term"]')).toBe(terminal)
     expect(dom.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')).toBe('true')
     dom.unmount()

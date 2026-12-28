@@ -279,9 +279,9 @@ describe('run flow', () => {
     pointers()
     page.to(900)
     const heights = () => [handleOf(dom).getAttribute('aria-valuenow'), document.getElementById(handleOf(dom).getAttribute('aria-controls')!)!.style.height]
-    expect(heights()).toEqual(['400', '400px'])
+    expect(heights()).toEqual(['500', '500px'])
     fireEvent.pointerDown(handleOf(dom), { button: 0, clientY: 0 })
-    fireEvent.pointerMove(handleOf(dom), { clientY: 120 })
+    fireEvent.pointerMove(handleOf(dom), { clientY: 20 })
     fireEvent.pointerUp(handleOf(dom))
     expect(heights()).toEqual(['520', '520px'])
     dom.rerender(screen('other'))
@@ -291,8 +291,8 @@ describe('run flow', () => {
 
   it('a resize keeps the flow open when the taller canvas brings a scroll bar that makes the column narrow', () => {
     pointers()
-    // 394 px. A canvas over 410 px makes the page scroll, and the bar takes 15 px.
-    const bar = () => (Number(document.querySelector('[role="separator"]')?.getAttribute('aria-valuenow')) > 410 ? 15 : 0)
+    // 394 px. A canvas over 510 px makes the page scroll, and the bar takes 15 px.
+    const bar = () => (Number(document.querySelector('[role="separator"]')?.getAttribute('aria-valuenow')) > 510 ? 15 : 0)
     const page = measuredPage(394, bar)
     const layOut = () => page.to(394 - bar())
     const resizes: [name: string, resize: (dom: Dom) => void, height: string][] = [
@@ -302,12 +302,12 @@ describe('run flow', () => {
           fireEvent.pointerDown(handleOf(dom), { button: 0, clientY: 0 })
           fireEvent.pointerMove(handleOf(dom), { clientY: 20 })
           layOut()
-          fireEvent.pointerMove(handleOf(dom), { clientY: 120 })
+          fireEvent.pointerMove(handleOf(dom), { clientY: 60 })
           fireEvent.pointerUp(handleOf(dom))
         },
-        '520',
+        '560',
       ],
-      ['a key', (dom) => void fireEvent.keyDown(handleOf(dom), { key: 'ArrowDown' }), '416'],
+      ['a key', (dom) => void fireEvent.keyDown(handleOf(dom), { key: 'ArrowDown' }), '516'],
     ]
     for (const [name, resize, height] of resizes) {
       localStorage.clear()
@@ -317,7 +317,7 @@ describe('run flow', () => {
       layOut()
       expect(shown(dom), name).toMatchObject({ cards: CARDS, fold: 'true' })
       expect([handleOf(dom).getAttribute('aria-valuenow'), localStorage.getItem(HEIGHT_KEY)], name).toEqual([height, height])
-      // Back to 400 px: the bar goes, and the flow is still open.
+      // Back to 500 px: the bar goes, and the flow is still open.
       fireEvent.doubleClick(handleOf(dom))
       layOut()
       expect(shown(dom).cards, `${name}, reset`).toBe(CARDS)
@@ -516,7 +516,7 @@ describe('run flow canvas', () => {
   function laidOut(px: number) {
     canvasWidth = undefined
     const page = measuredPage(px, undefined, (el) => {
-      if (canvasWidth !== undefined && el.parentElement?.dataset['slot'] === 'flow-canvas') return new DOMRect(0, 0, canvasWidth, 398)
+      if (canvasWidth !== undefined && el.parentElement?.dataset['slot'] === 'flow-canvas') return new DOMRect(0, 0, canvasWidth, 498)
       const heightOf = (slot: Element) => 94 * slot.querySelectorAll('[data-slot="flow-card"]').length - 10
       const highest = (path: Element) => Math.max(...[...path.children].map(heightOf))
       // The list is as high as its highest slot.
@@ -547,7 +547,7 @@ describe('run flow canvas', () => {
     return { x: Math.round(x), y: Math.round(y), zoom: Math.round(zoom * 100) }
   }
   const flowAt = (now: number) => createElement(Flow, { flow: at(now) })
-  const CENTER = { x: 500, y: 199, zoom: 100 }
+  const CENTER = { x: 500, y: 249, zoom: 100 }
   const press = (dom: Dom, name: string) => dom.user.click(dom.getByRole('button', { name }))
 
   it('follows the current step until you move the view, and again after Go to the current step', async () => {
@@ -562,10 +562,10 @@ describe('run flow canvas', () => {
     middleOf(short, 'Card 1')
     expect(middleOf(short, 'Ship')).toEqual(before)
     // With more than the box holds, the whole flow is in view again, or the current card once the text would be too small.
-    short.rerender(withBack(tall('live', 'live', 'live', 'live')))
-    for (const name of ['Card 0', 'Card 3']) {
+    short.rerender(withBack(tall('live', 'live', 'live', 'live', 'live')))
+    for (const name of ['Card 0', 'Card 4']) {
       const { y, zoom } = middleOf(short, name)
-      expect([y - 0.42 * zoom >= 0, y + 0.42 * zoom <= 398, zoom < 100], name).toEqual([true, true, true])
+      expect([y - 0.42 * zoom >= 0, y + 0.42 * zoom <= 498, zoom < 100], name).toEqual([true, true, true])
     }
     short.rerender(withBack(at(0)))
     expect(middleOf(short, 'Card 0')).toEqual(CENTER)
@@ -653,10 +653,10 @@ describe('run flow canvas', () => {
       // The drag is over.
       fireEvent.pointerMove(handle(), { clientY: 0 })
     }
-    // Every run starts at 400 px. The current step stays in the middle.
-    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['400', CENTER])
-    drag(100)
-    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['500', { ...CENTER, y: 249 }])
+    // Every run starts at 500 px. The current step stays in the middle.
+    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['500', CENTER])
+    drag(-100)
+    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['400', { ...CENTER, y: 199 }])
     // So tall that the whole flow would fit at more than 75%: the view doesn't jump to it.
     drag(5000, 'pointerCancel')
     expect([height(), middleOf(dom, 'Card 1')]).toEqual(['600', { ...CENTER, y: 299 }])
@@ -665,19 +665,19 @@ describe('run flow canvas', () => {
     expect(middleOf(dom, 'Card 1')).toEqual({ x: 492, y: 299, zoom: 100 })
     page.to(1000)
     fireEvent.doubleClick(handle())
-    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['400', '400'])
+    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['500', '500'])
     handle().focus()
     await dom.user.keyboard('{ArrowUp}')
-    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['384', '384'])
+    expect([height(), localStorage.getItem(HEIGHT_KEY)]).toEqual(['484', '484'])
     // A view that you moved stays.
     await press(dom, 'Zoom in')
     const moved = middleOf(dom, 'Card 1')
-    drag(100)
-    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['484', moved])
+    drag(-100)
+    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['384', moved])
     // The next load has the same height.
     dom.unmount()
     dom = renderDom(flowAt(1))
-    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['484', { ...CENTER, y: 241 }])
+    expect([height(), middleOf(dom, 'Card 1')]).toEqual(['384', { ...CENTER, y: 191 }])
     dom.unmount()
     // A whole flow stays fitted, also when that makes it smaller than 75%.
     localStorage.clear()
