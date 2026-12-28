@@ -2,8 +2,9 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/queue-and-replies.md.
 
 import type { AgentRun, BoardRepo } from './board.ts'
-import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
-import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isClaimed, isFinishedPlan, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
+import { isCleanedUp } from './hosted.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isClaimed, isFinishedPlan, isFinishedRun, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import type { PlanModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
@@ -44,10 +45,11 @@ const merged = (signal: ReplySignal, n: number, why = `PR #${n} merged.`): RunRe
 
 /**
  * The replies pod waits for on a run (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`), at most one per word.
- * None while pod works or its session asks you something (the reply would answer that), and none on a run from another terminal. A one-off run of either kind gives `fix-waiting` and `fix-merged`: the names are stored in
+ * None on a finished run, none while pod works or its session asks you something (the reply would answer that), and none on a run from another terminal. A one-off run of either kind gives `fix-waiting` and `fix-merged`: the names are stored in
  * auto-continue toggles (`lastKey`), so they stay as they are.
  */
 export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[] {
+  if (isFinishedRun(repo, run)) return []
   const turn = runTurn(repo, run, now)?.state
   if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
@@ -99,9 +101,11 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
   if (waiting !== undefined) return [mergeFirst('final-waiting', waiting), { reply: 'try', signal: 'final-waiting', why: 'Starts the app so you can try it.', key: `try:${plan.slug}` }]
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.
   const handed = handBackPr(plan)
-  if (handed !== undefined) return [merged('final-merged', handed, `PR #${handed} merged: pod cleans up.`)]
-  // The entry was closed after the merge, or never came. With a claim, a closed entry says that pod is done.
-  const final = isClaimed(repo, plan) || !isFinishedPlan(plan) || !finalMerged(repo, plan) ? undefined : finalPr(repo, plan)
+  // A run that the server names stays after the cleanup, while its staging PR waits: a second `continue` has nothing to do.
+  const isOver = repo.refs !== undefined && isCleanedUp(repo, plan.slug, finalPr(repo, plan), now)
+  if (handed !== undefined) return isOver ? [] : [merged('final-merged', handed, `PR #${handed} merged: pod cleans up.`)]
+  // The entry was closed after the merge, or never came. With no list from the server, a claim beside it says that pod is done.
+  const final = isOver || (repo.refs === undefined && isClaimed(repo, plan)) || !isFinishedPlan(plan) || !finalMerged(repo, plan) ? undefined : finalPr(repo, plan)
   if (final) return [merged('final-merged', final.number, `PR #${final.number} merged: pod cleans up.`)]
   // Autopilot merges its waves and drafts the next sprint by itself: it waits for no continue between them. Once its
   // session stopped, a wave PR that merged is the one thing `continue` moves on.
@@ -137,13 +141,15 @@ function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
   const waiting = fixWaitingPr(repo, name, now)
   if (waiting) return [mergeFirst('fix-waiting', waiting.number)]
   const pr = fixPr(repo, name)
-  return pr?.state === 'merged' ? [merged('fix-merged', pr.number)] : []
+  return pr?.state === 'merged' && !(repo.refs && isCleanedUp(repo, name, pr, now)) ? [merged('fix-merged', pr.number)] : []
 }
 
 /** The run's agents a session can come from: a plan's agents, or a fix run's engineers and reviewers. */
-export function runAgents(repo: BoardRepo, run: string, _now: number): AgentRun[] {
+export function runAgents(repo: BoardRepo, run: string, _now?: number): AgentRun[] {
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) return repo.agents.filter((a) => isPlanAgent(a, plan))
+  // The plan's file is gone, and its agents still name it.
+  if (oneOffKind(run) === undefined) return repo.agents.filter((a) => a.plan === run)
   return fixRunAgents(repo, run)
 }
 

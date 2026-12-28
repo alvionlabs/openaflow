@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
-import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
-import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, NOTHING_TITLE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, READ_TERMINAL, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import type { BoardRepo, Claim, HostedSession, PrStatus, SavedRun } from './board.ts'
+import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, FINISHED_DETAIL, FINISHED_TITLE, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, NOTHING_TITLE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, READ_TERMINAL, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRows, listRuns, type RunSummary } from './runs.ts'
@@ -356,6 +356,43 @@ describe('a session that stopped', () => {
 })
 
 // Sprint file-viewer §10: a finished plan's card opens its report.
+describe('a finished run', () => {
+  const pr = { number: 80, url: 'https://github.com/o/r/pull/80' }
+  const finished = (over: Partial<HostedSession> = {}, end: Partial<SavedRun> = { pr }, queue: string[] = []) => {
+    const repo = chess([onlyQueue(...queue)], { refs: [PLAN], hosted: [], saved: [{ id: 'a', kind: 'work', ref: PLAN, startedAt: 1, sessions: ['m'], finishedAt: NOW, left: ['the local branch x'], ...end }] })
+    return withAppSession(repo, PLAN, { marker: 'm', turn: { state: 'ended', why: 'done', at: NOW - 60_000 }, ...over })
+  }
+  const stepsOf = (repo: BoardRepo) => nextStepItems(runOf(repo, PLAN), repo, NOW)!
+
+  it('has the Finished card, and nothing to send', () => {
+    const own = { kind: 'finished', repoId: 'chess' }
+    // Also while the user types on in its session, or after it closed.
+    for (const over of [{}, { turn: { state: 'working', at: NOW } }, { state: 'ended', resume: 'ok' }] as const) {
+      const { card, rest } = stepsOf(finished(over))
+      expect(card).toMatchObject({ tier: 'nothing', status: 'finished', title: FINISHED_TITLE, detail: FINISHED_DETAIL, left: ['the local branch x'] })
+      expect(card.action).toStrictEqual({ ...own, pr })
+      expect(card).not.toHaveProperty('step')
+      expect(rest).toEqual([])
+    }
+    const bare = stepsOf(finished({}, { left: [] })).card
+    expect(bare.action).toStrictEqual(own)
+    expect(bare).not.toHaveProperty('left')
+  })
+
+  it('opens the terminal while Claude asks', () => {
+    const asks = stepsOf(finished({ turn: { state: 'asks', at: NOW, kind: 'permission' } }))
+    expect(asks).toMatchObject({ card: { tier: 'nothing', status: 'finished', title: FINISHED_TITLE, action: { kind: 'finished', pr, terminal: 'm' } }, rest: [] })
+    expect(asks.card.detail).toContain('asks for permission')
+  })
+
+  it('keeps its open notes, and none of them stops it', () => {
+    const done = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass, 0 open entries`)
+    const { card, rest } = stepsOf(finished({}, { pr }, [done, PICK]))
+    expect(card.title).toBe(FINISHED_TITLE)
+    expect(rest.map((i) => [i.entry?.line, i.tier, i.goesOn, i.status])).toEqual([[PICK, 'pending', true, 'idle'], [done, 'pending', true, 'idle']])
+  })
+})
+
 describe('a run with no plan yet', () => {
   const stop = entry('BLOCKED', 'orchestrator → human', '', 'Sign in to npm again.')
   const session = (over: Partial<HostedSession>): HostedSession => ({ marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - 60_000, state: 'live', hooked: true, prompted: true, ...over })

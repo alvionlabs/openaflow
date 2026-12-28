@@ -675,6 +675,69 @@ describe('hosted sessions', () => {
     await expect.poll(async () => (await board()).autoContinue, { timeout: 10_000 }).toEqual([{ repoId, run: 'alpha', lastKey: 'sprint-done:one' }])
   })
 
+  test('tells the quit what each session does', async () => {
+    const repo = join(tmp, 'shop')
+    const gone = join(tmp, 'gone')
+    await mkdir(repo)
+    await mkdir(join(repo, 'pod-docs', 'plans'), { recursive: true })
+    await writeFile(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), '')
+    await writeFile(join(repo, 'pod-docs', 'plans', 'alpha.md'), ['# Plan: Alpha list', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | planned | — |', ''].join('\n'))
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const at = Date.now() - 600_000
+    const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
+    const session = (n: number) => `${String(n).repeat(8)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
+    const rec = (n: number, over: Record<string, unknown> = {}) => ({ marker: id(n), repoPath: repo, sessionId: session(n), skill: 'plan', startedAt: at + n, state: 'live', pid: 5, ...over })
+    await writeFile(
+      join(cfg, 'sessions.json'),
+      JSON.stringify({ v: 1, sessions: [rec(1), rec(2), rec(3), rec(4, { skill: 'plain' }), rec(5, { state: 'ended' }), rec(6), rec(7, { repoPath: gone })] }),
+    )
+    const hook = (n: number, event: string, over: Record<string, unknown> = {}) =>
+      appendFileSync(join(cfg, 'hooks', `${id(n)}.jsonl`), JSON.stringify({ v: 1, at, payload: { hook_event_name: event, session_id: session(n), ...over } }) + '\n')
+    const none = { background_tasks: [], session_crons: [] }
+    for (const n of [1, 2, 3, 4, 6, 7]) hook(n, 'SessionStart', { source: 'startup' })
+    // 1 is on the plan, which waits for `go`. 2 works. 3 asks. 4 is a talk that rests. 6 holds typed text. 7's repo left the Board.
+    hook(1, 'UserPromptSubmit', { prompt: '/pod:code alpha' })
+    for (const n of [2, 3, 4, 6, 7]) hook(n, 'UserPromptSubmit', { prompt: 'x' })
+    hook(3, 'PermissionRequest', { tool_name: 'Bash' })
+    for (const n of [1, 4, 6, 7]) hook(n, 'Stop', none)
+
+    const main = fakeMain()
+    const { send: push } = main.link
+    main.link.send = (m) => {
+      push(m)
+      const { op, req, id: of } = m as Record<string, string>
+      if (op === 'list') setImmediate(() => main.answer({ op: 'list', req, sessions: [1, 2, 3, 4, 6, 7].map((n) => ({ id: id(n), pid: 5, live: true, startedAt: 1 })) }))
+      if (op === 'keys') setImmediate(() => main.answer({ op: 'keys', req, keys: of === id(6) ? [{ at: at + 1, kind: 'text' }] : [], seq: 0 }))
+    }
+    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()) }), { webDir }, main.link)
+    const turnOf = async (n: number) =>
+      (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { hosted?: { marker: string; turn?: { state: string } }[] }[] }).repos[0]!.hosted?.find((h) => h.marker === id(n))?.turn?.state
+    const ask = async (req: number) => {
+      main.answer({ op: 'quit-ask', req })
+      await until(() => main.sent.some((m) => m.op === 'quit-states' && m.req === req))
+      const { states } = main.sent.find((m) => m.op === 'quit-states' && m.req === req) as { states: { id: string; label: string; state: string }[] }
+      return states.map((s) => [s.id[0], s.label, s.state])
+    }
+    expect(await ask(1)).toEqual([
+      ['1', 'shop · Alpha list', 'waits'],
+      ['2', 'shop · Plan session', 'works'],
+      ['3', 'shop · Plan session', 'asks'],
+      ['4', 'shop · Just talk', 'done'],
+      ['6', 'shop · Plan session', 'text'],
+      ['7', 'gone · Plan session', 'done'],
+    ])
+    // Fresh at each question: the Board may not have this line yet.
+    hook(1, 'UserPromptSubmit', { prompt: 'go' })
+    expect((await ask(2))[0]).toEqual(['1', 'shop · Alpha list', 'works'])
+    // It rests again, and its run waits: a Board that still says "running" must not make it `done`.
+    await until(async () => (await turnOf(1)) === 'working')
+    hook(1, 'Stop', none)
+    expect((await ask(3))[0]).toEqual(['1', 'shop · Alpha list', 'waits'])
+    expect(logs.join('\n')).not.toContain('Alpha list')
+  })
+
   test('sweep after reconcile', async () => {
     const M2 = '22222222-2222-4222-8222-222222222222'
     const M3 = '33333333-3333-4333-8333-333333333333'

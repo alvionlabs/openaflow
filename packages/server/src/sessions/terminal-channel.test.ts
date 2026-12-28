@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ParentChannel } from '../lifecycle/parent-link.ts'
 import { createSessionStore, followChannel } from './session-store.ts'
-import { createTerminalChannel, NoAnswer, TERMINAL_MESSAGE, type StartSpec } from './terminal-channel.ts'
+import { createTerminalChannel, NoAnswer, TERMINAL_MESSAGE, type QuitState, type StartSpec } from './terminal-channel.ts'
 
 const M1 = '11111111-1111-4111-8111-111111111111'
 const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -149,6 +149,46 @@ describe('terminal channel', () => {
     ch.close()
     expect(await end(ch.type(M1, 'go', 0))).toEqual({ error: 'terminals unavailable', noAnswer: false })
     expect(f.sent).toHaveLength(4)
+  })
+
+  test('end answers once the session ended, or why it did not', async () => {
+    vi.useFakeTimers()
+    const f = fakeLink()
+    const ch = createTerminalChannel({ link: f.link, log: (l) => logs.push(l) })
+    const settled = (p: Promise<unknown>) => p.then(() => 'ended', (err: Error) => [err.message, err instanceof NoAnswer])
+    const ends = [ch.end(M1, 3), ch.end(M1), ch.end(M1, 4), ch.end(M1, 5), ch.end(M1, 6)].map(settled)
+    // With no `seq` the message has none: main must never read a bad one as "in any case".
+    expect(f.sent).toEqual([3, undefined, 4, 5, 6].map((seq, i) => ({ type: TERMINAL_MESSAGE, op: 'end', req: i + 1, id: M1, ...(seq === undefined ? {} : { seq }) })))
+    f.answer({ op: 'ended', req: 1, id: M1 })
+    f.answer({ op: 'end-failed', req: 2, id: M1, error: 'no session' })
+    f.answer({ op: 'end-failed', req: 3, id: M1, error: 'typed' })
+    f.answer({ op: 'end-failed', req: 4, id: M1, error: 'terminals unavailable' })
+    f.answer({ op: 'end-failed', req: 5, id: M1 })
+    expect(logs).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await Promise.all(ends)).toEqual(['ended', ['no session', false], ['typed', false], ['terminals unavailable', true], ['no answer', true]])
+    ch.close()
+    expect(await settled(ch.end(M1))).toEqual(['terminals unavailable', true])
+  })
+
+  test('a quit question gets the states; a failure gets no answer, and its line holds no name', async () => {
+    const f = fakeLink()
+    const ch = createTerminalChannel({ link: f.link, log: (l) => logs.push(l) })
+    const states: QuitState[] = [{ id: M1, label: 'shop · Secret plan', state: 'waits' }]
+    let answer = async () => states
+    // Before the server can tell, main hears nothing and asks the user.
+    f.answer({ op: 'quit-ask', req: 1 })
+    ch.onQuitAsk(() => answer())
+    f.answer({ op: 'quit-ask', req: 2 })
+    await vi.waitFor(() => expect(f.sent).toEqual([{ type: TERMINAL_MESSAGE, op: 'quit-states', req: 2, states }]))
+    answer = () => Promise.reject(new Error('Secret plan'))
+    f.answer({ op: 'quit-ask', req: 3 })
+    await vi.waitFor(() => expect(logs).toHaveLength(1))
+    expect(logs[0]).not.toContain('Secret')
+    f.answer({ op: 'quit-ask' })
+    expect(logs).toHaveLength(2)
+    expect(f.sent).toHaveLength(1)
+    ch.close()
   })
 
   test('exit and lost reach listeners, and the store is live before the start answers', async () => {

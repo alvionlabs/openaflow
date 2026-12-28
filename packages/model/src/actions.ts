@@ -79,6 +79,18 @@ export type ResumeSessionResult = { outcome: 'started'; marker: string; logged: 
 /** What the rename-run route sends back on success: the name as it was saved. It writes no action log line. */
 export type RenameRunResult = { outcome: 'renamed'; name: string }
 
+/** What the archive-run route sends back on success. A repeat answers the same, and changes nothing. */
+export type ArchiveRunResult = { outcome: 'archived'; logged: boolean }
+
+/** What the restore-run route sends back on success. A repeat answers the same, and changes nothing. */
+export type RestoreRunResult = { outcome: 'restored'; logged: boolean }
+
+/**
+ * Why a session can't end without asking the user: Claude works or asks, text may be in the input box and not sent, or
+ * the app can't tell.
+ */
+export type SessionWhy = 'works' | 'asks' | 'text' | 'unknown'
+
 export type SetupWorkflowOutcome = 'created' | 'failed'
 
 /** What the setup-workflow route sends back on success: the repo's `.openaflow/` was created. */

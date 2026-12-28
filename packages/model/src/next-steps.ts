@@ -17,6 +17,7 @@
 // A finished plan with a report (sprint file-viewer §10): the card gets `report`, the viewer hash; the hand-back as the
 // card reads "The plan is done". Nothing else changes, so toasts, the tray dot, and the banner stay as they are.
 
+import type { RunPr } from './archive.ts'
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
@@ -157,7 +158,7 @@ export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
   return `Can't find plan ${r.plan} in this repo's pod docs.`
 }
 
-export type NextStatus = 'blocked' | 'needs-you' | 'ready' | 'running' | 'idle'
+export type NextStatus = 'blocked' | 'needs-you' | 'ready' | 'running' | 'idle' | 'finished'
 export type NextAction =
   | { kind: 'answer'; repoId: string; line: string }
   | { kind: 'merge'; repoId: string; number: number }
@@ -166,6 +167,8 @@ export type NextAction =
   | { kind: 'new-session'; repoId: string }
   /** The waiting, stop, trouble, and running cards: Open terminal, on the session `marker` that the card talks about. */
   | { kind: 'open-terminal'; marker: string }
+  /** The card of a finished run: start another, or open its PR. `terminal`: the marker of its session, only while that asks. */
+  | { kind: 'finished'; repoId: string; pr?: RunPr; terminal?: string }
   | { kind: 'none' }
 export type NextStepItem = {
   /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
@@ -180,6 +183,8 @@ export type NextStepItem = {
   detail?: string
   /** What to know before you merge this PR: plain sentences, one line each, under the detail. Never empty. */
   warnings?: string[]
+  /** The Finished card: what was left behind, in plain words. Never empty. */
+  left?: string[]
   /** Merge is there, but it isn't the main button: the final review still fails. */
   mergeSecondary?: true
   /** Queue items: the Waiting on you row. The page adds its chip, and a kind chip to a pending or blocked one. */
@@ -202,6 +207,10 @@ export const REPO_BLOCKED_DETAIL = 'Work in this repo waits for your answer.'
 export const PENDING_DETAIL = 'pod goes on with the value in use until you answer.'
 /** A plan-complete entry that holds nothing right now: pod works past it (`holdsRun`). */
 export const AT_WORK_DETAIL = 'Pod is at work on this run. Answer when you can.'
+
+/** The card of a run that finished. */
+export const FINISHED_TITLE = 'Finished'
+export const FINISHED_DETAIL = 'It moves to the Archive when you leave this page'
 
 export const START_TITLE = 'No active plan'
 export const START_DETAIL = ONLY_APP_RUNS
@@ -562,6 +571,34 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
   return { key: 'nothing', tier: 'nothing', status, title: NOTHING_TITLE, detail: empty ? emptyMessage(run, repo) : run.where, action: { kind: 'none' } }
 }
 
+/** The run's session that waits for you: any one that asks, not only the shown one. One that works leaves nothing to wait for. */
+function waitsOf(repo: BoardRepo, run: RunSummary, shown: HostedSession | undefined, now: number): HostedSession | undefined {
+  const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
+  if (turn?.state === 'asks') return turn.session
+  return turn?.state !== 'working' && shown && sessionView(shown, now) === 'waiting' ? shown : undefined
+}
+
+/**
+ * A finished run: its card, and the notes that it left open. None of them stops it, so the hand-back of a merged PR raises
+ * no toast. There is no reply and no step: nothing goes into its session any more.
+ */
+function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepItems {
+  const asks = waitsOf(repo, run, shownSession(rowSessions(repo, run.plan, now)), now)
+  const card: NextStepItem = {
+    key: `finished:${run.id}`,
+    tier: 'nothing',
+    status: 'finished',
+    title: FINISHED_TITLE,
+    detail: asks ? `${WAITING_TITLE}. ${waitingDetail(asks)}` : FINISHED_DETAIL,
+    ...(run.left && run.left.length > 0 ? { left: run.left } : {}),
+    action: { kind: 'finished', repoId: repo.id, ...(run.pr ? { pr: run.pr } : {}), ...(asks ? { terminal: asks.marker } : {}) },
+  }
+  const rows = entryRows(repo, run, now)
+  const keys = entryKeys(rows)
+  const rest = waitingEntries(repo, run, now).map((e, i) => entryItem(e, rows[i]!, keys[i]!, repo.id, false, false, true, run))
+  return { card, rest: rest.sort(byTier) }
+}
+
 /**
  * The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. `toggle`: the run's
  * Auto-continue, when it is on, so a stop that half-typed text holds says so.
@@ -569,6 +606,7 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
 export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   if (run.plan === undefined && !isRepoRow(run)) return { card: planlessCard(run, repo, now), rest: [] }
+  if (run.finishedAt !== undefined) return finishedItems(run, repo, now)
   // entryRows maps waitingEntries one to one, so an entry and its row share an index.
   const entries = waitingEntries(repo, run, now)
   const rows = entryRows(repo, run, now)
@@ -601,9 +639,7 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
     if (reply) items.push(toggle?.blocked === 'draft' && autoWillSend(repo, toggle, now) ? { ...reply, detail: DRAFT_HOLDS } : reply)
   }
   const shown = shownSession(rowSessions(repo, run.plan, now))
-  const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
-  // Any session of the run that asks, not only the shown one; and one that works leaves nothing to wait for.
-  const waits = turn?.state === 'asks' ? turn.session : turn?.state !== 'working' && shown && sessionView(shown, now) === 'waiting' ? shown : undefined
+  const waits = waitsOf(repo, run, shown, now)
   const waiting = waits && waitingItem(waits, run)
   if (waiting) items.push(waiting)
   // A stable sort: list order holds within a tier, and within a kind in the pending tier.

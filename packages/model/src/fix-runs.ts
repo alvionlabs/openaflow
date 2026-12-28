@@ -61,12 +61,13 @@ function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | und
 
 /**
  * Every one-off run the repo knows, listed or not, once each: the claims named `task-<slug>` or `fix-<slug>`, in claim order,
- * then the branches of that form that an agent of the app's sessions works on. One that names a plan is that plan's run.
+ * then the branches of that form that an agent of the app's sessions works on, then those that the server names. One that
+ * names a plan is that plan's run.
  */
-export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims' | 'agents' | 'hosted'>): string[] {
+export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'claims' | 'agents' | 'hosted' | 'refs'>): string[] {
   const plans = new Set(repo.model.plans.map((p) => p.slug))
   const app = appSessionIds(repo)
-  const names = [...repo.claims.map((c) => c.plan), ...repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? '')]
+  const names = [...repo.claims.map((c) => c.plan), ...repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? ''), ...(repo.refs ?? [])]
   return [...new Set(names.filter((n) => oneOffKind(n) !== undefined && !plans.has(n)))]
 }
 
@@ -85,13 +86,21 @@ const isClaimedFixRun = (repo: BoardRepo, name: string) => repo.claims.some((c) 
 /** An agent of the run runs, by its transcript alone: the join must never read the run's turn (run-turn.ts). */
 const isFixRunWorking = (repo: BoardRepo, name: string, now: number) => fixRunAgents(repo, name).some((a) => agentState(a, now) === 'running')
 
-/** The one-off runs that the board can list, whatever gh says of their PRs: a claimed one, or one that pod hasn't cleaned up (`canStay`). */
-export const possibleFixRuns = (repo: BoardRepo, now: number): string[] =>
-  fixRunNames(repo).filter((name) => isClaimedFixRun(repo, name) || canStay(repo, { branch: name, working: isFixRunWorking(repo, name, now) }))
+/** The runs that the server names and that are no plan and no one-off run of the repo: the plan's file is gone. */
+export const goneRefs = (repo: Pick<BoardRepo, 'refs' | 'model'>): string[] =>
+  (repo.refs ?? []).filter((ref) => oneOffKind(ref) === undefined && !repo.model.plans.some((p) => p.slug === ref))
 
-/** The one-off runs the board lists, from a session started in OpenAFlow: claimed, or unclaimed until its PR merged and pod cleaned up (`staysUnclaimed`). */
+/**
+ * The one-off runs that the board can list, whatever gh says of their PRs: those that the server names. With no such list:
+ * a claimed one, or one that pod hasn't cleaned up (`canStay`).
+ */
+export const possibleFixRuns = (repo: BoardRepo, now: number): string[] =>
+  fixRunNames(repo).filter((name) => repo.refs ? repo.refs.includes(name) : isClaimedFixRun(repo, name) || canStay(repo, { branch: name, working: isFixRunWorking(repo, name, now) }))
+
+/** The one-off runs the board lists: those that the server names. With no such list, from a session started in OpenAFlow: claimed, or unclaimed until its PR merged and pod cleaned up (`staysUnclaimed`). */
 export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
   possibleFixRuns(repo, now).filter((name) => {
+    if (repo.refs) return true
     if (!isAppFixRun(repo, name)) return false
     if (isClaimedFixRun(repo, name)) return true
     const agents = fixRunAgents(repo, name)

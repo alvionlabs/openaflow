@@ -663,3 +663,49 @@ describe('hosted sessions on the runs list', () => {
     expect(runsOf(starts).map((run) => run.id ?? run.plan)).toEqual(['newer', 'alpha', 'older'])
   })
 })
+
+describe('the runs that the server names', () => {
+  const TASK = 'task-scroll'
+  const session = (over: Partial<HostedSession> = {}): HostedSession => ({
+    marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - 60 * MIN, state: 'live', hooked: true, prompted: true, turn: { state: 'ended', why: 'done', at: NOW - MIN }, ...over,
+  })
+  const saved = (ref: string, over: Partial<SavedRun> = {}): SavedRun => ({ id: `id-${ref}`, kind: 'work', ref, startedAt: NOW - 90 * MIN, sessions: [], ...over })
+  const refs = ['alpha', TASK, 'gone']
+  /** Alpha is done and archived. No branch, claim, agent, or session is left, and the plan file of `gone` neither. */
+  const left = (over: Partial<BoardRepo> = {}) =>
+    repo('r', planFiles({ sprints: [['one', 'done']], board: DONE_BOARD, status: 'archived' }), { hosted: [], branches: [], refs, saved: refs.map((ref) => saved(ref)), ...over })
+  const listed = (r: BoardRepo) => runsOf(r).filter((run) => run.plan !== undefined).map((run) => run.plan).sort()
+
+  it('are exactly the ones in the list, also with the branch and the agents gone', () => {
+    expect(listed(left({ refs: undefined }))).toEqual([])
+    expect(listed(left())).toEqual([...refs].sort())
+    // Each has its saved fields, once, and its start gives its place.
+    expect(runsOf(left()).filter((run) => run.plan === 'gone')).toMatchObject([{ id: 'id-gone', state: 'idle' }])
+    expect(runActivity(left(), runsOf(left()).find((run) => run.plan === 'gone')!)).toBe(NOW - 90 * MIN)
+    // A run that would show by the files alone doesn't.
+    const active = repo('r', planFiles(), { claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }, { portBase: 3100, repoPath: '/r', plan: TASK }] })
+    expect([listed(active), listed({ ...active, refs: [] })]).toEqual([['alpha', TASK], []])
+    // A repo that can't be read now keeps its runs, beside its own row.
+    const bad = repo('r', {}, { error: 'folder not found', hosted: [], refs, saved: refs.map((ref) => saved(ref)) })
+    expect(runsOf(bad).map((run) => run.plan).sort()).toEqual([...refs, undefined].sort())
+  })
+
+  it('a session joins one that it named, also when its plan file is gone, and gives it its state', () => {
+    const on = (ref: string, over: Partial<HostedSession> = {}) => left({ hosted: [session({ plans: [{ slug: ref, at: 1 }], ...over })] })
+    const state = (r: BoardRepo, ref: string) => runsOf(r).find((run) => run.plan === ref)?.state
+    expect(rowSessions(on('gone'), 'gone', NOW)).toHaveLength(1)
+    expect(state(on('gone', { turn: { state: 'working', at: NOW } }), 'gone')).toBe('running')
+    expect(state(on('gone', { turn: { state: 'asks', at: NOW } }), 'gone')).toBe('needs-you')
+    expect(state(on('gone'), 'gone')).toBe('needs-you')
+    // One of a run that the server no longer names is on the repo's page.
+    expect(rowSessions({ ...on('gone'), refs: ['alpha'] }, undefined, NOW)).toHaveLength(1)
+  })
+
+  it('a finished one stays idle, whatever its session does', () => {
+    const end = { finishedAt: NOW - MIN, left: ['the local branch alpha'], pr: { number: 12 } }
+    for (const state of ['working', 'asks'] as const) {
+      const r = left({ hosted: [session({ plans: [{ slug: 'alpha', at: 1 }], turn: { state, at: NOW } })], saved: [saved('alpha', end)] })
+      expect(runsOf(r).find((run) => run.plan === 'alpha')).toMatchObject({ state: 'idle', ...end })
+    }
+  })
+})
