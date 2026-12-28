@@ -14,6 +14,8 @@ const OUTCOME_CLS: Record<ActionEntry['result'], ChipClass> = {
   kept: 's-ok',
   started: 's-ok',
   removed: 's-ok',
+  archived: 's-ok',
+  restored: 's-ok',
   dismissed: 's-ok',
   created: 's-ok',
   updated: 's-ok',
@@ -29,7 +31,7 @@ const OUTCOME_CLS: Record<ActionEntry['result'], ChipClass> = {
   differs: 's-bad',
 }
 
-/** merged, answered, closed, kept, started, removed, dismissed, created, updated, and sent → ok; queued and auto-merge → run; stale, unconfirmed, changed, and blocked → you; failed, left, and differs → bad. */
+/** merged, answered, closed, kept, started, removed, archived, restored, dismissed, created, updated, and sent → ok; queued and auto-merge → run; stale, unconfirmed, changed, and blocked → you; failed, left, and differs → bad. */
 export const outcomeChip = (result: ActionEntry['result']): Chip => ({ cls: OUTCOME_CLS[result], label: result })
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

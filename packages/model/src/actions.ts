@@ -79,8 +79,12 @@ export type ResumeSessionResult = { outcome: 'started'; marker: string; logged: 
 /** What the rename-run route sends back on success: the name as it was saved. It writes no action log line. */
 export type RenameRunResult = { outcome: 'renamed'; name: string }
 
+export type ArchiveRunOutcome = 'archived' | 'failed'
+
 /** What the archive-run route sends back on success. A repeat answers the same, and changes nothing. */
 export type ArchiveRunResult = { outcome: 'archived'; logged: boolean }
+
+export type RestoreRunOutcome = 'restored' | 'failed'
 
 /** What the restore-run route sends back on success. A repeat answers the same, and changes nothing. */
 export type RestoreRunResult = { outcome: 'restored'; logged: boolean }
@@ -107,6 +111,7 @@ export type UseWorkflowVersionResult = { outcome: 'updated'; logged: boolean }
  * `<run> · <word>`; `auto` marks one the automatic check sent, a send's too. A remove-repo's is the repo's path.
  * A send's is `<run> · <text>`, the app's own text and never the one Claude received; its `message` is a block's reason.
  * A forget-run's is `<run> · port base <N>`.
+ * An archive-run's and a restore-run's is `<ref, or the kind of a run with none> · <first 8 of the run's id>`, never its name.
  * A new-session's and a dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.
  * A resume-session's is the same, with the new session's marker.
  * A setup-workflow's is `.openaflow/workflows/claude-pod · <bundled version>`. A use-workflow-version's is
@@ -120,6 +125,8 @@ export type ActionEntry = { at: number; repoId: string; repo: string; target: st
   | { action: 'send'; result: SendOutcome; word: SendWord; auto: boolean }
   | { action: 'remove-repo'; result: RemoveRepoOutcome }
   | { action: 'forget-run'; result: ForgetRunOutcome }
+  | { action: 'archive-run'; result: ArchiveRunOutcome }
+  | { action: 'restore-run'; result: RestoreRunOutcome }
   | { action: 'new-session'; result: NewSessionOutcome }
   | { action: 'dismiss-session'; result: DismissSessionOutcome }
   | { action: 'resume-session'; result: ResumeSessionOutcome }
