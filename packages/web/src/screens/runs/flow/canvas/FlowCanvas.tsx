@@ -1,7 +1,7 @@
 import { createContext, use, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/base.css'
-import { backPath, downPath, headPath, stepPath, type Box } from '../../../board/geometry.ts'
+import { headPath, stepPath, type Box } from '../../../board/geometry.ts'
 import { flushSync } from 'react-dom'
 import { cn } from '../../../../components/ui/cn.ts'
 import { inView, openingMode, slideView, underArrow, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type UnderArrow, type View } from './canvas-view.ts'
@@ -20,15 +20,10 @@ export const toneBorderClass: Record<FlowTone, string> = {
   finished: 'border-[color-mix(in_srgb,var(--ready)_45%,var(--border))]',
 }
 /**
- * An edge between two nodes: `down` inside a column, `across` to a later one, or `back` to an earlier one. `path`: a step of
- * the path, `bright` where the run got to. `under`: back to an earlier node, under the ones between, with its words;
- * `active` while that happens.
+ * An edge between two nodes. `path`: a step of the path, `bright` where the run got to. `under`: back to an earlier node,
+ * under the ones between, with its words; `active` while that happens.
  */
-export type CanvasEdge = { id: string; from: string; to: string } & (
-  | { kind: 'down' | 'across' | 'back'; walked: boolean; optional: boolean }
-  | { kind: 'path'; bright: boolean }
-  | { kind: 'under'; words: string; active: boolean }
-)
+export type CanvasEdge = { id: string; from: string; to: string } & ({ kind: 'path'; bright: boolean } | { kind: 'under'; words: string; active: boolean })
 
 type Props = {
   id: string
@@ -288,19 +283,6 @@ function toFlowEdges(edges: readonly CanvasEdge[], nodes: readonly CanvasNode[])
 const boxOf = (n: CanvasNode): Box => ({ left: n.x, top: n.y, right: n.x + n.width, bottom: n.y + n.height })
 const ORIGIN: Box = { left: 0, top: 0, right: 0, bottom: 0 }
 
-/** An edge's line and its arrowhead. */
-function routeOf(kind: Exclude<CanvasEdge['kind'], 'under'>, from: Box, to: Box): [line: string, head: string] {
-  switch (kind) {
-    case 'down':
-      return [downPath(from, to, ORIGIN), headPath((to.left + to.right) / 2, to.top, 'down')]
-    case 'back':
-      return [backPath(from, to, ORIGIN), headPath(to.right, to.top + (to.bottom - to.top) / 3, 'left')]
-    case 'across':
-    case 'path':
-      return [stepPath(from, to, ORIGIN), headPath(to.left, (to.top + to.bottom) / 2, 'right')]
-  }
-}
-
 function CanvasEdgeLine({ data }: EdgeProps<OurEdge>) {
   if (!data) return null
   const { edge, from, to, under } = data
@@ -315,19 +297,10 @@ function CanvasEdgeLine({ data }: EdgeProps<OurEdge>) {
       </g>
     )
   }
-  const [line, head] = routeOf(edge.kind, from, to)
-  if (edge.kind === 'path') {
-    return (
-      <g data-slot="flow-edge" data-look={edge.bright ? 'bright' : 'faint'}>
-        <path d={line} />
-        <path d={head} />
-      </g>
-    )
-  }
   return (
-    <g data-slot="flow-edge">
-      <path d={line} data-walked={edge.walked ? '' : undefined} data-optional={edge.optional ? '' : undefined} />
-      <path d={head} data-walked={edge.walked ? '' : undefined} />
+    <g data-slot="flow-edge" data-look={edge.bright ? 'bright' : 'faint'}>
+      <path d={stepPath(from, to, ORIGIN)} />
+      <path d={headPath(to.left, (to.top + to.bottom) / 2, 'right')} />
     </g>
   )
 }

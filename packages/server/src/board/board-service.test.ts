@@ -132,6 +132,13 @@ const asApp = (b: model.Board): model.Board => ({ ...b, repos: b.repos.map(withA
 
 const ENGINEER_PROMPT = '- **sprint slug:** ladder\n- **slice code:** T1\n- **branch name:** ladder-T1\n'
 
+/** The last two cards of plan ui-polish, as its page shows them: the final PR, and the PR to main. */
+function mergeCards(board: model.Board): string[][] {
+  const repo = board.repos[0]!
+  const { slots } = model.runCards(repo, { repoId: repo.id, repo: repo.name, plan: 'ui-polish', where: '', state: 'needs-you' }, NOW)
+  return slots.filter((s) => s.key === 'merge' || s.key === 'main').flatMap((s) => s.cards.map((c) => [c.label, c.state, c.detail]))
+}
+
 describe('board service', () => {
   test('builds the board', async () => {
     const repo = copyFixture()
@@ -1082,10 +1089,9 @@ describe('board service', () => {
     await service.refreshGh(board)
     expect(gh.refreshed).toEqual([{ repoPath: path, numbers: [], branches: ['ui-polish'], staging: ['ui-polish-staging'] }])
     expect(board.repos[0]!.prs).toEqual([final, staging])
-    const ship = model.buildFlow(board.repos[0]!, 'ui-polish', NOW)?.find((s) => s.key === 'ship')?.steps
-    expect(ship?.map((s) => [s.label, s.state, s.detail])).toEqual([
-      ['Final PR', 'done', 'merged PR #91'],
-      ['Staging → main', 'you', 'PR #95 · you merge'],
+    expect(mergeCards(board)).toEqual([
+      ['Merge', 'done', 'merged PR #91'],
+      ['Merge to main', 'you', 'PR #95 · you merge'],
     ])
   })
 
@@ -1112,8 +1118,7 @@ describe('board service', () => {
     expect(r.prs.filter((p) => p.number === 95)).toEqual([staging])
     const plan = r.model.plans.find((p) => p.slug === 'ui-polish')!
     expect(model.stagingPr(r, plan)).toBe(95)
-    const ship = model.buildFlow(r, 'ui-polish', NOW)?.find((s) => s.key === 'ship')?.steps
-    expect(ship?.map((s) => [s.label, s.state, s.detail])).toContainEqual(['Staging → main', 'you', 'PR #95 · you merge'])
+    expect(mergeCards(board)).toContainEqual(['Merge to main', 'you', 'PR #95 · you merge'])
   })
 
   describe('gh reads on the Board', () => {

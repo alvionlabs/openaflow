@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPipeline, buildRepoModel, listRows, listRuns, runReplies, runSteps, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildPipeline, buildRepoModel, currentCard, listRows, listRuns, runCards, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
@@ -93,13 +93,17 @@ const runOf = (repo: BoardRepo): RunSummary => listRuns({ generatedAt: NOW, gh: 
 /** The five views' readings of one Board. */
 function views(repo: BoardRepo) {
   const run = runOf(repo)
-  const flow = runSteps(repo, run, NOW).flatMap((c) => c.steps)
+  const flow = runCards(repo, run, NOW)
+  // Nothing goes on when the current card waits: the last engineer then says how the work stands.
+  const current = currentCard(flow)!
+  const card = current.state === 'wait' ? flow.slots.find((s) => s.key === 'build')!.cards.at(-1)! : current
   const log = buildPipeline(repo, PLAN, NOW)!.log.find((g) => g.wave === 1)!
   const board = buildWaveBoard(repo, PLAN, NOW)!
   const steps = nextSteps(run, repo, NOW)!
   return {
-    flow: flow.find((s) => s.label === 'Wave 1')?.state,
-    detail: flow.find((s) => s.label === 'Wave 1')?.detail,
+    flow: card.state,
+    detail: card.detail,
+    time: card.log?.time,
     sidebar: run.state,
     log: log.status,
     logChip: groupChip(log.status).cls,
@@ -112,7 +116,7 @@ function views(repo: BoardRepo) {
 
 const RUNNING = { flow: 'live', sidebar: 'running', log: 'running', logChip: 's-run', next: 'Running', board: { you: 0, running: 1, waiting: 1, blocked: 0 } }
 const IDLE = { flow: 'wait', sidebar: 'idle', log: 'waiting', next: 'Idle', board: { you: 0, running: 0, waiting: 2, blocked: 0 } }
-/** Idle, with a wave that began: it reads unknown, and never as one that waits. */
+/** Idle, with an engineer that began: it reads unknown, and never as one that waits. */
 const STILL = { ...IDLE, flow: 'unknown' }
 const STOPPED = { flow: 'you', sidebar: 'needs-you', log: 'needs you', logChip: 's-you', next: 'Needs you', board: { you: 1, running: 0, waiting: 1, blocked: 0 } }
 const HALTED = { flow: 'blocked', sidebar: 'blocked', log: 'blocked', logChip: 's-bad', next: 'Blocked', board: { you: 0, running: 0, waiting: 1, blocked: 1 } }
@@ -207,34 +211,35 @@ describe("the session's turn", () => {
     it('under autopilot, the wave PR is pod\'s again while it works, and yours when it stops', () => {
       const rows: Row[] = [[1, 'P1', '#9', 'pushed'], [2, 'Q1', '—', 'pending']]
       const at = (over: Partial<HostedSession>, line = ANSWERED_HALT) => views(turned(over, [line], [engineer({ ended: true })], rows, { prs: [gh(9, 'open')] }, true))
-      expect(at(turn('working'))).toMatchObject({ flow: 'live', detail: 'PR #9 · autopilot merges', sidebar: 'running', log: 'running', next: 'Running', board: { you: 0, running: 1 } })
+      expect(at(turn('working'))).toMatchObject({ flow: 'live', detail: 'PR #9 · Claude merges', sidebar: 'running', log: 'running', next: 'Running', board: { you: 0, running: 1 } })
       expect(at(STOPS[2]!)).toMatchObject({ flow: 'you', sidebar: 'needs-you', log: 'PR #9 open', next: 'Needs you', title: 'Merge PR #9' })
       expect(at(turn('working'), HALT)).toMatchObject({ flow: 'you', sidebar: 'blocked', log: 'PR #9 open' })
     })
   })
 
-  it('a review or a fix pass cut off by the stop never reads done', () => {
-    const cut = [engineer({ type: 'pod:reviewer', slice: undefined, sprint: undefined }), engineer({ id: 'fp', slice: undefined, sprint: undefined, branch: `${PLAN}-fix` })]
-    const steps = (agents: AgentRun[], extra: Partial<BoardRepo> = {}, over = STOPS[4]!, rows?: Row[]) => {
-      const repo = turned(over, [], agents, rows, extra)
-      return runSteps(repo, runOf(repo), NOW).flatMap((c) => c.steps).filter((s) => s.key === 'review' || s.key === 'fix').map((s) => s.state)
+  it('a review or a fix cut off by the stop never reads done', () => {
+    const cut = [engineer({ type: 'pod:reviewer', slice: undefined, sprint: undefined, startedAt: NOW - 70 * MIN }), engineer({ id: 'fp', slice: undefined, sprint: undefined, branch: `${PLAN}-fix` })]
+    const states = (agents: AgentRun[], extra: Partial<BoardRepo> = {}, over = STOPS[4]!) => {
+      const repo = turned(over, [], agents, undefined, extra)
+      const { slots } = runCards(repo, runOf(repo), NOW)
+      return slots.flatMap((s) => s.cards).filter((c) => c.key === 'reviewer' || c.key.startsWith('fix')).map((c) => c.state)
     }
-    expect(steps(cut)).toEqual(['you', 'you'])
-    expect(steps(cut.map((a) => ({ ...a, ended: true })))).toEqual(['done', 'done'])
+    expect(states(cut)).toEqual(['you', 'held'])
+    expect(states(cut.slice(0, 1))).toEqual(['you'])
     // The run needs nothing any more: nobody can read how they ended.
-    expect(steps(cut, { prs: [gh(80, 'merged', { branch: PLAN })] })).toEqual(['unknown', 'unknown'])
+    expect(states(cut, { prs: [gh(80, 'merged', { branch: PLAN })] })).toEqual(['unknown', 'unknown'])
     // Quiet for long, with no word from the session: not done, and not one that waits.
     const quietCut = cut.map((a) => ({ ...a, lastAt: NOW - STALE_MS - MIN }))
-    expect(steps(quietCut, {}, {})).toEqual(['unknown', 'unknown'])
-    // The session still works, so its newest agents are only quiet.
-    expect(steps(quietCut, {}, turn('working'))).toEqual(['live', 'live'])
+    expect(states(quietCut, {}, {})).toEqual(['unknown', 'held'])
+    // The session still works, so its newest agent is only quiet.
+    expect(states(quietCut, {}, turn('working'))).toEqual(['live', 'held'])
     // A one-off run's build reads the same.
     const task = (ended: boolean) => {
       const build = engineer({ plan: undefined, slice: undefined, sprint: undefined, branch: 'task-x', ended })
       const repo = { ...repoOf([], { agents: [build], claims: [{ ...CLAIM, plan: 'task-x' }] }), hosted: undefined }
       const app = withAppSession(repo, 'task-x', STOPS[4])
       const run = listRuns({ generatedAt: NOW, gh: 'ok', repos: [app] }, NOW).find((r) => r.plan === 'task-x')!
-      return runSteps(app, run, NOW)[0]!.steps.find((s) => s.key === 'engineer')!.state
+      return runCards(app, run, NOW).slots[0]!.cards[0]!.state
     }
     expect([task(false), task(true)]).toEqual(['you', 'done'])
   })
@@ -244,7 +249,7 @@ describe('the views agree on what stops a run', () => {
   it('the bug: value-in-use decisions and an untagged now entry, engineer live, read running everywhere', () => {
     const v = views(repoOf([DECISION, UNTAGGED_NOW], { agents: [engineer()] }))
     expect(v).toMatchObject(RUNNING)
-    expect(v.detail).toMatch(/min so far$/)
+    expect(v.time).toMatch(/min so far$/)
   })
 
   it('an engineer quiet past the live window, on a long step, still reads running everywhere', () => {
@@ -312,7 +317,7 @@ describe('the views agree on what stops a run', () => {
     const repo = repoOf([], { claims: [CLAIM], prs: [gh(13, 'open', { branch: 'pod-staging', base: 'main' }), gh(80, 'merged', { branch: PLAN, base: 'pod-staging' })] }, [[1, 'P1', '#70', 'merged']], 'done')
     const run = runOf(repo)
     expect(run.state).toBe('needs-you')
-    expect(runSteps(repo, run, NOW).flatMap((c) => c.steps).find((s) => s.key === 'staging')?.state).toBe('you')
+    expect(currentCard(runCards(repo, run, NOW))?.key).toBe('main')
     expect(nextStatus(nextSteps(run, repo, NOW)!.card.status).label).toBe('Needs you')
   })
 
@@ -523,6 +528,7 @@ describe('under autopilot, while pod holds a pushed slice', () => {
   })
 })
 
+// Its engineer is done, so in an idle run the flow has only the work that didn't start.
 describe('a pushed slice', () => {
   const OPEN_PR: Row[] = [
     [1, 'P1', '#9', 'pushed'],
@@ -545,7 +551,7 @@ describe('a pushed slice', () => {
 
   it.each(['open', 'merged'] as const)('under autopilot, pod dead (PR %s): idle once no agent of the plan wrote for ENGINEER_QUIET_MS, and continue is the way out', (state) => {
     const repo = autopilot([ended(ENGINEER_QUIET_MS)], state)
-    expect(views(repo)).toMatchObject({ flow: 'unknown', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
+    expect(views(repo)).toMatchObject({ flow: state === 'open' ? 'unknown' : 'wait', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
     expect(runReplies(repo, PLAN, NOW).map((r) => r.reply)).toEqual(['continue'])
   })
 
@@ -556,13 +562,13 @@ describe('a pushed slice', () => {
   it('on a manual run with its PR merged: not running, and continue is on the card', () => {
     const repo = repoOf([DECISION], { agents: [ended(10 * MIN)], prs: [gh(9, 'merged')] }, OPEN_PR)
     const v = views(repo)
-    expect(v).toMatchObject({ flow: 'unknown', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
+    expect(v).toMatchObject({ flow: 'wait', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
     expect(v.title).toBe('Send continue')
   })
 
   it('on a manual run with no PR to wait on: running while an agent wrote lately, then idle', () => {
     expect(views(repoOf([DECISION], { agents: [ended(10 * MIN)] }, PUSHED))).toMatchObject(RUNNING)
-    expect(views(repoOf([DECISION], { agents: [ended(ENGINEER_QUIET_MS)] }, PUSHED))).toMatchObject(STILL)
+    expect(views(repoOf([DECISION], { agents: [ended(ENGINEER_QUIET_MS)] }, PUSHED))).toMatchObject(IDLE)
   })
 })
 
@@ -597,7 +603,7 @@ describe('the Log on a wave pod is merging', () => {
   it('reads running while no PR waits on you, and PR #N open once one does', () => {
     const merging = views(repoOf([DECISION], { agents: [engineer({ ended: true })], prs: [gh(9, 'open')] }, rows, undefined, true))
     expect(merging).toMatchObject({ flow: 'live', sidebar: 'running', log: 'running', logChip: 's-run', next: 'Running', board: { you: 0, running: 1, waiting: 1, blocked: 0 } })
-    expect(merging.detail).toBe('PR #9 · autopilot merges')
+    expect(merging.detail).toBe('PR #9 · Claude merges')
     const stopped = views(repoOf([HALT], { prs: [gh(9, 'open')] }, rows, undefined, true))
     expect(stopped).toMatchObject({ flow: 'you', sidebar: 'blocked', log: 'PR #9 open', logChip: 's-you', next: 'Blocked', board: { you: 1, running: 0, waiting: 1, blocked: 0 } })
   })

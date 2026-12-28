@@ -27,7 +27,7 @@ const FLOW_WIDTH = 320
 const moveClass = 'motion-safe:duration-200 motion-safe:ease-in-out'
 
 /**
- * The flow, and the terminal of a step beside it. The terminal has its last width from the start, and comes in from the
+ * The flow, and the terminal of a card beside it. The terminal has its last width from the start, and comes in from the
  * right as the flow gets narrow. In a narrow column it comes in under the flow. A press during the move turns it around:
  * CSS transitions go on from where they are. The first draw never moves.
  */

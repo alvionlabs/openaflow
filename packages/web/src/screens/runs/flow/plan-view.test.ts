@@ -24,19 +24,16 @@ const ladderRun = { repoId: 'chess', repo: 'chess-web', plan: 'sparring-ladder',
 
 describe('plan view', () => {
   it('run header', () => {
-    // Autopilot: Research skipped counts as done once a later step started, and Look unknown never does; the live wave is current.
+    // One segment for each place on the path. Research skipped counts as done, since the plan is written.
     // The title is the plan's own title (the doc's `# Plan:` line), not its slug; the meta line names the repo and the kind.
     const auto = chess()
     expect(runHeader(runOf(auto, 'sparring-ladder'), auto, NOW)).toEqual({
       title: 'Sparring ladder to Liem',
       // No agents on the Board: the plan's autopilot stamp (2026-10-18T10:31Z) says when it started.
       meta: 'chess-web · Plan · started 2 days ago',
-      segments: ['done', 'done', 'done', 'rest', 'done', 'done', 'current', 'rest', 'rest', 'rest'],
+      segments: ['done', 'done', 'current', 'rest', 'rest'],
       wave: 'Wave 3 of 3',
     })
-    // /pod:code: one more step, Go, which the drafted sprint proves.
-    const code = chess(manual)
-    expect(runHeader(runOf(code, 'sparring-ladder'), code, NOW)?.segments).toEqual(['done', 'done', 'done', 'rest', 'done', 'done', 'done', 'current', 'rest', 'rest', 'rest'])
     // A fresh plan: no sprint is drafted, so it waits for your go.
     const fresh = chess((f) => {
       manual(f)
@@ -44,7 +41,7 @@ describe('plan view', () => {
       delete f[LADDER]
     })
     const header = runHeader(ladderRun, fresh, NOW)
-    expect(header?.segments).toEqual(['done', 'done', 'done', 'rest', 'current', 'rest', 'rest', 'rest', 'rest'])
+    expect(header?.segments).toEqual(['done', 'current', 'rest', 'rest', 'rest'])
     expect(header).not.toHaveProperty('wave')
     // A run summary without a title still reads the plan's title from the repo.
     expect(header?.title).toBe('Sparring ladder to Liem')
@@ -148,7 +145,7 @@ describe('plan view', () => {
     const titleWith = (title: string | undefined) => runHeader(fix, chess(() => {}, { claims: [claim], prs: [pr(title)] }), NOW)?.title
 
     // No PR yet: the slug, dashes to spaces, first letter capital.
-    expect(runHeader(fix, chess(() => {}, { claims: [claim] }), NOW)).toEqual({ title: 'Sprint column', meta: 'chess-web · Fix', segments: ['done', 'current', 'rest', 'rest', 'rest', 'rest'] })
+    expect(runHeader(fix, chess(() => {}, { claims: [claim] }), NOW)).toEqual({ title: 'Sprint column', meta: 'chess-web · Fix', segments: [] })
     // A PR whose title gh didn't give: the slug too.
     expect(titleWith(undefined)).toBe('Sprint column')
     // The conventional-commit prefix goes, with any scope and breaking mark; the rest keeps its case as written.
@@ -181,7 +178,7 @@ describe('plan view', () => {
     const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
     const task = { repoId: 'chess', repo: 'chess-web', plan: name, fix: 'sprint-column', where: 'build', state: 'running' } satisfies RunSummary
     const engineer: AgentRun = { id: 'e1', session: 's', type: 'pod:engineer', branch: name, startedAt: NOW - 5 * 60_000, tokens: 0, ended: false }
-    expect(runHeader(task, chess(() => {}, { claims: [claim] }), NOW)).toEqual({ title: 'Sprint column', meta: 'chess-web · Task', segments: ['done', 'current', 'rest', 'rest', 'rest', 'rest'] })
+    expect(runHeader(task, chess(() => {}, { claims: [claim] }), NOW)).toEqual({ title: 'Sprint column', meta: 'chess-web · Task', segments: [] })
     expect(runHeader(task, chess(() => {}, { claims: [claim], agents: [engineer] }), NOW)?.meta).toBe('chess-web · Task · started 5 min ago')
     const pr: PrStatus = { number: 58, state: 'open', checks: 'none', checkedAt: NOW, branch: name, title: 'feat(model): read task runs' }
     expect(runHeader(task, chess(() => {}, { claims: [claim], prs: [pr] }), NOW)?.title).toBe('read task runs')

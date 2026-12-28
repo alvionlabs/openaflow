@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { Plus } from 'lucide-react'
-import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runSteps, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runCards, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
@@ -28,7 +28,7 @@ import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
-import { flowTone, hasStepFor } from './flow/flow-view.ts'
+import { cardFor, cardOf, flowTone, slotsOf } from './flow/card-view.ts'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
@@ -89,6 +89,8 @@ function pageStorage(): TabStorage | undefined {
   }
 }
 
+const NO_FLOW: CardFlow = { slots: [] }
+
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
 /**
@@ -126,7 +128,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const runKey = useRunKey(selected)
   const runHash = selected ? hashFor(selected) : 'none'
   // The run's hosted session, or the one that Open terminal asked for, and where it shows: desktop app only.
-  const { session: rowSession, beside, show, close: closeSplit } = useAskedSession(runKey, selected, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
+  const { session: rowSession, beside, card: pressed, show, close: closeSplit } = useAskedSession(runKey, selected, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
@@ -155,14 +157,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     focusFor.current = undefined
     if (focusOnArrival(pending, runHash)) runTitle.current?.focus()
   }, [runHash])
-  // The steps of any run. A repo's own page has none.
-  const stages = repo && selected ? runSteps(repo, selected, now) : []
+  // The cards of any run. A repo's own page has none.
+  const flow = useMemo(() => (repo && selected ? runCards(repo, selected, now) : NO_FLOW), [repo, selected, now])
   // A page with a flow says its status on the flow. Every other page, the wave board view too, says it in the title row.
-  const onFlow = stages.some((s) => s.steps.length > 0)
+  const onFlow = slotsOf(flow).length > 0
   // One terminal for a session on the page: beside the flow, or in its tab.
   const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
-  const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || hasStepFor(stages, marker) ? 'beside' : 'tab') => {
-    show(marker, at === 'beside')
+  const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || cardFor(flow, marker) ? 'beside' : 'tab', card?: string) => {
+    show(marker, at === 'beside', card)
     askTerminal(at)
   }
   const pressTab = (t: Tab) => {
@@ -390,17 +392,20 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 )}
                 <RunFlow
                   key={`flow:${runKey}`}
-                  stages={stages}
+                  flow={flow}
                   canvas={canvas}
                   status={status}
                   tone={flowTone(selected.state)}
                   split={
                     bridge && {
-                      open: split,
+                      open: split !== undefined,
+                      card: split === undefined ? undefined : cardOf(flow, split, pressed)?.key,
                       title: rowSession && <TerminalFoot session={rowSession} repoPath={repo.path} now={now} beside />,
                       // Never two terminals of one session, also while the split closes.
                       panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,
-                      onOpen: (marker) => openTerminal(marker, 'beside'),
+                      onOpen: (at) => {
+                        if (at.kind === 'terminal') openTerminal(at.session, 'beside', at.card)
+                      },
                       onClose: () => {
                         closeSplit()
                         focusDone()
