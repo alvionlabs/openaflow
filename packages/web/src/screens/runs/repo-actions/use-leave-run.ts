@@ -13,7 +13,8 @@ export type LeaveRuns = {
 
 /**
  * Moves each finished run whose page isn't open to the Archive. A run has one try at a time. One that still shows 30 s
- * after the answer, whatever that was, gets another. A server that saves no runs ends the tries.
+ * after the answer, whatever that was, gets another. `no run store` does too: a store that is locked
+ * for a moment gives that answer.
  */
 export function createLeaveRuns(post: (body: ArchiveBody) => Promise<ArchiveReply> = postArchive): LeaveRuns {
   const tried = new Set<string>()
@@ -26,8 +27,7 @@ export function createLeaveRuns(post: (body: ArchiveBody) => Promise<ArchiveRepl
       for (const { repoId, id } of left) {
         if (tried.has(id)) continue
         tried.add(id)
-        void post({ repoId, id, by: 'leave' }).then((reply) => {
-          if (!reply.ok && reply.message === 'no run store') stopped = true
+        void post({ repoId, id, by: 'leave' }).then(() => {
           if (stopped) return
           const timer = setTimeout(() => {
             timers.delete(timer)
