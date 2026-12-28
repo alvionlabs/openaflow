@@ -11,7 +11,7 @@ import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from '.
 import { isRunStopped, runTurn } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
 import { agentState, IDLE_GAP_MS } from './transcript.ts'
-import { appSessionsOf, canStay } from './unclaimed-runs.ts'
+import { appSessionsOf, canStay } from './found-runs.ts'
 
 /** One reading of the plan or the one-off run. The cards of the run page are made from these (run-cards.ts). */
 export type Step = {

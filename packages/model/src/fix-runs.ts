@@ -12,7 +12,7 @@ import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
 import type { StepState } from './steps.ts'
 import { agentState } from './transcript.ts'
-import { appSessionsOf, canStay } from './unclaimed-runs.ts'
+import { appSessionsOf, canStay } from './found-runs.ts'
 
 /** How far back the Other activity strip looks, and how many agents it shows at most. */
 export const OTHER_WINDOW_MS = 2 * 60 * 60 * 1000
