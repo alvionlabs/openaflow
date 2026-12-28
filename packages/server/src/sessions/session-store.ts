@@ -62,7 +62,7 @@ export type SessionStore = {
   exited(marker: string, exitCode: number): Promise<void>
   /** `lost`: each named `starting` or `live` record is `stopped · terminals restarted`. */
   lost(ids: readonly string[]): Promise<void>
-  /** Dismiss: removes the record. `false` when there was none. */
+  /** Removes the record of a session that another one resumed. `false` when there was none. */
   remove(marker: string): Promise<boolean>
   /** Applies a reconcile's states to the records it names. Internal to `reconcileSessions`. */
   settle(changes: ReadonlyMap<string, Partial<StoredSession>>): Promise<void>
@@ -72,7 +72,7 @@ export type SessionStore = {
   onChange(fn: () => void): () => void
 }
 
-/** A run marker or session id: a lowercase UUID v4. The marker names the hook file Dismiss deletes. */
+/** A run marker or session id: a lowercase UUID v4. The marker names the hook file that Resume deletes. */
 export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const STATES = new Set<unknown>(['starting', 'live', 'ended', 'stopped'] satisfies StoredSessionState[])
 const REASONS = new Set<unknown>(['terminals restarted', 'app closed'] satisfies StopReason[])

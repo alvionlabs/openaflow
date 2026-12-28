@@ -120,15 +120,15 @@ describe('action log', () => {
     ])
   })
 
-  test('forget-run lines', async () => {
-    const forget = (result: string): Record<string, unknown> => ({ action: 'forget-run', repoId: 'id-r', repo: 'r', target: 'fix-scroll · port base 3100', result })
-    const file = join(root, 'forget.jsonl')
-    const lines = [{ at: 1, ...forget('removed') }, { at: 2, ...forget('merged') }, { at: 3, ...forget('forgotten') }, { at: 4, ...forget('failed'), message: 'EPERM' }]
-    await writeFile(file, lines.map((e) => JSON.stringify(e)).join('\n'))
-    expect(createActionLog({ file, now: () => 5 }).recent()).toEqual([
-      { at: 4, action: 'forget-run', repoId: 'id-r', repo: 'r', target: 'fix-scroll · port base 3100', result: 'failed', message: 'EPERM' },
-      { at: 1, action: 'forget-run', repoId: 'id-r', repo: 'r', target: 'fix-scroll · port base 3100', result: 'removed' },
-    ])
+  // The app writes neither any more, and the logs of the versions before have both.
+  test('old entries', async () => {
+    const line = (action: string, target: string, result: string, message?: string) => ({ action, repoId: 'id-r', repo: 'r', target, result, ...(message ? { message } : {}) })
+    const forget = (result: string, message?: string) => line('forget-run', 'fix-scroll · port base 3100', result, message)
+    const dismiss = (result: string, message?: string) => line('dismiss-session', '/pod:plan · 1a2b3c4d', result, message)
+    const good = [forget('removed'), forget('failed', 'EPERM'), dismiss('dismissed'), dismiss('dismissed', "Couldn't delete its hook file.")]
+    const file = join(root, 'old.jsonl')
+    await writeFile(file, [...good, forget('merged'), dismiss('started')].map((e) => JSON.stringify({ at: 1, ...e })).join('\n'))
+    expect(createActionLog({ file, now: () => 5 }).recent()).toEqual(good.toReversed().map((e) => ({ at: 1, ...e })))
   })
 
   test('archive-run and restore-run lines', async () => {
@@ -144,20 +144,17 @@ describe('action log', () => {
     const log = createActionLog({ file, now: () => 7 })
     const started: NewActionEntry = { action: 'new-session', repoId: 'id-r', repo: 'r', target: '/pod:plan · 1a2b3c4d', result: 'started' }
     const failed: NewActionEntry = { action: 'new-session', repoId: 'id-r', repo: 'r', target: 'plain · 5e6f7a8b', result: 'failed', message: 'terminals unavailable' }
-    const dismissed: NewActionEntry = { action: 'dismiss-session', repoId: 'id-r', repo: 'r', target: '/pod:plan · 1a2b3c4d', result: 'dismissed' }
     const resumed: NewActionEntry = { action: 'resume-session', repoId: 'id-r', repo: 'r', target: '/pod:plan · 9c8d7e6f', result: 'started' }
     const resumeFailed: NewActionEntry = { action: 'resume-session', repoId: 'id-r', repo: 'r', target: 'plain · 0a1b2c3d', result: 'failed', message: 'no answer' }
-    for (const e of [started, failed, dismissed, resumed, resumeFailed]) expect(await log.append(e)).toBe(true)
+    for (const e of [started, failed, resumed, resumeFailed]) expect(await log.append(e)).toBe(true)
     const bad = [
       { at: 8, action: 'new-session', repoId: 'id-r', repo: 'r', target: 'x', result: 'dismissed' },
-      { at: 9, action: 'dismiss-session', repoId: 'id-r', repo: 'r', target: 'x', result: 'started' },
       { at: 9, action: 'resume-session', repoId: 'id-r', repo: 'r', target: 'x', result: 'dismissed' },
     ]
     await writeFile(file, (await readFile(file, 'utf8')) + bad.map((e) => JSON.stringify(e)).join('\n') + '\n')
     expect(createActionLog({ file, now: () => 10 }).recent()).toEqual([
       { at: 7, ...resumeFailed },
       { at: 7, ...resumed },
-      { at: 7, ...dismissed },
       { at: 7, ...failed },
       { at: 7, ...started },
     ])

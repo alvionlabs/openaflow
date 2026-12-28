@@ -28,7 +28,6 @@ import { openWithFallback, wantedPort } from './http/listen.ts'
 import { blocksSideload, managedSettingsPath } from './settings/managed-settings.ts'
 import { createRemoveRepoRoutes } from './http/routes/remove-repo-routes.ts'
 import { createRenameRunRoutes } from './http/routes/rename-run-routes.ts'
-import { createForgetRunRoutes } from './http/routes/forget-run-routes.ts'
 import { addRepo, removeRepo } from './repos/repos-config.ts'
 import { createResumeRoutes } from './http/routes/resume-routes.ts'
 import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
@@ -273,17 +272,6 @@ export async function startServer(
         .route(
           '/',
           createSetupRoutes({ board: () => watcher.board(), configFile, rebuild: () => watcher.rebuild(), log, workflows, platform }),
-        )
-        .route(
-          '/',
-          createForgetRunRoutes({
-            board: () => watcher.board(),
-            portsDir: settings.portsDir,
-            platform,
-            now: Date.now,
-            rebuild: () => watcher.rebuild(),
-            log,
-          }),
         ),
     })
 

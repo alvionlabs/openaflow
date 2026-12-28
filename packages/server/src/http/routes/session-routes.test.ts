@@ -478,64 +478,18 @@ describe('saved runs', () => {
   })
 })
 
-describe('dismiss-session', () => {
-  test('dismiss', async () => {
-    const M1 = marker(1)
-    const M2 = marker(2)
-    const s = await setup({ seed: [rec(M1, repoA, 'ended', { exitCode: 0 }), rec(M2, repoA, 'live', { pid: 9 }), rec(marker(3), repoB, 'stopped', { stopReason: 'app closed' })] })
-    const A = s.idOf(repoA)
-    await mkdir(join(cfg, 'hooks'))
-    await writeFile(join(cfg, 'hooks', `${M1}.jsonl`), '{}\n')
-    await writeFile(join(cfg, 'hooks', `${M2}.jsonl`), '{}\n')
-    await mkdir(join(cfg, 'screens'))
-    await writeFile(screenOf(M1), 'old screen')
-    await writeFile(screenOf(M2), 'live screen')
-    // Shape first.
-    for (const body of ['x', {}, { repoId: A }, { repoId: A, marker: 3 }]) expect(await s.post('dismiss-session', body)).toEqual({ status: 400, body: { error: 'bad request' } })
-    // Another repo's session, or one the store never had, is no session here.
-    expect(await s.post('dismiss-session', { repoId: s.idOf(repoB), marker: M1 })).toEqual({ status: 404, body: { error: 'no session' } })
-    expect(await s.post('dismiss-session', { repoId: 'nope', marker: M1 })).toEqual({ status: 404, body: { error: 'no session' } })
-    expect(await s.post('dismiss-session', { repoId: A, marker: '../config' })).toEqual({ status: 404, body: { error: 'no session' } })
-    // A live one is refused, and keeps its hook file.
-    expect(await s.post('dismiss-session', { repoId: A, marker: M2 })).toEqual({ status: 409, body: { error: 'session is live' } })
-    expect(existsSync(join(cfg, 'hooks', `${M2}.jsonl`))).toBe(true)
-    expect(existsSync(screenOf(M2))).toBe(true)
-    expect(s.sent).toEqual([])
-
-    expect(await s.post('dismiss-session', { repoId: A, marker: M1 })).toEqual({ status: 200, body: { outcome: 'dismissed', logged: true } })
-    expect(s.store.list().map((r) => r.marker)).toEqual([M2, marker(3)])
-    expect(existsSync(join(cfg, 'hooks', `${M1}.jsonl`))).toBe(false)
-    expect(existsSync(screenOf(M1))).toBe(false)
-    expect(s.sent).toEqual([{ type: TERMINAL_MESSAGE, op: 'dispose', id: M1 }])
-    expect(s.logged).toEqual([{ action: 'dismiss-session', repoId: A, repo: 'a', target: '/pod:plan · 99999991', result: 'dismissed' }])
-    expect(s.events.slice(-2)).toEqual(['log', 'rebuild'])
-    expect(s.board().repos.find((r) => r.id === A)!.hosted!.map((h) => h.marker)).toEqual([M2])
-    // A repeat: no session.
-    expect(await s.post('dismiss-session', { repoId: A, marker: M1 })).toEqual({ status: 404, body: { error: 'no session' } })
-    // A missing hook file and a missing screen file are fine: no message.
-    expect(await s.post('dismiss-session', { repoId: s.idOf(repoB), marker: marker(3) })).toMatchObject({ status: 200 })
-    expect(s.logged.at(-1)).not.toHaveProperty('message')
-    await s.settle()
-    expect(JSON.parse(await readFile(join(cfg, 'sessions.json'), 'utf8')).sessions.map((r: StoredSession) => r.marker)).toEqual([M2])
-
-    // No terminal host: 409, and nothing changes.
-    const off = await setup({ terminals: false })
-    expect(await off.post('dismiss-session', { repoId: off.idOf(repoA), marker: M2 })).toEqual({ status: 409, body: { error: 'no terminal host' } })
-  })
-})
-
 test('guarded', async () => {
   const s = await setup()
   const noToken: Record<string, string> = { ...HEADERS }
   delete noToken['x-openaflow-token']
-  for (const route of ['new-session', 'dismiss-session', 'resume-session']) {
+  for (const route of ['new-session', 'resume-session']) {
     expect(await s.post(route, { repoId: s.idOf(repoA), skill: 'plan', text: '', marker: marker(1) }, noToken)).toEqual({ status: 403, body: { error: 'bad token' } })
     expect(await s.post(route, { repoId: s.idOf(repoA), skill: 'plan', text: '', marker: marker(1) }, { ...HEADERS, 'x-openaflow-token': 'wrong' })).toEqual({ status: 403, body: { error: 'bad token' } })
   }
   expect(s.sent).toEqual([])
   expect(existsSync(join(cfg, 'sessions.json'))).toBe(false)
   // The same requests with the token reach the routes.
-  expect((await s.post('dismiss-session', { repoId: s.idOf(repoA), marker: marker(1) })).body).toEqual({ error: 'no session' })
+  expect((await s.post('resume-session', { repoId: s.idOf(repoA), marker: marker(1) })).body).toEqual({ error: 'no session' })
   expect((await s.post('new-session', { repoId: s.idOf(repoA), skill: 'plan', text: '' })).status).toBe(200)
   await s.settle()
 })
