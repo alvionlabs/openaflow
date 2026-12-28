@@ -27,7 +27,7 @@ export const WORDS: Record<CardState, string> = {
 
 /**
  * The border of the flow box for each state: none while the run runs or is idle, so a colored border always means
- * something. `finished`: nothing gives it yet. A run that the app can't show asks something of you, as its sign does.
+ * something. A run that the app can't show asks something of you, as its sign does.
  */
 const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
   blocked: 'blocked',
@@ -38,7 +38,7 @@ const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
   running: undefined,
   idle: undefined,
 }
-export const flowTone = (state: RunState | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
+export const flowTone = (state: RunState | 'finished' | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
 
 // The ids of what isn't a card on the canvas.
 export const stackId = (slot: string): string => `stack ${slot}`

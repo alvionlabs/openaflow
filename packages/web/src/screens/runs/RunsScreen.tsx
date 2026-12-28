@@ -55,7 +55,7 @@ import { guardHeldKeys } from './terminal/held-keys.ts'
 import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, runChip } from './runs-view.ts'
+import { banners, connectionStatus, runChip, runStatus } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -150,7 +150,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const status = ownSession
     ? runChip(sessionState(ownSession, now))
     : selected && (!isRepoRow(selected) || selected.state !== 'idle')
-      ? runChip(selected.state, selected.unsupported)
+      ? runChip(runStatus(selected), selected.unsupported)
       : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
@@ -457,7 +457,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   flow={flow}
                   canvas={canvas}
                   status={status}
-                  tone={flowTone(selected.state)}
+                  tone={flowTone(runStatus(selected))}
                   split={{
                     open: side.shown !== undefined || split !== undefined,
                     hasTerminal: bridge !== undefined,
