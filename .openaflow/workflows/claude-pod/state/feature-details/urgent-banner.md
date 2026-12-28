@@ -81,7 +81,7 @@ flowchart TD
 - Screen 1 keeps one primary button, on the Next step card. "Open run" is a small ghost link, not primary.
 - The slot (`RunsScreen.tsx`) needs `min-w-0`. It is a grid item of `main`; without it a long title widens the column and the page scrolls sideways.
 - The slot must have no padding, margin, border, gap or min-height, so an empty slot takes no space.
-- The layers use a negative `z-index`, so the box around the banner holds the stacking context (`isolate`, in `UrgentBanner.tsx`). The banner (`data-slot="urgent"`) must never become a stacking context (no `isolation`, `transform`, `opacity`, `filter` or `z-index`): its own layers would then paint over its fill.
+- The layers come from the shared `StackLayers` (`src/components`), which the run flow's stack uses too. They sit before the banner in the page, so the banner must stay `relative` to paint over them.
 - The layers sit inside the banner, not in a wrapper: they copy its fill, border, and radius with `inherit`. Don't give them their own colours.
 - A status with no tint (`s-run`, `s-idle`) still needs its entry in each `tone` map of `UrgentBanner.tsx`. The pill then mixes from `--muted-foreground`.
 - Change a width switch only after you measure again with the worst case: `Needs you`, `+99 more` and a long title and run name.
@@ -105,3 +105,4 @@ flowchart TD
 - 2026-12-21 · shadcn-layouts (sprint layouts-run-screen) · changed: the banner is Tailwind classes, and `urgent-banner.css` is gone. The width switches are 576 px with no count (was 520), 672 px with a count (was 620), and 768 px for the repo name with a count (was 760). · [report](../reports/shadcn-layouts.html)
 - 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · the old color names and the layer `old` are gone. The banner looks and works the same. · [report](../reports/shadcn-layouts.html)
 - 2026-12-26 · task sidebar-new-session · changed: a `BLOCKED` for the whole repo raises a banner also when the repo has runs, once, and opens the repo's own page. Before, it raised one only from a repo with no run.
+- 2026-12-28 · real-runs · changed: the layers come from the shared `StackLayers`, with the same look (PR #324).

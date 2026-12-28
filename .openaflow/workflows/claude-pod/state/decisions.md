@@ -1157,3 +1157,4 @@ Consequences: the Next step card sits 100 px lower.
 Context: the stack showed the edges of two cards straight under it. The urgent banner has a stack too, which steps down and to the right.
 Decision: the stack of the run flow looks like the banner's: one card behind it for two engineers, and two from three on, 6 px each. Everything that you can press shows the pointer, by one rule in the base layer.
 Consequences: the top card of a stack is up to 12 px narrower than the cards below it. The approved draft shows the older stack.
+Shared part: the banner and the run flow both use `StackLayers` (human, PR #324). shadcn has no such part. Not chosen: pseudo-elements (long class names in Tailwind) and layered shadows (two that must match for each card with a border).
