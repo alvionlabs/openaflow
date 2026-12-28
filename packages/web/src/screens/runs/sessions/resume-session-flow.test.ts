@@ -208,7 +208,7 @@ describe('resume flow', () => {
   it('draws the wrapper error under the bar with Open settings', () => {
     const bar = stopBar({ ...ENDED_SESSION, resume: 'ok' }, 0, true)
     const html = renderToStaticMarkup(
-      createElement(StopBarPanel, { bar, error: "The session didn't resume", wrapper: { line: 'Your stop command failed:', code: 'exit 2: no' }, onResume: () => {}, onDismiss: () => {}, onOpenSettings: () => {} }),
+      createElement(StopBarPanel, { bar, work: { name: 'Add a clock', about: 'Task' }, error: "The session didn't resume", wrapper: { line: 'Your stop command failed:', code: 'exit 2: no' }, onResume: () => {}, onArchive: () => {}, onOpenSettings: () => {} }),
     )
     expect(html).toContain('Your stop command failed:')
     expect(elementsIn(html, 'code').map((c) => c.text)).toEqual(['exit 2: no'])

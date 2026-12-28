@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from 'playwright-core'
@@ -35,14 +35,14 @@ function fakeClaude(dir: string): string {
 }
 
 /**
- * The app's PATH, with a `gh` that is logged in and answers nothing. The machine's own asks GitHub, and its notice comes over
+ * The app's PATH, with a `gh` that is logged in and answers nothing, or the PRs of `prs.json` once a test writes it there. The machine's own asks GitHub, and its notice comes over
  * the page whenever that answers, also in the middle of a measured move. Windows takes only a `gh.exe`, so it keeps its own.
  */
 function fakeGh(dir: string): Record<string, string> {
   if (WIN) return {}
   const bin = join(dir, 'gh-bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'gh'), '#!/bin/sh\n')
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n[ "$1 $2" = "pr list" ] && [ -f "${bin}/prs.json" ] && cat "${bin}/prs.json"\nexit 0\n`)
   chmodSync(join(bin, 'gh'), 0o755)
   return { PATH: `${bin}:${process.env.PATH ?? ''}` }
 }
@@ -718,7 +718,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
   )
 
   test(
-    'ended and dismissed',
+    'ended and archived',
     async () => {
       const { page } = h
       // The session's transcript, as real `claude` leaves one: so the stop bar never reads Can't resume.
@@ -731,31 +731,27 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('the stop bar', () => bar.isVisible(), h)
       expect(await bar.locator('[data-slot="status"]').innerText()).toBe('Ended · Claude exited')
       expect(await bar.locator('[data-slot="status"][data-tone="s-idle"]').count()).toBe(1)
-      expect(await bar.innerText()).toMatch(/The terminal ended at \d\d:\d\d\./)
-      // Before the server checks Resume (session-life S3), Dismiss only; after it, Resume then Dismiss. Never Can't resume.
+      expect(await bar.innerText()).toMatch(/stopped at \d\d:\d\d\./)
       // Wait out a Board rebuild, so a late resume check would show.
       await sleep(1_500)
       expect(await bar.locator('[data-slot="status"]').innerText()).toBe('Ended · Claude exited')
       expect(await page.locator('[data-slot="terminal-panel"]').innerText()).not.toContain("Can't resume")
-      expect([['Dismiss'], ['Resume', 'Dismiss']]).toContainEqual(await bar.getByRole('button').allInnerTexts())
+      expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Resume', 'Archive'])
 
-      // Under 512 px the stop bar's buttons wrap under its text. The faded screen is 40% of the window's height in
-      // every column.
-      const under = () =>
-        bar.evaluate((el) => el.querySelector('button')!.getBoundingClientRect().top >= el.querySelector('p')!.getBoundingClientRect().bottom)
+      // Nothing runs over in a narrow column. The faded screen is 40% of the window's height in every column.
       try {
-        for (const [width, stacked] of [[383, true], [511, true], [512, false]] as const) {
+        for (const width of [343, 512]) {
           await column(page, width)
-          await until(`the stop bar in a ${width} px column`, async () => (await under()) === stacked, h)
+          await until(`the stop bar in a ${width} px column`, async () => bar.evaluate((el, w) => el.getBoundingClientRect().width <= w && el.scrollWidth <= el.clientWidth, width), h)
           expect(Math.abs((await heightOf(page, '[data-slot="term"]')) - (await page.evaluate(() => window.innerHeight)) * 0.4), `the faded box at ${width} px`).toBeLessThan(1)
         }
       } finally {
         await column(page, undefined)
       }
 
-      // With Resume (after session-life S3): the same Claude session starts again in a new terminal, the bar leaves,
-      // and focus goes into the new terminal. Then it ends again, for Dismiss below.
-      if ((await bar.getByRole('button', { name: 'Resume' }).count()) === 1) {
+      // Resume: the same Claude session starts again in a new terminal, the bar leaves, and focus goes into the new
+      // terminal. Then it ends again, for Archive below.
+      {
         expect(await holdEnter(h, bar.getByRole('button', { name: 'Resume' }))).toEqual([])
         await until('the resumed fake in xterm', async () => (await screen(page)).includes('"--resume"'), h)
         await until('the stop bar gone', async () => (await page.locator('[data-slot="stop-bar"]').count()) === 0, h)
@@ -773,7 +769,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('the faded last screen', async () => /got:(again|resumed)/.test(await screen(page)), h)
       expect(await page.locator('[data-slot="term"][data-faded]').isVisible()).toBe(true)
 
-      await bar.getByRole('button', { name: 'Dismiss' }).click()
+      const name = await page.locator('main h1').innerText()
+      expect(await bar.innerText()).toContain(name)
+      await bar.getByRole('button', { name: 'Archive' }).click()
+      await until('the message with the run', async () => (await page.locator('[data-slot="archive-message"]').innerText()).includes(name), h)
       await until('the Terminal tab gone', async () => (await terminalTab(page).count()) === 0, h)
       expect(await page.locator('[data-slot="stop-bar"]').count()).toBe(0)
       // Focus goes to the run title, not to the page body.
@@ -1098,5 +1097,75 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       }
     },
     RUN_MS,
+  )
+
+  test.runIf(!WIN)(
+    'text that is not sent',
+    async () => {
+      const { page } = h
+      const half = join(dir, 'half-app')
+      cpSync(repo, half, { recursive: true })
+      const branch = join(half, '.git', 'refs', 'heads', 'task-half')
+      mkdirSync(join(half, '.git', 'refs', 'heads'), { recursive: true })
+      writeFileSync(branch, `${'a'.repeat(40)}\n`)
+      expect((await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: half }) })).status).toBe(201)
+      await page.getByRole('link', { name: 'New session in half-app' }).click()
+      await sessionForm(page).getByRole('radio', { name: 'Task' }).click()
+      await sessionForm(page).getByRole('textbox').fill('fix the half')
+      await sessionForm(page).getByRole('button', { name: 'Start' }).click()
+      await until('focus in the terminal after the start', () => inTerminal(page), h)
+      const row = async () => (await getBoard(h)).repos.find((r) => r.name === 'half-app')!
+      await until('the session with its first hook line', async () => (await row()).hosted?.[0]?.hooked === true, h)
+      const { marker, liveSession } = (await row()).hosted![0]!
+
+      // Its engineer built task-half, and the turn ended with nothing at work.
+      const agents = join(h.dir, 'claude', 'projects', projectDirName((await row()).path), liveSession, 'subagents')
+      mkdirSync(agents, { recursive: true })
+      const line = (type: string, message: object) => `${JSON.stringify({ type, cwd: half, timestamp: new Date().toISOString(), message })}\n`
+      writeFileSync(join(agents, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'pod:engineer' }))
+      const handBack = { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'SubagentHandback', input: { message: 'done' } }], stop_reason: 'end_turn' }
+      writeFileSync(join(agents, 'agent-e1.jsonl'), line('user', { role: 'user', content: '- **branch name:** task-half' }) + line('assistant', handBack))
+      const hook = (event: string, more: object) =>
+        appendFileSync(join(h.dir, 'cfg', 'hooks', `${marker}.jsonl`), `${JSON.stringify({ v: 1, at: Date.now(), payload: { hook_event_name: event, session_id: liveSession, ...more } })}\n`)
+      hook('UserPromptSubmit', { prompt: 'x' })
+      hook('Stop', { background_tasks: [], session_crons: [] })
+      await until('the run of task-half', async () => (await row()).saved?.[0]?.ref === 'task-half', h)
+      const { id } = (await row()).saved![0]!
+
+      // Half-typed text: Archive by hand asks, and Cancel leaves all as it was.
+      await page.keyboard.type('half typed')
+      await until('the text on the screen', async () => (await screen(page)).includes('half typed'), h)
+      const dialog = page.getByRole('dialog', { name: 'Archive fix the half?' })
+      await until('the dialog about the text', async () => {
+        if ((await dialog.count()) === 0) {
+          await page.locator('#run-menu-trigger').click()
+          await page.getByRole('menuitem', { name: 'Archive this run' }).click()
+          await dialog.waitFor({ timeout: 10_000 })
+        }
+        // Claude's own turn can still count as work for a moment.
+        if ((await dialog.innerText()).includes("text that you didn't send")) return true
+        await page.keyboard.press('Escape')
+        return false
+      }, h, 90_000)
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await dialog.waitFor({ state: 'detached' })
+      expect([(await row()).saved?.map((r) => r.id), (await row()).hosted?.[0]?.state]).toEqual([[id], 'live'])
+
+      // Its PR merges and pod cleans up: the page stays until the user leaves, and the session stays open after it.
+      const at = new Date().toISOString()
+      writeFileSync(join(dir, 'gh-bin', 'prs.json'), JSON.stringify([{ number: 7, state: 'MERGED', url: 'https://github.com/o/r/pull/7', headRefName: 'task-half', mergedAt: at, createdAt: at }]))
+      rmSync(branch)
+      await until('the Finished card', () => page.getByRole('heading', { name: 'Finished' }).isVisible(), h, 120_000)
+      await page.getByRole('link', { name: 'New session in half-app' }).click()
+      await until('the run in the Archive', async () => (await getBoard(h)).archive?.some((r) => r.id === id && r.by === 'finish') === true, h)
+      expect(await page.locator('[data-slot="archive-message"]').innerText()).toBe('')
+      await page.evaluate((hash) => void (location.hash = hash), `#/${(await row()).id}`)
+      await terminalTab(page).waitFor({ timeout: 15_000 })
+      if ((await terminalTab(page).getAttribute('aria-selected')) !== 'true') await terminalTab(page).click()
+      await toTerminal(page)
+      await until('the open session on the page of its repo', async () => (await screen(page)).includes('half typed'), h)
+      expect((await row()).hosted?.map((s) => [s.marker, s.state])).toEqual([[marker, 'live']])
+    },
+    2 * RUN_MS,
   )
 })

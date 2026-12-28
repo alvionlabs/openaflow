@@ -34,7 +34,7 @@ export type AskedSession = {
  * session that the page showed. A started New session names none, and opens the new one beside the flow.
  *
  * Beside the flow, the session stays until it is gone: another one that starts, asks, or ends never takes its place. A
- * resumed session goes on with it. When it is dismissed, the terminal beside the flow closes.
+ * resumed session goes on with it. When it is gone, the terminal beside the flow closes.
  */
 export function useAskedSession(runKey: string, selected: RunSummary | undefined, pick: (asked: string | undefined) => HostedSession | undefined): AskedSession {
   const runId = selected?.id

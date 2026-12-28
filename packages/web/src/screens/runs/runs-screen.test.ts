@@ -392,18 +392,15 @@ describe('Open terminal opens the session that the card talks about', () => {
     await shows(OLD)
   })
 
-  it('the tab acts on the session it shows, and moves on once that one is dismissed', async () => {
+  it('the tab acts on the session it shows, and moves on once that one is gone', async () => {
     const repo = cases[2]![2]
-    for (const [name, path] of [['Resume', 'resume-session'], ['Dismiss', 'dismiss-session']] as const) {
-      const { dom, posts, press, shows } = openRun(repo)
-      await press('Open terminal')
-      await shows(OLD)
-      await press(name)
-      expect(posts).toEqual([{ path: `/api/actions/${path}`, body: { repoId: 'chess', marker: OLD } }])
-      dom.rerender(screenOf(propsOf([{ ...repo, hosted: repo.hosted!.filter((s) => s.marker !== OLD) }])))
-      await shows(NEWER)
-      dom.unmount()
-    }
+    const { dom, posts, press, shows } = openRun(repo)
+    await press('Open terminal')
+    await shows(OLD)
+    await press('Resume')
+    expect(posts).toEqual([{ path: '/api/actions/resume-session', body: { repoId: 'chess', marker: OLD } }])
+    dom.rerender(screenOf(propsOf([{ ...repo, hosted: repo.hosted!.filter((s) => s.marker !== OLD) }])))
+    await shows(NEWER)
   })
 
   it('a new session on the same row takes the place of the one that shows', async () => {
@@ -631,7 +628,7 @@ describe('the terminal beside the flow', () => {
     expect([place(dom), focused()]).toEqual(['none', dom.getByRole('heading', { level: 1 })])
   })
 
-  it('goes on with the resumed session, and closes with a dismissed one, also beside a newer one', async () => {
+  it('goes on with the resumed session, and closes with one that is gone, also beside a newer one', async () => {
     desktopApp(1000)
     const ended = session('s1', { state: 'ended', endedAt: NOW, resume: 'ok', turn: { state: 'ended', why: 'error', at } })
     const newer = session('s2', { startedAt: NOW - 100 })
@@ -639,7 +636,7 @@ describe('the terminal beside the flow', () => {
       const dom = renderDom(pageOf([ended], PLAN))
       pressCard(dom)
       await dom.waitFor(() => expect(attached.at(-1)).toBe('s1'))
-      expect(within(split(dom)!).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Resume', 'Dismiss'])
+      expect(within(split(dom)!).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Resume', 'Archive'])
       return dom
     }
     const resumed = await show()
@@ -647,12 +644,12 @@ describe('the terminal beside the flow', () => {
     await resumed.waitFor(() => expect(attached.at(-1)).toBe('s3'))
     expect(place(resumed)).toBe('beside')
     resumed.unmount()
-    const dismissed = await show()
-    dismissed.rerender(pageOf([newer], PLAN))
-    expect(place(dismissed)).toBe('none')
+    const left = await show()
+    left.rerender(pageOf([newer], PLAN))
+    expect(place(left)).toBe('none')
     // For good: it doesn't come back with the next Board.
-    dismissed.rerender(pageOf([newer], PLAN, { now: NOW + 1000 }))
-    expect(place(dismissed)).toBe('none')
+    left.rerender(pageOf([newer], PLAN, { now: NOW + 1000 }))
+    expect(place(left)).toBe('none')
   })
 
   it('a start opens it at once, though no card needs you, and a page with no flow has the tab', async () => {
@@ -961,25 +958,6 @@ describe('the page stays when the run gets its plan', () => {
     expect(canvas.style.height).toBe(height)
     expect(dom.container.querySelector('[data-slot="term"]')).toBe(terminal)
     expect(dom.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')).toBe('true')
-    dom.unmount()
-  })
-
-  it('Dismiss gives the focus to the title of its repo page, where the run with no plan left with its session', async () => {
-    let answer: (reply: { status: number; body: string }) => void = () => {}
-    ;(window as { openaflow?: unknown }).openaflow = { connectTerminals: () => new Promise(() => {}), events: () => () => {}, request: () => new Promise((resolve) => (answer = resolve)) }
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-    const page = (hosted: HostedSession[], pick: (r: RunSummary) => boolean) => {
-      const props = at({ hosted, saved: [saved] })
-      const runs = listRows(props.board!, NOW)
-      return screenOf({ ...props, runs, storage: storage('terminal'), selected: runs.find(pick)! })
-    }
-    const dom = renderDom(page([{ ...live('s1', NOW - 9000), state: 'ended', endedAt: NOW }], (r) => r.id === id))
-    await dom.user.click(dom.getByRole('button', { name: 'Dismiss' }))
-    // The Board comes before the answer.
-    dom.rerender(page([], (r) => r.plan === undefined && r.id === undefined))
-    expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('chess-web')
-    await act(async () => answer({ status: 200, body: '{"outcome":"dismissed","logged":true}' }))
-    expect(focused()).toBe(dom.getByRole('heading', { level: 1 }))
     dom.unmount()
   })
 })
@@ -1716,46 +1694,34 @@ describe('focus after a confirm', () => {
     expect(focused()).toBe(headerMore(dom))
   })
 
-  it("gives focus back to the header's ⋯ after its own two confirms", async () => {
-    // A leftover one-off run: the only kind of run that Forget takes.
-    const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'task-scroll' }
-    const repo = chess([], { claims: [claim] })
-    const run = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'task-scroll')!
-    const dom = renderDom(screenOf(propsOf([repo], { selected: run })))
-    for (const [item, dialog] of [['Remove repo', /Remove chess-web/], ['Forget this run', /Forget/]] as const) {
-      await confirmFrom(dom, headerMore(dom), item, dialog)
-      await dom.user.keyboard('{Enter}')
-      await gone(dom)
-      await settled()
-      expect(focused(), item).toBe(headerMore(dom))
-    }
+  it("gives focus back to the header's ⋯ after its own confirm", async () => {
+    const dom = renderDom(screenOf(propsOf([chess([onlyQueue()])])))
+    await confirmFrom(dom, headerMore(dom), 'Remove repo', /Remove chess-web/)
+    await dom.user.keyboard('{Enter}')
+    await gone(dom)
+    await settled()
+    expect(focused()).toBe(headerMore(dom))
   })
 
   // What the screen does around a confirmed removal: where the page falls back to while it runs, and where it goes.
-  const claim: Claim = { portBase: 3100, repoPath: '/c', plan: 'task-scroll' }
-  const removals = [
-    { item: 'Remove repo', button: 'Remove', request: '/api/actions/remove-repo', run: PLAN },
-    { item: 'Forget this run', button: 'Forget', request: '/api/actions/forget-run', run: 'task-scroll' },
-  ]
-  /** The screen on one run of two repos, with the confirm of `item` open from the header's ⋯. */
-  async function confirming({ item, run }: (typeof removals)[number], over: Partial<ScreenProps> = {}) {
-    const props = propsOf([chess([onlyQueue()], { claims: [claim] }), other()], { planFallback: vi.fn(), navigate: vi.fn() })
-    const shown = { ...props, selected: props.runs.find((r) => r.repoId === 'chess' && r.plan === run)! }
+  /** The screen on one run of two repos, with the confirm of Remove repo open from the header's ⋯. */
+  async function confirming(over: Partial<ScreenProps> = {}) {
+    const shown = propsOf([chess([onlyQueue()]), other()], { planFallback: vi.fn(), navigate: vi.fn() })
     const dom = renderDom(screenOf(shown))
-    await confirmFrom(dom, headerMore(dom), item, /^(Remove|Forget) /)
+    await confirmFrom(dom, headerMore(dom), 'Remove repo', /^Remove /)
     dom.rerender(screenOf({ ...shown, ...over }))
-    return { dom, shown: { ...shown, ...over }, next: props.runs.find((r) => r.repoId === 'other')! }
+    return { dom, shown: { ...shown, ...over }, next: shown.runs.find((r) => r.repoId === 'other')! }
   }
 
-  it.each(removals)('$item: the page has a fallback while it runs, then goes to the next run', async (removal) => {
+  it('Remove repo: the page has a fallback while it runs, then goes to the next run', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const sent = server()
-    const { dom, shown } = await confirming(removal)
+    const { dom, shown } = await confirming()
     const { planFallback, navigate } = shown
-    const press = () => dom.user.click(within(dom.getByRole('dialog')).getByRole('button', { name: removal.button }))
+    const press = () => dom.user.click(within(dom.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     // Refused: no fallback stays, and the page doesn't move.
     await press()
-    expect(sent.map((s) => s.path)).toEqual([removal.request])
+    expect(sent.map((s) => s.path)).toEqual(['/api/actions/remove-repo'])
     const planned = vi.mocked(planFallback!).mock.lastCall![0]
     expect(shown.runs.map((r) => hashFor(r))).toContain(planned)
     expect(planned).not.toBe(hashFor(shown.selected!))
@@ -1772,16 +1738,16 @@ describe('focus after a confirm', () => {
     expect(planFallback).toHaveBeenLastCalledWith(undefined)
   })
 
-  it.each(removals)('$item: another run showing closes the confirm, and the settings page stays put after it', async (removal) => {
+  it('Remove repo: another run showing closes the confirm, and the settings page stays put after it', async () => {
     const sent = server()
-    const { dom, shown, next } = await confirming(removal)
+    const { dom, shown, next } = await confirming()
     dom.rerender(screenOf({ ...shown, selected: next }))
     await gone(dom)
     expect(sent).toEqual([])
     dom.unmount()
 
-    const settings = await confirming(removal, { settings: { back: '' } })
-    await settings.dom.user.click(within(settings.dom.getByRole('dialog')).getByRole('button', { name: removal.button }))
+    const settings = await confirming({ settings: { back: '' } })
+    await settings.dom.user.click(within(settings.dom.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     sent[0]!.answer(200, { outcome: 'removed' })
     await gone(settings.dom)
     expect(settings.shown.navigate).not.toHaveBeenCalled()

@@ -275,7 +275,7 @@ describe('settings route', () => {
     expect(nextBack(undefined, run, '#/e--projects-b')).toBeUndefined()
   })
 
-  it('a remove or forget from the sidebar never moves the page off #settings', () => {
+  it('a remove or an archive never moves the page off #settings', () => {
     expect(moveAfterRemoval('#/e--projects-b', false)).toBe('#/e--projects-b')
     expect(moveAfterRemoval(undefined, false)).toBeUndefined()
     expect(moveAfterRemoval('#/e--projects-b', true)).toBeUndefined()

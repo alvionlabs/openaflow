@@ -139,7 +139,7 @@ describe('a finished run leaves with its page', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('stays in every view of its page, and moves once the user leaves', async () => {
+  it('stays in every view of its page, moves once the user leaves, and says nothing', async () => {
     window.location.hash = '#/notes/side'
     const dom = renderDom(createElement(App))
     send(...board())
@@ -153,6 +153,7 @@ describe('a finished run leaves with its page', () => {
     await show('#settings')
     expect(posts).toMatchObject([{ id: SIDE, by: 'leave' }])
     await posts[0]!.answer(200, { outcome: 'archived', logged: true })
+    expect(dom.container.querySelector('[data-slot="archive-message"]')!.textContent).toBe('')
     dom.unmount()
 
     // The view of an engineer is the run's page too. Another run, New session, and the Archive aren't.

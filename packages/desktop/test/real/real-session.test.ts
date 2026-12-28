@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { HostedSession, SavedRun } from '@openaflow/model'
@@ -84,7 +84,17 @@ const openGate = (w: World) => writeFileSync(join(w.bin, 'hook-gate'), '')
 /** Ends each start of the fake that still runs and is still this world's: its script is in `w.bin`. */
 const endFakes = (w: World) => void signalOwned(starts(w).map((s) => s.pid), tempToken(w.dir))
 
-const launch = (w: World) => launchHarness({ dir: w.dir, env: { OPENAFLOW_CLAUDE_BIN: w.claude } })
+/** `gh`: a folder with a fake `gh`, first on the app's PATH. */
+const launch = (w: World, gh?: string) => launchHarness({ dir: w.dir, env: { OPENAFLOW_CLAUDE_BIN: w.claude, ...(gh === undefined ? {} : { PATH: `${gh}:${process.env.PATH ?? ''}` }) } })
+
+/** A `gh` that is logged in and lists the PRs of `prs.json`, once a test writes it there. */
+function fakeGh(w: World): string {
+  const dir = join(w.dir, 'gh-bin')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\n[ "$1 $2" = "pr list" ] && [ -f "${dir}/prs.json" ] && cat "${dir}/prs.json"\nexit 0\n`)
+  chmodSync(join(dir, 'gh'), 0o755)
+  return dir
+}
 
 // --- The server, as the page talks to it ---
 
@@ -396,17 +406,71 @@ async function restartCheck(w: World): Promise<void> {
     await h.page.getByRole('link', { name: talk }).click()
     await until('the page of the run', async () => (await heading(h)) === talk, 15_000, h, w)
     expect(await h.page.evaluate(() => location.hash)).toBe(runs[0]![1])
-    // Its last session is there to resume or dismiss. Dismiss ends the run, and the page of its repo shows, with the focus.
+    // Its last session is there to resume. Archive moves the run away, and the next run shows, with the focus on its title.
     if ((await h.page.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')) !== 'true') await h.page.getByRole('tab', { name: 'Terminal' }).click()
-    await h.page.locator('[data-slot="stop-bar"]').getByRole('button', { name: 'Dismiss' }).click()
-    await until('the page of the repo', async () => (await heading(h)) === 'alpha-repo', 15_000, h, w)
+    await h.page.locator('[data-slot="stop-bar"]').getByRole('button', { name: 'Archive' }).click()
+    await until('the page of the next run', async () => (await heading(h)) === TEXT, 15_000, h, w)
     await until('focus on the title', () => h.page.evaluate(() => document.activeElement?.matches('main h1') === true), 5_000, h, w)
     expect(await sidebarRuns(h)).toEqual([runs[1]])
   })
 }
 
-async function withApp(w: World, run: (h: Harness) => Promise<void>): Promise<void> {
-  const h = await launch(w)
+/** A task of the page goes on to a merged PR and pod's cleanup, moves to the Archive when the user leaves, and is all there after a restart. */
+async function finishCheck(w: World): Promise<void> {
+  const gh = fakeGh(w)
+  const branch = join(w.repo, '.git', 'refs', 'heads', 'task-clock')
+  mkdirSync(join(w.repo, '.git', 'refs', 'heads'), { recursive: true })
+  writeFileSync(branch, `${'a'.repeat(40)}\n`)
+  openGate(w)
+  let id = ''
+  await withApp(w, async (h) => {
+    const { run, repoId } = await startOnPage(h, w, 'Task', TEXT)
+    id = run.id
+    const marker = run.sessions[0]!
+    await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
+    const session = (await hosted(h, w, marker))!.sessionId
+
+    // Its engineer builds the branch, and the PR merges.
+    const sub = join(w.dir, 'claude', 'projects', projectDirName(w.repo), session, 'subagents')
+    mkdirSync(sub, { recursive: true })
+    const line = (type: string, message: object) => JSON.stringify({ type, cwd: w.repo, timestamp: new Date().toISOString(), message }) + '\n'
+    writeFileSync(join(sub, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'pod:engineer', description: 'Build the clock' }))
+    const handBack = { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'SubagentHandback', input: { message: 'done' } }], stop_reason: 'end_turn' }
+    writeFileSync(join(sub, 'agent-e1.jsonl'), line('user', { role: 'user', content: '- **branch name:** task-clock' }) + line('assistant', handBack))
+    const at = new Date().toISOString()
+    writeFileSync(join(gh, 'prs.json'), JSON.stringify([{ number: 7, state: 'MERGED', url: 'https://github.com/o/r/pull/7', headRefName: 'task-clock', mergedAt: at, createdAt: at }]))
+    const hook = (event: string, more: object) =>
+      appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: { hook_event_name: event, session_id: session, ...more } }) + '\n')
+    hook('UserPromptSubmit', { prompt: PROMPT })
+    await until('the merged PR on the Board', async () => (await repoOf(h, w))!.prs.some((p) => p.number === 7 && p.state === 'merged'), 90_000, h, w)
+
+    // Pod cleans up, and its turn ends: the run is finished, and its page stays.
+    rmSync(branch)
+    hook('Stop', { background_tasks: [], session_crons: [] })
+    const card = h.page.locator('[data-slot="next-step"]')
+    await until('the Finished card', () => card.getByRole('heading', { name: 'Finished' }).isVisible(), 60_000, h, w)
+    expect(await card.getByRole('link').evaluateAll((links) => links.map((a) => [a.textContent, a.getAttribute('href')]))).toEqual([['Start another', `#new/${repoId}`], ['Open PR', 'https://github.com/o/r/pull/7']])
+    await sleep(3_000)
+    expect([await heading(h), (await board(h)).archive]).toEqual([TEXT, []])
+    await h.page.getByRole('button', { name: 'Settings' }).click()
+    await until('the run in the Archive', async () => (await board(h)).archive?.[0]?.id === id, 15_000, h, w)
+    expect(await sidebarRuns(h).catch(() => [])).toEqual([])
+  }, gh)
+  await withApp(w, async (h) => {
+    await until('the Archive with one new run', async () => (await h.page.getByRole('link', { name: 'Archive, 1 new run' }).count()) === 1, 60_000, h, w)
+    await h.page.getByRole('link', { name: 'Archive, 1 new run' }).click()
+    await h.page.getByRole('link', { name: TEXT }).click()
+    await until('the page of the archived run', async () => (await heading(h)) === TEXT, 15_000, h, w)
+    const main = h.page.locator('main')
+    expect(await main.getByRole('link', { name: 'PR #7' }).getAttribute('href')).toBe('https://github.com/o/r/pull/7')
+    expect(await main.locator('[data-slot="flow-card"]').count()).toBeGreaterThan(1)
+    await until('its last screen', async () => (await main.locator('pre').innerText()).includes(PROMPT), 15_000, h, w)
+    expect(await main.getByRole('button', { name: 'Restore' }).count()).toBe(0)
+  }, gh)
+}
+
+async function withApp(w: World, run: (h: Harness) => Promise<void>, gh?: string): Promise<void> {
+  const h = await launch(w, gh)
   try {
     await run(h)
   } finally {
@@ -526,6 +590,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
     const w = makeWorld()
     try {
       await restartCheck(w)
+    } finally {
+      endFakes(w)
+      await removeWithRetry(w.dir)
+    }
+  }, RESTART_MS)
+
+  test.runIf(!PACKAGED && !WIN)('a task from Start to the Archive', async () => {
+    const w = makeWorld()
+    try {
+      await finishCheck(w)
     } finally {
       endFakes(w)
       await removeWithRetry(w.dir)
