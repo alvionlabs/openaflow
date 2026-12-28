@@ -107,6 +107,24 @@ async function writeTranscript(h: Harness, repo: string): Promise<void> {
   writeFileSync(join(project, `${session}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'add a clock' } })}\n`)
 }
 
+/** Engineers of the clock-app's plan, with `calls` tool calls each, in the transcripts of its live session. */
+async function writeEngineers(h: Harness, calls: number, slices: Record<string, 'done' | 'works'>): Promise<void> {
+  const row = (await getBoard(h)).repos.find((r) => r.name === 'clock-app')!
+  const session = row.hosted!.find((s) => s.state === 'live')!.liveSession!
+  const dir = join(h.dir, 'claude', 'projects', projectDirName(row.path), session, 'subagents')
+  mkdirSync(dir, { recursive: true })
+  const now = Date.now()
+  const line = (ago: number, type: string, message: object) => `${JSON.stringify({ type, cwd: row.path, timestamp: new Date(now - ago).toISOString(), message })}\n`
+  for (const [slice, state] of Object.entries(slices)) {
+    const use = (id: string, name: string, input: object) => ({ id, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] })
+    const lines = [line(calls * 1000 + 1000, 'user', { role: 'user', content: `- **sprint slug:** ladder\n- **slice code:** ${slice}\n- **branch name:** ladder-${slice}` })]
+    for (let i = calls; i > 0; i--) lines.push(line(i * 1000, 'assistant', use(`${slice}-${i}`, 'Read', { file_path: join(row.path, `${slice}-${i}.ts`) })))
+    if (state === 'done') lines.push(line(500, 'assistant', { ...use(`${slice}-end`, 'SubagentHandback', { message: 'done' }), stop_reason: 'end_turn' }))
+    writeFileSync(join(dir, `agent-${slice}.meta.json`), JSON.stringify({ agentType: 'pod:engineer' }))
+    writeFileSync(join(dir, `agent-${slice}.jsonl`), lines.join(''))
+  }
+}
+
 /** `value` as Chromium computes it for `prop`, so a token and a drawn color compare as one form. */
 const computed = (page: Page, prop: 'color' | 'backgroundColor', value: string) =>
   page.evaluate(
@@ -246,7 +264,9 @@ const framesOf = (page: Page, name: RegExp, ms = 500, again?: number) =>
         // After this frame's layout, as it is drawn.
         await new Promise((r) => setTimeout(r))
         const canvas = box('[data-slot="flow-canvas"]')!
-        const card = box('button[data-slot="canvas-card"]') ?? new DOMRect()
+        // The card that opens the terminal, or the one with the open log.
+        const cards = [...document.querySelectorAll('button[data-slot="canvas-card"]')]
+        const card = (cards.find((c) => new RegExp(source).test(c.textContent!)) ?? cards.find((c) => c.textContent!.endsWith('opens its terminal')))?.getBoundingClientRect() ?? new DOMRect()
         frames.push({
           at,
           flow: Math.round(canvas.width),
@@ -860,7 +880,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowRight')
       expect((await cardButton(page).boundingBox())!.x).toBeLessThan(box.x)
       await page.getByRole('button', { name: 'Go to the current step' }).focus()
-      await page.keyboard.press('Tab')
+      // The stack of finished engineers can come before it.
+      for (let i = 0; i < 3 && !(await cardButton(page).evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
       expect(await cardButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
       await until('the focused card in view', async () => {
         const b = (await cardButton(page).boundingBox())!
@@ -957,6 +978,87 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         await split(page).getByRole('button', { name: 'Close the terminal' }).click()
         await until('the split gone from under the flow', async () => (await split(page).count()) === 0, h)
         expect(await resizes(page)).toEqual([])
+      } finally {
+        await page.setViewportSize({ width: 1280, height: 900 })
+      }
+    },
+    RUN_MS,
+  )
+  test(
+    'the side panel',
+    async () => {
+      const { page } = h
+      // Claude goes on with the run of the last test, and one engineer works.
+      await cardButton(page).click()
+      await until('focus in the terminal', () => inTerminal(page), h)
+      await page.keyboard.type('go on')
+      await page.keyboard.press('Enter')
+      await until('the answer', async () => (await screen(page)).includes('got:go on'), h)
+      await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+      await until('the panel gone', async () => (await split(page).count()) === 0, h)
+      await writeEngineers(h, 60, { L1: 'done', H1: 'done', T1: 'works' })
+      const agent = page.getByRole('button', { name: /Tune the step table.*opens its log$/s })
+      await until('the card of the engineer', async () => (await agent.count()) === 1, h)
+      const flow = page.locator('[data-slot="flow-canvas"]')
+      // This run needs nothing now, so the banner of another run comes over it. That moves the page once, before any press.
+      const top = async () => (await flow.boundingBox())!.y
+      await until('a page at rest', async () => {
+        const was = await top()
+        await sleep(700)
+        return (await top()) === was
+      }, h)
+      const log = split(page).getByRole('group', { name: /^Tool calls/ })
+      const boxes = async () => [(await flow.boundingBox())!, (await split(page).boundingBox())!, (await agent.boundingBox())!] as const
+      const inFlow = (box: { x: number; y: number; width: number; height: number }, card: typeof box) =>
+        card.x >= box.x && card.x + card.width <= box.x + box.width && card.y >= box.y && card.y + card.height <= box.y + box.height
+
+      // Beside the flow at 1280 px. The long log scrolls inside the panel, on its newest row.
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await resizes(page)
+      const opening = await framesOf(page, /Tune the step table/)
+      for (const f of opening) {
+        expect([f.still, f.out]).toEqual([opening[0]!.still, 0])
+        expect(Math.min(...f.card), `the card at ${Math.round(f.at)} ms`).toBeGreaterThanOrEqual(-1)
+      }
+      expect(new Set(opening.map((f) => f.flow)).size).toBeGreaterThan(3)
+      await until('the log', () => log.isVisible(), h)
+      const [left, right, card] = await boxes()
+      expect([left.width, right.x - left.x - left.width, right.y, right.height, inFlow(left, card)]).toEqual([320, 16, left.y, left.height, true])
+      const logBox = (await log.boundingBox())!
+      expect(logBox.y + logBox.height).toBeLessThanOrEqual(right.y + right.height)
+      expect(await log.evaluate((el) => [el.scrollHeight > el.clientHeight, Math.round(el.scrollTop)])).toEqual([true, 0])
+      expect(await resizes(page)).toEqual([])
+
+      // The link puts the terminal there, ready to type, and its session gets one size.
+      const enter = await holdEnter(h, split(page).getByRole('button', { name: "open Claude's terminal" }))
+      expect([enter, await inTerminal(page)]).toEqual([[], true])
+      expect(fits((await boxFit(page))!)).toBe(true)
+      await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+      await until('the panel gone again', async () => (await split(page).count()) === 0, h)
+      await resizes(page)
+      await agent.click()
+      await until('the log again', () => log.isVisible(), h)
+      await split(page).getByRole('button', { name: "open Claude's terminal" }).click()
+      await until('focus in the terminal from the log', () => inTerminal(page), h)
+      await sleep(300)
+      expect(await resizes(page)).toHaveLength(1)
+      // From the terminal to the list, and Escape closes that.
+      await page.getByRole('button', { name: /opens the list$/ }).click()
+      await until('the list', async () => (await split(page).getByRole('listitem').count()) === 5, h)
+      expect(await page.locator('[data-slot="term"]').count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await until('the panel closed by Escape', async () => (await split(page).count()) === 0, h)
+
+      // Under the flow at 800 px, and the page scrolls just until it is in view.
+      try {
+        await page.setViewportSize({ width: 800, height: 700 })
+        await sleep(200)
+        await page.evaluate(() => scrollTo(0, 0))
+        await agent.click()
+        await until('the log in view', async () => {
+          const [over, under, card] = await boxes()
+          return (await log.isVisible()) && under.y >= over.y + over.height && under.width === over.width && Math.abs(under.y + under.height - 700) < 1.5 && inFlow(over, card)
+        }, h)
       } finally {
         await page.setViewportSize({ width: 1280, height: 900 })
       }

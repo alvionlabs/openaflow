@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
-import { Plus } from 'lucide-react'
+import { ArrowLeft, Plus } from 'lucide-react'
 import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runCards, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
@@ -16,7 +16,7 @@ import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
 import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { useCanvasHeight } from './flow/canvas-height.ts'
-import { RunFlow } from './flow/RunFlow.tsx'
+import { RunFlow, type Split } from './flow/RunFlow.tsx'
 import { MainColumn } from './MainColumn.tsx'
 import { Notice } from './Notice.tsx'
 import { elsewhere } from './header/elsewhere.ts'
@@ -28,7 +28,10 @@ import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import { forgetTarget } from './repo-actions/forget-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
-import { cardFor, cardOf, flowTone, slotsOf } from './flow/card-view.ts'
+import { cardFor, cardOf, flowTone, slotsOf, workOf } from './flow/card-view.ts'
+import { PanelTitle } from './flow/FlowSplit.tsx'
+import { AgentList } from './agents/AgentList.tsx'
+import { AgentLog } from './agents/AgentLog.tsx'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
@@ -43,6 +46,7 @@ import { repoGroups, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
 import { useAskedSession, useRunKey } from './use-asked-session.ts'
+import { closesSide, useSidePanel, type SideShown } from './use-side-panel.ts'
 import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
@@ -163,10 +167,14 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const onFlow = slotsOf(flow).length > 0
   // One terminal for a session on the page: beside the flow, or in its tab.
   const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
+  // A log or a list takes the same place. What opens last shows there.
+  const side = useSidePanel(runKey, flow)
   const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || cardFor(flow, marker) ? 'beside' : 'tab', card?: string) => {
+    if (at === 'beside') side.close()
     show(marker, at === 'beside', card)
     askTerminal(at)
   }
+  const openCard = side.shown?.opened ?? (split === undefined ? undefined : cardOf(flow, split, pressed)?.key)
   const pressTab = (t: Tab) => {
     if (t === 'terminal') closeSplit()
     press(t)
@@ -258,6 +266,60 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         {...at}
       />
     )
+
+  /** Whether this page can show the terminal of a session: the desktop app has it, and the session is on this run. */
+  const canShow = (marker: string) => bridge !== undefined && repo !== undefined && selected !== undefined && terminalSession(repo, selected, now, marker)?.marker === marker
+  const sidePart = (shown: SideShown): Pick<Split, 'before' | 'title' | 'closeLabel' | 'panel'> => {
+    if (shown.kind === 'list') {
+      const items = shown.cards.map((card) => {
+        const { text, time } = workOf(card)
+        return { key: card.key, text, ...(time === undefined ? {} : { time }), hasLog: card.log !== undefined }
+      })
+      const row = items.find((i) => i.key === shown.row && i.hasLog)?.key
+      return {
+        title: (
+          <PanelTitle takesFocus={row === undefined} count={items.length}>
+            {shown.cards[0]?.label}
+          </PanelTitle>
+        ),
+        closeLabel: 'Close the list',
+        panel: () => <AgentList items={items} focusKey={row} onPick={(key) => side.openLog(key, shown.slot)} />,
+      }
+    }
+    const { card, log, back } = shown
+    const agent = repo?.agents.find((a) => a.id === log.agent)
+    const { text, time } = workOf(card)
+    const { terminal: marker } = log
+    return {
+      before: back !== undefined && (
+        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => side.openList(back, card.key)}>
+          <ArrowLeft data-icon="inline-start" />
+          Back to the list
+        </Button>
+      ),
+      title: (
+        <PanelTitle takesFocus line={[text, time].filter(Boolean).join(' · ')}>
+          {card.label}
+        </PanelTitle>
+      ),
+      closeLabel: 'Close the log',
+      panel: (_hold, reveal) =>
+        repo && (
+          <AgentLog
+            repoId={repo.id}
+            agent={agent ?? { id: log.agent, ended: true }}
+            // The agent's own kind: the card can be one of its results, such as a plan.
+            label={agent?.type.split(':').at(-1)?.replaceAll('-', ' ') || card.label}
+            onReady={reveal}
+            {...(marker !== undefined && canShow(marker) ? { onTerminal: () => openTerminal(marker, 'beside', card.key) } : {})}
+          />
+        ),
+    }
+  }
+  // A log or a list that closes stays as it was until the panel is closed.
+  const lastSide = useRef<ReturnType<typeof sidePart>>(undefined)
+  if (side.shown) lastSide.current = sidePart(side.shown)
+  else if (split !== undefined) lastSide.current = undefined
 
   const menu = (
     <HeaderMenu
@@ -396,23 +458,33 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   canvas={canvas}
                   status={status}
                   tone={flowTone(selected.state)}
-                  split={
-                    bridge && {
-                      open: split !== undefined,
-                      card: split === undefined ? undefined : cardOf(flow, split, pressed)?.key,
+                  split={{
+                    open: side.shown !== undefined || split !== undefined,
+                    hasTerminal: bridge !== undefined,
+                    ask: side.shown?.ask,
+                    ...(lastSide.current ?? {
                       title: rowSession && <TerminalFoot session={rowSession} repoPath={repo.path} now={now} beside />,
-                      // Never two terminals of one session, also while the split closes.
+                      closeLabel: 'Close the terminal',
+                      // Never two terminals of one session, also while the panel closes.
                       panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,
-                      onOpen: (at) => {
-                        if (at.kind === 'terminal') openTerminal(at.session, 'beside', at.card)
-                      },
-                      onClose: () => {
-                        closeSplit()
-                        focusDone()
-                      },
-                      onLeave: () => runTitle.current?.focus(),
-                    }
-                  }
+                    }),
+                    card: openCard,
+                    closes: (at) => (side.shown ? closesSide(flow, side.shown, at) : at.kind !== 'list' && at.card === openCard),
+                    onOpen: (at) => {
+                      if (at.kind === 'terminal') return openTerminal(at.session, 'beside', at.card)
+                      closeSplit()
+                      // A terminal that was still on its way must not take the focus later.
+                      focusDone()
+                      if (at.kind === 'log') side.openLog(at.card)
+                      else side.openList(at.slot)
+                    },
+                    onClose: () => {
+                      side.close()
+                      closeSplit()
+                      focusDone()
+                    },
+                    onLeave: () => runTitle.current?.focus(),
+                  }}
                 />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} control={control} openTerminal={openTerminal} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}

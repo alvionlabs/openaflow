@@ -33,7 +33,9 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Shared background | The quiet fill behind the boxes of one slot | `backgrounds` |
 | Start card | The only card of a run whose work has not begun | key `start` |
 | Current card | The card where the run is: one that needs you or is blocked, else the first live one, else the next one | `currentCard` |
-| Split | The run flow, and beside it the terminal of a card that needs you | `FlowSplit` |
+| Side panel | The place beside the run flow for one thing at a time: a terminal, an agent's log, or the list of a stack | `FlowSplit`, `useSidePanel` |
+| Agent log | What an agent did, line by line, in the side panel | `AgentLog` |
+| Agent list | The finished agents of a stack, in the side panel | `AgentList` |
 | Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` |
 | Flow border | The color of the run flow's box, from the run's state | `flowTone`, `FlowTone` |
 | Edge | A connection between two nodes, in the run flow or on the wave board | `CanvasEdge`, `DrawnEdge` |
@@ -80,18 +82,36 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished (nothing gives this state yet). It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the card itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
 - The canvas follows the current card until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current card moves the view only when a new card doesn't fit in it. The line of the arrows stays in place when a slot gets higher. While the canvas gets higher or lower, the view keeps what it shows: the current card in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
-- **Split** (desktop app only):
-  - Click a card that needs you in its terminal, and the terminal opens beside the run flow, with the focus in it. The card is a real button. A card with a PR to merge and a blocked card open nothing: the Next step card has their action. A drag from the card pans the canvas.
-  - The card that the terminal belongs to is marked: it has the hover fill. That is the pressed card. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
-  - After **Start**, the split is open from the first moment, though no card needs you.
-  - From 768 px of main column (`@3xl/main`), the flow is 320 px wide at the left, and the terminal takes the rest, as high as the canvas. In a narrower column, the terminal goes under the flow, as high as in its tab. The terminal is never inside the pan and zoom area.
+- **Side panel:** it shows one thing at a time, beside the run flow: a terminal (desktop app only), a log, or a list. What opens last takes the place of what shows, and the panel doesn't close in between.
+  - **What a press opens.** A card is a real button only when it has one of these. The first match counts:
+
+    | Card | Desktop app | Browser version |
+    |---|---|---|
+    | Needs you in a terminal | That terminal, ready to type | Its agent's log |
+    | Has an agent's log | The log | The log |
+    | Any other, such as Merge, a blocked card with no agent, or a card that is not started | No button | No button |
+
+  - A stack is always a button, and it opens its list. A drag from a card pans the canvas.
+  - The card or the stack that the panel belongs to is marked: it has the hover fill. That is the pressed one, or the stack once the card is on it. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
+  - Close, a second press on the marked card or stack, leaving the run, and a reload close the panel. A marked card that asks by now opens its terminal instead.
+  - The focus then goes to the marked card, to its stack, or to the run's title when neither is a button. A panel that closes by itself moves the focus only if it had it.
+  - From 768 px of main column (`@3xl/main`), the flow is 320 px wide at the left, and the panel takes the rest, as high as the canvas. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
+  - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. A press during the move turns it around. With reduced motion, everything changes at once.
+  - The page scrolls only as far as the panel needs to be in the window.
+- **A log or a list in the side panel:**
+  - It takes the focus on its title, and Escape closes it. It can show beside an open tab, also the Terminal tab.
+  - **Log:** the title is the card's name, with its work and its time below. Under the log, a link opens Claude's terminal in the same place, when the desktop app has that session on this run. The log shows only tool names and short safe summaries.
+  - A log stays when its agent finishes, joins the stack, asks, or is dispatched again. It never turns into a terminal by itself. It closes when its card or its log is gone.
+  - **List:** the title has the number, and the rows are the stack, newest first. A row opens that agent's log, with **Back to the list** above it, which gives the focus back to the row. A row with no log is plain text. The list follows its stack, down to the last card.
+  - A long log or list scrolls inside the panel.
+- **A terminal in the side panel** (desktop app only):
+  - After **Start**, it is open from the first moment, though no card needs you.
+  - In a narrow column, it is as high as in its tab.
   - The row over the terminal has the session's status word, where `claude` runs, and Close. It stays one line, so it never resizes the terminal.
-  - A session has one terminal on the page: the split and the Terminal tab never show together.
-  - Close, a second click on the marked card, or the Terminal tab closes it. So does leaving the run, a reload, or a dismissed session. Escape belongs to Claude. The focus goes back to the marked card, or to the run's title when that card is no longer a button.
-  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, **Open terminal**, **Start**, and **Resume**.
+  - A session has one terminal on the page: the side panel's terminal and the Terminal tab never show together. The Terminal tab and a dismissed session close it. Escape belongs to Claude.
+  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, the link under a log, **Open terminal**, **Start**, and **Resume**.
   - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
-  - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. The session gets its size once, after the move. A press during the move turns it around. With reduced motion, everything changes at once.
-  - The page scrolls only as far as the split needs to be in the window.
+  - The session gets its size once: after the move, or when the terminal takes the place of a log.
 - Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
 - When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
 - Every width rule follows a named container, never the window. See **Tailwind**.
@@ -107,7 +127,7 @@ The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/d
 - **Shared background:** the raised fill, 12 px around the boxes of a slot, only with two boxes or more. A stack counts as one box. It is never a button.
 - **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
 - **Back arrow:** under the cards, from the reviewer to the engineers, with its words below. At rest it is faint. While work goes back it is blue (`--running`), and it says how many fixes and which round.
-- **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the split, and the open tab stay.
+- **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the side panel, and the open tab stay.
 - Cards, slots, stacks, and arrows are general: only pod's translator (`run-cards.ts`) knows pod's words. `general-steps.test.ts` checks this.
 
 ### Card signs
@@ -153,7 +173,7 @@ A layout follows a named container, not the window, because the sidebar resizes 
 | Container | What it is | Sizes in use |
 |-----------|------------|--------------|
 | `@container/app` | The page | 768 px (`@3xl/app`): the sidebar goes on top, and the file viewer shows its dropdown. 448 px (`@md/app`): less padding |
-| `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`): the split. 768 px, 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
+| `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`): the side panel. 768 px, 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
 
 - Take a stock Tailwind size first. Add a `--container-*` size in `theme/index.css` only where no stock size works, and name it for its use. There is none now.
 - Never use a viewport width query: no `sm:`, `md:`, or `max-lg:` class, no `@media` on a width, and no `matchMedia` on a width. Only the classes of the stock parts in `components/ui` keep theirs. `prefers-color-scheme`, `prefers-reduced-motion`, and `hover` queries are fine.
@@ -300,7 +320,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The send trouble card comes before everything but a `BLOCKED`. It says what happened and that Auto-continue is off for the run. It has **Open terminal** only. While it shows, nothing else on the run offers to send.
 - The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
-- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the split when an orange card has that session or the split shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
+- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the side panel when an orange card has that session or the panel shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
 ### Menus
 
