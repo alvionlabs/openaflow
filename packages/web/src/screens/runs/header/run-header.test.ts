@@ -10,7 +10,7 @@ import type { RunHeader as Header } from '../flow/plan-view.ts'
 import { RunHeader } from './RunHeader.tsx'
 
 const header = (segments: Segment[] = [], over: Partial<Header> = {}): Header => ({ title: 'Sparring ladder', meta: 'chess-web · Plan', segments, ...over })
-const html = (props: Parameters<typeof RunHeader>[0]) => renderToStaticMarkup(createElement(RunHeader, props))
+const html = (props: Omit<Parameters<typeof RunHeader>[0], 'runKey'>) => renderToStaticMarkup(createElement(RunHeader, { ...props, runKey: 'run' }))
 
 describe('run header', () => {
   it('the link keeps its name', () => {
@@ -56,7 +56,7 @@ function fakeApi() {
 }
 
 const saved = (title: string, id = 'run-1', over: Partial<Header> = {}) => header([], { title, rename: { repoId: 'chess', id, name: title }, ...over })
-const run = (h: Header) => createElement(RunHeader, { header: h })
+const run = (h: Header, runKey = h.rename?.id ?? 'none') => createElement(RunHeader, { header: h, runKey })
 
 describe('renaming the run', () => {
   beforeEach(() => {
@@ -135,6 +135,27 @@ describe('renaming the run', () => {
     expect(dom.field()).toBeNull()
     expect(api.sent).toHaveLength(2)
     expect(api.sent[1]).toMatchObject({ name: 'Left by click' })
+  })
+
+  it('the field stays when the run is folded into a saved plan, and the name goes to that one', async () => {
+    const api = fakeApi()
+    const dom = open(saved('make a clock', 'run-1', { quiet: true }))
+    await dom.user.click(dom.pencil())
+    await dom.user.clear(dom.field()!)
+    await dom.user.keyboard('My clo')
+    // The page's key of the run stays: useRunKey.
+    dom.rerender(run(saved('Clock', 'plan-1'), 'run-1'))
+    await dom.user.keyboard('ck{Enter}')
+    expect(api.sent).toEqual([{ url: '/api/actions/rename-run', repoId: 'chess', id: 'plan-1', name: 'My clock' }])
+    await api.answer(200, { outcome: 'renamed', name: 'My clock' })
+    expect(dom.title().textContent).toBe('My clock')
+
+    // Another run starts closed, and gets nothing of what was typed.
+    await dom.user.click(dom.pencil())
+    await dom.user.keyboard('Not for you')
+    dom.rerender(run(saved('Another run', 'run-2')))
+    expect(dom.field()).toBeNull()
+    expect(api.sent).toHaveLength(1)
   })
 
   it('a refused rename shows the old name and says so', async () => {

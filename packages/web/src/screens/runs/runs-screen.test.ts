@@ -948,6 +948,10 @@ describe('the page stays when the run gets its plan', () => {
     expect(dom.container.querySelector('[data-slot="next-step"]')!.textContent).toContain('Type /pod:plan add a clock in the terminal.')
     const terminal = dom.container.querySelector('[data-slot="term"]')
     expect(terminal).toBeTruthy()
+    // The user types a name meanwhile.
+    fireEvent.click(dom.getByRole('button', { name: 'Rename run' }))
+    const field = dom.getByRole('textbox', { name: 'Run name' }) as HTMLTextAreaElement
+    fireEvent.change(field, { target: { value: 'My clo' } })
 
     const next = after()
     dom.rerender(screenOf({ ...next, storage: store, selected: next.runs.find((r) => r.plan === PLAN)! }))
@@ -958,6 +962,8 @@ describe('the page stays when the run gets its plan', () => {
     expect(canvas.style.height).toBe(height)
     expect(dom.container.querySelector('[data-slot="term"]')).toBe(terminal)
     expect(dom.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')).toBe('true')
+    expect(dom.getByRole('textbox', { name: 'Run name' })).toBe(field)
+    expect(field.value).toBe('My clo')
     dom.unmount()
   })
 })

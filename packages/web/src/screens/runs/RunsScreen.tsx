@@ -477,7 +477,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} status={status} actions={menu} auto={auto} />}
+                {header && <RunHeader header={header} runKey={runKey} status={status} actions={menu} auto={auto} />}
                 <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
@@ -486,7 +486,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} runKey={runKey} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <RunFlow
                   key={`flow:${runKey}`}
