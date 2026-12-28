@@ -235,6 +235,6 @@ The human approved [agent-cards-choices.html](../design-drafts/agent-cards-choic
 - Quit lists each working or waiting run by name, and asks nothing when all are done. When a state is unknown, it asks.
 - The tiny test flow (one agent, one PR, no plan) runs from start to Archive, and the general step code has no pod word.
 
-_The human lifted the pause on 2026-12-27 for sprint `agent-cards` only. It is done, and the run stopped here. Plan and start `run-end` only when they say so._
+_The human started `run-end` on 2026-12-28._
 
-<!-- autopilot-run: started=2026-12-27T22:32:27-08:00 sprints=1 waves=4 -->
+<!-- autopilot-run: started=2026-12-28T02:23:37-08:00 sprints=0 waves=0 -->

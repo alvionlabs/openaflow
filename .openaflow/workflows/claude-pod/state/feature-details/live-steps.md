@@ -32,6 +32,7 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 ## Gotchas
 
 - Claude Code sends no event when you approve a permission, so the words can stay until its next event.
+- A real question from the main Claude turned the Start card orange with "has a question" (2026-12-28, in OpenAFlow Dev).
 - Real hook lines show that an agent's id is its transcript's id. A real permission request from a background engineer was not seen yet: the tests use made-up lines.
 - An engineer that handed back with an open question is not `done`: `sliceState` reads the stop before the hand-back.
 - The box is 500 px high by default, so a stack and four working engineers fit. With more, the canvas opens on the current card at 100%, and some engineers are out of view. **Fit the whole flow** shows all.

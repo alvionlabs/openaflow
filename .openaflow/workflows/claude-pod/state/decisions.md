@@ -1162,7 +1162,7 @@ Shared part: the banner and the run flow both use `StackLayers` (human, PR #324)
 ## 2026-12-28 — More room for the flow beside the side panel, and Claude's logo (human, with agent defaults)
 Context: the human tested the side panel. The flow had 320 px, about 30%, and "the terminal is too dominant here". The cards had a general star for Claude, and the human asked for the real icon.
 Decision:
-- **Width (agent default):** the flow takes 40%, and 320 px at least. The panel takes the rest. PR #325.
+- **Width:** the flow takes 40%, and 320 px at least. The panel takes the rest. The human tried it with a real Claude session: "it looks good now". PR #325.
 - **Logo:** Claude's own logo, from Simple Icons, because lucide has no logos of products. It is one drawing in `ClaudeIcon.tsx`, with no new package.
 - **Its color (agent default):** the gray of the text beside it.
 Options not chosen: 50% for the flow (a terminal then gets only about 70 columns); Claude's brand orange (orange means "needs you" on this page).
