@@ -57,7 +57,7 @@ flowchart TD
 - A test or a fixture copy shows no run without a session record. Use `withAppSession` or `writeAppSession` (`packages/model/test/load-fixture.ts`).
 - A background task that never ends keeps its session reading as working, so a real stop doesn't show.
 - A hidden run's leftover port claim can't be removed in the app: delete the claim file.
-- An answer doesn't clear a stop: the row reads answered, and the run `needs-you`, until pod resolves the entry.
+- After you answer a `BLOCKED`, the row reads answered, and the run follows its session: running, needs you, or idle. The listing, the replies, and the sends still count the entry until pod resolves it ([live-steps.md](live-steps.md)).
 - **A leftover claimed fix run stays until someone frees its claim** (**Forget this run** in the ⋯ menu, once the run would leave without the claim, or Dismiss its session; write `<ports dir>/<port base>` with `<repo path> <run name>` to undo). `Remove repo` doesn't help: a claim file adds the repo back.
 - The server refuses a text with a line break or a tab. `oneLine` turns each into a space as it enters the field, so the user sees what is sent.
 - Key `NextStepCard`, `WaitingTab` and `HeaderMenu` by the run, and keep the card's reply slot mounted for any run with a plan: otherwise a Continue result vanishes when the Board drops the reply. It shows on the next card until Close.
@@ -208,3 +208,4 @@ flowchart TD
 - 2026-12-26 · task sidebar-new-session · changed: the sidebar groups runs by repo in a fixed order, with a **+** and a ⋯ on each repo; a run is a status sign and its full name, with no card, word, repo line, or tag; a session with no plan is named by its kind of work.
 - 2026-12-27 · task real-test-fixes · fixed (test only): `real-layout` failed at times with "timed out waiting for the line on hover". The real mouse pointer was over the test's window, so Windows sent the window a move or a leave, and the hover was lost. The test's window now ignores the real pointer.
 - 2026-12-27 · real-runs, sprint saved-runs · changed: a saved run has its own row before it has a plan, with its saved name; the repo's page keeps only a session that is in no saved run · [saved-runs.md](saved-runs.md)
+- 2026-12-27 · real-runs, sprint run-steps · changed: the flow draws general steps, the status word sits in the flow box, and an answered run is no longer red · [live-steps.md](live-steps.md)

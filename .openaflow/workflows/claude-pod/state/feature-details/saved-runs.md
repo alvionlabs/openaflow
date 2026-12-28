@@ -25,3 +25,4 @@ The app saves each run and each talk itself, in `<config>/runs.db`. So a run has
 ## History
 
 - 2026-12-27 · real-runs, sprint saved-runs · added: the store (PR #311), the keeper, the page of a run with no plan, the names, and the rename (PR #314).
+- 2026-12-27 · real-runs, sprint run-steps · changed: a run with no plan yet has a flow, and the keeper saves the same state that the list shows · [live-steps.md](live-steps.md)

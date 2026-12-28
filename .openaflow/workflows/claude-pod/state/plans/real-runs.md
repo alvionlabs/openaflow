@@ -125,7 +125,7 @@ The last terminal screen stays in its own file, as today. A session can belong t
 | Sprint | Goal | Status | Depends on |
 |--------|------|--------|------------|
 | saved-runs | Prove SQLite, then save each run. Its page and name show at once, and the sidebar lists saved runs | done | — |
-| run-steps | General steps and the pod translator. One step is always live, and a step that needs you opens its terminal beside the flow. A skipped step and an unknown result each have their own sign | active | saved-runs |
+| run-steps | General steps and the pod translator. One step is always live, and a step that needs you opens its terminal beside the flow. A skipped step and an unknown result each have their own sign | done | saved-runs |
 | run-end | Finished, Archive, the Archive link with its count, the end of the session, and the quit box. Remove the old end rules | planned | run-steps |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
@@ -203,4 +203,6 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - Quit lists each working or waiting run by name, and asks nothing when all are done. When a state is unknown, it asks.
 - The tiny test flow (one agent, one PR, no plan) runs from start to Archive, and the general step code has no pod word.
 
-<!-- autopilot-run: started=2026-12-27T11:49:16-08:00 sprints=1 waves=3 -->
+_Paused on 2026-12-27 by the human, after sprint `run-steps`: plan and start `run-end` only when they say so._
+
+<!-- autopilot-run: started=2026-12-27T11:49:16-08:00 sprints=2 waves=6 -->

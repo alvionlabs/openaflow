@@ -78,3 +78,4 @@ stateDiagram-v2
 - 2026-12-26 · run-from-board · a session's turn and named plans decide which runs show and their state; Resume keeps the plans · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: a session starts from the New session page, no longer from a dialog or the Next step card. The routes didn't change.
 - 2026-12-27 · real-runs, sprint saved-runs · changed: a Start also saves a run, and New session answers its id. Resume moves the run to the new session · [saved-runs.md](saved-runs.md)
+- 2026-12-27 · real-runs, sprint run-steps · changed: the turn of a session that asks says what it asks for (`kind`), and a Start opens the terminal beside the flow · [live-steps.md](live-steps.md)
