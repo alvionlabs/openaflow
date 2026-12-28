@@ -10,9 +10,10 @@ export type RunRecord = { name: string; about: string; flow?: CardFlow; pr?: Run
 
 /**
  * One row of the Archive. `repo`: the repo's name. `was`: the ids of the runs that were folded into it. `by`: the run
- * finished, or the user archived it by hand. `isNew`: it finished, and the user hasn't seen it in the Archive yet.
+ * finished, or the user archived it by hand. `isNew`: it finished, and the user hasn't seen it in the Archive yet. `canRestore`: the user
+ * archived it by hand before it finished, so it can go back to the sidebar.
  */
-export type ArchivedRun = { id: string; was?: string[]; repo: string; name: string; about: string; endedAt: number; by: 'finish' | 'user'; pr?: RunPr; isNew?: true }
+export type ArchivedRun = { id: string; was?: string[]; repo: string; name: string; about: string; endedAt: number; by: 'finish' | 'user'; pr?: RunPr; isNew?: true; canRestore?: true }
 
 /** One archived run. `session`: the marker whose last screen shows. */
 export type ArchivedPage = ArchivedRun & Pick<RunRecord, 'flow' | 'left'> & { startedAt: number; session?: string }
