@@ -334,6 +334,13 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
 - **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the side panel when an orange card has that session or the panel shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
+### Finished card
+
+- The Next step card of a finished run says **Finished**, that the run moves to the Archive when you leave the page, and what was left behind.
+- Its buttons are **Start another** (`Plus`), the main button, which opens the New session page for the repo, and **Open PR**, when the PR has a link. While Claude asks something in the run's session, the card says so, and **Open terminal** comes first as the main button.
+- The browser version has only **Open PR**.
+- The page, the flow, the tabs, and an open terminal don't move when a run finishes.
+
 ### Menus
 
 - Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The repo menu keeps the stock width. The file viewer's menu uses the same panel.

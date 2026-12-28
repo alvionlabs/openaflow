@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { MORE_DETAIL, MORE_TITLE } from '@openaflow/model'
-import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, terminalOf, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { newSessionHash } from '../../../selection.ts'
@@ -854,16 +854,39 @@ describe('the button that moves the run on', () => {
   })
 })
 
-// Sprint file-viewer §10: a finished plan's card opens its report.
 describe('a finished run', () => {
-  it('opens its terminal only while Claude asks there', () => {
-    const card = (terminal?: string): NextItem => ({ key: 'finished:a', tier: 'nothing', status: 'finished', title: 'Finished', action: { kind: 'finished', repoId: 'r', ...(terminal === undefined ? {} : { terminal }) } })
-    expect([terminalOf(card('m')), terminalOf(card())]).toEqual(['m', undefined])
-    expect(cardButtons(card('m'), true).map((b) => b.kind)).toEqual(['open-terminal'])
-    expect(cardButtons(card(), true)).toEqual([])
+  const URL = 'https://github.com/o/r/pull/80'
+  const card = (over: Partial<Extract<NextItem['action'], { kind: 'finished' }>> = {}): NextItem => ({
+    key: 'finished:a',
+    tier: 'nothing',
+    status: 'finished',
+    title: 'Finished',
+    left: ['the local branch x'],
+    action: { kind: 'finished', repoId: 'chess', pr: { number: 80, url: URL }, ...over },
+  })
+
+  it('starts another, opens the PR, and opens the terminal while Claude asks', () => {
+    const kinds = (item: NextItem, terminals = true) => cardButtons(item, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}`)
+    expect(kinds(card())).toEqual(['start-another primary', 'pr'])
+    expect(kinds(card({ terminal: 'm' }))).toEqual(['open-terminal primary', 'start-another', 'pr'])
+    // No link: gh was silent, or it isn't one to open.
+    for (const pr of [{ number: 80 }, { number: 80, url: 'javascript:alert(1)' }]) expect(kinds(card({ pr }))).toEqual(['start-another primary'])
+    // The browser version can't start or show a session.
+    expect(kinds(card({ terminal: 'm' }), false)).toEqual(['pr'])
+
+    vi.stubGlobal('window', { openaflow: { connectTerminals: async () => {} } })
+    try {
+      const repo = chess()
+      const html = renderToStaticMarkup(createElement(NextStepCard, { repo, run: listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)[0]!, card: card() }))
+      expect(elementsIn(html, 'a').map((a) => [a.text, a.attrs['href']])).toEqual([['Start another', '#new/chess'], ['Open PR', URL]])
+      expect(html).toContain('the local branch x')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 
+// Sprint file-viewer §10: a finished plan's card opens its report.
 describe('open report', () => {
   const REPORT = `#/chess/${PLAN}/file/reports%2F${PLAN}.html`
   const withReport: Edit = (f) => {
