@@ -422,9 +422,24 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             )}
           </MainColumn>
         ) : archive ? (
-          <MainColumn size="page">
+          // One run has its flow, so it is as wide as the run page.
+          <MainColumn size={archive.id === undefined ? 'page' : 'run'}>
             <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
-            {board ? <ArchiveScreen rows={board.archive} now={now} /> : <p className="text-muted-foreground">{waitsText}</p>}
+            {board ? (
+              <ArchiveScreen
+                rows={board.archive}
+                now={now}
+                runId={archive.id}
+                canvas={canvas}
+                live={(id) => {
+                  const run = runs.find((r) => r.id === id || r.was?.includes(id))
+                  return run && hashFor(run)
+                }}
+                onOpen={go}
+              />
+            ) : (
+              <p className="text-muted-foreground">{waitsText}</p>
+            )}
           </MainColumn>
         ) : (
           <MainColumn size={view === 'board' ? 'board' : 'run'}>

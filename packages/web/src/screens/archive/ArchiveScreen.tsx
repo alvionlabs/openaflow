@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import type { ArchivedRun } from '@openaflow/model'
 import { Tag } from '../../components/Tag.tsx'
 import { Sign } from '../runs/flow/CardDiagram.tsx'
+import type { CanvasHeight } from '../runs/flow/canvas-height.ts'
+import { ArchivedRunPage } from './ArchivedRunPage.tsx'
 import { postSeen } from './archive-client.ts'
 import { archiveHash, byDay } from './archive-view.ts'
 
@@ -9,22 +11,29 @@ type Props = {
   /** The Board's Archive. Missing: the server has no run store. */
   rows: readonly ArchivedRun[] | undefined
   now: number
+  /** The run of `#archive/<id>`; none shows the list. */
+  runId: string | undefined
+  canvas: CanvasHeight
+  live: (id: string) => string | undefined
+  onOpen: (hash: string) => void
 }
 
 /**
  * The Archive. It stays mounted while the user is in it, so a run keeps its `new` tag until the user leaves, though the
  * server has it as seen by then.
  */
-export function ArchiveScreen({ rows, now }: Props) {
+export function ArchiveScreen({ rows, now, runId, canvas, live, onOpen }: Props) {
   // The new runs that this visit has shown and posted.
   const seen = useRef(new Set<string>())
   useEffect(() => {
+    if (runId !== undefined) return
     const ids = (rows ?? []).filter((r) => r.isNew && !seen.current.has(r.id)).map((r) => r.id)
     if (ids.length === 0) return
     for (const id of ids) seen.current.add(id)
     void postSeen(ids)
-  }, [rows])
+  }, [rows, runId])
 
+  if (runId !== undefined) return <ArchivedRunPage key={runId} id={runId} canvas={canvas} now={now} live={live} onOpen={onOpen} />
   return (
     <div className="grid min-w-0 gap-6">
       <h1 className="text-lg leading-tight font-medium tracking-normal">Archive</h1>

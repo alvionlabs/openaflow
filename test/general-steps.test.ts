@@ -42,6 +42,7 @@ const SHARED = [
   // How a general page asks the server.
   'packages/web/src/actions-client.ts',
   'packages/web/src/api-transport.ts',
+  'packages/web/src/reload-flag.ts',
 ]
 
 /** The imports of `file` that lead to pod's code: another file, or a name of the model that isn't of the general cards. */

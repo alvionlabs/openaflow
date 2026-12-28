@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
+import { within } from '@testing-library/react'
 import { createElement, Fragment } from 'react'
 import { settleCards, type CardFlow, type FlowCard, type StepsState, type WaitingSession } from '@openaflow/model'
 import { renderDom } from '../../../../test/dom.ts'
+import { ArchivedRunPage } from '../../archive/ArchivedRunPage.tsx'
 import { ProgressStrip } from '../header/ProgressStrip.tsx'
 import { useCanvasHeight } from './canvas-height.ts'
 import { cardSegments, flowTone } from './card-view.ts'
@@ -55,5 +57,19 @@ describe("a flow that is not pod's", () => {
       if (moment[2]) expect(cards[0]!.textContent).toContain('has a question')
     }
     expect(box()).toBe(first)
+  })
+
+  it('ends finished, with the green border, and shows the same on the archived page', async () => {
+    const flow = settleCards(translate({ agent: 'ended', pr: 'merged' }), 'idle')
+    const id = 'tiny'
+    const ran = { id, repo: 'r', name: 'Tiny', about: 'Work', startedAt: 1, endedAt: 2, by: 'finish', left: [], flow }
+    Object.assign(window, { openaflow: { events: () => () => {}, request: async () => ({ status: 200, body: JSON.stringify(ran) }) } })
+    const Archived = () => createElement(ArchivedRunPage, { id, canvas: useCanvasHeight(window.localStorage), now: 3, live: () => undefined, onOpen: () => {} })
+    const dom = renderDom(createElement(Archived))
+    await dom.waitFor(() => expect(dom.container.querySelector('[data-slot="flow-canvas"]')).not.toBeNull())
+    delete (window as { openaflow?: unknown }).openaflow
+    expect(dom.container.querySelector('[data-slot="flow-canvas"]')!.getAttribute('data-tone')).toBe('finished')
+    expect([...dom.container.querySelectorAll<HTMLElement>('[data-slot="flow-card"]')].map((c) => c.dataset['state'])).toEqual(['done', 'done'])
+    expect(within(dom.getByRole('region', { name: 'Run flow' })).getByText('finished')).toBeTruthy()
   })
 })

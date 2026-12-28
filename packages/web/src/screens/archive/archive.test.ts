@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // The Archive on the whole page. Only the Board's stream and the server's answers are made up.
-import { act, within } from '@testing-library/react'
+import { act, fireEvent, within } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, type ArchivedRun, type Board } from '@openaflow/model'
+import { buildRepoModel, type ArchivedPage, type ArchivedRun, type Board, type CardFlow, type FlowCard } from '@openaflow/model'
+import { withAppRuns } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../test/dom.ts'
 import { App } from '../../App.tsx'
 
@@ -53,6 +54,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   delete (window as { openaflow?: unknown }).openaflow
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -144,5 +146,85 @@ describe('new runs', () => {
     await go('#/notes')
     await go('#archive')
     expect(seen()).toEqual([{ ids: ['a', 'b'] }, { ids: ['a', 'b'] }])
+  })
+})
+
+const card = (key: string, detail: string, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state: 'done', detail, ...over })
+const flow: CardFlow = {
+  slots: [
+    { key: 'first', cards: [card('Writer', 'wrote it', { log: { agent: 'w' }, terminal: 'm' })] },
+    { key: 'second', cards: [card('A', 'made the clock', { log: { agent: 'a', time: '3 min' } }), card('B', 'made the sound')] },
+  ],
+}
+const MARKER = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+const pageOf = (id: string, over: Partial<ArchivedPage> = {}): ArchivedPage => ({ ...row(id), startedAt: NOON - HOUR, left: [], ...over })
+const ok = (body: unknown) => () => ({ status: 200, body })
+const heading = (dom: Dom) => main(dom).getByRole('heading', { level: 1 }).textContent
+/** An answer that the test gives when it wants to. */
+function held() {
+  let give = (_: { status: number; body: unknown }) => {}
+  const answer = new Promise<{ status: number; body: unknown }>((r) => (give = r))
+  return { answer: () => answer, give: async (body: unknown, status = 200) => (give({ status, body }), await settle(), await settle()) }
+}
+
+describe('one archived run', () => {
+  it('shows its steps, PR, what was left, and the last screen, with nothing to type in or send', async () => {
+    answers['/api/archive/a'] = ok(pageOf('a', { name: 'Add a clock', flow, session: MARKER, left: ['the branch add-clock'], pr: { number: 312, url: 'https://github.com/o/r/pull/312' } }))
+    answers[`/api/sessions/${MARKER}/screen`] = ok({ text: 'All done. Bye.' })
+    // The canvas draws its cards only once the browser has placed them, so the page gets sizes.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 900, 400))
+    const dom = renderDom(createElement(App))
+    send([row('a', { name: 'Add a clock' })])
+    await go('#archive/a')
+    expect(heading(dom)).toBe('Add a clock')
+    const text = dom.getByRole('main').textContent
+    expect(text).toMatch(/notes · Task/)
+    expect(text).toMatch(/Started .*11:00.*Ended .*12:00/)
+    expect(main(dom).getByRole('link', { name: 'PR #312' }).getAttribute('href')).toBe('https://github.com/o/r/pull/312')
+    expect(main(dom).getByText('the branch add-clock')).toBeTruthy()
+    expect(main(dom).getByRole('region', { name: 'Run flow' }).textContent).toContain('wrote it')
+    expect(main(dom).getByText('All done. Bye.')).toBeTruthy()
+    // Only the stack is a button, beside the flow's own zoom and size controls: no log, terminal, or action opens.
+    expect(dom.getByRole('main').querySelectorAll('button[data-slot="canvas-card"]')).toHaveLength(1)
+    expect(main(dom).queryByRole('textbox')).toBeNull()
+    expect(main(dom).queryByRole('tab')).toBeNull()
+    expect(main(dom).queryByRole('button', { name: /Resume|Restore|Rename|More/ })).toBeNull()
+    // A stack still lists its cards.
+    // A click only: the canvas's drag handler can't take a made-up mouse press.
+    act(() => void fireEvent.click(main(dom).getByRole('button', { name: /opens the list/ })))
+    const list = within(main(dom).getByRole('list', { name: 'Steps in this stack' }))
+    expect(list.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['made the sound', 'made the clock3 min'])
+    expect(list.queryByRole('button')).toBeNull()
+    await dom.user.click(main(dom).getByRole('button', { name: 'Close the list' }))
+    await dom.user.click(main(dom).getByRole('link', { name: 'Back to the Archive' }))
+    await settle()
+    expect(heading(dom)).toBe('Archive')
+  })
+
+  it('says what is missing, and drops a late answer for another run', async () => {
+    const slow = held()
+    answers['/api/archive/slow'] = slow.answer
+    answers['/api/archive/bare'] = ok(pageOf('bare', { by: 'user', pr: undefined }))
+    let broken = true
+    answers['/api/archive/broken'] = () => (broken ? { status: 500, body: { error: 'x' } } : { status: 200, body: pageOf('broken') })
+    const dom = renderDom(createElement(App))
+    send([])
+    await go('#archive/slow')
+    await go('#archive/bare')
+    await slow.give(pageOf('slow'))
+    expect(heading(dom)).toBe('bare')
+    expect(main(dom).getByText(/No steps were saved/)).toBeTruthy()
+    expect(main(dom).getByText(/no saved screen/)).toBeTruthy()
+    expect(main(dom).getByText('Archived by you')).toBeTruthy()
+    await go('#archive/nothing')
+    expect(main(dom).getByText(/isn't in the Archive/)).toBeTruthy()
+    expect(main(dom).getByRole('link', { name: 'Back to the Archive' })).toBeTruthy()
+    // A failed read isn't a missing run.
+    await go('#archive/broken')
+    expect(main(dom).queryByText(/isn't in the Archive/)).toBeNull()
+    broken = false
+    await dom.user.click(main(dom).getByRole('button', { name: 'Try again' }))
+    await settle()
+    expect(heading(dom)).toBe('broken')
   })
 })
