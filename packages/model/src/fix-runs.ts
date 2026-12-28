@@ -6,7 +6,7 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, NO_REVIEW, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState } from './pipeline.ts'
+import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
@@ -46,9 +46,9 @@ export type FixLogRow = { agentId: string; role: FixRole; turn?: number; round?:
 export type FixPipeline = { slug: string; stages: Stage[]; log: FixLogRow[] }
 export type OtherAgent = { id: string; role: string; detail?: string; startedAt?: number; lastAt?: number; state: AgentState }
 
-type FixAgent = { a: AgentRun; turn?: number; role: FixRole; round?: number; state: AgentState }
+/** One turn of an agent of a one-off run. */
+export type FixAgent = { a: AgentRun; turn?: number; role: FixRole; round?: number; state: AgentState }
 
-const isType = (a: AgentRun, role: string) => new RegExp(`(^|:)${role}$`).test(a.type)
 const byStart = (x: { a: AgentRun }, y: { a: AgentRun }) => (x.a.startedAt ?? 0) - (y.a.startedAt ?? 0)
 
 const isOneOffReviewer = (a: AgentRun) => isType(a, 'reviewer') && isOneOffReviewKind(a.kind)
@@ -102,13 +102,13 @@ export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
 /** The PR gh found by the run's head branch. */
 export const fixPr = (repo: BoardRepo, name: string): PrStatus | undefined => prByBranch(repo, name)
 
-type Turn = { a: AgentRun; turn?: number; state: AgentState }
+export type Turn = { a: AgentRun; turn?: number; state: AgentState }
 
 /**
  * An agent's turns, each as the agent with that turn's start, last write, and tokens. An agent
  * resumed after a hand-back (SendMessage) has several; earlier turns ended at their hand-back.
  */
-function turnsOf(a: AgentRun, now: number): Turn[] {
+export function turnsOf(a: AgentRun, now: number): Turn[] {
   const turns = a.turns
   if (!turns || turns.length < 2) return [{ a, state: agentState(a, now) }]
   return turns.map((t, i) => ({
@@ -132,7 +132,7 @@ function clipActive(a: AgentRun, from: number, to: number): Pick<AgentRun, 'acti
  * turn takes its `round` field; else, and for a resumed turn, 2 when it started after a fix pass, else 1.
  * Once the run's session stopped (`runTurn`), none is running: one with no end record is stale.
  */
-function fixAgents(repo: BoardRepo, name: string, now: number): FixAgent[] {
+export function fixAgents(repo: BoardRepo, name: string, now: number): FixAgent[] {
   const { engineers: eng, reviewers: rev } = matchFixAgents(repo, name)
   const stopped = isRunStopped(repo, name, now)
   const turns = (a: AgentRun) => turnsOf(a, now).map((x): Turn => (stopped && x.state === 'running' ? { ...x, state: 'stale' } : x))

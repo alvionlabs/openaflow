@@ -60,7 +60,7 @@ const plural = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}
  * the pipeline has none. Only in its own stage: a sprint slugged `review` or `fix` has a step with the
  * same key in its sprint stage.
  */
-const fromPipeline =
+export const fromPipeline =
   (stage: 'plan' | 'check' | 'ship', key: string) =>
   ({ pipeline }: FlowCtx): FlowReading | undefined => {
     const step = pipeline.stages.find((s) => s.key === stage)?.steps.find((s) => s.key === key)
@@ -68,14 +68,14 @@ const fromPipeline =
   }
 
 /** The plan's researchers: `pod:researcher` agents dispatched with this plan. */
-const researchersOf = (ctx: FlowCtx): AgentRun[] => ctx.repo.agents.filter((a) => a.type === 'pod:researcher' && a.plan === ctx.plan.slug)
+export const researchersOf = (ctx: FlowCtx): AgentRun[] => ctx.repo.agents.filter((a) => a.type === 'pod:researcher' && a.plan === ctx.plan.slug)
 
 /**
  * Done with a report: `pod-docs/research/<plan>.md`, or one the plan doc links that exists. Detail: the
  * plan's researchers and their active minutes, else "report". No report: running while a researcher
  * runs, `not recorded` for a link to a missing report or a researcher that left none, else skipped.
  */
-function readResearch(ctx: FlowCtx): FlowReading {
+export function readResearch(ctx: FlowCtx): FlowReading {
   const reports = new Set(ctx.repo.model.research ?? [])
   const links = ctx.plan.researchLinks ?? []
   const stopped = isRunStopped(ctx.repo, ctx.plan.slug, ctx.now)
@@ -112,7 +112,7 @@ function readLook({ plan }: FlowCtx): FlowReading {
  * merged one counts as done only when gh's merge times show it merged after the final PR; a merged PR
  * with no times, or a closed one, can't be shown to be this plan's and reads `not open yet`.
  */
-function readStaging(ctx: FlowCtx): FlowReading | undefined {
+export function readStaging(ctx: FlowCtx): FlowReading | undefined {
   const branch = stagingOf(ctx.repo, ctx.plan)
   if (branch === undefined) return undefined
   const final = finalPr(ctx.repo, ctx.plan)
@@ -186,6 +186,7 @@ const asking = (s: HostedSession): WaitingSession => ({
   marker: s.marker,
   is: 'asking',
   says: askWords(s) ?? (s.hooked ? 'waits for your answer' : 'asks before it starts'),
+  ...(s.turn?.state === 'asks' && s.turn.agents ? { agents: s.turn.agents } : {}),
 })
 const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({
   marker: s.marker,
@@ -194,7 +195,7 @@ const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({
 })
 
 /** The session of the run that waits for you, as the run's state reads it: one that asks, else one that stopped. */
-function waitingSession(repo: BoardRepo, run: string, now: number): WaitingSession | undefined {
+export function waitingSession(repo: BoardRepo, run: string, now: number): WaitingSession | undefined {
   const turn = runTurn(repo, run, now)
   if (turn?.state === 'working') return undefined
   if (turn?.state === 'asks') return asking(turn.session)
@@ -204,8 +205,8 @@ function waitingSession(repo: BoardRepo, run: string, now: number): WaitingSessi
   return turn && stopped(turn.session, turn.why)
 }
 
-/** A run with no plan yet: its one step follows the state that its session gives it (`planlessState`). */
-function planlessSteps(repo: BoardRepo, run: RunSummary, state: PlanState, now: number): Stage[] {
+/** The Start step of a run with no plan yet: it follows the state that its session gives it (`planlessState`). `waits`: that session, while it waits for you. */
+export function planlessStart(repo: BoardRepo, run: RunSummary, state: PlanState, now: number): { step: Step; waits?: WaitingSession } {
   const saved = savedRun(repo, run)
   const session = saved && planlessState(repo, saved, now).session
   const turn = session && endedTurn(repo, session, now)
@@ -222,10 +223,15 @@ function planlessSteps(repo: BoardRepo, run: RunSummary, state: PlanState, now: 
             ? start('done', 'the session ended')
             : start('unknown', session ? 'ended with no message' : 'not recorded')
   const waits = session && (sessionView(session, now) === 'waiting' ? asking(session) : turn && stopped(session, turn.why))
+  return { step, ...(waits ? { waits } : {}) }
+}
+
+function planlessSteps(repo: BoardRepo, run: RunSummary, state: PlanState, now: number): Stage[] {
+  const { step, waits } = planlessStart(repo, run, state, now)
   return settleSteps([{ key: 'start', caption: 'Run', steps: [step] }], state, waits)
 }
 
-const isStepsState = (state: RunSummary['state']): state is PlanState => state !== 'unsupported' && state !== 'error'
+export const isStepsState = (state: RunSummary['state']): state is PlanState => state !== 'unsupported' && state !== 'error'
 
 /**
  * The steps of any run on the runs list, settled with its state (`settleSteps`). The first one is Start, in the first stage.

@@ -1,0 +1,394 @@
+import { describe, expect, it } from 'vitest'
+import { withAppSession } from '../test/load-fixture.ts'
+import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
+import { runCards } from './run-cards.ts'
+import { buildRepoModel, type RepoFiles } from './run-model.ts'
+import { listRows, type RunSummary } from './runs.ts'
+import { currentCard, slotParts, type CardFlow, type FlowCard } from './steps.ts'
+
+// Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
+
+const NOW = Date.UTC(2026, 9, 30, 12)
+const MIN = 60_000
+const PR_URL = 'https://github.com/o/r/pull/80'
+
+/** One row of a sprint's board: code, wave, status, and PR. Its title is `Title <code>`. */
+type Row = [code: string, wave: number, status: string, pr?: string]
+type Sprint = { status: 'planned' | 'active' | 'done'; rows?: Row[] }
+type Docs = { sprints?: Record<string, Sprint>; look?: string; autopilot?: boolean; queue?: string[]; research?: string[]; decisions?: string }
+
+const STAMP = '<!-- autopilot-run: started=2026-10-18T10:00:00Z sprints=1 waves=2 -->'
+const STAGING = '# Decisions\n\n## 2026-10-18 — merge target: staging\n\nDecision: merges land on `pod-staging`; the human moves them to `main`.\n'
+const BUILDING: Record<string, Sprint> = { one: { status: 'active', rows: [['A1', 1, 'merged', '#5'], ['B1', 2, 'pending']] } }
+const BUILT: Record<string, Sprint> = { one: { status: 'done', rows: [['A1', 1, 'merged', '#5'], ['B1', 2, 'merged', '#6']] } }
+
+function modelOf({ sprints = BUILDING, look, autopilot, queue = [], research = [], decisions }: Docs) {
+  const stamp = autopilot ? [STAMP] : []
+  const files: RepoFiles = {
+    'pod-docs/README.md': '# pod docs\n\npod docs: 2\n',
+    'pod-docs/plans/alpha.md': [
+      '# Plan: Alpha', '', '_Generated: 2026-10-18 · Status: active_', ...stamp, '',
+      '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|--------|------|--------|------------|',
+      ...Object.entries(sprints).map(([slug, s]) => `| ${slug} | goal | ${s.status} | — |`), '',
+      ...(look === undefined ? [] : ['## Look', look, '']), '## Key decisions', '',
+    ].join('\n'),
+    'pod-docs/handoff-queue.md': ['# Handoff Queue', '', ...queue.map((e) => `- ${e}`), ''].join('\n'),
+  }
+  for (const [slug, s] of Object.entries(sprints)) {
+    if (!s.rows) continue
+    files[`pod-docs/sprints/${slug}.md`] = [
+      `# Sprint: ${slug}`, '', `_From plan: pod-docs/plans/alpha.md · Slug: ${slug} · Status: ${s.status} · Generated: 2026-10-18_`, ...stamp, '',
+      '## Status board', '', '| Wave | Slice | Title | Branch | PR | Status | Confidence | Depends on |', '|---|---|---|---|---|---|---|---|',
+      ...s.rows.map(([code, wave, status, pr = '—']) => `| ${wave} | ${code} | Title ${code} | ${slug}-${code} | ${pr} | ${status} | high | — |`), '',
+    ].join('\n')
+  }
+  for (const slug of research) files[`pod-docs/research/${slug}.md`] = '# Research\n'
+  if (decisions !== undefined) files['pod-docs/decisions.md'] = decisions
+  return buildRepoModel(files)
+}
+
+const stop = (body: string, slice = 'B1') => `\`[2026-10-20 · BLOCKED · engineer → human · plan: alpha · sprint: one · slice: ${slice}]\` ${body} **Resolution:** pending`
+const handBack = (review: string) => `\`[2026-10-20 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR ${PR_URL}, review ${review} **Resolution:** pending`
+
+const gh = (number: number, state: PrStatus['state'], branch: string, over: Partial<PrStatus> = {}): PrStatus => ({ number, state, checks: 'pass', checkedAt: NOW, branch, ...over })
+
+/** An agent that worked from `from` to `to` minutes ago. It handed back, unless `ended` is false. */
+const agent = (id: string, type: string, from: number, to: number, over: Partial<AgentRun> = {}): AgentRun =>
+  ({ id, session: 's', type: `pod:${type}`, tokens: 0, ended: true, startedAt: NOW - from * MIN, lastAt: NOW - to * MIN, ...over })
+const builds = (id: string, slice: string, from: number, to: number, over: Partial<AgentRun> = {}) => agent(id, 'engineer', from, to, { plan: 'alpha', sprint: 'one', slice, ...over })
+const LIVE = { ended: false }
+/** The agent got a second turn: it began `from` minutes ago. */
+const again = (a: AgentRun, from: number, to: number, isEnded: boolean, fixes?: number): AgentRun => {
+  const first = { startedAt: a.startedAt!, endedAt: a.lastAt!, lastAt: a.lastAt!, tokens: 0, ...(a.fixes === undefined ? {} : { fixes: a.fixes }) }
+  const second = { startedAt: NOW - from * MIN, lastAt: NOW - to * MIN, tokens: 0, ...(isEnded ? { endedAt: NOW - to * MIN } : {}), ...(fixes === undefined ? {} : { fixes }) }
+  const { fixes: _, ...rest } = a
+  return { ...rest, ended: isEnded, lastAt: second.lastAt, resumedAt: second.startedAt, turns: [first, second], ...(fixes === undefined ? {} : { fixes }) }
+}
+
+const at = NOW - MIN
+const WORKING: Partial<HostedSession> = { turn: { state: 'working', at } }
+const STOPPED: Partial<HostedSession> = { turn: { state: 'ended', why: 'done', at } }
+const asks = (...agents: string[]): Partial<HostedSession> => ({ turn: { state: 'asks', at, kind: 'question', ...(agents.length > 0 ? { agents } : {}) } })
+
+const base = (docs: Docs, over: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'r', name: 'r', path: '/r', source: 'registered', model: modelOf(docs), agents: [], prs: [], claims: [], ...over })
+/** The run as the runs list shows it, and its cards. */
+function cardsOf(repo: BoardRepo, name: string): CardFlow {
+  const run = listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((x) => (x.plan ?? x.id) === name)
+  if (!run) throw new Error(`no run ${name}`)
+  return runCards(repo, run, NOW)
+}
+/** The cards of plan alpha, whose session holds the agents. */
+const plan = (session: Partial<HostedSession>, docs: Docs, agents: AgentRun[] = [], prs: PrStatus[] = []): CardFlow =>
+  cardsOf(withAppSession(base(docs, { agents, prs, claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }), 'alpha', { sessionId: 's', ...session }), 'alpha')
+
+const TASK = 'task-scroll'
+const task = (session: Partial<HostedSession>, agents: AgentRun[] = [], prs: PrStatus[] = []): CardFlow =>
+  cardsOf(withAppSession(base({}, { agents, prs, claims: [{ portBase: 3100, repoPath: '/r', plan: TASK }] }), TASK, { sessionId: 's', ...session }), TASK)
+const taskAgent = (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over: Partial<AgentRun> = {}) =>
+  agent(id, type, from, to, { branch: TASK, ...(type === 'reviewer' ? { kind: 'task' } : {}), ...over })
+
+const slot = (flow: CardFlow, key: string): FlowCard[] => flow.slots.find((s) => s.key === key)?.cards ?? []
+const only = (flow: CardFlow, key: string): FlowCard => {
+  const cards = slot(flow, key)
+  expect(cards, key).toHaveLength(1)
+  return cards[0]!
+}
+const short = (cards: FlowCard[]) => cards.map((c) => [c.state, c.detail])
+const live = (flow: CardFlow) => flow.slots.flatMap((s) => s.cards.filter((c) => c.state === 'live').map((c) => `${s.key}: ${c.label}`))
+
+describe('the engineers of a plan', () => {
+  const rows: Row[] = [['A1', 1, 'merged', '#5'], ['A2', 1, 'merged', '#5'], ['A3', 1, 'merged', '#5'], ['B1', 2, 'pushed'], ['B2', 2, 'pending'], ['B3', 2, 'pending'], ['B4', 2, 'pending'], ['C1', 3, 'pending']]
+  const sprints = { one: { status: 'active', rows } } satisfies Docs['sprints']
+  const done = (['A1', 'A2', 'A3', 'B1', 'B2'] as const).map((code, i) => builds(`e-${code}`, code, 60 - i, 40 - i))
+  const both = [builds('e-B3', 'B3', 6, 1, LIVE), builds('e-B4', 'B4', 5, 1, LIVE)]
+
+  it('gives a card for each engineer, live or done, in the order of the plan', () => {
+    const flow = plan(WORKING, { sprints }, [...both, ...done])
+    const cards = slot(flow, 'build')
+    expect(short(cards)).toEqual([...['A1', 'A2', 'A3', 'B1', 'B2'].map((c) => ['done', `Title ${c}`]), ['live', 'Title B3'], ['live', 'Title B4']])
+    expect(new Set(cards.map((c) => c.label))).toEqual(new Set(['Engineer']))
+    expect(new Set(flow.slots.flatMap((s) => s.cards.map((c) => c.key))).size).toBe(flow.slots.flatMap((s) => s.cards).length)
+    // The last one to finish is on top, and each has its log and the terminal of its session.
+    expect(slotParts(flow.slots.find((s) => s.key === 'build')!).stack.map((c) => c.detail)).toEqual(['Title B2', 'Title B1', 'Title A3', 'Title A2', 'Title A1'])
+    expect(cards[0]!.log).toEqual({ agent: 'e-A1', time: '20 min', terminal: 'mark-alpha' })
+    expect(cards[5]!.log).toMatchObject({ agent: 'e-B3', time: '6 min so far' })
+  })
+
+  it('keeps one card for a retry and for a continued engineer, with the newest log', () => {
+    const keyOf = (flow: CardFlow, detail: string) => slot(flow, 'build').filter((c) => c.detail === detail).map((c) => [c.key, c.state, c.log?.agent])
+    const [[key]] = keyOf(plan(WORKING, { sprints }, done), 'Title B1') as [[string]]
+    expect(keyOf(plan(WORKING, { sprints }, [...done, builds('retry', 'B1', 10, 1, LIVE)]), 'Title B1')).toEqual([[key, 'live', 'retry']])
+    const continued = done.map((a) => (a.slice === 'B1' ? again(a, 8, 1, false) : a))
+    expect(keyOf(plan(WORKING, { sprints }, continued), 'Title B1')).toEqual([[key, 'live', 'e-B1']])
+    // An older dispatch that never handed back says nothing once a newer one did.
+    expect(keyOf(plan(WORKING, { sprints }, [...done, builds('died', 'B1', 90, 5, LIVE)]), 'Title B1')).toEqual([[key, 'done', 'e-B1']])
+  })
+
+  it('has one quiet card while work is left, also between sprints, and one for the fix of a wave', () => {
+    const next = (flow: CardFlow) => short(slot(flow, 'build')).at(-1)
+    expect(slot(plan({}, { sprints: { one: { status: 'planned' } } }), 'build')).toMatchObject([{ state: 'wait', detail: 'not started' }])
+    // With an engineer that isn't finished, it isn't there.
+    expect(next(plan(WORKING, { sprints }, [...done, ...both]))).toEqual(['live', 'Title B4'])
+    expect(slot(plan({}, { sprints: { ...BUILT, two: { status: 'planned' } } }), 'build').map((c) => [c.state, c.detail])).toEqual([['done', 'Title A1'], ['done', 'Title B1'], ['wait', 'more to come']])
+    expect(slot(plan({}, { sprints: BUILT }), 'build').map((c) => c.state)).toEqual(['done', 'done'])
+    expect(next(plan(WORKING, { sprints }, [...done, agent('f', 'engineer', 9, 1, { branch: 'one-w2-fix', ...LIVE })]))).toEqual(['live', 'fixes the merged work'])
+  })
+})
+
+describe('an engineer that did not finish', () => {
+  const sprint = (...rows: Row[]) => ({ one: { status: 'active' as const, rows } })
+  const states = (flow: CardFlow) => slot(flow, 'build').map((c) => c.state)
+
+  it('is blocked, cut off, or waits for the user, and never done', () => {
+    // The docs call it blocked.
+    expect(states(plan({}, { sprints: sprint(['A1', 1, 'merged', '#5'], ['B1', 2, 'blocked']) }, [builds('b', 'B1', 20, 10)]))).toEqual(['done', 'blocked'])
+    // The session stopped with two at work.
+    const two = [builds('a', 'A1', 20, 2, LIVE), builds('b', 'B1', 19, 2, LIVE)]
+    const cut = plan(STOPPED, { sprints: sprint(['A1', 1, 'pending'], ['B1', 1, 'pending']) }, two)
+    expect(states(cut)).toEqual(['you', 'you'])
+    expect(slot(cut, 'build')[1]!.detail).toBe('Title B1')
+    // It handed back with a question to the user: it needs an answer first, and then pod.
+    const sprints = sprint(['A1', 1, 'merged', '#5'], ['B1', 2, 'pending'])
+    const asked = [builds('b', 'B1', 20, 10)]
+    expect(short(slot(plan({}, { sprints, queue: [stop('Which color?')] }, asked), 'build'))).toEqual([['done', 'Title A1'], ['you', 'Title B1']])
+    expect(states(plan({}, { sprints, queue: [`${stop('Which color?')} **Answer (human):** red`] }, asked))).toEqual(['done', 'held'])
+  })
+
+  it('is live for an hour of quiet, and unknown after that once pod went on', () => {
+    const quiet = (to: number) => states(plan(WORKING, { sprints: sprint(['A1', 1, 'pending'], ['B1', 1, 'pending']) }, [builds('a', 'A1', 90, to, LIVE), builds('b', 'B1', 20, 1, LIVE)]))
+    expect(quiet(45)).toEqual(['live', 'live'])
+    expect(quiet(70)).toEqual(['unknown', 'live'])
+  })
+
+  it('follows the docs alone with no transcript left, and a done sprint with no slices is one card', () => {
+    const sprints = { zero: { status: 'done' }, ...sprint(['A1', 1, 'merged', '#5'], ['A2', 1, 'pushed'], ['A3', 1, 'blocked'], ['A4', 1, 'pending']) } satisfies Docs['sprints']
+    const cards = slot(plan({}, { sprints }), 'build')
+    expect(short(cards)).toEqual([['done', 'zero'], ['done', 'Title A1'], ['done', 'Title A2'], ['blocked', 'Title A3']])
+    expect(cards.some((c) => c.log)).toBe(false)
+  })
+
+  it('leaves a slice that a done sprint skipped out of the way', () => {
+    const sprints = { zero: { status: 'done', rows: [['Z1', 1, 'merged', '#4'], ['Z2', 1, 'skipped']] }, ...sprint(['A1', 1, 'pending']) } satisfies Docs['sprints']
+    const flow = plan(WORKING, { sprints })
+    expect(states(flow)).toEqual(['done', 'skipped', 'live'])
+  })
+})
+
+describe('a wave PR', () => {
+  const sprints = { one: { status: 'active', rows: [['A1', 1, 'pushed', '#78'], ['A2', 1, 'pushed', '#78'], ['B1', 2, 'pending']] } } satisfies Docs['sprints']
+  const agents = [builds('a', 'A1', 40, 20), builds('b', 'A2', 40, 22)]
+  const wave = (session: Partial<HostedSession>, autopilot: boolean, pr: PrStatus['state'] = 'open') => slot(plan(session, { sprints, autopilot }, agents, [gh(78, pr, 'one-w1')]), 'build')
+
+  it("is one Merge card after the done engineers: the user's by hand, and Claude's under autopilot", () => {
+    const byHand = wave(STOPPED, false)
+    expect(byHand.map((c) => [c.label, c.state])).toEqual([['Engineer', 'done'], ['Engineer', 'done'], ['Merge', 'you']])
+    expect(byHand[2]).toMatchObject({ who: { icon: 'person' }, waitsOnPr: true, detail: 'PR #78 · you merge' })
+    const auto = wave(WORKING, true)
+    expect(auto.map((c) => c.state)).toEqual(['done', 'done', 'live'])
+    expect(auto[2]).toMatchObject({ who: { icon: 'ai' }, detail: 'PR #78 · Claude merges' })
+    expect(auto[2]).not.toHaveProperty('waitsOnPr')
+    // It leaves once the PR merged.
+    expect(wave(STOPPED, false, 'merged').map((c) => c.label)).toEqual(['Engineer', 'Engineer', 'Engineer'])
+  })
+})
+
+describe('work that goes back', () => {
+  /** Each moment from round 1 to the pass: the new cards of the build slot, the reviewer, and the arrow. */
+  const moments = (run: (agents: AgentRun[]) => CardFlow, builder: AgentRun[], a: (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over?: Partial<AgentRun>) => AgentRun) => {
+    const read = (...agents: AgentRun[]) => {
+      const flow = run([...builder, ...agents])
+      const { state, detail } = only(flow, 'review')
+      return { fix: short(slot(flow, 'build').filter((c) => c.key.startsWith('fix'))), review: [state, detail], active: flow.back?.active }
+    }
+    const round1 = a('r1', 'reviewer', 40, 30, { round: 1, fixes: 2 })
+    const fix = (to: number, isEnded: boolean) => a('f1', 'engineer', 28, to, { ended: isEnded })
+    expect(run(builder).back).toEqual({ from: 'review', to: 'build', rest: expect.any(String) })
+    expect(read(a('r1', 'reviewer', 6, 0, { round: 1, ...LIVE }))).toEqual({ fix: [], review: ['live', 'round 1 · 6 min'], active: undefined })
+    expect(read(round1, fix(1, false))).toEqual({ fix: [['live', 'fixes 2 problems']], review: ['held', 'waits for the fixes'], active: '2 fixes needed · round 1 of 2' })
+    // The fix handed back: nothing goes back now. The run works, so the held reviewer is the live card.
+    expect(read(round1, fix(10, true))).toMatchObject({ fix: [['done', 'fixes 2 problems']], review: ['live', expect.any(String)], active: undefined })
+    expect(read(round1, fix(10, true), a('r2', 'reviewer', 5, 0, { round: 2, ...LIVE }))).toEqual({ fix: [['done', 'fixes 2 problems']], review: ['live', 'round 2 · 5 min'], active: undefined })
+    expect(read(round1, fix(10, true), a('r2', 'reviewer', 8, 3, { round: 2, fixes: 0 })).review).toEqual(['done', '2 rounds'])
+    // A second dispatch in the round stays on the card. One problem, and a report with no number.
+    expect(read({ ...round1, fixes: 1 }, a('f0', 'engineer', 29, 28.5, LIVE), fix(1, false))).toMatchObject({ fix: [['live', 'fixes 1 problem']], active: '1 fix needed · round 1 of 2' })
+    expect(read({ ...round1, fixes: 0 }, fix(1, false))).toMatchObject({ fix: [['live', 'fixes the problems']], active: 'fixes needed · round 1 of 2' })
+    return { read, round1 }
+  }
+
+  it('a plan', () => {
+    const prs = [gh(80, 'open', 'alpha')]
+    const built = [builds('a', 'A1', 90, 80), builds('b', 'B1', 80, 50)]
+    const { read, round1 } = moments((agents) => plan(WORKING, { sprints: BUILT }, agents, prs), built, (id, type, from, to, over) =>
+      agent(id, type, from, to, { plan: 'alpha', ...(type === 'reviewer' ? { kind: 'plan' } : { branch: 'alpha-fix' }), ...over }))
+    // The reviewer asked, and no engineer began: the reviewer's card is the live one, and the arrow says why.
+    expect(read(round1)).toMatchObject({ fix: [], review: ['live', expect.any(String)], active: '2 fixes needed · round 1 of 2' })
+    // An engineer of the plan that goes on after the review does the fix, and its own card stays done.
+    const goesOn = plan(WORKING, { sprints: BUILT }, [built[0]!, again(built[1]!, 28, 1, false), agent('r1', 'reviewer', 40, 30, { plan: 'alpha', fixes: 2 })], prs)
+    expect(short(slot(goesOn, 'build'))).toEqual([['done', 'Title A1'], ['done', 'Title B1'], ['live', 'fixes 2 problems']])
+    // Only pod's note says that it passed.
+    const rounds = [...built, agent('r1', 'reviewer', 40, 30, { plan: 'alpha', fixes: 2 }), agent('f1', 'engineer', 28, 10, { branch: 'alpha-fix' }), agent('r2', 'reviewer', 8, 3, { plan: 'alpha', fixes: 0 })]
+    const over = (review: string) => plan(STOPPED, { sprints: BUILT, queue: [handBack(review)] }, rounds, prs)
+    expect(only(over('pass'), 'review')).toMatchObject({ state: 'done', detail: 'passed in round 2' })
+    expect(only(over('still failing'), 'review').state).toBe('blocked')
+  })
+
+  it('a task', () => {
+    const { round1 } = moments((agents) => task(WORKING, agents), [taskAgent('b', 'engineer', 90, 50)], taskAgent)
+    // Nothing goes back once the PR merged, or after the last round.
+    const merged = task(STOPPED, [round1], [gh(36, 'merged', TASK)])
+    expect([only(merged, 'review').detail, merged.back?.active]).toEqual(['1 round', undefined])
+    const last = [round1, taskAgent('f1', 'engineer', 28, 20), taskAgent('r2', 'reviewer', 18, 12, { round: 2, fixes: 1 }), taskAgent('f2', 'engineer', 10, 4)]
+    for (const agents of [last.slice(0, 3), last]) expect(only(task(WORKING, agents), 'review')).toMatchObject({ state: 'done', detail: '2 rounds' })
+  })
+
+  it('a continued engineer and reviewer: the fix is a card of its own, and the builder stays done', () => {
+    const b = again(taskAgent('b', 'engineer', 90, 50), 28, 1, false)
+    const r = taskAgent('r', 'reviewer', 40, 30, { fixes: 3 })
+    const fixing = task(WORKING, [b, r])
+    expect(short(slot(fixing, 'build'))).toEqual([['done', 'builds the change'], ['live', 'fixes 3 problems']])
+    expect(fixing.back?.active).toBe('3 fixes needed · round 1 of 2')
+    // The number belongs to the round that asked, also when the reviewer's second turn found none.
+    const passed = task(WORKING, [again(taskAgent('b', 'engineer', 90, 50), 28, 10, true), again(r, 8, 3, true, 0)])
+    expect(short(slot(passed, 'build'))).toEqual([['done', 'builds the change'], ['done', 'fixes 3 problems']])
+    expect(only(passed, 'review')).toMatchObject({ state: 'done', detail: '2 rounds' })
+  })
+
+  it('a review that will not run has no arrow, and says why only when known', () => {
+    const skipped = task(STOPPED, [taskAgent('b', 'engineer', 90, 50)], [gh(36, 'open', TASK, { reviewSkipped: true })])
+    expect(only(skipped, 'review')).toMatchObject({ state: 'skipped', detail: 'no review asked' })
+    expect(skipped.back).toBeUndefined()
+    // It merged, and nobody can say whether a review ran.
+    expect(only(task(STOPPED, [taskAgent('b', 'engineer', 90, 50)], [gh(36, 'merged', TASK)]), 'review').state).toBe('unknown')
+  })
+})
+
+const ID = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+/** The cards of a run with no plan yet. */
+const planless = (session: Partial<HostedSession>, agents: AgentRun[] = [], { kind = 'work', docs = {}, branches }: { kind?: SavedRun['kind']; docs?: Docs; branches?: string[] } = {}): CardFlow => {
+  const repo = withAppSession(base(docs, { agents, ...(branches ? { branches } : {}) }), 'none', { marker: 'm', sessionId: 's', startedAt: NOW - 30 * MIN, plans: [], ...session })
+  return cardsOf({ ...repo, saved: [{ id: ID, kind, startedAt: NOW - 30 * MIN, sessions: ['m'] }] }, ID)
+}
+const keys = (flow: CardFlow) => flow.slots.map((s) => s.key)
+
+describe('the Start card', () => {
+  it('is alone until the plan is written, or the task has an agent or a PR', () => {
+    expect(planless({ state: 'starting', hooked: false, prompted: false }).slots).toMatchObject([{ key: 'start', cards: [{ label: 'Start', state: 'live' }] }])
+    expect(keys(task(WORKING))).toEqual(['start'])
+    expect(only(task(WORKING), 'start').state).toBe('live')
+    expect(keys(plan(WORKING, {}))).toEqual(['research', 'plan', 'build', 'review', 'merge'])
+    expect(keys(task(WORKING, [taskAgent('b', 'engineer', 5, 1, LIVE)]))).toEqual(['build', 'review', 'merge'])
+    expect(keys(task(WORKING, [], [gh(36, 'open', TASK)]))).toEqual(['build', 'review', 'merge'])
+    // An idle task with nothing to read, and a repo's own page.
+    const idle = { ...base({}), claims: [{ portBase: 3100, repoPath: '/r', plan: TASK }] }
+    const run: RunSummary = { repoId: 'r', repo: 'r', plan: TASK, fix: 'scroll', where: 'build', state: 'idle' }
+    expect(only(runCards(idle, run, NOW), 'start').state).toBe('unknown')
+    expect(runCards(idle, { repoId: 'r', repo: 'r', where: 'x', state: 'idle' }, NOW)).toEqual({ slots: [] })
+  })
+
+  it('stays for a talk, and follows its session', () => {
+    expect(only(planless(STOPPED, [], { kind: 'talk' }), 'start').state).toBe('done')
+    expect(only(planless(asks()), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
+    expect(only(planless(STOPPED), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
+    expect(only(planless({ state: 'ended', prompted: false }), 'start').state).toBe('unknown')
+  })
+
+  it('gives way to the researchers: alone in a research run, with the path of a plan in a plan run', () => {
+    const agents = [agent('r1', 'researcher', 12, 4), agent('r2', 'researcher', 12, 1, LIVE), agent('other', 'researcher', 12, 1, { ...LIVE, session: 'elsewhere' })]
+    const research = planless({ ...WORKING, skill: 'research' }, agents)
+    expect(keys(research)).toEqual(['research'])
+    expect(slot(research, 'research').map((c) => [c.label, c.state, c.log?.agent])).toEqual([['Researcher', 'done', 'r1'], ['Researcher', 'live', 'r2']])
+    const planned = planless({ ...WORKING, skill: 'ship' }, agents, { docs: { decisions: STAGING } })
+    expect(keys(planned)).toEqual(['research', 'plan', 'build', 'review', 'merge', 'main'])
+    expect(planned.slots.slice(1).flatMap((s) => s.cards.map((c) => c.state))).toEqual(['wait', 'wait', 'wait', 'wait', 'wait'])
+    // The research is back: the plan is next.
+    expect(live(planless({ ...WORKING, skill: 'plan' }, agents.slice(0, 1)))).toEqual(['plan: Plan'])
+    // A stop leaves the researchers at work cut off, not live.
+    const cut = [agents[1]!, agent('r3', 'researcher', 12, 1, LIVE)]
+    expect(slot(planless({ ...STOPPED, skill: 'research' }, cut), 'research').map((c) => c.state)).toEqual(['you', 'you'])
+    // The research of an older plan of the session, which has left the board, is not this run's.
+    expect(keys(planless(WORKING, [agent('old', 'researcher', 60, 50, { plan: 'alpha' })], { docs: { sprints: BUILT }, branches: [] }))).toEqual(['start'])
+  })
+})
+
+describe('one card is always live', () => {
+  const review = agent('r', 'reviewer', 19, 10, { plan: 'alpha', fixes: 0 })
+  const reporter = agent('w', 'reporter', 5, 1, { plan: 'alpha', ...LIVE })
+  const reviewing = { ...review, ...LIVE, lastAt: at }
+  const more: Docs['sprints'] = { ...BUILT, two: { status: 'planned' } }
+  const built = [taskAgent('b', 'engineer', 90, 50)]
+  const cases: [string, () => CardFlow, string[]][] = [
+    ['a plan, before its first agent', () => plan(WORKING, { sprints: { one: { status: 'planned' } }, autopilot: true }), ['build: Engineer']],
+    ['a plan, an agent at work', () => plan(WORKING, {}, [agent('p', 'sprint-planner', 12, 10, { plan: 'alpha', ...LIVE }), builds('b', 'B1', 9, 1, LIVE)]), ['build: Engineer']],
+    ['a plan, between two agents', () => plan(WORKING, {}, [builds('a', 'A1', 30, 5)]), ['build: Engineer']],
+    ['a plan, the next sprint is drafted', () => plan(WORKING, { sprints: more }, [agent('p', 'sprint-planner', 5, 1, { plan: 'alpha', ...LIVE })]), ['plan: Plan']],
+    ['a plan, before its review', () => plan(WORKING, { sprints: BUILT }), ['review: Reviewer']],
+    ['a plan, after its review', () => plan(WORKING, { sprints: BUILT }, [review]), ['merge: Merge']],
+    ['a plan, the report beside the review', () => plan(WORKING, { sprints: BUILT }, [reviewing, reporter]), ['review: Reviewer']],
+    ['a plan, the report', () => plan(WORKING, { sprints: BUILT }, [review, reporter]), ['merge: Merge']],
+    ['a plan, in the cleanup turn', () => plan(WORKING, { sprints: BUILT }, [review], [gh(80, 'merged', 'alpha')]), ['merge: Merge']],
+    ['a task, before its first agent', () => task(WORKING), ['start: Start']],
+    ['a task, between two agents', () => task(WORKING, built), ['review: Reviewer']],
+    ['a task, after its review', () => task(WORKING, [...built, taskAgent('r', 'reviewer', 29, 10)]), ['merge: Merge']],
+    ['a task, in the cleanup turn', () => task(WORKING, [...built, taskAgent('r', 'reviewer', 29, 10)], [gh(36, 'merged', TASK)]), ['merge: Merge']],
+  ]
+  it.each(cases)('%s', (_name, run, cards) => {
+    const flow = run()
+    expect(live(flow)).toEqual(cards)
+    expect(currentCard(flow)?.detail).not.toBe('')
+  })
+
+  it('the report has its log on Merge, also while it waits beside the review', () => {
+    expect(only(plan(WORKING, { sprints: BUILT }, [review, reporter]), 'merge')).toMatchObject({ detail: 'Claude writes the report', log: { agent: 'w' } })
+    expect(only(plan(WORKING, { sprints: BUILT }, [reviewing, reporter]), 'merge')).toMatchObject({ state: 'wait', log: { agent: 'w' } })
+  })
+})
+
+describe('nothing vanishes', () => {
+  const undrafted: Docs['sprints'] = { one: { status: 'planned' } }
+
+  it('the go and the picked look are on the Plan card', () => {
+    expect(only(plan({}, { sprints: undrafted }), 'plan')).toMatchObject({ state: 'held', detail: 'waits for your go' })
+    expect(only(plan(STOPPED, { sprints: undrafted }), 'plan')).toMatchObject({ state: 'you', terminal: 'mark-alpha' })
+    expect(only(plan({}, { sprints: undrafted, autopilot: true }), 'plan').state).toBe('done')
+    // The planner of the next sprint died: the plan needs the user, and the pressed card has its log.
+    const died = agent('p', 'sprint-planner', 9, 2, { plan: 'alpha', ...LIVE })
+    expect(only(plan(STOPPED, { sprints: undrafted }, [died]), 'plan')).toMatchObject({ state: 'you', log: { agent: 'p' } })
+    // pod handed over a plan that built nothing, so no go is missing.
+    expect(only(plan({}, { sprints: undrafted, queue: [handBack('pass')] }), 'plan').state).toBe('done')
+    expect(only(plan({}, { look: 'The human picked direction B.' }), 'plan')).toMatchObject({ state: 'done', detail: 'written · direction B' })
+    expect(only(plan({}, {}), 'plan')).toMatchObject({ state: 'done', detail: 'written' })
+  })
+
+  it('the research: each researcher, else the report, else skipped with no reason', () => {
+    expect(short(slot(plan({}, {}), 'research'))).toEqual([['skipped', '']])
+    expect(slot(plan({}, { research: ['alpha'] }), 'research').map((c) => c.state)).toEqual(['done'])
+    const two = [agent('r1', 'researcher', 60, 54, { plan: 'alpha' }), agent('r2', 'researcher', 300, 200, { plan: 'alpha', ...LIVE })]
+    expect(slot(plan({}, {}, two), 'research').map((c) => [c.state, c.log?.agent])).toEqual([['unknown', 'r2'], ['done', 'r1']])
+  })
+
+  it('the final PR and the staging PR are on the last two cards', () => {
+    const docs = { sprints: BUILT, queue: [handBack('pass')], decisions: STAGING }
+    const ready = plan(STOPPED, docs, [], [gh(80, 'open', 'alpha')])
+    expect(only(ready, 'merge')).toMatchObject({ label: 'Merge', state: 'you', detail: 'PR #80 is ready', waitsOnPr: true, who: { icon: 'person' } })
+    expect(only(ready, 'main')).toMatchObject({ label: 'Merge to main', state: 'wait' })
+    const merged = gh(80, 'merged', 'alpha', { base: 'pod-staging', mergedAt: NOW - 60 * MIN })
+    const last = plan(STOPPED, docs, [], [merged, gh(91, 'open', 'pod-staging')])
+    expect([only(last, 'merge').state, only(last, 'main').state, only(last, 'main').waitsOnPr]).toEqual(['done', 'you', true])
+    const inTask = task(STOPPED, [taskAgent('b', 'engineer', 90, 50), taskAgent('r', 'reviewer', 29, 10)], [gh(36, 'open', TASK)])
+    expect(only(inTask, 'merge')).toMatchObject({ state: 'you', detail: 'PR #36 is ready', waitsOnPr: true })
+    // A merged task with no transcript left was built, and its PR proves it.
+    expect(task({}, [], [gh(36, 'merged', TASK)]).slots.flatMap((s) => s.cards.map((c) => c.state))).toEqual(['done', 'done', 'done'])
+  })
+})
+
+describe('an engineer that asks', () => {
+  const sprints = { one: { status: 'active', rows: [['A1', 1, 'pending'], ['A2', 1, 'pending'], ['A3', 1, 'pending']] } } satisfies Docs['sprints']
+  const agents = [builds('a', 'A1', 20, 10), builds('b', 'A2', 20, 1, LIVE), builds('c', 'A3', 20, 1, LIVE)]
+  const read = (session: Partial<HostedSession>) => slot(plan(session, { sprints }, agents), 'build').map((c) => [c.state, c.terminal])
+
+  it('is orange with its terminal, and all that work are when nobody knows which', () => {
+    expect(read(asks('b'))).toEqual([['done', undefined], ['you', 'mark-alpha'], ['live', undefined]])
+    for (const session of [asks(), asks('unknown')]) expect(read(session)).toEqual([['done', undefined], ['you', 'mark-alpha'], ['you', 'mark-alpha']])
+    expect(slot(plan(asks('b'), { sprints }, agents), 'build')[1]!.detail).toBe('has a question')
+  })
+})

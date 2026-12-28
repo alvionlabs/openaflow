@@ -83,3 +83,33 @@ export function viewOf(mode: 'step' | 'whole', nodes: readonly CanvasNode[], foc
   const node = mode === 'step' ? nodes.find((n) => n.id === focusId) : undefined
   return node ? stepView(node, size) : wholeView(nodes, size)
 }
+
+/** How far the arrow back runs under the cards, its corner radius, and where its words sit under it. */
+const UNDER = 32
+const UNDER_CORNER = 10
+const WORDS_BASE = 19
+const WORDS_END = 24
+/** One letter of its words: Geist Mono at 12 px (connectors.css). */
+const LETTER = 7.2
+
+/** `words`: the middle of their base line. `box`: all that the arrow takes, so a view can leave room for it. */
+export type UnderArrow = { line: string; head: string; words: { x: number; y: number }; box: CanvasNode }
+
+/** The arrow from the middle of one node back to the middle of another one, under every node between the two. */
+export function underArrow(id: string, words: string, from: CanvasNode, to: CanvasNode, nodes: readonly CanvasNode[]): UnderArrow {
+  const [x1, x2] = [from.x + from.width / 2, to.x + to.width / 2]
+  const [left, right] = [Math.min(x1, x2), Math.max(x1, x2)]
+  const bottom = Math.max(...nodes.filter((n) => n.x < right && n.x + n.width > left).map((n) => n.y + n.height))
+  const y = bottom + UNDER
+  const r = Math.min(UNDER_CORNER, (right - left) / 2) * Math.sign(x2 - x1)
+  const up = y - Math.abs(r)
+  const tip = to.y + to.height
+  const wide = Math.max(right - left, words.length * LETTER)
+  const middle = (left + right) / 2
+  return {
+    line: `M${x1} ${from.y + from.height} L${x1} ${up} Q${x1} ${y} ${x1 + r} ${y} L${x2 - r} ${y} Q${x2} ${y} ${x2} ${up} L${x2} ${tip}`,
+    head: `M${x2 - 4} ${tip + 5} L${x2} ${tip} L${x2 + 4} ${tip + 5}`,
+    words: { x: middle, y: y + WORDS_BASE },
+    box: { id, x: middle - wide / 2, y: bottom, width: wide, height: UNDER + WORDS_END },
+  }
+}
