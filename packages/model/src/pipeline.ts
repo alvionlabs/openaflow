@@ -9,14 +9,10 @@ import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
+import { PREPARES, WORKS, type Stage, type Step, type StepState } from './steps.ts'
 import { agentState, IDLE_GAP_MS, STALE_MS } from './transcript.ts'
 import { appSessionsOf, canStay, staysUnclaimed, type UnclaimedRun } from './unclaimed-runs.ts'
 
-/** `skipped`: the plan didn't take this step (no research, no UI); the flow shows it dim. */
-export type StepState = 'done' | 'live' | 'wait' | 'you' | 'blocked' | 'unknown' | 'skipped'
-/** `merge` is set only on a step that shows a PR waiting on you (see `waitingPrs`). */
-export type Step = { key: string; label: string; state: StepState; detail: string; merge?: { number: number } }
-export type Stage = { key: string; caption: string; steps: Step[] }
 export type LogRow = { code: string; title: string; model?: string; confidence?: string; minutes?: number; tokens?: number; live: boolean }
 export type LogGroup = { sprint: string; wave: number; label: string; status: string; rows: LogRow[] }
 export type Pipeline = { stages: Stage[]; log: LogGroup[] }
@@ -427,13 +423,16 @@ export function waitsOnWave(repo: BoardRepo, plan: PlanModel, now: number): bool
 /** `stopped`: the run's session stands still, so none of its agents is live. */
 type Ctx = { repo: BoardRepo; plan: PlanModel; now: number; stopped: boolean; agents: { a: AgentRun; role: AgentRole; live: boolean }[]; state: PlanState }
 
-/** The plan's pipeline stages and slice log; undefined for a plan the repo doesn't have. Never throws. */
-export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): Pipeline | undefined {
+/**
+ * The plan's pipeline stages and slice log; undefined for a plan the repo doesn't have. Never throws. `state`: the one that
+ * the runs list shows, when the caller has it. The list can raise `planState` (a session that waits at a trust prompt).
+ */
+export function buildPipeline(repo: BoardRepo, planSlug: string, now: number, state?: PlanState): Pipeline | undefined {
   const plan = repo.model.plans.find((p) => p.slug === planSlug)
   if (!plan) return undefined
   const stopped = isRunStopped(repo, planSlug, now)
   const agents = repo.agents.map((a) => ({ a, role: roleOf(a, plan), live: !stopped && isRunning(a, now) }))
-  const ctx: Ctx = { repo, plan, now, stopped, agents, state: planState(repo, plan, now) }
+  const ctx: Ctx = { repo, plan, now, stopped, agents, state: state ?? planState(repo, plan, now) }
   const n = plan.sprints.length
   const stages: Stage[] = [
     {
@@ -442,7 +441,7 @@ export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): P
       // Autopilot records no Go: the run starts on its own command.
       steps: [
         { key: 'plan', label: 'Plan', state: 'done', detail: count(n, 'sprint') },
-        ...(isAutopilot(plan) ? [] : [{ key: 'go', label: 'Go', state: 'unknown' as const, detail: 'not recorded yet' }]),
+        ...(isAutopilot(plan) ? [] : [goStep(ctx)]),
       ],
     },
     ...plan.sprints.map((s, i) => ({ key: `sprint:${s.slug}`, caption: `Sprint ${i + 1} of ${n}`, steps: sprintSteps(ctx, s) })),
@@ -456,6 +455,37 @@ export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): P
 const plural = (n: number, word: string) => (n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`)
 const count = (n: number, word: string) => `${n} ${plural(n, word)}`
 
+/** pod writes no go, but it drafts a sprint only after yours, so the first draft proves it. */
+function goStep({ repo, plan }: Ctx): Step {
+  const isProved = plan.sprints.some((s) => s.status === 'done' || s.hasDoc) || plannersOf(repo, plan).length > 0
+  return { key: 'go', label: 'Go', state: isProved ? 'done' : 'wait', detail: isProved ? 'work started' : 'starts the first sprint' }
+}
+
+const plannersOf = (repo: BoardRepo, plan: PlanModel) => repo.agents.filter((a) => isType(a, 'sprint-planner') && a.plan === plan.slug)
+
+const startOf = (a: Pick<AgentRun, 'startedAt'>) => a.startedAt ?? 0
+
+/** What a step says whose agent never handed back. */
+export const CUT_OFF: Partial<Record<StepState, string>> = { live: WORKS, you: 'stopped before it ended', unknown: 'stopped before it ended' }
+
+/**
+ * A step whose newest agent, `last`, never handed back. While the run works and nothing began after it, the agent is only
+ * quiet. When the run needs you, the step does, unless a later agent handed back: pod went on past it. `agents`: all of the run's.
+ */
+export function cutOffState(state: PlanState, last: Pick<AgentRun, 'startedAt'>, agents: readonly Pick<AgentRun, 'startedAt' | 'ended'>[]): StepState {
+  const later = agents.filter((a) => startOf(a) > startOf(last))
+  if (state === 'running' && later.length === 0) return 'live'
+  return state === 'needs-you' && !later.some((a) => a.ended) ? 'you' : 'unknown'
+}
+
+/** The planner of the next sprint stopped before it wrote the sprint: nothing of the plan began after it. */
+function cutOffPlanner({ repo, plan, state }: Ctx): StepState | undefined {
+  const last = plannersOf(repo, plan).sort((x, y) => startOf(x) - startOf(y)).at(-1)
+  const agents = repo.agents.filter((a) => isPlanAgent(a, plan))
+  if (!last || last.ended || agents.some((a) => startOf(a) > startOf(last))) return undefined
+  return cutOffState(state, last, agents)
+}
+
 function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
   const one = (state: StepState, detail: string): Step[] => [{ key: s.slug, label: s.slug, state, detail }]
   if (s.status === 'done') return one('done', s.hasDoc ? count(s.waves.length, 'wave') : 'done')
@@ -464,7 +494,7 @@ function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
       const state = waveState(ctx, s, w)
       const step: Step = { key: `${s.slug}/wave-${w.wave}`, label: `Wave ${w.wave}`, state, detail: waveDetail(ctx, s, w, state) }
       const n = state === 'you' ? waveWaitingPr(ctx.repo, ctx.plan, s, w, ctx.now) : undefined
-      if (n !== undefined) return Object.assign(step, { detail: `PR #${n} · ${waitingWords(ctx.plan)}`, merge: { number: n } })
+      if (n !== undefined) return Object.assign(step, { detail: `PR #${n} · ${waitingWords(ctx.plan)}`, merge: { number: n }, ...(waveAsks(ctx, s, w) ? {} : { waitsOnPr: true as const }) })
       // Autopilot, not stopped at this wave: the PR is pod's to merge. No merge here; the card's state is
       // the wave's own (running while its engineer works, else the run's), and its detail says pod merges.
       const auto = state !== 'done' && isAutopilot(ctx.plan) && isWaveLive(ctx, s, w) ? waveHandedPr(ctx.repo, ctx.plan, s, w, ctx.now) : undefined
@@ -473,6 +503,8 @@ function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
     })
   }
   if (s.slug === ctx.plan.currentSprint && isDrafting(ctx.repo, ctx.plan, ctx.now)) return one('live', 'drafting')
+  const cutOff = s.slug === ctx.plan.currentSprint ? cutOffPlanner(ctx) : undefined
+  if (cutOff) return one(cutOff, CUT_OFF[cutOff] ?? '')
   const slices = s.waves.reduce((k, w) => k + w.slices.length, 0)
   return one('wait', slices > 0 ? `${count(slices, 'slice')} planned` : 'not drafted')
 }
@@ -491,7 +523,7 @@ function sliceAgents(ctx: Ctx, s: SprintModel, code: string) {
 }
 
 /**
- * Wave step state, first match wins: blocked → done → you → live → wait.
+ * Wave step state, first match wins: blocked → done → you → live → unknown (it began, and nothing works on it) → wait.
  * A done wave reads done even with a pending ask for the human. Only a stop naming one
  * of its unfinished slices, or a PR waiting on you, makes a wave `you`, so it agrees with its cards.
  */
@@ -499,12 +531,17 @@ function waveState(ctx: Ctx, s: SprintModel, w: WaveModel): StepState {
   if (w.slices.some(isBlockedSlice)) return 'blocked'
   if (w.slices.every(isSliceDone)) return 'done'
   if (waveAsks(ctx, s, w) || waveWaitingPr(ctx.repo, ctx.plan, s, w, ctx.now) !== undefined) return 'you'
-  if (!isWaveLive(ctx, s, w)) return 'wait'
+  const still = hasBegun(ctx, s, w) ? 'unknown' : 'wait'
+  if (!isWaveLive(ctx, s, w)) return still
   // A stop on the whole plan reads first. Then a running wave is a fact about it; else the wave in progress
-  // reads the run's state (running, as when another of the plan's agents works; or waiting when the run is idle).
+  // reads the run's state (running, as when another of the plan's agents works). In an idle run it stands still.
   if (!isPlanHeld(ctx.repo, ctx.plan, ctx.now) && isWaveRunning(ctx.repo, ctx.plan, s, w, ctx.now)) return 'live'
-  return IN_PROGRESS_STEP[ctx.state]
+  return ctx.state === 'idle' ? still : IN_PROGRESS_STEP[ctx.state]
 }
+
+/** An agent worked on the wave, or one of its slices is pushed or done. */
+const hasBegun = (ctx: Ctx, s: SprintModel, w: WaveModel): boolean =>
+  waveAgents(ctx, s, w).length > 0 || w.slices.some((x) => isSliceDone(x) || x.status.trim().toLowerCase() === 'pushed')
 
 /** A stop that names an unfinished slice of this wave. */
 function waveAsks(ctx: Ctx, s: SprintModel, w: WaveModel): boolean {
@@ -513,7 +550,7 @@ function waveAsks(ctx: Ctx, s: SprintModel, w: WaveModel): boolean {
 }
 
 /** The flow's wave in progress with no engineer of its own at work, by the run's state. */
-const IN_PROGRESS_STEP: Record<PlanState, StepState> = { blocked: 'blocked', 'needs-you': 'you', running: 'live', idle: 'wait' }
+const IN_PROGRESS_STEP: Record<Exclude<PlanState, 'idle'>, StepState> = { blocked: 'blocked', 'needs-you': 'you', running: 'live' }
 
 /** The current wave of the current sprint, or a wave that runs (`isWaveRunning`). */
 function isWaveLive(ctx: Ctx, s: SprintModel, w: WaveModel): boolean {
@@ -568,14 +605,18 @@ function waveDetail(ctx: Ctx, s: SprintModel, w: WaveModel, state: StepState): s
   // A wave not reached yet; the wave in progress keeps its plain count while it waits.
   if (state === 'wait' && !isWaveLive(ctx, s, w)) return `${count(w.slices.length, 'slice')} planned`
   const agents = waveAgents(ctx, s, w)
-  if (agents.length === 0) return count(w.slices.length, 'slice')
   const live = state === 'live'
+  if (agents.length === 0) return live && ctx.state === 'running' ? (hasBegun(ctx, s, w) ? WORKS : PREPARES) : count(w.slices.length, 'slice')
   const { minutes, tokens } = spend(agents, ctx.now)
   const parts = [count(agents.length, 'engineer')]
   if (minutes !== undefined) parts.push(live ? `${minutes} min so far` : `${minutes} min`)
   if (!live && tokens !== undefined) parts.push(`${formatTokens(tokens)} tok`)
   return parts.join(' · ')
 }
+
+/** Why a review, or what follows a failed one, will not run. */
+export const NO_REVIEW = 'no review asked'
+export const REVIEW_PASSED = 'the review passed'
 
 function checkSteps(ctx: Ctx): Step[] {
   const of = (kind: AgentRole['kind']) =>
@@ -584,26 +625,55 @@ function checkSteps(ctx: Ctx): Step[] {
   const passes = of('fix-pass')
   const liveReview = reviews.findLast((x) => x.live)
   const livePass = passes.findIndex((x) => x.live)
-  // The session stopped before this agent handed back: the step isn't done.
-  const cutOff = (xs: Ctx['agents']) => ctx.stopped && xs.length > 0 && !xs.at(-1)!.a.ended
+  const own = ctx.repo.agents.filter((a) => isPlanAgent(a, ctx.plan))
+  // The newest agent never handed back: the step isn't done.
+  const cutOff = (xs: Ctx['agents']): Pick<Step, 'state' | 'detail'> | undefined => {
+    const last = xs.at(-1)?.a
+    if (!last || last.ended) return undefined
+    const state = cutOffState(ctx.state, last, own)
+    return { state, detail: CUT_OFF[state] ?? '' }
+  }
+  // pod handed the final PR over, or it merged: what didn't run by then will not run. Its note says how the review ended.
+  const isMerged = finalMerged(ctx.repo, ctx.plan)
+  const isHandedOver = handBackPr(ctx.plan) !== undefined || isMerged
+  const note = ctx.plan.queue.map((e) => planComplete({ ...e, isPending: true })).findLast((c) => c?.slug === ctx.plan.slug)
+  const isPassed = isHandedOver && note?.stillFailing === false
+  const isUnreviewed = isHandedOver && reviews.length === 0 && finalPr(ctx.repo, ctx.plan)?.reviewSkipped === true
 
   const review: Step = liveReview
     ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${liveReview.a.round ?? reviews.indexOf(liveReview) + 1}` }
     : reviewStillFails(ctx.repo, ctx.plan)
       ? { key: 'review', label: 'Final review', state: 'blocked', detail: 'still failing' }
-      : cutOff(reviews)
-        ? { key: 'review', label: 'Final review', state: 'wait', detail: 'stopped' }
-        : reviews.length > 0
-          ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
-          : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
+      : {
+          key: 'review',
+          label: 'Final review',
+          ...((isPassed ? undefined : cutOff(reviews)) ??
+            (reviews.length > 0
+              ? { state: 'done', detail: count(reviews.length, 'round') }
+              : isUnreviewed
+                ? { state: 'skipped', detail: NO_REVIEW }
+                : isPassed
+                  ? { state: 'done', detail: 'passed' }
+                  : isHandedOver
+                    ? { state: 'unknown', detail: 'not recorded' }
+                    : { state: 'wait', detail: 'not started' })),
+        }
+  // No reason but one that the data gives.
+  const isReviewed = isPassed || (note === undefined && reviews.at(-1)?.a.ended === true)
+  const whySkipped = isUnreviewed ? 'no review' : isReviewed ? REVIEW_PASSED : ''
   const fix: Step =
     livePass >= 0
       ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${livePass + 1}` }
-      : cutOff(passes)
-        ? { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'stopped' }
-        : passes.length > 0
-          ? { key: 'fix', label: 'Fix pass', state: 'done', detail: count(passes.length, 'pass') }
-          : { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'only if review fails' }
+      : {
+          key: 'fix',
+          label: 'Fix pass',
+          ...(cutOff(passes) ??
+            (passes.length > 0
+              ? { state: 'done', detail: count(passes.length, 'pass') }
+              : isMerged || (isHandedOver && note?.stillFailing !== true)
+                ? { state: 'skipped', detail: whySkipped }
+                : { state: 'wait', detail: 'only if review fails' })),
+        }
   return [review, fix]
 }
 
@@ -624,7 +694,9 @@ function shipStep(ctx: Ctx): Step {
     return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${pr.number} · after review` }
   }
   if (pendingHandBack(ctx.repo, ctx.plan) === undefined) return { key: 'final-pr', label: 'Final PR', state: 'done', detail: `merged PR #${n}` }
-  const step: Step = { key: 'final-pr', label: 'Final PR', state: 'you', detail: `PR #${n} · you merge` }
+  // The run works past its hand-back, so nothing waits on you now.
+  if (ctx.state === 'running') return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${n} · open` }
+  const step: Step = { key: 'final-pr', label: 'Final PR', state: 'you', detail: `PR #${n} · you merge`, waitsOnPr: true }
   if (finalWaitingPr(ctx.repo, ctx.plan, ctx.now) !== undefined) step.merge = { number: n }
   return step
 }

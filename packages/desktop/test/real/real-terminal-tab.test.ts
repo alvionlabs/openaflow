@@ -560,6 +560,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // A selected word, so xterm draws its selection. The open menu takes focus, so the cursor is the outline.
       const word = await page.evaluate(() => {
         const row = [...document.querySelectorAll('[data-slot="term"] .xterm-rows > div')].find((r) => r.textContent?.startsWith('got:'))!
+        // The flow is above the terminal, so the row can be below the window's end.
+        row.scrollIntoView({ block: 'nearest' })
         const b = row.getBoundingClientRect()
         return { x: b.x + 12, y: b.y + b.height / 2 }
       })

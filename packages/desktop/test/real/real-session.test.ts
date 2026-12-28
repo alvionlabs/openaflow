@@ -366,6 +366,10 @@ async function restartCheck(w: World): Promise<void> {
   let runs: string[][] = []
   await withApp(w, async (h) => {
     const { run, repoId } = await startOnPage(h, w, 'Task', TEXT)
+    // The flow is there before any agent, and before Claude's first hook line (the gate is shut).
+    const steps = () => h.page.locator('[data-slot="flow-step"]').allTextContents()
+    await until('the flow of the new run', async () => (await steps()).length > 0, 15_000, h, w)
+    expect(await steps()).toEqual([expect.stringMatching(/^Start \((running|needs you)\)/)])
     openGate(w)
     const marker = run.sessions[0]!
     await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
@@ -377,7 +381,7 @@ async function restartCheck(w: World): Promise<void> {
     await h.page.evaluate(() => document.querySelector('[data-slot="term"]')!.setAttribute('data-same', ''))
     joinToRun(w, (await hosted(h, w, marker))!.sessionId)
     await until('the hash of plan alpha', async () => (await h.page.evaluate(() => location.hash)) === `#/${repoId}/alpha`, 30_000, h, w)
-    expect(await h.page.getByRole('region', { name: 'Run flow' }).or(h.page.getByLabel('Run flow')).count()).toBeGreaterThan(0)
+    await until('the flow of the plan', async () => (await steps()).length > 1, 15_000, h, w)
     expect([await heading(h), await inTerminal(h), await h.page.locator('[data-slot="term"][data-same]').count()]).toEqual([TEXT, true, 1])
     await h.page.keyboard.type('after')
     await h.page.keyboard.press('Enter')

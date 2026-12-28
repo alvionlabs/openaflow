@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFixPipeline, buildFlow, buildPipeline, buildRepoModel, listRows, listRuns, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildPipeline, buildRepoModel, listRows, listRuns, runReplies, runSteps, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
@@ -93,7 +93,7 @@ const runOf = (repo: BoardRepo): RunSummary => listRuns({ generatedAt: NOW, gh: 
 /** The five views' readings of one Board. */
 function views(repo: BoardRepo) {
   const run = runOf(repo)
-  const flow = buildFlow(repo, PLAN, NOW)!.flatMap((c) => c.steps)
+  const flow = runSteps(repo, run, NOW).flatMap((c) => c.steps)
   const log = buildPipeline(repo, PLAN, NOW)!.log.find((g) => g.wave === 1)!
   const board = buildWaveBoard(repo, PLAN, NOW)!
   const steps = nextSteps(run, repo, NOW)!
@@ -112,6 +112,8 @@ function views(repo: BoardRepo) {
 
 const RUNNING = { flow: 'live', sidebar: 'running', log: 'running', logChip: 's-run', next: 'Running', board: { you: 0, running: 1, waiting: 1, blocked: 0 } }
 const IDLE = { flow: 'wait', sidebar: 'idle', log: 'waiting', next: 'Idle', board: { you: 0, running: 0, waiting: 2, blocked: 0 } }
+/** Idle, with a wave that began: it reads unknown, and never as one that waits. */
+const STILL = { ...IDLE, flow: 'unknown' }
 const STOPPED = { flow: 'you', sidebar: 'needs-you', log: 'needs you', logChip: 's-you', next: 'Needs you', board: { you: 1, running: 0, waiting: 1, blocked: 0 } }
 const HALTED = { flow: 'blocked', sidebar: 'blocked', log: 'blocked', logChip: 's-bad', next: 'Blocked', board: { you: 0, running: 0, waiting: 1, blocked: 1 } }
 const HALT = tagged('BLOCKED', 'orchestrator → human', 'gate 1 (blocked-concern): P1 is stuck.')
@@ -143,7 +145,8 @@ describe("the session's turn", () => {
     for (const over of [turn('asks'), ...STOPS]) {
       for (const agents of [[], [engineer()]]) {
         expect(views(turned(over, [DECISION], agents)), JSON.stringify(over)).toMatchObject(STOPPED)
-        expect(views(turned(over, [HALT], agents)), JSON.stringify(over)).toMatchObject(HALTED)
+        // A question on the blocked step has its terminal to open, so there the step is orange in the red box.
+        expect(views(turned(over, [HALT], agents)), JSON.stringify(over)).toMatchObject(over.turn?.state === 'asks' ? { ...HALTED, flow: 'you' } : HALTED)
       }
     }
     // No agent's own row reads live once the session stopped.
@@ -183,7 +186,7 @@ describe("the session's turn", () => {
       for (const over of [{}, turn('working'), turn('asks'), ...STOPS]) {
         for (const line of ANSWERED) {
           const v = views(turned(over, [line, HALT], [engineer()]))
-          expect(v, JSON.stringify(over)).toMatchObject(HALTED)
+          expect(v, JSON.stringify(over)).toMatchObject(over.turn?.state === 'asks' ? { ...HALTED, flow: 'you' } : HALTED)
           expect(v.steps.card.entry?.line).toBe(HALT)
         }
         expect(views(turned(over, [ANSWERED_HALT, BLOCKED_TO_YOU], [engineer()])), JSON.stringify(over)).toMatchObject(STOPPED)
@@ -212,17 +215,28 @@ describe("the session's turn", () => {
 
   it('a review or a fix pass cut off by the stop never reads done', () => {
     const cut = [engineer({ type: 'pod:reviewer', slice: undefined, sprint: undefined }), engineer({ id: 'fp', slice: undefined, sprint: undefined, branch: `${PLAN}-fix` })]
-    const steps = (agents: AgentRun[]) =>
-      buildFlow(turned(STOPS[4]!, [], agents), PLAN, NOW)!.flatMap((c) => c.steps).filter((s) => s.key === 'review' || s.key === 'fix').map((s) => s.state)
-    expect(steps(cut)).toEqual(['wait', 'wait'])
+    const steps = (agents: AgentRun[], extra: Partial<BoardRepo> = {}, over = STOPS[4]!, rows?: Row[]) => {
+      const repo = turned(over, [], agents, rows, extra)
+      return runSteps(repo, runOf(repo), NOW).flatMap((c) => c.steps).filter((s) => s.key === 'review' || s.key === 'fix').map((s) => s.state)
+    }
+    expect(steps(cut)).toEqual(['you', 'you'])
     expect(steps(cut.map((a) => ({ ...a, ended: true })))).toEqual(['done', 'done'])
+    // The run needs nothing any more: nobody can read how they ended.
+    expect(steps(cut, { prs: [gh(80, 'merged', { branch: PLAN })] })).toEqual(['unknown', 'unknown'])
+    // Quiet for long, with no word from the session: not done, and not one that waits.
+    const quietCut = cut.map((a) => ({ ...a, lastAt: NOW - STALE_MS - MIN }))
+    expect(steps(quietCut, {}, {})).toEqual(['unknown', 'unknown'])
+    // The session still works, so its newest agents are only quiet.
+    expect(steps(quietCut, {}, turn('working'))).toEqual(['live', 'live'])
     // A one-off run's build reads the same.
     const task = (ended: boolean) => {
       const build = engineer({ plan: undefined, slice: undefined, sprint: undefined, branch: 'task-x', ended })
       const repo = { ...repoOf([], { agents: [build], claims: [{ ...CLAIM, plan: 'task-x' }] }), hosted: undefined }
-      return buildFixPipeline(withAppSession(repo, 'task-x', STOPS[4]), 'task-x', NOW)!.stages[0]!.steps[0]!.state
+      const app = withAppSession(repo, 'task-x', STOPS[4])
+      const run = listRuns({ generatedAt: NOW, gh: 'ok', repos: [app] }, NOW).find((r) => r.plan === 'task-x')!
+      return runSteps(app, run, NOW)[0]!.steps.find((s) => s.key === 'engineer')!.state
     }
-    expect([task(false), task(true)]).toEqual(['wait', 'done'])
+    expect([task(false), task(true)]).toEqual(['you', 'done'])
   })
 })
 
@@ -240,7 +254,7 @@ describe('the views agree on what stops a run', () => {
 
   it('an engineer quiet past ENGINEER_QUIET_MS reads idle everywhere, never you', () => {
     const v = views(repoOf([DECISION, UNTAGGED_NOW], { agents: [quiet(ENGINEER_QUIET_MS)] }))
-    expect(v).toMatchObject(IDLE)
+    expect(v).toMatchObject(STILL)
   })
 
   it('only BLOCKED and plan complete stop a run', () => {
@@ -298,7 +312,7 @@ describe('the views agree on what stops a run', () => {
     const repo = repoOf([], { claims: [CLAIM], prs: [gh(13, 'open', { branch: 'pod-staging', base: 'main' }), gh(80, 'merged', { branch: PLAN, base: 'pod-staging' })] }, [[1, 'P1', '#70', 'merged']], 'done')
     const run = runOf(repo)
     expect(run.state).toBe('needs-you')
-    expect(buildFlow(repo, PLAN, NOW)!.flatMap((c) => c.steps).find((s) => s.key === 'staging')?.state).toBe('you')
+    expect(runSteps(repo, run, NOW).flatMap((c) => c.steps).find((s) => s.key === 'staging')?.state).toBe('you')
     expect(nextStatus(nextSteps(run, repo, NOW)!.card.status).label).toBe('Needs you')
   })
 
@@ -531,24 +545,24 @@ describe('a pushed slice', () => {
 
   it.each(['open', 'merged'] as const)('under autopilot, pod dead (PR %s): idle once no agent of the plan wrote for ENGINEER_QUIET_MS, and continue is the way out', (state) => {
     const repo = autopilot([ended(ENGINEER_QUIET_MS)], state)
-    expect(views(repo)).toMatchObject({ flow: 'wait', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
+    expect(views(repo)).toMatchObject({ flow: 'unknown', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
     expect(runReplies(repo, PLAN, NOW).map((r) => r.reply)).toEqual(['continue'])
   })
 
   it('under autopilot with no agent read at all: idle, not running for ever', () => {
-    expect(views(autopilot([], 'open', [DECISION]))).toMatchObject(IDLE)
+    expect(views(autopilot([], 'open', [DECISION]))).toMatchObject(STILL)
   })
 
   it('on a manual run with its PR merged: not running, and continue is on the card', () => {
     const repo = repoOf([DECISION], { agents: [ended(10 * MIN)], prs: [gh(9, 'merged')] }, OPEN_PR)
     const v = views(repo)
-    expect(v).toMatchObject({ flow: 'wait', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
+    expect(v).toMatchObject({ flow: 'unknown', sidebar: 'idle', log: 'waiting', board: { you: 0, running: 0, waiting: 2, blocked: 0 } })
     expect(v.title).toBe('Send continue')
   })
 
   it('on a manual run with no PR to wait on: running while an agent wrote lately, then idle', () => {
     expect(views(repoOf([DECISION], { agents: [ended(10 * MIN)] }, PUSHED))).toMatchObject(RUNNING)
-    expect(views(repoOf([DECISION], { agents: [ended(ENGINEER_QUIET_MS)] }, PUSHED))).toMatchObject(IDLE)
+    expect(views(repoOf([DECISION], { agents: [ended(ENGINEER_QUIET_MS)] }, PUSHED))).toMatchObject(STILL)
   })
 })
 
@@ -608,7 +622,7 @@ describe('the urgent banner follows the predicate', () => {
 })
 
 // Hosted sessions (terminal-tab M1): a session that waits for you in the terminal reads needs-you in the
-// sidebar and on the card, on the run it joins or on the repo row. The flow, Log and wave board keep the plan's own reading.
+// sidebar, on the card, and on the flow, on the run it joins or on the repo row. The Log and the wave board keep the plan's own reading.
 describe('hosted sessions', () => {
   const session = (over: Partial<HostedSession> = {}): HostedSession => ({
     marker: 'mark-1',
@@ -628,7 +642,7 @@ describe('hosted sessions', () => {
   it('a hosted waiting session reads needs-you in the sidebar and the card', () => {
     // An idle plan, its engineer quiet, dispatched from the session: the session waits, so the run needs you.
     const idle = repoOf([DECISION], { agents: [quiet(ENGINEER_QUIET_MS)] })
-    expect(views(idle)).toMatchObject(IDLE)
+    expect(views(idle)).toMatchObject(STILL)
     const waiting = { ...idle, hosted: [session()] }
     expect(read(waiting, runOf(waiting))).toEqual({ sidebar: 'needs-you', next: 'Needs you' })
     // The same with no item on the card (the nothing card wears the run's status).
@@ -640,14 +654,14 @@ describe('hosted sessions', () => {
 
     // Hooked, the session is live and changes nothing.
     const hooked = { ...idle, hosted: [session({ hooked: true })] }
-    expect(views(hooked)).toMatchObject(IDLE)
+    expect(views(hooked)).toMatchObject(STILL)
     // A halted plan stays blocked everywhere.
     const halted = { ...repoOf([HALT], { agents: [quiet(ENGINEER_QUIET_MS)] }), hosted: [session()] }
-    expect(views(halted)).toMatchObject(HALTED)
+    expect(views(halted)).toMatchObject({ ...HALTED, flow: 'you' })
 
     // A session that joins no run waits on the repo row: needs-you there, the plan untouched.
     const outside = { ...idle, hosted: [...idle.hosted!, session({ sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
-    expect(views(outside)).toMatchObject(IDLE)
+    expect(views(outside)).toMatchObject(STILL)
     const row = repoRowOf(outside)!
     expect(row.where).toBe('session · waiting for you')
     expect(read(outside, row)).toEqual({ sidebar: 'needs-you', next: 'Needs you' })
@@ -658,7 +672,7 @@ describe('hosted sessions', () => {
     for (const state of ['starting', 'live'] as const) {
       const outside = { ...idle, hosted: [...idle.hosted!, session({ state, hooked: true, sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
       // The plan keeps its own reading.
-      expect(views(outside), state).toMatchObject(IDLE)
+      expect(views(outside), state).toMatchObject(STILL)
       const row = repoRowOf(outside)!
       expect(row.where).toBe('session · no plan yet')
       expect(read(outside, row)).toEqual({ sidebar: 'running', next: 'Running' })

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
-import { buildFlow, FLOW_STEPS, stagingBranches, type FlowStepDef } from './flow-steps.ts'
-import type { Stage, Step } from './pipeline.ts'
+import { withAppSession } from '../test/load-fixture.ts'
+import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
+import { buildFlow, FLOW_STEPS, runSteps, stagingBranches, type FlowStepDef } from './flow-steps.ts'
+import { listRows } from './runs.ts'
+import type { Stage, Step } from './steps.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
@@ -52,12 +54,17 @@ const SPRINT = [
 
 type RepoOpts = PlanOpts & { research?: string[]; decisions?: string; agents?: AgentRun[]; prs?: PrStatus[] }
 
-function repo(o: RepoOpts = {}): BoardRepo {
+function filesOf(o: RepoOpts = {}): RepoFiles {
   // The active sprint doc decides autopilot, so it carries the marker too.
   const sprint = o.autopilot ? SPRINT.replace('\n\n## Status board', '\n<!-- autopilot-run: started=2026-10-18T10:00:00Z sprints=1 waves=2 -->\n\n## Status board') : SPRINT
   const files: RepoFiles = { 'pod-docs/README.md': README, 'pod-docs/plans/alpha.md': planDoc(o), 'pod-docs/sprints/one.md': sprint }
   for (const slug of o.research ?? []) files[`pod-docs/research/${slug}.md`] = '# Research\n'
   if (o.decisions !== undefined) files['pod-docs/decisions.md'] = o.decisions
+  return files
+}
+
+function repo(o: RepoOpts = {}): BoardRepo {
+  const files = filesOf(o)
   return { id: 'r', name: 'r', path: '/r', source: 'registered', model: buildRepoModel(files), agents: o.agents ?? [], prs: o.prs ?? [], claims: [] }
 }
 
@@ -85,7 +92,7 @@ const flow = (r: BoardRepo, steps?: FlowStepDef[]): Stage[] => {
 const stepOf = (stages: Stage[], key: string): Step | undefined => stages.flatMap((s) => s.steps).find((s) => s.key === key)
 const read = (r: BoardRepo, key: string) => {
   const s = stepOf(flow(r), key)
-  return s && { state: s.state, detail: s.detail }
+  return s && { state: s.state, detail: s.detail, ...(s.waitsOnPr ? { waitsOnPr: true } : {}) }
 }
 
 describe('buildFlow', () => {
@@ -148,7 +155,12 @@ describe('buildFlow', () => {
   })
 
   it('replied go: the pipeline Go step; none on an autopilot run', () => {
-    expect(read(repo(), 'go')).toEqual({ state: 'unknown', detail: 'not recorded yet' })
+    // Only a drafted sprint proves it.
+    expect(read(repo(), 'go')).toEqual({ state: 'done', detail: 'work started' })
+    const { 'pod-docs/sprints/one.md': _, ...undrafted } = filesOf()
+    const planned = (agents: AgentRun[] = []) => read({ ...repo({ agents }), model: buildRepoModel(undrafted) }, 'go')
+    expect(planned()).toEqual({ state: 'wait', detail: 'starts the first sprint' })
+    expect(planned([researcher({ type: 'pod:sprint-planner', plan: 'alpha', ended: false, lastAt: NOW })])?.state).toBe('done')
     const auto = flow(repo({ autopilot: true }))
     expect(stepOf(auto, 'go')).toBeUndefined()
     expect(auto[1]?.steps.map((s) => s.label)).toEqual(['Look picked'])
@@ -183,7 +195,7 @@ describe('buildFlow', () => {
     it('then needs you while the staging PR is open, and is done once it merges', () => {
       // The final PR's base alone names the staging branch.
       expect(read(repo({ prs: [merged] }), 'staging')).toEqual({ state: 'wait', detail: 'not open yet' })
-      expect(read(repo({ prs: [merged, gh(91, 'open', 'pod-staging', 'main')] }), 'staging')).toEqual({ state: 'you', detail: 'PR #91 · you merge' })
+      expect(read(repo({ prs: [merged, gh(91, 'open', 'pod-staging', 'main')] }), 'staging')).toEqual({ state: 'you', detail: 'PR #91 · you merge', waitsOnPr: true })
       // No Merge here: the Next step card's rules are unchanged.
       expect(stepOf(flow(repo({ prs: [merged, gh(91, 'open', 'pod-staging', 'main')] })), 'staging')).not.toHaveProperty('merge')
       expect(read(repo({ prs: [merged, gh(91, 'merged', 'pod-staging', 'main', NOW - 5 * MIN)] }), 'staging')).toEqual({ state: 'done', detail: 'merged PR #91' })
@@ -191,7 +203,7 @@ describe('buildFlow', () => {
 
     it('an open staging PR always counts, even one pod reused from an earlier plan', () => {
       // Gate 7 reuses the open pod-staging → main PR, so its number is below this plan's final PR.
-      expect(read(repo({ prs: [merged, gh(13, 'open', 'pod-staging', 'main')] }), 'staging')).toEqual({ state: 'you', detail: 'PR #13 · you merge' })
+      expect(read(repo({ prs: [merged, gh(13, 'open', 'pod-staging', 'main')] }), 'staging')).toEqual({ state: 'you', detail: 'PR #13 · you merge', waitsOnPr: true })
     })
 
     it('a merged staging PR counts only when it merged after the final PR', () => {
@@ -210,7 +222,7 @@ describe('buildFlow', () => {
 
     it("uses the final PR's own staging base over the decision", () => {
       const prs = [gh(80, 'merged', 'alpha', 'alpha-staging'), gh(91, 'open', 'alpha-staging', 'main'), gh(92, 'open', 'pod-staging', 'main')]
-      expect(read(repo({ decisions: STAGING_DECISION, prs }), 'staging')).toEqual({ state: 'you', detail: 'PR #91 · you merge' })
+      expect(read(repo({ decisions: STAGING_DECISION, prs }), 'staging')).toEqual({ state: 'you', detail: 'PR #91 · you merge', waitsOnPr: true })
     })
   })
 })
@@ -278,7 +290,7 @@ describe('buildFlow: every sprint in one column', () => {
     // A done sprint slugged `final-pr`, a planned one slugged `go`.
     const other = flow(threeSprints(['done', 'active', 'planned'], {}, ['final-pr', 'one', 'go']))
     expect(stepOf(other.slice(3), 'final-pr')).toMatchObject({ state: 'wait', detail: 'not open yet' })
-    expect(stepOf(other.slice(0, 2), 'go')).toMatchObject({ state: 'unknown', detail: 'not recorded yet' })
+    expect(stepOf(other.slice(0, 2), 'go')).toMatchObject({ state: 'done', detail: 'work started' })
     // Staging reads the Ship stage's Final PR too: not shipped, so it waits for the final PR.
     const staged = flow(threeSprints(['done', 'active', 'planned'], { model: { ...threeSprints(['done', 'active', 'planned'], {}, ['final-pr', 'one', 'go']).model, staging: 'pod-staging' } }, ['final-pr', 'one', 'go']))
     expect(stepOf(staged, 'staging')).toMatchObject({ state: 'wait', detail: 'after the final PR' })
@@ -302,5 +314,167 @@ describe('stagingBranches', () => {
     expect(stagingBranches(repo({ prs: [gh(80, 'merged', 'alpha', 'alpha-staging')] }))).toEqual(['alpha-staging'])
     // No staging at all.
     expect(stagingBranches(repo({ sprintStatus: 'done' }))).toEqual([])
+  })
+})
+
+const TASK = 'task-scroll'
+const at = NOW - 5 * MIN
+const working: Partial<HostedSession> = { turn: { state: 'working', at } }
+const asking: Partial<HostedSession> = { turn: { state: 'asks', at } }
+const ended = (over: { why?: 'done' | 'error' | 'interrupted'; atStart?: 'startup' } = {}): Partial<HostedSession> => ({ turn: { state: 'ended', why: 'done', at, ...over } })
+
+/** The steps of the repo's run as the page shows them: a plan (alpha), a task, or a saved run with no plan (its id). */
+function stepsOf(r: BoardRepo, name: string): Step[] {
+  const run = listRows({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => (x.plan ?? x.id) === name)
+  if (!run) throw new Error(`no run ${name}`)
+  return runSteps(r, run, NOW).flatMap((s) => s.steps)
+}
+const named = (steps: Step[], label: string): Step => steps.find((s) => s.label === label)!
+const live = (steps: Step[]) => steps.filter((s) => s.state === 'live').map((s) => s.label)
+
+const worker = (type: string, from: number, to: number, over: Partial<AgentRun> = {}): AgentRun =>
+  researcher({ type: `pod:${type}`, startedAt: NOW - from * MIN, lastAt: NOW - to * MIN, ...over })
+const plan = (over: Partial<HostedSession>, o: RepoOpts = {}, extra: Partial<BoardRepo> = {}) => withAppSession({ ...repo(o), ...extra }, 'alpha', over)
+const task = (over: Partial<HostedSession>, agents: AgentRun[] = [], prs: PrStatus[] = []) =>
+  withAppSession({ ...repo({ agents, prs }), claims: [{ portBase: 3100, repoPath: '/r', plan: TASK }] }, TASK, over)
+const engineer = (to: number, over: Partial<AgentRun> = {}) => worker('engineer', 60, to, { branch: TASK, ...over })
+const reviewer = (from: number, to: number, over: Partial<AgentRun> = {}) => worker('reviewer', from, to, { branch: TASK, kind: 'task', ...over })
+
+describe('one step is always live', () => {
+  const builds = (code: string, isEnded: boolean) => worker('engineer', 20, 1, { plan: 'alpha', sprint: 'one', slice: code, ended: isEnded })
+  const closing: RepoOpts = { sprintStatus: 'done' }
+  const review = worker('reviewer', 19, 10, { plan: 'alpha' })
+  const cleanup = gh(80, 'merged', 'alpha')
+  const cases: [string, string, () => BoardRepo, string[]][] = [
+    ['a plan, before its first agent', 'alpha', () => plan(working), ['Wave 2']],
+    ['a plan, an agent at work', 'alpha', () => plan(working, { agents: [builds('B1', false)] }), ['Wave 2']],
+    ['a plan, between two agents', 'alpha', () => plan(working, { ...closing, agents: [review] }), ['Final PR']],
+    ['a plan, before its review', 'alpha', () => plan(working, closing, { claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }), ['Final review']],
+    ['a plan, in the cleanup turn', 'alpha', () => plan(working, { ...closing, agents: [review], prs: [cleanup] }, { claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }), ['Final PR']],
+    ['a task, before its first agent', TASK, () => task(working), ['Engineer']],
+    ['a task, between two agents', TASK, () => task(working, [engineer(30)]), ['Round 1']],
+    // The review can still fail, so no step says that it passed, and Round 2 waits for a fix pass.
+    ['a task, after its review, with no PR yet', TASK, () => task(working, [engineer(30), reviewer(29, 10)]), ['PR']],
+    ['a task, after its fix pass', TASK, () => task(working, [engineer(30), reviewer(29, 20), engineer(10, { startedAt: NOW - 15 * MIN })]), ['Round 2']],
+    ['a task, in the cleanup turn', TASK, () => task(working, [engineer(30), reviewer(29, 10)], [gh(36, 'merged', TASK)]), ['PR']],
+  ]
+  it.each(cases)('%s', (_name, run, of, labels) => {
+    const steps = stepsOf(of(), run)
+    expect(live(steps)).toEqual(labels)
+    // It says what happens: a time, or what Claude does.
+    expect(named(steps, labels[0]!).detail).toMatch(/Claude|min so far/)
+  })
+
+  it('a pending hand-back that the session works past waits on nobody', () => {
+    const r = plan(working, closing)
+    const queue = '# Handoff Queue\n\n- `[2026-10-20 · PENDING · orchestrator → human · plan: alpha]` plan alpha complete — final PR https://github.com/o/r/pull/80, review pass **Resolution:** pending\n'
+    const handed = { ...r, model: buildRepoModel({ ...filesOf(closing), 'pod-docs/handoff-queue.md': queue }) }
+    expect(named(stepsOf(handed, 'alpha'), 'Final PR')).toMatchObject({ state: 'live' })
+    // With a step after it, that one still waits.
+    const staged = stepsOf({ ...handed, model: { ...handed.model, staging: 'pod-staging' } }, 'alpha')
+    expect([named(staged, 'Final PR').state, named(staged, 'Staging → main').state]).toEqual(['live', 'wait'])
+    const waits = stepsOf({ ...handed, hosted: withAppSession(repo(), 'alpha', ended()).hosted }, 'alpha')
+    expect(named(waits, 'Final PR')).toMatchObject({ state: 'you', waitsOnPr: true })
+    expect(waits.some((s) => s.terminal)).toBe(false)
+    // pod's own note says how the review ended, also with no transcript of it.
+    expect(named(waits, 'Final review').state).toBe('done')
+    expect(named(waits, 'Fix pass')).toMatchObject({ state: 'skipped', detail: 'the review passed' })
+  })
+
+  it('a stopped session, or one that asks, turns the step orange with its terminal', () => {
+    for (const over of [asking, ended(), ended({ why: 'error' }), { state: 'ended' as const }, { hooked: false }]) {
+      expect(named(stepsOf(plan(over), 'alpha'), 'Wave 2'), JSON.stringify(over)).toMatchObject({ state: 'you', terminal: 'mark-alpha' })
+      expect(named(stepsOf(task(over, [engineer(30)]), TASK), 'Round 1'), JSON.stringify(over)).toMatchObject({ state: 'you', terminal: `mark-${TASK}` })
+    }
+  })
+})
+
+const ASKS = [['permission', 'asks for permission'], ['question', 'has a question'], ['plan', 'has a plan for you to approve'], [undefined, 'waits for your answer']] as const
+
+it('an orange step says what Claude asks for', () => {
+  for (const [kind, words] of ASKS) {
+    const over: Partial<HostedSession> = { turn: { state: 'asks', at, ...(kind && { kind }) } }
+    expect(named(stepsOf(plan(over), 'alpha'), 'Wave 2').detail).toBe(words)
+    expect(named(stepsOf(task(over, [engineer(30)]), TASK), 'Round 1').detail).toBe(words)
+  }
+  // A trust or sign-in prompt comes before any hook line.
+  expect(named(stepsOf(plan({ hooked: false }), 'alpha'), 'Wave 2').detail).toBe('asks before it starts')
+})
+
+describe('the Start step', () => {
+  const ID = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const planless = (over: Partial<HostedSession>, kind: SavedRun['kind'] = 'work', extra: Partial<BoardRepo> = {}) => {
+    const { hosted } = withAppSession(repo(), 'none', { marker: 'm', startedAt: NOW - 1000, plans: [], ...over })
+    const r: BoardRepo = { ...repo(), hosted, saved: [{ id: ID, kind, startedAt: NOW - 1000, sessions: ['m'] }], ...extra }
+    const steps = stepsOf(r, ID)
+    expect(steps.map((s) => s.label)).toEqual(['Start'])
+    return steps[0]!
+  }
+
+  it('is live from the first Board, also in a repo whose docs cannot be read', () => {
+    const first = { state: 'starting' as const, hooked: false, prompted: false }
+    expect(planless(first).state).toBe('live')
+    expect(planless(first, 'work', { model: buildRepoModel({}) }).state).toBe('live')
+    expect(planless(working).state).toBe('live')
+  })
+
+  it('needs you, with its terminal, when Claude asks before any agent, or stops', () => {
+    for (const over of [asking, { hooked: false, prompted: false, startedAt: NOW - MIN }, ended(), ended({ why: 'error' }), ended({ atStart: 'startup' })]) {
+      expect(planless(over), JSON.stringify(over)).toMatchObject({ state: 'you', terminal: 'm' })
+    }
+  })
+
+  it('a talk that is over for now is done, and an ended session proves only what it got', () => {
+    expect(planless(ended(), 'talk').state).toBe('done')
+    expect(planless(ended({ why: 'error' }), 'talk').state).toBe('you')
+    expect(planless({ state: 'ended' }).state).toBe('done')
+    expect(planless({ state: 'ended', prompted: false }).state).toBe('unknown')
+  })
+
+  it('is done once the run has a plan or a task, in the first stage, and a repo page has none', () => {
+    for (const [r, name, caption] of [[plan(working), 'alpha', 'Think'], [task(working), TASK, 'Build']] as const) {
+      expect(stepsOf(r, name)[0]).toMatchObject({ label: 'Start', state: 'done' })
+      const run = listRows({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.plan === name)!
+      expect(runSteps(r, run, NOW)[0]).toMatchObject({ caption, steps: [{ key: 'start' }, {}, {}] })
+      expect(runSteps(r, { repoId: 'r', repo: 'r', where: 'x', state: 'idle' }, NOW)).toEqual([])
+    }
+  })
+})
+
+describe('a step that did not run', () => {
+  const reviewed = [engineer(30), reviewer(29, 10)]
+  const pr = (state: PrStatus['state'], over: Partial<PrStatus> = {}) => [{ ...gh(36, state, TASK), ...over }]
+  const after = (r: BoardRepo) => ['Fix pass', 'Round 2'].map((label) => [named(stepsOf(r, TASK), label).state, named(stepsOf(r, TASK), label).detail])
+  const both = (state: string, detail: string) => [[state, detail], [state, detail]]
+
+  it('a task: skipped with its reason once pod handed the PR over or it merged, and never a made-up one', () => {
+    for (const state of ['open', 'merged'] as const) expect(after(task(ended(), reviewed, pr(state))), state).toEqual(both('skipped', 'the review passed'))
+    // The session is still at work after the review: it can send the run to a fix pass.
+    expect(after(task(working, reviewed, pr('open'))).map(([state]) => state)).toEqual(['wait', 'wait'])
+    expect(after(task(ended(), [engineer(30)], pr('open', { reviewSkipped: true })))).toEqual(both('skipped', 'no review'))
+    expect(after(task(ended(), [engineer(30)], pr('merged')))).toEqual(both('skipped', ''))
+    expect(after(task({}, [], pr('merged')))).toEqual(both('unknown', 'no transcript'))
+  })
+
+  it('a plan: waits while the review still fails, and is skipped once it passed', () => {
+    const note = (words: string) => `# Handoff Queue\n\n- \`[2026-10-20 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR https://github.com/o/r/pull/80, review ${words} **Resolution:** pending\n`
+    const read = (words: string | undefined, prs: PrStatus[] = [], agents: AgentRun[] = [worker('reviewer', 19, 10, { plan: 'alpha' })]) => {
+      const o = { sprintStatus: 'done', agents, prs }
+      const model = buildRepoModel({ ...filesOf(o), ...(words === undefined ? {} : { 'pod-docs/handoff-queue.md': note(words) }) })
+      const steps = stepsOf({ ...plan(ended(), o), claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }], model }, 'alpha')
+      return ['Final review', 'Fix pass'].map((label) => [named(steps, label).state, named(steps, label).detail])
+    }
+    expect(read('still failing')).toEqual([['blocked', 'still failing'], ['wait', 'only if review fails']])
+    expect(read('pass')).toEqual([['done', '1 round'], ['skipped', 'the review passed']])
+    expect(read(undefined, [gh(80, 'merged', 'alpha')])).toEqual([['done', '1 round'], ['skipped', 'the review passed']])
+    // It merged although the review failed, or nobody can read the review: no reason.
+    expect(read('still failing', [gh(80, 'merged', 'alpha')])[1]).toEqual(['skipped', ''])
+    expect(read(undefined, [gh(80, 'merged', 'alpha')], [])).toEqual([['unknown', 'not recorded'], ['skipped', '']])
+  })
+
+  it('research that left no report is unknown, and one cut off is never skipped', () => {
+    const research = (over: Partial<AgentRun>) => read(repo({ agents: [researcher({ plan: 'alpha', ...over })] }), 'research')?.state
+    expect(research({ ended: true })).toBe('unknown')
+    expect(research({ ended: false, startedAt: NOW - 300 * MIN, lastAt: NOW - 200 * MIN })).toBe('unknown')
   })
 })

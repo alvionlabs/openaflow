@@ -12,7 +12,7 @@ import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
 import { HEIGHT_KEY, useCanvasHeight } from './canvas-height.ts'
 import { RunFlow } from './RunFlow.tsx'
-import { flowEdges, flowStages } from './plan-view.ts'
+import { flowEdges, flowStages } from './flow-view.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
@@ -191,22 +191,22 @@ describe('run flow', () => {
     expect(flow.captions).toEqual(['Think', 'You', 'Sprint 1 of 1', 'Check', 'Ship'])
     // A grid: one row of headings, then row i holds every column's i-th card (3 at most here: the sprint's waves).
     expect(flow.grid).toBe('--flow-cols:5;--flow-rows:3')
-    const labels = ['Research', 'Plan interview', 'Look picked', 'Replied go', 'Wave 1', 'Wave 2', 'Wave 3', 'Final review', 'Fix pass', 'Final PR']
+    const labels = ['Start', 'Research', 'Plan interview', 'Look picked', 'Replied go', 'Wave 1', 'Wave 2', 'Wave 3', 'Final review', 'Fix pass', 'Final PR']
     expect(flow.cards).toHaveLength(labels.length)
     flow.cards.forEach((c, i) => expect(c.text.startsWith(labels[i]!), c.text).toBe(true))
     // Each card: its label, its muted detail line, an SVG mark, and its state word for screen readers.
-    expect(flow.cards[6]!.text).toBe('Wave 3 (needs you) PR #78 · you merge')
+    expect(flow.cards[7]!.text).toBe('Wave 3 (needs you) PR #78 · you merge')
     for (const c of flow.cards) {
       expect(elementsIn(c.markup, 'svg'), c.text).toHaveLength(1)
       expect(c.text).toMatch(/ \([a-z ]+\) ./)
     }
     expect(text(flow.markup)).not.toMatch(/[✓●○→•]/)
     // The step that needs you has the highlighted border; neither a waiting nor a done one is dim.
-    expect(lookOf(flow.cards[6]!)).toEqual({ state: 'you', highlight: true, dim: false })
-    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: false })
+    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'you', highlight: true, dim: false })
+    expect(lookOf(flow.cards[8]!)).toEqual({ state: 'wait', highlight: false, dim: false })
     // Plan interview is done: neither. Research (no report in the fixture) is skipped: dim.
-    expect(lookOf(flow.cards[1]!)).toEqual({ state: 'done', highlight: false, dim: false })
-    expect(lookOf(flow.cards[0]!)).toEqual({ state: 'skipped', highlight: false, dim: true })
+    expect(lookOf(flow.cards[2]!)).toEqual({ state: 'done', highlight: false, dim: false })
+    expect(lookOf(flow.cards[1]!)).toEqual({ state: 'skipped', highlight: false, dim: true })
     // With T1's engineer at work, wave 3 is live: highlighted.
     const busy = flowOf(render({ repo: chess([onlyQueue(), manual], { agents: [T1_WORKS] }) }).html)
     expect(lookOf(busy.cards.find((c) => c.text.startsWith('Wave 3'))!)).toEqual({ state: 'live', highlight: true, dim: false })
@@ -223,13 +223,13 @@ describe('run flow', () => {
     expect(flow.captions).toEqual(['Think', 'You', 'Sprint 2 of 3', 'Check', 'Ship'])
     // The Sprint column is the tallest: warmup, three waves, rematch.
     expect(flow.grid).toBe('--flow-cols:5;--flow-rows:5')
-    const labels = ['Research', 'Plan interview', 'Look picked', 'warmup', 'Wave 1', 'Wave 2', 'Wave 3', 'rematch', 'Final review', 'Fix pass', 'Final PR']
+    const labels = ['Start', 'Research', 'Plan interview', 'Look picked', 'warmup', 'Wave 1', 'Wave 2', 'Wave 3', 'rematch', 'Final review', 'Fix pass', 'Final PR']
     expect(flow.cards).toHaveLength(labels.length)
     flow.cards.forEach((c, i) => expect(c.text.startsWith(labels[i]!), c.text).toBe(true))
     // The finished sprint folds to one done card; the future one is one waiting card.
-    expect(lookOf(flow.cards[3]!)).toEqual({ state: 'done', highlight: false, dim: false })
-    expect(flow.cards[3]!.text).toMatch(/2 waves/)
-    expect(lookOf(flow.cards[7]!)).toEqual({ state: 'wait', highlight: false, dim: false })
+    expect(lookOf(flow.cards[4]!)).toEqual({ state: 'done', highlight: false, dim: false })
+    expect(flow.cards[4]!.text).toMatch(/2 waves/)
+    expect(lookOf(flow.cards[8]!)).toEqual({ state: 'wait', highlight: false, dim: false })
   })
 
   it('an autopilot run has no Go card; its wave runs (highlighted) only while its own engineer works', () => {
@@ -389,14 +389,14 @@ describe('run flow', () => {
     expect(fold()).toBe('false')
     // Folded: wide shows the whole flow, and narrow is folded again.
     page.to(384)
-    expect(shown(dom)).toMatchObject({ steps: 9, fold: undefined })
+    expect(shown(dom)).toMatchObject({ steps: 10, fold: undefined })
     page.to(383)
     expect(shown(dom)).toMatchObject({ steps: 0, fold: 'false' })
     // Opened: narrow again is open, after a wide time too.
     await dom.user.click(foldButton())
     page.to(900)
     page.to(300)
-    expect(shown(dom)).toMatchObject({ steps: 9, fold: 'true' })
+    expect(shown(dom)).toMatchObject({ steps: 10, fold: 'true' })
     // Another run starts folded, and so does this one when you come back.
     dom.rerender(screen('other'))
     expect(fold()).toBe('false')
@@ -502,7 +502,7 @@ describe('run flow', () => {
     const { html } = render({ repo: chess([], { claims: [claim] }), plan: name })
     const flow = flowOf(html)
     expect(flow.captions).toEqual(['Build', 'Review', 'Ship'])
-    expect(flow.grid).toBe('--flow-cols:3;--flow-rows:2')
+    expect(flow.grid).toBe('--flow-cols:3;--flow-rows:3')
     expect(flow.markup).not.toMatch(/Open the wave board/)
     expect(headerOf(html)).not.toMatch(/Open the wave board/)
     expect(html.indexOf('aria-label="Run flow"')).toBeLessThan(html.indexOf('data-slot="next-step"'))

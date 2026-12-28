@@ -426,10 +426,13 @@ describe('the page stays when the run gets its plan', () => {
     TYPED.remember('s1', '/pod:plan add a clock')
     const first = planless()
     const dom = renderDom(screenOf({ ...first, storage: store, selected: first.runs.find((r) => r.id === id)! }))
-    // A run with no plan yet: its name, its card, and three tabs. No flow and no Auto-continue.
+    // A run with no plan yet: its name, its card, three tabs, and a flow with only Start. No strip and no Auto-continue.
     expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('add a clock')
     expect(dom.getAllByRole('tab').map((t) => t.textContent!.replace(/\d/g, '').trim())).toEqual(['Waiting', 'Log', 'Terminal'])
-    expect(dom.queryByLabelText('Run flow')).toBeNull()
+    const steps = () => [...dom.container.querySelectorAll('[data-slot="flow-step"]')].map((e) => e.textContent)
+    const canvas = dom.container.querySelector<HTMLElement>('[data-slot="flow-canvas"]')!
+    expect(steps()).toEqual([expect.stringMatching(/^Start \(running\)/)])
+    expect(dom.queryByRole('group', { name: 'Run progress' })).toBeNull()
     expect(dom.queryByRole('switch', { name: 'Auto-continue' })).toBeNull()
     expect(dom.container.querySelector('[data-slot="next-step"]')!.textContent).toContain('Type /pod:plan add a clock in the terminal.')
     const terminal = dom.container.querySelector('[data-slot="term"]')
@@ -437,7 +440,11 @@ describe('the page stays when the run gets its plan', () => {
 
     const next = after()
     dom.rerender(screenOf({ ...next, storage: store, selected: next.runs.find((r) => r.plan === PLAN)! }))
-    expect(dom.getByLabelText('Run flow')).toBeTruthy()
+    // The flow grows in the same box.
+    expect(steps().length).toBeGreaterThan(5)
+    expect(steps()[0]).toMatch(/^Start \(done\)/)
+    expect(dom.container.querySelector('[data-slot="flow-canvas"]')).toBe(canvas)
+    expect(canvas.style.height).toBe('400px')
     expect(dom.container.querySelector('[data-slot="term"]')).toBe(terminal)
     expect(dom.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')).toBe('true')
     dom.unmount()
@@ -1043,10 +1050,10 @@ describe('auto-continue switch', () => {
     const repo = chess([], { claims: [FIX] })
     const fix = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'fix-scroll')!
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
-    // A fix run: no strip and no wave, so the row holds the switch alone.
+    // A fix run has the strip too, and no wave.
     const dom = renderDom(screenOf(propsOf([repo], { selected: fix })))
     expect(within(progressOf(dom)!).getByRole('switch', { name: 'Auto-continue' })).toBe(autoOf(dom))
-    expect(within(progressOf(dom)!).queryByRole('img')).toBeNull()
+    expect(within(progressOf(dom)!).getByRole('img', { name: '1 of 6 steps done' })).toBeTruthy()
     expect(checked(dom)).toBe('false')
     // The wave board view: the switch, and no wave board link.
     dom.rerender(screenOf(page(true, { view: 'board' })))

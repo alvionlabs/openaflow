@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Stage, StepState } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
 import { Ban, Check, ChevronDown, Circle, CircleAlert, CircleMinus, CircleQuestionMark, type LucideIcon } from 'lucide-react'
@@ -7,14 +7,13 @@ import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
-import type { Chip } from '../runs-view.ts'
 import type { FlowTone } from './canvas/canvas-view.ts'
 import { FlowCanvas, toneBorderClass, type CanvasNode } from './canvas/FlowCanvas.tsx'
-import { flowEdges, flowStages, flowSummary, type FlowMark, type FlowStage, type FlowStep } from './plan-view.ts'
+import { flowEdges, flowStages, flowSummary, type FlowMark, type FlowStage, type FlowStep } from './flow-view.ts'
 import { useFlowLayout } from './use-flow-layout.ts'
 
 /** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that box. */
-type Props = { stages: Stage[]; canvas: CanvasHeight; status?: Chip | undefined; tone?: FlowTone | undefined }
+type Props = { stages: Stage[]; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined }
 
 /** A step's mark, as its Lucide icon. The running dot is a filled circle. */
 const MARK_ICONS: Record<FlowMark, LucideIcon> = { check: Check, dot: Circle, alert: CircleAlert, blocked: Ban, circle: Circle, skipped: CircleMinus, unknown: CircleQuestionMark }

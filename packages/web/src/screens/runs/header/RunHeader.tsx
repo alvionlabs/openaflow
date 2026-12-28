@@ -12,7 +12,7 @@ import { RunTitle } from './RunTitle.tsx'
  * The run's header: the run's title and its muted meta line, then at the right end the run's `status` (a dot
  * and a word, `runChip`, for the sign it has in the sidebar; not given when the run flow shows it) and `actions` (the header menu); then the progress row: the progress strip,
  * `Wave N of M`, and, at its right end, `auto` (the Auto-continue switch) and `Open the wave board` when `boardHref` is
- * given. The row shows when it has any of them, so a fix run's row holds the switch alone. A saved run's title can be renamed in
+ * given. The row shows when it has any of them. A saved run's title can be renamed in
  * place (`RunTitle`). The title takes focus from script only (`titleRef`), after the urgent banner opens this run.
  */
 export function RunHeader({
@@ -52,7 +52,7 @@ export function RunHeader({
           <ProgressStrip segments={header.segments} />
           {header.wave !== undefined && <span className="inline-flex min-h-7 items-center font-mono text-[0.8125rem] text-muted-foreground tabular-nums">{header.wave}</span>}
           {(auto !== undefined || boardHref !== undefined) && (
-            // The row's right end, also when it holds the switch alone (a fix run).
+            // The row's right end, also when it holds the switch alone.
             <span className="ml-auto flex flex-wrap items-start gap-x-4 gap-y-2">
               {auto}
               {boardHref !== undefined && (
