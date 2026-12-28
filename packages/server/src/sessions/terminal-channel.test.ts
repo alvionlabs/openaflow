@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ParentChannel } from '../lifecycle/parent-link.ts'
 import { createSessionStore, followChannel } from './session-store.ts'
-import { createTerminalChannel, NoAnswer, TERMINAL_MESSAGE, type StartSpec } from './terminal-channel.ts'
+import { createTerminalChannel, NoAnswer, TERMINAL_MESSAGE, type QuitState, type StartSpec } from './terminal-channel.ts'
 
 const M1 = '11111111-1111-4111-8111-111111111111'
 const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -169,6 +169,26 @@ describe('terminal channel', () => {
     expect(await Promise.all(ends)).toEqual(['ended', ['no session', false], ['typed', false], ['terminals unavailable', true], ['no answer', true]])
     ch.close()
     expect(await settled(ch.end(M1))).toEqual(['terminals unavailable', true])
+  })
+
+  test('a quit question gets the states; a failure gets no answer, and its line holds no name', async () => {
+    const f = fakeLink()
+    const ch = createTerminalChannel({ link: f.link, log: (l) => logs.push(l) })
+    const states: QuitState[] = [{ id: M1, label: 'shop · Secret plan', state: 'waits' }]
+    let answer = async () => states
+    // Before the server can tell, main hears nothing and asks the user.
+    f.answer({ op: 'quit-ask', req: 1 })
+    ch.onQuitAsk(() => answer())
+    f.answer({ op: 'quit-ask', req: 2 })
+    await vi.waitFor(() => expect(f.sent).toEqual([{ type: TERMINAL_MESSAGE, op: 'quit-states', req: 2, states }]))
+    answer = () => Promise.reject(new Error('Secret plan'))
+    f.answer({ op: 'quit-ask', req: 3 })
+    await vi.waitFor(() => expect(logs).toHaveLength(1))
+    expect(logs[0]).not.toContain('Secret')
+    f.answer({ op: 'quit-ask' })
+    expect(logs).toHaveLength(2)
+    expect(f.sent).toHaveLength(1)
+    ch.close()
   })
 
   test('exit and lost reach listeners, and the store is live before the start answers', async () => {

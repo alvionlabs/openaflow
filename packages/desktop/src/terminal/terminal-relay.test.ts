@@ -2,7 +2,7 @@ import type { StartSpec } from '@openaflow/pty-host/protocol'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createPtyHostStarter, MAX_RESTARTS, type HostProcess } from './pty-host-starter.ts'
 import { createSessionRoster } from './session-roster.ts'
-import { END_KEYS_MS, startTerminalRelay, TERMINAL_MESSAGE } from './terminal-relay.ts'
+import { END_KEYS_MS, QUIT_ASK_MS, startTerminalRelay, TERMINAL_MESSAGE } from './terminal-relay.ts'
 
 // The real starter and the real roster run here, with a fake host process and a fake ender: the words `terminal host
 // exited` and `terminals unavailable` are the starter's, and the roster decides who is ended or swept.
@@ -647,5 +647,52 @@ describe('the terminal relay', () => {
     s.ask({ op: 'end', req: 9, id: 'run-b' })
     await settle()
     expect(s.out).toEqual([failed(9, 'run-b', 'no session')])
+  })
+
+  test('asks the server before a quit', async () => {
+    const s = setup()
+    const ask = async () => {
+      s.out.length = 0
+      const answer = s.relay.quitStates()
+      await settle()
+      expect(s.out).toEqual([{ via: 'send', m: { type: T, op: 'quit-ask', req: expect.any(Number) } }])
+      return { answer, req: (s.out[0]!.m as { req: number }).req }
+    }
+    const state = (over: Record<string, unknown> = {}) => ({ id: 'run-a', label: 'shop · Alpha', state: 'works', ...over })
+
+    const first = await ask()
+    const all = ['works', 'asks', 'text', 'waits', 'done', 'unknown'].map((x) => state({ state: x }))
+    s.ask({ op: 'quit-states', req: first.req, states: [...all, state({ label: `a\u0007b${'d'.repeat(200)}` })] })
+    expect(await first.answer).toEqual([...all, state({ label: `ab${'d'.repeat(118)}` })])
+
+    for (const states of [undefined, 'x', [null], [state({ state: 'free' })], [state(), state({ id: 5 })], [state({ label: undefined })]]) {
+      const { answer, req } = await ask()
+      s.log.mockClear()
+      s.ask({ op: 'quit-states', req, states })
+      expect(await answer, JSON.stringify(states)).toBeUndefined()
+      expect(s.log).toHaveBeenCalledOnce()
+      expect(s.log.mock.calls[0]![0]).not.toContain('Alpha')
+    }
+
+    // No answer in time. A late one is no answer to the next question.
+    const late = await ask()
+    let done = false
+    void late.answer.then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(QUIT_ASK_MS - 1)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await late.answer).toBeUndefined()
+    const next = await ask()
+    s.ask({ op: 'quit-states', req: late.req, states: [state({ state: 'done' })] })
+    s.ask({ op: 'quit-states', req: next.req, states: [state()] })
+    expect(await next.answer).toEqual([state()])
+
+    // The relay stops with a question open, and after it none goes out.
+    const open = await ask()
+    s.stop()
+    expect(await open.answer).toBeUndefined()
+    s.out.length = 0
+    expect(await s.relay.quitStates()).toBeUndefined()
+    expect(s.out).toEqual([])
   })
 })

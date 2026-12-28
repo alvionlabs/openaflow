@@ -1,7 +1,8 @@
 // The server side of the terminal link with the desktop's main process, over the parent channel parent-link.ts
 // gives a server that main started with OPENAFLOW_TERMINALS=1. The server asks `start`, `list`, `dispose`, and the input
 // requests `keys`, `type`, `enter`, and `release` (sprint card-actions §6), and `end` for one session; main answers, and
-// sends each session's `exit` and each host crash's `lost`. The server also sends `sweep` after its reconcile and `labels` after a Board
+// sends each session's `exit` and each host crash's `lost`. Before a quit, main asks `quit-ask`, and the server answers
+// what each open session does. The server also sends `sweep` after its reconcile and `labels` after a Board
 // rebuild. The messages are sprint terminal-tab's shared contract §2 and
 // session-life's §3; main's side is packages/desktop/src/terminal/terminal-relay.ts. The rules are in
 // .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
@@ -28,6 +29,11 @@ export type StartSpec = {
 export type SweepSession = { id: string; stop?: string[] }
 /** An open session's name for the quit dialog (`sessionLabel`). */
 export type SessionLabel = { id: string; label: string }
+/**
+ * What an open session does, for the quit. `waits`: Claude rests, but the session's run needs the user. `done`: an end
+ * loses nothing. `label`: `<repo> · <the run's name>`, or the session's own name when it is in no run.
+ */
+export type QuitState = { id: string; label: string; state: 'works' | 'asks' | 'text' | 'waits' | 'done' | 'unknown' }
 export type SessionInfo = { id: string; pid: number; live: boolean; startedAt: number }
 
 /** One user key: when and what kind, never the text (sprint card-actions §5). */
@@ -72,6 +78,8 @@ export type TerminalChannel = {
   sweep(sessions: SweepSession[]): void
   /** Every open session's label; main keeps the newest list for the quit dialog. */
   labels(labels: SessionLabel[]): void
+  /** Answers main's question before a quit. With no answer, or when `fn` throws, main asks the user about every session. */
+  onQuitAsk(fn: () => Promise<QuitState[]>): void
   /** Every well-formed `started`, `start-failed`, `exit`, and `lost`, before any request settles. Returns the unsubscribe. */
   onEvent(fn: (e: TerminalEvent) => void): () => void
   /** Stops: pending requests stay unsettled, and nothing more goes out or comes in. */
@@ -106,8 +114,9 @@ const KINDS: ReadonlySet<unknown> = new Set<Key['kind']>(['enter', 'esc', 'digit
 const isKey = (k: unknown): k is Key => isRecord(k) && Number.isFinite(k.at) && KINDS.has(k.kind)
 
 /** The event and the answer a message carries, or why it is bad. Never the message itself: it may hold more than ids. */
-function readMessage(m: Record<string, unknown>): { event?: TerminalEvent; answer?: Answer } | { bad: string } {
+function readMessage(m: Record<string, unknown>): { event?: TerminalEvent; answer?: Answer; quitAsk?: number } | { bad: string } {
   const { op } = m
+  if (op === 'quit-ask') return isReq(m.req) ? { quitAsk: m.req } : { bad: 'quit-ask with no request number' }
   if (op === 'started') {
     if (!isReq(m.req) || typeof m.id !== 'string' || !Number.isSafeInteger(m.pid)) return { bad: 'started with a bad shape' }
     return { event: { op, id: m.id, pid: m.pid as number }, answer: { op: 'answer', req: m.req, ok: true, value: { pid: m.pid } } }
@@ -153,6 +162,18 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
   const listeners = new Set<(e: TerminalEvent) => void>()
   let nextReq = 1
   let open = true
+  let quitAsk: (() => Promise<QuitState[]>) | undefined
+
+  const answerQuit = async (req: number) => {
+    if (!quitAsk) return
+    try {
+      const states = await quitAsk()
+      if (open) o.link.send({ type: TERMINAL_MESSAGE, op: 'quit-states', req, states })
+    } catch (err) {
+      // Only the error's kind: a message could hold a run's name.
+      o.log(`openaflow: could not tell the quit what the sessions do (${err instanceof Error ? err.name : typeof err})`)
+    }
+  }
 
   o.link.onMessage((m) => {
     if (!open || !isRecord(m) || m.type !== TERMINAL_MESSAGE) return
@@ -161,6 +182,7 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
     // The event first: the store is current before the route that waits on the answer goes on.
     // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a listener may add or remove listeners while this runs.
     if (read.event) for (const fn of [...listeners]) fn(read.event)
+    if (read.quitAsk !== undefined) return void answerQuit(read.quitAsk)
     const answer = read.answer
     const p = answer && pending.get(answer.req)
     if (!answer || !p) return
@@ -198,6 +220,9 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
       ask<void>('end', seq === undefined ? { id } : { id, seq }, 'no answer').catch((err: Error) => {
         throw END_REFUSED.has(err.message) ? err : new NoAnswer(err.message)
       }),
+    onQuitAsk(fn) {
+      quitAsk = fn
+    },
     dispose(id) {
       if (open) o.link.send({ type: TERMINAL_MESSAGE, op: 'dispose', id })
     },
