@@ -32,6 +32,7 @@ import {
 import type { PlanModel } from './run-model.ts'
 import { isRunStopped, runTurn, type StopWhy } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
+import { askWords } from './session-turn.ts'
 import { settleSteps, type Stage, type Step, type StepState, type WaitingSession } from './steps.ts'
 
 export type FlowColumnKey = 'think' | 'you' | 'check' | 'ship'
@@ -181,8 +182,11 @@ const STOPPED: Record<StopWhy, string> = {
   interrupted: 'was interrupted',
   'session-ended': 'the session ended',
 }
-// The Board doesn't say whether Claude asks a question or for permission.
-const asking = (s: HostedSession): WaitingSession => ({ marker: s.marker, is: 'asking', says: s.hooked ? 'waits for your answer' : 'asks before it starts' })
+const asking = (s: HostedSession): WaitingSession => ({
+  marker: s.marker,
+  is: 'asking',
+  says: askWords(s) ?? (s.hooked ? 'waits for your answer' : 'asks before it starts'),
+})
 const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({
   marker: s.marker,
   is: 'stopped',

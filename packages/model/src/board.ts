@@ -100,8 +100,11 @@ export type StopReason = 'terminals restarted' | 'app closed'
  */
 export type SessionTurn =
   | { state: 'working'; at: number }
-  | { state: 'asks'; at: number }
+  | { state: 'asks'; at: number; kind?: AskKind }
   | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
+
+/** What Claude asks for: a permission, an answer to its question, or a go for its plan. Missing: the hook line didn't say. */
+export type AskKind = 'permission' | 'question' | 'plan'
 
 /** The turn is a session's start, and no prompt came after it: a new session, a resumed one, or an empty one after `/clear`. */
 export type TurnStart = 'startup' | 'resume' | 'clear'

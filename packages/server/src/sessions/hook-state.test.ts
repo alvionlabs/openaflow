@@ -253,21 +253,47 @@ describe('the turn', () => {
   })
 
   test('an open question', () => {
-    const asks = [ev(2000, 'PermissionRequest', { tool_name: 'Bash' }), tool(2000, 'AskUserQuestion'), tool(2000, 'ExitPlanMode')]
-    for (const ask of asks) {
-      expect(turn(ask)).toEqual({ state: 'asks', at: 2000 })
+    const secret = { tool_input: { command: 'secret', questions: ['secret?'], plan: 'secret' } }
+    const asks = [
+      ['permission', ev(2000, 'PermissionRequest', { tool_name: 'Bash', ...secret })],
+      ['question', tool(2000, 'AskUserQuestion', secret)],
+      ['plan', tool(2000, 'ExitPlanMode', secret)],
+    ] as const
+    for (const [kind, ask] of asks) {
+      // The whole turn: a fixed kind, and nothing from the tool's input.
+      expect(turn(ask)).toEqual({ state: 'asks', at: 2000, kind })
       // Another agent at work, or the note about the prompt, doesn't answer it. The agent's own next line does.
-      expect(turn(ask, tool(3000, 'Read', { agent_id: 'x' }), ev(4000, 'Notification', { notification_type: 'permission_prompt' }))).toEqual({ state: 'asks', at: 4000 })
+      expect(turn(ask, tool(3000, 'Read', { agent_id: 'x' }), ev(4000, 'Notification', { notification_type: 'permission_prompt' }))).toEqual({ state: 'asks', at: 4000, kind })
       expect(turn(ask, tool(3000, 'Read'))).toEqual({ state: 'working', at: 3000 })
       expect(turn(ask, stop(3000))).toEqual({ state: 'ended', why: 'done', at: 3000 })
     }
     // A subagent's question: the main agent's next tool, or its stop with that agent left, keeps it open.
     const sub = ev(2000, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
-    expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000 })
-    expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000 })
+    expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission' })
+    expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000, kind: 'permission' })
     // A cut line says which agent it is from.
     expect(turn(sub, JSON.stringify({ v: 1, at: 3000, cut: true, event: 'PreToolUse', session: 'A', agent: 'x', tool: 'Write' }))).toEqual({ state: 'working', at: 3000 })
     expect(turn(sub, ev(3000, 'SubagentStop', { agent_id: 'x' }))).toEqual({ state: 'working', at: 3000 })
     expect(turn(sub, ev(3000, 'Interrupt'))).toEqual({ state: 'ended', why: 'interrupted', at: 3000 })
+  })
+
+  test('what an open question is for', () => {
+    // The dialog of a question or a plan can raise a permission line too. Hooks run side by side, so either line can be first.
+    for (const [name, kind] of [['AskUserQuestion', 'question'], ['ExitPlanMode', 'plan']] as const) {
+      const request = (at: number) => ev(at, 'PermissionRequest', { tool_name: name })
+      expect(turn(tool(2000, name), request(2010))).toEqual({ state: 'asks', at: 2010, kind })
+      expect(turn(request(2000), tool(2010, name))).toEqual({ state: 'asks', at: 2010, kind })
+    }
+    // Several agents ask: the oldest that is still open. An answer to one leaves the other.
+    const main = tool(2000, 'AskUserQuestion')
+    const sub = ev(2500, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
+    expect(turn(main, sub)).toMatchObject({ state: 'asks', kind: 'question' })
+    expect(turn(main, sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission' })
+    expect(turn(main, sub, tool(3000, 'Read', { agent_id: 'x' }))).toEqual({ state: 'asks', at: 3000, kind: 'question' })
+    // A cut line names its tool. With none it can be a question as well as a permission, so it has no kind.
+    const cut = (more: P) => JSON.stringify({ v: 1, at: 2000, cut: true, event: 'PermissionRequest', session: 'A', ...more })
+    expect(turn(cut({ tool: 'Write' }))).toEqual({ state: 'asks', at: 2000, kind: 'permission' })
+    expect(turn(cut({ tool: 'ExitPlanMode' }))).toEqual({ state: 'asks', at: 2000, kind: 'plan' })
+    expect(turn(cut({}))).toEqual({ state: 'asks', at: 2000 })
   })
 })

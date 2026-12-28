@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
 import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, NOTHING_TITLE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, READ_TERMINAL, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
-import { buildFlow } from './flow-steps.ts'
+import { buildFlow, runSteps } from './flow-steps.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRows, listRuns, type RunSummary } from './runs.ts'
 
@@ -329,6 +329,20 @@ describe('a session that stopped', () => {
     const run = runOf(row, undefined)
     expect(run.state).toBe('needs-you')
     expect(nextStepItems(run, row, NOW)!.card).toMatchObject({ key: 'waiting:mark-nothing-here', detail: s.card.detail })
+  })
+
+  it('Claude asks: the card says the same as the orange step', () => {
+    const read = (kind?: 'permission' | 'question' | 'plan') => {
+      const repo = withAppSession(base(byHand), PLAN, { turn: { state: 'asks', at, ...(kind && { kind }) } })
+      const run = runOf(repo, PLAN)
+      const step = runSteps(repo, run, NOW).flatMap((s) => s.steps).find((s) => s.terminal !== undefined)!
+      return { card: nextStepItems(run, repo, NOW)!.card, says: step.detail }
+    }
+    for (const kind of ['permission', 'question', 'plan'] as const) {
+      const { card, says } = read(kind)
+      expect(card).toEqual({ ...read().card, detail: `It ${says}. The app never answers for you.` })
+    }
+    expect(read()).toMatchObject({ card: { detail: ASKS_DETAIL }, says: 'waits for your answer' })
   })
 
   it('pod works on past the hand-back: Merge stays, and the card says running', () => {
