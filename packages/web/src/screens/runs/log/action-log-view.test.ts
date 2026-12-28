@@ -118,6 +118,8 @@ describe('action log view', () => {
     const remove = (result: 'removed' | 'failed'): ActionEntry => ({ at: NOW, action: 'remove-repo', repoId: 'r1', repo: 'chess-web', target: 'C:/code/chess-web', result })
     expect(actionLogRows([remove('removed')], NOW)[0]).toMatchObject({ repo: 'chess-web', target: 'C:/code/chess-web', auto: false, chip: { cls: 's-ok', label: 'removed' } })
     expect(actionLogRows([remove('failed')], NOW)[0]!.chip).toEqual({ cls: 's-bad', label: 'failed' })
+    const moved = [{ action: 'archive-run', result: 'archived' }, { action: 'restore-run', result: 'restored' }] as const
+    for (const e of moved) expect(actionLogRows([{ at: NOW, repoId: 'r1', repo: 'chess-web', target: 'alpha · 0f3c9a12', ...e }], NOW)[0]).toMatchObject({ target: 'alpha · 0f3c9a12', chip: { cls: 's-ok', label: e.result } })
   })
 
   it('session actions', () => {

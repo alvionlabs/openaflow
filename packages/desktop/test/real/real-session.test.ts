@@ -5,7 +5,7 @@ import type { HostedSession, SavedRun } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
-import { DESKTOP, getBoard, harnessDir, killOurs, LAUNCH_MS, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
+import { DESKTOP, endLifeProcesses, getBoard, harnessDir, hostedOf, killOurs, LAUNCH_MS, launchHarness, launchLife, lifeChildrenUp, lifeDetails, lifeRepo, lifeSession, lifeStarts, lifeUntil, makeLifeWorld, packagedApp, pageRequest, portOpen, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
 import { stillRuns, type KnownProcess } from '../known-process.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
 import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
@@ -528,6 +528,53 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       await restartCheck(w)
     } finally {
       endFakes(w)
+      await removeWithRetry(w.dir)
+    }
+  }, RESTART_MS)
+
+  test('an archived run ends its session', async () => {
+    const w = makeLifeWorld()
+    try {
+      const first = await launchLife(w)
+      let id: string
+      let marker: string
+      try {
+        ;({ marker } = await lifeSession(first, w))
+        const [child] = await lifeChildrenUp(w, ['detached'])
+        const fake = lifeStarts(w)[0]!
+        const repo = (await lifeRepo(first, w))!
+        id = repo.saved!.find((r) => r.sessions.includes(marker))!.id
+        // Claude answered a prompt, and left nothing at work.
+        const hook = (event: string, more: object) => appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: { hook_event_name: event, session_id: repo.hosted!.find((x) => x.marker === marker)!.sessionId, ...more } }) + '\n')
+        const ask = (more: object = {}) => postAction(first, 'archive-run', { repoId: repo.id, id, by: 'user', ...more })
+        hook('UserPromptSubmit', { prompt: 'x' })
+        expect(await ask()).toEqual({ status: 409, body: { error: 'session at work', why: 'works' } })
+        expect([stillRuns(fake), stillRuns(child!)]).toEqual([true, true])
+        hook('Stop', { background_tasks: [], session_crons: [] })
+        expect(await ask(), lifeDetails(w)).toEqual({ status: 200, body: { outcome: 'archived', logged: true } })
+        await lifeUntil('the fake claude and its child ended', async () => !stillRuns(fake) && !stillRuns(child!) && !(await portOpen(child!.port)), 30_000, w)
+        await lifeUntil('its session off the Board', async () => (await hostedOf(first, w, marker)) === undefined, 15_000, w)
+        expect((await getBoard(first)).archive).toEqual([expect.objectContaining({ id, by: 'user', canRestore: true })])
+      } finally {
+        await first.close()
+      }
+      const second = await launchLife(w)
+      try {
+        await lifeUntil('the repo on the Board', async () => (await lifeRepo(second, w)) !== undefined, 60_000, w)
+        const board = await getBoard(second)
+        expect(board.archive!.map((r) => r.id)).toEqual([id])
+        expect((await lifeRepo(second, w))!.saved).toBeUndefined()
+        expect((await pageRequest(second.page, { path: `/api/sessions/${marker}/screen` })).body).toContain('life-claude args')
+        // It comes back stopped, with its session.
+        expect(await postAction(second, 'restore-run', { id })).toEqual({ status: 200, body: { outcome: 'restored', logged: true } })
+        expect((await lifeRepo(second, w))!.saved!.map((r) => [r.id, r.sessions])).toEqual([[id, [marker]]])
+        expect(await hostedOf(second, w, marker)).toMatchObject({ state: 'ended' })
+        expect(lifeStarts(w)).toHaveLength(1)
+      } finally {
+        await second.close()
+      }
+    } finally {
+      await endLifeProcesses(w)
       await removeWithRetry(w.dir)
     }
   }, RESTART_MS)

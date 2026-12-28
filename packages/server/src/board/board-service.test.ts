@@ -3,6 +3,8 @@ import { cpSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+// oxlint-disable-next-line no-restricted-imports -- only to make a file as the version before left it, which no store can.
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import type { Board } from '@openaflow/model'
 import * as model from '@openaflow/model'
@@ -537,6 +539,10 @@ describe('board service', () => {
       await mkdir(b)
       await register(a, b, gone)
       await claim(3100, a, 'task-quick')
+      // Cleaned up: every sprint is done and its branch is gone. Only the claims still list it and the task.
+      await writeFile(join(a, 'pod-docs', 'plans', 'old-plan.md'), '# Plan: Old plan\n\n_Generated: 2026-10-01 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| past | g | done | — |\n')
+      await claim(3200, a, 'old-plan')
+      await mkdir(join(a, '.git', 'refs', 'heads'), { recursive: true })
       const configDir = dirname(configFile)
       await mkdir(join(configDir, 'hooks'), { recursive: true })
       const rec = (n: number, repo: string, state: StoredSession['state']): StoredSession => ({
@@ -553,13 +559,14 @@ describe('board service', () => {
         { hook_event_name: 'SessionStart', session_id: conversation(1), source: 'startup' },
         { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: '/pod:autopilot sparring-ladder' },
         { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: '/pod:code task-quick' },
+        { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: '/pod:code old-plan' },
       ]
       await writeFile(join(configDir, 'hooks', `${id(1)}.jsonl`), rows.map((payload, i) => JSON.stringify({ v: 1, at: NOW - 5000 + i, payload })).join('\n') + '\n')
       const store = createSessionStore({ file: join(configDir, 'sessions.json'), writable: true, now: () => NOW, log: () => {} })
       const hosted = { list: store.list, hooks: createHookReader(join(configDir, 'hooks')) }
       const openKeeper = async () =>
         createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader() })
-      return { store, hosted, openKeeper, rec, a }
+      return { store, hosted, openKeeper, rec, a, configDir }
     }
     /** The runs of today's list in the repo, and the session that the repo's page shows. */
     const shownOn = (r: model.BoardRepo) => ({
@@ -567,42 +574,159 @@ describe('board service', () => {
       page: model.shownSession(model.rowSessions(r, undefined, NOW))?.marker,
     })
 
+    const rowsOf = (b: Board) => b.repos.map((r) => (r.saved ?? []).map((s) => [s.ref ?? s.kind, s.sessions]))
+
     test('the first start with saved runs', async () => {
-      const { store, hosted, openKeeper, rec, a } = await oldFiles()
+      const { store, hosted, openKeeper, rec, a, configDir } = await oldFiles()
       const today = await createBoardService({ ...deps(), hosted }).build()
       expect(today.repos.map(shownOn)).toEqual([
-        { refs: ['sparring-ladder', 'task-quick'], page: id(2) },
+        { refs: ['old-plan', 'sparring-ladder', 'task-quick'], page: id(2) },
         { refs: [], page: id(5) },
         { refs: [], page: id(7) },
       ])
 
       // A config file that can't be read at that moment: no repo is on the Board, and the first start isn't over.
       const config = await readFile(configFile, 'utf8')
-      await rm(join(portsDir, '3100'))
+      for (const port of ['3100', '3200']) await rm(join(portsDir, port))
       await writeFile(configFile, '{ half')
       let keeper = await openKeeper()
       const half = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
-      expect([half.configError, half.repos]).toEqual(['config unreadable', []])
+      expect([half.configError, half.repos, half.archive]).toEqual(['config unreadable', [], []])
       await writeFile(configFile, config)
       await claim(3100, a, 'task-quick')
+      await claim(3200, a, 'old-plan')
 
       const board = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
       // Nothing that showed is gone, and each run and session that showed has a record. Session 3 and 6 didn't.
-      expect(board.repos.map(({ saved: _, ...r }) => r)).toEqual(today.repos)
-      const saved = (b: Board) => b.repos.map((r) => (r.saved ?? []).map((s) => [s.ref ?? s.kind, s.sessions]))
-      expect(saved(board)).toEqual([
-        [['talk', [id(2)]], ['sparring-ladder', [id(1)]], ['task-quick', [id(1)]]],
+      expect(board.repos.map(({ saved: _, refs: _refs, ...r }) => r)).toEqual(today.repos)
+      expect(board.repos.map(shownOn).map((r) => r.refs)).toEqual(today.repos.map(shownOn).map((r) => r.refs))
+      expect(rowsOf(board)).toEqual([
+        [['talk', [id(2)]], ['sparring-ladder', [id(1)]], ['task-quick', [id(1)]], ['old-plan', [id(1)]]],
         [['work', [id(4)]], ['work', [id(5)]]],
         [['work', [id(7)]]],
       ])
+      expect(board.archive).toEqual([])
       expect(board).not.toHaveProperty('runStore')
       await keeper.close()
 
-      // A second start adds none, also not for a session that is new since then.
+      // A second start adds none, also not for a session that is new since then, and with the claims gone.
       keeper = await openKeeper()
       await store.add(rec(8, a, 'live'))
+      for (const port of ['3100', '3200']) await rm(join(portsDir, port))
       const again = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
       expect(again.repos.map((r) => r.saved)).toEqual(board.repos.map((r) => r.saved))
+      expect(shownOn(again.repos[0]!).refs).toEqual(['old-plan', 'sparring-ladder', 'task-quick'])
+      await keeper.close()
+
+      // The file of the version with saved runs: it has two runs that no list showed any more, and no word of an end.
+      const run = (n: number, more: object) => ({ id: `${n}${'0'.repeat(7)}-0000-4000-8000-000000000000`, repoPath: normalizeRepoPath(a, platform), kind: 'work' as const, startedAt: n, ...more })
+      const old = await openRunStore({ configDir, writable: true, log: () => {} })
+      const gone = { ...run(6, { sessions: [id(9)], name: 'dismissed there' }), repoPath: join(root, 'removed') }
+      await old.apply([run(3, { sessions: [id(9)], ref: 'task-past' }), run(4, { sessions: [id(9)], name: 'dismissed' }), gone, run(5, { sessions: [id(3)] })].map((r) => ({ do: 'add' as const, run: r as never })))
+      await old.close()
+      const db = new DatabaseSync(join(configDir, 'runs.db'))
+      db.exec('DROP TABLE run_ends; DROP TABLE first_start')
+      db.close()
+      const reader = createRunKeeper({ store: await openRunStore({ configDir, writable: false, log: () => {} }), writable: false, platform, claudeDir, titles: createTitleReader() })
+      const read = await createBoardService({ ...deps(), hosted, runs: reader }).build()
+      expect([shownOn(read.repos[0]!).refs, read.archive]).toEqual([['old-plan', 'sparring-ladder', 'task-past', 'task-quick'], []])
+      await reader.close()
+      for (const start of ['first', 'second']) {
+        keeper = await openKeeper()
+        const next = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
+        expect(rowsOf(next)[0], start).toEqual([['task-past', [id(9)]], ['work', [id(3)]], rowsOf(board)[0]![0], ['work', [id(8)]], ...rowsOf(board)[0]!.slice(1)])
+        expect(shownOn(next.repos[0]!).refs).toEqual(['old-plan', 'sparring-ladder', 'task-past', 'task-quick'])
+        // What was dismissed is in the Archive, also from a repo that isn't on the Board. Nothing is left to bring back.
+        expect(next.archive!.map(({ id: _, ...r }) => r).sort((x, y) => (x.name < y.name ? -1 : 1))).toEqual([
+          { repo: 'a', name: 'dismissed', about: 'Session', endedAt: NOW, by: 'user' },
+          { repo: 'removed', name: 'dismissed there', about: 'Session', endedAt: NOW, by: 'user' },
+        ])
+        await keeper.close()
+      }
+    })
+
+    test('a run finishes', async () => {
+      const { hosted, openKeeper, a } = await oldFiles()
+      const branch = join(a, '.git', 'refs', 'heads', 'task-quick')
+      await writeFile(branch, `${'a'.repeat(40)}\n`)
+      const byBranch: Record<string, PrStatus> = {}
+      const gh = fakeGh({}, 'ok', byBranch)
+      const keeper = await openKeeper()
+      const service = createBoardService({ ...deps(gh), hosted, runs: keeper })
+      await service.build()
+      // From here on, no port claim says that a run is there.
+      for (const port of ['3100', '3200']) await rm(join(portsDir, port))
+      const step = async () => {
+        gh.refreshed.length = 0
+        const board = await service.build()
+        await service.refreshGh(board)
+        const { finishedAt, left, pr } = board.repos[0]!.saved!.find((r) => r.ref === 'task-quick')!
+        return { asked: gh.refreshed[0]!.branches?.includes('task-quick'), finishedAt, left, pr }
+      }
+      const open = { asked: true, finishedAt: undefined, left: undefined, pr: undefined }
+      expect(await step()).toEqual(open)
+      const pr: PrStatus = { number: 7, url: 'https://github.com/o/r/pull/7', state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'task-quick', mergedAt: NOW - 1000 }
+      byBranch['task-quick'] = pr
+      expect(await step()).toEqual(open)
+      // The branch goes before gh says that the PR merged: gh is still asked, and the run stays.
+      delete byBranch['task-quick']
+      await rm(branch)
+      expect(await step()).toEqual(open)
+      byBranch['task-quick'] = pr
+      const done = { asked: true, finishedAt: NOW, left: undefined, pr: { number: 7, url: pr.url } }
+      expect(await step()).toEqual(done)
+      // It is never taken back.
+      delete byBranch['task-quick']
+      await writeFile(branch, `${'a'.repeat(40)}\n`)
+      expect(await step()).toEqual(done)
+
+      // A plan whose file is gone: gh is asked by its branch, and the branch is still read.
+      await writeFile(join(a, '.git', 'refs', 'heads', 'old-plan'), `${'a'.repeat(40)}\n`)
+      await rm(join(a, 'pod-docs', 'plans', 'old-plan.md'))
+      byBranch['old-plan'] = { ...pr, number: 8, branch: 'old-plan' }
+      gh.refreshed.length = 0
+      const board = await service.build()
+      await service.refreshGh(board)
+      expect(gh.refreshed[0]!.branches).toContain('old-plan')
+      expect(board.repos[0]!.saved!.find((r) => r.ref === 'old-plan')).not.toHaveProperty('finishedAt')
+      await keeper.close()
+    })
+
+    test('an archived run leaves the Board with its closed session, whose hook file is not read', async () => {
+      const { hosted, openKeeper } = await oldFiles()
+      const keeper = await openKeeper()
+      const read = vi.fn(hosted.hooks.read)
+      const byBranch: Record<string, PrStatus> = { 'task-quick': { number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'task-quick', mergedAt: NOW - 1000 } }
+      const gh = fakeGh({}, 'ok', byBranch)
+      const service = createBoardService({ ...deps(gh), hosted: { ...hosted, hooks: { read } }, runs: keeper })
+      let board = await service.build()
+      const markers = () => board.repos[0]!.hosted!.map((h) => h.marker)
+      for (const [i, run] of board.repos[0]!.saved!.filter((r) => r.ref !== undefined).entries()) {
+        expect(await keeper.archive(board.repos[0]!, run.id, 'user', NOW + i)).toBe('archived')
+        board = await service.build()
+        // It stays as long as a live run has it.
+        expect(markers().includes(id(1))).toBe(i < 2)
+      }
+      expect(shownOn(board.repos[0]!)).toEqual({ refs: [], page: id(3) })
+      expect(board.archive!.map((r) => r.name)).toHaveLength(3)
+      read.mockClear()
+      await service.build()
+      expect(read).not.toHaveBeenCalledWith(id(1))
+      expect(read).toHaveBeenCalledWith(id(2))
+
+      // The name again, for new work: gh is asked about the branch as one that is used again, or its new PR never shows.
+      await appendFile(join(root, 'config', 'hooks', `${id(2)}.jsonl`), [
+        { hook_event_name: 'SessionStart', session_id: conversation(2), source: 'startup' },
+        { hook_event_name: 'UserPromptSubmit', session_id: conversation(2), prompt: '/pod:code task-quick' },
+      ].map((payload, i) => JSON.stringify({ v: 1, at: NOW + 1000 + i, payload })).join('\n') + '\n')
+      await writeFile(join(root, 'repos', 'a', '.git', 'refs', 'heads', 'task-quick'), `${'a'.repeat(40)}\n`)
+      await claim(3300, join(root, 'repos', 'a'), 'task-quick')
+      board = await service.build()
+      expect(shownOn(board.repos[0]!).refs).toEqual(['task-quick'])
+      expect(board.repos[0]!.prs).toEqual([])
+      gh.refreshed.length = 0
+      await service.refreshGh(board)
+      expect(gh.refreshed[0]).toMatchObject({ staging: ['task-quick'] })
       await keeper.close()
     })
 
@@ -613,17 +737,25 @@ describe('board service', () => {
       const log = (l: string) => void lines.push(l)
       const keeper = await openKeeper()
       const service = createBoardService({ ...deps(), hosted, runs: keeper, log })
-      expect((await service.build()).repos[0]!.saved).toHaveLength(3)
+      expect((await service.build()).repos[0]!.saved).toHaveLength(4)
       // Every later call of the store fails.
       await keeper.close()
       expect(await service.build()).toEqual(today)
       await service.build()
       expect(lines).toHaveLength(1)
-      // Whatever goes wrong, and with a name in the error.
-      const runs = { sync: () => Promise.reject(new TypeError('my secret name')), status: () => ({ state: 'unavailable' as const }) }
-      expect(await createBoardService({ ...deps(), hosted, runs, log }).build()).toEqual({ ...today, runStore: { state: 'unavailable' } })
-      expect(lines).toHaveLength(2)
-      expect(lines.join('')).not.toContain('secret')
+      // Whatever goes wrong, at either step, and with a name in the error.
+      const fail = () => Promise.reject(new TypeError('my secret name'))
+      const before = async () => ({ hidden: new Set<string>(), refsOf: () => ['sparring-ladder'] })
+      const status = () => ({ state: 'unavailable' as const })
+      for (const runs of [{ before: fail, sync: fail, status }, { before, sync: fail, status }]) {
+        lines.length = 0
+        const { repos, ...rest } = await createBoardService({ ...deps(), hosted, runs, log }).build()
+        expect(rest).toEqual({ ...today, repos: undefined, runStore: { state: 'unavailable' } })
+        expect(repos.map(shownOn)).toEqual(today.repos.map(shownOn))
+        expect(repos.some((r) => 'refs' in r)).toBe(false)
+        expect(lines).toHaveLength(1)
+        expect(lines.join('')).not.toContain('secret')
+      }
     })
   })
 

@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { buildRepoModel, listRuns, type AgentRun, type BoardRepo, type HostedSession } from '@openaflow/model'
+import { buildRepoModel, listRuns, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
@@ -19,11 +19,15 @@ let keeper: RunKeeper
 let writes: number
 /** Set: the store's writes fail, as with a full disk. */
 let broken: boolean
+/** The runs whose Auto-continue was turned off. */
+let offs: string[]
+/** Set: that can't be saved. */
+let stuck: boolean
 
 const marker = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`
 const session = (n: number) => `${String(n).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
 
-const open = async (writable = true) => {
+const open = async (writable = true, work?: RunWork) => {
   const real = await openRunStore({ configDir: dir, writable, log: () => {} })
   // Each call takes a moment, as with a database on another machine.
   const wait = () => new Promise((done) => setImmediate(done))
@@ -41,13 +45,19 @@ const open = async (writable = true) => {
       await real.apply(changes)
     },
   }
-  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader() }) }
+  const autoOff = async (r: { path: string }, ref: string) => {
+    if (stuck) throw new Error('disk full')
+    offs.push(`${r.path} ${ref}`)
+  }
+  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, ...(work ? { work } : {}) }) }
 }
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'openaflow-keeper-'))
   writes = 0
   broken = false
+  offs = []
+  stuck = false
   ;({ store, keeper } = await open())
 })
 afterEach(async () => {
@@ -84,8 +94,8 @@ const repo = (sessions: HostedSession[], agents: AgentRun[] = [], path = REPO): 
   hosted: sessions,
 })
 /** The runs a Board of this repo has. */
-const board = async (r: BoardRepo, k = keeper) => {
-  await k.sync([r], NOW)
+const board = async (r: BoardRepo, k = keeper, now = NOW) => {
+  await k.sync([r], now)
   return r.saved
 }
 const start = (n: number, text = '', skill: 'plan' | 'plain' = 'plan') => keeper.started({ marker: marker(n), repoPath: REPO, skill, text, startedAt: n })
@@ -252,4 +262,114 @@ test('a server that only reads shows the runs and changes nothing', async () => 
   expect(await reader.keeper.started({ marker: marker(9), repoPath: REPO, skill: 'plan', text: '', startedAt: 1 })).toBeUndefined()
   expect(writes).toBe(before)
   await reader.keeper.close()
+})
+
+describe('an ended run takes no new work', () => {
+  const TASK = 'task-quick'
+  const merged = (number: number, mergedAt: number): PrStatus => ({ number, state: 'merged', checks: 'pass', checkedAt: NOW, branch: TASK, mergedAt })
+  /** The repo with the task's branch there or not. A claim says nothing. */
+  const at = (sessions: HostedSession[], agents: AgentRun[], prs: PrStatus[], branches: string[]): BoardRepo => ({ ...repo(sessions, agents), prs, branches })
+  const own = (r: BoardRepo) => r.saved!.map(({ id, name, startedAt, sessions, ref }) => ({ id, name, startedAt, sessions, ref }))
+  const archived = async () => (await store.list()).filter((r) => r.archivedAt !== undefined).map(({ id, name, startedAt, sessions, ref }) => ({ id, name, startedAt, sessions, ref }))
+  const done: HostedSession['turn'] = { state: 'ended', why: 'done', at: 9 }
+
+  test('a finished one and an archived one keep their name, start, and sessions', async () => {
+    await board(repo([]))
+    await start(1, 'first')
+    const old = engineer(1, TASK, 50)
+    const one = hosted(1, {}, { turn: done })
+    await board(at([one], [old], [], [TASK]))
+    let r = at([one], [old], [merged(7, 60)], [])
+    await board(r)
+    const first = own(r)[0]!
+    expect(first).toMatchObject({ name: 'first', startedAt: 1, sessions: [marker(1)], ref: TASK })
+    expect(r.saved![0]).toMatchObject({ finishedAt: NOW, pr: { number: 7 } })
+
+    // Its own session goes on with the name, and another one named it before the end: nothing new.
+    const later = engineer(1, TASK, NOW + 10)
+    r = at([one, hosted(2, { [TASK]: NOW - 5 }, { state: 'ended' })], [old, later], [merged(7, 60)], [TASK])
+    await board(r, keeper, NOW + 20)
+    expect(own(r)).toEqual([first])
+    // Its session starts another task: that is a run of its own.
+    const next = { ...engineer(1, 'task-next', NOW + 15) }
+    r = at([one], [old, next], [merged(7, 60)], ['task-next'])
+    await board(r, keeper, NOW + 20)
+    expect(own(r).map((x) => [x.ref, x.sessions])).toEqual([[TASK, [marker(1)]], ['task-next', [marker(1)]]])
+
+    // A new session does. While Auto-continue can't be turned off, the new run would get it: so not yet.
+    const second = await keeper.started({ marker: marker(3), repoPath: REPO, skill: 'plan', text: 'second', startedAt: NOW + 30 })
+    const again = () => at([one, hosted(3, {}, { turn: { state: 'working', at: NOW + 40 } })], [old, later, engineer(3, TASK, NOW + 40)], [merged(7, 60)], [TASK])
+    stuck = true
+    r = again()
+    await board(r, keeper, NOW + 50)
+    expect(own(r).find((x) => x.ref === TASK)).toEqual(first)
+    stuck = false
+    r = again()
+    const { archive } = await keeper.sync([r], NOW + 50)
+    expect(offs).toEqual([`${REPO} ${TASK}`])
+    expect(archive).toEqual([{ id: first.id, repo: REPO, name: 'first', about: 'Task', endedAt: NOW, by: 'finish', pr: { number: 7 }, isNew: true }])
+    const two = own(r).find((x) => x.ref === TASK)!
+    expect(two).toEqual({ id: second, name: 'second', startedAt: NOW + 30, sessions: [marker(3)], ref: TASK })
+    // The new run has nothing of the old one, and doesn't finish on its PR.
+    expect([r.agents.map((a) => a.startedAt), r.prs]).toEqual([[NOW + 40], []])
+    expect(r.saved!.find((x) => x.id === second)).not.toHaveProperty('finishedAt')
+
+    // The same for one that the user archived by hand.
+    expect(await keeper.archive(r, second!, 'user', NOW + 60)).toBe('archived')
+    expect(await keeper.archive(r, second!, 'finish', NOW + 99)).toBe('repeat')
+    r = again()
+    await board(r, keeper, NOW + 70)
+    expect(own(r).map((x) => x.ref)).toEqual(['task-next'])
+    r = { ...again(), agents: [...again().agents, engineer(4, TASK, NOW + 80)] }
+    r.hosted!.push(hosted(4))
+    await board(r, keeper, NOW + 90)
+    expect(own(r).find((x) => x.ref === TASK)).toEqual({ id: expect.any(String), name: undefined, startedAt: NOW + 80, sessions: [marker(4)], ref: TASK })
+    expect(await archived()).toEqual([first, two])
+    // Neither takes a new name.
+    expect(await keeper.rename(first.id, 'x')).toBe(false)
+  })
+
+  test('one that came back is not folded into the run that its session went on with', async () => {
+    await board(repo([]))
+    const id = await start(1, 'talk')
+    let r = repo([hosted(1)])
+    await board(r)
+    await keeper.archive(r, id!, 'user', NOW)
+    r = repo([hosted(1, { alpha: NOW + 5 })])
+    await board(r)
+    expect(own(r).map((x) => [x.ref, x.sessions])).toEqual([['alpha', [marker(1)]]])
+    expect(await keeper.restore(id!, [])).toBe('nothing to restore')
+    expect(await keeper.restore(id!, [{ marker: marker(1), state: 'live' }])).toBe('restored')
+    for (let i = 0; i < 2; i++) await board((r = repo([hosted(1, { alpha: NOW + 5 })])))
+    expect(own(r).map((x) => [x.name, x.sessions])).toEqual([['talk', [marker(1)]], [undefined, [marker(1)]]])
+  })
+})
+
+test("a run that is not pod's", async () => {
+  // One agent on a branch, and one PR. Nothing here reads a plan or a file.
+  const refOf = (r: BoardRepo) => unique(r.agents.filter((a) => r.hosted?.some((s) => s.sessions.includes(a.session))).flatMap((a) => a.branch ?? []))
+  const unique = (xs: string[]) => [...new Set(xs)]
+  const tiny: RunWork = {
+    found: (r) => refOf(r).map((ref) => ({ ref, touches: r.hosted!.map((s) => ({ marker: s.marker, at: 5 })) })),
+    isFinished: (r, ref) => r.prs.some((p) => p.branch === ref && p.state === 'merged'),
+    record: (_r, run) => ({ name: `job ${run.plan}`, about: 'Job', flow: { slots: [], links: [] } as never, pr: { number: 3 }, left: [] }),
+    without: (r, ended) => ({ ...r, agents: r.agents.filter((a) => !ended.some((e) => e.ref === a.branch)) }),
+  }
+  await keeper.close()
+  ;({ store, keeper } = await open(true, tiny))
+  const at = (prs: PrStatus[] = []): BoardRepo => ({ ...repo([hosted(1)], [engineer(1, 'job', 5)]), model: buildRepoModel({}), prs })
+  await keeper.sync([{ ...at(), hosted: [], agents: [] }], NOW)
+  const id = await start(1)
+  let r = at()
+  expect(await board(r)).toEqual([{ id, kind: 'work', startedAt: 1, ref: 'job', sessions: [marker(1)] }])
+  expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).filter((x) => x.id === id)).toHaveLength(1)
+  expect(await keeper.archive(r, id!, 'finish', NOW)).toBe('not finished')
+  r = at([{ number: 3, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'job' }])
+  expect(await board(r)).toEqual([expect.objectContaining({ id, finishedAt: NOW, pr: { number: 3 } })])
+  expect(await keeper.archive(r, id!, 'finish', NOW + 1)).toBe('archived')
+  r = at()
+  const { archive } = await keeper.sync([r], NOW + 2)
+  expect([r.saved, r.refs]).toEqual([undefined, []])
+  expect(archive).toEqual([{ id, repo: REPO, name: 'job job', about: 'Job', endedAt: NOW, by: 'finish', pr: { number: 3 }, isNew: true }])
+  expect(await keeper.page(id!, [r], [{ marker: marker(1), state: 'ended' }])).toEqual({ ...archive[0], startedAt: 1, left: [], flow: { slots: [], links: [] }, session: marker(1) })
 })

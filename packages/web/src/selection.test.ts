@@ -354,3 +354,24 @@ describe('file view', () => {
     expect(followRepoId('#/old/alpha/file/reports%2Fx.html', known, [{ id: 'new', path: '/p' }])).toBe('#/new/alpha/file/reports%2Fx.html')
   })
 })
+
+describe("the Archive's hashes", () => {
+  const [GONE, OLDER, LIVE, FOLDED, UNKNOWN] = [1, 2, 3, 4, 5].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string, string, string]
+  const runs: RunSummary[] = [{ repoId: 'a', repo: 'a', id: LIVE, plan: 'x', where: '', state: 'idle', was: [FOLDED] }]
+  const archived = [{ id: GONE, was: [OLDER], repo: 'a', name: 'Old', about: 'Task', endedAt: 1, by: 'finish' as const }]
+  const at = (hash: string, fallback?: string) => resolveSelection(runs, hash, undefined, undefined, fallback, archived)
+
+  it('opens the list and one run, with no run selected, and keeps the hash', () => {
+    expect(at('#archive')).toMatchObject({ run: undefined, hash: '#archive', archive: {} })
+    expect(at('#archive/gone')).toMatchObject({ run: undefined, hash: '#archive/gone', archive: { id: 'gone' } })
+    // Also with no Board list, and with no runs at all.
+    expect(resolveSelection([], '#archive')).toMatchObject({ hash: '#archive', archive: {} })
+  })
+
+  it('leads the old link of an archived run to its page, also by an old id, and no other link', () => {
+    for (const hash of [`#/a/run/${GONE}`, `#/a/run/${OLDER}`]) expect(at(hash)).toMatchObject({ hash: `#archive/${GONE}`, archive: { id: GONE } })
+    for (const hash of [`#/a/run/${LIVE}`, `#/a/run/${FOLDED}`, `#/a/run/${UNKNOWN}`]) expect(at(hash).archive).toBeUndefined()
+    // The run that a removal planned to go to wins.
+    expect(at(`#/a/run/${GONE}`, '#/a/x').run?.id).toBe(LIVE)
+  })
+})

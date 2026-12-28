@@ -69,7 +69,7 @@ function BoardView({ board, stream, now, hash, setHash, linkEpoch, draft }: Boar
   // The hash before `#settings`, for the settings page's Back. A reload on `#settings` has none.
   const trail = useRef<{ hash: string; back: string | undefined }>({ hash, back: undefined })
   if (trail.current.hash !== hash) trail.current = { hash, back: nextBack(trail.current.back, trail.current.hash, hash) }
-  const selection = resolveSelection(runs, follow(hash), slicesOf, agentsOf, fallback === undefined ? undefined : follow(fallback))
+  const selection = resolveSelection(runs, follow(hash), slicesOf, agentsOf, fallback === undefined ? undefined : follow(fallback), board?.archive)
   const navigate = (h: string) => {
     window.history.replaceState(null, '', h === '' ? window.location.pathname + window.location.search : h)
     setHash(h)
@@ -100,6 +100,7 @@ function BoardView({ board, stream, now, hash, setHash, linkEpoch, draft }: Boar
       planFallback={setFallback}
       navigate={navigate}
       newSession={selection.newSession}
+      archive={selection.archive}
       draft={draft}
       settings={selection.settings ? { back: backHash(trail.current.back) } : undefined}
     />

@@ -940,20 +940,22 @@ describe('hosted sessions', () => {
     expect(logs.filter((l) => l.includes('runs.db'))).toHaveLength(1)
   })
 
-  test('a rename reaches the run store', async () => {
+  test('a rename and an archive reach the run store', async () => {
     const repo = join(tmp, 'repo')
     await mkdir(repo)
     await mkdir(cfg, { recursive: true })
     await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
     // An open session of the version before: the first start saves a run for it.
     await writeFile(join(cfg, 'sessions.json'), JSON.stringify({ v: 1, sessions: [{ marker: M, repoPath: repo, sessionId: S, skill: 'plan', startedAt: 1, state: 'live', pid: 5 }] }))
-    const { started } = await startProduction({}, silentMain)
+    const main = fakeMain()
+    const { started } = await startProduction({}, main.link)
+    const token = await pageToken(started.port)
     const saved = async () => (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { id: string; saved?: { id: string; name?: string }[] }[] }).repos[0]!
     const before = await saved()
     expect(before.saved).toHaveLength(1)
     const res = await send(started.port, '/api/actions/rename-run', {
       method: 'POST',
-      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': await pageToken(started.port) },
+      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
       body: JSON.stringify({ repoId: before.id, id: before.saved![0]!.id, name: 'My run' }),
     })
     expect(res).toMatchObject({ status: 200 })
@@ -961,7 +963,41 @@ describe('hosted sessions', () => {
     // In the file itself, as another server reads it.
     const other = await openRunStore({ configDir: cfg, writable: false, log: () => {} })
     expect((await other.list()).map((r) => r.name)).toEqual(['My run'])
+
+    // Main ends its session once the user archives the run and says so.
+    const act = async (route: string, body: object) =>
+      JSON.parse((await send(started.port, `/api/actions/${route}`, { method: 'POST', headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token }, body: JSON.stringify(body) })).text) as object
+    const id = before.saved![0]!.id
+    expect(await act('archive-run', { repoId: before.id, id, by: 'user' })).toEqual({ error: 'session at work', why: 'unknown' })
+    expect(await act('archive-run', { repoId: before.id, id, by: 'user', end: true })).toEqual({ outcome: 'archived', logged: true })
+    await until(() => main.sent.some((m) => m.op === 'end'))
+    expect(main.sent.filter((m) => m.op === 'end')).toEqual([expect.objectContaining({ id: M })])
+    expect(main.sent.find((m) => m.op === 'end')).not.toHaveProperty('seq')
+    expect((await saved()).saved).toBeUndefined()
+    const page = await send(started.port, `/api/archive/${id}`, { headers: { 'X-OpenAFlow-Token': token } })
+    expect(JSON.parse(page.text)).toMatchObject({ id, name: 'My run', by: 'user', canRestore: true, session: M })
+    expect((await send(started.port, `/api/archive/${id}`)).status).toBe(403)
+    expect((await other.list())[0]).toMatchObject({ archivedBy: 'user' })
     await other.close()
+    expect(logs.join('\n')).not.toContain('My run')
+
+    // Main never said that the session ended. The next server tries again, and only with the number of the keys.
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    await writeFile(join(cfg, 'hooks', `${M}.jsonl`), JSON.stringify({ v: 1, at: Date.now() - 600_000, payload: { hook_event_name: 'SessionStart', session_id: S, source: 'startup' } }) + '\n')
+    const entry = running.pop()!
+    entry.started.stop()
+    await entry.exited
+    const next = fakeMain()
+    const { send: push } = next.link
+    next.link.send = (m) => {
+      push(m)
+      const { op, req } = m as Record<string, string>
+      if (op === 'list') setImmediate(() => next.answer({ op: 'list', req, sessions: [{ id: M, pid: 5, live: true, startedAt: 1 }] }))
+      if (op === 'keys') setImmediate(() => next.answer({ op: 'keys', req, keys: [], seq: 4 }))
+    }
+    await startProduction({}, next.link)
+    await until(() => next.sent.some((m) => m.op === 'end'))
+    expect(next.sent.find((m) => m.op === 'end')).toMatchObject({ id: M, seq: 4 })
   })
 })
 

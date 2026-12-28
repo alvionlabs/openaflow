@@ -1,27 +1,38 @@
 // The saved runs, behind an interface that names no database. Another database can take SQLite's place: write a provider
 // folder beside `sqlite/`, make it pass run-store-suite.ts, and pick it in `openRunStore`. Lint keeps the provider's
 // code in its folder. The rules are sprint saved-runs' shared contract §2
-// (.openaflow/workflows/claude-pod/state/sprints/saved-runs.md).
+// (.openaflow/workflows/claude-pod/state/sprints/saved-runs.md), and run-end's §4, §7, and §8 for how a run ends.
 
-import type { Board, RunState, SavedRun } from '@openaflow/model'
+import type { ArchivedRun, Board, CardFlow, RunRecord, RunState, SavedRun } from '@openaflow/model'
 import { openSqliteRunStore } from './sqlite/sqlite-run-store.ts'
 
-/** A saved run, and what only the server needs of it. */
-export type StoredRun = SavedRun & {
+/** What was kept of a run that ended, without its cards: `RunStore.flow` has them. */
+export type StoredRecord = Omit<RunRecord, 'flow'>
+
+/** A saved run, and what only the server needs of it. It is archived when it has `archivedAt`. */
+export type StoredRun = Omit<SavedRun, 'left' | 'pr'> & {
   repoPath: string
   /** Its state on the last Board that listed it. */
   state?: RunState
   /** Made by Start, so Claude's title may replace its name. */
   fromStart?: true
+  archivedAt?: number
+  archivedBy?: ArchivedRun['by']
+  /** The user saw it in the Archive. */
+  seen?: true
+  /** Saved when it finished, or when it was archived. A run that came back from the Archive still has it. */
+  record?: StoredRecord
 }
 
+/** A run as `add` takes it: it didn't end, and nothing was folded into it. */
+export type NewRun = Omit<StoredRun, 'was' | 'finishedAt' | 'archivedAt' | 'archivedBy' | 'seen' | 'record'>
+
 /**
- * One change, as plain data. A change that names a run the store doesn't list (`set`, `link`, `fold`) fails, and so does
- * an `add` of an id it has. `remove` of a run that isn't there, and `relink` of a session no run has, change nothing.
+ * One change, as plain data. A change that names a run the store doesn't list fails, and so does an `add` of an id it has. `remove` of a run that isn't there, and `relink` of a session no run has, change nothing.
  */
 export type RunChange =
-  | { do: 'add'; run: Omit<StoredRun, 'was'> }
-  /** Sets the fields given. A missing field stays as it is. */
+  | { do: 'add'; run: NewRun }
+  /** Sets the fields given. A missing field stays as it is. A new name goes in the run's record too, so the old one is gone. */
   | { do: 'set'; id: string; fields: Partial<Pick<StoredRun, 'kind' | 'name' | 'nameFrom' | 'ref' | 'state'>> }
   /** The session becomes the run's newest. One it already has keeps its place. */
   | { do: 'link'; id: string; session: string }
@@ -31,7 +42,14 @@ export type RunChange =
   | { do: 'fold'; id: string; into: string }
   /** The run goes for good, with the runs folded into it. */
   | { do: 'remove'; id: string }
-  /** The runs of the version before are in the store. */
+  /** The run finished. */
+  | { do: 'finish'; id: string; at: number; record: RunRecord }
+  /** The run goes to the Archive. With no `record`, the one that it has stays. */
+  | { do: 'archive'; id: string; at: number; by: ArchivedRun['by']; record?: RunRecord }
+  /** The run comes back from the Archive. */
+  | { do: 'restore'; id: string }
+  | { do: 'seen'; id: string }
+  /** The first start of this version is over: each run and session that showed before it is in the store. */
   | { do: 'mark-imported' }
 
 /** `ok`, or what the Board says about the store. */
@@ -42,8 +60,10 @@ export type RunStoreStatus = { state: 'ok' } | NonNullable<Board['runStore']>
  * store can't be read or written, so an answer is never a guess. An error's message never holds a run's name.
  */
 export type RunStore = {
-  /** Oldest first. A read-only store reads what another server saved since. */
+  /** Oldest first, the archived ones too. A read-only store reads what another server saved since. */
   list(): Promise<StoredRun[]>
+  /** The cards that were saved with the run's record. */
+  flow(id: string): Promise<CardFlow | undefined>
   /** Applies all the changes, in order, or none of them. A read-only store refuses. */
   apply(changes: RunChange[]): Promise<void>
   /** Whether `mark-imported` was ever applied. */

@@ -1,4 +1,4 @@
-// The action log: one JSON line per merge, answer, resolve, resume, send, remove-repo, forget-run, new-session, dismiss-session, resume-session, setup-workflow, or use-workflow-version request in `<config dir>/actions.jsonl`, and the newest
+// The action log: one JSON line per merge, answer, resolve, resume, send, remove-repo, forget-run, archive-run, restore-run, new-session, dismiss-session, resume-session, setup-workflow, or use-workflow-version request in `<config dir>/actions.jsonl`, and the newest
 // 50 in memory for the Board. Read once at start; bad lines are skipped. The rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/actions.md.
 
@@ -7,6 +7,7 @@ import { appendFile } from 'node:fs/promises'
 import type {
   ActionEntry,
   AnswerOutcome,
+  ArchiveRunOutcome,
   DismissSessionOutcome,
   ForgetRunOutcome,
   MergeOutcome,
@@ -14,6 +15,7 @@ import type {
   NewSessionOutcome,
   RemoveRepoOutcome,
   ResolveOutcome,
+  RestoreRunOutcome,
   ResumeOutcome,
   ResumeSessionOutcome,
   SendOutcome,
@@ -30,6 +32,8 @@ const RESUME_RESULTS = new Set<string>(['started', 'failed'] satisfies ResumeOut
 const SEND_RESULTS = new Set<string>(['sent', 'blocked', 'left', 'differs', 'unconfirmed'] satisfies SendOutcome[])
 const REMOVE_RESULTS = new Set<string>(['removed', 'failed'] satisfies RemoveRepoOutcome[])
 const FORGET_RESULTS = new Set<string>(['removed', 'failed'] satisfies ForgetRunOutcome[])
+const ARCHIVE_RESULTS = new Set<string>(['archived', 'failed'] satisfies ArchiveRunOutcome[])
+const RESTORE_RESULTS = new Set<string>(['restored', 'failed'] satisfies RestoreRunOutcome[])
 const NEW_SESSION_RESULTS = new Set<string>(['started', 'failed'] satisfies NewSessionOutcome[])
 const DISMISS_RESULTS = new Set<string>(['dismissed', 'failed'] satisfies DismissSessionOutcome[])
 const RESUME_SESSION_RESULTS = new Set<string>(['started', 'failed'] satisfies ResumeSessionOutcome[])
@@ -102,6 +106,8 @@ function parseEntry(line: string): ActionEntry | undefined {
   else if (e.action === 'resolve' && RESOLVE_RESULTS.has(e.result as string)) entry = { ...base, action: 'resolve', result: e.result as ResolveOutcome }
   else if (e.action === 'remove-repo' && REMOVE_RESULTS.has(e.result as string)) entry = { ...base, action: 'remove-repo', result: e.result as RemoveRepoOutcome }
   else if (e.action === 'forget-run' && FORGET_RESULTS.has(e.result as string)) entry = { ...base, action: 'forget-run', result: e.result as ForgetRunOutcome }
+  else if (e.action === 'archive-run' && ARCHIVE_RESULTS.has(e.result as string)) entry = { ...base, action: 'archive-run', result: e.result as ArchiveRunOutcome }
+  else if (e.action === 'restore-run' && RESTORE_RESULTS.has(e.result as string)) entry = { ...base, action: 'restore-run', result: e.result as RestoreRunOutcome }
   else if (e.action === 'new-session' && NEW_SESSION_RESULTS.has(e.result as string)) entry = { ...base, action: 'new-session', result: e.result as NewSessionOutcome }
   else if (e.action === 'dismiss-session' && DISMISS_RESULTS.has(e.result as string))
     entry = { ...base, action: 'dismiss-session', result: e.result as DismissSessionOutcome }

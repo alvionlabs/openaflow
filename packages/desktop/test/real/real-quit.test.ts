@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { signalOwned, tempToken } from '@openaflow/server/testing'
 import { describe, expect, test, type TestContext } from 'vitest'
@@ -142,6 +142,42 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (LINU
         await testHooks(h).quit()
         await lifeUntil('the app to quit', () => h.exited(), 15_000, w)
         expect(desktopLog(w)).not.toContain('quit asked about')
+      }),
+    )
+  }, RUN_MS)
+
+  test('the quit names the runs', async (ctx) => {
+    await inWorld(ctx, (w) =>
+      withApp(w, async (h) => {
+        const { marker, repoId, sessionId } = await lifeSession(h, w)
+        const saved = async () => ((await lifeRepo(h, w)) as { saved?: { id: string; name?: string }[] } | undefined)?.saved?.[0]
+        await lifeUntil('the saved run', async () => (await saved()) !== undefined, 15_000, w)
+        const renamed = await postAction(h, 'rename-run', { repoId, id: (await saved())!.id, name: 'Slow build' })
+        expect(renamed.status, JSON.stringify(renamed)).toBe(200)
+        // The fake writes no line for a turn, so the test does.
+        const hook = (event: string, more: Record<string, unknown>) =>
+          appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), `${JSON.stringify({ v: 1, at: Date.now(), payload: { hook_event_name: event, session_id: sessionId, ...more } })}\n`)
+        const children = await lifeChildrenUp(w, ['detached'])
+        const procs = [lifeStarts(w)[0]!, ...children]
+
+        hook('UserPromptSubmit', { prompt: 'fix it' })
+        await testHooks(h).quitAnswer('cancel')
+        await testHooks(h).quit()
+        await lifeUntil('the quit answered cancel', () => desktopLog(w).includes('quit asked about 1 sessions: cancel'), 15_000, w)
+        type Asked = { __openaflowTest: { quit: { asked(): { detail: string }[] } } }
+        const asked = await h.app.evaluate(() => (globalThis as unknown as Asked).__openaflowTest.quit.asked())
+        expect(asked.map((q) => q.detail)).toEqual([expect.stringMatching(/^life-repo · Slow build: Claude works$/)])
+        expect(h.exited()).toBe(false)
+
+        hook('Stop', { background_tasks: [], session_crons: [] })
+        const at = Date.now()
+        await testHooks(h).quit()
+        await lifeUntil('no fake, no child, no open port', () => allGone(procs, children), GONE_MS, w)
+        await lifeUntil('the app to quit', () => h.exited(), Math.max(0, at + 15_000 - Date.now()), w)
+        const log = desktopLog(w)
+        // One question in all: the first one.
+        expect(log.match(/quit asked about/g), log).toHaveLength(1)
+        expect(log).not.toContain('Slow build')
       }),
     )
   }, RUN_MS)

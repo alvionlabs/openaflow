@@ -30,6 +30,8 @@ type Props = {
   onDismissed?: () => void
   /** Open terminal (or a started New session) asked for focus in the live terminal; `onFocusDone` once taken or dropped. */
   focus?: boolean
+  /** Counts the asks, so a new one is taken also while `focus` is still true from the last (TerminalView.tsx). */
+  asks?: number
   onFocusDone?: () => void
   /** Beside the flow, not in the tab. The line that TerminalFoot draws is then over it, in the split's own row. */
   beside?: boolean
@@ -37,7 +39,7 @@ type Props = {
   hold?: boolean
 }
 
-export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismissed, focus = false, onFocusDone, beside = false, hold = false }: Props) {
+export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismissed, focus = false, asks = 0, onFocusDone, beside = false, hold = false }: Props) {
   const body = terminalBody(session, now, bridge !== undefined)
   const ended = body.kind === 'stopped'
   // Resume lives here, not in the bar: the bar leaves once the new session shows, and the tab then focuses it.
@@ -74,7 +76,7 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, onDismisse
           {...(onDismissed ? { onDismissed } : {})}
         />
       )}
-      <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session, now)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} onFocusDone={focusDone} beside={beside} hold={hold} />
+      <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session, now)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} asks={asks} onFocusDone={focusDone} beside={beside} hold={hold} />
       {!ended && !beside && <TerminalFoot session={session} repoPath={repoPath} now={now} />}
     </div>
   )

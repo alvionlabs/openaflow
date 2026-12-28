@@ -4,8 +4,9 @@
 import { chmodSync, closeSync, existsSync, openSync, renameSync, truncateSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
-import type { RunChange, RunStore, RunStoreOptions, RunStoreStatus, StoredRun } from '../run-store.ts'
-import { MIGRATIONS } from './sqlite-schema.ts'
+import type { CardFlow, RunRecord } from '@openaflow/model'
+import type { RunChange, RunStore, RunStoreOptions, RunStoreStatus, StoredRecord, StoredRun } from '../run-store.ts'
+import { ENDS, MIGRATIONS } from './sqlite-schema.ts'
 
 const FILE = 'runs.db'
 /** How long a call waits for another server's write. The whole server waits with it. */
@@ -69,6 +70,7 @@ function migrate(db: DatabaseSync): void {
     const from = knownVersion(db)
     for (const step of MIGRATIONS.slice(from)) db.exec(step)
     if (from < MIGRATIONS.length) db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`)
+    db.exec(ENDS)
   })
 }
 
@@ -89,6 +91,40 @@ function checkTables(db: DatabaseSync): void {
 
 type RunRow = { id: string; repo_path: string; kind: StoredRun['kind']; name: string | null; name_from: StoredRun['nameFrom'] | null; started_at: number; ref: string | null; state: StoredRun['state'] | null; from_start: number; folded_into: string | null }
 
+type EndRow = { run_id: string; finished_at: number | null; archived_at: number | null; archived_by: StoredRun['archivedBy'] | null; seen: number; record: string | null }
+
+/** Both tables of `ENDS` are made at once. A file of the version before has none, until a writer opens it. */
+const hasEnds = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_ends'").get() !== undefined
+
+/** A saved JSON text. One that can't be read is as if nothing was kept: the run itself is still good. */
+function fromJson<T>(text: string | null | undefined): T | undefined {
+  if (text === null || text === undefined) return undefined
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    return undefined
+  }
+}
+
+function readEnds(db: DatabaseSync, runs: ReadonlyMap<string, StoredRun>): void {
+  if (!hasEnds(db)) return
+  for (const e of db.prepare('SELECT run_id, finished_at, archived_at, archived_by, seen, record FROM run_ends').all() as EndRow[]) {
+    const run = runs.get(e.run_id)
+    if (!run) continue
+    if (e.finished_at !== null) run.finishedAt = e.finished_at
+    if (e.archived_at !== null) run.archivedAt = e.archived_at
+    if (e.archived_by !== null) run.archivedBy = e.archived_by
+    if (e.seen === 1) run.seen = true
+    const record = fromJson<StoredRecord>(e.record)
+    if (record) run.record = record
+  }
+}
+
+function readFlow(db: DatabaseSync, id: string): CardFlow | undefined {
+  if (!hasEnds(db)) return undefined
+  return fromJson((db.prepare('SELECT flow FROM run_ends WHERE run_id = ?').get(id) as { flow: string | null } | undefined)?.flow)
+}
+
 function readRuns(db: DatabaseSync): StoredRun[] {
   const rows = db.prepare('SELECT id, repo_path, kind, name, name_from, started_at, ref, state, from_start, folded_into FROM runs ORDER BY started_at, seq').all() as RunRow[]
   const runs = new Map<string, StoredRun>()
@@ -106,11 +142,12 @@ function readRuns(db: DatabaseSync): StoredRun[] {
     const into = r.folded_into === null ? undefined : runs.get(r.folded_into)
     if (into) (into.was ??= []).push(r.id)
   }
+  readEnds(db, runs)
   for (const s of db.prepare('SELECT run_id, session FROM run_sessions ORDER BY position').all() as { run_id: string; session: string }[]) runs.get(s.run_id)?.sessions.push(s.session)
   return [...runs.values()]
 }
 
-const readImported = (db: DatabaseSync): boolean => db.prepare('SELECT done FROM imported').get() !== undefined
+const readImported = (db: DatabaseSync): boolean => hasEnds(db) && db.prepare('SELECT done FROM first_start').get() !== undefined
 
 /** Each field `set` can change, with its column. */
 const COLUMNS = { kind: 'kind', name: 'name', nameFrom: 'name_from', ref: 'ref', state: 'state' } as const satisfies Record<keyof Extract<RunChange, { do: 'set' }>['fields'], string>
@@ -120,6 +157,9 @@ function applyChange(db: DatabaseSync, c: RunChange): void {
   const sql = (text: string, ...values: SQLInputValue[]) => void db.prepare(text).run(...values)
   const mustList = (id: string) => {
     if (!db.prepare('SELECT 1 FROM runs WHERE id = ? AND folded_into IS NULL').get(id)) throw new RefusedChange(`no run ${id}`)
+  }
+  const recorded = ({ flow, ...rest }: RunRecord): [string, string | null] => {
+    return [JSON.stringify(rest), flow === undefined ? null : JSON.stringify(flow)]
   }
   const link = (id: string, session: string) => sql('INSERT INTO run_sessions (run_id, session) VALUES (?, ?) ON CONFLICT DO NOTHING', id, session)
   switch (c.do) {
@@ -138,6 +178,7 @@ function applyChange(db: DatabaseSync, c: RunChange): void {
         const value = c.fields[field]
         if (value !== undefined) sql(`UPDATE runs SET ${column} = ? WHERE id = ?`, value, c.id)
       }
+      if (c.fields.name !== undefined) sql("UPDATE run_ends SET record = json_set(record, '$.name', ?) WHERE run_id = ? AND json_valid(record)", c.fields.name, c.id)
       return
     case 'link':
       mustList(c.id)
@@ -158,13 +199,35 @@ function applyChange(db: DatabaseSync, c: RunChange): void {
     }
     case 'remove':
       return sql('DELETE FROM runs WHERE id = ?', c.id)
+    case 'finish':
+      mustList(c.id)
+      return sql(
+        'INSERT INTO run_ends (run_id, finished_at, record, flow) VALUES (?, ?, ?, ?) ON CONFLICT (run_id) DO UPDATE SET finished_at = excluded.finished_at, record = excluded.record, flow = excluded.flow',
+        c.id, c.at, ...recorded(c.record),
+      )
+    case 'archive':
+      mustList(c.id)
+      sql(
+        'INSERT INTO run_ends (run_id, archived_at, archived_by) VALUES (?, ?, ?) ON CONFLICT (run_id) DO UPDATE SET archived_at = excluded.archived_at, archived_by = excluded.archived_by, seen = 0',
+        c.id, c.at, c.by,
+      )
+      if (c.record) sql('UPDATE run_ends SET record = ?, flow = ? WHERE run_id = ?', ...recorded(c.record), c.id)
+      return
+    case 'restore':
+      mustList(c.id)
+      return sql('UPDATE run_ends SET archived_at = NULL, archived_by = NULL, seen = 0 WHERE run_id = ?', c.id)
+    case 'seen':
+      mustList(c.id)
+      return sql('UPDATE run_ends SET seen = 1 WHERE run_id = ?', c.id)
     case 'mark-imported':
-      return sql('INSERT INTO imported (done) VALUES (1) ON CONFLICT DO NOTHING')
+      // The version before reads the first one, if the user goes back to it.
+      sql('INSERT INTO imported (done) VALUES (1) ON CONFLICT DO NOTHING')
+      return sql('INSERT INTO first_start (done) VALUES (1) ON CONFLICT DO NOTHING')
   }
 }
 
-/** Whether a change takes a name out of the file. */
-const dropsName = (c: RunChange) => c.do === 'remove' || (c.do === 'set' && c.fields.name !== undefined)
+/** Whether a change can take a name out of the file. */
+const dropsName = (c: RunChange) => c.do === 'remove' || c.do === 'finish' || c.do === 'archive' || (c.do === 'set' && c.fields.name !== undefined)
 
 type Sqlite = typeof import('node:sqlite')
 
@@ -390,6 +453,9 @@ export async function openSqliteRunStore(o: RunStoreOptions): Promise<RunStore> 
   return {
     async list() {
       return read(readRuns, [])
+    },
+    async flow(id) {
+      return read((db) => readFlow(db, id), undefined)
     },
     async imported() {
       return read(readImported, false)

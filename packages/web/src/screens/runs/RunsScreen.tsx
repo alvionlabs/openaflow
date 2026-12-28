@@ -10,6 +10,8 @@ import { cn } from '../../components/ui/cn.ts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { Logo } from '../../theme/Logo.tsx'
+import { ArchiveLink } from '../archive/ArchiveLink.tsx'
+import { ArchiveScreen } from '../archive/ArchiveScreen.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
@@ -55,7 +57,7 @@ import { guardHeldKeys } from './terminal/held-keys.ts'
 import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, runChip } from './runs-view.ts'
+import { banners, connectionStatus, runChip, runStatus } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -78,6 +80,8 @@ type Props = {
   settings?: { back: string } | undefined
   /** On `#new`: the New session page takes the main column, for the repo that the hash names. */
   newSession?: { repoId?: string } | undefined
+  /** On `#archive`: the Archive takes the main column. */
+  archive?: { id?: string } | undefined
   /** The New session page's text and pick, which the page's caller keeps; this screen's own when not given. */
   draft?: RefObject<Draft> | undefined
   /** The flag that shows the Reload banner; the page's when not given. */
@@ -102,7 +106,7 @@ const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files:
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
  * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
  */
-export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, draft, reloadFlag }: Props) {
+export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, archive, draft, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [picking, setPicking] = useState(false)
   const canvas = useCanvasHeight(store.current)
@@ -150,7 +154,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const status = ownSession
     ? runChip(sessionState(ownSession, now))
     : selected && (!isRepoRow(selected) || selected.state !== 'idle')
-      ? runChip(selected.state, selected.unsupported)
+      ? runChip(runStatus(selected), selected.unsupported)
       : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
@@ -169,10 +173,13 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
   // A log or a list takes the same place. What opens last shows there.
   const side = useSidePanel(runKey, flow)
+  // Each ask for the terminal's focus. One that comes before the page draws that the last was taken changes nothing else.
+  const [asks, setAsks] = useState(0)
   const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || cardFor(flow, marker) ? 'beside' : 'tab', card?: string) => {
     if (at === 'beside') side.close()
     show(marker, at === 'beside', card)
     askTerminal(at)
+    setAsks((n) => n + 1)
   }
   const openCard = side.shown?.opened ?? (split === undefined ? undefined : cardOf(flow, split, pressed)?.key)
   const pressTab = (t: Tab) => {
@@ -209,7 +216,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
 
   // After a removal the page goes to the next run in the sidebar.
-  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun: settings !== undefined || newSession !== undefined || archive !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
@@ -262,6 +269,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         bridge={bridge}
         onDismissed={dismissedOn(runKey)}
         focus={focusTerminal}
+        asks={asks}
         onFocusDone={focusDone}
         {...at}
       />
@@ -372,24 +380,27 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             auto={(r) => switchView(r, board)?.on === true}
             onNewSession={askFocus}
           />
-          {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Plus data-icon="inline-start" />
-              Add repo
-            </Button>
-            {/* While its page is open it keeps the hover fill. */}
-            <Button
-              ref={settingsButton}
-              variant="ghost"
-              className="flex-auto aria-[current=page]:bg-muted"
-              aria-current={settings ? 'page' : undefined}
-              onClick={() => {
-                if (!settings) go(SETTINGS_HASH)
-              }}
-            >
-              Settings
-            </Button>
+          <div className="grid min-w-0 gap-2">
+            {board?.archive && <ArchiveLink rows={board.archive} open={archive !== undefined} />}
+            {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+                <Plus data-icon="inline-start" />
+                Add repo
+              </Button>
+              {/* While its page is open it keeps the hover fill. */}
+              <Button
+                ref={settingsButton}
+                variant="ghost"
+                className="flex-auto aria-[current=page]:bg-muted"
+                aria-current={settings ? 'page' : undefined}
+                onClick={() => {
+                  if (!settings) go(SETTINGS_HASH)
+                }}
+              >
+                Settings
+              </Button>
+            </div>
           </div>
         </aside>
         <SidebarHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
@@ -409,6 +420,26 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 {...(board.workflow ? { workflow: board.workflow } : {})}
                 draft={draft ?? ownDraft}
                 focusAsk={focusAsk}
+              />
+            ) : (
+              <p className="text-muted-foreground">{waitsText}</p>
+            )}
+          </MainColumn>
+        ) : archive ? (
+          // One run has its flow, so it is as wide as the run page.
+          <MainColumn size={archive.id === undefined ? 'page' : 'run'}>
+            <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
+            {board ? (
+              <ArchiveScreen
+                rows={board.archive}
+                now={now}
+                runId={archive.id}
+                canvas={canvas}
+                live={(id) => {
+                  const run = runs.find((r) => r.id === id || r.was?.includes(id))
+                  return run && hashFor(run)
+                }}
+                onOpen={go}
               />
             ) : (
               <p className="text-muted-foreground">{waitsText}</p>
@@ -457,7 +488,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   flow={flow}
                   canvas={canvas}
                   status={status}
-                  tone={flowTone(selected.state)}
+                  tone={flowTone(runStatus(selected))}
                   split={{
                     open: side.shown !== undefined || split !== undefined,
                     hasTerminal: bridge !== undefined,

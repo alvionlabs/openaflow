@@ -7,7 +7,9 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
+import { podWork, repoPathKey } from '@openaflow/model'
 import { createActionLog } from './board/action-log.ts'
+import { createArchiveActions, createArchiveRead } from './http/routes/archive-routes.ts'
 import { createActionRoutes } from './http/routes/action-routes.ts'
 import { createAnswerRoutes } from './http/routes/answer-routes.ts'
 import { createTimelineSource } from './board/agent-timeline.ts'
@@ -35,6 +37,7 @@ import { createRestCheck } from './sessions/session-rest.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
 import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
 import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
+import { createRunArchive } from './runs/run-archive.ts'
 import { createRunKeeper } from './runs/run-keeper.ts'
 import { openRunStore } from './runs/run-store.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
@@ -144,7 +147,7 @@ export async function startServer(
   const writable = terminals !== undefined
   // The saved runs: like the sessions, written only with a terminal channel. The store opens in any case, or says it can't.
   const runStore = await openRunStore({ configDir, writable, log: (line) => console.log(line) })
-  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader() })
+  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
   const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.
@@ -190,6 +193,9 @@ export async function startServer(
   // The send route and the automatic check share the one send path. Only a terminal channel can type.
   const sessionFacts = { sessions: sessions.list, hooks: hosted.hooks, idle: createIdleCheck(activity), rested: createRestCheck(activity), now: Date.now }
   const sendPath = terminals ? createSendPath({ ...boardNow, ...sessionFacts, terminals, log, store }) : undefined
+  // The quit and the Archive ask the same: can this session end with nothing lost?
+  const sessionEnds = terminals && sendPath ? { ...createSessionCheck({ ...sessionFacts, terminals, send: sendPath }), end: terminals.end } : undefined
+  const archive = createRunArchive({ runs, board: boardNow.board, sessions: sessions.list, hooks: hosted.hooks, now: Date.now, ...(sessionEnds ? { terminals: sessionEnds } : {}) })
   const owner = createOwnerFile({ dir: configDir })
   const auto = createAutoContinue({ ...boardNow, subscribe: (fn) => watcher.subscribe(fn), send: sendPath, owner: owner.check })
 
@@ -209,6 +215,7 @@ export async function startServer(
       tools,
       screens: createScreenRoutes({ store: sessions, configDir }),
       settings: createSettingsRead(settingsDeps()),
+      archive: createArchiveRead({ archive }),
       views,
       addRepo: (p) => addRepo(configFile, p, platform),
       timeline: createTimelineSource({ board: () => watcher.board(), ...settings, now: Date.now }).timeline,
@@ -229,6 +236,7 @@ export async function startServer(
         .route('/', createSettingsActions(settingsDeps()))
         .route('/', createResumeRoutes({ ...boardNow, store }))
         .route('/', createRenameRunRoutes({ ...boardNow, runs, writable }))
+        .route('/', createArchiveActions({ archive, runs, writable, rebuild: boardNow.rebuild, log }))
         .route('/', createSendRoutes({ board: () => watcher.board(), send: sendPath, now: Date.now }))
         .route(
           '/',
@@ -309,7 +317,7 @@ export async function startServer(
     }
     await watcher.start()
     // After the first Board: until then main gets no answer, and asks the user about every session.
-    if (terminals && sendPath) terminals.onQuitAsk(createQuitStates({ ...boardNow, ...sessionFacts, ...createSessionCheck({ ...sessionFacts, terminals, send: sendPath }) }))
+    if (terminals && sessionEnds) terminals.onQuitAsk(createQuitStates({ ...boardNow, ...sessionFacts, check: sessionEnds.check }))
     bound = await openWithFallback(want, open)
   } catch (err) {
     await watcher.close().catch(() => {})
@@ -331,14 +339,23 @@ export async function startServer(
   // Then main ends whatever the sessions it set to `stopped · app closed` left, with each one's scope stop.
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))
 
+  if (writable) archive.start()
+
   const release = () => {
     owner.release()
     unmark()
   }
   // The run store closes last, after the drain and the watcher: a running action or a Board can still use it.
   const reading = { close: () => watcher.close().finally(() => runs.close()) }
+  // A quit ends the sessions itself. Nothing here starts another end, or reads the store once it closes.
+  const sending = {
+    stop() {
+      sendPath?.stop()
+      archive.stop()
+    },
+  }
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher: reading, release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sending, server: bound.server, work, responses, watcher: reading, release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 

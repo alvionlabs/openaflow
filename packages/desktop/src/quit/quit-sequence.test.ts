@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
-import { createQuitFlow, quitQuestion, type QuitAnswer, type QuitQuestion } from './quit-sequence.ts'
+import { createQuitFlow, quitQuestion, type LiveSession, type QuitAnswer, type QuitQuestion } from './quit-sequence.ts'
+import type { QuitState } from '../terminal/terminal-relay.ts'
 
 type Result = 'stopped' | 'killed' | 'not running'
 
@@ -14,10 +15,17 @@ function setup(stopImpl?: () => Promise<Result>) {
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
-/** A flow with sessions: each ask waits until the test answers it; each endAll until the test ends it. */
-function withSessions(o: { live?: Array<{ label?: string }>; failed?: boolean } = {}) {
+const open = (...labels: (string | undefined)[]): LiveSession[] => labels.map((label, i) => ({ id: `s${i + 1}`, state: 'live', ...(label === undefined ? {} : { label }) }))
+const unknown = (...labels: (string | undefined)[]) => labels.map((label) => ({ label, state: 'unknown' as const }))
+const says = (id: string, state: QuitState['state'], label = `repo · ${id}`): QuitState => ({ id, label, state })
+
+/**
+ * A flow with sessions: each ask waits until the test answers it; each endAll until the test ends it. `server`: what the
+ * server says of the sessions; with none, it doesn't answer.
+ */
+function withSessions(o: { live?: LiveSession[]; failed?: boolean; server?: QuitState[] } = {}) {
   const order: string[] = []
-  const state = { live: o.live ?? [{ label: 'alpha-repo · alpha' }], failed: o.failed ?? false }
+  const state = { live: o.live ?? open('alpha-repo · alpha'), failed: o.failed ?? false, server: o.server }
   const answers: Array<(a: QuitAnswer) => void> = []
   const asked: QuitQuestion[] = []
   const ends: Array<() => void> = []
@@ -31,6 +39,7 @@ function withSessions(o: { live?: Array<{ label?: string }>; failed?: boolean } 
   const log = vi.fn()
   const sessions = {
     live: vi.fn(() => state.live),
+    states: vi.fn(async () => state.server),
     ask: vi.fn((q: QuitQuestion) => {
       order.push('ask')
       asked.push(q)
@@ -220,29 +229,21 @@ describe('quit', () => {
   })
 
   test('quit with live sessions', async () => {
-    // The words: one session, many, a session with no label, and more than ten.
-    expect(quitQuestion(['alpha-repo · alpha'])).toEqual({
-      message: '1 session is active. Quit ends it.',
-      detail: 'alpha-repo · alpha',
-      buttons: ['Quit and end sessions', 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
-    })
-    expect(quitQuestion(['a · one', undefined, 'b · two'])).toMatchObject({
-      message: '3 sessions are active. Quit ends them.',
-      detail: 'a · one\na session\nb · two',
-    })
-    const twelve = Array.from({ length: 12 }, (_, i) => `repo · run ${i + 1}`)
-    expect(quitQuestion(twelve).detail).toBe([...twelve.slice(0, 10), 'and 2 more'].join('\n'))
-    expect(quitQuestion(twelve.slice(0, 11)).detail.split('\n').at(-1)).toBe('and 1 more')
-    expect(quitQuestion(twelve.slice(0, 10)).detail.split('\n')).toHaveLength(10)
+    // The box: Cancel is the default, a session with no label still has a line, and only ten are listed.
+    expect(quitQuestion(unknown('alpha-repo · alpha'))).toMatchObject({ detail: expect.stringMatching(/^alpha-repo · alpha/), defaultId: 1, cancelId: 1 })
+    expect(quitQuestion(unknown('a · one', undefined, 'b · two')).detail.split('\n')[1]).toMatch(/^a session/)
+    const twelve = unknown(...Array.from({ length: 12 }, (_, i) => `repo · run ${i + 1}`))
+    const lines = (n: number) => quitQuestion(twelve.slice(0, n)).detail.split('\n')
+    expect(lines(12)).toHaveLength(11)
+    expect(lines(12).at(-1)).toBe('and 2 more')
+    expect(lines(10).at(-1)).toMatch(/^repo · run 10/)
 
-    const s = withSessions({ live: [{ label: 'alpha-repo · alpha' }, {}] })
+    const s = withSessions({ live: open('alpha-repo · alpha', undefined) })
     const first = s.event()
     s.flow.beforeQuit(first)
     expect(first.preventDefault).toHaveBeenCalledOnce()
     await settle()
-    expect(s.asked).toEqual([quitQuestion(['alpha-repo · alpha', undefined])])
+    expect(s.asked).toEqual([quitQuestion(unknown('alpha-repo · alpha', undefined))])
     // A quit while the dialog is open is ignored: held, with no second dialog.
     const during = s.event()
     s.flow.beforeQuit(during)
@@ -279,7 +280,7 @@ describe('quit', () => {
   })
 
   test('confirm ends sessions first', async () => {
-    const s = withSessions({ live: [{ label: 'a · one' }, { label: 'b · two' }, {}] })
+    const s = withSessions({ live: open('a · one', 'b · two', undefined) })
     s.flow.beforeQuit(s.event())
     await settle()
     s.answer('end')
@@ -321,7 +322,7 @@ describe('quit', () => {
   })
 
   test('server failed', async () => {
-    const s = withSessions({ live: [{ label: 'a · one' }, { label: 'b · two' }], failed: true })
+    const s = withSessions({ live: open('a · one', 'b · two'), failed: true })
     s.flow.beforeQuit(s.event())
     await settle()
     // The error box came first: no dialog, and the sessions end as after a confirm.
@@ -352,7 +353,7 @@ describe('quit', () => {
     const s = withSessions()
     const no = s.flow.endSessions()
     await settle()
-    expect(s.asked).toEqual([quitQuestion(['alpha-repo · alpha'])])
+    expect(s.asked).toEqual([quitQuestion(unknown('alpha-repo · alpha'))])
     s.answer('cancel')
     expect(await no).toBe(false)
     expect(s.order).toEqual(['ask'])
@@ -408,6 +409,162 @@ describe('quit', () => {
     await settle()
     expect(t.order).toEqual(['ask', 'silence', 'endAll'])
     expect(t.quit).not.toHaveBeenCalled()
+  })
+})
+
+describe('asks only when needed', () => {
+  const quits = async (s: ReturnType<typeof withSessions>) => {
+    s.endAll()
+    await settle()
+    s.finishStops()
+    await settle()
+    expect(s.quit).toHaveBeenCalledOnce()
+  }
+
+  test('all done: no question, and every session still ends as after a confirm', async () => {
+    const s = withSessions({ live: open('r · one', 'r · two'), server: [says('s1', 'done'), says('s2', 'done')] })
+    s.flow.onThrough(() => void s.order.push('through'))
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.order).toEqual(['through', 'confirmed 2', 'endAll'])
+    await quits(s)
+
+    // Restart now: the same rule, and its own quit comes later.
+    const r = withSessions({ server: [says('s1', 'done')] })
+    const ended = r.flow.endSessions()
+    await settle()
+    expect(r.order).toEqual(['confirmed 1', 'endAll'])
+    r.endAll()
+    expect(await ended).toBe(true)
+  })
+
+  test('each other state is named with its own words, and the done ones are not', async () => {
+    const states = ['works', 'done', 'asks', 'waits', 'text', 'unknown'] as const
+    // The server's names win: the last labels may be old.
+    const s = withSessions({ live: open(...states.map(() => 'old')), server: states.map((x, i) => says(`s${i + 1}`, x, `repo · ${x} run`)) })
+    s.flow.beforeQuit(s.event())
+    await settle()
+    const lines = s.asked[0]!.detail.split('\n')
+    expect(lines.map((l) => l.split(' run')[0])).toEqual(['repo · works', 'repo · asks', 'repo · waits', 'repo · text', 'repo · unknown'])
+    const [works, asks, waits, text, tell] = lines.map((l) => l.split(' run')[1])
+    expect(asks).toBe(waits)
+    expect(new Set([works, asks, text, tell]).size).toBe(4)
+    // A confirm ends the done one too. No name goes to the log.
+    s.answer('end')
+    await settle()
+    expect(s.order).toEqual(['ask', 'confirmed 6', 'endAll'])
+    expect(JSON.stringify(s.log.mock.calls)).not.toMatch(/ run|old/)
+    await quits(s)
+  })
+
+  test('a session that the answer misses is asked about, and one that already ends is only waited for', async () => {
+    const s = withSessions({ live: [...open('r · one', 'r · two'), { id: 's3', state: 'ended', label: 'r · three' }], server: [says('s1', 'done')] })
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.asked).toEqual([quitQuestion(unknown('r · two'))])
+
+    const e = withSessions({ live: [{ id: 's1', state: 'ended', label: 'r · one' }], server: [] })
+    e.flow.beforeQuit(e.event())
+    await settle()
+    expect(e.order).toEqual(['confirmed 1', 'endAll'])
+  })
+
+  test('a repeat while the server is asked does nothing, and what changes meanwhile counts', async () => {
+    const s = withSessions({ server: [says('s1', 'done')] })
+    let tell!: (states: QuitState[]) => void
+    const slow = () => s.sessions.states.mockImplementationOnce(() => new Promise((resolve) => (tell = resolve)))
+    slow()
+    s.flow.beforeQuit(s.event())
+    const repeat = s.event()
+    s.flow.beforeQuit(repeat)
+    expect(repeat.preventDefault).toHaveBeenCalledOnce()
+    expect(s.sessions.states).toHaveBeenCalledOnce()
+    // Two start while the server thinks. Only one is in the answer, and neither is trusted.
+    s.state.live = open('r · one', 'r · two', 'r · three')
+    tell([says('s1', 'done'), says('s2', 'done', 'r · two')])
+    await settle()
+    expect(s.asked).toEqual([quitQuestion(unknown('r · two', 'r · three'))])
+    s.answer('cancel')
+    await settle()
+
+    // A Windows shutdown during the wait: a late answer does nothing.
+    slow()
+    s.flow.beforeQuit(s.event())
+    s.flow.sessionEnd()
+    tell([says('s1', 'works')])
+    await settle()
+    expect(s.order).toEqual(['ask', 'silence', 'endAll'])
+  })
+
+  test('a session that began to work while the box was open gets its own question', async () => {
+    const s = withSessions({ live: open('r · one', 'r · two'), server: [says('s1', 'works', 'r · one'), says('s2', 'done', 'r · two')] })
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.asked).toHaveLength(1)
+    s.state.server = [says('s1', 'works', 'r · one'), says('s2', 'works', 'r · two')]
+    s.answer('end')
+    await settle()
+    expect(s.asked[1]?.detail).toMatch(/r · one.*\nr · two/)
+    expect(s.sessions.endAll).not.toHaveBeenCalled()
+    s.answer('end')
+    await settle()
+    expect(s.order).toEqual(['ask', 'ask', 'confirmed 2', 'endAll'])
+
+    // Its Cancel keeps all, also the ones the first box named.
+    const c = withSessions()
+    c.flow.beforeQuit(c.event())
+    await settle()
+    c.state.live = open('alpha-repo · alpha', 'r · new')
+    c.answer('end')
+    await settle()
+    c.answer('cancel')
+    await settle()
+    expect(c.order).toEqual(['ask', 'ask'])
+  })
+
+  test('the server fails, or every session ends, while the quit waits: no question', async () => {
+    const s = withSessions()
+    s.sessions.states.mockImplementationOnce(async () => {
+      s.state.failed = true
+      return undefined
+    })
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.order).toEqual(['confirmed 1', 'endAll'])
+
+    const e = withSessions()
+    e.sessions.states.mockImplementationOnce(async () => {
+      e.state.live = []
+      return undefined
+    })
+    e.flow.beforeQuit(e.event())
+    await settle()
+    expect(e.order).toEqual(['hide', 'stop'])
+  })
+})
+
+describe('when the server says nothing', () => {
+  test('every session is asked about by its last label, Cancel ends none, and the next quit asks the server again', async () => {
+    const s = withSessions({ live: open('r · one', 'r · two') })
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.asked).toEqual([quitQuestion(unknown('r · one', 'r · two'))])
+    s.answer('cancel')
+    await settle()
+    expect(s.order).toEqual(['ask'])
+
+    // A question to the server that fails reads as no answer.
+    s.sessions.states.mockImplementationOnce(() => Promise.reject(new Error('broken')))
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.asked[1]).toEqual(s.asked[0])
+    s.answer('cancel')
+    await settle()
+
+    s.state.server = [says('s1', 'done'), says('s2', 'done')]
+    s.flow.beforeQuit(s.event())
+    await settle()
+    expect(s.order).toEqual(['ask', 'ask', 'confirmed 2', 'endAll'])
   })
 })
 

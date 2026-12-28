@@ -4,7 +4,7 @@
 
 import type { SessionInfo, StartSpec } from '@openaflow/pty-host/protocol'
 import type { PtyHostStarter } from '../terminal/pty-host-starter.ts'
-import type { QuitAnswer } from '../quit/quit-sequence.ts'
+import type { QuitAnswer, QuitQuestion } from '../quit/quit-sequence.ts'
 import type { JobControl } from '../terminal/windows-jobs.ts'
 
 export type TestTerminals = {
@@ -20,6 +20,8 @@ export type TestTerminals = {
 export type TestQuit = {
   /** The answer to the next question only; every later one is `end` again, so the harness's `close()` still quits. */
   answer(a: QuitAnswer): void
+  /** Each question so far, in order. */
+  asked(): QuitQuestion[]
 }
 
 /** Windows' job control in a test-hooks build. */
@@ -52,15 +54,17 @@ export function recordExternalOpens(): (url: string) => void {
  * Sets `globalThis.__openaflowTest.terminals`, `.quit`, and on Windows `.jobs`, which a Playwright test reaches with
  * `app.evaluate`. Returns the quit question's stand-in, and the job control for the session roster and ender.
  */
-export function installTestHooks(starter: PtyHostStarter, jobs?: JobControl): { quitAnswer(): Promise<QuitAnswer>; jobs?: JobControl } {
+export function installTestHooks(starter: PtyHostStarter, jobs?: JobControl): { quitAnswer(q: QuitQuestion): Promise<QuitAnswer>; jobs?: JobControl } {
   const g = globalThis as Hooks
   g.__openaflowTest ??= {}
   let next: QuitAnswer = 'end'
+  const asked: QuitQuestion[] = []
   g.__openaflowTest.quit = {
     answer(a) {
       if (a !== 'end' && a !== 'cancel') throw new Error('quit answer must be end or cancel')
       next = a
     },
+    asked: () => [...asked],
   }
   g.__openaflowTest.terminals = {
     start: (spec) => starter.startSession(spec),
@@ -80,7 +84,8 @@ export function installTestHooks(starter: PtyHostStarter, jobs?: JobControl): { 
   }
   return {
     ...(hooked ? { jobs: hooked } : {}),
-    quitAnswer: async () => {
+    quitAnswer: async (q) => {
+      asked.push(q)
       const a = next
       next = 'end'
       return a

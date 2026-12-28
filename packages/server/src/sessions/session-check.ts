@@ -3,15 +3,13 @@
 // ends work. In doubt it is never `free`. The rules are sprint run-end's shared contract §5.
 
 import path from 'node:path'
-import { isRepoRow, listRuns, runName, runSessions, sessionName, type Board, type HostedSession } from '@openaflow/model'
+import { isRepoRow, listRuns, runName, runSessions, sessionName, type Board, type HostedSession, type SessionWhy } from '@openaflow/model'
 import type { HookState } from './hook-state.ts'
 import { hasDraft, isAsking, promptedSessions, withFreshSessions, type SendGateDeps } from './send-gate.ts'
 import type { SendPath } from './send-path.ts'
 import { hostedSession, type StoredSession } from './session-store.ts'
 import type { QuitState, TerminalChannel } from './terminal-channel.ts'
 
-/** Why a session can't just end. `unknown`: the app can't tell. */
-export type SessionWhy = 'works' | 'asks' | 'text' | 'unknown'
 /** `seq`: the keys' number that an `end` compares again. A `free` with none is a session that isn't open: there is nothing to end. */
 export type SessionAnswer = { state: 'free'; seq?: number } | { state: SessionWhy }
 

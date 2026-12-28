@@ -12,17 +12,16 @@ import {
   waitingEntries,
   type BoardRepo,
   type HostedSession,
-  type RunState,
   type RunSummary,
   type Unsupported,
 } from '@openaflow/model'
 import { hashFor } from '../../../selection.ts'
 import { sessionName } from '../flow/plan-view.ts'
 import { repoHints } from '../repo-hints.ts'
-import { runChip } from '../runs-view.ts'
+import { runChip, runStatus, type ShownStatus } from '../runs-view.ts'
 
-/** A run's status as a shape: a turning ring, a solid dot, a dot with an exclamation mark, and a hollow circle. */
-export type Sign = 'running' | 'needs-you' | 'blocked' | 'idle'
+/** A run's status as a shape: a turning ring, a solid dot, a dot with an exclamation mark, a hollow circle, and a check. */
+export type Sign = 'running' | 'needs-you' | 'blocked' | 'idle' | 'finished'
 
 /**
  * One run, or the repo's session that is in no run. `word`: its status in words, for hover and screen readers.
@@ -46,7 +45,7 @@ export type RepoGroup = {
   needsYou: boolean
 }
 
-const SIGNS: Record<RunState, Sign> = { running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
+const SIGNS: Record<ShownStatus, Sign> = { finished: 'finished', running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
 
 const TROUBLE: Record<Unsupported, string> = {
   'no-state': 'No docs yet: start with Map',
@@ -78,8 +77,8 @@ export function repoGroups(repos: readonly BoardRepo[], rows: readonly RunSummar
   return repos.map((repo) => {
     const mine = rows.filter(isOf(repo))
     const row = mine.find(isRepoRow) ?? { repoId: repo.id, repo: repo.name, where: '', state: 'idle' as const }
-    const entry = (run: RunSummary, name: string, state: RunState): SidebarRun => ({ run, href: hashFor(run), name, isTemporary: run.name !== undefined && run.nameFrom === 'text', sign: SIGNS[state], word: runChip(state).label })
-    const timed = mine.filter((r) => !isRepoRow(r)).map((r) => ({ at: Math.max(runActivity(repo, r) ?? 0, ...runSessions(repo, r, now).map(sessionAt)), item: entry(r, runName(r, repo), r.state) }))
+    const entry = (run: RunSummary, name: string, state: ShownStatus): SidebarRun => ({ run, href: hashFor(run), name, isTemporary: run.name !== undefined && run.nameFrom === 'text', sign: SIGNS[state], word: runChip(state).label })
+    const timed = mine.filter((r) => !isRepoRow(r)).map((r) => ({ at: Math.max(runActivity(repo, r) ?? 0, ...runSessions(repo, r, now).map(sessionAt)), item: entry(r, runName(r, repo), runStatus(r)) }))
     // The state is the session's own: the repo's row can say something else, that its docs can't be read. It shows also in a repo whose docs can't be read: you can talk in any repo.
     const session = shownSession(rowSessions(repo, undefined, now))
     if (session) timed.push({ at: sessionAt(session), item: entry(row, sessionName(session), sessionState(session, now)) })

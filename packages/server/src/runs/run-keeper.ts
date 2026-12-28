@@ -1,15 +1,47 @@
 // The run keeper: the one writer of the saved runs. It makes a run at Start, finds which run a session belongs to, takes
-// over the runs of the version before, and names them. The rules are sprint saved-runs' shared contract §3 and §5
-// (.openaflow/workflows/claude-pod/state/sprints/saved-runs.md).
+// over the runs of the version before, names them, and says when one finished. It knows a way of working only as a
+// `RunWork`. The rules are sprint saved-runs' shared contract §3 and §5, and sprint run-end's §2 to §4, §7, and §12
+// (.openaflow/workflows/claude-pod/state/sprints/).
 
 import { randomUUID } from 'node:crypto'
-import { joinedRun, listRuns, planlessState, rowSessions, runAgents, shownSession, type Board, type BoardRepo, type HostedSession, type SavedRun, type SkillId } from '@openaflow/model'
+import path from 'node:path'
+import {
+  buildRepoModel,
+  joinedRun,
+  listRuns,
+  podWork,
+  rowSessions,
+  shownSession,
+  type ArchivedPage,
+  type ArchivedRun,
+  type Board,
+  type BoardRepo,
+  type EndedRef,
+  type FoundRun,
+  type HostedSession,
+  type RunRecord,
+  type RunSummary,
+  type RunWork,
+  type SavedRun,
+  type SkillId,
+} from '@openaflow/model'
 import { sameRepoPath } from '../repos/repo-paths.ts'
 import { sessionFileOf } from '../sessions/session-paths.ts'
+import type { StoredSession } from '../sessions/session-store.ts'
 import type { TitleReader } from '../sessions/session-title.ts'
-import type { RunChange, RunStore, StoredRun } from './run-store.ts'
+import type { NewRun, RunChange, RunStore, StoredRun } from './run-store.ts'
 
 export type RunStart = { marker: string; repoPath: string; skill: SkillId; text: string; startedAt: number }
+/** What the keeper reads of a session's record. */
+export type SessionState = Pick<StoredSession, 'marker' | 'state'>
+
+/** What the saved runs say before a Board is read. */
+export type BoardStart = {
+  /** The closed sessions that only archived runs have: they aren't on the Board, and nothing reads their hook file. */
+  hidden: ReadonlySet<string>
+  /** The runs of the repo that can show, from its sessions and agents, before its PRs are known. `undefined`: today's rules say it, until the first start is over. */
+  refsOf(repo: BoardRepo): string[] | undefined
+}
 
 export type RunKeeper = {
   /**
@@ -21,13 +53,28 @@ export type RunKeeper = {
   startFailed(marker: string): void
   /** `to` takes the place of `from` in every run. */
   resumed(from: string, to: string): void
+  /** Call it first for each Board. It rejects when the store fails. */
+  before(records: readonly SessionState[], now: number): Promise<BoardStart>
   /**
-   * Brings the saved runs up to date with a new Board's repos, then fills each repo's `saved`. It rejects when the store
-   * fails, and then no repo has `saved`. `isWhole: false`: some repos are missing, so the first start isn't over yet.
+   * Brings the saved runs up to date with a new Board's repos, then fills each repo's `saved` and `refs`, and answers the
+   * archived runs. It rejects when the store fails, and then it changed no repo. `isWhole: false`: some repos are
+   * missing, so the first start isn't over yet. `records`: every session the app has. Left out: those of the repos.
    */
-  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean }): Promise<void>
-  /** The user's own name for a run, by its id or that of a run folded into it. `false`: no such run. Rejects when the store fails. */
+  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[] }): Promise<{ archive: ArchivedRun[] }>
+  /** The user's own name for a run, by its id or that of a run folded into it. `false`: no such run in the list. Rejects when the store fails. */
   rename(id: string, name: string): Promise<boolean>
+  /** A saved run by its id, or that of a run folded into it, also an archived one. `alone`: its sessions that no other live run has. */
+  find(id: string): Promise<{ run: StoredRun; alone: string[] } | undefined>
+  /** Moves a run of the Board's `repo` to the Archive, and turns off its Auto-continue. `repeat`: it is there already. */
+  archive(repo: BoardRepo, id: string, by: ArchivedRun['by'], now: number): Promise<'archived' | 'repeat' | 'not a run' | 'not finished'>
+  /** Brings back a run that the user archived by hand. `repeat`: it is live. */
+  restore(id: string, records: readonly SessionState[]): Promise<'restored' | 'repeat' | 'not a run' | 'finished' | 'newer run' | 'nothing to restore'>
+  /** The user saw these runs in the Archive. An id that names none is ignored. */
+  seen(ids: readonly string[]): Promise<void>
+  /** The sessions that only archived runs have, each with the time when the last of them was archived. */
+  leftSessions(): Promise<Map<string, number>>
+  /** One archived run. `repos`: those of the Board. */
+  page(id: string, repos: readonly BoardRepo[], records: readonly SessionState[]): Promise<ArchivedPage | undefined>
   /** What the Board says about the store. `undefined`: all is well. */
   status(): Board['runStore']
   /** Waits for the changes asked for so far, then closes the store. */
@@ -36,11 +83,15 @@ export type RunKeeper = {
 
 export type RunKeeperDeps = {
   store: RunStore
+  /** The way of working: which runs there are, and when one is over. Left out: pod's. */
+  work?: RunWork
   /** Whether this server saves runs. One that doesn't only reads them. */
   writable: boolean
   platform: NodeJS.Platform
   claudeDir: string
   titles: TitleReader
+  /** Turns off the Auto-continue of a run that goes to the Archive. It rejects when that can't be saved, and the run then stays. */
+  autoOff?: (repo: Pick<BoardRepo, 'path' | 'caseless'>, ref: string) => Promise<void>
   /** A UUID v4. Left out: `crypto.randomUUID`. */
   newId?: () => string
 }
@@ -58,24 +109,52 @@ export function shortName(text: string): string | undefined {
   return `${cut}…`
 }
 
-/** What the Board shows of a stored run. */
-function toSaved({ repoPath: _path, state: _state, fromStart: _start, ...run }: StoredRun): SavedRun {
-  return run
+const isLive = (run: StoredRun) => run.archivedAt === undefined
+const has = (run: StoredRun, id: string) => run.id === id || run.was?.includes(id) === true
+
+/** What the Board shows of a live run. */
+function toSaved({ repoPath: _path, state: _state, fromStart: _start, archivedAt: _at, archivedBy: _by, seen: _seen, record, ...run }: StoredRun): SavedRun {
+  if (run.finishedAt === undefined || !record) return run
+  return { ...run, ...(record.left.length > 0 ? { left: record.left } : {}), ...(record.pr ? { pr: record.pr } : {}) }
 }
 
-/** A session (by its marker now) that named or touched a listed run, and when it first did. */
-type Touch = { ref: string; marker: string; at: number }
+/** When and how a run with a `ref` ended: it finished, or the user archived it. */
+function endOf({ ref, sessions, finishedAt, archivedAt, record }: StoredRun): EndedRef[] {
+  const at = finishedAt ?? archivedAt
+  if (ref === undefined || at === undefined) return []
+  return [{ ref, at, sessions, ...(record?.pr ? { pr: record.pr.number } : {}) }]
+}
+
 const byTime = (a: { at: number }, b: { at: number }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)
-const isOpen = (h: HostedSession) => h.state === 'starting' || h.state === 'live'
+const isOpen = (h: { state: HostedSession['state'] }) => h.state === 'starting' || h.state === 'live'
+const unique = <T>(xs: readonly T[]) => [...new Set(xs)]
+const rowsOf = (repo: BoardRepo, now: number) => listRuns({ generatedAt: now, gh: 'unknown', repos: [repo] }, now)
+
+/** The sessions that some archived run has, and no live one. */
+function leftOver(runs: readonly StoredRun[]): Map<string, number> {
+  const live = new Set(runs.filter(isLive).flatMap((r) => r.sessions))
+  const left = new Map<string, number>()
+  for (const { sessions, archivedAt } of runs) {
+    if (archivedAt === undefined) continue
+    for (const marker of sessions) if (!live.has(marker)) left.set(marker, Math.max(archivedAt, left.get(marker) ?? archivedAt))
+  }
+  return left
+}
+
+/** A run that the user archived before it finished can come back, while something of it is there. */
+const canRestore = (run: StoredRun, records: ReadonlySet<string>) =>
+  run.archivedBy === 'user' && run.finishedAt === undefined && (run.ref !== undefined || run.sessions.some((m) => records.has(m)))
 
 export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
-  const { store } = deps
+  const { store, work = podWork } = deps
   const newId = deps.newId ?? randomUUID
   /**
    * The marker that took a session's place, or `undefined` for one that never started. A Board can be older than the
    * change, and then still has the old marker.
    */
   const moved = new Map<string, string | undefined>()
+  /** The sessions started since this server's start: a Board can be older than their record. */
+  const begun = new Set<string>()
   /** Changes that must not be lost when the store fails for a moment: the next turn tries them again. */
   const owed: (() => Promise<void>)[] = []
   let isImported = false
@@ -89,19 +168,19 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /** Runs `work` after every change asked for before it, so a read and the `apply` after it never mix with another one. */
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+  const inTurn = <T>(job: () => Promise<T>): Promise<T> => {
     const done = last.then(async () => {
       await payOwed()
-      return work()
+      return job()
     })
     last = done.catch(() => {})
     return done
   }
 
   /** Asks for a change that nobody waits for. The store itself logs why it fails. */
-  const owe = (work: () => Promise<void>) => {
+  const owe = (job: () => Promise<void>) => {
     if (!deps.writable) return
-    owed.push(work)
+    owed.push(job)
     inTurn(async () => {}).catch(() => {})
   }
 
@@ -111,65 +190,121 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     return now
   }
 
-  /** The repo's sessions, each with its marker now. */
-  const sessionsOf = (repo: BoardRepo) =>
-    (repo.hosted ?? []).flatMap((session) => {
-      const marker = markerNow(session.marker)
-      return marker === undefined ? [] : [{ session, marker }]
+  const markersOf = (records: readonly SessionState[]) => new Set(records.flatMap((r) => markerNow(r.marker) ?? []))
+
+  /** The repo with each session's marker as it is now, and without what an earlier Board saved on it. */
+  function asNow({ refs: _refs, saved: _saved, ...repo }: BoardRepo): BoardRepo {
+    if (!repo.hosted) return repo
+    const hosted = repo.hosted.flatMap((s) => {
+      const marker = markerNow(s.marker)
+      return marker === undefined ? [] : [marker === s.marker ? s : { ...s, marker }]
     })
+    return { ...repo, hosted }
+  }
 
-  const inRepo = (repo: BoardRepo, run: StoredRun) => sameRepoPath(repo.path, run.repoPath, deps.platform, repo.caseless === true)
+  const isIn = (repo: Pick<BoardRepo, 'path' | 'caseless'>, run: Pick<StoredRun, 'repoPath'>) => sameRepoPath(repo.path, run.repoPath, deps.platform, repo.caseless === true)
 
-  /** The changes that bring one repo's runs up to date. `runs` are the ones saved for it. It writes nothing. */
-  async function changesOf(repo: BoardRepo, runs: readonly StoredRun[], now: number, isFirstStart: boolean): Promise<RunChange[]> {
+  const settled = async () => (isImported ||= await store.imported())
+
+  /**
+   * The runs that are there in the repo, by what an ended run left: a name of one counts only for new work. Until the first
+   * start is over, also each one that showed before it. `runs`: all that are saved for the repo.
+   */
+  function foundIn(repo: BoardRepo, runs: readonly StoredRun[], now: number, isSettled: boolean): FoundRun[] {
+    const ends = runs.flatMap(endOf)
+    const all = work.found(repo, now)
+    const again = ends.filter((e) => all.some((f) => f.ref === e.ref))
+    const found = again.length > 0 ? work.found(work.without(repo, again), now) : all
+    if (isSettled) return found
+    const shown = new Set(rowsOf(repo, now).flatMap((r) => r.plan ?? []))
+    // With no word about the branches, each run that an app session worked on is there.
+    const { branches: _none, ...open } = repo
+    const others = work.found(open, now).filter(({ ref }) => shown.has(ref) && !found.some((f) => f.ref === ref) && !ends.some((e) => e.ref === ref))
+    return [...found, ...others]
+  }
+
+  /**
+   * The repo as the page gets it: the live runs, and nothing of an ended run on one that has its name now. `more`: found
+   * runs that aren't saved, because this server only reads.
+   */
+  function boardOf(repo: BoardRepo, runs: readonly StoredRun[], more: readonly string[] = []): BoardRepo {
+    const live = runs.filter(isLive)
+    const refs = unique([...live.flatMap((r) => r.ref ?? []), ...more])
+    const again = runs.filter((r) => !isLive(r)).flatMap(endOf).filter((e) => refs.includes(e.ref))
+    return { ...(again.length > 0 ? work.without(repo, again) : repo), refs, saved: live.map(toSaved) }
+  }
+
+  /** What the app keeps of a run. `repo`: the repo as the page has it. */
+  function recordOf(repo: BoardRepo, run: StoredRun, now: number): RunRecord {
+    const saved = [...(repo.saved ?? []).filter((r) => r.id !== run.id), toSaved(run)]
+    const whole = { ...repo, saved }
+    const bare: RunSummary = { repoId: repo.id, repo: repo.name, id: run.id, ...(run.ref === undefined ? {} : { plan: run.ref }), where: '', state: 'idle' }
+    const record = work.record(whole, rowsOf(whole, now).find((r) => r.id === run.id) ?? bare, now)
+    // A rename can be newer than the Board.
+    return run.name === undefined ? record : { ...record, name: run.name }
+  }
+
+  /** Turns off the run's Auto-continue. `false`: it couldn't, so the run must not end yet. */
+  const turnOff = async (repo: BoardRepo, ref: string) => {
+    try {
+      await deps.autoOff?.(repo, ref)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** The changes that bring one repo's runs up to date. `runs`: all that are saved for it. It writes nothing. */
+  async function changesOf(board: BoardRepo, runs: readonly StoredRun[], now: number, o: { isSettled: boolean; isFirstStart: boolean }): Promise<RunChange[]> {
+    const repo = asNow(board)
+    const sessions = repo.hosted ?? []
     const changes: RunChange[] = []
     // The runs as they are after `changes`.
     let saved = runs.map((r) => ({ ...r, sessions: [...r.sessions] }))
-    const sessions = sessionsOf(repo)
-    const add = (run: Omit<StoredRun, 'id' | 'repoPath' | 'was'>) => {
+    const add = (run: Omit<NewRun, 'id' | 'repoPath'>) => {
       const whole = { id: newId(), repoPath: repo.path, ...run }
       changes.push({ do: 'add', run: whole })
       saved.push({ ...whole, sessions: [...whole.sessions] })
     }
-    const holder = (ref: string) => saved.find((r) => r.ref === ref)
+    /** The live run that has the name. A run that ended takes no new work. */
+    const holder = (ref: string) => saved.find((r) => isLive(r) && r.finishedAt === undefined && r.ref === ref)
+    const planless = (marker: string) => saved.find((r) => isLive(r) && r.ref === undefined && r.sessions.includes(marker))
 
-    // `saved` isn't on the repo yet, so these are the runs that today's rules list.
-    const listed = listRuns({ generatedAt: now, gh: 'unknown', repos: [repo] }, now).flatMap(({ plan, state }) => (plan === undefined ? [] : [{ ref: plan, state }]))
-    const touches: Touch[] = []
-    const startOf = new Map<string, number>()
-    for (const { ref } of listed) {
-      const agents = runAgents(repo, ref, now)
-      const mine: Touch[] = []
-      for (const { session, marker } of sessions) {
-        const times = [
-          ...agents.filter((a) => a.session !== '' && session.sessions.includes(a.session)).map((a) => a.startedAt ?? a.lastAt ?? now),
-          ...(session.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
-        ]
-        if (times.length > 0) mine.push({ ref, marker, at: Math.min(...times) })
-      }
-      touches.push(...mine)
-      const start = Math.min(...agents.flatMap((a) => a.startedAt ?? []), ...mine.map((t) => t.at))
-      startOf.set(ref, Number.isFinite(start) ? start : now)
+    let found = foundIn(repo, saved, now, o.isSettled)
+    // New work has the name of a finished run that is still in the list: that one goes to the Archive at once.
+    for (const old of saved) {
+      if (!isLive(old) || old.finishedAt === undefined || !found.some((f) => f.ref === old.ref)) continue
+      if (await turnOff(repo, old.ref!)) {
+        Object.assign(old, { archivedAt: now, archivedBy: 'finish' })
+        changes.push({ do: 'archive', id: old.id, at: now, by: 'finish' })
+      } else found = found.filter((f) => f.ref !== old.ref)
+    }
+
+    const touches = found.flatMap(({ ref, touches: mine }) => mine.map((t) => ({ ref, ...t })))
+    // A live run takes a session that names it also when nothing else of it is there.
+    const quiet = unique(saved.flatMap((r) => (r.ref !== undefined && holder(r.ref) === r && !found.some((f) => f.ref === r.ref) ? [r.ref] : [])))
+    if (quiet.length > 0) {
+      for (const s of boardOf(repo, saved).hosted ?? []) for (const { slug, at } of s.plans ?? []) if (quiet.includes(slug)) touches.push({ ref: slug, marker: s.marker, at })
     }
     touches.sort(byTime)
 
-    // 1. A run with no `ref` takes the listed run that one of its sessions touched first.
+    // 1. A run with no `ref` takes the found run that one of its sessions touched first.
     for (const { ref, marker } of touches) {
-      if (holder(ref)) continue
-      const run = saved.find((r) => r.ref === undefined && r.sessions.includes(marker))
+      const run = holder(ref) ? undefined : planless(marker)
       if (!run) continue
       Object.assign(run, { ref, kind: 'work' })
       changes.push({ do: 'set', id: run.id, fields: { ref, kind: 'work' } })
     }
-    // 2. Any other listed run is a new one.
-    for (const { ref } of listed) {
-      if (holder(ref)) continue
-      add({ ref, kind: 'work', startedAt: startOf.get(ref)!, sessions: [...new Set(touches.filter((t) => t.ref === ref).map((t) => t.marker))] })
+    // 2. Any other found run is a new one.
+    for (const { ref, startedAt } of found) {
+      if (!holder(ref)) add({ ref, kind: 'work', startedAt: startedAt ?? now, sessions: unique(touches.filter((t) => t.ref === ref).map((t) => t.marker)) })
     }
-    // Every listed run is saved now. A later session joins the one it touched, and its own run with no `ref` is folded into it.
+    // Every found run is saved now. A later session joins the one it touched, and its own run with no `ref` is folded into it.
     for (const { ref, marker } of touches) {
       const into = holder(ref)!
-      const own = saved.find((r) => r.ref === undefined && r.sessions.includes(marker))
+      // It joined before: a run with no `ref` that has it too came back from the Archive, and stays a run of its own.
+      if (into.sessions.includes(marker)) continue
+      const own = planless(marker)
       if (own) {
         changes.push({ do: 'fold', id: own.id, into: into.id })
         if (own.nameFrom === 'user' && own.name !== undefined && into.nameFrom !== 'user') {
@@ -178,28 +313,37 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         }
         into.sessions.push(...own.sessions.filter((s) => !into.sessions.includes(s)))
         saved = saved.filter((r) => r !== own)
-      } else if (!into.sessions.includes(marker)) {
+      } else {
         into.sessions.push(marker)
         changes.push({ do: 'link', id: into.id, session: marker })
       }
     }
 
     // The first start after the update: each session with no run that is open, or that its repo's page shows.
-    if (isFirstStart) {
+    if (o.isFirstStart) {
       const shown = shownSession(rowSessions(repo, undefined, now))
-      for (const { session, marker } of sessions) {
+      for (const session of sessions) {
         if (session !== shown && !(isOpen(session) && joinedRun(repo, session, now) === undefined)) continue
-        if (saved.some((r) => r.sessions.includes(marker))) continue
-        add({ kind: session.skill === 'plain' ? 'talk' : 'work', startedAt: session.startedAt, sessions: [marker] })
+        if (saved.some((r) => r.sessions.includes(session.marker))) continue
+        add({ kind: session.skill === 'plain' ? 'talk' : 'work', startedAt: session.startedAt, sessions: [session.marker] })
       }
     }
 
-    // The repo as the list will have it, so the saved state is the one that shows. A run with no session left keeps its last one.
-    const after: BoardRepo = { ...repo, hosted: sessions.map(({ session, marker }) => ({ ...session, marker })), saved: saved.map(toSaved) }
-    const isKept = (run: StoredRun) => sessions.some(({ marker }) => run.sessions.includes(marker))
-    for (const run of saved) {
+    // What finished, read as the page will have it.
+    let after = boardOf(repo, saved)
+    const over = saved.filter((r) => isLive(r) && r.ref !== undefined && r.finishedAt === undefined && work.isFinished(after, r.ref, now))
+    for (const run of over) {
+      const { flow, ...record } = recordOf(after, run, now)
+      Object.assign(run, { finishedAt: now, record })
+      changes.push({ do: 'finish', id: run.id, at: now, record: { ...record, ...(flow ? { flow } : {}) } })
+    }
+    if (over.length > 0) after = boardOf(repo, saved)
+
+    // The saved state is the one that shows. A run that the list has no row for keeps its last one.
+    const rows = rowsOf(after, now)
+    for (const run of saved.filter(isLive)) {
       const fields: Extract<RunChange, { do: 'set' }>['fields'] = {}
-      const state = run.ref !== undefined ? listed.find((l) => l.ref === run.ref)?.state : isKept(run) ? planlessState(after, run, now).state : undefined
+      const state = rows.find((r) => r.id === run.id)?.state
       if (state !== undefined && state !== run.state) fields.state = state
       const file = titleFile(repo, run)
       const title = file === undefined ? undefined : shortName((await deps.titles.read(file)) ?? '')
@@ -211,35 +355,91 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
 
   /** The file that can hold Claude's title for the run: that of its first session, while the title can still replace the name. */
   function titleFile(repo: BoardRepo, run: StoredRun): string | undefined {
-    if (!run.fromStart || run.nameFrom === 'claude' || run.nameFrom === 'user') return undefined
-    const first = sessionsOf(repo).find((s) => s.marker === run.sessions[0])
-    return first && sessionFileOf(deps.claudeDir, repo.path, first.session.sessionId)
+    if (!run.fromStart || run.nameFrom === 'claude' || run.nameFrom === 'user' || run.finishedAt !== undefined || !isLive(run)) return undefined
+    const first = repo.hosted?.find((s) => s.marker === run.sessions[0])
+    return first && sessionFileOf(deps.claudeDir, repo.path, first.sessionId)
   }
 
-  async function update(repos: readonly BoardRepo[], runs: StoredRun[], now: number, isWhole: boolean): Promise<StoredRun[]> {
-    isImported ||= await store.imported()
-    const isFirstStart = !isImported && isWhole
+  /** The version before kept no word of a dismiss: a run with no `ref` whose sessions are all gone was dismissed. */
+  function dismissed(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number): RunChange[] {
+    const gone = runs.filter((r) => isLive(r) && r.ref === undefined && !r.sessions.some((m) => records.has(m) || begun.has(m)))
+    return gone.map((run) => {
+      const board = repos.find((r) => isIn(r, run))
+      const repo: BoardRepo = board ? asNow(board) : { id: run.repoPath, name: nameOf(run, repos), path: run.repoPath, source: 'registered', model: buildRepoModel({}), agents: [], prs: [], claims: [] }
+      return { do: 'archive', id: run.id, at: now, by: 'user', record: recordOf(repo, run, now) }
+    })
+  }
+
+  async function update(repos: readonly BoardRepo[], runs: StoredRun[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<StoredRun[]> {
+    const isSettled = await settled()
+    const isFirstStart = !isSettled && isWhole
     const changes: RunChange[] = []
     const files: string[] = []
-    for (const repo of repos) {
-      const mine = runs.filter((r) => inRepo(repo, r))
+    for (const board of repos) {
+      const mine = runs.filter((r) => isIn(board, r))
+      const repo = asNow(board)
       files.push(...mine.flatMap((r) => titleFile(repo, r) ?? []))
-      changes.push(...(await changesOf(repo, mine, now, isFirstStart)))
+      changes.push(...(await changesOf(board, mine, now, { isSettled, isFirstStart })))
     }
     deps.titles.retain(files)
-    if (isFirstStart) changes.push({ do: 'mark-imported' })
+    if (isFirstStart) changes.push(...dismissed(repos, runs, records, now), { do: 'mark-imported' })
     if (changes.length === 0) return runs
     await store.apply(changes)
     isImported ||= isFirstStart
     return store.list()
   }
 
+  /** The repo's name on the Board, or its folder's. */
+  const nameOf = (run: StoredRun, repos: readonly BoardRepo[]) =>
+    repos.find((r) => isIn(r, run))?.name ?? ((deps.platform === 'win32' ? path.win32 : path.posix).basename(run.repoPath) || run.repoPath)
+
+  function archivedRow(run: StoredRun, repos: readonly BoardRepo[], records: ReadonlySet<string>): ArchivedRun {
+    const { record } = run
+    const by = run.archivedBy ?? 'user'
+    return {
+      id: run.id,
+      ...(run.was ? { was: run.was } : {}),
+      repo: nameOf(run, repos),
+      name: record?.name ?? run.name ?? 'Session',
+      about: record?.about ?? 'Session',
+      endedAt: run.finishedAt ?? run.archivedAt!,
+      by,
+      ...(record?.pr ? { pr: record.pr } : {}),
+      ...(by === 'finish' && !run.seen ? { isNew: true as const } : {}),
+      ...(canRestore(run, records) ? { canRestore: true as const } : {}),
+    }
+  }
+
+  const hiddenOf = (runs: readonly StoredRun[], records: readonly SessionState[]) => {
+    const left = leftOver(runs)
+    return new Set(records.filter((r) => !isOpen(r) && left.has(markerNow(r.marker) ?? '')).map((r) => r.marker))
+  }
+
+  /** Fills the repo for the page. */
+  function fill(board: BoardRepo, runs: readonly StoredRun[], hidden: ReadonlySet<string>, now: number, isSettled: boolean): void {
+    const repo = asNow(board)
+    const mine = runs.filter((r) => isIn(board, r))
+    const more = deps.writable ? [] : foundIn(repo, mine, now, isSettled).map((f) => f.ref)
+    const { refs, saved, agents, prs, model, hosted } = boardOf(repo, mine, more)
+    // Each session keeps the marker that the rest of this Board has.
+    const shown = (board.hosted ?? []).flatMap((s) => {
+      if (hidden.has(s.marker)) return []
+      const now = hosted?.find((h) => h.marker === markerNow(s.marker))
+      return [now === undefined ? s : now.marker === s.marker ? now : { ...now, marker: s.marker }]
+    })
+    Object.assign(board, { refs, agents, prs, model })
+    if (saved && saved.length > 0) board.saved = saved
+    if (shown.length > 0) board.hosted = shown
+    else delete board.hosted
+  }
+
   return {
     async started({ marker, repoPath, skill, text, startedAt }) {
       if (!deps.writable) return undefined
+      begun.add(marker)
       const id = newId()
       const name = shortName(text)
-      const run: StoredRun = { id, repoPath, kind: skill === 'plain' ? 'talk' : 'work', startedAt, sessions: [marker], fromStart: true }
+      const run: NewRun = { id, repoPath, kind: skill === 'plain' ? 'talk' : 'work', startedAt, sessions: [marker], fromStart: true }
       if (name !== undefined) Object.assign(run, { name, nameFrom: 'text' })
       return inTurn(() => store.apply([{ do: 'add', run }])).then(
         () => id,
@@ -254,25 +454,89 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       }),
     resumed: (from, to) =>
       owe(async () => {
+        begun.add(to)
         await store.apply([{ do: 'relink', from, to }])
         moved.set(from, to)
       }),
-    sync: (repos, now, o = {}) =>
+    before: (records, now) =>
       inTurn(async () => {
         const runs = await store.list()
-        const saved = deps.writable ? await update(repos, runs, now, o.isWhole !== false) : runs
-        for (const repo of repos) {
-          const mine = saved.filter((r) => inRepo(repo, r))
-          if (mine.length > 0) repo.saved = mine.map(toSaved)
+        const isSettled = await settled()
+        return {
+          hidden: hiddenOf(runs, records),
+          refsOf(board) {
+            if (!isSettled) return undefined
+            const mine = runs.filter((r) => isIn(board, r))
+            return unique([...mine.filter(isLive).flatMap((r) => r.ref ?? []), ...foundIn(asNow(board), mine, now, true).map((f) => f.ref)])
+          },
         }
+      }),
+    sync: (repos, now, o = {}) =>
+      inTurn(async () => {
+        const records = o.records ?? repos.flatMap((r) => r.hosted ?? [])
+        const markers = markersOf(records)
+        const saved = await store.list()
+        const runs = deps.writable ? await update(repos, saved, markers, now, o.isWhole !== false) : saved
+        const isSettled = await settled()
+        const hidden = hiddenOf(runs, records)
+        for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
+        const rows = runs.filter((r) => !isLive(r)).map((r) => archivedRow(r, repos, markers))
+        return { archive: rows.sort((a, b) => b.endedAt - a.endedAt) }
       }),
     rename: (id, name) =>
       inTurn(async () => {
-        const run = (await store.list()).find((r) => r.id === id || r.was?.includes(id))
+        const run = (await store.list()).find((r) => isLive(r) && has(r, id))
         if (!run) return false
         await store.apply([{ do: 'set', id: run.id, fields: { name, nameFrom: 'user' } }])
         return true
       }),
+    find: (id) =>
+      inTurn(async () => {
+        const runs = await store.list()
+        const run = runs.find((r) => has(r, id))
+        if (!run) return undefined
+        const others = new Set(runs.filter((r) => r !== run && isLive(r)).flatMap((r) => r.sessions))
+        return { run, alone: run.sessions.filter((m) => !others.has(m)) }
+      }),
+    archive: (repo, id, by, now) =>
+      inTurn(async () => {
+        const run = (await store.list()).find((r) => has(r, id))
+        if (!run) return 'not a run'
+        if (!isLive(run)) return 'repeat'
+        if (!isIn(repo, run)) return 'not a run'
+        if (by === 'finish' && run.finishedAt === undefined) return 'not finished'
+        if (run.ref !== undefined && !(await turnOff(repo, run.ref))) throw new Error('auto-continue could not be turned off')
+        // What a finished run was is saved since it finished.
+        await store.apply([{ do: 'archive', id: run.id, at: now, by, ...(run.finishedAt === undefined ? { record: recordOf(repo, run, now) } : {}) }])
+        return 'archived'
+      }),
+    restore: (id, records) =>
+      inTurn(async () => {
+        const runs = await store.list()
+        const run = runs.find((r) => has(r, id))
+        if (!run) return 'not a run'
+        if (isLive(run)) return 'repeat'
+        if (run.finishedAt !== undefined) return 'finished'
+        if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn({ path: run.repoPath }, r))) return 'newer run'
+        if (!canRestore(run, markersOf(records))) return 'nothing to restore'
+        await store.apply([{ do: 'restore', id: run.id }])
+        return 'restored'
+      }),
+    seen: (ids) =>
+      inTurn(async () => {
+        const fresh = (await store.list()).filter((r) => !isLive(r) && r.archivedBy === 'finish' && !r.seen && ids.some((id) => has(r, id)))
+        if (fresh.length > 0) await store.apply(fresh.map(({ id }) => ({ do: 'seen', id })))
+      }),
+    // Not in turn: the end of a session must see a restore at once, and not wait for a Board.
+    leftSessions: async () => leftOver(await store.list()),
+    async page(id, repos, records) {
+      const run = (await store.list()).find((r) => !isLive(r) && has(r, id))
+      if (!run) return undefined
+      const markers = markersOf(records)
+      const flow = await store.flow(run.id)
+      const session = run.sessions.findLast((m) => markers.has(m))
+      return { ...archivedRow(run, repos, markers), startedAt: run.startedAt, left: run.record?.left ?? [], ...(flow ? { flow } : {}), ...(session === undefined ? {} : { session }) }
+    },
     status() {
       const status = store.status()
       return status.state === 'ok' ? undefined : status
