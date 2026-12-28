@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRows, listRuns, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRows, listRuns, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
@@ -216,6 +216,8 @@ function propsOf(repos: BoardRepo[], over: Partial<ScreenProps> = {}): ScreenPro
   const runs = listRuns(board, NOW)
   return { board, stream: 'live', runs, selected: runs.find((r) => r.plan === PLAN), view: 'pipeline', slice: undefined, now: NOW, storage: storage(), ...over }
 }
+/** What a new Board changes on the page. */
+const pick = ({ board, runs, selected }: ScreenProps) => ({ board, runs, selected })
 const screenOf = (props: ScreenProps) => createElement(RunsScreen, props)
 const focused = () => document.activeElement
 /** Whether `a` comes before `b` in the page. */
@@ -304,6 +306,11 @@ const port = { onmessage: null, postMessage: (m: { type: string; id: string; dat
 const typed: string[] = []
 /** What the page scrolled to, in order, as `data-slot`s. */
 const scrolled: (string | null)[] = []
+/** The server's answer for an agent's log: one tool call, which names the agent. */
+const timelineOf = (path: string) => {
+  const agentId = path.split('/').at(-2)!
+  return JSON.stringify({ agentId, events: [{ at: 0, tool: 'Read', summary: `Read ${agentId}.ts` }], total: 1, tests: { testFiles: 0, runs: 0, failedRuns: 0 } })
+}
 /** The desktop app's bridge on a page `px` wide, or with no layout. Answers the requests that the page posts. */
 function desktopApp(px?: number) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -316,7 +323,11 @@ function desktopApp(px?: number) {
   const posts: { path: string; body: unknown }[] = []
   ;(window as { openaflow?: unknown }).openaflow = {
     connectTerminals: async () => void window.dispatchEvent(Object.assign(new Event('message'), { source: window, data: { type: 'openaflow:terminal-port' }, ports: [port] })),
-    request: ({ path, body }: { path: string; body?: string }) => (posts.push({ path, body: body && JSON.parse(body) }), new Promise(() => {})),
+    request: ({ path, body }: { path: string; body?: string }) => {
+      if (path.endsWith('/timeline')) return Promise.resolve({ status: 200, body: timelineOf(path) })
+      posts.push({ path, body: body && JSON.parse(body) })
+      return new Promise(() => {})
+    },
     events: () => () => {},
   }
   return posts
@@ -427,7 +438,7 @@ describe('the terminal beside the flow', () => {
     // One button, which a screen reader meets once, in its place in the list.
     const [step, ...more] = orange(dom)
     expect(more).toEqual([])
-    const items = [...dom.container.querySelectorAll('[data-slot="flow-card"]')].filter((li) => li.hasAttribute('aria-owns'))
+    const items = [...dom.container.querySelectorAll('[data-slot="flow-card"]')].filter((li) => li.getAttribute('aria-owns') === step!.id)
     expect(items.map((li) => [li.getAttribute('aria-owns'), li.querySelector(':scope > :not([aria-hidden="true"])')])).toEqual([[step!.id, null]])
     expect(step!.closest('[aria-hidden="true"]')).toBeNull()
     expect([place(dom), step!.getAttribute('aria-expanded')]).toEqual(['none', 'false'])
@@ -654,6 +665,231 @@ describe('the terminal beside the flow', () => {
     start('#/chess')
     repoPage.rerender(screenOf({ ...props, runs, selected: runs.find((r) => r.plan === undefined)! }))
     expect([place(repoPage), openTab(repoPage)]).toEqual(['tab', 'Terminal'])
+  })
+})
+
+/** Three finished engineers with a log and two with none, and one at work, `t1`, all of the session OLD. */
+function teamRepo({ t1 = {}, turn = { state: 'working', at: STOPPED_AT }, agents = (all: AgentRun[]) => all, edits = [] }: { t1?: Partial<AgentRun>; turn?: HostedSession['turn']; agents?: (all: AgentRun[]) => AgentRun[]; edits?: Edit[] } = {}): BoardRepo {
+  const engineer = (slice: string, ago: number, over: Partial<AgentRun> = {}): AgentRun => ({ id: slice.toLowerCase(), session: OLD, type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice, startedAt: NOW - (ago + 6) * 60_000, lastAt: NOW - ago * 60_000, ...over })
+  const all = agents([engineer('L1', 90), engineer('H1', 70), engineer('C1', 80), engineer('T1', 1, { ended: false, ...t1 })])
+  return withAppSession({ ...chess([onlyQueue(), ...edits], { agents: all }), hosted: undefined }, PLAN, { marker: OLD, sessionId: OLD, sessions: [OLD], startedAt: NOW - 9_000_000, turn: turn! })
+}
+/** What the side panel shows, and the ways in and out of it. */
+function sidePanel(dom: Dom) {
+  const box = () => dom.container.querySelector<HTMLElement>('[data-slot="flow-split"]')
+  const cards = () => [...dom.container.querySelectorAll<HTMLElement>('button[data-slot="canvas-card"]')]
+  return {
+    box,
+    /** The card or the stack whose text has this. */
+    card: (text: string | RegExp) => {
+      const found = cards().find((c) => c.textContent!.match(text))
+      expect(found, `a card to press with ${text}`).toBeDefined()
+      return found!
+    },
+    marked: () => cards().filter((c) => c.getAttribute('aria-expanded') === 'true'),
+    title: () => within(box()!).getByRole('heading', { level: 2 }),
+    /** The rows of the open list, or the lines of the open log. */
+    rows: () => within(box()!).queryAllByRole('listitem').map((li) => li.textContent!),
+    terminal: () => box()?.querySelector('[data-slot="term"]') ?? null,
+    button: (name: string | RegExp) => within(box()!).queryByRole('button', { name }),
+    logOf: (id: string) => dom.waitFor(() => expect(within(box()!).getByText(`Read ${id}.ts`)).toBeTruthy()),
+  }
+}
+const T1 = /Tune the step table/
+const STACK = /opens the list$/
+const TO_TERMINAL = "open Claude's terminal"
+const BACK = 'Back to the list'
+
+describe('the side panel', () => {
+  afterEach(leaveDesktopApp)
+
+  it('shows the log of a working agent, then its terminal in the same place, and the terminal at once for one that asks', async () => {
+    const { dom, props, shows, press } = openRun(teamRepo(), 1000)
+    const panel = sidePanel(dom)
+    fireEvent.click(panel.card(T1))
+    expect(panel.box()).not.toBeNull()
+    await panel.logOf('t1')
+    expect([panel.terminal(), panel.marked(), focused()]).toEqual([null, [panel.card(T1)], panel.title()])
+    expect(panel.box()!.textContent).toContain('7 min so far')
+    expect(scrolled).toContain('flow-split')
+    // It leaves the open tab alone, the Terminal tab too.
+    await dom.user.click(tabNamed(dom, 'Terminal'))
+    await shows(OLD)
+    expect([openTab(dom), panel.terminal()]).toEqual(['Terminal', null])
+
+    // The link: the same panel, with the terminal ready to type.
+    const box = panel.box()
+    attached.length = 0
+    await dom.user.click(panel.button(TO_TERMINAL)!)
+    await shows(OLD)
+    expect([panel.box() === box, openTab(dom), panel.rows(), panel.marked()]).toEqual([true, undefined, [], [panel.card(T1)]])
+    await dom.waitFor(() => expect(panel.terminal()!.contains(focused())).toBe(true))
+    // What opens last takes the place, and a second press on it closes.
+    fireEvent.click(panel.card(STACK))
+    expect([panel.box() === box, panel.terminal(), panel.rows().length]).toEqual([true, null, 5])
+    fireEvent.click(panel.card(STACK))
+    expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
+    fireEvent.click(panel.card(STACK))
+
+    // The agent asks: the open list stays, and a press on the orange card opens the terminal at once. So does Open terminal.
+    dom.rerender(screenOf({ ...props, ...pick(propsOf([teamRepo({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })])) }))
+    expect(panel.terminal()).toBeNull()
+    for (const open of [async () => void fireEvent.click(panel.card(/opens its terminal$/)), () => press('Open terminal')]) {
+      await open()
+      expect([panel.terminal() !== null, panel.rows()]).toEqual([true, []])
+      fireEvent.click(panel.card(STACK))
+    }
+  })
+
+  it('links only to a terminal that this page can show, and to the stop bar of one that ended', async () => {
+    const live = teamRepo()
+    const { dom: ended } = openRun({ ...live, hosted: live.hosted!.map((s) => ({ ...s, state: 'ended' as const, endedAt: NOW, resume: 'ok' as const })) }, 1000)
+    const stopped = sidePanel(ended)
+    fireEvent.click(stopped.card(STACK))
+    await ended.user.click(stopped.button(/^Chooser/)!)
+    await ended.waitFor(() => expect(stopped.button(TO_TERMINAL)).not.toBeNull())
+    await ended.user.click(stopped.button(TO_TERMINAL)!)
+    expect([stopped.button('Resume') !== null, stopped.box()!.contains(focused())]).toEqual([true, true])
+    ended.unmount()
+    // The session took another plan since, so it is on the page of that run.
+    const repo = teamRepo()
+    const moved = { ...repo, hosted: repo.hosted!.map((s) => ({ ...s, plans: [...(s.plans ?? []), { slug: 'task-scroll', at: NOW }] })) }
+    const { dom } = openRun(moved, 1000)
+    const panel = sidePanel(dom)
+    fireEvent.click(panel.card(T1))
+    await panel.logOf('t1')
+    expect(panel.button(TO_TERMINAL)).toBeNull()
+  })
+
+  it.each(['desktop app', 'browser'])('lists the finished agents, opens one, and goes back to its row, in the %s', async (where) => {
+    const { dom: app, props } = openRun(teamRepo(), 1000)
+    let dom = app
+    if (where === 'browser') {
+      app.unmount()
+      delete (window as { openaflow?: unknown }).openaflow
+      vi.stubGlobal('fetch', async (url: string) => new Response(timelineOf(url)))
+      dom = renderDom(screenOf(props))
+    }
+    const panel = sidePanel(dom)
+    fireEvent.click(panel.card(STACK))
+    expect(panel.title().textContent).toMatch(/Engineer.*5/)
+    expect(focused()).toBe(panel.title())
+    // Newest first. The ones with no transcript come last, and open nothing.
+    const list = panel.rows()
+    expect(list.slice(0, 3)).toEqual([expect.stringMatching(/^Human baselines.*6 min$/), expect.stringMatching(/^Chooser.*6 min$/), expect.stringMatching(/^Look.*6 min$/)])
+    expect(within(panel.box()!).getAllByRole('button')).toHaveLength(3 + 1)
+    await dom.user.click(panel.button(/^Chooser/)!)
+    await panel.logOf('c1')
+    expect([panel.marked(), focused()]).toEqual([[panel.card(STACK)], panel.title()])
+    expect(panel.button(TO_TERMINAL) !== null).toBe(where === 'desktop app')
+    await dom.user.click(panel.button(BACK)!)
+    expect([panel.rows(), focused()]).toEqual([list, panel.button(/^Chooser/)])
+    // Enter, still down from Back, must not open the row again.
+    expect(fireEvent.keyDown(focused()!, { key: 'Enter', repeat: true })).toBe(false)
+    if (where === 'desktop app') return
+    // A card that asks has no terminal here, so it opens its log.
+    dom.rerender(screenOf({ ...props, ...pick(propsOf([teamRepo({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })])) }))
+    const asks = panel.card(/needs you/)
+    fireEvent.click(asks)
+    await panel.logOf('t1')
+    expect([asks.textContent, panel.button(BACK)]).toEqual([expect.stringMatching(/opens its log$/), null])
+  })
+})
+
+describe('the side panel stays with its agent', () => {
+  afterEach(leaveDesktopApp)
+  const open = () => {
+    const { dom, props } = openRun(teamRepo(), 1000)
+    const to = (of: Parameters<typeof teamRepo>[0]) => dom.rerender(screenOf({ ...props, ...pick(propsOf([teamRepo(of)])) }))
+    return { dom, to, panel: sidePanel(dom), h1: () => dom.getByRole('heading', { level: 1 }) }
+  }
+
+  it('keeps the log while its agent asks, starts again, and joins the stack, and closes it when the agent is gone', async () => {
+    const { dom, panel, to, h1 } = open()
+    fireEvent.click(panel.card(T1))
+    await panel.logOf('t1')
+    // It asks: the log never turns into a terminal by itself. A press on the marked card does it.
+    to({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })
+    expect([panel.terminal(), panel.rows().length]).toEqual([null, 1])
+    fireEvent.click(panel.card(/needs you/))
+    expect(panel.terminal()).not.toBeNull()
+    fireEvent.click(panel.card(STACK))
+    to({})
+    fireEvent.click(panel.card(T1))
+    // Dispatched again: the log of the newest agent.
+    to({ agents: (all) => [...all.map((a) => ({ ...a, ended: true })), { ...all[3]!, id: 't1b', startedAt: NOW - 30_000, lastAt: NOW }] })
+    await panel.logOf('t1b')
+    // Done, so on the stack: Close gives the focus to the stack.
+    to({ t1: { ended: true } })
+    await panel.logOf('t1')
+    expect(panel.marked()).toEqual([panel.card(STACK)])
+    expect(panel.button(BACK)).toBeNull()
+    await dom.user.click(panel.button(/^Close/)!)
+    expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
+
+    // The stack that it joined by itself still opens its list.
+    to({})
+    fireEvent.click(panel.card(T1))
+    to({ t1: { ended: true } })
+    fireEvent.click(panel.card(STACK))
+    expect(panel.rows()).toHaveLength(6)
+
+    // Its transcript is gone, so it closes for good, and no terminal from before comes back. The focus was in it, so it
+    // goes to the title of the run.
+    to({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })
+    fireEvent.click(panel.card(/needs you/))
+    to({})
+    fireEvent.click(panel.card(STACK))
+    fireEvent.click(panel.card(T1))
+    to({ agents: (all) => all.slice(0, 3) })
+    expect([panel.box(), focused()]).toEqual([null, h1()])
+    to({})
+    expect(panel.box()).toBeNull()
+    // A focus elsewhere stays there.
+    fireEvent.click(panel.card(T1))
+    tabNamed(dom, 'Log').focus()
+    to({ agents: (all) => all.slice(0, 3) })
+    expect([panel.box(), focused()]).toEqual([null, tabNamed(dom, 'Log')])
+  })
+
+  it('follows the stack while the list is open', () => {
+    const { panel, to } = open()
+    fireEvent.click(panel.card(STACK))
+    to({ t1: { ended: true } })
+    expect(panel.rows()[0]).toMatch(T1)
+    expect(panel.rows()).toHaveLength(6)
+  })
+
+  it('closes with Escape and Close, never a terminal with Escape, and when you leave the run', async () => {
+    // The other run has a finished engineer in the same place.
+    const agents = (all: AgentRun[]) => [...all, { id: 'x', session: 'sx', type: 'pod:engineer', tokens: 0, ended: true, branch: 'task-scroll', startedAt: NOW - 60_000, lastAt: NOW - 30_000 }]
+    const { dom, props, other } = openRun(teamRepo({ agents }), 1000)
+    const panel = sidePanel(dom)
+    for (const [name, inside] of [[T1, TO_TERMINAL], [STACK, /^Chooser/]] as const) {
+      fireEvent.click(panel.card(name))
+      await dom.waitFor(() => expect(panel.button(inside)).not.toBeNull())
+      panel.button(inside)!.focus()
+      await dom.user.keyboard('{Escape}')
+      expect([panel.box(), focused()], String(name)).toEqual([null, panel.card(name)])
+    }
+    // From a row, the log goes back to the stack.
+    fireEvent.click(panel.card(STACK))
+    await dom.user.click(panel.button(/^Chooser/)!)
+    await dom.user.keyboard('{Escape}')
+    expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
+
+    fireEvent.click(panel.card(STACK))
+    dom.rerender(screenOf(other))
+    expect(panel.box()).toBeNull()
+    dom.rerender(screenOf(props))
+    expect(panel.box()).toBeNull()
+    // A started session takes its place.
+    fireEvent.click(panel.card(T1))
+    act(() => {
+      window.location.hash = hashFor(props.selected!)
+      requestTab('terminal')
+    })
+    expect([panel.terminal() !== null, panel.rows()]).toEqual([true, []])
   })
 })
 

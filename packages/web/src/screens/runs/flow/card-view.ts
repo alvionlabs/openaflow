@@ -86,6 +86,24 @@ export function boxIdOf(flow: CardFlow, id: string | undefined): string | undefi
   return undefined
 }
 
+/** Whether a card is on the stack of its slot. */
+export const isOnStack = (flow: CardFlow, card: string): boolean => boxIdOf(flow, card) !== card
+
+/** The finished cards of a slot, as on its stack, also when only one is left. */
+export function listOf(flow: CardFlow, slot: string): FlowCard[] {
+  const found = flow.slots.find((s) => s.key === slot)
+  if (!found) return []
+  const { stack, cards } = slotParts(found)
+  return stack.length > 0 ? stack : cards.filter((c) => c.state === 'done')
+}
+
+/** What a card says and how long its agent worked. Some cards say the time themselves, so it isn't there twice. */
+export function workOf(card: FlowCard): { text: string; time?: string } {
+  const text = detailOf(card)
+  const time = card.log?.time
+  return time === undefined || text.includes(time.replace(' so far', '')) ? { text } : { text, time }
+}
+
 /** Around the boxes of a slot. */
 const BACKGROUND_PAD = 12
 

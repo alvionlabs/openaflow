@@ -19,7 +19,7 @@ type Props = {
   slide: Slide | undefined
   /** What the page can open. */
   opens: ReadonlySet<Press['kind']>
-  /** What shows beside the flow: a card's key, or a `stackId`. */
+  /** What shows beside the flow: a card's key, or a `stackId`. A card on a stack marks its stack. */
   opened: string | undefined
   onPress: (press: Press) => void
 }
@@ -116,14 +116,15 @@ export function CardDiagram({ flow, canvas, opens, opened, onPress, ...box }: Pr
   const measured = layout?.nodes ?? NO_NODES
   const nodes = useMemo((): CanvasNode[] => (drawn ? [...backgrounds(drawn, measured), ...measured] : []), [drawn, measured])
   const edges = useMemo(() => (drawn ? cardEdges(drawn) : []), [drawn])
+  const marked = drawn && boxIdOf(drawn, opened)
   const { content, buttonIds } = useMemo(() => {
     const boxes = drawn ? slotsOf(drawn).flatMap(boxesOf) : []
     const pressed = boxes.map((b) => ({ b, press: pressFor(b, opens) }))
     return {
-      content: new Map(pressed.map(({ b, press }) => [b.id, <CanvasCard key={b.id} box={b} press={press} id={buttonId(b.id)} isOpen={opened === b.id} onPress={onPress} />])),
+      content: new Map(pressed.map(({ b, press }) => [b.id, <CanvasCard key={b.id} box={b} press={press} id={buttonId(b.id)} isOpen={marked === b.id} onPress={onPress} />])),
       buttonIds: new Set(pressed.flatMap(({ b, press }) => (press ? [b.id] : []))),
     }
-  }, [drawn, opens, opened, onPress, buttonId])
+  }, [drawn, opens, marked, onPress, buttonId])
 
   return (
     <div className="relative">
@@ -140,7 +141,7 @@ export function CardDiagram({ flow, canvas, opens, opened, onPress, ...box }: Pr
         renderNode={(id) => content.get(id) ?? <div data-slot="slot-background" className="h-full rounded-2xl bg-raised" />}
         buttonIds={buttonIds}
         focusId={drawn && boxIdOf(drawn, currentCard(drawn)?.key)}
-        keepId={drawn && boxIdOf(drawn, opened)}
+        keepId={marked}
         {...box}
       />
       <CanvasHandle {...canvas} controls={CANVAS_ID} />

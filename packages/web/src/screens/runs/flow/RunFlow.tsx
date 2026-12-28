@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { CardFlow } from '@openaflow/model'
 import { ChevronDown } from 'lucide-react'
 import { Status } from '../../../components/Status.tsx'
@@ -14,24 +14,23 @@ import { FlowSplit } from './FlowSplit.tsx'
 /** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that box. */
 type Props = { flow: CardFlow; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined; split?: Split | undefined }
 
-/** The terminal beside the flow. None where the app has no terminal: no card is a button then. */
-export type Split = {
-  open: boolean
-  /** The card that the terminal belongs to, while the split is open. None: it opened with no card that needs the user. */
+/** The side panel, beside the flow. It takes any content. None: no card is a button. */
+export type Split = Omit<ComponentProps<typeof FlowSplit>, 'height' | 'resizing' | 'flow' | 'onLost'> & {
+  /** The page has terminals, so a card can open one. */
+  hasTerminal: boolean
+  /** The card or the stack that the panel belongs to, while it is open. None: it opened with no card that needs the user. */
   card: string | undefined
-  /** The line over the terminal. */
-  title: ReactNode
-  /** The terminal, also while the split closes. `hold`: its box moves, so it must wait with its new size. */
-  panel: ((hold: boolean) => ReactNode) | undefined
+  /** Whether this press closes the panel, in place of opening something. */
+  closes: (press: Press) => boolean
   /** Opens what a press on a card asks for. */
   onOpen: (press: Press) => void
-  onClose: () => void
-  /** The split closed, and no card can take the focus. */
+  /** The panel closed, and no card can take the focus. */
   onLeave: () => void
 }
 
 /** What a press can open, with a terminal and without one. */
-const TERMINAL: ReadonlySet<Press['kind']> = new Set<Press['kind']>(['terminal'])
+const ALL: ReadonlySet<Press['kind']> = new Set<Press['kind']>(['terminal', 'log', 'list'])
+const NO_TERMINAL: ReadonlySet<Press['kind']> = new Set<Press['kind']>(['log', 'list'])
 const NOTHING: ReadonlySet<Press['kind']> = new Set()
 
 /** The narrowest flow that shows whole, in px: `@sm/main`, since the flow is as wide as the main column. */
@@ -98,19 +97,25 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
   const summary = cardSummary(flow)
   // The canvas gets its buttons once: each press reads what the split is now.
   const latest = useRef(split)
+  // Where Close gave the focus. A terminal that attaches in the same moment can take it back once more.
+  const wentTo = useRef<HTMLElement>(null)
   useEffect(() => {
     latest.current = split
+    if (split?.open) wentTo.current = null
   })
   const [press] = useState(() => (at: Press) => {
     const now = latest.current
-    if (now?.open && 'card' in at && at.card === now.card) close()
-    else now?.onOpen(at)
+    if (now?.open && now.closes(at)) return close()
+    now?.onOpen(at)
   })
   function close() {
-    // The card that the terminal belongs to, if a press on it still opens something.
-    const card = frameRef.current?.querySelector<HTMLElement>('button[data-slot="canvas-card"][aria-expanded="true"]')
+    // The card or the stack that the panel belongs to, if a press on it still opens something.
+    wentTo.current = frameRef.current?.querySelector<HTMLElement>('button[data-slot="canvas-card"][aria-expanded="true"]') ?? null
     latest.current?.onClose()
-    if (card) card.focus({ preventScroll: true })
+    leave()
+  }
+  function leave() {
+    if (wentTo.current?.isConnected) wentTo.current.focus({ preventScroll: true })
     else latest.current?.onLeave()
   }
   const word = status && <Status tone={status.cls}>{status.label}</Status>
@@ -143,9 +148,13 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
         open={split?.open === true}
         height={canvas.height}
         resizing={canvas.moving}
+        before={split?.before}
         title={split?.title}
+        closeLabel={split?.closeLabel ?? ''}
         panel={split?.panel}
+        ask={split?.ask}
         onClose={close}
+        onLost={leave}
         flow={(slide) => (
           <CollapsibleContent className={cn('min-w-0', !wide && 'mt-3')}>
             <CardDiagram
@@ -155,7 +164,7 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
               // A narrow column has the word in its flow summary line.
               corner={wide ? word : undefined}
               slide={slide}
-              opens={split ? TERMINAL : NOTHING}
+              opens={split ? (split.hasTerminal ? ALL : NO_TERMINAL) : NOTHING}
               opened={split?.open ? split.card : undefined}
               onPress={press}
             />

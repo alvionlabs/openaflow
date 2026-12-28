@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardFlow, CardState, FlowCard } from '@openaflow/model'
-import { cardFor, cardSegments, cardSummary } from './card-view.ts'
+import { cardFor, cardSegments, cardSummary, listOf, workOf } from './card-view.ts'
 
 const card = (key: string, state: CardState, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'ai', name: 'Claude' }, state, detail: `${key} detail`, ...over })
 /** One slot for each list of states. A card's key is its place: `1.0` is the first card of the second slot. */
@@ -32,5 +32,17 @@ describe('the strip and the summary', () => {
   it('finds the first orange card of a session', () => {
     const flow: CardFlow = { slots: [{ key: 's', cards: [card('a', 'live'), card('b', 'you', { terminal: 'one' }), card('c', 'you', { terminal: 'two' }), card('d', 'you', { terminal: 'two' })] }] }
     expect(['one', 'two', 'three'].map((session) => cardFor(flow, session)?.key)).toEqual(['b', 'c', undefined])
+  })
+
+  it('lists the finished cards of a slot, newest first, also the last one that is left', () => {
+    const slot = (...cards: FlowCard[]): CardFlow => ({ slots: [{ key: 's', cards }] })
+    const [a, b, c] = [card('a', 'done', { endedAt: 1 }), card('b', 'done', { endedAt: 2 }), card('c', 'live')]
+    const keys = (flow: CardFlow) => listOf(flow, 's').map((x) => x.key)
+    expect([keys(slot(a, b, c)), keys(slot(a, c)), keys(slot(c)), keys({ slots: [] })]).toEqual([['b', 'a'], ['a'], [], []])
+  })
+
+  it('says the time of a card once', () => {
+    const at = (detail: string, time?: string) => workOf(card('a', 'live', { detail, log: { agent: 'x', ...(time === undefined ? {} : { time }) } }))
+    expect([at('True states', '1 min so far'), at('round 1 · 6 min', '6 min so far'), at('True states')]).toEqual([{ text: 'True states', time: '1 min so far' }, { text: 'round 1 · 6 min' }, { text: 'True states' }])
   })
 })
