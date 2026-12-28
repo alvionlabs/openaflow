@@ -1,8 +1,8 @@
 // The run header: the title, the meta line, the progress strip's segments, and `Wave N of M`. Pure; RunHeader only renders
-// them. The run flow is in flow-view.ts.
+// them. The run flow is in card-view.ts.
 
-import { fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runName, runSteps, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary } from '@openaflow/model'
-import { segments, type Segment } from './flow-view.ts'
+import { fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runCards, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary } from '@openaflow/model'
+import { cardSegments, type Segment } from './card-view.ts'
 
 // The name lives in the model, so the desktop shell's toasts name a run as the page does.
 export { runName, sessionName }
@@ -33,7 +33,7 @@ export const TRANSCRIPT_DAYS = 30
 export function runHeader(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, transcriptDays = TRANSCRIPT_DAYS): RunHeader | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   const title = runName(run, repo)
-  const header: RunHeader = { title, meta: runMeta(run, repo, now, transcriptDays), segments: segments(runSteps(repo, run, now)) }
+  const header: RunHeader = { title, meta: runMeta(run, repo, now, transcriptDays), segments: cardSegments(runCards(repo, run, now)) }
   const wave = run.fix === undefined && run.plan !== undefined ? waveText(run, repo) : undefined
   if (wave !== undefined) header.wave = wave
   if (run.name && run.nameFrom === 'text') header.quiet = true

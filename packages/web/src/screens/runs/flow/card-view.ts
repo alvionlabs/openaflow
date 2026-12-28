@@ -1,8 +1,8 @@
 // The cards of a run as the page shows them: what a press on one opens, what the canvas draws and joins, the flow summary
 // for a narrow main column, and the segments of the progress strip. Pure; CardDiagram and ProgressStrip only render these.
 
-import { currentCard, isReached, slotParts, type CardFlow, type CardState, type FlowCard, type FlowSlot } from '@openaflow/model'
-import type { CanvasNode } from './canvas/canvas-view.ts'
+import { currentCard, isReached, slotParts, type CardFlow, type CardState, type FlowCard, type FlowSlot, type RunState } from '@openaflow/model'
+import type { CanvasNode, FlowTone } from './canvas/canvas-view.ts'
 import type { CanvasEdge } from './canvas/FlowCanvas.tsx'
 
 /** What a press opens: the terminal of a session, the log of a card's agent, or the list of a slot's stack. */
@@ -25,6 +25,21 @@ export const WORDS: Record<CardState, string> = {
   skipped: 'skipped',
 }
 
+/**
+ * The border of the flow box for each state: none while the run runs or is idle, so a colored border always means
+ * something. `finished`: nothing gives it yet. A run that the app can't show asks something of you, as its sign does.
+ */
+const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
+  blocked: 'blocked',
+  error: 'blocked',
+  'needs-you': 'needs-you',
+  unsupported: 'needs-you',
+  finished: 'finished',
+  running: undefined,
+  idle: undefined,
+}
+export const flowTone = (state: RunState | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
+
 // The ids of what isn't a card on the canvas.
 export const stackId = (slot: string): string => `stack ${slot}`
 const backgroundId = (slot: string) => `background ${slot}`
@@ -40,6 +55,15 @@ export function pressOf(card: FlowCard, opens: ReadonlySet<Press['kind']>): Pres
 
 /** The first card that needs the user in the terminal of `session`. */
 export const cardFor = (flow: CardFlow, session: string): FlowCard | undefined => flow.slots.flatMap((s) => s.cards).find((c) => c.state === 'you' && c.terminal === session)
+
+/**
+ * The card that the open terminal of `session` belongs to: the pressed one, also once it needs nothing any more, else the
+ * first that needs the user there. A pressed one that now waits in another session is not it.
+ */
+export function cardOf(flow: CardFlow, session: string, pressed: string | undefined): FlowCard | undefined {
+  const card = flow.slots.flatMap((s) => s.cards).find((c) => c.key === pressed)
+  return card && (card.terminal ?? session) === session ? card : cardFor(flow, session)
+}
 
 /** A slot with no cards has no place on the page. */
 export const slotsOf = (flow: CardFlow): FlowSlot[] => flow.slots.filter((s) => s.cards.length > 0)

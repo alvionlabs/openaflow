@@ -20,15 +20,17 @@ export type AskedSession = {
   session: HostedSession | undefined
   /** Its terminal is beside the flow. */
   beside: boolean
-  /** Shows one session of the run, beside the flow or not. */
-  show: (marker: string, beside: boolean) => void
+  /** The card of the flow whose press opened it there. */
+  card: string | undefined
+  /** Shows one session of the run, beside the flow or not. `card`: the pressed one. */
+  show: (marker: string, beside: boolean, card?: string) => void
   /** Closes the terminal beside the flow. The Terminal tab still has its session. */
   close: () => void
 }
 
 /**
  * The session of the page's one terminal: `pick` gives the run's own, or the one it is asked for. Open terminal and a press
- * on a step ask for one, until the user leaves the run (`runKey`). So does a run that is folded into another one, for the
+ * on a card ask for one, until the user leaves the run (`runKey`). So does a run that is folded into another one, for the
  * session that the page showed. A started New session names none, and opens the new one beside the flow.
  *
  * Beside the flow, the session stays until it is gone: another one that starts, asks, or ends never takes its place. A
@@ -38,7 +40,7 @@ export function useAskedSession(runKey: string, selected: RunSummary | undefined
   const runId = selected?.id
   const [ask, setAsk] = useState<{ runKey: string; marker: string } | undefined>()
   // `run`: the hash of the run that a start goes to, before the page shows it. `runKey`: once it does.
-  const [open, setOpen] = useState<{ run: string } | { runKey: string } | undefined>()
+  const [open, setOpen] = useState<{ run: string } | { runKey: string; card?: string | undefined } | undefined>()
   const latest = useRef(selected)
   latest.current = selected
   useEffect(
@@ -77,12 +79,13 @@ export function useAskedSession(runKey: string, selected: RunSummary | undefined
     shown.current = { runKey, runId, session }
   })
   const show = useCallback(
-    (marker: string, on: boolean) => {
+    (marker: string, on: boolean, card?: string) => {
       setAsk({ runKey, marker })
-      setOpen(on ? { runKey } : undefined)
+      setOpen(on ? { runKey, card } : undefined)
     },
     [runKey],
   )
   const close = useCallback(() => setOpen(undefined), [])
-  return { session, beside, show, close }
+  const card = beside && open && 'card' in open ? open.card : undefined
+  return { session, beside, card, show, close }
 }

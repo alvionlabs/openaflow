@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { parseSync } from 'oxc-parser'
 import { describe, expect, test } from 'vitest'
 
-// The steps of a run, and the page that draws them, serve any way of working. pod's words and code end at its translator
-// (model's flow-steps.ts), so this test reads each general file and fails on a pod word or on an import of pod's code.
+// The cards of a run, and the page that draws them, serve any way of working. pod's words and code end at its translator
+// (model's run-cards.ts), so this test reads each general file and fails on a pod word or on an import of pod's code.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const STEPS = 'packages/model/src/steps.ts'
@@ -26,7 +26,7 @@ const WORDS = /(?<![a-z])(pod|plan|sprint|wave|slice|autopilot|engineer|reviewer
 const podWords = (code: string): string[] =>
   code.replaceAll(/\.slice\(/g, '.(').replaceAll(/([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3 $2').match(WORDS) ?? []
 
-/** What a general file may take from the model: the general steps, and the state of a run. */
+/** What a general file may take from the model: the general cards, and the state of a run. */
 const stepNames = new Set(['RunState', ...exportsOf(readFileSync(join(ROOT, STEPS), 'utf8'))])
 function exportsOf(code: string): string[] {
   return parseSync('steps.ts', code).module.staticExports.flatMap((e) => e.entries.flatMap((x) => (x.exportName.name ? [x.exportName.name] : [])))
@@ -34,7 +34,7 @@ function exportsOf(code: string): string[] {
 /** Parts of the page that know no way of working. geometry.ts has the lines between two boxes. */
 const SHARED = ['packages/web/src/components/', 'packages/web/src/theme/', 'packages/web/src/screens/board/geometry.ts']
 
-/** The imports of `file` that lead to pod's code: another file, or a name of the model that isn't of the general steps. */
+/** The imports of `file` that lead to pod's code: another file, or a name of the model that isn't of the general cards. */
 function podImports(file: string, code: string): string[] {
   const { module } = parseSync(file, code)
   const taken = [
@@ -58,21 +58,21 @@ describe('general steps know nothing of pod', () => {
   })
 
   test('the check finds a planted word and a planted import', () => {
-    expect(GENERAL).toEqual(expect.arrayContaining([STEPS, `${FLOW}/RunFlow.tsx`, `${FLOW}/flow-view.ts`, `${FLOW}/canvas/FlowCanvas.tsx`, `${RUNS}/header/ProgressStrip.tsx`]))
+    expect(GENERAL).toEqual(expect.arrayContaining([STEPS, `${FLOW}/RunFlow.tsx`, `${FLOW}/card-view.ts`, `${FLOW}/CardDiagram.tsx`, `${FLOW}/canvas/FlowCanvas.tsx`, `${RUNS}/header/ProgressStrip.tsx`]))
     for (const planted of ['// the next wave', 'const planView = 1', 'isPODRun()', 'type WaveBoard = 1', "'sprint:one'", 'two engineers', 'ResearcherCard', 'x_queue']) expect(podWords(planted), planted).toHaveLength(1)
     expect(podWords('xs.slice(1); explanation; planet; a podium')).toEqual([])
-    const file = `${FLOW}/flow-view.ts`
+    const file = `${FLOW}/card-view.ts`
     for (const planted of [
-      "import { buildFlow } from '@openaflow/model'",
-      "import type { Pipeline, Stage } from '@openaflow/model'",
+      "import { runCards } from '@openaflow/model'",
+      "import type { Pipeline, CardFlow } from '@openaflow/model'",
       "import * as model from '@openaflow/model'",
       "import './plan-view.ts'",
       "export { runHeader } from './plan-view.ts'",
       "const x = import('../runs-view.ts')",
     ])
       expect(podImports(file, planted), planted).toHaveLength(1)
-    expect(podImports(file, "import type { Stage } from '@openaflow/model'\nimport { cn } from '../../../components/ui/cn.ts'")).toEqual([])
-    // The steps themselves import nothing of the model.
+    expect(podImports(file, "import type { CardFlow } from '@openaflow/model'\nimport { cn } from '../../../components/ui/cn.ts'")).toEqual([])
+    // The cards themselves import nothing of the model.
     expect(podImports(STEPS, "import type { BoardRepo } from './board.ts'")).toEqual(['packages/model/src/board.ts'])
   })
 })

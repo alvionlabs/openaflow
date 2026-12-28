@@ -1,29 +1,13 @@
 /*
- * The edges of the run flow (screens/runs/flow/canvas/FlowCanvas.tsx draws the paths): quiet lines, the walked edges in the text
- * color, and the optional edges dashed.
+ * The arrows of the run flow (screens/runs/flow/canvas/FlowCanvas.tsx draws the paths): bright where the run got to, faint
+ * ahead, and blue while work goes back. The words of the arrow back sit under it, 12 px as canvas-view.ts counts them.
  */
 [data-slot="flow-edge"] path {
   fill: none;
   stroke: var(--line);
-  stroke-width: 1.5;
+  stroke-width: 1.2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-[data-slot="flow-edge"] path[data-walked] {
-  stroke: var(--foreground);
-}
-
-[data-slot="flow-edge"] path[data-optional] {
-  stroke-dasharray: 4 4;
-}
-
-/*
- * The arrows between agent cards: bright where the run got to, faint ahead, and blue while work goes back. The words of the
- * arrow back sit under it, 12 px as canvas-view.ts counts them.
- */
-[data-slot="flow-edge"][data-look] path {
-  stroke-width: 1.2;
 }
 
 [data-slot="flow-edge"][data-look="bright"] path {

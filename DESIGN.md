@@ -12,7 +12,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo group | One repo in the sidebar: its repo row, then its runs | `RepoGroup` |
 | Repo row | The fold chevron, the repo's name, its count of notes, the ⋯, and the + | `RepoGroup` |
 | Repo menu | The ⋯ menu on a repo row | `RepoMenu` |
-| Run page | The page of one run. Its flow is there from the first moment, with the Start step. Its Auto-continue switch comes with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
+| Run page | The page of one run. Its flow is there from the first moment, with the Start card. Its Auto-continue switch comes with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
 | Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
@@ -20,25 +20,26 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Main column | Everything beside the sidebar | `MainColumn` |
 | Run header | Title, progress, and actions of the open run. Also the status, on a page with no run flow | `RunHeader` |
-| Progress strip | One segment for each step, in the run header of a run with two steps or more | `ProgressStrip` |
+| Progress strip | One segment for each slot, in the run header of a run with two slots or more | `ProgressStrip` |
 | Auto-continue switch | Turns auto-continue on or off for a run | `AutoContinueSwitch` |
 | Header menu | The ⋯ menu in the run header | `HeaderMenu` |
-| Run flow | The diagram of a run: steps joined by edges | `RunFlow` |
+| Run flow | The diagram of a run: agent cards from left to right, joined by arrows | `RunFlow`, `CardDiagram` |
 | Run flow canvas | The framed box with a dot grid that shows the run flow. You pan and zoom it, and change nothing in it | `FlowCanvas` |
 | Zoom bar | The zoom level and the four view buttons, at the canvas's bottom left | `ZoomBar` |
 | Canvas handle | Resizes the run flow canvas | `CanvasHandle` |
-| Stage | One column of the run flow | `FlowStage` |
-| Step | One node of the run flow | `FlowStep` |
-| Start step | The first step of every run, in its first stage. A run with no plan yet has only this step | key `start` |
-| Current step | The step where the run is: one that needs you or is blocked, else a live one, else the next one | `currentStep` |
-| Split | The run flow, and beside it the terminal of a step that needs you | `FlowSplit` |
+| Agent card | One agent or one act of the user in the run flow, such as Engineer or Merge | `FlowCard` |
+| Slot | One place on the path. It holds the cards that work side by side | `FlowSlot` |
+| Stack | The finished cards of a slot as one card with their number. The last to finish is on top | `slotParts` |
+| Shared background | The quiet fill behind the boxes of one slot | `backgrounds` |
+| Start card | The only card of a run whose work has not begun | key `start` |
+| Current card | The card where the run is: one that needs you or is blocked, else the first live one, else the next one | `currentCard` |
+| Split | The run flow, and beside it the terminal of a card that needs you | `FlowSplit` |
 | Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` |
 | Flow border | The color of the run flow's box, from the run's state | `flowTone`, `FlowTone` |
-| Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `CanvasEdge`, `DrawnEdge` |
-| Walked edge | An edge on the path the run has taken | `walked` |
-| Optional edge | An edge into or out of an optional step | `optional` |
-| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `flowSummary` |
-| Next step card | What the run needs from you now. Not a step of the run flow | `NextStepCard` |
+| Edge | A connection between two nodes, in the run flow or on the wave board | `CanvasEdge`, `DrawnEdge` |
+| Back arrow | The arrow under the cards, for work that goes back | `FlowBack` |
+| Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `cardSummary` |
+| Next step card | What the run needs from you now. Not a card of the run flow | `NextStepCard` |
 | Next step button | Moves a stopped run on: **Continue**, **Go**, **Resume autopilot**, or **Resume** | `NextStepButton` |
 | Send trouble card | The Next step card after the app typed a word and Claude did not receive exactly that word | tier `trouble` |
 | New session page | Where work starts: the text, the repo, and the kind of work | `NewSessionPage` |
@@ -70,49 +71,65 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - The chevron folds a repo, and each browser keeps the fold. The name opens the repo page. A folded repo shows an orange dot when one of its runs needs you or is blocked. When it holds the open run, its row has the fill of a selected run.
 - Two repos with one name show, after the name, the folder that each is in.
 - The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
-- Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current step.
+- Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current card.
 - The run flow sits in the run flow canvas: a box as wide as the shared column, with the page color, a thin border, and a dot grid.
 - The run flow canvas is 400 px high for every run, so the Next step card stays in the same place. The canvas handle on its bottom edge resizes it from 300 to 600 px. The height is one for all runs, and each browser keeps it. The handle lies on the border and below it, never over the canvas.
-- On the canvas, a stage is 188 px wide, at every width of the page, and steps sit 32 px apart. So five stages fit the 1120 px column at 100%, or a little under when a tall flow must clear the status word.
-- The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current step. The whole flow never sits under the zoom bar or the status word.
+- On the canvas, a card is 188 px wide, at every width of the page, and at least 84 px high. Slots sit 44 px apart, and the boxes in a slot 10 px apart. Every slot is centered on one line, where the arrows run. So five slots fit the 1120 px column at about 95%.
+- The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current card. The whole flow never sits under the zoom bar or the status word.
 - The status word sits in the top right corner of the run flow canvas, with its dot. It takes no pointer events. In a narrow main column, it sits in the flow summary line instead, also while the flow is open.
-- **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished (nothing gives this state yet). It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the step itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
-- The canvas follows the current step until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current step never moves the view. While the canvas gets higher or lower, the view keeps what it shows: the current step in the middle, the whole flow, or the place the user moved it to.
+- **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished (nothing gives this state yet). It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the card itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
+- The canvas follows the current card until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current card moves the view only when a new card doesn't fit in it. The line of the arrows stays in place when a slot gets higher. While the canvas gets higher or lower, the view keeps what it shows: the current card in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
 - **Split** (desktop app only):
-  - Click a step that needs you in its terminal, and the terminal opens beside the run flow, with the focus in it. The step is a real button. A step with a PR to merge and a blocked step open nothing: the Next step card has their action. A drag from the step pans the canvas.
-  - After **Start**, the split is open from the first moment, though no step needs you.
+  - Click a card that needs you in its terminal, and the terminal opens beside the run flow, with the focus in it. The card is a real button. A card with a PR to merge and a blocked card open nothing: the Next step card has their action. A drag from the card pans the canvas.
+  - The card that the terminal belongs to is marked: it has the hover fill. That is the pressed card. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
+  - After **Start**, the split is open from the first moment, though no card needs you.
   - From 768 px of main column (`@3xl/main`), the flow is 320 px wide at the left, and the terminal takes the rest, as high as the canvas. In a narrower column, the terminal goes under the flow, as high as in its tab. The terminal is never inside the pan and zoom area.
   - The row over the terminal has the session's status word, where `claude` runs, and Close. It stays one line, so it never resizes the terminal.
   - A session has one terminal on the page: the split and the Terminal tab never show together.
-  - Close, a second click on the step, or the Terminal tab closes it. So does leaving the run, a reload, or a dismissed session. Escape belongs to Claude. The focus goes back to the step, or to the run's title when the step is no longer a button.
-  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the step, **Open terminal**, **Start**, and **Resume**.
+  - Close, a second click on the marked card, or the Terminal tab closes it. So does leaving the run, a reload, or a dismissed session. Escape belongs to Claude. The focus goes back to the marked card, or to the run's title when that card is no longer a button.
+  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, **Open terminal**, **Start**, and **Resume**.
   - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
-  - The move takes 200 ms. The flow slides, and the current step stays in view, also when the user had moved the view. Nothing outside the box moves. The session gets its size once, after the move. A press during the move turns it around. With reduced motion, everything changes at once.
+  - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. The session gets its size once, after the move. A press during the move turns it around. With reduced motion, everything changes at once.
   - The page scrolls only as far as the split needs to be in the window.
 - Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
 - When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
 - Every width rule follows a named container, never the window. See **Tailwind**.
 
-### Step signs
+### Agent cards
 
-Each state of a step has its own sign, so color is never the only sign. The flow summary uses the same signs and words.
+The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/design-drafts/agent-cards-choices.html), part **The design**.
+
+- **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. No captions, and no sprint or wave.
+- **The path of a plan:** Researcher, Plan, Engineer, Reviewer, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
+- **Side by side:** each engineer that isn't finished has its own card, one above the other. Its detail is the title of its work.
+- **Stack:** two or more finished cards of a slot become one, above the others. It has their number, and the edges of two more cards show under it. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
+- **Shared background:** the raised fill, 12 px around the boxes of a slot, only with two boxes or more. A stack counts as one box. It is never a button.
+- **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
+- **Back arrow:** under the cards, from the reviewer to the engineers, with its words below. At rest it is faint. While work goes back it is blue (`--running`), and it says how many fixes and which round.
+- **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the split, and the open tab stay.
+- Cards, slots, stacks, and arrows are general: only pod's translator (`run-cards.ts`) knows pod's words. `general-steps.test.ts` checks this.
+
+### Card signs
+
+Each state of a card has its own sign, so color is never the only sign. The flow summary uses the same signs and words.
 
 | State | Sign | Meaning |
 |---|---|---|
-| Waiting | Empty circle | Nothing of the step has begun. It means only that |
+| Waiting | Empty circle | Nothing of it has begun. It means only that |
 | Running | Blue dot | Claude works on it, or prepares it |
+| On hold (`held`) | Blue half circle (`Contrast`) | Its work is done for now, and it waits for something. The card says for what, and keeps the plain border |
 | Needs you | Alert | It needs you |
 | Blocked | Circle with a slash (`Ban`) | It is blocked |
 | Done | Check | It happened |
 | Skipped | Circle with a line across (`CircleMinus`) | It will not run. The card says `Skipped · <reason>`, or only `Skipped` when the reason isn't known |
 | Unknown | Question mark | It began or should have ended, and the result can't be read |
 
-- **One step is always live** while Claude works, also between two agents: the current step then says that Claude prepares it. When every step is done, the last one says that Claude finishes up. An idle run has no live step.
-- When a run needs you, a step is orange, and it says why in a few plain words, such as `asks for permission`, `has a question`, or `has a plan for you to approve`. The Next step card says the same. A step with a PR to merge names the PR.
-- The flow and the strip show the run's settled steps, so they always agree with the status word.
-- Text on a step is for the user: plain words, with no option names or code words.
-- Dim a step by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown step's label is muted.
+- **One card is always live** while Claude works, also between two agents: the current card then says that Claude prepares it. When every card is done, the last one says that Claude finishes up. An idle run has no live card.
+- When a run needs you, a card is orange, and it says why in a few plain words, such as `asks for permission`, `has a question`, or `has a plan for you to approve`. The Next step card says the same. When the app can't tell which engineer asks, all working engineers are orange. A card with a PR to merge names the PR.
+- The flow and the strip show the run's settled cards, so they always agree with the status word.
+- Text on a card is for the user: plain words, with no option names or code words.
+- Dim a card by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown card's label is muted.
 
 ## Tailwind
 
@@ -212,14 +229,14 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 | Solid red button | `--destructive-solid` | `#d0262f` | `#d0262f` |
 
 - **Fills, not borders, mark a group.** Four steps go up from the page: the page, the fill, the raised fill, and the hover.
-  - **The fill:** the sidebar, the `Card` component, the flow steps, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
-  - **The raised fill:** the hover on a sidebar run, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, and the theme segment that is on.
-  - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also the menu item that has keyboard focus, and the selected sidebar run: the raised fill is too faint on the sidebar's own fill. The `Select` trigger keeps the stock hover.
-- Every box on a fill or on the page has the fill and a thin `--border` border: a flow step, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, and the dialog's details box. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
+  - **The fill:** the sidebar, the `Card` component, the agent cards, the Next step card, the Log blocks, the menu panel, the `Select` list, and the dialog's details box.
+  - **The raised fill:** the hover on a sidebar run, a pressed `Toggle`, an open `Select` trigger, a button with `aria-expanded`, the shared background of agent cards, and the theme segment that is on.
+  - **The hover:** the hover on a ghost or outline `Button`, a `Toggle`, and a `Tabs` trigger, at full strength in both themes (`bg-hover`). Also an agent card under the pointer or marked as open, the menu item that has keyboard focus, and the selected sidebar run: the raised fill is too faint on the sidebar's own fill. The `Select` trigger keeps the stock hover.
+- Every box on a fill or on the page has the fill and a thin `--border` border: an agent card, the Next step card (`Card`), a wave board card, a Log block, an Other activity row, the engineer view's timeline, and the dialog's details box. The fill alone was too faint (human, 2026-12-21). The sidebar, the menu panel, and the `Select` list keep their own edges. These parts also have a border:
   - The wave board's frame has the fill and a border. A wave board card in it is the page color with a border. The open card has the hover fill and a border in the text color.
   - An inline panel (`InlinePanel`) keeps its border, because it can open inside a card of the same fill.
   - The Nothing to do card (`Card` with `calm`) is transparent, with a dashed outline.
-  - A flow step that is live, waits on you, or is blocked has its border in its status color.
+  - An agent card that is live, waits on you, or is blocked has its border in its status color.
 - Tailwind names for our own colors: `raised`, `hover`, `line`, `faint`, `destructive-solid`, and the five status names `blocked`, `needs-you`, `running`, `ready`, and `idle` (`bg-raised`, `border-line`, and so on).
 - Use only shadcn's names and those. One color has one name. The names from before shadcn are gone, and `css-files.test.ts` fails on them.
 - The five status colors (`--blocked`, `--needs-you`, `--running`, `--ready`, `--idle`) color dots and marks, never text. Red text is `--destructive`.
@@ -256,7 +273,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The name of a run that needs you is bold.
 - The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
 - Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.
-- When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. The flow grows in the same box, and the hash changes.
+- When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. The cards take the place of Start in the same box, and the hash changes.
 - The run header's title row holds the title and the meta line, then the status on a page with no flow, then ⋯. The status word, on the flow or in the header, is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
 
 ### Auto-continue
@@ -283,7 +300,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The send trouble card comes before everything but a `BLOCKED`. It says what happened and that Auto-continue is off for the run. It has **Open terminal** only. While it shows, nothing else on the run offers to send.
 - The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
-- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the split when an orange step has that session or the split shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
+- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the split when an orange card has that session or the split shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
 ### Menus
 

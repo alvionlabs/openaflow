@@ -1,10 +1,10 @@
 import { cn } from '../../../components/ui/cn.ts'
-import type { Segment } from '../flow/flow-view.ts'
+import type { Segment } from '../flow/card-view.ts'
 
-/** A step's mark: done steps in the text color, the current one dimmed, the rest grey. */
+/** The mark of one place on the path: done in the text color, the current one dimmed, the rest grey. */
 const segmentClass: Record<Segment, string> = { done: 'bg-foreground', current: 'bg-foreground opacity-45', rest: 'bg-line' }
 
-/** The run's progress: one segment per step, and the count of the done ones in words. Nothing with no segments. */
+/** The run's progress: one segment for each place on the path, and the count of the done ones in words. Nothing with no segments. */
 export function ProgressStrip({ segments }: { segments: Segment[] }) {
   if (segments.length === 0) return null
   const done = segments.filter((s) => s === 'done').length

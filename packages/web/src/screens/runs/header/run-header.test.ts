@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderDom } from '../../../../test/dom.ts'
 import { elementsIn, partIn, partsIn } from '../../../../test/markup.ts'
-import type { Segment } from '../flow/flow-view.ts'
+import type { Segment } from '../flow/card-view.ts'
 import type { RunHeader as Header } from '../flow/plan-view.ts'
 import { RunHeader } from './RunHeader.tsx'
 

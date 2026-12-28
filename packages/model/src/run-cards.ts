@@ -24,6 +24,7 @@ import {
   isSliceDone,
   isType,
   namesSlice,
+  NOT_OPEN,
   plannersOf,
   roleOf,
   sliceAsks,
@@ -32,11 +33,12 @@ import {
   waveWaitingPr,
   type AgentRole,
   type PlanState,
+  type Step,
 } from './pipeline.ts'
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
-import { settleCards, type CardFlow, type CardLog, type CardState, type FlowCard, type FlowSlot, type Step, type Who } from './steps.ts'
+import { settleCards, type CardFlow, type CardLog, type CardState, type FlowCard, type FlowSlot, type Who } from './steps.ts'
 
 const CLAUDE: Who = { icon: 'ai', name: 'Claude' }
 const WITH_YOU: Who = { icon: 'ai', name: 'Claude, with you' }
@@ -171,7 +173,7 @@ const mergeCard = ({ state, detail, waitsOnPr }: Pick<Step, 'state' | 'detail' |
   label: 'Merge',
   who: YOU,
   state,
-  detail: state === 'you' && pr !== undefined ? `PR #${pr} is ready` : detail,
+  detail: state === 'you' && pr !== undefined ? `PR #${pr} is ready` : detail === NOT_OPEN ? NOT_STARTED : detail,
   ...(waitsOnPr ? { waitsOnPr } : {}),
 })
 
@@ -214,8 +216,7 @@ function planFlow(repo: BoardRepo, slug: string, now: number, state: PlanState):
 function researchSlot(ctx: PlanCtx): FlowCard[] {
   const works = worksOf(researchersOf(ctx), ctx.now, (a) => !ctx.stopped && isRunning(a, ctx.now))
   if (works.length > 0) return researcherCards(ctx, works)
-  const { state, detail } = readResearch(ctx)
-  return [{ key: 'researcher', label: 'Researcher', who: CLAUDE, state, detail: state === 'skipped' ? '' : detail }]
+  return [{ key: 'researcher', label: 'Researcher', who: CLAUDE, ...readResearch(ctx) }]
 }
 
 /** The plan is written. Its card also shows the picked look, the wait for the go, and the planner of the next sprint. */

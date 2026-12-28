@@ -188,9 +188,9 @@ const heightOf = (page: Page, selector: string) => page.locator(selector).evalua
 const sessionForm = (page: Page) => page.locator('main form')
 const startLink = (page: Page) => page.locator('[data-slot="next-step"]').getByRole('link', { name: 'New session' })
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
-/** The terminal beside the flow, and the step that opens it. */
+/** The terminal beside the flow, and the card that opens it. */
 const split = (page: Page) => page.locator('[data-slot="flow-split"]')
-const stepButton = (page: Page) => page.getByRole('button', { name: /opens its terminal$/ })
+const cardButton = (page: Page) => page.getByRole('button', { name: /opens its terminal$/ })
 type Sent = { resize: { cols: number; rows: number }[]; input: string[] }
 /** What the page has sent to its sessions since the last call: each size, which draws a session's screen again, and the keys. */
 const sent = (page: Page): Promise<Sent> =>
@@ -232,7 +232,7 @@ const framesOf = (page: Page, name: RegExp, ms = 500, again?: number) =>
     async ([source, ms, again]) => {
       const button = () => [...document.querySelectorAll<HTMLElement>('main button')].find((b) => new RegExp(source).test(b.getAttribute('aria-label') ?? b.textContent ?? ''))!
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect()
-      const frames: { at: number; flow: number; step: [left: number, right: number]; out: number; term: number | undefined; still: number[] }[] = []
+      const frames: { at: number; flow: number; card: [left: number, right: number]; out: number; term: number | undefined; still: number[] }[] = []
       const start = performance.now()
       const first = button()
       first.click()
@@ -246,11 +246,11 @@ const framesOf = (page: Page, name: RegExp, ms = 500, again?: number) =>
         // After this frame's layout, as it is drawn.
         await new Promise((r) => setTimeout(r))
         const canvas = box('[data-slot="flow-canvas"]')!
-        const step = box('button[data-slot="canvas-step"]') ?? new DOMRect()
+        const card = box('button[data-slot="canvas-card"]') ?? new DOMRect()
         frames.push({
           at,
           flow: Math.round(canvas.width),
-          step: [step.left - canvas.left, canvas.right - step.right],
+          card: [card.left - canvas.left, canvas.right - card.right],
           out: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           term: box('[data-slot="term"]')?.width,
           still: [scrollY, box('main h1')!.top, canvas.left, canvas.top, box('[data-slot="next-step"]')!.top, box('[data-slot="next-step"]')!.width],
@@ -452,8 +452,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     async () => {
       const { page } = h
       const open = page.locator('[data-slot="next-step"]').getByRole('button', { name: 'Open terminal' })
-      // Claude waits for a first message, so the Start step is orange, and the terminal goes beside it, out of the tab.
-      await stepButton(page).waitFor()
+      // Claude waits for a first message, so the Start card is orange, and the terminal goes beside it, out of the tab.
+      await cardButton(page).waitFor()
       await page.getByRole('heading', { level: 1 }).focus()
       expect(await inTerminal(page)).toBe(false)
       // By a held key, which is no answer to Claude.
@@ -804,34 +804,34 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect([await page.evaluate(() => scrollY), left.y + left.height < 900]).toEqual([0, true])
       await until('a fit in the split', async () => fits((await boxFit(page))!), h)
 
-      // Its session takes the plan and asks: the flow has its other steps, and the same terminal stays.
+      // Its session takes the plan and asks: the flow has its other cards, and the same terminal stays.
       await split(page).locator('[data-slot="term"]').evaluate((el) => el.setAttribute('data-same', ''))
       const same = page.locator('[data-slot="term"][data-same]')
       await page.keyboard.type('ask /pod:autopilot sparring-ladder')
       await page.keyboard.press('Enter')
-      await until('the orange step of the plan', async () => (await stepButton(page).count()) === 1 && (await stepButton(page).innerText()).includes('has a question'), h)
-      await until('the flow of the plan', async () => (await page.locator('[data-slot="flow-step"]').count()) > 5, h)
+      await until('the orange card of the plan', async () => (await cardButton(page).count()) === 1 && (await cardButton(page).innerText()).includes('has a question'), h)
+      await until('the flow of the plan', async () => (await page.locator('[data-slot="flow-card"]').count()) > 3, h)
       expect([await same.count(), await inTerminal(page)]).toEqual([1, true])
-      // The canvas goes to the new current step on its own.
-      await until('the step in the middle of the canvas', async () => {
-        const [box, card] = [(await flow.boundingBox())!, (await stepButton(page).boundingBox())!]
+      // The canvas goes to the new current card on its own.
+      await until('the card in the middle of the canvas', async () => {
+        const [box, card] = [(await flow.boundingBox())!, (await cardButton(page).boundingBox())!]
         return Math.abs(card.x - box.x - 66) < 1
       }, h)
 
-      // Each move: nothing outside the box moves, nothing runs over, and the step stays in the canvas.
+      // Each move: nothing outside the box moves, nothing runs over, and the card stays in the canvas.
       type Frames = Awaited<ReturnType<typeof framesOf>>
       const smooth = (frames: Frames, what: string) => {
         for (const f of frames) {
           expect(f.still, what).toEqual(frames[0]!.still)
           expect(f.out, what).toBe(0)
-          expect(Math.min(...f.step), `${what}: the step at ${Math.round(f.at)} ms, the flow ${f.flow} px`).toBeGreaterThanOrEqual(-1)
+          expect(Math.min(...f.card), `${what}: the card at ${Math.round(f.at)} ms, the flow ${f.flow} px`).toBeGreaterThanOrEqual(-1)
         }
         // The terminal has one width all the way.
         expect(new Set(frames.flatMap((f) => (f.term === undefined ? [] : [Math.round(f.term)]))).size, what).toBeLessThanOrEqual(1)
       }
       const widths = (frames: Frames) => new Set(frames.map((f) => f.flow))
       const close = /^Close the terminal$/
-      const step = /opens its terminal$/
+      const card = /opens its terminal$/
       await resizes(page)
       // Whatever this machine's own setting says.
       await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -840,35 +840,35 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect(widths(closing).size).toBeGreaterThan(3)
       expect(closing.at(-1)!.flow).toBeGreaterThan(900)
       expect([await split(page).count(), await resizes(page)]).toEqual([0, []])
-      expect(await stepButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
+      expect(await cardButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
 
-      // A drag from the step pans, and opens nothing. The view is then the user's own.
-      const at = (await stepButton(page).boundingBox())!
+      // A drag from the card pans, and opens nothing. The view is then the user's own.
+      const at = (await cardButton(page).boundingBox())!
       const center = [at.x + at.width / 2, at.y + at.height / 2] as const
       await page.mouse.move(...center)
       await page.mouse.down()
       await page.mouse.move(center[0] + 90, center[1] + 40, { steps: 5 })
       await page.mouse.up()
-      const moved = (await stepButton(page).boundingBox())!
+      const moved = (await cardButton(page).boundingBox())!
       expect([Math.round(moved.x - at.x), Math.round(moved.y - at.y), await split(page).count()]).toEqual([90, 40, 0])
       // The canvas drops a click that comes with the end of a drag, for one timer.
       await sleep(100)
-      // Moved out of view, the step comes back when the Tab key reaches it.
+      // Moved out of view, the card comes back when the Tab key reaches it.
       const box = (await flow.boundingBox())!
       const canvas = page.getByRole('group', { name: 'Run flow canvas' })
       await canvas.focus()
       for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowRight')
-      expect((await stepButton(page).boundingBox())!.x).toBeLessThan(box.x)
+      expect((await cardButton(page).boundingBox())!.x).toBeLessThan(box.x)
       await page.getByRole('button', { name: 'Go to the current step' }).focus()
       await page.keyboard.press('Tab')
-      expect(await stepButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
-      await until('the focused step in view', async () => {
-        const b = (await stepButton(page).boundingBox())!
+      expect(await cardButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
+      await until('the focused card in view', async () => {
+        const b = (await cardButton(page).boundingBox())!
         return b.x >= box.x && b.x + b.width <= box.x + box.width && b.y >= box.y && b.y + b.height <= box.y + box.height
       }, h)
       await sleep(250)
 
-      const opening = await framesOf(page, step)
+      const opening = await framesOf(page, card)
       smooth(opening, 'opening')
       expect(widths(opening).size, JSON.stringify(opening.map((f) => [Math.round(f.at), f.flow]))).toBeGreaterThan(3)
       expect(opening.at(-1)!.flow).toBe(320)
@@ -880,16 +880,16 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // A press during the move turns it around: the open one keeps its terminal, and one that never opened makes none.
       await split(page).locator('[data-slot="term"]').evaluate((el) => el.setAttribute('data-same', ''))
-      const backOpen = await framesOf(page, step, 600, 90)
+      const backOpen = await framesOf(page, card, 600, 90)
       smooth(backOpen, 'closing, then opening')
       expect([backOpen.at(-1)!.flow, Math.max(...widths(backOpen)) > 330, await same.count(), await resizes(page)]).toEqual([320, true, 1, []])
       await framesOf(page, close)
-      const backClosed = await framesOf(page, step, 600, 90)
+      const backClosed = await framesOf(page, card, 600, 90)
       smooth(backClosed, 'opening, then closing')
       expect([Math.min(...widths(backClosed)) < 900, backClosed.at(-1)!.flow > 900, await split(page).count(), await resizes(page)]).toEqual([true, true, 0, []])
 
       // A real press, and keys that reach the session. The page's canvas handle resizes it once, at the end.
-      await stepButton(page).click()
+      await cardButton(page).click()
       await until('focus in the terminal again', () => inTerminal(page), h)
       expect(await resizes(page)).toHaveLength(1)
       const handle = (await page.getByRole('separator', { name: 'Resize the run flow canvas' }).boundingBox())!
@@ -910,24 +910,24 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       try {
         expect([...widths(await framesOf(page, close))]).toHaveLength(1)
         await resizes(page)
-        expect([...widths(await framesOf(page, step))]).toEqual([320])
+        expect([...widths(await framesOf(page, card))]).toEqual([320])
         await until('focus in the terminal with reduced motion', () => inTerminal(page), h)
         expect(await resizes(page)).toHaveLength(1)
       } finally {
         await page.emulateMedia({ reducedMotion: 'no-preference' })
       }
 
-      // Enter held on the step opens the split, and never answers the question. A new press does.
+      // Enter held on the card opens the split, and never answers the question. A new press does.
       await split(page).getByRole('button', { name: 'Close the terminal' }).click()
       await until('the split closed', async () => (await split(page).count()) === 0, h)
-      expect(await holdEnter(h, stepButton(page))).toEqual([])
-      expect([await split(page).count(), await stepButton(page).count()]).toEqual([1, 1])
+      expect(await holdEnter(h, cardButton(page))).toEqual([])
+      expect([await split(page).count(), await cardButton(page).count()]).toEqual([1, 1])
 
-      // The answer reaches Claude. It goes on, and the terminal stays, though the step is no button any more.
+      // The answer reaches Claude. It goes on, and the terminal stays, though the card is no button any more.
       await page.keyboard.type('the blue one')
       await page.keyboard.press('Enter')
       await until('the answer', async () => (await screen(page)).includes('got:the blue one'), h)
-      await until('the step goes on', async () => (await stepButton(page).count()) === 0, h)
+      await until('the card goes on', async () => (await cardButton(page).count()) === 0, h)
       expect(await inTerminal(page)).toBe(true)
       await split(page).getByRole('button', { name: 'Close the terminal' }).click()
       expect(await page.evaluate(() => document.activeElement?.matches('main h1') === true)).toBe(true)
@@ -939,7 +939,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.locator('[data-slot="term"]').click()
       await page.keyboard.type('ask again')
       await page.keyboard.press('Enter')
-      await until('the orange step again', async () => (await stepButton(page).count()) === 1, h)
+      await until('the orange card again', async () => (await cardButton(page).count()) === 1, h)
       try {
         await page.setViewportSize({ width: 800, height: 700 })
         // The terminal in the tab takes the new size first.
@@ -947,7 +947,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         await sleep(200)
         await page.evaluate(() => scrollTo(0, 0))
         await resizes(page)
-        await stepButton(page).click()
+        await cardButton(page).click()
         await until('focus in the terminal under the flow', () => inTerminal(page), h)
         await until('the terminal in view', async () => {
           const [over, under] = [(await flow.boundingBox())!, (await split(page).boundingBox())!]

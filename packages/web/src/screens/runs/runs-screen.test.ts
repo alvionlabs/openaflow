@@ -410,9 +410,11 @@ describe('the terminal beside the flow', () => {
   const works = { state: 'working' as const, at }
   const split = (dom: Dom) => dom.container.querySelector<HTMLElement>('[data-slot="flow-split"]')
   const terms = (dom: Dom) => dom.container.querySelectorAll('[data-slot="term"]')
-  const steps = (dom: Dom) => dom.queryAllByRole('button', { name: /opens its terminal$/ })
+  const orange = (dom: Dom) => dom.queryAllByRole('button', { name: /opens its terminal$/ })
+  /** Which orange cards are marked as open. */
+  const marks = (dom: Dom) => orange(dom).map((s) => s.getAttribute('aria-expanded'))
   /** A click alone: the canvas reads the window of a mouse press, which the test's events leave out. The real app has the whole press. */
-  const pressStep = (dom: Dom) => void fireEvent.click(steps(dom)[0]!)
+  const pressCard = (dom: Dom) => void fireEvent.click(orange(dom)[0]!)
   /** Where the page's one terminal is: beside the flow, in its tab, or nowhere. */
   const place = (dom: Dom) => {
     expect(terms(dom).length).toBeLessThanOrEqual(1)
@@ -420,23 +422,23 @@ describe('the terminal beside the flow', () => {
   }
   afterEach(leaveDesktopApp)
 
-  it('a press on the orange step, or Open terminal on the card, opens its own session, and each way closes it', async () => {
+  it('a press on the orange card, or Open terminal on the card, opens its own session, and each way closes it', async () => {
     const { dom, props, press, shows, other } = openRun(twoSessions([], { turn: asks }), 1000)
     // One button, which a screen reader meets once, in its place in the list.
-    const [step, ...more] = steps(dom)
+    const [step, ...more] = orange(dom)
     expect(more).toEqual([])
-    const items = [...dom.container.querySelectorAll('[data-slot="flow-step"]')].filter((li) => li.hasAttribute('aria-owns'))
+    const items = [...dom.container.querySelectorAll('[data-slot="flow-card"]')].filter((li) => li.hasAttribute('aria-owns'))
     expect(items.map((li) => [li.getAttribute('aria-owns'), li.querySelector(':scope > :not([aria-hidden="true"])')])).toEqual([[step!.id, null]])
     expect(step!.closest('[aria-hidden="true"]')).toBeNull()
     expect([place(dom), step!.getAttribute('aria-expanded')]).toEqual(['none', 'false'])
 
     const opens: [string, () => Promise<unknown>][] = [
-      ['a click', async () => pressStep(dom)],
-      ['Enter', () => (steps(dom)[0]!.focus(), dom.user.keyboard('{Enter}'))],
-      ['the card', () => press('Open terminal')],
+      ['a click', async () => pressCard(dom)],
+      ['Enter', () => (orange(dom)[0]!.focus(), dom.user.keyboard('{Enter}'))],
+      ['Open terminal', () => press('Open terminal')],
     ]
     const closes: [string, () => Promise<unknown>][] = [
-      ['the step', async () => pressStep(dom)],
+      ['the card', async () => pressCard(dom)],
       ['Close', () => press('Close the terminal')],
       ['Close by key', () => (dom.getByRole('button', { name: 'Close the terminal' }).focus(), dom.user.keyboard('{Enter}'))],
     ]
@@ -444,14 +446,14 @@ describe('the terminal beside the flow', () => {
       attached.length = 0
       await go()
       await shows(OLD)
-      expect([place(dom), steps(dom)[0]!.getAttribute('aria-expanded')], how).toEqual(['beside', 'true'])
+      expect([place(dom), orange(dom)[0]!.getAttribute('aria-expanded')], how).toEqual(['beside', 'true'])
       // Escape is Claude's.
       await dom.user.keyboard('{Escape}')
       expect(place(dom), how).toBe('beside')
       const [name, close] = closes[i]!
       await close()
-      expect([place(dom), steps(dom)[0]!.getAttribute('aria-expanded')], name).toEqual(['none', 'false'])
-      expect(focused(), name).toBe(steps(dom)[0])
+      expect([place(dom), orange(dom)[0]!.getAttribute('aria-expanded')], name).toEqual(['none', 'false'])
+      expect(focused(), name).toBe(orange(dom)[0])
     }
     // Open terminal never closes it.
     await press('Open terminal')
@@ -464,7 +466,7 @@ describe('the terminal beside the flow', () => {
     await dom.user.click(tabNamed(dom, 'Terminal'))
     expect(place(dom)).toBe('none')
     await dom.user.click(tabNamed(dom, 'Terminal'))
-    pressStep(dom)
+    pressCard(dom)
     expect([place(dom), openTab(dom)]).toEqual(['beside', undefined])
     // Another tab leaves it open.
     await dom.user.click(tabNamed(dom, 'Log'))
@@ -475,17 +477,53 @@ describe('the terminal beside the flow', () => {
     expect(place(dom)).toBe('none')
   })
 
+  it('two orange cards that share a session move the mark, and the terminal stays', async () => {
+    const at = (id: string, over: object) => ({ id, session: OLD, type: 'pod:engineer', tokens: 0, ended: false, startedAt: NOW - 600_000, lastAt: NOW - 60_000, ...over })
+    const agents = [at('e1', { plan: PLAN, sprint: 'ladder', slice: 'T1' }), at('e2', { branch: 'ladder-w3-fix' })]
+    const { dom, press, shows } = openRun(twoSessions([], { turn: asks }, { agents }), 1000)
+    const click = (i: number) => fireEvent.click(orange(dom)[i]!)
+    expect(marks(dom)).toEqual(['false', 'false'])
+    click(1)
+    await shows(OLD)
+    expect(marks(dom)).toEqual(['false', 'true'])
+    const [term] = terms(dom)
+    attached.length = 0
+    orange(dom)[0]!.focus()
+    click(0)
+    expect([marks(dom), terms(dom)[0] === term, attached]).toEqual([['true', 'false'], true, []])
+    await dom.waitFor(() => expect(term!.contains(focused())).toBe(true))
+    click(0)
+    expect([place(dom), marks(dom), focused()]).toEqual(['none', ['false', 'false'], orange(dom)[0]])
+    click(1)
+    await press('Close the terminal')
+    expect([place(dom), focused()]).toEqual(['none', orange(dom)[1]])
+    // Open terminal names no card, so the first one has the mark.
+    await press('Open terminal')
+    expect(marks(dom)).toEqual(['true', 'false'])
+
+    // The marked card now waits in another session: a press shows that one, and doesn't close.
+    const other = { state: 'asks' as const, at: NOW, agents: ['e1'] }
+    const moved = twoSessions([], {}, { agents })
+    click(0)
+    click(0)
+    dom.rerender(screenOf(propsOf([{ ...moved, hosted: moved.hosted!.map((s) => (s.marker === NEWER ? { ...s, turn: other, plans: [{ slug: PLAN, at: NOW }] } : s)) }])))
+    expect([place(dom), marks(dom)]).toEqual(['beside', ['false']])
+    click(0)
+    await shows(NEWER)
+    expect([place(dom), marks(dom)]).toEqual(['beside', ['true']])
+  })
+
   it('a key that is held down on the way in never reaches Claude, and one pressed in the terminal still repeats', async () => {
     const { dom } = openRun(twoSessions([], { turn: asks }), 1000)
     const enter = { key: 'Enter', code: 'Enter', keyCode: 13 }
     const back = { key: 'Backspace', code: 'Backspace', keyCode: 8 }
     const reached = () => typed.splice(0)
-    const step = steps(dom)[0]!
-    step.focus()
-    fireEvent.keyDown(step, enter)
-    fireEvent.click(step)
-    // Its repeats on the step don't close what the press opened.
-    expect(fireEvent.keyDown(step, { ...enter, repeat: true })).toBe(false)
+    const card = orange(dom)[0]!
+    card.focus()
+    fireEvent.keyDown(card, enter)
+    fireEvent.click(card)
+    // Its repeats on the card don't close what the press opened.
+    expect(fireEvent.keyDown(card, { ...enter, repeat: true })).toBe(false)
     await dom.waitFor(() => expect(focused()?.closest('[data-slot="term"]')).toBeTruthy())
     const terminal = focused()!
     // The rest of that press lands in the terminal, and the browser adds nothing of it either.
@@ -514,18 +552,18 @@ describe('the terminal beside the flow', () => {
     expect(fireEvent.keyDown(terminal, { key: 'Process', code: 'KeyA', keyCode: 229, isComposing: true, repeat: true })).toBe(true)
   })
 
-  it('a PR to merge opens no terminal, and in the browser no step does', () => {
+  it('a PR to merge opens no terminal, and in the browser no card does', () => {
     const waits = openRun(withAppSession({ ...chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }), hosted: undefined }, PLAN, { state: 'ended' }), 1000).dom
-    const card = [...waits.container.querySelectorAll<HTMLElement>('[data-slot="canvas-step"]')].find((e) => e.textContent!.includes('you merge'))!
-    expect([card.dataset['state'], card.tagName, steps(waits).length]).toEqual(['you', 'DIV', 0])
+    const card = [...waits.container.querySelectorAll<HTMLElement>('[data-slot="canvas-card"]')].find((e) => e.textContent!.includes('you merge'))!
+    expect([card.dataset['state'], card.tagName, orange(waits).length]).toEqual(['you', 'DIV', 0])
     waits.unmount()
     const { dom, props } = openRun(twoSessions([], { turn: asks }), 1000)
-    expect(steps(dom)).toHaveLength(1)
+    expect(orange(dom)).toHaveLength(1)
     dom.unmount()
     delete (window as { openaflow?: unknown }).openaflow
     const browser = renderDom(screenOf(props))
-    expect(browser.container.querySelector('[data-slot="canvas-step"][data-state="you"]')).not.toBeNull()
-    expect(steps(browser)).toEqual([])
+    expect(browser.container.querySelector('[data-slot="canvas-card"][data-state="you"]')).not.toBeNull()
+    expect(orange(browser)).toEqual([])
   })
 
   const id = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
@@ -540,7 +578,7 @@ describe('the terminal beside the flow', () => {
   it('keeps its terminal when Claude goes on, when the plan comes, and when another session asks', async () => {
     desktopApp(1000)
     const dom = renderDom(pageOf([session('s1', { turn: asks })]))
-    pressStep(dom)
+    pressCard(dom)
     await dom.waitFor(() => expect(attached.at(-1)).toBe('s1'))
     const [term] = terms(dom)
     const other = session('s2', { startedAt: NOW - 1000, turn: asks })
@@ -552,8 +590,8 @@ describe('the terminal beside the flow', () => {
       dom.rerender(next)
       expect([split(dom)!.contains(term!), terms(dom)[0] === term], what).toEqual([true, true])
     }
-    // A press on the step of the other session shows that one. Once no step is orange, Close gives the focus to the title.
-    pressStep(dom)
+    // A press on the card of the other session shows that one. Once no card is orange, Close gives the focus to the title.
+    pressCard(dom)
     await dom.waitFor(() => expect(attached.at(-1)).toBe('s2'))
     expect(place(dom)).toBe('beside')
     dom.rerender(pageOf([session('s1', { turn: works }), { ...other, turn: works }], PLAN))
@@ -567,7 +605,7 @@ describe('the terminal beside the flow', () => {
     const newer = session('s2', { startedAt: NOW - 100 })
     const show = async () => {
       const dom = renderDom(pageOf([ended], PLAN))
-      pressStep(dom)
+      pressCard(dom)
       await dom.waitFor(() => expect(attached.at(-1)).toBe('s1'))
       expect(within(split(dom)!).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Resume', 'Dismiss'])
       return dom
@@ -585,7 +623,7 @@ describe('the terminal beside the flow', () => {
     expect(place(dismissed)).toBe('none')
   })
 
-  it('a start opens it at once, though no step needs you, and a page with no flow has the tab', async () => {
+  it('a start opens it at once, though no card needs you, and a page with no flow has the tab', async () => {
     desktopApp(1000)
     const fresh = [session('s1', { state: 'live', turn: works })]
     const store = storage('terminal')
@@ -596,7 +634,7 @@ describe('the terminal beside the flow', () => {
     const dom = renderDom(pageOf(fresh, undefined, { selected: undefined, newSession: { repoId: 'chess' }, storage: store }))
     start(`#/chess/run/${id}`)
     dom.rerender(pageOf(fresh, undefined, { storage: store }))
-    expect([place(dom), openTab(dom), steps(dom).length]).toEqual(['beside', undefined, 0])
+    expect([place(dom), openTab(dom), orange(dom).length]).toEqual(['beside', undefined, 0])
     await dom.waitFor(() => expect(attached.at(-1)).toBe('s1'))
     // A newer session of the run doesn't take its place.
     const [term] = terms(dom)
@@ -647,9 +685,9 @@ describe('the page stays when the run gets its plan', () => {
     // A run with no plan yet: its name, its card, three tabs, and a flow with only Start. No strip and no Auto-continue.
     expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('add a clock')
     expect(dom.getAllByRole('tab').map((t) => t.textContent!.replace(/\d/g, '').trim())).toEqual(['Waiting', 'Log', 'Terminal'])
-    const steps = () => [...dom.container.querySelectorAll('[data-slot="flow-step"]')].map((e) => e.textContent)
+    const cards = () => [...dom.container.querySelectorAll('[data-slot="flow-card"]')].map((e) => e.textContent)
     const canvas = dom.container.querySelector<HTMLElement>('[data-slot="flow-canvas"]')!
-    expect(steps()).toEqual([expect.stringMatching(/^Start \(running\)/)])
+    expect(cards()).toEqual([expect.stringMatching(/^Start \(running\)/)])
     expect(dom.queryByRole('group', { name: 'Run progress' })).toBeNull()
     expect(dom.queryByRole('switch', { name: 'Auto-continue' })).toBeNull()
     expect(dom.container.querySelector('[data-slot="next-step"]')!.textContent).toContain('Type /pod:plan add a clock in the terminal.')
@@ -658,9 +696,9 @@ describe('the page stays when the run gets its plan', () => {
 
     const next = after()
     dom.rerender(screenOf({ ...next, storage: store, selected: next.runs.find((r) => r.plan === PLAN)! }))
-    // The flow grows in the same box.
-    expect(steps().length).toBeGreaterThan(5)
-    expect(steps()[0]).toMatch(/^Start \(done\)/)
+    // The cards take the place of Start, in the same box.
+    expect(cards().length).toBeGreaterThan(3)
+    expect(cards().some((text) => text?.startsWith('Start'))).toBe(false)
     expect(dom.container.querySelector('[data-slot="flow-canvas"]')).toBe(canvas)
     expect(canvas.style.height).toBe('400px')
     expect(dom.container.querySelector('[data-slot="term"]')).toBe(terminal)
@@ -1268,13 +1306,14 @@ describe('auto-continue switch', () => {
   })
 
   it('shows on a fix run and on the wave board, and not on a repo row', () => {
-    const repo = chess([], { claims: [FIX] })
+    const engineer = { id: 'e1', session: 's', type: 'pod:engineer', tokens: 0, ended: true, branch: 'fix-scroll', startedAt: NOW - 600_000, lastAt: NOW - 60_000 }
+    const repo = chess([], { claims: [FIX], agents: [engineer] })
     const fix = listRuns(boardOf(repo), NOW).find((r) => r.plan === 'fix-scroll')!
     const row: RunSummary = { repoId: 'chess', repo: 'chess-web', where: 'no active plan', state: 'idle' }
     // A fix run has the strip too, and no wave.
     const dom = renderDom(screenOf(propsOf([repo], { selected: fix })))
     expect(within(progressOf(dom)!).getByRole('switch', { name: 'Auto-continue' })).toBe(autoOf(dom))
-    expect(within(progressOf(dom)!).getByRole('img', { name: '1 of 6 steps done' })).toBeTruthy()
+    expect(within(progressOf(dom)!).getByRole('img', { name: '1 of 3 steps done' })).toBeTruthy()
     expect(checked(dom)).toBe('false')
     // The wave board view: the switch, and no wave board link.
     dom.rerender(screenOf(page(true, { view: 'board' })))

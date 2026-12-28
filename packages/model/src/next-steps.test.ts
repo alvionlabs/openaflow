@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
 import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, NOTHING_TITLE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, READ_TERMINAL, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
-import { buildFlow, runSteps } from './flow-steps.ts'
+import { runCards } from './run-cards.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRows, listRuns, type RunSummary } from './runs.ts'
 
@@ -45,6 +45,8 @@ const runOf = (repo: BoardRepo, plan: string | undefined): RunSummary => {
   if (!run) throw new Error(`no run ${plan}`)
   return run
 }
+/** The cards of the run's flow. */
+const flowCards = (repo: BoardRepo, run: RunSummary) => runCards(repo, run, NOW).slots.flatMap((s) => s.cards)
 /** The run, or with no plan the repo's own row, as the page lists it. */
 const rowOf = (repo: BoardRepo, plan: string | undefined): RunSummary => listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.plan === plan)!
 const all = (s: { card: NextStepItem; rest: NextStepItem[] } | undefined) => (s ? [s.card, ...s.rest] : [])
@@ -162,8 +164,8 @@ describe('merge warnings', () => {
     expect(merged).toMatchObject({ key: `entry:${DOOR}`, entry: { done: 'PR #78 merged' } })
   })
 
-  it('the final review still fails: a warning and a secondary Merge on the card, and a blocked step in the flow', () => {
-    const review = (repo: BoardRepo) => buildFlow(repo, PLAN, NOW)!.flatMap((c) => c.steps).find((s) => s.key === 'review')
+  it('the final review still fails: a warning and a secondary Merge on the card, and a blocked reviewer in the flow', () => {
+    const review = (repo: BoardRepo) => flowCards(repo, runOf(repo, PLAN)).find((c) => c.key === 'reviewer')
     const at = (words: string, state: PrStatus['state'] = 'open') => chess([manual, onlyQueue(complete(words))], { prs: [gh(80, state)] })
     for (const words of ['still failing', '**still failing**']) {
       expect(card(at(words))).toMatchObject({ key: 'pr:80', warnings: ['The final review still fails.'], mergeSecondary: true })
@@ -331,12 +333,12 @@ describe('a session that stopped', () => {
     expect(nextStepItems(run, row, NOW)!.card).toMatchObject({ key: 'waiting:mark-nothing-here', detail: s.card.detail })
   })
 
-  it('Claude asks: the card says the same as the orange step', () => {
+  it('Claude asks: the card says the same as the orange one of the flow', () => {
     const read = (kind?: 'permission' | 'question' | 'plan') => {
       const repo = withAppSession(base(byHand), PLAN, { turn: { state: 'asks', at, ...(kind && { kind }) } })
       const run = runOf(repo, PLAN)
-      const step = runSteps(repo, run, NOW).flatMap((s) => s.steps).find((s) => s.terminal !== undefined)!
-      return { card: nextStepItems(run, repo, NOW)!.card, says: step.detail }
+      const orange = flowCards(repo, run).find((c) => c.terminal !== undefined)!
+      return { card: nextStepItems(run, repo, NOW)!.card, says: orange.detail }
     }
     for (const kind of ['permission', 'question', 'plan'] as const) {
       const { card, says } = read(kind)
