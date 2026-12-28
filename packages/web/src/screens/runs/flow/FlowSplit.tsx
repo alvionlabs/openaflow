@@ -34,8 +34,13 @@ type Props = {
 
 /** `@3xl/main`, from which the panel is beside the flow, since the split is as wide as the main column. Under it, the panel is under the flow. */
 const BESIDE_FROM = 768
-/** The flow beside the panel, in px: `w-80`. */
-const FLOW_WIDTH = 320
+/**
+ * The flow beside the panel: 40% of the split, and 320 px at least. The rest gives a terminal about 80 columns in the widest
+ * page, which Claude's screens are made for. The two classes and the function say the same.
+ */
+const FLOW_CLASS = '@3xl/main:w-[max(20rem,40%)]'
+const PANEL_CLASS = '@3xl/main:w-[calc(100%-max(20rem,40%)-1rem)]'
+const flowWidth = (split: number) => Math.max(320, split * 0.4)
 
 const moveClass = 'motion-safe:duration-200 motion-safe:ease-in-out'
 
@@ -90,7 +95,7 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
     // Close moves the focus first, so here the content went by itself.
     if (!at && panelRef.current?.contains(document.activeElement)) onLost()
     const width = boxRef.current?.getBoundingClientRect().width ?? 0
-    setTo(width < BESIDE_FROM ? undefined : at ? FLOW_WIDTH : width)
+    setTo(width < BESIDE_FROM ? undefined : at ? flowWidth(width) : width)
     let live = true
     const rest = () => live && setMove({ at, moving: false })
     // Its own transitions, never an animation inside it. None with reduced motion: everything changes at once.
@@ -111,7 +116,7 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
         if (e.key === 'Escape' && open && ask) onClose()
       }}
     >
-      <div ref={flowRef} className={cn('w-full shrink-0 transition-none', at && '@3xl/main:w-80', moving && 'motion-safe:transition-[width]', moving && moveClass)}>
+      <div ref={flowRef} className={cn('w-full shrink-0 transition-none', at && FLOW_CLASS, moving && 'motion-safe:transition-[width]', moving && moveClass)}>
         {flow(to === undefined ? undefined : { to, on: moving })}
       </div>
       {(at || moving) && (
@@ -123,7 +128,8 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
           data-slot="flow-split"
           style={{ '--split-height': `${height}px` } as CSSProperties}
           className={cn(
-            'grid min-w-0 grid-cols-1 grid-rows-[1fr] transition-none outline-none @3xl/main:ml-4 @3xl/main:h-(--split-height) @3xl/main:w-[calc(100%-21rem)] @3xl/main:shrink-0',
+            'grid min-w-0 grid-cols-1 grid-rows-[1fr] transition-none outline-none @3xl/main:ml-4 @3xl/main:h-(--split-height) @3xl/main:shrink-0',
+            PANEL_CLASS,
             !at && '@max-3xl/main:grid-rows-[0fr]',
             moving && 'motion-safe:transition-[grid-template-rows] @max-3xl/main:starting:grid-rows-[0fr]',
             moving && moveClass,
