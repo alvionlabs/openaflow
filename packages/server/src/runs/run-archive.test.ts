@@ -232,6 +232,21 @@ describe('restores a run', () => {
     expect(await build()).toMatchObject({ saved: [{ id }], hosted: [M] })
   })
 
+  test('not one with a newer run in the same folder, under another spelling of its path', async () => {
+    await build()
+    const store = await openRunStore({ configDir: w.root, writable: true, log: () => {} })
+    const run = (id: string, repoPath: string) => ({ do: 'add' as const, run: { id, repoPath, kind: 'work' as const, ref: 'task-login', startedAt: 1, sessions: [] } })
+    await store.apply([run('old', 'C:\\Dev\\App'), { do: 'archive', id: 'old', at: 2, by: 'user', record: { name: 'x', about: 'Task', left: [] } }, run('new', 'C:\\dev\\app')])
+    const windows = createRunKeeper({ store, writable: true, platform: 'win32', claudeDir: w.root, titles: createTitleReader(), work: podWork })
+    const repo = (caseless: boolean) => [{ ...w.board.repos[0]!, path: 'c:\\dev\\App', ...(caseless ? { caseless: true as const } : {}) }]
+    // The repo of the Board says how its folder reads a path. With none there, Windows ignores case.
+    expect(await windows.restore('old', [], repo(true))).toBe('newer run')
+    expect(await windows.restore('old', [])).toBe('newer run')
+    // A folder that was made to tell case apart: these are two repos.
+    expect(await windows.restore('old', [], [{ ...repo(false)[0]!, path: 'C:\\Dev\\App' }])).toBe('restored')
+    await windows.close()
+  })
+
   test('not a finished one, one with a newer run, or one with nothing left', async () => {
     const id = (await build()).saved[0]!.id
     await press(id)

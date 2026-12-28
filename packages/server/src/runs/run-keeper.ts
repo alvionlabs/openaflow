@@ -66,8 +66,8 @@ export type RunKeeper = {
   find(id: string): Promise<{ run: StoredRun; alone: string[] } | undefined>
   /** Moves a run of the Board's `repo` to the Archive, and turns off its Auto-continue. `repeat`: it is there already. */
   archive(repo: BoardRepo, id: string, by: ArchivedRun['by'], now: number): Promise<'archived' | 'repeat' | 'not a run' | 'not finished'>
-  /** Brings back a run that the user archived by hand. `repeat`: it is live. */
-  restore(id: string, records: readonly SessionState[]): Promise<'restored' | 'repeat' | 'not a run' | 'finished' | 'newer run' | 'nothing to restore'>
+  /** Brings back a run that the user archived by hand. `repeat`: it is live. `repos`: those of the Board. */
+  restore(id: string, records: readonly SessionState[], repos?: readonly BoardRepo[]): Promise<'restored' | 'repeat' | 'not a run' | 'finished' | 'newer run' | 'nothing to restore'>
   /** The user saw these runs in the Archive. An id that names none is ignored. */
   seen(ids: readonly string[]): Promise<void>
   /** The sessions that only archived runs have, each with the time when the last of them was archived. */
@@ -201,7 +201,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     return { ...repo, hosted }
   }
 
-  const isIn = (repo: Pick<BoardRepo, 'path' | 'caseless'>, run: Pick<StoredRun, 'repoPath'>) => sameRepoPath(repo.path, run.repoPath, deps.platform, repo.caseless === true)
+  const isIn = (repo: { path: string; caseless?: boolean }, run: Pick<StoredRun, 'repoPath'>) => sameRepoPath(repo.path, run.repoPath, deps.platform, repo.caseless === true)
 
   const settled = async () => (isImported ||= await store.imported())
 
@@ -509,14 +509,16 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         await store.apply([{ do: 'archive', id: run.id, at: now, by, ...(run.finishedAt === undefined ? { record: recordOf(repo, run, now) } : {}) }])
         return 'archived'
       }),
-    restore: (id, records) =>
+    restore: (id, records, repos = []) =>
       inTurn(async () => {
         const runs = await store.list()
         const run = runs.find((r) => has(r, id))
         if (!run) return 'not a run'
         if (isLive(run)) return 'repeat'
         if (run.finishedAt !== undefined) return 'finished'
-        if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn({ path: run.repoPath }, r))) return 'newer run'
+        // The run's own spelling of the path can differ from the newer one's. Off the Board, the system's usual rule counts.
+        const repo = repos.find((r) => isIn(r, run)) ?? { path: run.repoPath, caseless: deps.platform === 'win32' || deps.platform === 'darwin' }
+        if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn(repo, r))) return 'newer run'
         if (!canRestore(run, markersOf(records))) return 'nothing to restore'
         await store.apply([{ do: 'restore', id: run.id }])
         return 'restored'
