@@ -41,13 +41,13 @@ export type RenameFlow = {
   /** Sends the trimmed name, or nothing when it is empty or unchanged; the field closes either way. */
   save(text: string): void
   cancel(): void
-  /** The Board's title, at each change. */
-  seen(board: string): void
+  /** The Board's title and the run's id, at each change: the run can be folded into another one. The name goes to the id of then. */
+  seen(board: string, id: string): void
   /** The title left the page: a late answer is dropped. */
   dispose(): void
 }
 
-export function createRenameFlow(target: Omit<RenameInput, 'name'>, board: string, onChange: (s: RenameState) => void, deps: RenameDeps = {}): RenameFlow {
+export function createRenameFlow({ repoId, id }: Omit<RenameInput, 'name'>, board: string, onChange: (s: RenameState) => void, deps: RenameDeps = {}): RenameFlow {
   const post = deps.post ?? ((input: RenameInput) => postAction<RenameRunResult>('rename-run', input, { signal: AbortSignal.timeout(RENAME_WAIT_MS) }))
   let state: RenameState = { kind: 'idle' }
   let ahead: Ahead | undefined
@@ -71,7 +71,7 @@ export function createRenameFlow(target: Omit<RenameInput, 'name'>, board: strin
       const over = board
       const mine = alive
       set({ kind: 'saving', name })
-      void post({ ...target, name }).then((reply) => {
+      void post({ repoId, id, name }).then((reply) => {
         if (mine !== alive) return
         if (!reply.ok) {
           warnUnknown('rename', RENAME_ERRORS, reply)
@@ -84,8 +84,9 @@ export function createRenameFlow(target: Omit<RenameInput, 'name'>, board: strin
     cancel() {
       if (state.kind === 'editing') idle()
     },
-    seen(next) {
+    seen(next, nextId) {
       board = next
+      id = nextId
       if (ahead && ahead.over !== next) ahead = undefined
     },
     dispose() {

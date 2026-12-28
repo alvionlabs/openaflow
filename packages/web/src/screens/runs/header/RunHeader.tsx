@@ -17,6 +17,7 @@ import { RunTitle } from './RunTitle.tsx'
  */
 export function RunHeader({
   header,
+  runKey,
   status,
   actions,
   auto,
@@ -24,6 +25,8 @@ export function RunHeader({
   titleRef,
 }: {
   header: Header
+  /** The run's key on the page (`useRunKey`). */
+  runKey: string
   status?: Chip | undefined
   actions?: ReactNode
   auto?: ReactNode
@@ -34,7 +37,7 @@ export function RunHeader({
     <header className="mb-3 min-w-0 @sm/main:mb-6">
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <RunTitle key={header.rename?.id ?? ''} title={header.title} quiet={header.quiet === true} rename={header.rename} titleRef={titleRef} />
+          <RunTitle key={header.rename ? runKey : ''} title={header.title} quiet={header.quiet === true} rename={header.rename} titleRef={titleRef} />
           {header.meta && <p className="mt-1 text-[0.8125rem] wrap-anywhere text-muted-foreground">{header.meta}</p>}
         </div>
         {/* 88 px holds the longest word, `update pod`, so the dot sits on a rail on every run. It centers on the title's first line, level with the ⋯. */}

@@ -11,7 +11,8 @@ const TITLE = 'text-xl leading-tight font-semibold wrap-anywhere @sm/main:text-2
 
 /**
  * The run's title, renamed in place: a double-click on it, or the pencil button beside it, turns it into a field. Enter
- * or leaving the field saves, Escape cancels. RunHeader keys it by the run, so another run starts closed. With no
+ * or leaving the field saves, Escape cancels. RunHeader keys it by the run's place on the page, so another run
+ * starts closed, and a run that is folded into another one keeps the field. With no
  * `rename`, it is the title alone.
  */
 export function RunTitle({ title, quiet, rename, titleRef }: { title: string; quiet: boolean; rename?: Header['rename']; titleRef?: Ref<HTMLHeadingElement> | undefined }) {
@@ -23,7 +24,10 @@ export function RunTitle({ title, quiet, rename, titleRef }: { title: string; qu
   const editing = state.kind === 'editing'
   const name = shownName(state, title)
 
-  useEffect(() => flow?.seen(title), [flow, title])
+  const id = rename?.id
+  useEffect(() => {
+    if (id !== undefined) flow?.seen(title, id)
+  }, [flow, title, id])
   useEffect(() => () => flow?.dispose(), [flow])
   useLayoutEffect(() => {
     if (!editing && byKey.current) pencil.current?.focus()

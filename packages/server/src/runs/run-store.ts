@@ -64,8 +64,11 @@ export type RunStore = {
   list(): Promise<StoredRun[]>
   /** The cards that were saved with the run's record. */
   flow(id: string): Promise<CardFlow | undefined>
-  /** Applies all the changes, in order, or none of them. A read-only store refuses. */
-  apply(changes: RunChange[]): Promise<void>
+  /**
+   * Applies all the changes, in order, or none of them. A read-only store refuses. `seen`: what `list` answered, when the
+   * changes follow from it. `false`: the runs are other ones by now, because another server changed them, and nothing was applied.
+   */
+  apply(changes: RunChange[], seen?: readonly StoredRun[]): Promise<boolean>
   /** Whether `mark-imported` was ever applied. */
   imported(): Promise<boolean>
   /** As of the last call. `unavailable` ends when a later call works again. */

@@ -7,7 +7,7 @@ import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
 import { fixPr, foundFixRuns, oneOffKind, oneOffOf } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
-import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFoundPlan, isHalted, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
+import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isType, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
@@ -39,6 +39,8 @@ export type RunWork = {
    * it the ended runs' sessions too (`hosted`): they say which later agents are still the old run's.
    */
   without(repo: BoardRepo, ended: readonly EndedRef[]): BoardRepo
+  /** The repo, whose runs are named (`refs`, `saved`), without each PR that merged before the run with its name began. */
+  withoutOldPrs(repo: BoardRepo): BoardRepo
 }
 
 const planOf = (repo: Pick<BoardRepo, 'model'>, ref: string): PlanModel | undefined => repo.model.plans.find((p) => p.slug === ref)
@@ -94,7 +96,7 @@ function isAtWork(repo: BoardRepo, ref: string, now: number): boolean {
 
 function isFinished(board: BoardRepo, ref: string, now: number): boolean {
   // `runTurn` keeps its answers per repo object, and the keeper sets `refs` on one that was read before.
-  const repo = { ...board }
+  const repo = { ...withoutOldPr(board, ref) }
   const plan = planOf(repo, ref)
   const pr = prOf(repo, ref)
   if (!isCleanedUp(repo, ref, pr, now)) return false
@@ -166,22 +168,51 @@ function withoutRun(repo: BoardRepo, end: EndedRef): BoardRepo {
     const plans = s.plans?.filter((p) => p.slug !== end.ref || (!isOwn(s) && p.at > end.at))
     return plans === undefined || plans.length === s.plans?.length ? s : { ...s, plans }
   })
-  const plan = planOf(repo, end.ref)
-  // gh can know the final PR only by its number.
+  const old = prsOf(repo, end.ref, end.pr).filter((p) => isOldPr(p, end))
+  return { ...withoutPrs(repo, end.ref, old), agents: repo.agents.filter((a) => !agents.has(a)), ...(hosted ? { hosted } : {}) }
+}
+
+/** The PRs with the name of the run. gh can know a plan's final PR only by its number. */
+function prsOf(repo: BoardRepo, ref: string, number?: number): PrStatus[] {
+  const plan = planOf(repo, ref)
   const final = plan && finalPr(repo, plan)?.number
-  const own = repo.prs.filter((p) => p.branch === end.ref || p.number === end.pr || p.number === final)
-  const old = new Set(own.filter((p) => isOldPr(p, end)).map((p) => p.number))
+  return repo.prs.filter((p) => p.branch === ref || p.number === number || p.number === final)
+}
+
+function withoutPrs(repo: BoardRepo, ref: string, prs: readonly PrStatus[]): BoardRepo {
+  const old = new Set(prs.map((p) => p.number))
   // A hand-back of the old PR would ask for its merge again. It stays in the repo's queue, so the repo's page has it.
   const isOldNote = (e: QueueItem) => old.has(planComplete(e)?.pr ?? Number.NaN)
-  const plans = repo.model.plans.map((p) => (p === plan && p.queue.some(isOldNote) ? { ...p, queue: p.queue.filter((e) => !isOldNote(e)) } : p))
-  return {
-    ...repo,
-    agents: repo.agents.filter((a) => !agents.has(a)),
-    prs: repo.prs.filter((p) => !old.has(p.number)),
-    model: { ...repo.model, plans },
-    ...(hosted ? { hosted } : {}),
-  }
+  const plans = repo.model.plans.map((p) => (p.slug === ref && p.queue.some(isOldNote) ? { ...p, queue: p.queue.filter((e) => !isOldNote(e)) } : p))
+  return { ...repo, prs: repo.prs.filter((p) => !old.has(p.number)), model: { ...repo.model, plans } }
+}
+
+/** The agents that begin new work. After a merge, pod sends none for the work that merged. */
+const isBuilder = (a: AgentRun) => isType(a, 'engineer') || isType(a, 'sprint-planner')
+
+/**
+ * The work of the run began after the PR merged, so the PR is that of an older run with the same name. A builder that
+ * started since says so. Else each start that is known must be later: the run's record can be newer than the run, and so can
+ * a session that only came to clean up. An agent with no time leaves it open, and the PR then counts.
+ */
+function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus): boolean {
+  if (state !== 'merged' || mergedAt === undefined) return false
+  const agents = runAgents(repo, ref)
+  if (agents.some((a) => isBuilder(a) && a.startedAt !== undefined && a.startedAt > mergedAt)) return true
+  const starts = [
+    ...agents.map((a) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY),
+    ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
+    ...(repo.saved ?? []).filter((r) => r.ref === ref).map((r) => r.startedAt),
+  ]
+  return starts.length > 0 && starts.every((at) => at > mergedAt)
+}
+
+/** A run that finished keeps its PR: its session can go on with the name. */
+function withoutOldPr(repo: BoardRepo, ref: string): BoardRepo {
+  if (isFinishedRun(repo, ref)) return repo
+  const old = prsOf(repo, ref).filter((p) => isBeforeRun(repo, ref, p))
+  return old.length > 0 ? withoutPrs(repo, ref, old) : repo
 }
 
 /** pod's way of working: a plan with sprints, or a one-off run on a branch of its own. */
-export const podWork: RunWork = { found, isFinished, record, without: (repo, ended) => ended.reduce(withoutRun, repo) }
+export const podWork: RunWork = { found, isFinished, record, without: (repo, ended) => ended.reduce(withoutRun, repo), withoutOldPrs: (repo) => (repo.refs ?? []).reduce(withoutOldPr, repo) }

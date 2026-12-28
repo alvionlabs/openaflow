@@ -136,7 +136,7 @@ export function createRunArchive(d: RunArchiveDeps): RunArchive {
       const found = await d.runs.find(id)
       if (!found) return { error: 'not a run' }
       const repo = d.board().repos.find((r) => r.path === found.run.repoPath)
-      const outcome = await d.runs.restore(id, d.sessions()).catch(() => {
+      const outcome = await d.runs.restore(id, d.sessions(), d.board().repos).catch(() => {
         throw new NotSaved(found.run, repo)
       })
       if (outcome === 'repeat') return { moved: false }

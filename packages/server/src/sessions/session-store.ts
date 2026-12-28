@@ -47,11 +47,17 @@ export const PLANS_MAX = 20
 /** How many past sessions a resumed record keeps, the newest ones. */
 export const PAST_SESSIONS_MAX = 20
 
-export type SessionsFile = { v: 1; sessions: StoredSession[] }
+/** `partial`: the file was written after one that couldn't be read, so sessions from before are missing. */
+export type SessionsFile = { v: 1; sessions: StoredSession[]; partial?: true }
+
+/** Why the list can miss sessions: its file can't be read, or it was written anew after one that couldn't. */
+export type SessionGap = 'unreadable' | 'partial'
 
 export type SessionStore = {
   /** The records, oldest first. A read-only store reads the file again when it changed. */
   list(): StoredSession[]
+  /** As of the last `list`. `undefined`: the list has every session. */
+  gap(): SessionGap | undefined
   /** Saves a new record (state `starting`). Memory changes at once; the promise settles after the write. */
   add(record: StoredSession): Promise<void>
   /** `started`: a `starting` record is `live` with its pid. */
@@ -120,14 +126,17 @@ function readRecord(v: unknown): StoredSession | undefined {
 /** `r` with no `resumedFrom`: it leaves `starting`. */
 const leftStarting = ({ resumedFrom: _, ...r }: StoredSession): StoredSession => r
 
-/** The file's records. A missing file is empty; a file that doesn't parse is empty with one log line. */
-function readStore(file: string, log: (line: string) => void): StoredSession[] {
+type ReadSessions = { records: StoredSession[]; gap?: SessionGap }
+
+/** The file's records. A missing file is empty; one that can't be read says so in `gap`, with one log line. */
+function readStore(file: string, log: (line: string) => void): ReadSessions {
   let text: string
   try {
     text = readFileSync(file, 'utf8')
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log(`openaflow: could not read ${path.basename(file)}; no hosted sessions are listed`)
-    return []
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { records: [] }
+    log(`openaflow: could not read ${path.basename(file)}; no hosted sessions are listed`)
+    return { records: [], gap: 'unreadable' }
   }
   let data: unknown
   try {
@@ -137,14 +146,14 @@ function readStore(file: string, log: (line: string) => void): StoredSession[] {
   }
   if (!isRecord(data) || data.v !== 1 || !Array.isArray(data.sessions)) {
     log(`openaflow: ${path.basename(file)} is unreadable; no hosted sessions are listed until the next change`)
-    return []
+    return { records: [], gap: 'unreadable' }
   }
   const out: StoredSession[] = []
   for (const raw of data.sessions) {
     const r = readRecord(raw)
     if (r && !out.some((o) => o.marker === r.marker)) out.push(r)
   }
-  return out
+  return { records: out, ...(data.partial === true ? { gap: 'partial' as const } : {}) }
 }
 
 /** The file's size and change time, or `''` when it is missing. */
@@ -169,7 +178,7 @@ export type SessionFollower = {
 }
 
 export function createSessionStore(o: { file: string; writable: boolean; now: () => number; log: (line: string) => void; follower?: SessionFollower }): SessionStore {
-  let records = readStore(o.file, o.log)
+  let { records, gap } = readStore(o.file, o.log)
   let readStamp = o.writable ? '' : fileStamp(o.file)
   const listeners = new Set<() => void>()
   let writes: Promise<void> = Promise.resolve()
@@ -177,7 +186,7 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
 
   /** Writes the whole store to a temp file, then renames it over the real one. One write at a time, in order. */
   const save = (): Promise<void> => {
-    const body: SessionsFile = { v: 1, sessions: records }
+    const body: SessionsFile = { v: 1, sessions: records, ...(gap ? { partial: true as const } : {}) }
     const text = JSON.stringify(body, null, 2) + '\n'
     writes = writes.then(async () => {
       const temp = `${o.file}.${process.pid}.${++tempCount}.tmp`
@@ -221,11 +230,12 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
         const stamp = fileStamp(o.file)
         if (stamp !== readStamp) {
           readStamp = stamp
-          records = readStore(o.file, o.log)
+          ;({ records, gap } = readStore(o.file, o.log))
         }
       }
       return records
     },
+    gap: () => gap,
     add: (record) => commit([...records.filter((r) => r.marker !== record.marker), record]),
     started: (marker, pid) => change(marker, (r) => r.state === 'starting', (r) => ({ ...didStart(r), state: 'live', pid })),
     failed: (marker) => change(marker, (r) => r.state === 'starting', () => {

@@ -46,6 +46,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Next step card | What the run needs from you now. Not a card of the run flow | `NextStepCard` |
 | Next step button | Moves a stopped run on: **Continue**, **Go**, **Resume autopilot**, or **Resume** | `NextStepButton` |
 | Stop bar | What takes the place of a terminal whose session ended: which work it was, whether it is finished, **Resume**, and **Archive** | `StopBarPanel` |
+| Session list | Picks the session that the Terminal tab of a repo page shows | `SessionPicker` |
 | Send trouble card | The Next step card after the app typed a word and Claude did not receive exactly that word | tier `trouble` |
 | New session page | Where work starts: the text, the repo, and the kind of work | `NewSessionPage` |
 | Kind buttons | The small round buttons that pick the kind of work, on the New session page | `RadioGroup`, `RadioGroupButton` |
@@ -177,6 +178,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
   3. **What the buttons do:** Resume goes on with the same conversation. Archive moves the run out of the sidebar, and deletes nothing. When Resume can't start, the reason takes the place of its line.
 - The buttons are in one row under the text: **Resume** as the main button, then **Archive** as `variant="outline"`. While one of them runs, both are off.
 - On the page of a repo, a session that is in no run says so. It has no Archive.
+- **Session list:** an archived run can leave its session open, and it then shows on the repo page. With more than one, a `Select` over the terminal lists each open session, newest first: the name of its run, and in muted text when it started. With one, there is no list. A pick leaves the focus on the list, so the next key never goes to Claude.
 
 ## Tailwind
 

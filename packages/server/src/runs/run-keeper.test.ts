@@ -38,11 +38,11 @@ const open = async (writable = true, work: RunWork = podWork) => {
       await wait()
       return runs
     },
-    apply: async (changes) => {
+    apply: async (changes, seen) => {
       await wait()
       if (broken) throw new Error('disk full')
       writes++
-      await real.apply(changes)
+      return real.apply(changes, seen)
     },
   }
   const autoOff = async (r: { path: string }, ref: string) => {
@@ -208,6 +208,27 @@ test('changes that come while a Board is made', async () => {
   expect((await board(repo([hosted(4, { alpha: 10, beta: 20 })])))!.map((r) => r.sessions)).toEqual([[marker(4)], [marker(4)], [marker(30)]])
 })
 
+test('two servers on one config folder save each run once', async () => {
+  const other = await open()
+  const seen = () => repo([hosted(1, { alpha: 10 }), hosted(2)], [engineer(1, 'task-quick', 70)])
+  // The first start, when each of them has everything to save.
+  await Promise.all([board(seen()), board(seen(), other.keeper)])
+  const refs = async () => (await store.list()).map((r) => [r.ref, r.sessions]).sort()
+  const once = [[undefined, [marker(2)]], ['alpha', [marker(1)]], ['task-quick', [marker(1)]]].sort()
+  expect(await refs()).toEqual(once)
+  // And later, with new work.
+  const more = () => repo([hosted(1, { alpha: 10 }), hosted(2, { beta: 80 })], [engineer(1, 'task-quick', 70), engineer(2, 'task-next', 90)])
+  const runs = await Promise.all([board(more()), board(more(), other.keeper)])
+  expect(runs[0]).toEqual(runs[1])
+  expect(runs[0]!.map((r) => r.ref).sort()).toEqual(['alpha', 'beta', 'task-next', 'task-quick'])
+
+  // Both take a run back at once, after both archived it.
+  const id = runs[0]!.find((r) => r.ref === 'beta')!.id
+  expect((await Promise.all([keeper, other.keeper].map((k) => k.archive(more(), id, 'user', NOW)))).sort()).toEqual(['archived', 'repeat'])
+  expect((await Promise.all([keeper, other.keeper].map((k) => k.restore(id, [])))).sort()).toEqual(['repeat', 'restored'])
+  await other.keeper.close()
+})
+
 describe('the name of a run', () => {
   const file = (n: number) => sessionFileOf(join(dir, 'claude'), REPO, session(n))
   const say = (n: number, title: string) => {
@@ -328,6 +349,19 @@ describe('an ended run takes no new work', () => {
     expect(await keeper.rename(first.id, 'x')).toBe(false)
   })
 
+  test('a name that merged before the app knew it starts clean', async () => {
+    await board(repo([]))
+    const id = await start(NOW - 100, 'again')
+    const now = () => at([{ ...hosted(NOW - 100, {}, { turn: done }), continuedAt: NOW - 5 }], [engineer(NOW - 100, TASK, NOW - 50)], [merged(7, NOW - 1_000)], [TASK])
+    let r = now()
+    await board(r)
+    // The page asks gh again about a PR that it doesn't have, so it finds the new one.
+    expect([r.saved!.map((x) => [x.id, x.ref, x.finishedAt]), r.prs]).toEqual([[[id, TASK, undefined]], []])
+    r = { ...now(), prs: [merged(8, NOW - 10)] }
+    await board(r)
+    expect(r.saved![0]).toMatchObject({ id, finishedAt: NOW, pr: { number: 8 } })
+  })
+
   test('one that came back is not folded into the run that its session went on with', async () => {
     await board(repo([]))
     const id = await start(1, 'talk')
@@ -353,6 +387,7 @@ test("a run that is not pod's", async () => {
     isFinished: (r, ref) => r.prs.some((p) => p.branch === ref && p.state === 'merged'),
     record: (_r, run) => ({ name: `job ${run.plan}`, about: 'Job', flow: { slots: [], links: [] } as never, pr: { number: 3 }, left: [] }),
     without: (r, ended) => ({ ...r, agents: r.agents.filter((a) => !ended.some((e) => e.ref === a.branch)) }),
+    withoutOldPrs: (r) => r,
   }
   await keeper.close()
   ;({ store, keeper } = await open(true, tiny))
@@ -369,6 +404,7 @@ test("a run that is not pod's", async () => {
   r = at()
   const { archive } = await keeper.sync([r], NOW + 2)
   expect([r.saved, r.refs]).toEqual([undefined, []])
-  expect(archive).toEqual([{ id, repo: REPO, name: 'job job', about: 'Job', endedAt: NOW, by: 'finish', pr: { number: 3 }, isNew: true }])
-  expect(await keeper.page(id!, [r], [{ marker: marker(1), state: 'ended' }])).toEqual({ ...archive[0], startedAt: 1, left: [], flow: { slots: [], links: [] }, session: marker(1) })
+  const gone = { id, repo: REPO, name: 'job job', about: 'Job', endedAt: NOW, by: 'finish', pr: { number: 3 }, isNew: true }
+  expect(archive).toEqual([{ ...gone, openSessions: [marker(1)] }])
+  expect(await keeper.page(id!, [r], [{ marker: marker(1), state: 'ended' }])).toEqual({ ...gone, startedAt: 1, left: [], flow: { slots: [], links: [] }, session: marker(1) })
 })

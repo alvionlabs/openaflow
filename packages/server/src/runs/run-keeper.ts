@@ -56,18 +56,19 @@ export type RunKeeper = {
   before(records: readonly SessionState[], now: number): Promise<BoardStart>
   /**
    * Brings the saved runs up to date with a new Board's repos, then fills each repo's `saved` and `refs`, and answers the
-   * archived runs. It rejects when the store fails, and then it changed no repo. `isWhole: false`: some repos are
-   * missing, so the first start isn't over yet. `records`: every session the app has. Left out: those of the repos.
+   * archived runs. It rejects when the store fails, and then it changed no repo. `isWhole: false`: some repos or
+   * the sessions are missing, so the first start isn't over yet. `records`: every session the app has. Left out: those of the
+   * repos. `hasGap`: sessions from before are missing in it, so none that isn't there was dismissed.
    */
-  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[] }): Promise<{ archive: ArchivedRun[] }>
+  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[]; hasGap?: boolean }): Promise<{ archive: ArchivedRun[] }>
   /** The user's own name for a run, by its id or that of a run folded into it. `false`: no such run in the list. Rejects when the store fails. */
   rename(id: string, name: string): Promise<boolean>
   /** A saved run by its id, or that of a run folded into it, also an archived one. `alone`: its sessions that no other live run has. */
   find(id: string): Promise<{ run: StoredRun; alone: string[] } | undefined>
   /** Moves a run of the Board's `repo` to the Archive, and turns off its Auto-continue. `repeat`: it is there already. */
   archive(repo: BoardRepo, id: string, by: ArchivedRun['by'], now: number): Promise<'archived' | 'repeat' | 'not a run' | 'not finished'>
-  /** Brings back a run that the user archived by hand. `repeat`: it is live. */
-  restore(id: string, records: readonly SessionState[]): Promise<'restored' | 'repeat' | 'not a run' | 'finished' | 'newer run' | 'nothing to restore'>
+  /** Brings back a run that the user archived by hand. `repeat`: it is live. `repos`: those of the Board. */
+  restore(id: string, records: readonly SessionState[], repos?: readonly BoardRepo[]): Promise<'restored' | 'repeat' | 'not a run' | 'finished' | 'newer run' | 'nothing to restore'>
   /** The user saw these runs in the Archive. An id that names none is ignored. */
   seen(ids: readonly string[]): Promise<void>
   /** The sessions that only archived runs have, each with the time when the last of them was archived. */
@@ -96,6 +97,8 @@ export type RunKeeperDeps = {
 }
 
 export const NAME_MAX = 120
+/** How often a change is made anew because another server on the same config folder saved one first. */
+const TRIES = 10
 
 /** The first line of `text`, cut at a word to `NAME_MAX` characters with `…`. `undefined`: no text. */
 export function shortName(text: string): string | undefined {
@@ -144,6 +147,9 @@ function leftOver(runs: readonly StoredRun[]): Map<string, number> {
 const canRestore = (run: StoredRun, records: ReadonlySet<string>) =>
   run.archivedBy === 'user' && run.finishedAt === undefined && (run.ref !== undefined || run.sessions.some((m) => records.has(m)))
 
+/** An answer that changes nothing. */
+const no = <T extends string>(answer: T) => ({ answer, changes: [] })
+
 export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   const { store, work } = deps
   const newId = deps.newId ?? randomUUID
@@ -176,6 +182,19 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     return done
   }
 
+  /**
+   * Saves the changes that follow from the saved runs, and answers what `plan` does. When another server saved something
+   * since they were read, `plan` runs again on the runs of now, so two servers never save one run twice.
+   */
+  async function change<T>(plan: (runs: StoredRun[]) => Promise<{ answer: T; changes: RunChange[] }>): Promise<T> {
+    for (let i = 0; i < TRIES; i++) {
+      const runs = await store.list()
+      const { answer, changes } = await plan(runs)
+      if (changes.length === 0 || (await store.apply(changes, runs))) return answer
+    }
+    throw new Error('another server changes the runs all the time')
+  }
+
   /** Asks for a change that nobody waits for. The store itself logs why it fails. */
   const owe = (job: () => Promise<void>) => {
     if (!deps.writable) return
@@ -201,7 +220,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     return { ...repo, hosted }
   }
 
-  const isIn = (repo: Pick<BoardRepo, 'path' | 'caseless'>, run: Pick<StoredRun, 'repoPath'>) => sameRepoPath(repo.path, run.repoPath, deps.platform, repo.caseless === true)
+  const isIn = (repo: { path: string; caseless?: boolean }, run: Pick<StoredRun, 'repoPath'>) => sameRepoPath(repo.path, run.repoPath, deps.platform, repo.caseless === true)
 
   const settled = async () => (isImported ||= await store.imported())
 
@@ -223,14 +242,14 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /**
-   * The repo as the page gets it: the live runs, and nothing of an ended run on one that has its name now. `more`: found
-   * runs that aren't saved, because this server only reads.
+   * The repo as the page gets it: the live runs, and nothing of an ended run, or of an older PR, on one that has its name
+   * now. `more`: found runs that aren't saved, because this server only reads.
    */
   function boardOf(repo: BoardRepo, runs: readonly StoredRun[], more: readonly string[] = []): BoardRepo {
     const live = runs.filter(isLive)
     const refs = unique([...live.flatMap((r) => r.ref ?? []), ...more])
     const again = runs.filter((r) => !isLive(r)).flatMap(endOf).filter((e) => refs.includes(e.ref))
-    return { ...(again.length > 0 ? work.without(repo, again) : repo), refs, saved: live.map(toSaved) }
+    return work.withoutOldPrs({ ...(again.length > 0 ? work.without(repo, again) : repo), refs, saved: live.map(toSaved) })
   }
 
   /** What the app keeps of a run. `repo`: the repo as the page has it. */
@@ -369,9 +388,18 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     })
   }
 
-  async function update(repos: readonly BoardRepo[], runs: StoredRun[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<StoredRun[]> {
+  /** The saved runs, once each is up to date. */
+  async function update(repos: readonly BoardRepo[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean }): Promise<StoredRun[]> {
+    const same = await change(async (runs) => {
+      const changes = await changesOfAll(repos, runs, records, now, o)
+      return { answer: changes.length === 0 ? runs : undefined, changes }
+    })
+    return same ?? store.list()
+  }
+
+  async function changesOfAll(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean }): Promise<RunChange[]> {
     const isSettled = await settled()
-    const isFirstStart = !isSettled && isWhole
+    const isFirstStart = !isSettled && o.isWhole !== false
     const changes: RunChange[] = []
     const files: string[] = []
     for (const board of repos) {
@@ -381,11 +409,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       changes.push(...(await changesOf(board, mine, now, { isSettled, isFirstStart })))
     }
     deps.titles.retain(files)
-    if (isFirstStart) changes.push(...dismissed(repos, runs, records, now), { do: 'mark-imported' })
-    if (changes.length === 0) return runs
-    await store.apply(changes)
-    isImported ||= isFirstStart
-    return store.list()
+    if (isFirstStart) changes.push(...(o.hasGap ? [] : dismissed(repos, runs, records, now)), { do: 'mark-imported' })
+    return changes
   }
 
   /** The repo's name on the Board, or its folder's. */
@@ -474,12 +499,16 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       inTurn(async () => {
         const records = o.records ?? repos.flatMap((r) => r.hosted ?? [])
         const markers = markersOf(records)
-        const saved = await store.list()
-        const runs = deps.writable ? await update(repos, saved, markers, now, o.isWhole !== false) : saved
+        const runs = deps.writable ? await update(repos, markers, now, o) : await store.list()
         const isSettled = await settled()
         const hidden = hiddenOf(runs, records)
         for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
-        const rows = runs.filter((r) => !isLive(r)).map((r) => archivedRow(r, repos, markers))
+        const left = leftOver(runs)
+        const open = records.filter((r) => isOpen(r) && left.has(markerNow(r.marker) ?? ''))
+        const rows = runs.filter((r) => !isLive(r)).map((r) => {
+          const mine = open.filter((s) => r.sessions.includes(markerNow(s.marker)!)).map((s) => s.marker)
+          return { ...archivedRow(r, repos, markers), ...(mine.length > 0 ? { openSessions: mine } : {}) }
+        })
         return { archive: rows.sort((a, b) => b.endedAt - a.endedAt) }
       }),
     rename: (id, name) =>
@@ -498,29 +527,32 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         return { run, alone: run.sessions.filter((m) => !others.has(m)) }
       }),
     archive: (repo, id, by, now) =>
-      inTurn(async () => {
-        const run = (await store.list()).find((r) => has(r, id))
-        if (!run) return 'not a run'
-        if (!isLive(run)) return 'repeat'
-        if (!isIn(repo, run)) return 'not a run'
-        if (by === 'finish' && run.finishedAt === undefined) return 'not finished'
-        if (run.ref !== undefined && !(await turnOff(repo, run.ref))) throw new Error('auto-continue could not be turned off')
-        // What a finished run was is saved since it finished.
-        await store.apply([{ do: 'archive', id: run.id, at: now, by, ...(run.finishedAt === undefined ? { record: recordOf(repo, run, now) } : {}) }])
-        return 'archived'
-      }),
-    restore: (id, records) =>
-      inTurn(async () => {
-        const runs = await store.list()
-        const run = runs.find((r) => has(r, id))
-        if (!run) return 'not a run'
-        if (isLive(run)) return 'repeat'
-        if (run.finishedAt !== undefined) return 'finished'
-        if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn({ path: run.repoPath }, r))) return 'newer run'
-        if (!canRestore(run, markersOf(records))) return 'nothing to restore'
-        await store.apply([{ do: 'restore', id: run.id }])
-        return 'restored'
-      }),
+      inTurn(() =>
+        change(async (runs) => {
+          const run = runs.find((r) => has(r, id))
+          if (!run) return no('not a run')
+          if (!isLive(run)) return no('repeat')
+          if (!isIn(repo, run)) return no('not a run')
+          if (by === 'finish' && run.finishedAt === undefined) return no('not finished')
+          if (run.ref !== undefined && !(await turnOff(repo, run.ref))) throw new Error('auto-continue could not be turned off')
+          // What a finished run was is saved since it finished.
+          return { answer: 'archived', changes: [{ do: 'archive', id: run.id, at: now, by, ...(run.finishedAt === undefined ? { record: recordOf(repo, run, now) } : {}) }] }
+        }),
+      ),
+    restore: (id, records, repos = []) =>
+      inTurn(() =>
+        change(async (runs) => {
+          const run = runs.find((r) => has(r, id))
+          if (!run) return no('not a run')
+          if (isLive(run)) return no('repeat')
+          if (run.finishedAt !== undefined) return no('finished')
+          // The run's own spelling of the path can differ from the newer one's. Off the Board, the system's usual rule counts.
+          const repo = repos.find((r) => isIn(r, run)) ?? { path: run.repoPath, caseless: deps.platform === 'win32' || deps.platform === 'darwin' }
+          if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn(repo, r))) return no('newer run')
+          if (!canRestore(run, markersOf(records))) return no('nothing to restore')
+          return { answer: 'restored', changes: [{ do: 'restore', id: run.id }] }
+        }),
+      ),
     seen: (ids) =>
       inTurn(async () => {
         const fresh = (await store.list()).filter((r) => !isLive(r) && r.archivedBy === 'finish' && !r.seen && ids.some((id) => has(r, id)))

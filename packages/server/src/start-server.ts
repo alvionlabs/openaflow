@@ -150,7 +150,7 @@ export async function startServer(
   const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.
-  const hosted = { list: sessions.list, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
+  const hosted = { list: sessions.list, gap: sessions.gap, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
   // The env a session starts from: the tool finder's in production, read at each start.
   const sessionEnv = () => (tools ? tools.env() : env)
   // The scope probe runs once per start, and only with a terminal channel; set once the tools are checked.

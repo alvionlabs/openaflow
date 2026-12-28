@@ -56,7 +56,8 @@ import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { guardHeldKeys } from './terminal/held-keys.ts'
-import { hasTerminalTab, stopWork, tabDot } from './terminal/terminal-tab.ts'
+import { hasTerminalTab, pageSessions, stopWork, tabDot } from './terminal/terminal-tab.ts'
+import { SessionPicker } from './terminal/SessionPicker.tsx'
 import { BAR_ARCHIVE_ID, TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
 import { banners, connectionStatus, runChip, runStatus } from './runs-view.ts'
@@ -477,7 +478,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} status={status} actions={menu} auto={auto} />}
+                {header && <RunHeader header={header} runKey={runKey} status={status} actions={menu} auto={auto} />}
                 <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
@@ -486,7 +487,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} runKey={runKey} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
                 <RunFlow
                   key={`flow:${runKey}`}
@@ -555,7 +556,13 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                         />
                       )}
                       {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
-                      {shown === 'terminal' && terminalPanel({})}
+                      {shown === 'terminal' && rowSession && (
+                        <>
+                          {/* It asks for no focus: the next key must not go to Claude. */}
+                          <SessionPicker sessions={pageSessions(repo, selected, rowSession.marker, board.archive ?? [], now)} shown={rowSession.marker} onPick={(marker) => show(marker, false)} />
+                          {terminalPanel({})}
+                        </>
+                      )}
                     </TabsContent>
                   )}
                 </Tabs>

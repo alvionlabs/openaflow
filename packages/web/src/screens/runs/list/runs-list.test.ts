@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { within } from '@testing-library/react'
 import { createElement } from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRows, type AgentRun, type Board, type BoardRepo, type HostedSession, type RunSummary } from '@openaflow/model'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildRepoModel, listRows, type AgentRun, type ArchivedRun, type Board, type BoardRepo, type HostedSession, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
@@ -11,7 +11,7 @@ import { hashAfterRemove, removeTarget } from '../repo-actions/remove-flow.ts'
 import { FOLDED_KEY } from './folded-repos.ts'
 import { repoGroups, sidebarOrder } from './sidebar-view.ts'
 
-vi.mock('../terminal/TerminalView.tsx', () => ({ TerminalView: () => null }))
+vi.mock('../terminal/TerminalView.tsx', () => ({ TerminalView: ({ id }: { id: string }) => `terminal ${id}` }))
 
 const NOW = Date.UTC(2026, 11, 26, 12)
 const MIN = 60_000
@@ -209,6 +209,43 @@ describe('the sidebar on the page', () => {
     const dom = show(boardOf([repoOf('notes', {}, { hosted: [talk()] })]), (r) => r.plan === undefined)
     expect(side(dom).getAllByRole('link', { current: true }).map((l) => l.getAttribute('aria-label'))).toEqual(['Just talk, running'])
     expect(within(dom.getByRole('heading', { level: 1, name: 'notes' }).closest('header')!).getByText('Just talk')).toBeTruthy()
+  })
+})
+
+describe('sessions that archived runs left open', () => {
+  const at = (marker: string, startedAt: number, over: Partial<HostedSession> = {}) => talk({ marker, sessionId: marker, liveSession: marker, sessions: [marker], startedAt, ...over })
+  const row = (name: string, openSessions?: string[]): ArchivedRun => ({ id: name, repo: 'notes', name, about: 'Task', endedAt: NOW, by: 'user', ...(openSessions ? { openSessions } : {}) })
+  const archive = [row('Fix the login', ['old']), row('Add tags', ['new']), row('Long gone')]
+  const page = (...hosted: HostedSession[]) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    ;(window as { openaflow?: unknown }).openaflow = { connectTerminals: () => new Promise(() => {}) }
+    const dom = show(boardOf([repoOf('notes', {}, { hosted })], { archive }), (r) => r.plan === undefined)
+    return { dom, picker: () => dom.queryByRole('combobox', { name: 'Session' }), open: () => dom.user.click(dom.getByRole('tab', { name: 'Terminal' })) }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (window as { openaflow?: unknown }).openaflow
+  })
+
+  it('are each reachable on the page of the repo, by the name of its run', async () => {
+    const { dom, picker, open } = page(at('old', NOW - 9 * MIN), at('gone', NOW - 5 * MIN, { state: 'ended' }), at('new', NOW - MIN), at('lone', NOW - 8 * MIN, { skill: 'research' }))
+    await open()
+    expect(dom.getByRole('tabpanel').textContent).toContain('terminal new')
+    expect(picker()).not.toBeNull()
+    expect(picker()!.textContent).toContain('Add tags')
+    await dom.user.click(picker()!)
+    expect((await dom.findAllByRole('option')).map((o) => o.textContent)).toEqual([expect.stringMatching(/^Add tags/), expect.stringMatching(/^Research/), expect.stringMatching(/^Fix the login/)])
+    await dom.user.click(dom.getByRole('option', { name: /Fix the login/ }))
+    await dom.waitFor(() => expect(dom.getByRole('tabpanel').textContent).toContain('terminal old'))
+    expect(dom.getByRole('tabpanel').textContent).not.toContain('terminal new')
+    expect(picker()!.textContent).toContain('Fix the login')
+  })
+
+  it('one alone needs no list, and neither does a run', async () => {
+    const { dom, picker, open } = page(at('old', NOW - 9 * MIN), at('gone', NOW - MIN, { state: 'ended' }))
+    await open()
+    expect(dom.getByRole('tabpanel').textContent).toContain('terminal old')
+    expect(picker()).toBeNull()
   })
 })
 
