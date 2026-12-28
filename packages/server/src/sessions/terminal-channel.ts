@@ -1,7 +1,7 @@
 // The server side of the terminal link with the desktop's main process, over the parent channel parent-link.ts
 // gives a server that main started with OPENAFLOW_TERMINALS=1. The server asks `start`, `list`, `dispose`, and the input
-// requests `keys`, `type`, `enter`, and `release` (sprint card-actions §6); main answers, and sends each session's
-// `exit` and each host crash's `lost`. The server also sends `sweep` after its reconcile and `labels` after a Board
+// requests `keys`, `type`, `enter`, and `release` (sprint card-actions §6), and `end` for one session; main answers, and
+// sends each session's `exit` and each host crash's `lost`. The server also sends `sweep` after its reconcile and `labels` after a Board
 // rebuild. The messages are sprint terminal-tab's shared contract §2 and
 // session-life's §3; main's side is packages/desktop/src/terminal/terminal-relay.ts. The rules are in
 // .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
@@ -61,6 +61,12 @@ export type TerminalChannel = {
   enter(id: string): Promise<void>
   /** Lets the held input through, with no Enter. */
   release(id: string): Promise<void>
+  /**
+   * Ends a session: resolves once its program and its whole tree ended. Its record closes with the `exit`, as always.
+   * `seq`, from `keys`: main ends nothing when a key came since. Without it, the end comes in any case: only after the
+   * user said so. Rejects with `typed` or `no session`, or with a `NoAnswer`: then nobody knows whether it ended.
+   */
+  end(id: string, seq?: number): Promise<void>
   dispose(id: string): void
   /** The sessions the last app life left: main ends whatever still runs under their markers. */
   sweep(sessions: SweepSession[]): void
@@ -83,6 +89,8 @@ export class NoAnswer extends Error {
   override name = 'NoAnswer'
 }
 const LOG = 'openaflow: terminal channel ignored a bad message'
+/** Main's words for an end that it didn't start. */
+const END_REFUSED = new Set(['typed', 'no session'])
 
 type Pending = { resolve(v: unknown): void; reject(err: Error): void; timer: NodeJS.Timeout }
 type Answer =
@@ -120,12 +128,12 @@ function readMessage(m: Record<string, unknown>): { event?: TerminalEvent; answe
     if (!isReq(m.req) || !Array.isArray(m.keys) || !m.keys.every(isKey) || !Number.isSafeInteger(m.seq)) return { bad: 'keys with a bad shape' }
     return { answer: { op: 'answer', req: m.req, ok: true, value: { keys: m.keys, seq: m.seq } } }
   }
-  if (op === 'input-done') {
-    if (!isReq(m.req)) return { bad: 'input-done with a bad shape' }
+  if (op === 'input-done' || op === 'ended') {
+    if (!isReq(m.req)) return { bad: `${op} with a bad shape` }
     return { answer: { op: 'answer', req: m.req, ok: true, value: undefined } }
   }
-  if (op === 'input-failed') {
-    if (!isReq(m.req) || typeof m.error !== 'string') return { bad: 'input-failed with a bad shape' }
+  if (op === 'input-failed' || op === 'end-failed') {
+    if (!isReq(m.req) || typeof m.error !== 'string') return { bad: `${op} with a bad shape` }
     return { answer: { op: 'answer', req: m.req, ok: false, error: m.error } }
   }
   if (op === 'exit') {
@@ -163,7 +171,7 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
   })
 
   /** Sends a request and waits for its one answer. */
-  const ask = <T>(op: 'start' | 'list' | 'keys' | 'type' | 'enter' | 'release', body: Record<string, unknown>, timeoutWord: string, limitMs = answerMs): Promise<T> => {
+  const ask = <T>(op: 'start' | 'list' | 'end' | 'keys' | 'type' | 'enter' | 'release', body: Record<string, unknown>, timeoutWord: string, limitMs = answerMs): Promise<T> => {
     if (!open) return Promise.reject(new Error(UNAVAILABLE))
     const req = nextReq++
     return new Promise<T>((resolve, reject) => {
@@ -186,6 +194,10 @@ export function createTerminalChannel(o: { link: ParentChannel; log(line: string
     type: (id, text, seq) => askInput('type', { id, text, seq }),
     enter: (id) => askInput('enter', { id }),
     release: (id) => askInput('release', { id }),
+    end: (id, seq) =>
+      ask<void>('end', seq === undefined ? { id } : { id, seq }, 'no answer').catch((err: Error) => {
+        throw END_REFUSED.has(err.message) ? err : new NoAnswer(err.message)
+      }),
     dispose(id) {
       if (open) o.link.send({ type: TERMINAL_MESSAGE, op: 'dispose', id })
     },

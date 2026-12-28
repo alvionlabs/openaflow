@@ -151,6 +151,26 @@ describe('terminal channel', () => {
     expect(f.sent).toHaveLength(4)
   })
 
+  test('end answers once the session ended, or why it did not', async () => {
+    vi.useFakeTimers()
+    const f = fakeLink()
+    const ch = createTerminalChannel({ link: f.link, log: (l) => logs.push(l) })
+    const settled = (p: Promise<unknown>) => p.then(() => 'ended', (err: Error) => [err.message, err instanceof NoAnswer])
+    const ends = [ch.end(M1, 3), ch.end(M1), ch.end(M1, 4), ch.end(M1, 5), ch.end(M1, 6)].map(settled)
+    // With no `seq` the message has none: main must never read a bad one as "in any case".
+    expect(f.sent).toEqual([3, undefined, 4, 5, 6].map((seq, i) => ({ type: TERMINAL_MESSAGE, op: 'end', req: i + 1, id: M1, ...(seq === undefined ? {} : { seq }) })))
+    f.answer({ op: 'ended', req: 1, id: M1 })
+    f.answer({ op: 'end-failed', req: 2, id: M1, error: 'no session' })
+    f.answer({ op: 'end-failed', req: 3, id: M1, error: 'typed' })
+    f.answer({ op: 'end-failed', req: 4, id: M1, error: 'terminals unavailable' })
+    f.answer({ op: 'end-failed', req: 5, id: M1 })
+    expect(logs).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await Promise.all(ends)).toEqual(['ended', ['no session', false], ['typed', false], ['terminals unavailable', true], ['no answer', true]])
+    ch.close()
+    expect(await settled(ch.end(M1))).toEqual(['terminals unavailable', true])
+  })
+
   test('exit and lost reach listeners, and the store is live before the start answers', async () => {
     const f = fakeLink()
     const ch = createTerminalChannel({ link: f.link, log: (l) => logs.push(l) })
