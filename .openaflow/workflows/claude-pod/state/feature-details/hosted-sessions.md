@@ -79,3 +79,4 @@ stateDiagram-v2
 - 2026-12-26 · task sidebar-new-session · changed: a session starts from the New session page, no longer from a dialog or the Next step card. The routes didn't change.
 - 2026-12-27 · real-runs, sprint saved-runs · changed: a Start also saves a run, and New session answers its id. Resume moves the run to the new session · [saved-runs.md](saved-runs.md)
 - 2026-12-27 · real-runs, sprint run-steps · changed: the turn of a session that asks says what it asks for (`kind`), and a Start opens the terminal beside the flow · [live-steps.md](live-steps.md)
+- 2026-12-27 · real-runs, sprint agent-cards · added: the turn of a session that asks names the agents that ask (`agents`) · [live-steps.md](live-steps.md)

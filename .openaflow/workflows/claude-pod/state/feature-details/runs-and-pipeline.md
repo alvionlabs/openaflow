@@ -61,10 +61,8 @@ flowchart TD
 - **A leftover claimed fix run stays until someone frees its claim** (**Forget this run** in the ⋯ menu, once the run would leave without the claim, or Dismiss its session; write `<ports dir>/<port base>` with `<repo path> <run name>` to undo). `Remove repo` doesn't help: a claim file adds the repo back.
 - The server refuses a text with a line break or a tab. `oneLine` turns each into a space as it enters the field, so the user sees what is sent.
 - Key `NextStepCard`, `WaitingTab` and `HeaderMenu` by the run, and keep the card's reply slot mounted for any run with a plan: otherwise a Continue result vanishes when the Board drops the reply. It shows on the next card until Close.
-- The flow's Sprint stage is keyed `sprint` (steps `sprint:<slug>` and `sprint:<slug>/wave-N` after `flowStages`), while `buildPipeline` keeps one `sprint:<slug>` stage per sprint for the wave board and the Log tab. Look a step up by the flow's keys when testing the flow.
-- Each flow step keeps `relative`: it holds its `sr-only` word. Measure the cards against the grid (`data-slot="flow-grid"`), not the clear box around it.
-- The clear box around the grid (`absolute`, `overflow-hidden`, `opacity-0`) cuts off what is wider than the column. Never make it `hidden` or `invisible`: screen readers would lose the steps.
-- Every card is on the page twice: `flow-step` in the clear grid, for screen readers, and `canvas-step` in the canvas, `aria-hidden`. Change `stepClass` and `StepContent`, which both use, or the measured sizes stop matching.
+- The run flow shows agent cards (`runCards`, [live-steps.md](live-steps.md)). `buildPipeline` and its stages stay for the wave board, the Log tab, and the readings that the cards use.
+- Every card is on the page twice: `flow-card` in a clear list (`opacity-0`), which screen readers read and which gives the sizes, and `canvas-card` on the canvas. Change `cardClass` and `CardContent`, which both use, or the sizes stop matching. Never make the list `hidden` or `invisible`: screen readers would lose the cards.
 - React Flow measures each node after the first paint and then draws an edge only between nodes that hold a `Handle`. Without the two hidden ones in `CanvasNodeContent`, every edge goes away a moment after the page loads.
 - React Flow's stylesheet has its own cascade layer. `plain-css-layer.ts` puts it inside `plain`; without that, it beats every Tailwind class.
 - `RunFlow` and `NextStepCard` are siblings: key them differently (`flow:<run>` and `<run>`). A shared key left the last run's flow on screen after a run switch.
@@ -209,3 +207,4 @@ flowchart TD
 - 2026-12-27 · task real-test-fixes · fixed (test only): `real-layout` failed at times with "timed out waiting for the line on hover". The real mouse pointer was over the test's window, so Windows sent the window a move or a leave, and the hover was lost. The test's window now ignores the real pointer.
 - 2026-12-27 · real-runs, sprint saved-runs · changed: a saved run has its own row before it has a plan, with its saved name; the repo's page keeps only a session that is in no saved run · [saved-runs.md](saved-runs.md)
 - 2026-12-27 · real-runs, sprint run-steps · changed: the flow draws general steps, the status word sits in the flow box, and an answered run is no longer red · [live-steps.md](live-steps.md)
+- 2026-12-27 · real-runs, sprint agent-cards · changed: the flow shows agent cards · fixed: a task's PR no longer waits on you while Claude works on what round 1 of the review found (`isWaiting`) · PR #321

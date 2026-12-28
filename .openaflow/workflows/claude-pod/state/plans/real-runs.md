@@ -18,6 +18,7 @@ Today the app works out each run from pod's files, port claims, and open termina
 - The run's page, name, and flow from the moment you press **Start**
 - General steps, with one translator for pod's files
 - A step that needs you, with its terminal beside the flow
+- Agent cards in the run flow: a card for each agent, a stack for the finished ones, and a side panel with an agent's live log
 - Signs of their own for a skipped step and for a step with an unknown result
 - The finished state, the Archive page, and **Archive** by hand
 - The Archive link in the sidebar, with the number of runs that finished since the last visit
@@ -25,7 +26,7 @@ Today the app works out each run from pod's files, port claims, and open termina
 
 **Out of scope:**
 - Automatic cleanup after a merge, and the words on the Next step card (#292)
-- A terminal for each step (#297), and other AIs (#298)
+- A terminal for each step or agent (#297), and other AIs (#298). The side panel only leaves room for it
 - Chat first (#291), and the flow builder (#299)
 - Search, time, tokens, and the event list in the Archive (ideas `run-database` and `run-history`)
 - New versions of the wave board and the engineer view. They stay pod's own screens.
@@ -126,7 +127,8 @@ The last terminal screen stays in its own file, as today. A session can belong t
 |--------|------|--------|------------|
 | saved-runs | Prove SQLite, then save each run. Its page and name show at once, and the sidebar lists saved runs | done | — |
 | run-steps | General steps and the pod translator. One step is always live, and a step that needs you opens its terminal beside the flow. A skipped step and an unknown result each have their own sign | done | saved-runs |
-| run-end | Finished, Archive, the Archive link with its count, the end of the session, and the quit box. Remove the old end rules | planned | run-steps |
+| agent-cards | The run flow shows agents, not sprints and waves: Researcher, Plan, Engineer, Reviewer, and Merge. Finished engineers go on a stack. An arrow back shows a review that sends work back. A click on an agent opens its live log beside the flow | done | run-steps |
+| run-end | Finished, Archive, the Archive link with its count, the end of the session, and the quit box. Remove the old end rules | planned | agent-cards |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
@@ -149,10 +151,34 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - **Archive link:** it sits in the sidebar, under the runs list. It shows how many runs finished since the user last opened the Archive page. Opening the page sets the count back to none. With none, only the word shows. The count survives an app restart.
 - **A temporary name:** while a run has the first line of the user's text as its name, the name shows in a quieter color, in the sidebar and in the title. Claude's title or a rename brings the normal color.
 - **Signature detail:** the border of the flow box takes the color of the run's state.
+- **Agent cards** (human, 2026-12-27): see **Agent cards** below. They replace the steps and stages of `run-steps` in the flow. The split, the border, the status word, and the signs stay.
 - **Rules out:** color as the only sign, a border that pulses, and a terminal inside the pan and zoom area.
 - **Draft:** `.openaflow/workflows/claude-pod/state/design-drafts/real-runs-look.html`. The border and the status word are drawn in the overview page.
 
-`DESIGN.md` changes with the build: the status rule of the run header, the split, and the Archive page.
+`DESIGN.md` changes with the build: the status rule of the run header, the split, the agent cards, and the Archive page.
+
+### Agent cards
+The human approved [agent-cards-choices.html](../design-drafts/agent-cards-choices.html), part **The design**, with its table of choices. Don't build the second candidate (one card with rows).
+
+**What the drawing shows:**
+- **Cards, from left to right:** Researcher, Plan, Engineer, Reviewer, Merge. Each one has a sign, a name, a line with an icon for who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. No sprints, waves, or stage captions.
+- **Several engineers:** one card for each engineer that isn't finished, one above the other. Its detail is the title of its work.
+- **Finished engineers:** one stack above the others, with a number. The last one to finish is on top.
+- **Shared background:** a quiet box behind the stack and the cards. One arrow goes to the box and one leaves it, at the middle height of the row.
+- **Work that goes back:** one arrow under the cards, from Reviewer back to the engineers. At rest it is faint and says `sends work back, 2 rounds at most`. During a fix it is blue and says the reason and the round, such as `2 fixes needed · round 1 of 2`. The fix is a new engineer card, such as `fixes 2 problems`.
+- **Done, but waits:** a half circle, with what it waits for. The reviewer says `waits for the fixes`.
+- **Skipped:** the circle with a line and the dimmed card, as built in `run-steps`.
+- **Merge** is orange when the PR is ready, because the step is the user's.
+- **A click on an agent** opens its live log in the side panel: its name, its work, its time so far, the log, and "To tell this engineer something, open Claude's terminal."
+
+**Rules that the drawing doesn't show (human):**
+1. A click on the stack lists the finished engineers in the side panel. One finished engineer is a normal card. One that waits, needs the user, or failed never goes on the stack.
+2. With only one card or one stack, there is no shared background.
+3. The path that is done is bright, and the path ahead is faint.
+4. If the app can't tell which engineer asks, all working engineers turn orange.
+5. The side panel has a link to Claude's terminal. A click on an orange agent opens the terminal, ready to type, as `run-steps` built it. Later, an agent can have its own terminal in that panel.
+6. Until the first agent starts, the flow shows the Start step.
+7. Cards, arrows, stacks, and the background are general. Only pod's translator knows pod's words.
 
 ## Key decisions
 **From the human** ([decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human)):
@@ -166,6 +192,8 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - **After PR #304:** this plan replaces its end rules (branch gone, `continue` ended, 7 days) and its Forget refusal. It keeps the press that is sent at once, and the way it reads a task's name.
 - **The rule of 2026-11-05** goes too: a merged run no longer disappears when its port claim is freed.
 - **General steps** reach the run flow, the progress strip, the sidebar, the Archive, and the quit box. The second, tiny flow exists only in the tests.
+- **Agent cards** ([decision](../decisions.md#2026-12-27--the-run-flow-shows-agents-with-a-stack-and-a-side-panel-human)): the flow shows who works, not how pod groups the work. The wave board stays pod's own screen for sprints and waves.
+- **Merges in this plan:** the orchestrator merges wave PRs into the plan branch when all checks pass on this machine. One-way doors, the final PR, and every PR into `main` wait for the human.
 - **No web research** for this plan.
 
 **Defaults:**
@@ -193,6 +221,10 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - A first question turns a step orange. A click opens its terminal beside the flow, and after the answer the step runs again.
 - While Claude works, exactly one step or one group of parallel steps is live.
 - A skipped step, a waiting step, and a step with an unknown result each have their own sign. A skipped step says why. Its text has a contrast of 4.5:1 or more in both themes.
+- With two working engineers and five finished ones, the flow has two cards and a stack that says 5. A click on the stack lists the five.
+- An engineer that failed, waits, or needs the user is never on the stack.
+- When the app can't tell which engineer asks, each working engineer is orange, and a click opens the terminal.
+- A review that sends work back turns the arrow back blue, with the reason and the round.
 - A merged and cleaned-up run says **Finished**, and its page doesn't change place. After the user leaves the page, the run is in the Archive and its session has ended.
 - An archived run opens after an app restart, with its steps, PR, and last terminal screen, read-only.
 - All of this works with no port claim.
@@ -203,6 +235,6 @@ The human picked "1 A split but dont forget to add a smooth transition", "2 A" w
 - Quit lists each working or waiting run by name, and asks nothing when all are done. When a state is unknown, it asks.
 - The tiny test flow (one agent, one PR, no plan) runs from start to Archive, and the general step code has no pod word.
 
-_Paused on 2026-12-27 by the human, after sprint `run-steps`: plan and start `run-end` only when they say so._
+_The human lifted the pause on 2026-12-27 for sprint `agent-cards` only. It is done, and the run stopped here. Plan and start `run-end` only when they say so._
 
-<!-- autopilot-run: started=2026-12-27T11:49:16-08:00 sprints=2 waves=6 -->
+<!-- autopilot-run: started=2026-12-27T22:32:27-08:00 sprints=1 waves=4 -->

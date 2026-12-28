@@ -2,7 +2,7 @@
 
 ## What it is
 
-Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`), the engineer view sits under the board frame: the slice's engineer, its details (branch, files owned, tests first, last active, model, tokens), and a live tool timeline of tool names and short summaries. Covers the features.md rows Engineer view and Engineer view shows no secrets. A fix run's engineers open the same view under its agent log (`#/<repoId>/task-<slug>/agent/<id>`, or `fix-<slug>` from older pod), headed by their role and the slug, with Files owned `not listed` (a fix has no slice). Rules in `packages/web/src/screens/engineer/engineer-view.ts`, fetching in `timeline-loader.ts` (when) and `timeline-client.ts` (the GET); the timeline itself is built by the model's `parseAgentTimeline` and served by `GET /api/agents/:repoId/:agentId/timeline`.
+Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`), the engineer view sits under the board frame: the slice's engineer, its details (branch, files owned, tests first, last active, model, tokens), and a live tool timeline of tool names and short summaries. Covers the features.md rows Engineer view and Engineer view shows no secrets. A fix run's engineers open the same view under its agent log (`#/<repoId>/task-<slug>/agent/<id>`, or `fix-<slug>` from older pod), headed by their role and the slug, with Files owned `not listed` (a fix has no slice). Rules in `packages/web/src/screens/engineer/engineer-view.ts`, the log itself in `ToolLog.tsx`, which the run page's side panel uses too, fetching in `timeline-loader.ts` (when) and `timeline-client.ts` (the GET); the timeline itself is built by the model's `parseAgentTimeline` and served by `GET /api/agents/:repoId/:agentId/timeline`.
 
 ## How it works
 
@@ -40,3 +40,4 @@ Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`)
 - 2026-10-20 · fix-show-fix-runs: a fix run's engineers open this view from its agent log; the view takes a heading and an optional slice instead of a wave board card.
 - 2026-10-20 · board-read · final review passed at round 5; the planted secret was absent again · [report](../reports/board-read.html)
 - 2026-12-22 · shadcn-layouts (sprint layouts-other-screens) · changed: the view is Tailwind classes, and `engineer.css` is gone. The two columns stack under 672 px of main column (was an 820 px window), so with the default sidebar a window from about 820 to 1,040 px now stacks · [each visible change](../design-drafts/shadcn-layouts-changes.html)
+- 2026-12-27 · real-runs, sprint agent-cards: the log moved to `ToolLog.tsx`, shared with the side panel of the run flow. The view looks the same.

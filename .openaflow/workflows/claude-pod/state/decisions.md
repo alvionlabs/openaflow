@@ -1131,3 +1131,18 @@ Decision:
 - **Swappable database:** one interface with providers. The first provider is Node's built-in SQLite, and only its own folder holds SQL.
 Options not chosen: `better-sqlite3` or SQLite as WebAssembly as the first provider (native code to ship, or slower with weaker file locks); a JSON file (the runs must move later); end the session at once (it cuts off pod's last question); guess the end of work with no PR (the app can't see a question in plain text); no status word (color would be the only quick sign); the full border color (it competes with the step); a side panel or a terminal inside the flow; a notice on top or a last step in the flow; the Archive by repo or with a preview.
 Consequences: when it is built, it replaces the 2026-11-05 rule that a merged run stays until its port claim is freed, the 2026-11-13 Forget decision, and the end rules of PR #304.
+
+## 2026-12-27 — The run flow shows agents, with a stack and a side panel (human)
+Context: plan [real-runs](plans/real-runs.md), after sprint `run-steps`. The flow still showed sprints and waves, which are pod's words. The options are drawn in [agent-cards-choices.html](design-drafts/agent-cards-choices.html), part "The design". Sprint `agent-cards` builds it.
+Decision:
+- **Steps:** each agent is a card: Researcher, Plan, Engineer, Reviewer, Merge. An icon and a name say who does it.
+- **Several engineers:** a card for each one that isn't finished. Two or more finished ones go on a stack with a number, with the last one on top. One finished engineer is a normal card. One that waits, needs the user, or failed never goes on the stack.
+- **Shared background:** a quiet box behind the engineers, with one arrow in and one out. With only one card or one stack, there is none.
+- **Arrows:** the path that is done is bright, and the path ahead is faint. Work that goes back has one arrow back, with the reason and the round.
+- **Done, but waits:** a half circle, and it says for what.
+- **Side panel:** a click on an agent opens its live log, with a link to Claude's terminal. A click on the stack lists the finished engineers. A click on an orange agent opens the terminal, ready to type. Later, an agent can have its own terminal in that panel.
+- **Who asks:** if the app can't tell which engineer asks, all working engineers turn orange.
+- **Start:** the flow shows the Start step until the first agent starts.
+- **General parts:** cards, arrows, stacks, and the background know no way of working. Only pod's translator knows pod's words.
+Options not chosen: sprints and waves, frames, or one Build card (they show how pod groups the work, not who works); one card for the kind of agent; one card with a row for each engineer (smaller, but an engineer is no longer its own card); a small "5 engineers done" card; a line to each card, curves, or brackets; two arrows between the cards, or a new card for each round; only text or a label for who does a step; a reviewer that waits shown as running, or with a gray check; the empty circle for a skipped step; one shared terminal for all cards.
+Consequences: the sprint and the wave leave the run flow. The wave board still shows them. This replaces the stages and the "Start is always first" rule of sprint `run-steps`.
