@@ -5,6 +5,7 @@ import { openBoardStream } from './board-client.ts'
 import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
+import { useLeaveRun } from './screens/runs/repo-actions/use-leave-run.ts'
 import { useDraft, type Draft } from './screens/runs/sessions/draft.ts'
 import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
 import { linkDropper, viewLink } from './view-client.ts'
@@ -70,6 +71,8 @@ function BoardView({ board, stream, now, hash, setHash, linkEpoch, draft }: Boar
   const trail = useRef<{ hash: string; back: string | undefined }>({ hash, back: undefined })
   if (trail.current.hash !== hash) trail.current = { hash, back: nextBack(trail.current.back, trail.current.hash, hash) }
   const selection = resolveSelection(runs, follow(hash), slicesOf, agentsOf, fallback === undefined ? undefined : follow(fallback), board?.archive)
+  // The file viewer counts as the run's page too.
+  useLeaveRun(runs, selection.run)
   const navigate = (h: string) => {
     window.history.replaceState(null, '', h === '' ? window.location.pathname + window.location.search : h)
     setHash(h)
