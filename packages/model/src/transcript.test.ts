@@ -327,3 +327,61 @@ describe('continued agents (SendMessage after a hand-back)', () => {
     expect(JSON.stringify(r)).not.toMatch(/SECRET/)
   })
 })
+
+describe('the fixes of a review', () => {
+  const call = (minutes: number, id: string, message: string) =>
+    assistant(minutes, id, { content: [{ type: 'tool_use', id: `t-${id}`, name: 'SubagentHandback', input: { message } }] })
+  const resume = (minutes: number) => ({ ...user(minutes, 'go on'), origin: { kind: 'coordinator' } })
+  const report = (verdict: string, ...findings: string[]) =>
+    [
+      '  - [FIX] SECRET-SUMMARY stands before the findings',
+      '- **PR:** https://example.invalid/pull/1 · kind `task` · round `1`',
+      `- **Verdict:** \`${verdict}\``,
+      '- **Findings:**',
+      ...findings,
+      '- **Dismissed:**',
+      '  - [FIX] SECRET-DISMISSED is not a finding',
+      '- **Ran:** none',
+    ].join('\n')
+  const three = report(
+    'fix',
+    '  1. `[FIX] task: a.ts:1 — SECRET-ONE`',
+    '  Ran it twice: a line of a finding that starts with a label word ends nothing.',
+    '  - [FIX] task: a.ts:2 — SECRET-TWO',
+    '- **[FIX]** task: a.ts:3 — SECRET-THREE',
+    '  - [PENDING · no repro · now] task: SECRET-FOUR, not a [FIX]',
+  )
+  const review = (...records: unknown[]) => parse(meta('pod:reviewer'), jsonl(user(0, PROMPT), ...records))
+
+  it('counts the FIX lines of the findings, for each turn, and keeps no text', () => {
+    expect(review(call(5, 'm1', three))?.fixes).toBe(3)
+    const twice = review(call(5, 'm1', three), resume(10), call(15, 'm2', report('pass')))
+    expect(twice?.fixes).toBe(0)
+    expect(twice?.turns?.map((t) => t.fixes)).toEqual([3, 0])
+    expect(JSON.stringify(twice)).not.toContain('SECRET')
+    // A second round that still works has no number yet. The first keeps its own.
+    const working = review(call(5, 'm1', three), resume(10), assistant(11, 'm2'))
+    expect(working).not.toHaveProperty('fixes')
+    expect(working?.turns?.map((t) => t.fixes)).toEqual([3, undefined])
+  })
+
+  it('reads the text of the last message when the reviewer made no hand-back call, also under headings', () => {
+    const headed = ['**Verdict:** fix', '## Findings (ranked)', '1. `[FIX]` task: SECRET-ONE', '## Dismissed', 'none'].join('\n')
+    // One message can come in several records: the end can be on a later one.
+    const run = review(
+      assistant(4, 'm1', { content: [{ type: 'text', text: headed }] }),
+      assistant(5, 'm1', { stop: 'end_turn', content: [{ type: 'text', text: 'SECRET-TAIL' }] }),
+    )
+    expect(run?.fixes).toBe(1)
+    expect(JSON.stringify(run)).not.toContain('SECRET')
+    // The call wins over text that follows it.
+    expect(review(call(5, 'm1', three), assistant(6, 'm2', { stop: 'end_turn', content: [{ type: 'text', text: report('pass') }] }))?.fixes).toBe(3)
+  })
+
+  it('has no number without a hand-back or a verdict, or for another agent', () => {
+    expect(review(assistant(5, 'm1', { content: [{ type: 'text', text: three }] }))).not.toHaveProperty('fixes')
+    expect(review(call(5, 'm1', 'SECRET\n- [FIX] task: no verdict line'))).not.toHaveProperty('fixes')
+    expect(review(call(5, 'm1', report('incomplete — round')))).not.toHaveProperty('fixes')
+    expect(parse(meta('pod:engineer'), jsonl(user(0, PROMPT), call(5, 'm1', three)))).not.toHaveProperty('fixes')
+  })
+})
