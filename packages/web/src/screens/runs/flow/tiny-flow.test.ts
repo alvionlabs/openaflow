@@ -12,7 +12,7 @@ import { RunFlow } from './RunFlow.tsx'
 
 type Work = { agent?: 'works' | 'ended'; pr?: 'open' | 'merged' }
 
-const card = (key: string, state: FlowCard['state'], over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'ai', name: 'Claude' }, state, detail: '', ...over })
+const card = (key: string, state: FlowCard['state'], over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: '', ...over })
 
 /** Its whole translator. */
 const translate = ({ agent, pr }: Work): CardFlow =>

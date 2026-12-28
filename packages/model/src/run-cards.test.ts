@@ -186,7 +186,7 @@ describe('a wave PR', () => {
     expect(byHand[2]).toMatchObject({ who: { icon: 'person' }, waitsOnPr: true, detail: 'PR #78 · you merge' })
     const auto = wave(WORKING, true)
     expect(auto.map((c) => c.state)).toEqual(['done', 'done', 'live'])
-    expect(auto[2]).toMatchObject({ who: { icon: 'ai' }, detail: 'PR #78 · Claude merges' })
+    expect(auto[2]).toMatchObject({ who: { icon: 'claude' }, detail: 'PR #78 · Claude merges' })
     expect(auto[2]).not.toHaveProperty('waitsOnPr')
     // It leaves once the PR merged.
     expect(wave(STOPPED, false, 'merged').map((c) => c.label)).toEqual(['Engineer', 'Engineer', 'Engineer'])

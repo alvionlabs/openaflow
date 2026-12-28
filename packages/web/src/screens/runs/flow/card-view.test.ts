@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CardFlow, CardState, FlowCard } from '@openaflow/model'
 import { cardFor, cardSegments, cardSummary, listOf, workOf } from './card-view.ts'
 
-const card = (key: string, state: CardState, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'ai', name: 'Claude' }, state, detail: `${key} detail`, ...over })
+const card = (key: string, state: CardState, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: `${key} detail`, ...over })
 /** One slot for each list of states. A card's key is its place: `1.0` is the first card of the second slot. */
 const flowOf = (...slots: CardState[][]): CardFlow => ({ slots: slots.map((states, i) => ({ key: `s${i}`, cards: states.map((state, j) => card(`${i}.${j}`, state)) })) })
 

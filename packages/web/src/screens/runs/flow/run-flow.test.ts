@@ -504,7 +504,7 @@ describe('hosted cards', () => {
 describe('run flow canvas', () => {
   /** One slot with a card for each state, then a Ship slot. Seven cards are too high to read whole, so the canvas opens on the current one. */
   const tall = (...states: CardState[]): CardFlow => {
-    const card = (label: string, state: CardState) => ({ key: label, label, who: { icon: 'ai' as const, name: 'Claude' }, state, detail: 'one line' })
+    const card = (label: string, state: CardState) => ({ key: label, label, who: { icon: 'claude' as const, name: 'Claude' }, state, detail: 'one line' })
     return { slots: [{ key: 'build', cards: states.map((state, i) => card(`Card ${i}`, state)) }, { key: 'ship', cards: [card('Ship', 'wait')] }] }
   }
   /** Seven cards with card `now` running. An unknown one never goes on a stack. */

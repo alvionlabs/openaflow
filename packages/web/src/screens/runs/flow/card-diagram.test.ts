@@ -9,7 +9,7 @@ import type { Slide } from './canvas/FlowCanvas.tsx'
 import { CardDiagram } from './CardDiagram.tsx'
 import { stackId, type Press } from './card-view.ts'
 
-const card = (key: string, state: FlowCard['state'], over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'ai', name: 'Claude' }, state, detail: `${key} detail`, ...over })
+const card = (key: string, state: FlowCard['state'], over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: `${key} detail`, ...over })
 const log = (agent: string) => ({ log: { agent } })
 const done = (n: number) => Array.from({ length: n }, (_, i) => card(`Done ${i + 1}`, 'done', { ...log(`d${i + 1}`), endedAt: i + 1 }))
 /** Draft, then Build with `build`, then Check and Ship. */

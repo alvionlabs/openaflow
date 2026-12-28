@@ -40,8 +40,8 @@ import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
 import { settleCards, type CardFlow, type CardLog, type CardState, type FlowCard, type FlowSlot, type Who } from './steps.ts'
 
-const CLAUDE: Who = { icon: 'ai', name: 'Claude' }
-const WITH_YOU: Who = { icon: 'ai', name: 'Claude, with you' }
+const CLAUDE: Who = { icon: 'claude', name: 'Claude' }
+const WITH_YOU: Who = { icon: 'claude', name: 'Claude, with you' }
 const YOU: Who = { icon: 'person', name: 'you' }
 
 const NOT_STARTED = 'not started'
