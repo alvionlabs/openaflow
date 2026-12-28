@@ -173,10 +173,13 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
   // A log or a list takes the same place. What opens last shows there.
   const side = useSidePanel(runKey, flow)
+  // Each ask for the terminal's focus. One that comes before the page draws that the last was taken changes nothing else.
+  const [asks, setAsks] = useState(0)
   const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || cardFor(flow, marker) ? 'beside' : 'tab', card?: string) => {
     if (at === 'beside') side.close()
     show(marker, at === 'beside', card)
     askTerminal(at)
+    setAsks((n) => n + 1)
   }
   const openCard = side.shown?.opened ?? (split === undefined ? undefined : cardOf(flow, split, pressed)?.key)
   const pressTab = (t: Tab) => {
@@ -266,6 +269,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         bridge={bridge}
         onDismissed={dismissedOn(runKey)}
         focus={focusTerminal}
+        asks={asks}
         onFocusDone={focusDone}
         {...at}
       />
