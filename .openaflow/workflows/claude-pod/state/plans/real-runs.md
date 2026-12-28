@@ -20,7 +20,8 @@ Today the app works out each run from pod's files, port claims, and open termina
 - A step that needs you, with its terminal beside the flow
 - Agent cards in the run flow: a card for each agent, a stack for the finished ones, and a side panel with an agent's live log
 - Signs of their own for a skipped step and for a step with an unknown result
-- The finished state, the Archive page, and **Archive** by hand
+- The finished state, the Archive page, and **Archive** by hand, with a short message that links to the Archive
+- **Restore** for a run that the user archived by hand
 - The Archive link in the sidebar, with the number of runs that finished since the last visit
 - The end of a finished run's session, and the new quit box
 
@@ -128,7 +129,7 @@ The last terminal screen stays in its own file, as today. A session can belong t
 | saved-runs | Prove SQLite, then save each run. Its page and name show at once, and the sidebar lists saved runs | done | — |
 | run-steps | General steps and the pod translator. One step is always live, and a step that needs you opens its terminal beside the flow. A skipped step and an unknown result each have their own sign | done | saved-runs |
 | agent-cards | The run flow shows agents, not sprints and waves: Researcher, Plan, Engineer, Reviewer, and Merge. Finished engineers go on a stack. An arrow back shows a review that sends work back. A click on an agent opens its live log beside the flow | done | run-steps |
-| run-end | Finished, Archive, the Archive link with its count, the end of the session, and the quit box. Remove the old end rules | planned | agent-cards |
+| run-end | Finished, Archive, the Archive link with its count, the end of the session, and the quit box. Remove the old end rules | done | agent-cards |
 
 Status: `planned` / `active` / `done`. `Depends on` is the only dependency between sprints.
 
@@ -189,6 +190,8 @@ The human approved [agent-cards-choices.html](../design-drafts/agent-cards-choic
 - **Work with no PR** (Map, Research, Idea, or a plan that builds nothing) ends when the user archives it. The app never guesses that it is done.
 - **Session end:** when the run moves to the Archive, so the user can still answer pod's last question. Not chosen: at once.
 - **Archive by hand** replaces **Dismiss** and **Forget this run**. It asks first when Claude works, and it deletes nothing. This replaces [the 2026-11-13 Forget decision](../decisions.md#2026-11-13--forget-on-a-run-whose-pr-waits-on-your-merge-agent-default--override-anytime).
+- **Message after Archive by hand** ([decision](../decisions.md#2026-12-28--a-run-that-you-archived-by-hand-can-come-back-human)): a short message says that the run moved to the Archive, with a link to it.
+- **Restore** ([decision](../decisions.md#2026-12-28--a-run-that-you-archived-by-hand-can-come-back-human)): the Archive page of a run that the user archived by hand has a **Restore** button. The run comes back to the sidebar with the same name and sessions. When its session has ended, it comes back stopped, with **Resume**. A finished run has no **Restore**.
 - **After PR #304:** this plan replaces its end rules (branch gone, `continue` ended, 7 days) and its Forget refusal. It keeps the press that is sent at once, and the way it reads a task's name.
 - **The rule of 2026-11-05** goes too: a merged run no longer disappears when its port claim is freed.
 - **General steps** reach the run flow, the progress strip, the sidebar, the Archive, and the quit box. The second, tiny flow exists only in the tests.
@@ -205,6 +208,8 @@ The human approved [agent-cards-choices.html](../design-drafts/agent-cards-choic
 - Between agents, the next step is live and says that Claude prepares it. (default)
 - When a run finishes while its page isn't open, it goes to the Archive at once. (default)
 - A run that the user archives by hand doesn't raise the count. (default)
+- **Restore** is refused, with the reason, when a newer run of the same plan or task is in the sidebar. (default)
+- A restored run has Auto-continue off. (default)
 
 ## Known risks
 - **SQLite is not proved** on Windows, in the packaged app, or with each Node version that `engines` allows: the first slice of `saved-runs` proves it. If it fails, stop and ask the human.
@@ -232,9 +237,10 @@ The human approved [agent-cards-choices.html](../design-drafts/agent-cards-choic
 - A name from the user is never replaced.
 - A name from the user's text shows in a quieter color until Claude's title or a rename replaces it.
 - A run that finishes while the user is away raises the count on the Archive link. Opening the Archive clears it, also after a restart.
+- After **Archive** by hand, a message links to the run in the Archive. **Restore** there brings it back with its name and sessions, also after an app restart. When its session has ended, **Resume** goes on with the same conversation. A finished run has no **Restore**.
 - Quit lists each working or waiting run by name, and asks nothing when all are done. When a state is unknown, it asks.
 - The tiny test flow (one agent, one PR, no plan) runs from start to Archive, and the general step code has no pod word.
 
 _The human started `run-end` on 2026-12-28._
 
-<!-- autopilot-run: started=2026-12-28T02:23:37-08:00 sprints=0 waves=0 -->
+<!-- autopilot-run: started=2026-12-28T12:08:30-08:00 sprints=1 waves=4 -->

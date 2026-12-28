@@ -1167,3 +1167,11 @@ Decision:
 - **Its color (agent default):** the gray of the text beside it.
 Options not chosen: 50% for the flow (a terminal then gets only about 70 columns); Claude's brand orange (orange means "needs you" on this page).
 Consequences: another AI (#298) brings its own logo.
+
+## 2026-12-28 — A run that you archived by hand can come back (human)
+Context: **Archive** by hand takes a run out of the sidebar with one press. The sprint had no way back.
+Decision:
+- **Message:** after **Archive** by hand, a short message says that the run moved to the Archive, with a link to it.
+- **Restore:** the Archive page of a run that the user archived by hand has a **Restore** button. The run comes back to the sidebar with the same name and sessions. When its session has ended, it comes back stopped, with **Resume**.
+- **A finished run** has no **Restore**.
+Consequences: the rule "an ended run is never reopened" has this one exception, and only the user starts it.
