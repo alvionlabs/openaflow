@@ -191,9 +191,17 @@ function withoutPrs(repo: BoardRepo, ref: string, prs: readonly PrStatus[]): Boa
 const isBuilder = (a: AgentRun) => isType(a, 'engineer') || isType(a, 'sprint-planner')
 
 /**
+ * A plan whose sprints are all done, where only agents that close it out started since the merge. Its new session is there
+ * to clean up. An archived plan can hold no sprint; an active one with none is still being planned.
+ */
+const isOnlyClosedOut = (plan: PlanModel, since: readonly AgentRun[]) =>
+  isFinishedPlan(plan) && plan.sprints.every((s) => s.status === 'done') && since.every((a) => isType(a, 'reviewer') || isType(a, 'reporter'))
+
+/**
  * The work of the run began after the PR merged, so the PR is that of an older run with the same name. A builder that
  * started since says so. Else each start that is known must be later: the run's record can be newer than the run, and so can
- * a session that only came to clean up. An agent with no time leaves it open, and the PR then counts.
+ * a session that only came to clean up. An agent with no time leaves it open, and the PR then counts. So does the PR of a
+ * plan that is only closed out: the app has nothing from before the merge when the plan was built elsewhere, or long ago.
  */
 function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus): boolean {
   if (state !== 'merged' || mergedAt === undefined) return false
@@ -204,7 +212,9 @@ function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus
     ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
     ...(repo.saved ?? []).filter((r) => r.ref === ref).map((r) => r.startedAt),
   ]
-  return starts.length > 0 && starts.every((at) => at > mergedAt)
+  if (starts.length === 0 || !starts.every((at) => at > mergedAt)) return false
+  const plan = planOf(repo, ref)
+  return plan === undefined || !isOnlyClosedOut(plan, agents)
 }
 
 /** A run that finished keeps its PR: its session can go on with the name. */

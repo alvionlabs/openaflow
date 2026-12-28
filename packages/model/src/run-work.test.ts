@@ -20,10 +20,10 @@ const line = (type: string, name: string, body: string, answer?: string) =>
 const COMPLETE = line('PENDING', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass, 0 open entries')
 
 type Docs = { status?: string; sprint?: string; queue?: string[]; decisions?: string }
-/** Plan alpha, archived with its one sprint done. */
+/** Plan alpha, archived with its one sprint done. `sprint: ''`: no sprint yet. */
 const files = ({ status = 'archived', sprint = 'done', queue = [], decisions }: Docs = {}): RepoFiles => ({
   'pod-docs/README.md': '# pod docs\n\npod docs: 2\n',
-  'pod-docs/plans/alpha.md': ['# Plan: Alpha', '', `_Generated: 2026-12-01 · Status: ${status}_`, '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | g | ${sprint} | — |`, ''].join('\n'),
+  'pod-docs/plans/alpha.md': ['# Plan: Alpha', '', `_Generated: 2026-12-01 · Status: ${status}_`, '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', ...(sprint === '' ? [] : [`| one | g | ${sprint} | — |`]), ''].join('\n'),
   'pod-docs/handoff-queue.md': queue.join('\n'),
   ...(decisions === undefined ? {} : { 'pod-docs/decisions.md': decisions }),
 })
@@ -108,8 +108,8 @@ describe('finished', () => {
     const session = (startedAt: number, named: number) => app({ startedAt, continuedAt: NOW - 5 * MIN, ...(ref === TASK ? {} : { plans: [{ slug: ref, at: named }] }) })
     const build = (from: number) => agent('new', 'engineer', ref, from, 6, { slice: ref === TASK ? undefined : 'A1' })
     const old = pr(n, 'merged', ref, { mergedAt: merge })
-    const look = (began: number, agents: AgentRun[], more: Partial<BoardRepo> = {}) => {
-      const r = of({ agents, prs: [old], branches: [ref], hosted: [session(began, NOW - 20 * MIN)], saved: [saved({ ref, startedAt: began })], ...more })
+    const look = (began: number, agents: AgentRun[], more: Partial<BoardRepo> = {}, docs?: Docs) => {
+      const r = of({ agents, prs: [old], branches: [ref], hosted: [session(began, NOW - 20 * MIN)], saved: [saved({ ref, startedAt: began })], ...more }, docs)
       return [podWork.isFinished(r, ref, NOW), podWork.withoutOldPrs(r).prs.length]
     }
     const TODAY = NOW - 30 * MIN
@@ -120,6 +120,18 @@ describe('finished', () => {
     const before = agent('old', 'engineer', ref, 3 * 24 * 60, 3 * 24 * 60 - 5)
     expect(look(TODAY, [before, build(10)])).toEqual([false, 0])
     expect(look(merge - DAY, [build(10)])).toEqual([false, 0])
+
+    // Nothing here is from before the merge. A plan with each sprint done has no new work: a new session only closes it out.
+    const closed = ref === TASK ? [false, 0] : [true, 1]
+    for (const branches of [[ref], []]) {
+      expect(look(TODAY, [], { branches })).toEqual(closed)
+      expect(look(TODAY, [agent('rep', 'reporter', ref, 10, 6)], { branches })).toEqual(closed)
+      // Research since the merge plans something new, and so does a sprint that isn't done, or a plan with none yet.
+      expect(look(TODAY, [agent('res', 'researcher', ref, 10, 6)], { branches })).toEqual([false, 0])
+      for (const docs of [{ status: 'active', sprint: 'planned' }, { sprint: 'planned' }, { status: 'active', sprint: '' }]) {
+        expect(look(TODAY, [], { branches }, docs), JSON.stringify(docs)).toEqual([false, 0])
+      }
+    }
 
     // The run was there before the merge, and only its record or its session is newer. In doubt, it finishes.
     expect(look(TODAY, [before])).toEqual([true, 1])
