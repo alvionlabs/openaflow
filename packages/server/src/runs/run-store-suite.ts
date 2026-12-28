@@ -98,6 +98,26 @@ export function runStoreSuite(place: () => Promise<(o: { writable: boolean }) =>
     })
   })
 
+  test('a change that follows from what was listed is refused once another server changed the runs', async () => {
+    const [one, two] = [await open({ writable: true }), await open({ writable: true })]
+    const add = (id: string, at: number) => [{ do: 'add' as const, run: run(id, at, { sessions: ['s1'] }) }]
+    const seen = [await one.list(), await two.list()]
+    expect(await one.apply(add(A, 1_000), seen[0])).toBe(true)
+    expect(await two.apply([...add(B, 2_000), { do: 'mark-imported' }], seen[1])).toBe(false)
+    expect([await two.list(), await two.imported(), two.status()]).toEqual([[run(A, 1_000, { sessions: ['s1'] })], false, { state: 'ok' }])
+
+    // Each kind of change counts, also one that adds no run. Read again, it goes through.
+    for (const change of [{ do: 'link', id: A, session: 's2' }, { do: 'archive', id: A, at: 5, by: 'user' }] as const) {
+      const before = await two.list()
+      expect(await one.apply([change])).toBe(true)
+      expect(await two.apply(add(B, 2_000), before), change.do).toBe(false)
+    }
+    expect(await two.apply(add(B, 2_000), await two.list())).toBe(true)
+    expect((await one.list()).map((r) => r.id)).toEqual([A, B])
+    await one.close()
+    await two.close()
+  })
+
   test('the end of a run', async () => {
     const flow = { slots: [], edges: [] } as unknown as CardFlow
     const record = (name: string) => ({ name, about: 'Task', left: ['the local branch task-x'], pr: { number: 7 } })

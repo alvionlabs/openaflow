@@ -4,6 +4,7 @@
 import { chmodSync, closeSync, existsSync, openSync, renameSync, truncateSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+import { isDeepStrictEqual } from 'node:util'
 import type { CardFlow, RunRecord } from '@openaflow/model'
 import type { RunChange, RunStore, RunStoreOptions, RunStoreStatus, StoredRecord, StoredRun } from '../run-store.ts'
 import { ENDS, MIGRATIONS } from './sqlite-schema.ts'
@@ -460,16 +461,21 @@ export async function openSqliteRunStore(o: RunStoreOptions): Promise<RunStore> 
     async imported() {
       return read(readImported, false)
     },
-    async apply(changes) {
+    async apply(changes, seen) {
       if (!o.writable) throw new Error('this run store is read-only')
-      use(() => {
+      const isApplied = use(() => {
         const db = theWriter()
-        transaction(db, 'IMMEDIATE', () => {
+        // `IMMEDIATE` has the lock from its start, so no other server writes between this read and the changes.
+        return transaction(db, 'IMMEDIATE', () => {
+          if (seen && !isDeepStrictEqual(readRuns(db), seen)) return false
           for (const c of changes) applyChange(db, c)
+          return true
         })
       })
+      if (!isApplied) return false
       if (changes.some(dropsName)) untidy = true
       tidy()
+      return true
     },
     status: () => (failed ? { state: 'unavailable' } : (replaced ?? { state: 'ok' })),
     async close() {

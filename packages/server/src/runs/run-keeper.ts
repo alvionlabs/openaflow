@@ -96,6 +96,8 @@ export type RunKeeperDeps = {
 }
 
 export const NAME_MAX = 120
+/** How often a change is made anew because another server on the same config folder saved one first. */
+const TRIES = 10
 
 /** The first line of `text`, cut at a word to `NAME_MAX` characters with `…`. `undefined`: no text. */
 export function shortName(text: string): string | undefined {
@@ -144,6 +146,9 @@ function leftOver(runs: readonly StoredRun[]): Map<string, number> {
 const canRestore = (run: StoredRun, records: ReadonlySet<string>) =>
   run.archivedBy === 'user' && run.finishedAt === undefined && (run.ref !== undefined || run.sessions.some((m) => records.has(m)))
 
+/** An answer that changes nothing. */
+const no = <T extends string>(answer: T) => ({ answer, changes: [] })
+
 export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   const { store, work } = deps
   const newId = deps.newId ?? randomUUID
@@ -174,6 +179,19 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     })
     last = done.catch(() => {})
     return done
+  }
+
+  /**
+   * Saves the changes that follow from the saved runs, and answers what `plan` does. When another server saved something
+   * since they were read, `plan` runs again on the runs of now, so two servers never save one run twice.
+   */
+  async function change<T>(plan: (runs: StoredRun[]) => Promise<{ answer: T; changes: RunChange[] }>): Promise<T> {
+    for (let i = 0; i < TRIES; i++) {
+      const runs = await store.list()
+      const { answer, changes } = await plan(runs)
+      if (changes.length === 0 || (await store.apply(changes, runs))) return answer
+    }
+    throw new Error('another server changes the runs all the time')
   }
 
   /** Asks for a change that nobody waits for. The store itself logs why it fails. */
@@ -369,7 +387,16 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     })
   }
 
-  async function update(repos: readonly BoardRepo[], runs: StoredRun[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<StoredRun[]> {
+  /** The saved runs, once each is up to date. */
+  async function update(repos: readonly BoardRepo[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<StoredRun[]> {
+    const same = await change(async (runs) => {
+      const changes = await changesOfAll(repos, runs, records, now, isWhole)
+      return { answer: changes.length === 0 ? runs : undefined, changes }
+    })
+    return same ?? store.list()
+  }
+
+  async function changesOfAll(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number, isWhole: boolean): Promise<RunChange[]> {
     const isSettled = await settled()
     const isFirstStart = !isSettled && isWhole
     const changes: RunChange[] = []
@@ -382,10 +409,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     }
     deps.titles.retain(files)
     if (isFirstStart) changes.push(...dismissed(repos, runs, records, now), { do: 'mark-imported' })
-    if (changes.length === 0) return runs
-    await store.apply(changes)
-    isImported ||= isFirstStart
-    return store.list()
+    return changes
   }
 
   /** The repo's name on the Board, or its folder's. */
@@ -474,8 +498,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       inTurn(async () => {
         const records = o.records ?? repos.flatMap((r) => r.hosted ?? [])
         const markers = markersOf(records)
-        const saved = await store.list()
-        const runs = deps.writable ? await update(repos, saved, markers, now, o.isWhole !== false) : saved
+        const runs = deps.writable ? await update(repos, markers, now, o.isWhole !== false) : await store.list()
         const isSettled = await settled()
         const hidden = hiddenOf(runs, records)
         for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
@@ -498,31 +521,32 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         return { run, alone: run.sessions.filter((m) => !others.has(m)) }
       }),
     archive: (repo, id, by, now) =>
-      inTurn(async () => {
-        const run = (await store.list()).find((r) => has(r, id))
-        if (!run) return 'not a run'
-        if (!isLive(run)) return 'repeat'
-        if (!isIn(repo, run)) return 'not a run'
-        if (by === 'finish' && run.finishedAt === undefined) return 'not finished'
-        if (run.ref !== undefined && !(await turnOff(repo, run.ref))) throw new Error('auto-continue could not be turned off')
-        // What a finished run was is saved since it finished.
-        await store.apply([{ do: 'archive', id: run.id, at: now, by, ...(run.finishedAt === undefined ? { record: recordOf(repo, run, now) } : {}) }])
-        return 'archived'
-      }),
+      inTurn(() =>
+        change(async (runs) => {
+          const run = runs.find((r) => has(r, id))
+          if (!run) return no('not a run')
+          if (!isLive(run)) return no('repeat')
+          if (!isIn(repo, run)) return no('not a run')
+          if (by === 'finish' && run.finishedAt === undefined) return no('not finished')
+          if (run.ref !== undefined && !(await turnOff(repo, run.ref))) throw new Error('auto-continue could not be turned off')
+          // What a finished run was is saved since it finished.
+          return { answer: 'archived', changes: [{ do: 'archive', id: run.id, at: now, by, ...(run.finishedAt === undefined ? { record: recordOf(repo, run, now) } : {}) }] }
+        }),
+      ),
     restore: (id, records, repos = []) =>
-      inTurn(async () => {
-        const runs = await store.list()
-        const run = runs.find((r) => has(r, id))
-        if (!run) return 'not a run'
-        if (isLive(run)) return 'repeat'
-        if (run.finishedAt !== undefined) return 'finished'
-        // The run's own spelling of the path can differ from the newer one's. Off the Board, the system's usual rule counts.
-        const repo = repos.find((r) => isIn(r, run)) ?? { path: run.repoPath, caseless: deps.platform === 'win32' || deps.platform === 'darwin' }
-        if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn(repo, r))) return 'newer run'
-        if (!canRestore(run, markersOf(records))) return 'nothing to restore'
-        await store.apply([{ do: 'restore', id: run.id }])
-        return 'restored'
-      }),
+      inTurn(() =>
+        change(async (runs) => {
+          const run = runs.find((r) => has(r, id))
+          if (!run) return no('not a run')
+          if (isLive(run)) return no('repeat')
+          if (run.finishedAt !== undefined) return no('finished')
+          // The run's own spelling of the path can differ from the newer one's. Off the Board, the system's usual rule counts.
+          const repo = repos.find((r) => isIn(r, run)) ?? { path: run.repoPath, caseless: deps.platform === 'win32' || deps.platform === 'darwin' }
+          if (run.ref !== undefined && runs.some((r) => isLive(r) && r.ref === run.ref && isIn(repo, r))) return no('newer run')
+          if (!canRestore(run, markersOf(records))) return no('nothing to restore')
+          return { answer: 'restored', changes: [{ do: 'restore', id: run.id }] }
+        }),
+      ),
     seen: (ids) =>
       inTurn(async () => {
         const fresh = (await store.list()).filter((r) => !isLive(r) && r.archivedBy === 'finish' && !r.seen && ids.some((id) => has(r, id)))

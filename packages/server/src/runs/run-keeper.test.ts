@@ -38,11 +38,11 @@ const open = async (writable = true, work: RunWork = podWork) => {
       await wait()
       return runs
     },
-    apply: async (changes) => {
+    apply: async (changes, seen) => {
       await wait()
       if (broken) throw new Error('disk full')
       writes++
-      await real.apply(changes)
+      return real.apply(changes, seen)
     },
   }
   const autoOff = async (r: { path: string }, ref: string) => {
@@ -206,6 +206,27 @@ test('changes that come while a Board is made', async () => {
   expect(lost).not.toHaveProperty('saved')
   broken = false
   expect((await board(repo([hosted(4, { alpha: 10, beta: 20 })])))!.map((r) => r.sessions)).toEqual([[marker(4)], [marker(4)], [marker(30)]])
+})
+
+test('two servers on one config folder save each run once', async () => {
+  const other = await open()
+  const seen = () => repo([hosted(1, { alpha: 10 }), hosted(2)], [engineer(1, 'task-quick', 70)])
+  // The first start, when each of them has everything to save.
+  await Promise.all([board(seen()), board(seen(), other.keeper)])
+  const refs = async () => (await store.list()).map((r) => [r.ref, r.sessions]).sort()
+  const once = [[undefined, [marker(2)]], ['alpha', [marker(1)]], ['task-quick', [marker(1)]]].sort()
+  expect(await refs()).toEqual(once)
+  // And later, with new work.
+  const more = () => repo([hosted(1, { alpha: 10 }), hosted(2, { beta: 80 })], [engineer(1, 'task-quick', 70), engineer(2, 'task-next', 90)])
+  const runs = await Promise.all([board(more()), board(more(), other.keeper)])
+  expect(runs[0]).toEqual(runs[1])
+  expect(runs[0]!.map((r) => r.ref).sort()).toEqual(['alpha', 'beta', 'task-next', 'task-quick'])
+
+  // Both take a run back at once, after both archived it.
+  const id = runs[0]!.find((r) => r.ref === 'beta')!.id
+  expect((await Promise.all([keeper, other.keeper].map((k) => k.archive(more(), id, 'user', NOW)))).sort()).toEqual(['archived', 'repeat'])
+  expect((await Promise.all([keeper, other.keeper].map((k) => k.restore(id, [])))).sort()).toEqual(['repeat', 'restored'])
+  await other.keeper.close()
 })
 
 describe('the name of a run', () => {
