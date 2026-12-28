@@ -105,7 +105,8 @@ export type StopReason = 'terminals restarted' | 'app closed'
  */
 export type SessionTurn =
   | { state: 'working'; at: number }
-  | { state: 'asks'; at: number; kind?: AskKind }
+  /** `agents`: the ids of the subagents with an open question, oldest first. The main Claude is not in it. Missing: none. */
+  | { state: 'asks'; at: number; kind?: AskKind; agents?: string[] }
   | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
 
 /** What Claude asks for: a permission, an answer to its question, or a go for its plan. Missing: the hook line didn't say. */

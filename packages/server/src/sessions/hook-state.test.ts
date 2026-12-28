@@ -236,7 +236,7 @@ describe('the turn', () => {
       // What starts a new state does: a prompt, a question, another end, and a tool line, also of a subagent that still works.
       expect(turn(end, late[0]!, ev(4000, 'UserPromptSubmit'))).toEqual({ state: 'working', at: 4000 })
       expect(turn(end, tool(4000, 'Read', { agent_id: 'x' }))).toEqual({ state: 'working', at: 4000 })
-      expect(turn(end, ev(4000, 'PermissionRequest', { agent_id: 'x' }))).toEqual({ state: 'asks', at: 4000 })
+      expect(turn(end, ev(4000, 'PermissionRequest', { agent_id: 'x' }))).toEqual({ state: 'asks', at: 4000, agents: ['x'] })
       const [other, next] = why === 'error' ? (['interrupted', 'Interrupt'] as const) : (['error', 'StopFailure'] as const)
       expect(turn(end, ev(4000, next))).toEqual({ state: 'ended', why: other, at: 4000 })
     }
@@ -269,8 +269,8 @@ describe('the turn', () => {
     }
     // A subagent's question: the main agent's next tool, or its stop with that agent left, keeps it open.
     const sub = ev(2000, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
-    expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission' })
-    expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000, kind: 'permission' })
+    expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission', agents: ['x'] })
+    expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000, kind: 'permission', agents: ['x'] })
     // A cut line says which agent it is from.
     expect(turn(sub, JSON.stringify({ v: 1, at: 3000, cut: true, event: 'PreToolUse', session: 'A', agent: 'x', tool: 'Write' }))).toEqual({ state: 'working', at: 3000 })
     expect(turn(sub, ev(3000, 'SubagentStop', { agent_id: 'x' }))).toEqual({ state: 'working', at: 3000 })
@@ -288,12 +288,39 @@ describe('the turn', () => {
     const main = tool(2000, 'AskUserQuestion')
     const sub = ev(2500, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
     expect(turn(main, sub)).toMatchObject({ state: 'asks', kind: 'question' })
-    expect(turn(main, sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission' })
+    expect(turn(main, sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission', agents: ['x'] })
     expect(turn(main, sub, tool(3000, 'Read', { agent_id: 'x' }))).toEqual({ state: 'asks', at: 3000, kind: 'question' })
     // A cut line names its tool. With none it can be a question as well as a permission, so it has no kind.
     const cut = (more: P) => JSON.stringify({ v: 1, at: 2000, cut: true, event: 'PermissionRequest', session: 'A', ...more })
     expect(turn(cut({ tool: 'Write' }))).toEqual({ state: 'asks', at: 2000, kind: 'permission' })
     expect(turn(cut({ tool: 'ExitPlanMode' }))).toEqual({ state: 'asks', at: 2000, kind: 'plan' })
     expect(turn(cut({}))).toEqual({ state: 'asks', at: 2000 })
+  })
+
+  test('which agent asks', () => {
+    const request = (at: number, agent?: string) => ev(at, 'PermissionRequest', { tool_name: 'Bash', ...(agent === undefined ? {} : { agent_id: agent }) })
+    const agents = (...rows: string[]) => {
+      const t = turn(...rows)
+      return t?.state === 'asks' ? t.agents : t?.state
+    }
+    // The main Claude's own question names nobody: the field is missing.
+    expect(turn(request(2000))).not.toHaveProperty('agents')
+    expect(agents(request(2000, 'a1'))).toEqual(['a1'])
+    // Two agents, oldest first. The main Claude is not in the list.
+    const two = [request(2000, 'b-2'), request(2100), request(2200, 'a_1')]
+    expect(agents(...two)).toEqual(['b-2', 'a_1'])
+    // Each one leaves with its question: at its own next line, at its end, or at the end of the turn.
+    expect(agents(...two, tool(3000, 'Read', { agent_id: 'b-2' }))).toEqual(['a_1'])
+    expect(agents(...two, ev(3000, 'SubagentStop', { agent_id: 'a_1' }))).toEqual(['b-2'])
+    expect(agents(...two, tool(3000, 'Read', { agent_id: 'b-2' }), tool(3100, 'Read', { agent_id: 'a_1' }))).toEqual(undefined)
+    expect(agents(...two, ev(3000, 'Interrupt'))).toBe('ended')
+    // A cut line says which agent asks too.
+    const cut = JSON.stringify({ v: 1, at: 2000, cut: true, event: 'PermissionRequest', session: 'A', agent: 'c3', tool: 'Write' })
+    expect(agents(cut)).toEqual(['c3'])
+    // Only an id of the known form is passed on. The turn still asks.
+    for (const bad of ['../x', 'a b', 'x'.repeat(65)]) {
+      expect(turn(request(2000, bad))).toEqual({ state: 'asks', at: 2000, kind: 'permission' })
+      expect(agents(request(2000, bad), request(2100, 'x'.repeat(64)))).toEqual(['x'.repeat(64)])
+    }
   })
 })
