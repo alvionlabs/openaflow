@@ -53,6 +53,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Engineer view | Details and live timeline of one engineer | `EngineerView` |
 | File viewer | Shows one file in the whole window | `ViewerScreen` |
 | Inline panel | A panel that opens in the page, not in a dialog | `InlinePanel`, `InlinePanelActions` |
+| Stack layers | The empty edges behind a card that stands for several. The urgent banner steps them 8 px, the run flow 6 px | `StackLayers` |
 | Dialog | A box over the page | `AppDialog` |
 | Confirm dialog | A yes-or-no dialog | `ConfirmDialog` |
 | Alert message | An error that is not about one field | `AlertMessage` |
@@ -158,7 +159,7 @@ Every screen is Tailwind classes in its markup. No screen has a CSS file of its 
 ### Classes
 
 - Write the layout as classes on the element. Take a stock size first. A value of your own, such as `max-w-[72ch]`, needs a reason. 13 px text is `text-[0.8125rem]`, because Tailwind has no stock 13 px size.
-- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `InlinePanel`, and `AlertMessage`.
+- When a pattern repeats, make it a component in `packages/web/src/components`, or a `cva` variant set. First look for a part that exists: `Card`, `Status`, `Tag`, `Eyebrow`, `DotLine`, `FieldError`, `Facts`, `InlinePanel`, `StackLayers`, and `AlertMessage`.
 - Never use `@apply`. It hides the styles in a CSS file again.
 - Write each class name whole, in a `.tsx` file. Tailwind reads the source as text, so it can't see a name built from parts, such as `bg-${state}`. Map each state to a whole class string.
 - Name a constant that holds classes `*Class`. The lint finds it by that name.
