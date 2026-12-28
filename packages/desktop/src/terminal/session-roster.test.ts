@@ -137,6 +137,94 @@ describe('end all', () => {
   })
 })
 
+describe('end one session', () => {
+  const live = (o?: Parameters<typeof setup>[0]) => {
+    const s = setup(o)
+    s.roster.starting(A, STOP(A))
+    s.roster.started(A, 1000)
+    s.roster.started(B, 2000)
+    return s
+  }
+
+  test('saves the screen, ends the tree once with its own stop, and leaves the rest', async () => {
+    const { roster, calls, finish } = live()
+    const done = vi.fn()
+    const one = roster.end(A).then(done)
+    const two = roster.end(A).then(done)
+    await vi.advanceTimersByTimeAsync(0)
+    // One more while the ender runs, after the program itself went.
+    roster.ended(A)
+    const three = roster.end(A).then(done)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.filter((c) => c !== 'flush')).toEqual(['end a 1000 stop'])
+    expect(calls[0]).toBe('flush')
+    expect(done).not.toHaveBeenCalled()
+    // Something of it still runs, so a quit has to wait.
+    expect(roster.live().map((s) => [s.id, s.state])).toEqual([[A, 'ended'], [B, 'live']])
+    finish()
+    await Promise.all([one, two, three])
+    expect(roster.live().map((s) => s.id)).toEqual([B])
+    for (const id of [A, C]) await expect(roster.end(id)).rejects.toThrow('no session')
+    expect(calls.filter((c) => c !== 'flush')).toEqual(['end a 1000 stop'])
+  })
+
+  test('a quit waits for it, also when it comes before the end began', async () => {
+    for (const early of [true, false]) {
+      let flushed = () => {}
+      const { roster, calls, finish } = live(early ? { flush: () => new Promise<void>((r) => (flushed = r)) } : {})
+      const mayEnd = vi.fn(async () => {})
+      const settled = { one: false, all: false }
+      const one = roster.end(A, mayEnd).then(() => (settled.one = true))
+      await vi.advanceTimersByTimeAsync(0)
+      const all = roster.endAll().then(() => (settled.all = true))
+      if (early) await vi.advanceTimersByTimeAsync(FLUSH_LIMIT_MS)
+      flushed()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls.filter((c) => c !== 'flush')).toEqual(['end a 1000 stop', 'end b 2000 -'])
+      expect(settled).toEqual({ one: false, all: false })
+      finish()
+      await Promise.all([one, all])
+      expect(roster.live()).toEqual([])
+    }
+  })
+
+  test('asks last, after the screens: a refusal ends nothing, and one that needs no answer still goes on', async () => {
+    const { roster, calls, finish } = live()
+    const mayEnd = vi.fn(async () => {
+      calls.push('may')
+      throw new Error('typed')
+    })
+    await expect(roster.end(A, mayEnd)).rejects.toThrow('typed')
+    expect(calls).toEqual(['flush', 'may'])
+    expect(roster.live().map((s) => [s.id, s.state])).toEqual([[A, 'live'], [B, 'live']])
+
+    const refused = roster.end(A, mayEnd).catch((err: Error) => err.message)
+    const forced = roster.end(A)
+    await vi.advanceTimersByTimeAsync(0)
+    finish()
+    await forced
+    // Either word is true by then; the session ended once.
+    await refused
+    expect(calls.filter((c) => c.startsWith('end'))).toEqual(['end a 1000 stop'])
+  })
+
+  test('one that exits by itself meanwhile has nothing to end; one with no pid yet ends again with it', async () => {
+    const { roster, calls, finish } = live()
+    await expect(roster.end(A, async () => roster.ended(A))).rejects.toThrow('no session')
+    expect(calls).toEqual(['flush'])
+
+    roster.starting(C, STOP(C))
+    const p = roster.end(C)
+    await vi.advanceTimersByTimeAsync(0)
+    roster.started(C, 3000)
+    await vi.advanceTimersByTimeAsync(0)
+    finish()
+    await p
+    expect(calls.slice(2)).toEqual(['end c 0 stop', 'end c 3000 stop'])
+    finish()
+  })
+})
+
 describe('sweeps', () => {
   test('a server sweep skips live and pid-waiting ids and sweeps the rest', async () => {
     const { roster, calls, finish } = setup()

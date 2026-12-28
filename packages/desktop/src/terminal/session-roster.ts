@@ -20,8 +20,17 @@ export type SessionRoster = {
   setLabels(labels: { id: string; label: string }[]): void
   /** Every session of this app life, in start order. */
   sessions(): RosterSession[]
-  /** The sessions a quit asks about: live, or waiting for their pid. */
+  /**
+   * The sessions a quit has to end or wait for: live, waiting for their pid, or, with the state `ended`, one that `end`
+   * is still ending.
+   */
   live(): RosterSession[]
+  /**
+   * Ends one session: flush (2 s at most), then `mayEnd`, then its program and its whole tree. Resolves once they ended.
+   * A `mayEnd` that rejects stops it. An end that already runs, also a quit's, is joined. Rejects with `no session` when
+   * it isn't open. Until then `live` still has it, so a quit waits for it.
+   */
+  end(id: string, mayEnd?: () => Promise<void>): Promise<void>
   /** Flush (2 s at most), then end each live one and sweep each ended one, all at once. Never rejects. */
   endAll(): Promise<void>
   /** The host crashed with these live: sweep each, once. */
@@ -50,6 +59,10 @@ export function createSessionRoster(o: RosterOptions): SessionRoster {
   const taken = new Set<string>()
   /** Ids ended while they waited for their pid: a late `started` ends them again, with the pid. */
   const pidless = new Set<string>()
+  /** By id: its end or sweep under way. */
+  const ends = new Map<string, Promise<void>>()
+  /** Ids that `end` is ending. */
+  const closing = new Set<string>()
   /** Ends and sweeps under way; `endAll` waits for all of them. */
   const inflight = new Set<Promise<void>>()
   let ending: Promise<void> | undefined
@@ -72,7 +85,10 @@ export function createSessionRoster(o: RosterOptions): SessionRoster {
     const e = entries.get(id)
     if (e?.state === 'starting') pidless.add(id)
     if (e) e.state = 'ended'
-    return track(run)
+    const p = track(run)
+    ends.set(id, p)
+    void p.finally(() => ends.delete(id))
+    return p
   }
 
   const flushed = async () => {
@@ -132,7 +148,24 @@ export function createSessionRoster(o: RosterOptions): SessionRoster {
       labels = new Map(list.map((l) => [l.id, l.label]))
     },
     sessions: () => [...entries.values()].map(view),
-    live: () => [...entries.values()].filter((e) => held(e)).map(view),
+    live: () => [...entries.values()].filter((e) => held(e) || closing.has(e.id)).map(view),
+    async end(id, mayEnd) {
+      if (ends.has(id)) return ends.get(id)
+      if (!held(entries.get(id))) throw new Error('no session')
+      await flushed()
+      try {
+        await mayEnd?.()
+      } catch (err) {
+        if (!ends.has(id)) throw err
+      }
+      // Another end took it during the wait.
+      if (ends.has(id)) return ends.get(id)
+      const e = entries.get(id)
+      if (!e || !held(e)) throw new Error('no session')
+      const { pid, stop } = e
+      closing.add(id)
+      await take(id, () => o.ender.end(id, pid, stop)).finally(() => closing.delete(id))
+    },
     endAll() {
       if (ending) return ending
       ending = endAllOnce().finally(() => (ending = undefined))

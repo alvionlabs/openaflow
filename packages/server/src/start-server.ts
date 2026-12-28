@@ -40,6 +40,7 @@ import { openRunStore } from './runs/run-store.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSendRoutes } from './http/routes/send-routes.ts'
 import { createSendPath } from './sessions/send-path.ts'
+import { createQuitStates, createSessionCheck } from './sessions/session-check.ts'
 import { createSessionRoutes } from './http/routes/session-routes.ts'
 import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } from './http/routes/settings-routes.ts'
 import { createSettingsStore } from './settings/settings-store.ts'
@@ -187,7 +188,8 @@ export async function startServer(
   const boardNow = { board: () => watcher.board(), rebuild: () => watcher.rebuild() }
   sessions.onChange(() => void watcher.rebuild())
   // The send route and the automatic check share the one send path. Only a terminal channel can type.
-  const sendPath = terminals ? createSendPath({ ...boardNow, terminals, sessions: sessions.list, hooks: hosted.hooks, idle: createIdleCheck(activity), rested: createRestCheck(activity), now: Date.now, log, store }) : undefined
+  const sessionFacts = { sessions: sessions.list, hooks: hosted.hooks, idle: createIdleCheck(activity), rested: createRestCheck(activity), now: Date.now }
+  const sendPath = terminals ? createSendPath({ ...boardNow, ...sessionFacts, terminals, log, store }) : undefined
   const owner = createOwnerFile({ dir: configDir })
   const auto = createAutoContinue({ ...boardNow, subscribe: (fn) => watcher.subscribe(fn), send: sendPath, owner: owner.check })
 
@@ -306,6 +308,8 @@ export async function startServer(
       void probe()
     }
     await watcher.start()
+    // After the first Board: until then main gets no answer, and asks the user about every session.
+    if (terminals && sendPath) terminals.onQuitAsk(createQuitStates({ ...boardNow, ...sessionFacts, ...createSessionCheck({ ...sessionFacts, terminals, send: sendPath }) }))
     bound = await openWithFallback(want, open)
   } catch (err) {
     await watcher.close().catch(() => {})
