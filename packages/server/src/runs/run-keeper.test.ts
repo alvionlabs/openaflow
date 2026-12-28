@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { buildRepoModel, listRuns, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
+import { buildRepoModel, listRuns, podWork, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
@@ -27,7 +27,7 @@ let stuck: boolean
 const marker = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`
 const session = (n: number) => `${String(n).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
 
-const open = async (writable = true, work?: RunWork) => {
+const open = async (writable = true, work: RunWork = podWork) => {
   const real = await openRunStore({ configDir: dir, writable, log: () => {} })
   // Each call takes a moment, as with a database on another machine.
   const wait = () => new Promise((done) => setImmediate(done))
@@ -49,7 +49,7 @@ const open = async (writable = true, work?: RunWork) => {
     if (stuck) throw new Error('disk full')
     offs.push(`${r.path} ${ref}`)
   }
-  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, ...(work ? { work } : {}) }) }
+  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work }) }
 }
 
 beforeEach(async () => {

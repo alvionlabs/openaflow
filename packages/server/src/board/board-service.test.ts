@@ -565,7 +565,7 @@ describe('board service', () => {
       const store = createSessionStore({ file: join(configDir, 'sessions.json'), writable: true, now: () => NOW, log: () => {} })
       const hosted = { list: store.list, hooks: createHookReader(join(configDir, 'hooks')) }
       const openKeeper = async () =>
-        createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader() })
+        createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader(), work: model.podWork })
       return { store, hosted, openKeeper, rec, a, configDir }
     }
     /** The runs of today's list in the repo, and the session that the repo's page shows. */
@@ -627,7 +627,7 @@ describe('board service', () => {
       const db = new DatabaseSync(join(configDir, 'runs.db'))
       db.exec('DROP TABLE run_ends; DROP TABLE first_start')
       db.close()
-      const reader = createRunKeeper({ store: await openRunStore({ configDir, writable: false, log: () => {} }), writable: false, platform, claudeDir, titles: createTitleReader() })
+      const reader = createRunKeeper({ store: await openRunStore({ configDir, writable: false, log: () => {} }), writable: false, platform, claudeDir, titles: createTitleReader(), work: model.podWork })
       const read = await createBoardService({ ...deps(), hosted, runs: reader }).build()
       expect([shownOn(read.repos[0]!).refs, read.archive]).toEqual([['old-plan', 'sparring-ladder', 'task-past', 'task-quick'], []])
       await reader.close()

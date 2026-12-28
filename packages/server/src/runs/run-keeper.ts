@@ -9,7 +9,6 @@ import {
   buildRepoModel,
   joinedRun,
   listRuns,
-  podWork,
   rowSessions,
   shownSession,
   type ArchivedPage,
@@ -83,8 +82,8 @@ export type RunKeeper = {
 
 export type RunKeeperDeps = {
   store: RunStore
-  /** The way of working: which runs there are, and when one is over. Left out: pod's. */
-  work?: RunWork
+  /** The way of working: which runs there are, and when one is over. */
+  work: RunWork
   /** Whether this server saves runs. One that doesn't only reads them. */
   writable: boolean
   platform: NodeJS.Platform
@@ -146,7 +145,7 @@ const canRestore = (run: StoredRun, records: ReadonlySet<string>) =>
   run.archivedBy === 'user' && run.finishedAt === undefined && (run.ref !== undefined || run.sessions.some((m) => records.has(m)))
 
 export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
-  const { store, work = podWork } = deps
+  const { store, work } = deps
   const newId = deps.newId ?? randomUUID
   /**
    * The marker that took a session's place, or `undefined` for one that never started. A Board can be older than the

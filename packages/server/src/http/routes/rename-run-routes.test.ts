@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Board } from '@openaflow/model'
+import { podWork, type Board } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createBoardService } from '../../board/board-service.ts'
@@ -47,7 +47,7 @@ async function serve(writable: boolean) {
   const platform = process.platform
   const claudeDir = join(root, 'claude')
   const store = await openRunStore({ configDir: join(root, 'cfg'), writable, log: (line) => void lines.push(line) })
-  const runs = createRunKeeper({ store, writable, platform, claudeDir, titles: createTitleReader() })
+  const runs = createRunKeeper({ store, writable, platform, claudeDir, titles: createTitleReader(), work: podWork })
   closers.push(() => runs.close())
   // A session of the version before: the first Board makes its run.
   const record = { marker: '11111111-1111-4111-8111-111111111111', repoPath: join(root, 'repo'), sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', skill: 'plain' as const, startedAt: Date.now(), state: 'live' as const }

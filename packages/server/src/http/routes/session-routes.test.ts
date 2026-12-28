@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectDirName } from '../../sessions/session-paths.ts'
-import { listRuns, type Board, type NewActionEntry } from '@openaflow/model'
+import { listRuns, podWork, type Board, type NewActionEntry } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp } from '../app.ts'
@@ -100,7 +100,7 @@ async function setup(
   const withTerminals = o.terminals !== false
   const runStore = o.runs ? await openRunStore({ configDir: cfg, writable: withTerminals, log: (l) => void lines.push(l) }) : undefined
   if (runStore) runStores.push(runStore)
-  const runs = runStore && createRunKeeper({ store: runStore, writable: withTerminals, platform, claudeDir: join(root, 'claude'), titles: createTitleReader() })
+  const runs = runStore && createRunKeeper({ store: runStore, writable: withTerminals, platform, claudeDir: join(root, 'claude'), titles: createTitleReader(), work: podWork })
   const store = createSessionStore({ file: join(cfg, 'sessions.json'), writable: withTerminals, now: () => NOW, log: () => {}, ...(runs ? { follower: runs } : {}) })
   const channel = withTerminals ? createTerminalChannel({ link, log: () => {}, answerMs: o.answerMs ?? 30_000 }) : undefined
   if (runs && channel) followChannel(store, channel)
