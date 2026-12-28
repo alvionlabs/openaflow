@@ -61,11 +61,12 @@ export function nextSteps(run: RunSummary | undefined, repo: BoardRepo | undefin
 }
 
 /**
- * The marker of the session an item talks about, which Open terminal opens: a waiting, stop, trouble, or running card's, or
- * the one a reply goes to. Undefined for an item that doesn't live in the app's terminal.
+ * The marker of the session an item talks about, which Open terminal opens: a waiting, stop, trouble, or running card's, a
+ * finished run's while Claude asks there, or the one a reply goes to. Undefined for an item that doesn't live in the app's terminal.
  */
 export function terminalOf({ action, step }: NextItem): string | undefined {
   if (action.kind === 'open-terminal') return action.marker
+  if (action.kind === 'finished') return action.terminal
   if (action.kind !== 'reply') return undefined
   return (step?.kind === 'send' ? step.send.marker : step?.marker) ?? action.panel.hosted?.marker
 }

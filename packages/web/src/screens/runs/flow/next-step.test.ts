@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { MORE_DETAIL, MORE_TITLE } from '@openaflow/model'
-import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, terminalOf, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { newSessionHash } from '../../../selection.ts'
@@ -855,6 +855,15 @@ describe('the button that moves the run on', () => {
 })
 
 // Sprint file-viewer §10: a finished plan's card opens its report.
+describe('a finished run', () => {
+  it('opens its terminal only while Claude asks there', () => {
+    const card = (terminal?: string): NextItem => ({ key: 'finished:a', tier: 'nothing', status: 'finished', title: 'Finished', action: { kind: 'finished', repoId: 'r', ...(terminal === undefined ? {} : { terminal }) } })
+    expect([terminalOf(card('m')), terminalOf(card())]).toEqual(['m', undefined])
+    expect(cardButtons(card('m'), true).map((b) => b.kind)).toEqual(['open-terminal'])
+    expect(cardButtons(card(), true)).toEqual([])
+  })
+})
+
 describe('open report', () => {
   const REPORT = `#/chess/${PLAN}/file/reports%2F${PLAN}.html`
   const withReport: Edit = (f) => {

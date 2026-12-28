@@ -1,0 +1,195 @@
+// How the server's run keeper reads a way of working: which runs there are, when one is finished, and what the app keeps of
+// it. The keeper knows only `RunWork`; `podWork` answers for pod, from its plans, agents, PRs, and branches.
+// Pure. The rules are sprint run-end's shared contract §1 to §3 (.openaflow/workflows/claude-pod/state/sprints/run-end.md).
+
+import type { RunPr, RunRecord } from './archive.ts'
+import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
+import { fixPr, fixRunNames, isAppFixRun, oneOffKind, oneOffOf } from './fix-runs.ts'
+import { planComplete } from './formats.ts'
+import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
+import { finalMerged, finalPr, handBackPr, isAppPlan, isFinishedPlan, isHalted, pendingHandBack, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
+import { runAgents } from './replies.ts'
+import { runCards } from './run-cards.ts'
+import type { PlanModel, QueueItem } from './run-model.ts'
+import { runName } from './run-name.ts'
+import { runTurn } from './run-turn.ts'
+import type { RunSummary } from './runs.ts'
+import { turnNow } from './session-turn.ts'
+import { SKILLS } from './skills.ts'
+import { agentState } from './transcript.ts'
+import { canStay } from './unclaimed-runs.ts'
+
+/** A saved run that ended (finished or archived) at `at`. `sessions`: the markers of its sessions. `pr`: the number of its PR. */
+export type EndedRef = { ref: string; at: number; sessions: string[]; pr?: number }
+
+/**
+ * A run that an app session named or worked on. `startedAt`: when its first agent or session began on it, when known.
+ * `touches`: each app session that did, with the time it first did.
+ */
+export type FoundRun = { ref: string; startedAt?: number; touches: { marker: string; at: number }[] }
+
+export type RunWork = {
+  /** The runs that there are now. A run that was cleaned up isn't there any more. */
+  found(repo: BoardRepo, now: number): FoundRun[]
+  /** The run is over: its PR merged, the cleanup turn ended, and nothing of it works or waits. */
+  isFinished(repo: BoardRepo, ref: string, now: number): boolean
+  /** What the app keeps of the run once it ended. No card of it says that something still works. */
+  record(repo: BoardRepo, run: RunSummary, now: number): RunRecord
+  /**
+   * The repo without the agents and the closed PRs of ended runs, so a run that takes an old name again starts clean. Give
+   * it the ended runs' sessions too (`hosted`): they say which later agents are still the old run's.
+   */
+  without(repo: BoardRepo, ended: readonly EndedRef[]): BoardRepo
+}
+
+const planOf = (repo: Pick<BoardRepo, 'model'>, ref: string): PlanModel | undefined => repo.model.plans.find((p) => p.slug === ref)
+const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'
+
+// ---- Which runs there are ----
+
+/** A plan that isn't archived and has a sprint to do, a halt, or a final PR that waits. */
+const hasWorkLeft = (repo: BoardRepo, plan: PlanModel): boolean =>
+  !isFinishedPlan(plan) || (plan.status !== 'archived' && (isHalted(plan) || pendingHandBack(repo, plan) !== undefined))
+
+function found(repo: BoardRepo, now: number): FoundRun[] {
+  if (repo.error !== undefined || !repo.model.docs.supported) return []
+  // The join would ask the runs list, so the transcripts alone say whether an agent runs.
+  const isThere = (ref: string) => canStay(repo, { branch: ref, working: runAgents(repo, ref).some((a) => agentState(a, now) === 'running') })
+  const plans = repo.model.plans.filter((p) => isAppPlan(repo, p) && (hasWorkLeft(repo, p) || isThere(p.slug))).map((p) => p.slug)
+  const oneOffs = fixRunNames(repo).filter((name) => isAppFixRun(repo, name) && isThere(name))
+  return [...plans, ...oneOffs].map((ref) => foundRun(repo, ref, now))
+}
+
+function foundRun(repo: BoardRepo, ref: string, now: number): FoundRun {
+  const agents = runAgents(repo, ref)
+  const touches = (repo.hosted ?? []).flatMap((s) => {
+    const times = [
+      ...agents.filter((a) => a.session !== '' && s.sessions.includes(a.session)).map((a) => a.startedAt ?? a.lastAt ?? now),
+      ...(s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
+    ]
+    return times.length > 0 ? [{ marker: s.marker, at: Math.min(...times) }] : []
+  })
+  const startedAt = Math.min(...agents.flatMap((a) => a.startedAt ?? []), ...touches.map((t) => t.at))
+  return { ref, ...(Number.isFinite(startedAt) ? { startedAt } : {}), touches }
+}
+
+// ---- When a run is finished ----
+
+/** The queue entries of the run: a plan's own, or those that name the run. */
+const entriesOf = (repo: BoardRepo, ref: string): QueueItem[] =>
+  planOf(repo, ref)?.queue ?? repo.model.queue.filter((e) => (oneOffKind(ref) === undefined ? e.plan : oneOffOf(e)) === ref)
+
+/** The run's PR, as gh knows it: a plan's final one, or the one on the run's branch. */
+function prOf(repo: BoardRepo, ref: string): PrStatus | undefined {
+  const plan = planOf(repo, ref)
+  return plan ? finalPr(repo, plan) : prByBranch(repo, ref)
+}
+
+/** A BLOCKED that nobody answered, and that waits for you or halts the run. */
+const waitsForAnswer = (e: QueueItem) => e.type.trim().toUpperCase() === 'BLOCKED' && e.answer === undefined && (stopsRun(e) || isHalted({ queue: [e] }))
+
+/** The staging branch's PR to main waits on you, or gh wasn't asked about it yet. */
+function stagingWaits(repo: BoardRepo, plan: PlanModel): boolean {
+  const branch = stagingOf(repo, plan)
+  return stagingPr(repo, plan) !== undefined || (repo.ghReads ?? []).some((ask) => 'branch' in ask && ask.branch === branch && !ask.read)
+}
+
+/** An open session of the run works, asks, or says nothing yet; or an agent runs and no session says that it stopped. */
+function isAtWork(repo: BoardRepo, ref: string, now: number): boolean {
+  if (rowSessions(repo, ref, now).some((s) => isOpen(s) && turnNow(repo, s, now) !== 'stopped')) return true
+  return runTurn(repo, ref, now)?.state !== 'stopped' && runAgents(repo, ref).some((a) => agentState(a, now) === 'running')
+}
+
+function isFinished(board: BoardRepo, ref: string, now: number): boolean {
+  // `runTurn` keeps its answers per repo object, and the keeper sets `refs` on one that was read before.
+  const repo = { ...board }
+  const plan = planOf(repo, ref)
+  const pr = prOf(repo, ref)
+  if (!isCleanedUp(repo, ref, pr, now)) return false
+  if (plan) {
+    if (!finalMerged(repo, plan) || stagingWaits(repo, plan)) return false
+    // A plan can get more sprints after a merge. Its `continue` then started one, and only the branch says that it is over.
+    if (!isFinishedPlan(plan) && repo.branches?.includes(ref) !== false) return false
+  }
+  return !entriesOf(repo, ref).some(waitsForAnswer) && !isAtWork(repo, ref, now)
+}
+
+// ---- What the app keeps ----
+
+/** What kind of work the run was. With no plan yet: what its first session started with. */
+function aboutOf(repo: BoardRepo, run: RunSummary): string {
+  if (run.plan !== undefined) return oneOffKind(run.plan) !== undefined && !planOf(repo, run.plan) ? 'Task' : 'Plan'
+  const saved = savedRun(repo, run)
+  const first = saved?.sessions.map((marker) => repo.hosted?.find((s) => s.marker === marker)).find((s) => s !== undefined)
+  const skill = saved?.kind === 'talk' ? 'plain' : first?.skill
+  return SKILLS.find((s) => s.id === skill)?.label ?? 'Session'
+}
+
+function recordPr(repo: BoardRepo, ref: string): RunPr | undefined {
+  const plan = planOf(repo, ref)
+  const pr = plan ? finalPr(repo, plan) : fixPr(repo, ref)
+  // gh can be silent about a PR that the hand-back names.
+  const number = pr?.number ?? (plan && handBackPr(plan))
+  return number === undefined ? undefined : { number, ...(pr?.url === undefined ? {} : { url: pr.url }) }
+}
+
+function leftOf(repo: BoardRepo, ref: string): string[] {
+  const claims = repo.claims.filter((c) => c.plan === ref).map((c) => `the port claim ${c.portBase}`)
+  const notes = entriesOf(repo, ref).filter((e) => e.needsYou).length
+  return [...(repo.branches?.includes(ref) ? [`the local branch ${ref}`] : []), ...claims, ...(notes > 0 ? [`${notes} open ${notes === 1 ? 'note' : 'notes'}`] : [])]
+}
+
+function record(repo: BoardRepo, run: RunSummary, now: number): RunRecord {
+  const pr = run.plan === undefined ? undefined : recordPr(repo, run.plan)
+  // The cards read as after the end: its sessions are closed, so an agent of theirs that never handed back has stopped.
+  const own = new Set(runSessions(repo, run, now).map((s) => s.marker))
+  const isOwn = (s: HostedSession) => own.has(s.marker) && isOpen(s)
+  const over: BoardRepo = { ...repo, ...(repo.hosted ? { hosted: repo.hosted.map((s) => (isOwn(s) ? { ...s, state: 'stopped' as const } : s)) } : {}) }
+  return {
+    name: runName(run, repo),
+    about: aboutOf(repo, run),
+    flow: runCards(over, { ...run, state: 'idle' }, now),
+    ...(pr ? { pr } : {}),
+    left: run.plan === undefined ? [] : leftOf(repo, run.plan),
+  }
+}
+
+// ---- An old name again ----
+
+/** The run's PR closed before the run ended. gh gives no time for a PR closed without a merge: then its number, or its start, says it. */
+function isOldPr(pr: PrStatus, end: EndedRef): boolean {
+  if (pr.state === 'open') return false
+  if (pr.mergedAt !== undefined) return pr.mergedAt <= end.at
+  if (pr.number === end.pr) return true
+  return pr.openedAt === undefined ? end.pr === undefined || pr.number < end.pr : pr.openedAt <= end.at
+}
+
+function withoutRun(repo: BoardRepo, end: EndedRef): BoardRepo {
+  const isOwn = (s: HostedSession) => end.sessions.includes(s.marker)
+  const held = new Set((repo.hosted ?? []).filter(isOwn).flatMap((s) => s.sessions))
+  const isOldAgent = (a: AgentRun) => held.has(a.session) || (a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY) <= end.at
+  const agents = new Set(runAgents(repo, end.ref).filter(isOldAgent))
+  // A session named the plan for the new run only when it isn't one of the old run, and named it after the end.
+  const hosted = repo.hosted?.map((s) => {
+    const plans = s.plans?.filter((p) => p.slug !== end.ref || (!isOwn(s) && p.at > end.at))
+    return plans === undefined || plans.length === s.plans?.length ? s : { ...s, plans }
+  })
+  const plan = planOf(repo, end.ref)
+  // gh can know the final PR only by its number.
+  const final = plan && finalPr(repo, plan)?.number
+  const own = repo.prs.filter((p) => p.branch === end.ref || p.number === end.pr || p.number === final)
+  const old = new Set(own.filter((p) => isOldPr(p, end)).map((p) => p.number))
+  // A hand-back of the old PR would ask for its merge again. It stays in the repo's queue, so the repo's page has it.
+  const isOldNote = (e: QueueItem) => old.has(planComplete(e)?.pr ?? Number.NaN)
+  const plans = repo.model.plans.map((p) => (p === plan && p.queue.some(isOldNote) ? { ...p, queue: p.queue.filter((e) => !isOldNote(e)) } : p))
+  return {
+    ...repo,
+    agents: repo.agents.filter((a) => !agents.has(a)),
+    prs: repo.prs.filter((p) => !old.has(p.number)),
+    model: { ...repo.model, plans },
+    ...(hosted ? { hosted } : {}),
+  }
+}
+
+/** pod's way of working: a plan with sprints, or a one-off run on a branch of its own. */
+export const podWork: RunWork = { found, isFinished, record, without: (repo, ended) => ended.reduce(withoutRun, repo) }

@@ -5,6 +5,7 @@ import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { runReplies } from './replies.ts'
 import { listRuns } from './runs.ts'
 import { autoDue, autoWillSend, runStep, sendText, type SendWord } from './send.ts'
+import { waitingPrs } from './waiting-prs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -143,6 +144,32 @@ test('the word a run gets', () => {
 })
 
 // The answer changes how a run looks (`planState`), and nothing that is listed, offered, or typed.
+test('a run that the server names gets `continue` for its cleanup, and nothing once that is over', () => {
+  const STAGING_PR = gh(13, 'open', { branch: 'pod-staging' })
+  const merged = [gh(12, 'merged', { branch: 'alpha', base: 'pod-staging', mergedAt: AT - MIN })]
+  const toggle = { repoId: 'r', run: 'alpha' }
+  const both = (repo: BoardRepo) => [step(repo), autoWillSend(repo, toggle, NOW)]
+  const named = (extra: Partial<BoardRepo>, over: Partial<HostedSession> = {}, o: Opts = DONE) => on(base(o, { refs: ['alpha'], branches: ['alpha'], prs: merged, ...extra }), { ...ended(), ...over })
+  const clean = { word: 'continue', key: 'final-merged:12', marker: 'm' }
+  expect(both(named({}))).toEqual([{ kind: 'send', send: clean }, clean])
+  // pod closed its entry, and the port claim is still there: the cleanup is still to do.
+  const closedEntry: Opts = { ...DONE, queue: [COMPLETE.replace('pending', 'merged')] }
+  expect(both(named({ claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }, {}, closedEntry))).toEqual([{ kind: 'send', send: clean }, clean])
+  // Cleaned up, by either sign, while the staging PR still waits: no second `continue`.
+  expect(both(named({ branches: [], prs: [...merged, STAGING_PR] }))).toEqual([undefined, undefined])
+  expect(both(named({ prs: [...merged, STAGING_PR] }, { continuedAt: AT }))).toEqual([undefined, undefined])
+  // Finished: nothing, whatever the files say.
+  const saved = [{ id: 'a', kind: 'work' as const, ref: 'alpha', startedAt: 1, sessions: ['m'], finishedAt: NOW }]
+  for (const o of [DONE, { ...DONE, queue: [ANSWERED] }, { autopilot: true }]) expect(both(named({ saved }, {}, o)), JSON.stringify(o)).toEqual([undefined, undefined])
+  expect(both(named({ saved, prs: [] }, {}, { autopilot: true }))).toEqual([undefined, undefined])
+  // A staging PR that another plan opens later isn't this run's.
+  const later = { prs: [...merged, STAGING_PR] }
+  expect([waitingPrs(named(later), NOW).length, waitingPrs(named({ ...later, saved }), NOW).length]).toEqual([1, 0])
+  const oneOff = { ...task('merged', { mergedAt: AT - MIN }), refs: [TASK] }
+  expect(step(on({ ...oneOff, branches: [TASK] }, ended(), TASK), TASK)).toEqual(send('continue', 'fix-merged:36'))
+  expect(step(on({ ...oneOff, branches: [] }, ended(), TASK), TASK)).toBeUndefined()
+})
+
 test('an answered BLOCKED', () => {
   const toYou = ANSWERED.replace('orchestrator → human', 'engineer → human')
   const pushed = { rows: PUSHED, autopilot: true }

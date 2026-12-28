@@ -58,6 +58,7 @@ const NEXT_STATUS: Record<NextStatus, Chip> = {
   ready: { cls: 's-ok', label: 'Ready' },
   running: { cls: 's-run', label: 'Running' },
   idle: { cls: 's-idle', label: 'Idle' },
+  finished: { cls: 's-ok', label: 'Finished' },
 }
 
 /** The Next step card's status: its dot class and word. */

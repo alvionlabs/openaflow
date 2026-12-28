@@ -2,12 +2,14 @@
 // where it is and what state it's in, newest activity first.
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
+import type { RunPr } from './archive.ts'
 import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
-import { fixPr, fixRunAgents, fixRuns } from './fix-runs.ts'
+import { fixPr, fixRunAgents, fixRuns, goneRefs } from './fix-runs.ts'
 import { planlessState, rowSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
-import { handBackPr, isDrafting, isPlanAgent, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
+import { handBackPr, isDrafting, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
+import { runAgents } from './replies.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 
 export type RunState = 'blocked' | 'needs-you' | 'running' | 'idle' | 'unsupported' | 'error'
@@ -28,6 +30,12 @@ export type RunSummary = {
   nameFrom?: SavedRun['nameFrom']
   /** The ids of the runs that were folded into this one. Never empty. */
   was?: string[]
+  /** Set on a saved run that finished: when. Its `state` is then always `idle`. */
+  finishedAt?: number
+  /** On a finished run: what was left behind, in plain words. */
+  left?: string[]
+  /** On a finished run: its PR. */
+  pr?: RunPr
   where: string
   state: RunState
   portBase?: number
@@ -89,12 +97,13 @@ function repoRow(repo: BoardRepo, now: number): RunSummary {
 
 function repoRuns(repo: BoardRepo, now: number): RunSummary[] {
   const planless = planlessRuns(repo, now)
-  if (repo.error !== undefined || !repo.model.docs.supported) return [repoRow(repo, now), ...planless]
+  const isUnreadable = repo.error !== undefined || !repo.model.docs.supported
+  if (isUnreadable && !repo.refs) return [repoRow(repo, now), ...planless]
   const base = { repoId: repo.id, repo: repo.name }
   const runs = repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => planRun(repo, p, now))
-  runs.push(...fixRuns(repo, now).map((f) => ({ ...base, ...f })))
+  runs.push(...fixRuns(repo, now).map((f) => ({ ...base, ...f })), ...goneRefs(repo).map((ref) => goneRun(repo, ref, now)))
   const raised = [...runs.map((run) => withSaved(repo, raiseForWaiting(repo, run, now))), ...planless]
-  if (raised.length === 0 || rowSessions(repo, undefined, now).length > 0) raised.push(repoRow(repo, now))
+  if (isUnreadable || raised.length === 0 || rowSessions(repo, undefined, now).length > 0) raised.push(repoRow(repo, now))
   return raised
 }
 
@@ -116,10 +125,14 @@ const savedFields = ({ id, name, nameFrom, was }: SavedRun): Pick<RunSummary, 'i
   ...(was && was.length > 0 ? { was } : {}),
 })
 
+/** What only a finished run has. It stands still for good, whatever its session does. */
+const finishedFields = ({ finishedAt, left, pr }: SavedRun): Partial<RunSummary> =>
+  finishedAt === undefined ? {} : { state: 'idle', where: 'finished', finishedAt, ...(left && left.length > 0 ? { left } : {}), ...(pr ? { pr } : {}) }
+
 /** A listed run with the fields of the saved run that has it as its `ref`. */
 function withSaved(repo: BoardRepo, run: RunSummary): RunSummary {
   const saved = repo.saved?.find((r) => r.ref === run.plan)
-  return saved ? { ...run, ...savedFields(saved) } : run
+  return saved ? { ...run, ...savedFields(saved), ...finishedFields(saved) } : run
 }
 
 /** The saved runs with no plan yet, each while the repo has the record of one of its sessions, also in a repo whose docs can't be read. */
@@ -148,6 +161,15 @@ function planRun(repo: BoardRepo, plan: PlanModel, now: number): RunSummary {
   return run
 }
 
+/** A run whose plan file is gone. Only its session and the PR on its branch still say how it stands. */
+function goneRun(repo: BoardRepo, ref: string, now: number): RunSummary {
+  const turn = runTurn(repo, ref, now)?.state
+  const isStopped = turn === 'stopped' && prByBranch(repo, ref)?.state !== 'merged'
+  const run: RunSummary = { repoId: repo.id, repo: repo.name, plan: ref, where: 'no plan file', state: turn === 'working' ? 'running' : turn === 'asks' || isStopped ? 'needs-you' : 'idle' }
+  const portBase = repo.claims.find((c) => c.plan === ref)?.portBase
+  return portBase === undefined ? run : { ...run, portBase }
+}
+
 function where(repo: BoardRepo, plan: PlanModel, now: number): string {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   if (current) {
@@ -174,14 +196,14 @@ function byOrder(a: Row, b: Row): number {
 /**
  * When the run last did anything, from the Board's data only: the newest of its agents' `lastAt`, the date
  * of each queue entry tagged with the plan, and the `openedAt` and `mergedAt` of its PRs. A saved run with no plan yet
- * gives its start, so its sessions' turns never move it. `undefined` for a
+ * gives its start, so its sessions' turns never move it, and so does one with none of these. `undefined` for any other
  * row with none, and for an error, `update pod`, or `no active plan` row.
  */
 export function runActivity(repo: BoardRepo, run: RunSummary): number | undefined {
   if (run.plan === undefined) return savedRun(repo, run)?.startedAt
   const times = run.fix !== undefined ? oneOffTimes(repo, run.plan) : planTimes(repo, run.plan)
   const known = times.filter((t): t is number => t !== undefined && Number.isFinite(t))
-  return known.length > 0 ? Math.max(...known) : undefined
+  return known.length > 0 ? Math.max(...known) : savedRun(repo, run)?.startedAt
 }
 
 const prTimes = (pr: PrStatus | undefined) => [pr?.openedAt, pr?.mergedAt]
@@ -192,7 +214,7 @@ function oneOffTimes(repo: BoardRepo, name: string): (number | undefined)[] {
 
 function planTimes(repo: BoardRepo, slug: string): (number | undefined)[] {
   const plan = repo.model.plans.find((p) => p.slug === slug)
-  const agents = plan ? repo.agents.filter((a) => isPlanAgent(a, plan)).map((a) => a.lastAt) : []
+  const agents = runAgents(repo, slug).map((a) => a.lastAt)
   const dates = repo.model.queue.filter((e) => e.plan === slug && e.date !== undefined).map((e) => Date.parse(`${e.date}T00:00:00Z`))
   const numbers = new Set<number>()
   for (const s of plan?.sprints ?? []) for (const w of s.waves) for (const x of w.slices) if (x.pr.number !== undefined) numbers.add(x.pr.number)

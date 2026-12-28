@@ -114,6 +114,8 @@ describe('runReplies', () => {
     expect(replies(closing({ prs: [gh(12, 'merged')] }))).toEqual([
       { reply: 'continue', signal: 'final-merged', why: 'PR #12 merged: pod cleans up.', pr: 12, key: 'final-merged:12' },
     ])
+    // A finished run waits for nothing, also with that entry still open.
+    expect(replies(closing({ prs: [gh(12, 'merged')], saved: [{ id: 'a', kind: 'work', ref: 'alpha', startedAt: 1, sessions: [], finishedAt: NOW }] }))).toEqual([])
     // Once pod resolves the entry, nothing.
     expect(replies(closing({ prs: [gh(12, 'merged')] }, { ...DONE, queue: [handBack(12, false)] }))).toEqual([])
     // pod archives the plan before the final merge. Archived and claimed, long after its last agent wrote:
