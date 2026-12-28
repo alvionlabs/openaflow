@@ -158,7 +158,8 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 
 - **Archive link:** a plain link under the runs list, with the number of runs that finished since the user last saw them. With none, only the word shows. The link's name says the number. With no run store, there is no link.
 - **The list:** one list of all repos under `Today`, `Yesterday`, then the date, newest first. A row has a sign (a green check for a finished run, an empty circle for one that the user archived), the name, the repo and the kind of work, then the PR or `Archived by you`. A new run has a `new` tag until the user leaves the Archive. An empty Archive says so in one line.
-- **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the green flow border and the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
+- **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, **Restore** for a run that can come back, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the green flow border and the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
+- **Restore:** an outline button. After a press it is off, and the run's page opens when the run is back in the sidebar, unless the user went to another page. A refusal or a failure says why under the button.
 - In the main column, the list has the width of the Settings page, and one run has the width of the run page.
 
 ## Tailwind

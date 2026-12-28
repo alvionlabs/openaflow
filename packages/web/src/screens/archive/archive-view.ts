@@ -57,3 +57,15 @@ export function byDay(rows: readonly ArchivedRun[], now: number): Day[] {
   }
   return days
 }
+
+const NOTHING_LEFT = 'Nothing is left to restore.'
+// By the server's error word.
+const REFUSALS: Record<string, string> = {
+  'newer run': 'A newer run of this work is in the sidebar, so this one stays here.',
+  finished: "This run finished, so it can't be restored.",
+  'nothing to restore': NOTHING_LEFT,
+  'not a run': NOTHING_LEFT,
+}
+
+/** What a failed Restore says, from the request's message. */
+export const restoreFailure = (message: string): string => REFUSALS[message] ?? "Couldn't restore. Please try again."

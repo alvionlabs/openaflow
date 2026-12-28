@@ -228,3 +228,73 @@ describe('one archived run', () => {
     expect(heading(dom)).toBe('broken')
   })
 })
+describe('restore', () => {
+  const ID = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const gone = row(ID, { name: 'Add tags', by: 'user', canRestore: true, pr: undefined })
+  const live = withAppRuns({
+    ...repo,
+    model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/x.md': '# Plan: x\n\n_Generated: 2026-12-20 · Status: active_\n' }),
+    saved: [{ id: ID, kind: 'work' as const, ref: 'x', name: 'Add tags', startedAt: NOON, sessions: [] }],
+    refs: ['x'],
+  })
+  const restores = () => posts.filter((p) => p.path === '/api/actions/restore-run').map((p) => p.body)
+  const button = (dom: Dom) => main(dom).queryByRole('button', { name: 'Restore' })
+  async function open(): Promise<Dom> {
+    answers[`/api/archive/${ID}`] = ok(pageOf(ID, gone))
+    answers['/api/archive/done'] = ok(pageOf('done', { by: 'user' }))
+    const dom = renderDom(createElement(App))
+    send([gone])
+    await go(`#archive/${ID}`)
+    return dom
+  }
+
+  it('shows only for a run that can come back, posts once, and opens the run when the Board has it', async () => {
+    const reply = held()
+    answers['/api/actions/restore-run'] = reply.answer
+    const dom = await open()
+    await dom.user.click(button(dom)!)
+    await dom.user.click(button(dom)!)
+    expect(restores()).toEqual([{ id: ID }])
+    await reply.give({ outcome: 'restored', logged: true })
+    await dom.user.click(button(dom)!)
+    expect(restores()).toHaveLength(1)
+    // The Board still has it as archived: its own link would lead back here.
+    expect(window.location.hash).toBe(`#archive/${ID}`)
+    send([], { repos: [live] })
+    await settle()
+    expect(window.location.hash).toBe('#/notes/x')
+    await go('#archive/done')
+    expect(button(dom)).toBeNull()
+  })
+
+  it('stays on the page that the user went to meanwhile', async () => {
+    const reply = held()
+    answers['/api/actions/restore-run'] = reply.answer
+    const dom = await open()
+    await dom.user.click(button(dom)!)
+    await go('#archive')
+    await reply.give({ outcome: 'restored', logged: true })
+    send([], { repos: [live] })
+    await settle()
+    expect(window.location.hash).toBe('#archive')
+  })
+
+  it('says why it was refused, or to try again', async () => {
+    let answer = { status: 409, body: { error: 'newer run' } as unknown }
+    answers['/api/actions/restore-run'] = () => answer
+    const dom = await open()
+    const said = async (status: number, error: string) => {
+      answer = { status, body: { error } }
+      await dom.user.click(button(dom)!)
+      await settle()
+      return main(dom).getByRole('alert').textContent
+    }
+    expect(await said(409, 'newer run')).toMatch(/newer run .* in the sidebar/)
+    expect(await said(409, 'finished')).toMatch(/finished/)
+    expect(await said(409, 'nothing to restore')).toMatch(/Nothing is left to restore/)
+    expect(await said(404, 'not a run')).toMatch(/Nothing is left to restore/)
+    expect(await said(500, 'disk full')).toMatch(/try again/)
+    expect(restores()).toHaveLength(5)
+    expect(window.location.hash).toBe(`#archive/${ID}`)
+  })
+})

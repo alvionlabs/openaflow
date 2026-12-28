@@ -1,16 +1,17 @@
 // One archived run, read-only: what the app kept of it. Nothing here opens a log or a terminal.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { ArchivedPage, CardFlow } from '@openaflow/model'
-import { Status } from '../../components/Status.tsx'
+import { RELOAD } from '../../actions-client.ts'
+import { FieldError } from '../../components/FieldError.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import type { CanvasHeight } from '../runs/flow/canvas-height.ts'
 import { flowTone, listOf, slotsOf, stackId, workOf } from '../runs/flow/card-view.ts'
 import { PanelTitle } from '../runs/flow/FlowSplit.tsx'
 import { RunFlow, type Split } from '../runs/flow/RunFlow.tsx'
-import { readArchived, type ArchivedRead } from './archive-client.ts'
-import { archiveHash, dateTimeOf } from './archive-view.ts'
+import { postRestore, readArchived, type ArchivedRead } from './archive-client.ts'
+import { archiveHash, dateTimeOf, restoreFailure } from './archive-view.ts'
 
 type Props = {
   id: string
@@ -49,7 +50,13 @@ export function ArchivedRunPage({ id, canvas, now, live, onOpen }: Props) {
           Loading the run…
         </p>
       ) : 'page' in read ? (
-        <Run page={read.page} screen={read.screen} canvas={canvas} now={now} />
+        <Run
+          page={read.page}
+          screen={read.screen}
+          canvas={canvas}
+          now={now}
+          restore={read.page.canRestore && <Restore id={read.page.id} live={live} onOpen={onOpen} />}
+        />
       ) : read.failed === 'not there' ? (
         <p className="text-muted-foreground">This run isn't in the Archive.</p>
       ) : (
@@ -68,7 +75,7 @@ export function ArchivedRunPage({ id, canvas, now, live, onOpen }: Props) {
 
 const sectionTitle = 'text-[0.8125rem] font-medium text-muted-foreground'
 
-function Run({ page, screen, canvas, now }: { page: ArchivedPage; screen: string | undefined; canvas: CanvasHeight; now: number }) {
+function Run({ page, screen, canvas, now, restore }: { page: ArchivedPage; screen: string | undefined; canvas: CanvasHeight; now: number; restore: ReactNode }) {
   const title = useRef<HTMLHeadingElement>(null)
   // The row that was pressed left with the list, so the focus goes to the run's name.
   useEffect(() => {
@@ -101,6 +108,7 @@ function Run({ page, screen, canvas, now }: { page: ArchivedPage; screen: string
           </p>
         )}
       </div>
+      {restore}
       {left.length > 0 && (
         <section className="grid min-w-0 gap-2">
           <h2 className={sectionTitle}>Left behind</h2>
@@ -121,6 +129,44 @@ function Run({ page, screen, canvas, now }: { page: ArchivedPage; screen: string
         {screen === undefined ? <p className="text-muted-foreground">There is no saved screen to show.</p> : <LastScreen text={screen} />}
       </section>
     </>
+  )
+}
+
+/**
+ * Restore, and what it answered. After it, the run's own page opens once the Board lists the run as live: until then, the
+ * link of an archived run leads back here. This leaves with the page, so a late answer moves nobody.
+ */
+function Restore({ id, live, onOpen }: Pick<Props, 'id' | 'live' | 'onOpen'>) {
+  const [state, setState] = useState<'idle' | 'posting' | 'restored' | { failed: string }>('idle')
+  // A second press while the first runs does nothing, also before the next render.
+  const busy = useRef(false)
+  const href = state === 'restored' ? live(id) : undefined
+  useEffect(() => {
+    if (href !== undefined) onOpen(href)
+  }, [href])
+  const press = async () => {
+    if (busy.current) return
+    busy.current = true
+    setState('posting')
+    const reply = await postRestore(id)
+    if (reply.ok) return setState('restored')
+    busy.current = false
+    setState({ failed: reply.message === RELOAD ? RELOAD : restoreFailure(reply.message) })
+  }
+  const waits = state === 'posting' || state === 'restored'
+  return (
+    <div className="grid min-w-0 justify-items-start gap-2">
+      {/* `aria-disabled`, so the button keeps the focus. */}
+      <Button variant="outline" className="aria-disabled:opacity-50" aria-disabled={waits || undefined} onClick={() => void press()}>
+        Restore
+      </Button>
+      {waits && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {state === 'posting' ? 'Restoring…' : 'Restored. It opens when it shows in the sidebar.'}
+        </p>
+      )}
+      {typeof state === 'object' && <FieldError>{state.failed}</FieldError>}
+    </div>
   )
 }
 

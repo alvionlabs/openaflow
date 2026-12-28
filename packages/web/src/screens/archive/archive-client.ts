@@ -26,3 +26,6 @@ export async function readArchived(id: string): Promise<ArchivedRead> {
     return { failed: 'not read' }
   }
 }
+
+/** Puts a run that the user archived back in the sidebar. A run that is live by now answers the same. */
+export const postRestore = (id: string) => postAction('restore-run', { id })
