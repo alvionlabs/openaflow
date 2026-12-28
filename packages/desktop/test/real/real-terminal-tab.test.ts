@@ -1,7 +1,7 @@
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { projectDirName } from '@openaflow/server/testing'
@@ -191,21 +191,41 @@ const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 /** The terminal beside the flow, and the step that opens it. */
 const split = (page: Page) => page.locator('[data-slot="flow-split"]')
 const stepButton = (page: Page) => page.getByRole('button', { name: /opens its terminal$/ })
-/** The sizes that the page has sent to its sessions since the last call: each one draws a session's screen again. */
-const resizes = (page: Page) =>
+type Sent = { resize: { cols: number; rows: number }[]; input: string[] }
+/** What the page has sent to its sessions since the last call: each size, which draws a session's screen again, and the keys. */
+const sent = (page: Page): Promise<Sent> =>
   page.evaluate(() => {
-    const w = window as unknown as { sizes?: { cols: number; rows: number }[] }
-    if (w.sizes === undefined) {
-      const sizes: { cols: number; rows: number }[] = (w.sizes = [])
+    type Message = { type?: string; cols: number; rows: number; data: string } | null
+    const w = window as unknown as { sent?: Sent }
+    if (w.sent === undefined) {
+      const all: Sent = (w.sent = { resize: [], input: [] })
       const post = MessagePort.prototype.postMessage
-      MessagePort.prototype.postMessage = function (this: MessagePort, m: { type?: string; cols: number; rows: number } | null) {
+      MessagePort.prototype.postMessage = function (this: MessagePort, m: Message) {
         // React's own messages are null.
-        if (m?.type === 'resize') sizes.push({ cols: m.cols, rows: m.rows })
+        if (m?.type === 'resize') all.resize.push({ cols: m.cols, rows: m.rows })
+        if (m?.type === 'input') all.input.push(m.data)
         post.call(this, m)
       }
     }
-    return w.sizes.splice(0)
+    return { resize: w.sent.resize.splice(0), input: w.sent.input.splice(0) }
   })
+const resizes = async (page: Page) => (await sent(page)).resize
+/** Holds Enter down on a button, as a keyboard repeats it, until the focus is in the terminal and well after. Answers what reached a session. */
+async function holdEnter(h: Harness, button: Locator): Promise<string[]> {
+  const { page } = h
+  await button.focus()
+  await sent(page)
+  await page.keyboard.down('Enter')
+  await sleep(300)
+  for (let after = 0; after < 15; ) {
+    await page.keyboard.down('Enter')
+    await sleep(33)
+    if (await inTerminal(page)) after++
+  }
+  await page.keyboard.up('Enter')
+  await sleep(100)
+  return (await sent(page)).input
+}
 /** Clicks the button and records each frame from there, for `ms`. `again`: a second click, so long after the first. */
 const framesOf = (page: Page, name: RegExp, ms = 500, again?: number) =>
   page.evaluate(
@@ -436,8 +456,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await stepButton(page).waitFor()
       await page.getByRole('heading', { level: 1 }).focus()
       expect(await inTerminal(page)).toBe(false)
-      await open.click()
-      await until('focus in xterm (beside the flow)', () => inTerminal(page), h)
+      // By a held key, which is no answer to Claude.
+      expect(await holdEnter(h, open)).toEqual([])
+      expect(await split(page).isVisible()).toBe(true)
       expect(await terminalTab(page).getAttribute('aria-selected')).toBe('false')
       await page.keyboard.type('focus1')
       await page.keyboard.press('Enter')
@@ -684,7 +705,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // With Resume (after session-life S3): the same Claude session starts again in a new terminal, the bar leaves,
       // and focus goes into the new terminal. Then it ends again, for Dismiss below.
       if ((await bar.getByRole('button', { name: 'Resume' }).count()) === 1) {
-        await bar.getByRole('button', { name: 'Resume' }).click()
+        expect(await holdEnter(h, bar.getByRole('button', { name: 'Resume' }))).toEqual([])
         await until('the resumed fake in xterm', async () => (await screen(page)).includes('"--resume"'), h)
         await until('the stop bar gone', async () => (await page.locator('[data-slot="stop-bar"]').count()) === 0, h)
         await until('focus in xterm after Resume', () => inTerminal(page), h)
@@ -773,7 +794,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.getByRole('link', { name: 'New session in clock-app' }).click()
       const form = sessionForm(page)
       await form.getByRole('textbox').fill('add a clock')
-      await form.getByRole('button', { name: 'Start' }).click()
+      expect(await holdEnter(h, form.getByRole('button', { name: 'Start' }))).toEqual([])
 
       // Right after Start: the flow and the terminal are both in view, and the page didn't scroll.
       await until('focus in the terminal after the start', () => inTerminal(page), h)
@@ -895,6 +916,12 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       } finally {
         await page.emulateMedia({ reducedMotion: 'no-preference' })
       }
+
+      // Enter held on the step opens the split, and never answers the question. A new press does.
+      await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+      await until('the split closed', async () => (await split(page).count()) === 0, h)
+      expect(await holdEnter(h, stepButton(page))).toEqual([])
+      expect([await split(page).count(), await stepButton(page).count()]).toEqual([1, 1])
 
       // The answer reaches Claude. It goes on, and the terminal stays, though the step is no button any more.
       await page.keyboard.type('the blue one')

@@ -47,6 +47,7 @@ import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
+import { guardHeldKeys } from './terminal/held-keys.ts'
 import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
 import { TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
@@ -105,6 +106,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // The terminal host's heartbeat banner and the quit overlay: the desktop app only, since the browser has no bridge.
   const [hostDown, setHostDown] = useState(false)
   useEffect(() => watchBanner(bridge, setHostDown), [bridge])
+  // On the New session page too: a key held on Start is still down when its terminal opens.
+  useEffect(() => guardHeldKeys(window), [])
   const [quitting, setQuitting] = useState<number | undefined>(undefined)
   useEffect(() => watchOverlay(bridge, setQuitting), [bridge])
   const repoButton = useRef<HTMLButtonElement>(null)

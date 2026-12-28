@@ -23,25 +23,6 @@ import { TYPED } from './sessions/new-session-flow.ts'
 import type { TabStorage } from './tab-memory.ts'
 import { useOpenTab } from './use-open-tab.ts'
 
-// jsdom has no canvas for xterm. The page's own link to the terminal host stays real.
-vi.mock('@xterm/xterm', () => ({
-  Terminal: class {
-    options = {}
-    cols = 80
-    rows = 24
-    loadAddon() {}
-    open() {}
-    onData() {}
-    onResize() {}
-    focus() {}
-    blur() {}
-    reset() {}
-    write() {}
-    dispose() {}
-  },
-}))
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
-
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
 const NOW = Date.UTC(2026, 9, 20, 12)
 const PLAN = 'sparring-ladder'
@@ -315,7 +296,12 @@ const twoSessions = (edits: Edit[], over: Partial<HostedSession>, extra: Partial
 }
 /** The sessions that a terminal attached, in order: the host's side of the page's one link, which lasts for the page's life. */
 const attached: string[] = []
-const port = { onmessage: null, postMessage: (m: { type: string; id: string }) => void (m.type === 'attach' && attached.push(m.id)) }
+const port = { onmessage: null, postMessage: (m: { type: string; id: string; data?: string }) => {
+  if (m.type === 'attach') attached.push(m.id)
+  if (m.type === 'input') typed.push(m.data!)
+} }
+/** The keys that reached a session, in order. */
+const typed: string[] = []
 /** What the page scrolled to, in order, as `data-slot`s. */
 const scrolled: (string | null)[] = []
 /** The desktop app's bridge on a page `px` wide, or with no layout. Answers the requests that the page posts. */
@@ -323,6 +309,7 @@ function desktopApp(px?: number) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   if (px !== undefined) vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, px, 40))
   attached.length = 0
+  typed.length = 0
   scrolled.length = 0
   // jsdom has no layout, and no scrollIntoView.
   Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.getAttribute('data-slot')) }
@@ -486,6 +473,45 @@ describe('the terminal beside the flow', () => {
     expect(place(dom)).toBe('none')
     dom.rerender(screenOf(props))
     expect(place(dom)).toBe('none')
+  })
+
+  it('a key that is held down on the way in never reaches Claude, and one pressed in the terminal still repeats', async () => {
+    const { dom } = openRun(twoSessions([], { turn: asks }), 1000)
+    const enter = { key: 'Enter', code: 'Enter', keyCode: 13 }
+    const back = { key: 'Backspace', code: 'Backspace', keyCode: 8 }
+    const reached = () => typed.splice(0)
+    const step = steps(dom)[0]!
+    step.focus()
+    fireEvent.keyDown(step, enter)
+    fireEvent.click(step)
+    // Its repeats on the step don't close what the press opened.
+    expect(fireEvent.keyDown(step, { ...enter, repeat: true })).toBe(false)
+    await dom.waitFor(() => expect(focused()?.closest('[data-slot="term"]')).toBeTruthy())
+    const terminal = focused()!
+    // The rest of that press lands in the terminal, and the browser adds nothing of it either.
+    expect(fireEvent.keyDown(terminal, { ...enter, repeat: true })).toBe(false)
+    expect(fireEvent.keyPress(terminal, { ...enter, charCode: 13 })).toBe(false)
+    fireEvent.keyUp(terminal, enter)
+    expect(reached()).toEqual([])
+    // A key that went down where the page didn't see it.
+    fireEvent.keyDown(terminal, { ...enter, repeat: true })
+    fireEvent.keyDown(terminal, { ...enter, repeat: true })
+    fireEvent.keyUp(terminal, enter)
+    expect(reached()).toEqual([])
+    // A new press works at once, and a key held from the terminal repeats.
+    fireEvent.keyDown(terminal, enter)
+    fireEvent.keyUp(terminal, enter)
+    fireEvent.keyDown(terminal, back)
+    fireEvent.keyDown(terminal, { ...back, repeat: true })
+    fireEvent.keyDown(terminal, { ...back, repeat: true })
+    fireEvent.keyUp(terminal, back)
+    expect(reached()).toEqual(['\r', '\x7f', '\x7f', '\x7f'])
+    // A key that came up while another window had the focus isn't held any more. An input method's keys pass, for xterm to read.
+    fireEvent.keyDown(document.body, enter)
+    fireEvent.blur(window)
+    fireEvent.keyDown(terminal, enter)
+    expect(reached()).toEqual(['\r'])
+    expect(fireEvent.keyDown(terminal, { key: 'Process', code: 'KeyA', keyCode: 229, isComposing: true, repeat: true })).toBe(true)
   })
 
   it('a PR to merge opens no terminal, and in the browser no step does', () => {

@@ -86,6 +86,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
   - The row over the terminal has the session's status word, where `claude` runs, and Close. It stays one line, so it never resizes the terminal.
   - A session has one terminal on the page: the split and the Terminal tab never show together.
   - Close, a second click on the step, or the Terminal tab closes it. So does leaving the run, a reload, or a dismissed session. Escape belongs to Claude. The focus goes back to the step, or to the run's title when the step is no longer a button.
+  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the step, **Open terminal**, **Start**, and **Resume**.
   - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
   - The move takes 200 ms. The flow slides, and the current step stays in view, also when the user had moved the view. Nothing outside the box moves. The session gets its size once, after the move. A press during the move turns it around. With reduced motion, everything changes at once.
   - The page scrolls only as far as the split needs to be in the window.

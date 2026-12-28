@@ -278,6 +278,10 @@ function StepCanvas({ columns, nodes, height, buttonId, terminals, ...box }: { c
               className={cn(stepClass(step), 'h-full', stepButtonClass)}
               aria-expanded={open === terminal}
               onClick={() => press(terminal)}
+              // One press opens or closes it once, however long the key is down.
+              onKeyDown={(e) => {
+                if (e.repeat) e.preventDefault()
+              }}
             >
               <StepContent step={step} />
               <span className="sr-only">, opens its terminal</span>
