@@ -123,7 +123,7 @@ The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/d
 - **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. No captions, and no sprint or wave.
 - **The path of a plan:** Researcher, Plan, Engineer, Reviewer, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
 - **Side by side:** each engineer that isn't finished has its own card, one above the other. Its detail is the title of its work.
-- **Stack:** two or more finished cards of a slot become one, above the others. It has their number, and the edges of two more cards show under it. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
+- **Stack:** two or more finished cards of a slot become one, above the others. It has their number. The edges of one more card, or of two from three on, show behind it, each 6 px down and to the right, as on the urgent banner. The top card gives up that room, so the stack is as wide as a card. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
 - **Shared background:** the raised fill, 12 px around the boxes of a slot, only with two boxes or more. A stack counts as one box. It is never a button.
 - **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
 - **Back arrow:** under the cards, from the reviewer to the engineers, with its words below. At rest it is faint. While work goes back it is blue (`--running`), and it says how many fixes and which round.
@@ -228,6 +228,7 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.
 - Fields are `Input` and `Textarea`. A list to pick from is `Select`. A choice of a few, all in view, is a `RadioGroup` of `RadioGroupButton`: small round buttons, where the picked one is filled as the primary button. They are 44 px high on a touch screen. An on/off setting is `Switch` with a `Label`. A filter that stays pressed is `Toggle`. A part that opens and closes in place is `Collapsible`, with its layout classes.
 - A setting that changes how a run behaves is a `Switch` with its `Label` where you watch the run, never hidden in a menu. See **Auto-continue**.
+- Everything that you can press has the pointer (`cursor: pointer`): buttons, tabs, switches, and the items of a menu or a list. A disabled one keeps the arrow. The rule is in the base layer of `theme/index.css`, so no button needs its own class.
 
 ### Theme
 

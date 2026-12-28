@@ -149,7 +149,7 @@ export function CardDiagram({ flow, canvas, opens, opened, onPress, ...box }: Pr
   )
 }
 
-/** A card or a stack on the canvas: a button when a press opens something. Two more edges show under the top card of a stack. */
+/** A card or a stack on the canvas: a button when a press opens something. The edges of one or two more cards show behind the top card of a stack, down and to the right, as on the urgent banner. */
 function CanvasCard({ box, press, id, isOpen, onPress }: { box: SlotBox; press: Press | undefined; id: string; isOpen: boolean; onPress: (press: Press) => void }) {
   const { state } = box.card
   const shared = { 'data-slot': 'canvas-card', 'data-state': state }
@@ -176,16 +176,16 @@ function CanvasCard({ box, press, id, isOpen, onPress }: { box: SlotBox; press: 
   )
   if (!box.stack) return face
   return (
-    <div className={cn('relative h-full', stackClass)}>
-      <div className="absolute inset-x-3.5 bottom-0 h-12 rounded-lg border bg-background" />
-      <div className="absolute inset-x-1.75 bottom-1.5 h-12 rounded-lg border bg-card" />
+    <div className={cn('relative h-full', stackClass(box.stack.count))}>
+      {box.stack.count > 2 && <div className="absolute inset-0 top-3 left-3 rounded-lg border bg-card" />}
+      <div className={cn('absolute top-1.5 left-1.5 rounded-lg border bg-card', box.stack.count > 2 ? 'right-1.5 bottom-1.5' : 'right-0 bottom-0')} />
       {face}
     </div>
   )
 }
 
-/** The room for the two edges under a stack's top card, 6 px each. */
-const stackClass = 'pb-3'
+/** The room for the edges behind a stack's top card, 6 px each. The card gives it up, so the stack is as wide as a card. */
+const stackClass = (count: number) => (count > 2 ? 'pr-3 pb-3' : 'pr-1.5 pb-1.5')
 
 type ListProps = Pick<ReturnType<typeof useFlowLayout>, 'gridRef' | 'nodeRef'> & {
   flow: CardFlow
@@ -206,7 +206,7 @@ function CardList({ flow, gridRef, nodeRef, ownedId }: ListProps) {
                 {boxesOf(slot).map((b) => {
                   const owned = ownedId(b)
                   return (
-                    <li key={b.id} ref={nodeRef(b.id)} data-slot="flow-card" data-state={b.card.state} aria-owns={owned} className={cn(b.stack && [stackClass, 'not-last:mb-1'])}>
+                    <li key={b.id} ref={nodeRef(b.id)} data-slot="flow-card" data-state={b.card.state} aria-owns={owned} className={cn(b.stack && [stackClass(b.stack.count), 'not-last:mb-1'])}>
                       <div className={cardClass(b.card.state)} aria-hidden={owned !== undefined}>
                         <CardContent {...b} />
                       </div>
