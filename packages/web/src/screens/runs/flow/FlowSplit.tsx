@@ -69,7 +69,7 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
   if (at !== open) setMove({ at: open, moving: true })
   const [to, setTo] = useState<number | undefined>()
 
-  // What the first draw has is open since before, such as on the way back from the wave board: it takes no focus.
+  // What the first draw has is open since before, such as on the way back from another screen: it takes no focus.
   const [first] = useState(() => ask)
   const isNew = at && ask !== undefined && ask !== first
   const hadAsk = useRef(false)
