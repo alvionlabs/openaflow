@@ -6,11 +6,11 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState } from './pipeline.ts'
+import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
-import type { Stage, Step, StepState } from './steps.ts'
+import type { StepState } from './steps.ts'
 import { agentState } from './transcript.ts'
 import { appSessionsOf, canStay, staysUnclaimed } from './unclaimed-runs.ts'
 
@@ -315,19 +315,13 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
       caption: 'Build',
       steps: [
         ran(agentStep('engineer', 'Engineer', of((x) => x.role === 'engineer'), 'not started', now, run)),
-        { ...ifFailed('fix-pass', 'Fix pass', passes, 'only if review fails'), detourOf: 'review:round-1' },
+        ifFailed('fix-pass', 'Fix pass', passes, 'only if review fails'),
       ],
     },
     {
       key: 'review',
       caption: 'Review',
-      steps: [
-        round1,
-        {
-          ...ifFailed('round-2', 'Round 2', of((x) => x.role === 'reviewer' && x.round !== 1), 'only after a fix pass'),
-          ...(passes.length === 0 ? { detourOf: 'build:fix-pass' } : {}),
-        },
-      ],
+      steps: [round1, ifFailed('round-2', 'Round 2', of((x) => x.role === 'reviewer' && x.round !== 1), 'only after a fix pass')],
     },
     { key: 'ship', caption: 'Ship', steps: [ship] },
   ]

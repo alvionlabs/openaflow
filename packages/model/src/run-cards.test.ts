@@ -68,6 +68,7 @@ const again = (a: AgentRun, from: number, to: number, isEnded: boolean, fixes?: 
 const at = NOW - MIN
 const WORKING: Partial<HostedSession> = { turn: { state: 'working', at } }
 const STOPPED: Partial<HostedSession> = { turn: { state: 'ended', why: 'done', at } }
+const ERROR: Partial<HostedSession> = { turn: { state: 'ended', why: 'error', at } }
 const asks = (...agents: string[]): Partial<HostedSession> => ({ turn: { state: 'asks', at, kind: 'question', ...(agents.length > 0 ? { agents } : {}) } })
 
 const base = (docs: Docs, over: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'r', name: 'r', path: '/r', source: 'registered', model: modelOf(docs), agents: [], prs: [], claims: [], ...over })
@@ -264,8 +265,8 @@ describe('work that goes back', () => {
 
 const ID = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
 /** The cards of a run with no plan yet. */
-const planless = (session: Partial<HostedSession>, agents: AgentRun[] = [], { kind = 'work', docs = {}, branches }: { kind?: SavedRun['kind']; docs?: Docs; branches?: string[] } = {}): CardFlow => {
-  const repo = withAppSession(base(docs, { agents, ...(branches ? { branches } : {}) }), 'none', { marker: 'm', sessionId: 's', startedAt: NOW - 30 * MIN, plans: [], ...session })
+const planless = (session: Partial<HostedSession>, agents: AgentRun[] = [], { kind = 'work', docs = {}, branches }: { kind?: SavedRun['kind']; docs?: Docs | null; branches?: string[] } = {}): CardFlow => {
+  const repo = withAppSession(base(docs ?? {}, { ...(docs ? {} : { model: buildRepoModel({}) }), agents, ...(branches ? { branches } : {}) }), 'none', { marker: 'm', sessionId: 's', startedAt: NOW - 30 * MIN, plans: [], ...session })
   return cardsOf({ ...repo, saved: [{ id: ID, kind, startedAt: NOW - 30 * MIN, sessions: ['m'] }] }, ID)
 }
 const keys = (flow: CardFlow) => flow.slots.map((s) => s.key)
@@ -289,7 +290,11 @@ describe('the Start card', () => {
     expect(only(planless(STOPPED, [], { kind: 'talk' }), 'start').state).toBe('done')
     expect(only(planless(asks()), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
     expect(only(planless(STOPPED), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
+    expect(only(planless({ state: 'ended' }), 'start').state).toBe('done')
     expect(only(planless({ state: 'ended', prompted: false }), 'start').state).toBe('unknown')
+    // A talk that stopped on an error isn't over, and a repo whose docs can't be read has its Start all the same.
+    expect(only(planless(ERROR, [], { kind: 'talk' }), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
+    expect(only(planless(WORKING, [], { docs: null }), 'start').state).toBe('live')
   })
 
   it('gives way to the researchers: alone in a research run, with the path of a plan in a plan run', () => {
@@ -376,6 +381,9 @@ describe('nothing vanishes', () => {
     expect([only(last, 'merge').state, only(last, 'main').state, only(last, 'main').waitsOnPr]).toEqual(['done', 'you', true])
     const inTask = task(STOPPED, [taskAgent('b', 'engineer', 90, 50), taskAgent('r', 'reviewer', 29, 10)], [gh(36, 'open', TASK)])
     expect(only(inTask, 'merge')).toMatchObject({ state: 'you', detail: 'PR #36 is ready', waitsOnPr: true })
+    // pod went on past its hand-back: nothing waits on the user now.
+    const goesOn = plan(WORKING, docs, [], [gh(80, 'open', 'alpha')])
+    expect([only(goesOn, 'merge'), only(goesOn, 'main')].map((c) => [c.state, c.waitsOnPr])).toEqual([['live', undefined], ['wait', undefined]])
     // A merged task with no transcript left was built, and its PR proves it.
     expect(task({}, [], [gh(36, 'merged', TASK)]).slots.flatMap((s) => s.cards.map((c) => c.state))).toEqual(['done', 'done', 'done'])
   })
@@ -390,5 +398,14 @@ describe('an engineer that asks', () => {
     expect(read(asks('b'))).toEqual([['done', undefined], ['you', 'mark-alpha'], ['live', undefined]])
     for (const session of [asks(), asks('unknown')]) expect(read(session)).toEqual([['done', undefined], ['you', 'mark-alpha'], ['you', 'mark-alpha']])
     expect(slot(plan(asks('b'), { sprints }, agents), 'build')[1]!.detail).toBe('has a question')
+  })
+
+  it('or a session that stopped between two agents, turns the next card orange with its terminal', () => {
+    // At a trust or sign-in prompt there is no hook line yet.
+    for (const session of [asks(), STOPPED, ERROR, { state: 'ended' as const }, { hooked: false }]) {
+      expect(only(plan(session, {}, [builds('a', 'A1', 30, 5)]), 'review').state, JSON.stringify(session)).toBe('wait')
+      expect(slot(plan(session, {}, [builds('a', 'A1', 30, 5)]), 'build').at(-1), JSON.stringify(session)).toMatchObject({ state: 'you', terminal: 'mark-alpha' })
+      expect(only(task(session, [taskAgent('b', 'engineer', 60, 30)]), 'review'), JSON.stringify(session)).toMatchObject({ state: 'you', terminal: `mark-${TASK}` })
+    }
   })
 })

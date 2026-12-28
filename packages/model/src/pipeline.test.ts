@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { withAppRuns } from '../test/load-fixture.ts'
 import * as model from './index.ts'
 import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
-import { buildPipeline, isRun, planState, type Pipeline } from './pipeline.ts'
+import { buildPipeline, isRun, planState, type Pipeline, type Stage } from './pipeline.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
-import type { Stage } from './steps.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 

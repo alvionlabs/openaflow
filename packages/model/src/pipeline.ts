@@ -9,10 +9,23 @@ import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
-import { PREPARES, WORKS, type Stage, type Step, type StepState } from './steps.ts'
+import { PREPARES, WORKS, type StepState } from './steps.ts'
 import { agentState, IDLE_GAP_MS, STALE_MS } from './transcript.ts'
 import { appSessionsOf, canStay, staysUnclaimed, type UnclaimedRun } from './unclaimed-runs.ts'
 
+/** One reading of the plan or the one-off run. The cards of the run page are made from these (run-cards.ts). */
+export type Step = {
+  key: string
+  label: string
+  state: StepState
+  /** For `skipped`: only the reason, or '' when it isn't known. */
+  detail: string
+  /** `you` because a PR waits on the user's merge. */
+  waitsOnPr?: true
+  /** The PR that waits on the user, on a step that shows its merge. */
+  merge?: { number: number }
+}
+export type Stage = { key: string; caption: string; steps: Step[] }
 export type LogRow = { code: string; title: string; model?: string; confidence?: string; minutes?: number; tokens?: number; live: boolean }
 export type LogGroup = { sprint: string; wave: number; label: string; status: string; rows: LogRow[] }
 export type Pipeline = { stages: Stage[]; log: LogGroup[] }
