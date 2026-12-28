@@ -40,7 +40,7 @@ stateDiagram-v2
 
 ## Watch out
 
-- **Open bug:** closing out a finished plan can lose its merged PR, so it never says **Finished**, when the app has no record or transcript from before the merge (another machine, or over 30 days). **Archive** it by hand ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8167766002)).
+- **When an old merge counts** (`isBeforeRun` in `run-work.ts`): a PR that merged before the run began is not its PR, with one exception. A finished plan with all sprints done keeps it while only a reviewer or a reporter started since the merge: its new session is there to clean up. So a finished plan that you extend can say **Finished** too early, when you type `continue` before pod adds the sprint ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141)).
 - A plan that gets another sprint after its merge has a Merge card that waits again. Runs saved twice before the fix stay double.
 - **In doubt, keep:** a broken or locked store never hides a run, and a session that the app can't read is never ended without a question.
 - **A replaced name is cleaned out of the file** (`VACUUM`), because it can be your own words. The file has mode `0600`. No name goes to a log.
@@ -54,4 +54,5 @@ stateDiagram-v2
 - 2026-12-27 · real-runs, sprint saved-runs · added: the store (PR #311), the keeper, names, and the rename (PR #314).
 - 2026-12-27 · real-runs, sprint run-steps · changed: a run with no plan yet has a flow, and the keeper saves the state that the list shows · [live-steps.md](live-steps.md)
 - 2026-12-28 · real-runs, sprint run-end · added: Finished, the Archive, **Restore**, the session end, and the new listing rule; removed: the old end rules (PRs #327 to #330) · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
-- 2026-12-28 · real-runs, review fixes · fixed: a reused name, **Restore** under another path spelling, two servers, an unreadable session list, a typed name, and open sessions out of reach. Open: a closed-out plan can lose its merged PR. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)
+- 2026-12-28 · real-runs, review fixes · fixed: a reused name, **Restore** under another path spelling, two servers, an unreadable session list, a typed name, and open sessions out of reach. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)
+- 2026-12-28 · real-runs, last review fix · fixed: a finished plan that a new session closes out keeps its merged PR, and finishes · [PR #333](https://github.com/alvionlabs/openaflow/pull/333)

@@ -69,7 +69,7 @@ pre.mermaid { background: var(--soft); text-align: center; }
 <main>
 
 <h1>Real runs</h1>
-<p class="meta">Plan <code>real-runs</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/331">#331</a> (verdict: <a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8167766002">fix</a> after 2 rounds, one bug open) · written 2026-12-28 by pod:reporter</p>
+<p class="meta">Plan <code>real-runs</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/331">#331</a> (verdict: <a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141">pass</a> after 2 rounds and one more check) · written 2026-12-28 by pod:reporter</p>
 
 <nav class="toc" aria-label="Contents"><ol>
   <li><a href="#glance">At a glance</a></li>
@@ -95,7 +95,7 @@ pre.mermaid { background: var(--soft); text-align: center; }
 </ul>
 <div class="stats">
   <div class="stat"><b>4 · 14 · 24</b><span>sprints · waves · slices</span></div>
-  <div class="stat"><b>19</b><span>PRs</span></div>
+  <div class="stat"><b>20</b><span>PRs</span></div>
   <div class="stat"><b>222 · +15.5k −4.2k</b><span>files · lines changed</span></div>
   <div class="stat"><b>~28 h</b><span>wall time</span></div>
   <div class="stat"><b>~9.6M</b><span>agent context</span></div>
@@ -104,7 +104,7 @@ pre.mermaid { background: var(--soft); text-align: center; }
 <p class="note">Time from commit dates. Context covers the sprints only: final size, not tokens billed. PRs include #331.</p>
 <h3>Look here first</h3>
 <ol>
-  <li><b>The open bug</b> (<code>run-work.ts</code>, <code>isBeforeRun</code>). Closing out a finished plan can lose its merged PR, so it never says <b>Finished</b>. It happens when the app knows nothing from before the merge.</li>
+  <li><b>When a merge counts</b> (<code>run-work.ts</code>, <code>isBeforeRun</code>). This rule was wrong twice in the review. It decides if an old merged PR belongs to a run, and <b>Finished</b> is never taken back.</li>
   <li><b>Ending a session</b> (<code>session-check.ts</code>, <code>run-archive.ts</code>). A wrong <code>free</code> ends work. The reviewer found no fault; Windows and a real <code>claude</code> are not tried.</li>
   <li><b>Saving a run</b> (<code>run-keeper.ts</code>). PR #332 changed it late: a write that lost a race is tried again. Two real app processes are not tried.</li>
   <li><b>The first start after the update</b> (<code>run-keeper.ts</code>, <code>session-store.ts</code>). Not tried with a user's real files.</li>
@@ -159,10 +159,10 @@ pre.mermaid { background: var(--soft); text-align: center; }
 
 <section id="proof">
 <h2>Proof</h2>
-<p class="lead">One case of Finished is not met; most other criteria rest on the engineers' own tests.</p>
+<p class="lead">All criteria are met or have a named gap; most rest on the engineers' own tests.</p>
 <div class="scroll"><table>
   <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
-  <tr><td>A merged, cleaned-up run says <b>Finished</b></td><td><span class="pill bad">not met</span></td><td>reviewer</td><td>fails for a plan closed out with no record from before its merge</td></tr>
+  <tr><td>A merged, cleaned-up run says <b>Finished</b></td><td><span class="pill ok">met</span></td><td>reviewer</td><td>the last failing case, a plan closed out with no record from before its merge, is fixed in <a href="https://github.com/alvionlabs/openaflow/pull/333">#333</a></td></tr>
   <tr><td>Real merge and real <code>claude</code>: Finished, then Archive</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>fake <code>claude</code> and made-up PR states only</td></tr>
   <tr><td>Windows: ending one session, real-app tests</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>CI <code>unit</code> passes; <code>e2e</code> runs after the merge to <code>main</code></td></tr>
   <tr><td>Update with a user's real files; native quit box</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>copies of older files; a test hook answers the box</td></tr>
@@ -192,7 +192,7 @@ pre.mermaid { background: var(--soft); text-align: center; }
 </details>
 <h3>Not checked by this report</h3>
 <ul>
-  <li>No test was run again, and the open bug was not reproduced. Results come from sprint docs, PR bodies, and the review comments.</li>
+  <li>No test was run again for this report. Results come from sprint docs, PR bodies, and the review comments.</li>
   <li>The dialog and the message after <b>Archive</b> have no shot: the saved ones predate the quotes around the name.</li>
   <li>macOS, a screen reader, and the packaged app after the last wave.</li>
 </ul>
@@ -200,10 +200,10 @@ pre.mermaid { background: var(--soft); text-align: center; }
 
 <section id="risks">
 <h2>Risks and undo</h2>
-<p class="lead">One known bug ships unless fixed; a replaced name and unsent terminal text can't come back.</p>
+<p class="lead">A replaced name and unsent terminal text can't come back.</p>
 <div class="scroll"><table class="risks">
   <tr><th>Risk</th><th>Undo</th></tr>
-  <tr><td>Open bug: a closed-out plan can stay in the sidebar<span class="small"><code>packages/model/src/run-work.ts</code></span></td><td><b>Archive</b> it by hand. Nothing is lost.</td></tr>
+  <tr><td>A finished plan that you extend can say <b>Finished</b> too early: its old branch is still there, and you type <code>continue</code> before pod adds the new sprint<span class="small"><code>packages/model/src/run-work.ts</code></span></td><td>Start a new session on the plan: it gets a new run. <code>claude --resume</code> opens the old conversation.</td></tr>
   <tr><td>A plan with a new sprint after its merge: the Merge card waits again<span class="small"><code>model/src/run-work.ts</code></span></td><td>Revert PR #332.</td></tr>
   <tr><td>A repo page's status follows only the newest open session<span class="small"><code>terminal/SessionPicker.tsx</code></span></td><td>Open the list to see the others.</td></tr>
   <tr><td>Runs that two servers already saved twice stay double<span class="small"><code>runs/run-keeper.ts</code></span></td><td><b>Archive</b> the copy.</td></tr>
@@ -261,7 +261,7 @@ flowchart LR
   <tr><td>Wave 1 went to <code>main</code> first</td><td>human</td><td>CI proves SQLite on Windows.</td><td>A Windows machine, or wait</td><td><code>unit</code> passed on Windows.</td></tr>
   <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">A doubtful session stays open</a></td><td>agent</td><td>It never ends work unasked.</td><td>End it</td><td>The quit box can ask once too often.</td></tr>
   <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">Start opens the terminal beside the flow</a></td><td>agent</td><td>The new flow stays in view.</td><td>The Terminal tab</td><td>Narrow window: under the flow.</td></tr>
-  <tr><td>An old merge never finishes a new run</td><td>agent</td><td>A reused name showed <b>Finished</b>.</td><td>Count any merged PR</td><td>Brought the open bug.</td></tr>
+  <tr><td>An old merge never finishes a new run</td><td>agent</td><td>A reused name showed <b>Finished</b>.</td><td>Count any merged PR</td><td>Brought a bug for closed-out plans, fixed in <a href="https://github.com/alvionlabs/openaflow/pull/333">#333</a>.</td></tr>
   <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">A list for several open sessions</a></td><td>agent</td><td>Each one must be reachable.</td><td>Show only the newest</td><td>Status follows the newest.</td></tr>
   <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">Unsent text keeps a session open</a></td><td>agent</td><td>No typed text is lost.</td><td>A talk run for a new prompt</td><td>Once closed, no page shows it.</td></tr>
 </table></div>
@@ -269,10 +269,10 @@ flowchart LR
 
 <section id="left">
 <h2>What's left</h2>
-<p class="lead">1 bug from the review and 7 open <a href="../handoff-queue.md">queue entries</a>: 2 to fix next, 2 before hosting, 4 someday.</p>
+<p class="lead">No known bug. 9 open <a href="../handoff-queue.md">queue entries</a>, and three choices to build as one task after the merge.</p>
 <h3>Fix next</h3>
 <ul>
-  <li>The open bug (<a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8167766002">round 2</a>): a plan with all sprints done must count its merged PR, unless a builder started after the merge.</li>
+  <li>A finished plan that you extend can say <b>Finished</b> too early (<a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141">last check</a>): rare, and it was so before this fix too.</li>
   <li>Raise the file-watcher limit on this machine; only you can (<a href="../known-issues/inotify-limit-on-linux.md">known issue</a>).</li>
 </ul>
 <p class="note">Not a queue entry: if the Windows <code>e2e</code> job fails after the merge, fix it before the next merge.</p>

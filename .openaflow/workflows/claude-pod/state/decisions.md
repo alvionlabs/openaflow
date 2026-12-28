@@ -1206,3 +1206,12 @@ Decision, by sprint and slice:
 - **final review (in use: a):** you can go on typing in a session whose finished run moved to the Archive already, because a session with unsent text stays open. When that session closes later, also by a quit, no page shows it any more: no **Resume** and no **Restore**. Claude keeps the conversation, and `claude --resume` in a terminal opens it. (a) Keep it. (b) When you type a prompt there, the session gets a run of its own, a talk, with its own page and **Resume**.
 - **plan-fix:** defaults of the review fixes. When archived runs left more than one session open, the repo's page has a list to pick one, with its start time. The status of that page follows only the newest session, so an older one that asks something shows only in the list. When a plan gets another sprint after its PR merged, its Merge card waits again.
 Consequences: nothing waits for an answer. The value in use is what the app does now.
+
+## 2026-12-28 — Three choices after plan real-runs (human)
+Context: the plan's hand-back left three points for the human, each with a recommendation. The human: "go with your recommendation".
+Decision, to build as one small task after the plan's merge:
+- **Terminal tab:** a press on the tab scrolls the page to the terminal, as **Open terminal** does.
+- **A session that goes on after its run was archived:** when the user types a prompt there, the session gets a run of its own, a talk, with its own page and **Resume**.
+- **A repo that only an old port claim lists:** **Remove repo** also deletes the leftover claim files of that repo.
+Options not chosen: to keep each as it is (a terminal out of view, a session that no page shows once it closes, a repo that can't be removed).
+Consequences: until the task is built, the values under "Defaults of plan real-runs" stay in use.
