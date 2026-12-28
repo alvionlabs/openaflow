@@ -34,7 +34,7 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - Claude Code sends no event when you approve a permission, so the words can stay until its next event.
 - Real hook lines show that an agent's id is its transcript's id. A real permission request from a background engineer was not seen yet: the tests use made-up lines.
 - An engineer that handed back with an open question is not `done`: `sliceState` reads the stop before the hand-back.
-- A stack and three working engineers don't fit the 400 px box at 75% zoom, so the canvas opens on the current card, and the last engineer is cut off. **Fit the whole flow** shows all.
+- The box is 500 px high by default, so a stack and four working engineers fit. With more, the canvas opens on the current card at 100%, and some engineers are out of view. **Fit the whole flow** shows all.
 - In jsdom, `user.click` on a canvas button raises a d3 error. Use `fireEvent.click`.
 - Don't run `agent-browser` while Electron tests run: it can hang.
 
@@ -42,3 +42,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 
 - 2026-12-27 · real-runs, sprint run-steps · added: true states, the border, the status word, and the signs (PR #315); general steps, the Start step, and the words of a question (PR #316); the split and the guard for held keys (PR 317).
 - 2026-12-27 · real-runs, sprint agent-cards · changed: agent cards in place of sprints and waves, with a stack, a shared background, and an arrow back (PRs #318, #319, #320); the side panel with an agent's log and the list of finished agents (PR #321).
+- 2026-12-28 · real-runs · changed: the run flow box is 500 px high by default, in place of 400 (PR #322).

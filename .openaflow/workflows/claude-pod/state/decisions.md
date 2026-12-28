@@ -1146,3 +1146,9 @@ Decision:
 - **General parts:** cards, arrows, stacks, and the background know no way of working. Only pod's translator knows pod's words.
 Options not chosen: sprints and waves, frames, or one Build card (they show how pod groups the work, not who works); one card for the kind of agent; one card with a row for each engineer (smaller, but an engineer is no longer its own card); a small "5 engineers done" card; a line to each card, curves, or brackets; two arrows between the cards, or a new card for each round; only text or a label for who does a step; a reviewer that waits shown as running, or with a gray check; the empty circle for a skipped step; one shared terminal for all cards.
 Consequences: the sprint and the wave leave the run flow. The wave board still shows them. This replaces the stages and the "Start is always first" rule of sprint `run-steps`.
+
+## 2026-12-28 — The run flow box is 500 px high by default (human)
+Context: with a stack and three engineers at work, the flow didn't fit the 400 px box, and the last engineer was cut off.
+Decision: 500 px by default. The handle still sets 300 to 600 px, and a height that the user set stays.
+Options not chosen: keep 400 px (an engineer at work is hidden); let the flow open at 65% zoom (the text is too small).
+Consequences: the Next step card sits 100 px lower.
