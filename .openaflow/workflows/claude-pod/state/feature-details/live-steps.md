@@ -43,3 +43,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-27 · real-runs, sprint run-steps · added: true states, the border, the status word, and the signs (PR #315); general steps, the Start step, and the words of a question (PR #316); the split and the guard for held keys (PR 317).
 - 2026-12-27 · real-runs, sprint agent-cards · changed: agent cards in place of sprints and waves, with a stack, a shared background, and an arrow back (PRs #318, #319, #320); the side panel with an agent's log and the list of finished agents (PR #321).
 - 2026-12-28 · real-runs · changed: the run flow box is 500 px high by default, in place of 400 (PR #322).
+- 2026-12-28 · real-runs · changed: the stack steps down and to the right, like the urgent banner (PR #323).

@@ -1152,3 +1152,8 @@ Context: with a stack and three engineers at work, the flow didn't fit the 400 p
 Decision: 500 px by default. The handle still sets 300 to 600 px, and a height that the user set stays.
 Options not chosen: keep 400 px (an engineer at work is hidden); let the flow open at 65% zoom (the text is too small).
 Consequences: the Next step card sits 100 px lower.
+
+## 2026-12-28 — The stack of finished engineers steps diagonally (human)
+Context: the stack showed the edges of two cards straight under it. The urgent banner has a stack too, which steps down and to the right.
+Decision: the stack of the run flow looks like the banner's: one card behind it for two engineers, and two from three on, 6 px each. Everything that you can press shows the pointer, by one rule in the base layer.
+Consequences: the top card of a stack is up to 12 px narrower than the cards below it. The approved draft shows the older stack.
