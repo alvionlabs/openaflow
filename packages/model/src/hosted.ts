@@ -3,8 +3,8 @@
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { BoardRepo, HostedSession, SavedRun, SessionTurn } from './board.ts'
-import { isAppFixRun, listedFixRuns } from './fix-runs.ts'
+import type { BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
+import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import type { RunState, RunSummary } from './runs.ts'
@@ -32,10 +32,10 @@ export function isAppRun(repo: BoardRepo, run: string): boolean {
   return plan ? isAppPlan(repo, plan) : isAppFixRun(repo, run)
 }
 
-/** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, then one-off runs). */
+/** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, one-off runs, then plans whose file is gone). */
 function listedRuns(repo: BoardRepo, now: number): string[] {
-  if (repo.error !== undefined || !repo.model.docs.supported) return []
-  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now)]
+  if (!repo.refs && (repo.error !== undefined || !repo.model.docs.supported)) return []
+  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now), ...goneRefs(repo)]
 }
 
 /**
@@ -96,6 +96,17 @@ export function terminalSession(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 
   const markers = savedRun(repo, run)?.sessions ?? []
   const shared = (repo.hosted ?? []).filter((s) => markers.includes(s.marker) && !own.includes(s))
   return shared.find((s) => s.marker === asked) ?? shownSession(own, asked) ?? shownSession(shared)
+}
+
+/**
+ * pod cleaned up after the merge of the run's PR: the run's local branch is gone, or a `continue` after the merge ended by
+ * itself. `continue` counts only with the time of the merge. Branches that can't be read say nothing.
+ */
+export function isCleanedUp(repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number): boolean {
+  if (pr?.state !== 'merged') return false
+  if (repo.branches?.includes(run) === false) return true
+  const { mergedAt } = pr
+  return mergedAt !== undefined && rowSessions(repo, run, now).some((s) => s.continuedAt !== undefined && s.continuedAt > mergedAt)
 }
 
 const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'

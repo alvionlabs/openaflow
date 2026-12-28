@@ -277,11 +277,11 @@ function unclaimedPlan(repo: BoardRepo, plan: PlanModel, now: number): Unclaimed
 }
 
 /**
- * The finished plan can be a run, whatever gh says of its final PR: a claim names it, or it's an app run that pod hasn't
- * cleaned up (`canStay`). So gh is asked about its PR.
+ * The finished plan can be a run, whatever gh says of its final PR: the server names it (`BoardRepo.refs`). With no such
+ * list: a claim names it, or it's an app run that pod hasn't cleaned up (`canStay`). So gh is asked about its PR.
  */
 export const canFinishedPlanStay = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
-  isClaimed(repo, plan) || (isAppPlan(repo, plan) && canStay(repo, { branch: plan.slug, working: planAgentRunning(repo, plan, now) }))
+  repo.refs ? repo.refs.includes(plan.slug) : isClaimed(repo, plan) || (isAppPlan(repo, plan) && canStay(repo, { branch: plan.slug, working: planAgentRunning(repo, plan, now) }))
 
 /**
  * The final PRs that only a closed hand-back entry names, of the plans no claim names and that can still be runs. gh is
@@ -294,6 +294,7 @@ export const closedFinalPrs = (repo: BoardRepo, now: number): number[] =>
   })
 
 /**
+ * The server names the runs (`BoardRepo.refs`). With no such list, the files say it, by these rules:
  * Only an app run (`isAppPlan`) is a run: one from another terminal shows nowhere, claimed or not.
  * An app run's plan is a run while a claim names it and it isn't archived. A claimed archived plan is a run while it is
  * closing out (`isClosingOut`); else the claim is a leftover and the plan is finished. Unclaimed, a plan is a run
@@ -302,6 +303,7 @@ export const closedFinalPrs = (repo: BoardRepo, now: number): number[] =>
  * or merged, or it is closing out, until pod cleaned up (`staysUnclaimed`).
  */
 export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
+  if (repo.refs) return repo.refs.includes(plan.slug)
   if (repo.error !== undefined || !repo.model.docs.supported) return false
   if (!isAppPlan(repo, plan)) return false
   const isArchived = plan.status === 'archived'
@@ -391,9 +393,12 @@ export function stagingPr(repo: Pick<BoardRepo, 'model' | 'prs'>, plan: PlanMode
   return pr?.state === 'open' ? pr.number : undefined
 }
 
-/** The staging PR waiting on you, while the plan is on the runs list. */
+/** The saved run of this plan or one-off run finished: nothing goes into its session any more, and nothing of it waits on you. */
+export const isFinishedRun = (repo: Pick<BoardRepo, 'saved'>, run: string): boolean => repo.saved?.some((r) => r.ref === run && r.finishedAt !== undefined) ?? false
+
+/** The staging PR waiting on you, while the plan is on the runs list and didn't finish. */
 export const stagingWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined =>
-  isRun(repo, plan, now) ? stagingPr(repo, plan) : undefined
+  isRun(repo, plan, now) && !isFinishedRun(repo, plan.slug) ? stagingPr(repo, plan) : undefined
 
 /** A plan run's state, as the runs list shows it. */
 export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
