@@ -103,9 +103,38 @@ describe('finished', () => {
     expect(podWork.isFinished(plan({ prs: [pr(5, 'merged', 'alpha')] }, { queue: [COMPLETE] }), 'alpha', NOW)).toBe(false)
   })
 
+  test.each(runs)('%s: a PR that merged before the run began finishes nothing, and is not its PR', (ref, of, n) => {
+    const merge = NOW - 2 * DAY
+    const session = (startedAt: number, named: number) => app({ startedAt, continuedAt: NOW - 5 * MIN, ...(ref === TASK ? {} : { plans: [{ slug: ref, at: named }] }) })
+    const build = (from: number) => agent('new', 'engineer', ref, from, 6, { slice: ref === TASK ? undefined : 'A1' })
+    const old = pr(n, 'merged', ref, { mergedAt: merge })
+    const look = (began: number, agents: AgentRun[], more: Partial<BoardRepo> = {}) => {
+      const r = of({ agents, prs: [old], branches: [ref], hosted: [session(began, NOW - 20 * MIN)], saved: [saved({ ref, startedAt: began })], ...more })
+      return [podWork.isFinished(r, ref, NOW), podWork.withoutOldPrs(r).prs.length]
+    }
+    const TODAY = NOW - 30 * MIN
+    // Its work began today: after `continue`, and after Esc before the branch is there.
+    expect(look(TODAY, [build(10)])).toEqual([false, 0])
+    expect(look(TODAY, [build(10)], { branches: [] })).toEqual([false, 0])
+    // The old work still has its transcript, or the session was open since before the merge.
+    const before = agent('old', 'engineer', ref, 3 * 24 * 60, 3 * 24 * 60 - 5)
+    expect(look(TODAY, [before, build(10)])).toEqual([false, 0])
+    expect(look(merge - DAY, [build(10)])).toEqual([false, 0])
+
+    // The run was there before the merge, and only its record or its session is newer. In doubt, it finishes.
+    expect(look(TODAY, [before])).toEqual([true, 1])
+    expect(look(TODAY, [{ ...before, startedAt: undefined, lastAt: undefined }])).toEqual([true, 1])
+    expect(look(merge - DAY, [], { branches: [] })).toEqual([true, 1])
+    // One that finished keeps its PR, whatever its session does next.
+    const over = of({ agents: [build(10)], prs: [old], saved: [saved({ ref, startedAt: merge - DAY, finishedAt: merge + MIN })] })
+    expect(podWork.withoutOldPrs(over).prs).toEqual([old])
+    // The new run's own PR.
+    expect(look(TODAY, [build(10)], { prs: [pr(n + 1, 'merged', ref, { mergedAt: NOW - 6 * MIN })] })).toEqual([true, 1])
+  })
+
   test('what was read before the server named the runs changes nothing', () => {
     // The engineer never wrote that it ended, and the session says that it stopped.
-    const r = task({ refs: [], claims: [], agents: [agent('e', 'engineer', TASK, 9, 5, { ended: false })], hosted: [app({ turn: ENDED })], prs: [pr(36, 'merged', TASK)] })
+    const r = task({ refs: [], claims: [], agents: [agent('e', 'engineer', TASK, 9, 5, { ended: false })], hosted: [app({ turn: ENDED })], prs: [pr(36, 'merged', TASK, { mergedAt: NOW - 3 * MIN })] })
     expect(runTurn(r, TASK, NOW)).toBeUndefined()
     r.refs = [TASK]
     expect(podWork.isFinished(r, TASK, NOW)).toBe(true)

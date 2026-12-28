@@ -328,6 +328,19 @@ describe('an ended run takes no new work', () => {
     expect(await keeper.rename(first.id, 'x')).toBe(false)
   })
 
+  test('a name that merged before the app knew it starts clean', async () => {
+    await board(repo([]))
+    const id = await start(NOW - 100, 'again')
+    const now = () => at([{ ...hosted(NOW - 100, {}, { turn: done }), continuedAt: NOW - 5 }], [engineer(NOW - 100, TASK, NOW - 50)], [merged(7, NOW - 1_000)], [TASK])
+    let r = now()
+    await board(r)
+    // The page asks gh again about a PR that it doesn't have, so it finds the new one.
+    expect([r.saved!.map((x) => [x.id, x.ref, x.finishedAt]), r.prs]).toEqual([[[id, TASK, undefined]], []])
+    r = { ...now(), prs: [merged(8, NOW - 10)] }
+    await board(r)
+    expect(r.saved![0]).toMatchObject({ id, finishedAt: NOW, pr: { number: 8 } })
+  })
+
   test('one that came back is not folded into the run that its session went on with', async () => {
     await board(repo([]))
     const id = await start(1, 'talk')
@@ -353,6 +366,7 @@ test("a run that is not pod's", async () => {
     isFinished: (r, ref) => r.prs.some((p) => p.branch === ref && p.state === 'merged'),
     record: (_r, run) => ({ name: `job ${run.plan}`, about: 'Job', flow: { slots: [], links: [] } as never, pr: { number: 3 }, left: [] }),
     without: (r, ended) => ({ ...r, agents: r.agents.filter((a) => !ended.some((e) => e.ref === a.branch)) }),
+    withoutOldPrs: (r) => r,
   }
   await keeper.close()
   ;({ store, keeper } = await open(true, tiny))

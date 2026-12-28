@@ -223,14 +223,14 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /**
-   * The repo as the page gets it: the live runs, and nothing of an ended run on one that has its name now. `more`: found
-   * runs that aren't saved, because this server only reads.
+   * The repo as the page gets it: the live runs, and nothing of an ended run, or of an older PR, on one that has its name
+   * now. `more`: found runs that aren't saved, because this server only reads.
    */
   function boardOf(repo: BoardRepo, runs: readonly StoredRun[], more: readonly string[] = []): BoardRepo {
     const live = runs.filter(isLive)
     const refs = unique([...live.flatMap((r) => r.ref ?? []), ...more])
     const again = runs.filter((r) => !isLive(r)).flatMap(endOf).filter((e) => refs.includes(e.ref))
-    return { ...(again.length > 0 ? work.without(repo, again) : repo), refs, saved: live.map(toSaved) }
+    return work.withoutOldPrs({ ...(again.length > 0 ? work.without(repo, again) : repo), refs, saved: live.map(toSaved) })
   }
 
   /** What the app keeps of a run. `repo`: the repo as the page has it. */
