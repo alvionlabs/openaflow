@@ -1,6 +1,6 @@
 # Plan: Real runs
 
-_Generated: 2026-12-27 · Status: active_
+_Generated: 2026-12-27 · Status: archived_
 
 Port base: 3000
 

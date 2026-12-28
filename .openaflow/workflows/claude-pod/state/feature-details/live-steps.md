@@ -33,6 +33,7 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 
 - Claude Code sends no event when you approve a permission, so the words can stay until its next event.
 - A real question from the main Claude turned the Start card orange with "has a question" (2026-12-28, in OpenAFlow Dev).
+- A finished run's cards are saved settled as `idle` for the Archive, with no agent logs there.
 - Real hook lines show that an agent's id is its transcript's id. A real permission request from a background engineer was not seen yet: the tests use made-up lines.
 - An engineer that handed back with an open question is not `done`: `sliceState` reads the stop before the hand-back.
 - The box is 500 px high by default, so a stack and four working engineers fit. With more, the canvas opens on the current card at 100%, and some engineers are out of view. **Fit the whole flow** shows all.
@@ -46,3 +47,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-28 · real-runs · changed: the run flow box is 500 px high by default, in place of 400 (PR #322).
 - 2026-12-28 · real-runs · changed: the stack steps down and to the right, like the urgent banner (PR #323).
 - 2026-12-28 · real-runs · changed: the flow takes 40% of the width beside the side panel, and the cards show Claude's logo (PR #325).
+- 2026-12-28 · real-runs · changed: a finished run turns the border green, and the Archive shows the saved cards, read-only. · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)

@@ -2,27 +2,56 @@
 
 ## What it is
 
-The app saves each run and each talk itself, in `<config>/runs.db`. So a run has its page and its name from the moment you press **Start**, and it is still there after a restart. The rules for when a run leaves the list are still those of [runs-and-pipeline.md](runs-and-pipeline.md); sprint `run-end` replaces them.
+The app saves each run and talk itself, in `<config>/runs.db`. A run has a page and a name from the moment you press **Start**. It stays in the sidebar until it moves to the Archive: by itself when it is finished, or when you press **Archive**. You can restore a run that you archived by hand.
 
 ## How it works
 
-- **The store** (`packages/server/src/runs/`): `run-store.ts` is an interface with no database word in it. `openRunStore` is the one place that picks the provider. `sqlite/` is the only provider, on Node's own `node:sqlite`, and the only folder with SQL. A new provider is done when it passes `run-store-suite.ts`. Lint keeps other code out of `sqlite/`.
-- **Who writes:** only a server with a terminal channel, as with `sessions.json`. Any other server opens the file read-only for each Board, and makes none.
-- **The lock** (`runs.db.lock`, an empty file that stays): each writer holds it, shared, while it has the store open. A damaged file is moved to `runs.db.damaged-<time>` only by a server that has the lock alone. Otherwise SQLite in another server would take the new file's journal for its own, and a save would be lost.
-- **What the Board says** (`runStore`): `replaced` with the kept file's path, or `unavailable`. The page shows one line for each. Sessions start in both cases.
-- **The keeper** (`run-keeper.ts`): the one writer of runs. Its changes run one after another. At each Board, a run with no plan takes the plan or task that its session touched first. Any other listed run gets a new record. A later session on a saved plan joins that run, and its own empty run is folded into it, so the old link still works (`was`).
-- **The first start after the update** saves a record for each run that shows, and for each session that is open or that its repo's page shows.
-- **The name:** the first line of your text, cut at a word to 120 characters, in a quieter color. Then the first `ai-title` line of the session's transcript, once. Your own name, from the double-click or the pencil, always wins. Nothing depends on the title: Claude Code doesn't document it.
-- **Links:** `#/<repoId>/run/<uuid>` opens a run with no plan. Once it has a plan, the page puts `#/<repoId>/<plan>` in the URL and stays as it is.
-- **"No plan" isn't the repo's page:** `isRepoRow(run)` says which row is the repo's own.
+```mermaid
+stateDiagram-v2
+  [*] --> live: Start, or a run that is found
+  live --> finished: PR merged and cleanup ended
+  finished --> archived: you leave its page
+  live --> archived: Archive by hand
+  archived --> live: Restore (by hand only, not finished)
+```
+
+- **Which runs show:** each saved run that isn't archived, plus each plan or one-off run that an app session worked on and that still has work or its local branch. Port claims don't count. The server sends them as `repo.refs` (`found-runs.ts`, `run-work.ts`).
+- **An old PR:** a PR that merged before the run began never finishes it, and isn't its PR (`isBeforeRun`). A builder that started after the merge, or only later starts, say so.
+- **Finished** (`isFinished`): gh says the run's PR merged, pod's cleanup turn ended (branch gone, or a `continue` after the merge ended), no session works or asks, no `BLOCKED` waits, and no staging PR waits. It is saved once and never taken back.
+- **Archive** saves a record (name, cards, PR, what was left), turns off the run's Auto-continue, and deletes nothing.
+- **Session end:** when all runs of a session are archived, the session ends, but only if `session-check.ts` says `free`. In doubt it stays open, and the server tries again each 30 s, until you type a prompt there.
+- **Restore** brings back the same run: id, name, start, and sessions, with Auto-continue off. It starts no session. An ended one shows **Resume**. A newer live run with the same plan or task refuses it, also under another spelling of the repo's path.
+- **An ended run takes no new work.** A reused plan or task name makes a new run.
+- **Name:** the first line of your text, cut to 120 characters. Then Claude's session title, once. Your own name always wins, and a name that you are typing stays when the run joins a plan.
+- **Store:** `run-store.ts` is the interface. `sqlite/` is the only provider, and the only folder with SQL. Only a server with a terminal channel writes. The keeper (`run-keeper.ts`) is the one writer of runs. When another server saved since the read, the keeper plans the change again, so two servers save each run once.
+- **First start after the update:** when `sessions.json` can't be read, or was written anew after that, no run counts as dismissed, and the first start isn't over.
+- **Open sessions of archived runs** stay on the repo's page. With more than one, a list picks which (`SessionPicker.tsx`).
+
+**Worked example.** A `task-clock` run's PR #41 merges. You press **Continue**, and pod deletes the branch. The page says **Finished**. You open another run: the page posts `archive-run` with `by: 'leave'`. The sidebar link shows `Archive 1`. Claude's session ends if nothing works, asks, or is typed.
+
+**Logic:** `packages/server/src/runs/` (`run-keeper.ts`, `run-archive.ts`), `sessions/session-check.ts`, `http/routes/archive-routes.ts`; `packages/model/src/archive.ts`, `run-work.ts`; `packages/web/src/screens/archive/`.
 
 ## Why it's this way
 
-- **SQLite behind an interface:** the human wants to be able to change the database. Turned down: `better-sqlite3` first (native code for each system), and a JSON file (the runs would have to move later). See [the decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human).
-- **Private text:** a replaced name is cleaned out of the file (`VACUUM`), because it can be your own words. The file has mode `0600`. No name goes to a log.
-- **When the store fails, the list is today's:** a broken file must never hide a run.
+- **SQLite behind an interface**, so another database can replace it. Turned down: `better-sqlite3` first (native code for each system), and a JSON file ([decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human)).
+- **Never guess an end:** work with no PR ends only when you archive it. Turned down: a time limit.
+- **Session ends at the archive**, so you can still answer pod's last question. Turned down: end at once.
+- **Restore only for a hand archive** ([decision](../decisions.md#2026-12-28--a-run-that-you-archived-by-hand-can-come-back-human)). A finished run has none.
+
+## Watch out
+
+- **Open bug:** closing out a finished plan can lose its merged PR, so it never says **Finished**, when the app has no record or transcript from before the merge (another machine, or over 30 days). **Archive** it by hand ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8167766002)).
+- A plan that gets another sprint after its merge has a Merge card that waits again. Runs saved twice before the fix stay double.
+- **In doubt, keep:** a broken or locked store never hides a run, and a session that the app can't read is never ended without a question.
+- **A replaced name is cleaned out of the file** (`VACUUM`), because it can be your own words. The file has mode `0600`. No name goes to a log.
+- **The lock** (`runs.db.lock`) is empty and stays. Only a server with the lock alone moves a damaged file.
+- **Storage only adds tables**, so the older version still opens the file.
+- A run that another process writes into `runs.db` (a test seed) shows on the Board only after the server restarts.
+- Not proved: Windows for ending one session, an update with real files, and the packaged app.
 
 ## History
 
-- 2026-12-27 · real-runs, sprint saved-runs · added: the store (PR #311), the keeper, the page of a run with no plan, the names, and the rename (PR #314).
-- 2026-12-27 · real-runs, sprint run-steps · changed: a run with no plan yet has a flow, and the keeper saves the same state that the list shows · [live-steps.md](live-steps.md)
+- 2026-12-27 · real-runs, sprint saved-runs · added: the store (PR #311), the keeper, names, and the rename (PR #314).
+- 2026-12-27 · real-runs, sprint run-steps · changed: a run with no plan yet has a flow, and the keeper saves the state that the list shows · [live-steps.md](live-steps.md)
+- 2026-12-28 · real-runs, sprint run-end · added: Finished, the Archive, **Restore**, the session end, and the new listing rule; removed: the old end rules (PRs #327 to #330) · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
+- 2026-12-28 · real-runs, review fixes · fixed: a reused name, **Restore** under another path spelling, two servers, an unreadable session list, a typed name, and open sessions out of reach. Open: a closed-out plan can lose its merged PR. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)
