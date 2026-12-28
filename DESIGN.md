@@ -96,7 +96,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
   - The card or the stack that the panel belongs to is marked: it has the hover fill. That is the pressed one, or the stack once the card is on it. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
   - Close, a second press on the marked card or stack, leaving the run, and a reload close the panel. A marked card that asks by now opens its terminal instead.
   - The focus then goes to the marked card, to its stack, or to the run's title when neither is a button. A panel that closes by itself moves the focus only if it had it.
-  - From 768 px of main column (`@3xl/main`), the flow is 320 px wide at the left, and the panel takes the rest, as high as the canvas. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
+  - From 768 px of main column (`@3xl/main`), the flow takes 40% at the left, and 320 px at least, and the panel takes the rest, as high as the canvas. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
   - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. A press during the move turns it around. With reduced motion, everything changes at once.
   - The page scrolls only as far as the panel needs to be in the window.
 - **A log or a list in the side panel:**

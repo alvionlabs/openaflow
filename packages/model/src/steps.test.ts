@@ -14,7 +14,7 @@ import {
 const asks: WaitingSession = { marker: 'm1', is: 'asking', says: 'has a question' }
 const stopped: WaitingSession = { marker: 'm2', is: 'stopped', says: 'was interrupted' }
 
-const card = (key: string, state: CardState, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'ai', name: 'Claude' }, state, detail: 'as it was', ...over })
+const card = (key: string, state: CardState, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: 'as it was', ...over })
 /** One slot for each list of cards. */
 const flow = (...slots: FlowCard[][]): CardFlow => ({ slots: slots.map((cards, i) => ({ key: `s${i}`, cards })) })
 const keys = (cards: FlowCard[]) => cards.map((c) => c.key)

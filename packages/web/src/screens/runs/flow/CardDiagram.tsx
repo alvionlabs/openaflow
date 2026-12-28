@@ -1,7 +1,8 @@
-import { useCallback, useId, useMemo, type ReactNode } from 'react'
+import { useCallback, useId, useMemo, type ComponentType, type ReactNode } from 'react'
 import { currentCard, type CardFlow, type CardState, type Who } from '@openaflow/model'
 import { cva } from 'class-variance-authority'
-import { Ban, Check, Circle, CircleAlert, CircleMinus, CircleQuestionMark, Contrast, Sparkle, UserRound, type LucideIcon } from 'lucide-react'
+import { Ban, Check, Circle, CircleAlert, CircleMinus, CircleQuestionMark, Contrast, UserRound, type LucideIcon } from 'lucide-react'
+import { ClaudeIcon } from '../../../components/ClaudeIcon.tsx'
 import { StackLayers } from '../../../components/StackLayers.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { CanvasHandle } from './CanvasHandle.tsx'
@@ -53,7 +54,7 @@ export function Sign({ state }: { state: CardState }) {
   )
 }
 
-const WHO_ICONS: Record<Who['icon'], LucideIcon> = { ai: Sparkle, person: UserRound }
+const WHO_ICONS: Record<Who['icon'], ComponentType<{ className?: string }>> = { claude: ClaudeIcon, person: UserRound }
 
 const borderClass: Partial<Record<CardState, string>> = { live: 'border-running', you: 'border-needs-you', blocked: 'border-blocked' }
 

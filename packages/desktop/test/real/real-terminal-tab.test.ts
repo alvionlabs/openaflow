@@ -200,6 +200,8 @@ const column = (page: Page, width: number | undefined) =>
     main.style.width = `${w + (w - content)}px`
   }, width ?? null)
 
+/** The width of the flow beside the side panel: 40% of both with their gap, and 320 px at least. */
+const flowBeside = (flow: { x: number }, panel: { x: number; width: number }) => Math.round(Math.max(320, (panel.x + panel.width - flow.x) * 0.4))
 const heightOf = (page: Page, selector: string) => page.locator(selector).evaluate((el) => el.getBoundingClientRect().height)
 
 /** The New session page's form, and the link to it on the Next step card. */
@@ -820,7 +822,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('focus in the terminal after the start', () => inTerminal(page), h)
       const flow = page.locator('[data-slot="flow-canvas"]')
       const [left, right] = [(await flow.boundingBox())!, (await split(page).boundingBox())!]
-      expect([left.width, left.height, right.x - left.x - left.width, right.y, right.height]).toEqual([320, 500, 16, left.y, 500])
+      const beside = flowBeside(left, right)
+      expect(beside).toBeGreaterThan(320)
+      expect([Math.round(left.width), left.height, Math.round(right.x - left.x - left.width), right.y, right.height]).toEqual([beside, 500, 16, left.y, 500])
       expect([await page.evaluate(() => scrollY), left.y + left.height < 900]).toEqual([0, true])
       await until('a fit in the split', async () => fits((await boxFit(page))!), h)
 
@@ -835,7 +839,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // The canvas goes to the new current card on its own.
       await until('the card in the middle of the canvas', async () => {
         const [box, card] = [(await flow.boundingBox())!, (await cardButton(page).boundingBox())!]
-        return Math.abs(card.x - box.x - 66) < 1
+        return Math.abs(card.x + card.width / 2 - box.x - box.width / 2) < 1
       }, h)
 
       // Each move: nothing outside the box moves, nothing runs over, and the card stays in the canvas.
@@ -892,7 +896,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const opening = await framesOf(page, card)
       smooth(opening, 'opening')
       expect(widths(opening).size, JSON.stringify(opening.map((f) => [Math.round(f.at), f.flow]))).toBeGreaterThan(3)
-      expect(opening.at(-1)!.flow).toBe(320)
+      expect(opening.at(-1)!.flow).toBe(beside)
       await until('focus in the terminal', () => inTerminal(page), h)
       const opened = await resizes(page)
       expect(opened).toHaveLength(1)
@@ -903,7 +907,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await split(page).locator('[data-slot="term"]').evaluate((el) => el.setAttribute('data-same', ''))
       const backOpen = await framesOf(page, card, 600, 90)
       smooth(backOpen, 'closing, then opening')
-      expect([backOpen.at(-1)!.flow, Math.max(...widths(backOpen)) > 330, await same.count(), await resizes(page)]).toEqual([320, true, 1, []])
+      expect([backOpen.at(-1)!.flow, Math.max(...widths(backOpen)) > beside + 10, await same.count(), await resizes(page)]).toEqual([beside, true, 1, []])
       await framesOf(page, close)
       const backClosed = await framesOf(page, card, 600, 90)
       smooth(backClosed, 'opening, then closing')
@@ -931,7 +935,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       try {
         expect([...widths(await framesOf(page, close))]).toHaveLength(1)
         await resizes(page)
-        expect([...widths(await framesOf(page, card))]).toEqual([320])
+        expect([...widths(await framesOf(page, card))]).toEqual([beside])
         await until('focus in the terminal with reduced motion', () => inTerminal(page), h)
         expect(await resizes(page)).toHaveLength(1)
       } finally {
@@ -1023,7 +1027,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect(new Set(opening.map((f) => f.flow)).size).toBeGreaterThan(3)
       await until('the log', () => log.isVisible(), h)
       const [left, right, card] = await boxes()
-      expect([left.width, right.x - left.x - left.width, right.y, right.height, inFlow(left, card)]).toEqual([320, 16, left.y, left.height, true])
+      expect([Math.round(left.width), Math.round(right.x - left.x - left.width), right.y, right.height, inFlow(left, card)]).toEqual([flowBeside(left, right), 16, left.y, left.height, true])
       const logBox = (await log.boundingBox())!
       expect(logBox.y + logBox.height).toBeLessThanOrEqual(right.y + right.height)
       expect(await log.evaluate((el) => [el.scrollHeight > el.clientHeight, Math.round(el.scrollTop)])).toEqual([true, 0])

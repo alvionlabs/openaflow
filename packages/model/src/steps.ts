@@ -26,7 +26,7 @@ const NEEDS_YOU = 'waits for you'
 
 /** `held`: its work is done for now, and it waits for something. */
 export type CardState = StepState | 'held'
-export type Who = { icon: 'ai' | 'person'; name: string }
+export type Who = { icon: 'claude' | 'person'; name: string }
 export type CardLog = {
   /** The id of the agent whose log opens. */
   agent: string
