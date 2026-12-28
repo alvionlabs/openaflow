@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inView, openingMode, slideView, STATUS_WORD, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
+import { inView, openingMode, slideView, STATUS_WORD, underArrow, viewOf, wholeView, ZOOM_BAR, type CanvasNode, type Size, type View } from './canvas-view.ts'
 
 const node = (id: string, x: number, y: number, width = 188, height = 84): CanvasNode => ({ id, x, y, width, height })
 /** Where a node shows in the box, in screen px. */
@@ -44,6 +44,23 @@ describe('the opening view', () => {
           expect(Math.min(at.left, at.top, width - at.right, s.height - at.bottom), `${n.id} at ${width} x ${height}`).toBeGreaterThan(0)
         }
         expect(covered(nodes, v, s), `${nodes.length} nodes at ${width} x ${height}`).toBe(false)
+      }
+    }
+    // An arrow under the cards, with its words: under every card between its two ends, also a lower one that it only passes.
+    const row = [node('a', 0, 60), node('b', 232, 0, 188, 300), node('c', 464, 60)]
+    for (const [from, to, words] of [[row[2]!, row[0]!, 'back'], [row[0]!, row[2]!, 'words much wider than the flow '.repeat(4)]] as const) {
+      const { line, box, words: at } = underArrow('back', words, from, to, row)
+      const numbers = line.match(/-?[\d.]+/g)!.map(Number)
+      const lowest = Math.max(...numbers.filter((_, i) => i % 2 === 1))
+      expect([numbers[0], numbers.at(-2)]).toEqual([from.x + 94, to.x + 94])
+      expect(lowest).toBeGreaterThan(300)
+      expect([at.y > lowest, box.y + box.height > at.y, box.x <= 94, box.x + box.width >= 558]).toEqual([true, true, true, true])
+      for (const [width, height] of [[318, 398], [1118, 298], [1118, 398]] as const) {
+        const s = { width, height }
+        const v = wholeView([...row, box], s)
+        const shownBox = shown(box, v)
+        expect(Math.min(shownBox.left, width - shownBox.right, height - shownBox.bottom), `${words} at ${width} x ${height}`).toBeGreaterThan(0)
+        expect(covered([...row, box], v, s)).toBe(false)
       }
     }
   })

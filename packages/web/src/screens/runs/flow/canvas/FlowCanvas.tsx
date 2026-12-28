@@ -4,7 +4,7 @@ import '@xyflow/react/base.css'
 import { backPath, downPath, headPath, stepPath, type Box } from '../../../board/geometry.ts'
 import { flushSync } from 'react-dom'
 import { cn } from '../../../../components/ui/cn.ts'
-import { inView, openingMode, slideView, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type View } from './canvas-view.ts'
+import { inView, openingMode, slideView, underArrow, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type UnderArrow, type View } from './canvas-view.ts'
 import { ZoomBar } from './ZoomBar.tsx'
 import '../../../../theme/plain/connectors.css'
 
@@ -19,8 +19,16 @@ export const toneBorderClass: Record<FlowTone, string> = {
   'needs-you': 'border-[color-mix(in_srgb,var(--needs-you)_45%,var(--border))]',
   finished: 'border-[color-mix(in_srgb,var(--ready)_45%,var(--border))]',
 }
-/** An edge between two nodes: `down` inside a column, `across` to a later one, or `back` to an earlier one. */
-export type CanvasEdge = { id: string; from: string; to: string; kind: 'down' | 'across' | 'back'; walked: boolean; optional: boolean }
+/**
+ * An edge between two nodes: `down` inside a column, `across` to a later one, or `back` to an earlier one. `path`: a step of
+ * the path, `bright` where the run got to. `under`: back to an earlier node, under the ones between, with its words;
+ * `active` while that happens.
+ */
+export type CanvasEdge = { id: string; from: string; to: string } & (
+  | { kind: 'down' | 'across' | 'back'; walked: boolean; optional: boolean }
+  | { kind: 'path'; bright: boolean }
+  | { kind: 'under'; words: string; active: boolean }
+)
 
 type Props = {
   id: string
@@ -37,6 +45,8 @@ type Props = {
   buttonIds?: ReadonlySet<string> | undefined
   /** The node that the canvas opens on and follows. */
   focusId: string | undefined
+  /** The node that the canvas keeps in view in place of `focusId`, such as the one whose details show beside it. */
+  keepId?: string | undefined
   /** The color of the box's border; the plain one with none. */
   tone?: FlowTone | undefined
   /** Shows in the top right corner, over the flow, and takes no pointer events. `STATUS_WORD` in canvas-view.ts is that corner. */
@@ -108,8 +118,9 @@ export function FlowCanvas(props: Props) {
  * What the view shows: the current step, the whole flow, or what the user moved it to (`own`). `opening`: the canvas
  * chose it, so it chooses again when the next step starts, or when the box gets much wider or narrower than `width`, the
  * one it last chose for. A new height never makes it choose, or the view would jump during a drag of the handle.
+ * `onFocus`: the user went to the current step, so it shows that one also when there is a node to keep.
  */
-type Showing = { mode: 'step' | 'whole' | 'own'; opening: boolean; width: number }
+type Showing = { mode: 'step' | 'whole' | 'own'; opening: boolean; width: number; onFocus?: true }
 
 const OWN: Showing = { mode: 'own', opening: false, width: 0 }
 /** More than a scroll bar takes: a drag of the handle can make the page's own one come and go. */
@@ -117,50 +128,53 @@ const MUCH_PX = 20
 
 const NO_BUTTONS: ReadonlySet<string> = new Set()
 
-function Surface({ label, nodes, edges, renderNode, focusId, slide, buttonIds = NO_BUTTONS, size }: Props & { size: Size }) {
+function Surface({ label, nodes: cards, edges, renderNode, focusId, keepId, slide, buttonIds = NO_BUTTONS, size }: Props & { size: Size }) {
   const flow = useReactFlow()
   const lastMove = useRef<unknown>(null)
-  const [first] = useState(() => openingMode(nodes, focusId, size))
-  const [opening] = useState(() => viewOf(first, nodes, focusId, size))
+  const flowEdges = useMemo(() => toFlowEdges(edges, cards), [edges, cards])
+  // An arrow under the cards takes room as a card does.
+  const nodes = useMemo(() => [...cards, ...flowEdges.flatMap((e) => e.data?.under?.box ?? [])], [cards, flowEdges])
+  const [first] = useState(() => openingMode(nodes, keepId ?? focusId, size))
+  const [opening] = useState(() => viewOf(first, nodes, keepId ?? focusId, size))
   const showing = useRef<Showing>({ mode: first, opening: true, width: size.width })
   const [zoom, setZoom] = useState(opening.zoom)
 
   const show = (view: View, ms: number) => void flow.setViewport(view, { duration: ms })
   const pick = (mode: 'step' | 'whole') => {
-    showing.current = { mode, opening: false, width: size.width }
+    showing.current = { mode, opening: false, width: size.width, onFocus: true }
     show(viewOf(mode, nodes, focusId, size), duration())
   }
 
   // Only a new current step, a new size, or a slide moves the view. A Board refresh changes none. Before the paint, so the
   // view keeps up with a drag of the handle.
-  const last = useRef({ focusId, ...size, to: slide?.to })
+  const last = useRef({ aim: keepId ?? focusId, ...size, to: slide?.to })
   const slidFrom = useRef({ view: opening, width: size.width })
   useLayoutEffect(() => {
     const was = last.current
-    const stepped = was.focusId !== focusId
     const slides = slide !== undefined && was.to !== slide.to
-    last.current = { focusId, ...size, to: slide?.to }
+    const aim = showing.current.onFocus && !slides ? focusId : (keepId ?? focusId)
+    const stepped = was.aim !== aim
+    last.current = { aim, ...size, to: slide?.to }
     if (!stepped && !slides && was.width === size.width && was.height === size.height) return
     // Inside the border, as `size` is.
     const end = slide && { ...size, width: slide.to - 2 }
     if (slides && end) {
       // As on a new page, also when the user had moved the view: the current step must be in the new box.
-      showing.current = { mode: openingMode(nodes, focusId, end), opening: true, width: end.width }
+      showing.current = { mode: openingMode(nodes, aim, end), opening: true, width: end.width }
       slidFrom.current = { view: flow.getViewport(), width: size.width }
     }
     if (slide?.on && end) {
       const { mode } = showing.current
-      if (mode !== 'own') show(slideView(slidFrom.current, { view: viewOf(mode, nodes, focusId, end), width: end.width }, size.width), 0)
+      if (mode !== 'own') show(slideView(slidFrom.current, { view: viewOf(mode, nodes, aim, end), width: end.width }, size.width), 0)
       return
     }
     const { opening, width } = showing.current
-    if (opening && (stepped || Math.abs(size.width - width) > MUCH_PX)) showing.current = { mode: openingMode(nodes, focusId, size), opening, width: size.width }
+    if (opening && (stepped || Math.abs(size.width - width) > MUCH_PX)) showing.current = { mode: openingMode(nodes, aim, size), opening, width: size.width }
     const { mode } = showing.current
-    if (mode !== 'own') show(viewOf(mode, nodes, focusId, size), stepped ? duration() : 0)
+    if (mode !== 'own') show(viewOf(mode, nodes, aim, size), stepped ? duration() : 0)
   })
 
-  const flowNodes = useMemo(() => nodes.map((n) => toFlowNode(n, buttonIds.has(n.id))), [nodes, buttonIds])
-  const flowEdges = useMemo(() => toFlowEdges(edges, nodes), [edges, nodes])
+  const flowNodes = useMemo(() => cards.map((n) => toFlowNode(n, buttonIds.has(n.id))), [cards, buttonIds])
 
   const onKeyDown = (e: KeyboardEvent) => {
     const arrow = ARROWS[e.key]
@@ -259,34 +273,57 @@ const handles = [
 ]
 const toFlowNode = ({ id, x, y, width, height }: CanvasNode, isButton: boolean): Node => ({ id, type: 'ours', position: { x, y }, width, height, handles, data: {}, ...(isButton ? { style: PRESSABLE } : { domAttributes: HIDDEN }) })
 
-type OurEdge = Edge<{ edge: CanvasEdge; from: Box; to: Box }, 'ours'>
+type OurEdge = Edge<{ edge: CanvasEdge; from: Box; to: Box; under?: UnderArrow | undefined }, 'ours'>
 
 function toFlowEdges(edges: readonly CanvasEdge[], nodes: readonly CanvasNode[]): OurEdge[] {
-  const boxes = new Map(nodes.map((n): [string, Box] => [n.id, { left: n.x, top: n.y, right: n.x + n.width, bottom: n.y + n.height }]))
+  const byId = new Map(nodes.map((n) => [n.id, n]))
   return edges.flatMap((edge) => {
-    const [from, to] = [boxes.get(edge.from), boxes.get(edge.to)]
-    return from && to ? [{ id: edge.id, type: 'ours' as const, source: edge.from, target: edge.to, data: { edge, from, to }, domAttributes: HIDDEN }] : []
+    const [from, to] = [byId.get(edge.from), byId.get(edge.to)]
+    if (!from || !to) return []
+    const under = edge.kind === 'under' ? underArrow(edge.id, edge.words, from, to, nodes) : undefined
+    return [{ id: edge.id, type: 'ours' as const, source: edge.from, target: edge.to, data: { edge, from: boxOf(from), to: boxOf(to), under }, domAttributes: HIDDEN }]
   })
 }
 
+const boxOf = (n: CanvasNode): Box => ({ left: n.x, top: n.y, right: n.x + n.width, bottom: n.y + n.height })
 const ORIGIN: Box = { left: 0, top: 0, right: 0, bottom: 0 }
 
 /** An edge's line and its arrowhead. */
-function routeOf(kind: CanvasEdge['kind'], from: Box, to: Box): [line: string, head: string] {
+function routeOf(kind: Exclude<CanvasEdge['kind'], 'under'>, from: Box, to: Box): [line: string, head: string] {
   switch (kind) {
     case 'down':
       return [downPath(from, to, ORIGIN), headPath((to.left + to.right) / 2, to.top, 'down')]
     case 'back':
       return [backPath(from, to, ORIGIN), headPath(to.right, to.top + (to.bottom - to.top) / 3, 'left')]
     case 'across':
+    case 'path':
       return [stepPath(from, to, ORIGIN), headPath(to.left, (to.top + to.bottom) / 2, 'right')]
   }
 }
 
 function CanvasEdgeLine({ data }: EdgeProps<OurEdge>) {
   if (!data) return null
-  const { edge, from, to } = data
+  const { edge, from, to, under } = data
+  if (edge.kind === 'under') {
+    return (
+      <g data-slot="flow-edge" data-look={edge.active ? 'active' : 'faint'}>
+        <path d={under?.line} />
+        <path d={under?.head} />
+        <text x={under?.words.x} y={under?.words.y}>
+          {edge.words}
+        </text>
+      </g>
+    )
+  }
   const [line, head] = routeOf(edge.kind, from, to)
+  if (edge.kind === 'path') {
+    return (
+      <g data-slot="flow-edge" data-look={edge.bright ? 'bright' : 'faint'}>
+        <path d={line} />
+        <path d={head} />
+      </g>
+    )
+  }
   return (
     <g data-slot="flow-edge">
       <path d={line} data-walked={edge.walked ? '' : undefined} data-optional={edge.optional ? '' : undefined} />
