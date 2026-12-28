@@ -74,7 +74,7 @@ export function parseNewSession(hash: string): { repoId?: string } | undefined {
 /** Where Back on the settings page goes: the hash the page had before `#settings`, or none. */
 export const backHash = (back: string | undefined): string => back ?? ''
 
-/** Where a finished remove or forget moves the page: nowhere while a page that shows no run is open (settings, New session). */
+/** Where a finished remove or archive moves the page: nowhere while a page that shows no run is open (settings, New session, the Archive). */
 export function moveAfterRemoval(go: string | undefined, showsNoRun: boolean): string | undefined {
   return showsNoRun ? undefined : go
 }

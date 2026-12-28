@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
-import { ArrowLeft, Plus } from 'lucide-react'
+import { ArrowLeft, Plus, X } from 'lucide-react'
 import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runCards, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
+import { AlertMessage } from '../../components/AlertMessage.tsx'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
 import { Status } from '../../components/Status.tsx'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
@@ -10,6 +11,7 @@ import { cn } from '../../components/ui/cn.ts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { Logo } from '../../theme/Logo.tsx'
+import { archiveHash } from '../archive/archive-view.ts'
 import { ArchiveLink } from '../archive/ArchiveLink.tsx'
 import { ArchiveScreen } from '../archive/ArchiveScreen.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
@@ -28,7 +30,7 @@ import { NextStepCard } from './flow/NextStepCard.tsx'
 import { EMPTY_DRAFT, type Draft } from './sessions/draft.ts'
 import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
-import { forgetTarget } from './repo-actions/forget-flow.ts'
+import type { ArchiveTarget } from './repo-actions/archive-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
 import { cardFor, cardOf, flowTone, slotsOf, workOf } from './flow/card-view.ts'
 import { PanelTitle } from './flow/FlowSplit.tsx'
@@ -38,7 +40,7 @@ import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
 import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
-import { useRemovalConfirm } from './repo-actions/use-removal-confirm.ts'
+import { useRemovalConfirm, type RemovalConfirm } from './repo-actions/use-removal-confirm.ts'
 import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
@@ -54,8 +56,8 @@ import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { guardHeldKeys } from './terminal/held-keys.ts'
-import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
-import { TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
+import { hasTerminalTab, stopWork, tabDot } from './terminal/terminal-tab.ts'
+import { BAR_ARCHIVE_ID, TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
 import { banners, connectionStatus, runChip, runStatus } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
@@ -215,20 +217,20 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     saveFolded(store.current, next)
   }
 
-  // After a removal the page goes to the next run in the sidebar.
-  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun: settings !== undefined || newSession !== undefined || archive !== undefined, planFallback, navigate })
+  // The button that had the focus can leave with its run or with the message: the title of the page then takes it.
+  const focusTitle = () =>
+    setTimeout(() => {
+      if (document.activeElement === null || document.activeElement === document.body) (runTitle.current ?? document.getElementById(MENU_TRIGGER_ID))?.focus()
+    }, 0)
+  // After a removal or an archive, the page goes to the next run in the sidebar.
+  const showsNoRun = settings !== undefined || newSession !== undefined || archive !== undefined
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun, planFallback, navigate, onArchived: focusTitle })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
-  const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
-
-  // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
-  // another run since the press. A run with no plan leaves with its last session, and the page of its repo then shows:
-  // nothing has the focus there.
-  const shownRun = useRef(runKey)
-  shownRun.current = runKey
-  const dismissedOn = (key: string) => () => {
-    if (shownRun.current === key || document.activeElement === document.body) runTitle.current?.focus()
-  }
+  const archiveTarget = (from: ArchiveTarget['from'], returnTo: string): ArchiveTarget | undefined =>
+    selected?.id !== undefined && header ? { repoId: selected.repoId, id: selected.id, name: header.title, from, returnTo } : undefined
+  const fromMenu = archiveTarget('menu', MENU_TRIGGER_ID)
+  const fromBar = archiveTarget('bar', BAR_ARCHIVE_ID)
 
   const commitWidth = (w: number) => {
     setSideWidth(w)
@@ -267,7 +269,10 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         session={rowSession}
         now={now}
         bridge={bridge}
-        onDismissed={dismissedOn(runKey)}
+        work={() => stopWork(repo, selected!, rowSession, now)}
+        {...(fromBar
+          ? { archive: { press: () => removal.archive.press(fromBar), busy: removal.archive.busy, error: removal.archive.failure('bar'), clear: removal.archive.clearFailure } }
+          : {})}
         focus={focusTerminal}
         asks={asks}
         onFocusDone={focusDone}
@@ -333,7 +338,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     <HeaderMenu
       key={runKey}
       portBase={selected?.portBase}
-      {...(toForget ? { forget: { onPick: () => removal.openForget(toForget) } } : {})}
+      {...(fromMenu ? { archive: { onPick: () => removal.archive.press(fromMenu) } } : {})}
       {...(toRemove ? { remove: { onPick: () => removal.openRemove(toRemove) } } : {})}
     />
   )
@@ -560,8 +565,60 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         )}
       </div>
       {removal.dialog && <ConfirmDialog key={removal.dialog.key} {...removal.dialog.view} onConfirm={removal.dialog.onConfirm} onCancel={removal.dialog.onCancel} />}
+      <ArchiveMessage archive={removal.archive} onLeft={focusTitle} />
       {quitting !== undefined && <QuitOverlay count={quitting} />}
       {picking && <AddRepoDialog onClose={closePicker} />}
+    </div>
+  )
+}
+
+/**
+ * The short message in the corner after Archive by hand: the run, and a link to it in the Archive. Archive from the ⋯ menu
+ * that failed says why in the same place. It lies over the page, so nothing moves, and it never takes the focus.
+ */
+function ArchiveMessage({ archive: { moved, message, failure, clearFailure }, onLeft }: { archive: RemovalConfirm['archive']; onLeft: () => void }) {
+  const failed = failure('menu')
+  const close = (end: () => void) => (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Close"
+      onClick={() => {
+        end()
+        onLeft()
+      }}
+    >
+      <X />
+    </Button>
+  )
+  return (
+    <div className="pointer-events-none fixed right-4 bottom-4 z-40 grid w-96 max-w-[calc(100vw-2rem)] gap-2">
+      {failed !== undefined && (
+        <div className="pointer-events-auto flex items-start gap-2 rounded-lg border bg-popover py-2 pr-2 pl-4 shadow-lg">
+          <AlertMessage message={failed} className="flex-1" />
+          {close(clearFailure)}
+        </div>
+      )}
+      <div
+        className={moved && 'pointer-events-auto flex items-start gap-2 rounded-lg border bg-popover py-2 pr-2 pl-4 shadow-lg'}
+        onPointerEnter={() => message.hold('pointer', true)}
+        onPointerLeave={() => message.hold('pointer', false)}
+        onFocus={() => message.hold('focus', true)}
+        onBlur={() => message.hold('focus', false)}
+      >
+        {/* The live region is there before its first message, so a screen reader hears it. */}
+        <p className={cn('min-w-0 flex-1 text-sm wrap-anywhere', moved && 'py-1')} role="status" data-slot="archive-message">
+          {moved && (
+            <>
+              <span className="font-semibold">{moved.name}</span> moved to the Archive.{' '}
+              <a href={archiveHash(moved.id)} onClick={message.close}>
+                Open it there
+              </a>
+            </>
+          )}
+        </p>
+        {moved && close(message.close)}
+      </div>
     </div>
   )
 }

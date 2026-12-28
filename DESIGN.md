@@ -45,6 +45,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `cardSummary` |
 | Next step card | What the run needs from you now. Not a card of the run flow | `NextStepCard` |
 | Next step button | Moves a stopped run on: **Continue**, **Go**, **Resume autopilot**, or **Resume** | `NextStepButton` |
+| Stop bar | What takes the place of a terminal whose session ended: which work it was, whether it is finished, **Resume**, and **Archive** | `StopBarPanel` |
 | Send trouble card | The Next step card after the app typed a word and Claude did not receive exactly that word | tier `trouble` |
 | New session page | Where work starts: the text, the repo, and the kind of work | `NewSessionPage` |
 | Kind buttons | The small round buttons that pick the kind of work, on the New session page | `RadioGroup`, `RadioGroupButton` |
@@ -58,6 +59,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Stack layers | The empty edges behind a card that stands for several. The urgent banner steps them 8 px, the run flow 6 px | `StackLayers` |
 | Dialog | A box over the page | `AppDialog` |
 | Confirm dialog | A yes-or-no dialog | `ConfirmDialog` |
+| Archive message | The short message in the corner after Archive by hand | `ArchiveMessage` |
 | Alert message | An error that is not about one field | `AlertMessage` |
 
 ## Layout
@@ -111,7 +113,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
   - After **Start**, it is open from the first moment, though no card needs you.
   - In a narrow column, it is as high as in its tab.
   - The row over the terminal has the session's status word, where `claude` runs, and Close. It stays one line, so it never resizes the terminal.
-  - A session has one terminal on the page: the side panel's terminal and the Terminal tab never show together. The Terminal tab and a dismissed session close it. Escape belongs to Claude.
+  - A session has one terminal on the page: the side panel's terminal and the Terminal tab never show together. The Terminal tab closes it, and so does a session that is gone. Escape belongs to Claude.
   - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, the link under a log, **Open terminal**, **Start**, and **Resume**.
   - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
   - The session gets its size once: after the move, or when the terminal takes the place of a log.
@@ -161,6 +163,20 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 - **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, **Restore** for a run that can come back, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the green flow border and the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
 - **Restore:** an outline button. After a press it is off, and the run's page opens when the run is back in the sidebar, unless the user went to another page. A refusal or a failure says why under the button.
 - In the main column, the list has the width of the Settings page, and one run has the width of the run page.
+- **A finished run** stays while its page is open, in every view: the wave board, an engineer, and the file viewer too. It moves when the user goes to another page, with no message. A finished run whose page isn't open moves at once.
+- **Archive by hand:** **Archive this run** in the ⋯ menu, or **Archive** on the stop bar. One press archives. The page then goes to the next run in the sidebar, or to the page of the repo when there is none, with the focus on its title. If the user opened another page meanwhile, that one stays.
+- **It asks first** only when a session of the run is at work. The dialog says why: Claude works, Claude asks something, the terminal may have text that isn't sent, or the app can't tell. It says that the session ends and that nothing is deleted. The buttons are Cancel, with the focus, and **End the session and archive**.
+- **The message after it** (`archive-message`): one line in the bottom right corner, with the run's name, a link to it in the Archive, and Close. It lies over the page, so nothing moves. It is a `role="status"` and never takes the focus. It leaves after 8 s, and stays while the pointer or the focus is on it. The next Archive replaces it. A failed Archive shows the alert box there, or under the stop bar when it was pressed there.
+
+## Stop bar
+
+- The stop bar takes the place of a terminal whose session ended, in the Terminal tab and in the side panel, over the faded last screen.
+- It says three plain facts, from top to bottom:
+  1. **Which work:** the run's name in bold, and its kind. Then why the Claude session stopped, with the session's dot, and when. A time on another day has its date.
+  2. **Is it finished:** `Finished.`, `Not finished yet` with what it still waits for, or, for work with no PR, that only the user can say so.
+  3. **What the buttons do:** Resume goes on with the same conversation. Archive moves the run out of the sidebar, and deletes nothing. When Resume can't start, the reason takes the place of its line.
+- The buttons are in one row under the text: **Resume** as the main button, then **Archive** as `variant="outline"`. While one of them runs, both are off.
+- On the page of a repo, a session that is in no run says so. It has no Archive.
 
 ## Tailwind
 
@@ -334,6 +350,13 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
 - **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the side panel when an orange card has that session or the panel shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
+### Finished card
+
+- The Next step card of a finished run says **Finished**, that the run moves to the Archive when you leave the page, and what was left behind.
+- Its buttons are **Start another** (`Plus`), the main button, which opens the New session page for the repo, and **Open PR**, when the PR has a link. While Claude asks something in the run's session, the card says so, and **Open terminal** comes first as the main button.
+- The browser version has only **Open PR**.
+- The page, the flow, the tabs, and an open terminal don't move when a run finishes.
+
 ### Menus
 
 - Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The repo menu keeps the stock width. The file viewer's menu uses the same panel.
@@ -341,7 +364,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
   1. The theme switch: System (`Monitor`), Dark (`Moon`), and Light (`Sun`), as three segments in one row.
   2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
   3. A separator.
-  4. Forget this run (`EyeOff`) and Remove repo (`Trash2`), as `variant="destructive"`.
+  4. Archive this run (`Archive`), on each saved run. It isn't red, because it removes nothing. Then Remove repo (`Trash2`), as `variant="destructive"`.
 - The repo menu has New session (`Plus`), a separator, then Remove repo (`Trash2`), as `variant="destructive"`.
 - An item that removes something uses `variant="destructive"` and comes last, after a separator.
 - **The theme switch:**
@@ -360,7 +383,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - **Panel:** the page color (`bg-background`) with a 1 px border and `shadow-lg`. It is `sm:max-w-lg` wide, with the stock `max-w-[calc(100%-2rem)]` below that. Nothing scrolls sideways at 375 px.
 - **Behind the panel:** a solid `bg-black/50` dim, with no blur. On the black page in dark the dim shows little, so the panel's border sets it apart.
 - **Details:** the facts (the `Facts` component) sit in a box with the fill (`--card`) and a thin `--border` border.
-- **Footer:** no band and no top border. The buttons sit at the bottom right: Cancel first, as `variant="outline"`, and the action last, as `Button`. A removal (Remove repo, Forget this run) uses `variant="destructive-solid"`. On a phone the buttons stack, with the action on top.
+- **Footer:** no band and no top border. The buttons sit at the bottom right: Cancel first, as `variant="outline"`, and the action last, as `Button`. A removal (Remove repo), and an action that ends a session at work, uses `variant="destructive-solid"`. On a phone the buttons stack, with the action on top.
 - Escape or a press outside closes the dialog. While it is busy, neither does.
 - On close, focus goes back to the control that opened the dialog. If something else already took focus, it stays there.
 - A dialog taller than the window scrolls inside itself.

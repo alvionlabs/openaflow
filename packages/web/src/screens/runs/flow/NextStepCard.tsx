@@ -93,11 +93,18 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
       {buttons.map((b) => {
         const mark = b.primary ? { [PRIMARY_MARK]: '' } : {}
         const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
-        if (b.kind === 'new-session') {
+        if (b.kind === 'new-session' || b.kind === 'start-another') {
           return (
-            <a key="new-session" className={cn(buttonVariants(look), 'no-underline')} href={b.href}>
+            <a key={b.kind} className={cn(buttonVariants(look), 'no-underline')} href={b.href}>
               <Plus data-icon="inline-start" />
-              New session
+              {b.kind === 'new-session' ? 'New session' : 'Start another'}
+            </a>
+          )
+        }
+        if (b.kind === 'pr') {
+          return (
+            <a key="pr" className={cn(buttonVariants(look), 'no-underline')} href={b.href} target="_blank" rel="noreferrer">
+              Open PR
             </a>
           )
         }
@@ -178,6 +185,7 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
             <CodeText text={detail} />
           </p>
         )}
+        {card.left && <p className={detailClass}>Left behind: {card.left.join(', ')}.</p>}
         {card.warnings && (
           <ul className="mt-3 grid max-w-[72ch] gap-1.5" data-slot="next-warnings">
             {card.warnings.map((w) => (

@@ -41,19 +41,19 @@ describe('menu contents', () => {
   })
 
   it('shows every part in order', async () => {
-    const dom = await open({ portBase: 3400, forget: noop, remove: noop })
-    expect(parts(dom)).toEqual(['Theme', 'System', 'Dark', 'Light', 'Ports 3400', '---', 'Forget this run', 'Remove repo'])
+    const dom = await open({ portBase: 3400, archive: noop, remove: noop })
+    expect(parts(dom)).toEqual(['Theme', 'System', 'Dark', 'Light', 'Ports 3400', '---', 'Archive this run', 'Remove repo'])
     expect(dom.getByRole('group', { name: 'Theme' })).toBeTruthy()
   })
 
   it('icons on the segments and the actions', async () => {
-    const dom = await open({ portBase: 3400, forget: noop, remove: noop })
+    const dom = await open({ portBase: 3400, archive: noop, remove: noop })
     // Each one: a single icon, then its word.
     for (const [role, name] of [
       ['menuitemradio', 'System'],
       ['menuitemradio', 'Dark'],
       ['menuitemradio', 'Light'],
-      ['menuitem', 'Forget this run'],
+      ['menuitem', 'Archive this run'],
       ['menuitem', 'Remove repo'],
     ] as const) {
       const item = dom.getByRole(role, { name })
@@ -78,7 +78,7 @@ describe('menu contents', () => {
     }
     expect(await shown({})).toEqual(THEME)
     expect(await shown({ portBase: 3100 })).toEqual([...THEME, 'Ports 3100'])
-    expect(await shown({ forget: noop })).toEqual([...THEME, '---', 'Forget this run'])
+    expect(await shown({ archive: noop })).toEqual([...THEME, '---', 'Archive this run'])
     expect(await shown({ remove: noop })).toEqual([...THEME, '---', 'Remove repo'])
   })
 })
@@ -158,16 +158,16 @@ describe('theme', () => {
 describe('keys and picks', () => {
   const root = document.documentElement
   it('arrow keys move through the items, wrap, and skip Ports', async () => {
-    const dom = renderDom(createElement(HeaderMenu, { portBase: 3400, forget: noop, remove: noop }))
+    const dom = renderDom(createElement(HeaderMenu, { portBase: 3400, archive: noop, remove: noop }))
     await dom.user.tab()
     expect(focused()).toBe(trigger(dom))
     await dom.user.keyboard('{Enter}')
     await onItem(dom, 'System')
-    for (const name of ['Dark', 'Light', 'Forget this run', 'Remove repo', 'System']) {
+    for (const name of ['Dark', 'Light', 'Archive this run', 'Remove repo', 'System']) {
       await dom.user.keyboard('{ArrowDown}')
       await onItem(dom, name)
     }
-    for (const name of ['Remove repo', 'Forget this run', 'Light']) {
+    for (const name of ['Remove repo', 'Archive this run', 'Light']) {
       await dom.user.keyboard('{ArrowUp}')
       await onItem(dom, name)
     }
@@ -187,7 +187,7 @@ describe('keys and picks', () => {
 
   it('Escape closes the menu, with focus on ⋯ and nothing picked', async () => {
     const onPick = vi.fn()
-    const dom = await open({ remove: { onPick }, forget: { onPick } })
+    const dom = await open({ remove: { onPick }, archive: { onPick } })
     await dom.user.keyboard('{Escape}')
     await closed(dom)
     await dom.waitFor(() => expect(focused()).toBe(trigger(dom)))
@@ -196,9 +196,9 @@ describe('keys and picks', () => {
     expect(localStorage.getItem(THEME_KEY)).toBeNull()
   })
 
-  it.each(['Remove repo', 'Forget this run'])('%s closes the menu and asks once, by click and by key', async (name) => {
-    const picks = { 'Remove repo': vi.fn(), 'Forget this run': vi.fn() }
-    const dom = await open({ remove: { onPick: picks['Remove repo'] }, forget: { onPick: picks['Forget this run'] } })
+  it.each(['Remove repo', 'Archive this run'])('%s closes the menu and is picked once, by click and by key', async (name) => {
+    const picks = { 'Remove repo': vi.fn(), 'Archive this run': vi.fn() }
+    const dom = await open({ remove: { onPick: picks['Remove repo'] }, archive: { onPick: picks['Archive this run'] } })
     const asked = () => Object.entries(picks).filter(([, fn]) => fn.mock.calls.length > 0).map(([n, fn]) => [n, fn.mock.calls.length])
     await dom.user.click(dom.getByRole('menuitem', { name }))
     await closed(dom)
