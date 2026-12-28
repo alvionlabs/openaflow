@@ -131,6 +131,14 @@ describe('action log', () => {
     ])
   })
 
+  test('archive-run and restore-run lines', async () => {
+    const line = (action: string, result: string, message?: string) => ({ action, repoId: 'id-r', repo: 'r', target: 'alpha · 0f3c9a12', result, ...(message ? { message } : {}) })
+    const good = [line('archive-run', 'archived'), line('archive-run', 'failed', 'not saved'), line('restore-run', 'restored'), line('restore-run', 'failed')]
+    const file = join(root, 'archive.jsonl')
+    await writeFile(file, [...good, line('archive-run', 'restored'), line('restore-run', 'archived')].map((e) => JSON.stringify({ at: 1, ...e })).join('\n'))
+    expect(createActionLog({ file, now: () => 5 }).recent()).toEqual(good.toReversed().map((e) => ({ at: 1, ...e })))
+  })
+
   test('session entries', async () => {
     // Appended by one log, read back by the next start's log; a result from the other kind is a bad line.
     const log = createActionLog({ file, now: () => 7 })

@@ -1,5 +1,6 @@
 // What every run store must do, whatever its database. A provider's test calls it with a way to open its store.
 
+import type { CardFlow } from '@openaflow/model'
 import { beforeEach, describe, expect, test } from 'vitest'
 import type { RunStore, StoredRun } from './run-store.ts'
 
@@ -95,6 +96,51 @@ export function runStoreSuite(place: () => Promise<(o: { writable: boolean }) =>
       await store.apply([{ do: 'remove', id: C }, { do: 'remove', id: C }])
       expect(await reopened(store)).toEqual([])
     })
+  })
+
+  test('the end of a run', async () => {
+    const flow = { slots: [], edges: [] } as unknown as CardFlow
+    const record = (name: string) => ({ name, about: 'Task', left: ['the local branch task-x'], pr: { number: 7 } })
+    let store = await open({ writable: true })
+    await store.apply([
+      { do: 'add', run: run(A, 1_000, { ref: 'task-x', sessions: ['s1'], name: 'first' }) },
+      { do: 'add', run: run(B, 2_000) },
+      { do: 'add', run: run(C, 3_000, { name: 'mine' }) },
+      { do: 'finish', id: A, at: 5_000, record: { ...record('first'), flow } },
+      { do: 'archive', id: C, at: 6_000.5, by: 'user', record: { ...record('mine'), flow } },
+      // Nobody knows more of it than that it ended.
+      { do: 'archive', id: B, at: 6_000, by: 'user' },
+    ])
+    const [first, second, third] = [
+      run(A, 1_000, { ref: 'task-x', sessions: ['s1'], name: 'first', finishedAt: 5_000, record: record('first') }),
+      run(B, 2_000, { archivedAt: 6_000, archivedBy: 'user' }),
+      run(C, 3_000, { name: 'mine', archivedAt: 6_000.5, archivedBy: 'user', record: record('mine') }),
+    ]
+    expect(await reopened(store)).toEqual([first, second, third])
+
+    // It goes with what was saved when it finished. A name that the user gave later is in it too.
+    store = await open({ writable: true })
+    expect([await store.flow(A), await store.flow(B), await store.flow('nobody')]).toEqual([flow, undefined, undefined])
+    await store.apply([{ do: 'set', id: A, fields: { name: 'better' } }, { do: 'archive', id: A, at: 7_000, by: 'finish' }])
+    const gone = { ...first!, name: 'better', record: record('better'), archivedAt: 7_000, archivedBy: 'finish' as const }
+    expect((await reopened(store))[0]).toEqual(gone)
+    store = await open({ writable: true })
+    expect(await store.flow(A)).toEqual(flow)
+    await store.apply([{ do: 'seen', id: A }])
+    expect((await reopened(store))[0]).toEqual({ ...gone, seen: true })
+
+    // Back in the list, with its record, and archived again.
+    store = await open({ writable: true })
+    await store.apply([{ do: 'restore', id: C }])
+    expect((await store.list())[2]).toEqual(run(C, 3_000, { name: 'mine', record: record('mine') }))
+    await store.apply([{ do: 'archive', id: C, at: 8_000, by: 'user', record: record('again') }])
+    expect((await store.list())[2]).toEqual({ ...third, archivedAt: 8_000, record: record('again') })
+    expect(await store.flow(C)).toBeUndefined()
+    for (const bad of [{ do: 'finish', id: 'nobody', at: 1, record: record('x') }, { do: 'archive', id: 'nobody', at: 1, by: 'user' }, { do: 'restore', id: 'nobody' }] as const) await expect(store.apply([bad]), bad.do).rejects.toThrow()
+    const reader = await open({ writable: false })
+    expect(await reader.list()).toEqual(await store.list())
+    await reader.close()
+    await store.close()
   })
 
   describe('read-only', () => {
