@@ -20,7 +20,7 @@ const listed = (dir: string): string[] =>
     .map((e) => relative(ROOT, join(e.parentPath, e.name)).replaceAll('\\', '/'))
 const GENERAL = [STEPS, ...listed(FLOW).filter((f) => !PODS.includes(f)), `${RUNS}/header/ProgressStrip.tsx`]
 
-const WORDS = /(?<![a-z])(pod|plan|sprint|wave|slice|autopilot|engineer|reviewer|queue)s?(?![a-z])/gi
+const WORDS = /(?<![a-z])(pod|plan|sprint|wave|slice|autopilot|engineer|reviewer|researcher|queue)s?(?![a-z])/gi
 
 /** pod's words in a text, also inside a name such as `planView` or `WaveBoard`. An array's own `slice` is no pod word. */
 const podWords = (code: string): string[] =>
@@ -59,7 +59,7 @@ describe('general steps know nothing of pod', () => {
 
   test('the check finds a planted word and a planted import', () => {
     expect(GENERAL).toEqual(expect.arrayContaining([STEPS, `${FLOW}/RunFlow.tsx`, `${FLOW}/flow-view.ts`, `${FLOW}/canvas/FlowCanvas.tsx`, `${RUNS}/header/ProgressStrip.tsx`]))
-    for (const planted of ['// the next wave', 'const planView = 1', 'isPODRun()', 'type WaveBoard = 1', "'sprint:one'", 'two engineers', 'x_queue']) expect(podWords(planted), planted).toHaveLength(1)
+    for (const planted of ['// the next wave', 'const planView = 1', 'isPODRun()', 'type WaveBoard = 1', "'sprint:one'", 'two engineers', 'ResearcherCard', 'x_queue']) expect(podWords(planted), planted).toHaveLength(1)
     expect(podWords('xs.slice(1); explanation; planet; a podium')).toEqual([])
     const file = `${FLOW}/flow-view.ts`
     for (const planted of [
