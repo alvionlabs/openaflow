@@ -31,6 +31,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Step | One node of the run flow | `FlowStep` |
 | Start step | The first step of every run, in its first stage. A run with no plan yet has only this step | key `start` |
 | Current step | The step where the run is: one that needs you or is blocked, else a live one, else the next one | `currentStep` |
+| Split | The run flow, and beside it the terminal of a step that needs you | `FlowSplit` |
 | Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` |
 | Flow border | The color of the run flow's box, from the run's state | `flowTone`, `FlowTone` |
 | Edge | A connection between two nodes, in the run flow or on the wave board. `FlowEdge` and `Edge` are its data | `CanvasEdge`, `DrawnEdge` |
@@ -78,6 +79,17 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished (nothing gives this state yet). It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the step itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
 - The canvas follows the current step until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current step never moves the view. While the canvas gets higher or lower, the view keeps what it shows: the current step in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
+- **Split** (desktop app only):
+  - Click a step that needs you in its terminal, and the terminal opens beside the run flow, with the focus in it. The step is a real button. A step with a PR to merge and a blocked step open nothing: the Next step card has their action. A drag from the step pans the canvas.
+  - After **Start**, the split is open from the first moment, though no step needs you.
+  - From 768 px of main column (`@3xl/main`), the flow is 320 px wide at the left, and the terminal takes the rest, as high as the canvas. In a narrower column, the terminal goes under the flow, as high as in its tab. The terminal is never inside the pan and zoom area.
+  - The row over the terminal has the session's status word, where `claude` runs, and Close. It stays one line, so it never resizes the terminal.
+  - A session has one terminal on the page: the split and the Terminal tab never show together.
+  - Close, a second click on the step, or the Terminal tab closes it. So does leaving the run, a reload, or a dismissed session. Escape belongs to Claude. The focus goes back to the step, or to the run's title when the step is no longer a button.
+  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the step, **Open terminal**, **Start**, and **Resume**.
+  - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
+  - The move takes 200 ms. The flow slides, and the current step stays in view, also when the user had moved the view. Nothing outside the box moves. The session gets its size once, after the move. A press during the move turns it around. With reduced motion, everything changes at once.
+  - The page scrolls only as far as the split needs to be in the window.
 - Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
 - When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
 - Every width rule follows a named container, never the window. See **Tailwind**.
@@ -124,7 +136,7 @@ A layout follows a named container, not the window, because the sidebar resizes 
 | Container | What it is | Sizes in use |
 |-----------|------------|--------------|
 | `@container/app` | The page | 768 px (`@3xl/app`): the sidebar goes on top, and the file viewer shows its dropdown. 448 px (`@md/app`): less padding |
-| `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`), 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
+| `@container/main` | The main column: the run, the wave board, and settings | 768 px (`@3xl/main`): the split. 768 px, 672 px (`@2xl/main`), and 576 px (`@xl/main`): the urgent banner. 672 px: the engineer view. 512 px (`@lg/main`): the Log and the Waiting actions. 384 px (`@sm/main`): the flow, and full-width buttons |
 
 - Take a stock Tailwind size first. Add a `--container-*` size in `theme/index.css` only where no stock size works, and name it for its use. There is none now.
 - Never use a viewport width query: no `sm:`, `md:`, or `max-lg:` class, no `@media` on a width, and no `matchMedia` on a width. Only the classes of the stock parts in `components/ui` keep theirs. `prefers-color-scheme`, `prefers-reduced-motion`, and `hover` queries are fine.
@@ -271,7 +283,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The send trouble card comes before everything but a `BLOCKED`. It says what happened and that Auto-continue is off for the run. It has **Open terminal** only. While it shows, nothing else on the run offers to send.
 - The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
-- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one. The Terminal tab keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
+- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the split when an orange step has that session or the split shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
 ### Menus
 

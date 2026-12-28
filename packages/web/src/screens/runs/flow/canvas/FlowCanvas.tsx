@@ -1,9 +1,10 @@
-import { createContext, use, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, use, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/base.css'
 import { backPath, downPath, headPath, stepPath, type Box } from '../../../board/geometry.ts'
+import { flushSync } from 'react-dom'
 import { cn } from '../../../../components/ui/cn.ts'
-import { openingMode, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type View } from './canvas-view.ts'
+import { inView, openingMode, slideView, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type View } from './canvas-view.ts'
 import { ZoomBar } from './ZoomBar.tsx'
 import '../../../../theme/plain/connectors.css'
 
@@ -32,19 +33,28 @@ type Props = {
   edges: readonly CanvasEdge[]
   /** A node's content. The canvas hides it from screen readers, so the caller gives them the same content in reading order. */
   renderNode: (id: string) => ReactNode
+  /** The nodes whose content is a button, which screen readers do meet here. */
+  buttonIds?: ReadonlySet<string> | undefined
   /** The node that the canvas opens on and follows. */
   focusId: string | undefined
   /** The color of the box's border; the plain one with none. */
   tone?: FlowTone | undefined
   /** Shows in the top right corner, over the flow, and takes no pointer events. `STATUS_WORD` in canvas-view.ts is that corner. */
   corner?: ReactNode
+  /** Set when the box gets another width by a move: the canvas chooses its view again for that width. */
+  slide?: Slide | undefined
 }
+
+/** `to`: the width that the box goes to, with its border. `on`: it is on its way, so the view slides with it. */
+export type Slide = { to: number; on: boolean }
 
 /** How long a move of the view takes, and the distance of one arrow key. */
 const MOVE_MS = 200
 const ARROW_PX = 40
 const ARROWS: Record<string, [x: number, y: number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
 const MIN_ZOOM = 0.25
+/** A press that moves less than this is a click, and pans nothing. */
+const CLICK_PX = 4
 
 const duration = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MOVE_MS)
 
@@ -62,7 +72,8 @@ export function FlowCanvas(props: Props) {
     // At once, so the first paint has the canvas.
     setWidth(el.getBoundingClientRect().width)
     const observer = new ResizeObserver((entries) => {
-      for (const e of entries) setWidth(e.contentRect.width)
+      // At once, so the flow and its box move in one frame.
+      for (const e of entries) flushSync(() => setWidth(e.contentRect.width))
     })
     observer.observe(el)
     // React Flow covers its own part. This also covers the zoom bar, where the browser would zoom the page.
@@ -104,7 +115,9 @@ const OWN: Showing = { mode: 'own', opening: false, width: 0 }
 /** More than a scroll bar takes: a drag of the handle can make the page's own one come and go. */
 const MUCH_PX = 20
 
-function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { size: Size }) {
+const NO_BUTTONS: ReadonlySet<string> = new Set()
+
+function Surface({ label, nodes, edges, renderNode, focusId, slide, buttonIds = NO_BUTTONS, size }: Props & { size: Size }) {
   const flow = useReactFlow()
   const lastMove = useRef<unknown>(null)
   const [first] = useState(() => openingMode(nodes, focusId, size))
@@ -118,21 +131,35 @@ function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { s
     show(viewOf(mode, nodes, focusId, size), duration())
   }
 
-  // Only a new current step or a new size moves the view. A Board refresh changes neither. Before the paint, so the view
-  // keeps up with a drag of the handle.
-  const last = useRef({ focusId, ...size })
+  // Only a new current step, a new size, or a slide moves the view. A Board refresh changes none. Before the paint, so the
+  // view keeps up with a drag of the handle.
+  const last = useRef({ focusId, ...size, to: slide?.to })
+  const slidFrom = useRef({ view: opening, width: size.width })
   useLayoutEffect(() => {
     const was = last.current
     const stepped = was.focusId !== focusId
-    if (!stepped && was.width === size.width && was.height === size.height) return
-    last.current = { focusId, ...size }
+    const slides = slide !== undefined && was.to !== slide.to
+    last.current = { focusId, ...size, to: slide?.to }
+    if (!stepped && !slides && was.width === size.width && was.height === size.height) return
+    // Inside the border, as `size` is.
+    const end = slide && { ...size, width: slide.to - 2 }
+    if (slides && end) {
+      // As on a new page, also when the user had moved the view: the current step must be in the new box.
+      showing.current = { mode: openingMode(nodes, focusId, end), opening: true, width: end.width }
+      slidFrom.current = { view: flow.getViewport(), width: size.width }
+    }
+    if (slide?.on && end) {
+      const { mode } = showing.current
+      if (mode !== 'own') show(slideView(slidFrom.current, { view: viewOf(mode, nodes, focusId, end), width: end.width }, size.width), 0)
+      return
+    }
     const { opening, width } = showing.current
     if (opening && (stepped || Math.abs(size.width - width) > MUCH_PX)) showing.current = { mode: openingMode(nodes, focusId, size), opening, width: size.width }
     const { mode } = showing.current
     if (mode !== 'own') show(viewOf(mode, nodes, focusId, size), stepped ? duration() : 0)
   })
 
-  const flowNodes = useMemo(() => nodes.map(toFlowNode), [nodes])
+  const flowNodes = useMemo(() => nodes.map((n) => toFlowNode(n, buttonIds.has(n.id))), [nodes, buttonIds])
   const flowEdges = useMemo(() => toFlowEdges(edges, nodes), [edges, nodes])
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -144,13 +171,21 @@ function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { s
     const at = flow.getViewport()
     show({ ...at, x: at.x + arrow[0] * ARROW_PX, y: at.y + arrow[1] * ARROW_PX }, 0)
   }
+  // A button that the Tab key reaches can be out of view. A press on one never moves it away from the pointer.
+  const onFocus = (e: FocusEvent) => {
+    const id = e.target.matches(':focus-visible') ? e.target.closest<HTMLElement>('.react-flow__node')?.dataset['id'] : undefined
+    const node = nodes.find((n) => n.id === id)
+    if (!node || inView(node, flow.getViewport(), size)) return
+    showing.current = OWN
+    show(viewOf('step', nodes, node.id, size), duration())
+  }
   const zoomBy = (change: typeof flow.zoomIn) => {
     showing.current = OWN
     void change({ duration: duration() })
   }
 
   return (
-    <div className="absolute inset-0 rounded-[inherit]" role="group" aria-label={label} tabIndex={0} onKeyDown={onKeyDown}>
+    <div className="absolute inset-0 rounded-[inherit]" role="group" aria-label={label} tabIndex={0} onKeyDown={onKeyDown} onFocus={onFocus}>
       {/* First, so Tab reaches it before the credit label. */}
       <ZoomBar zoom={zoom} onZoomOut={() => zoomBy(flow.zoomOut)} onZoomIn={() => zoomBy(flow.zoomIn)} onWhole={() => pick('whole')} onCurrent={() => pick('step')} />
       <RenderNode value={renderNode}>
@@ -175,6 +210,7 @@ function Surface({ label, nodes, edges, renderNode, focusId, size }: Props & { s
           zoomOnScroll={false}
           preventScrolling={false}
           zoomOnDoubleClick={false}
+          paneDragThreshold={CLICK_PX}
           // View only.
           nodesDraggable={false}
           nodesConnectable={false}
@@ -210,6 +246,8 @@ function CanvasNodeContent({ id }: NodeProps) {
 }
 
 const HIDDEN = { 'aria-hidden': true } as const
+/** React Flow lets no press through to a node that has nothing to select or drag. */
+const PRESSABLE = { pointerEvents: 'all' } as const
 
 /**
  * React Flow draws an edge only between nodes with handles: these at first, then the ones it finds in the node's content.
@@ -219,7 +257,7 @@ const handles = [
   { type: 'source' as const, position: Position.Right, x: 0, y: 0 },
   { type: 'target' as const, position: Position.Left, x: 0, y: 0 },
 ]
-const toFlowNode = ({ id, x, y, width, height }: CanvasNode): Node => ({ id, type: 'ours', position: { x, y }, width, height, handles, data: {}, domAttributes: HIDDEN })
+const toFlowNode = ({ id, x, y, width, height }: CanvasNode, isButton: boolean): Node => ({ id, type: 'ours', position: { x, y }, width, height, handles, data: {}, ...(isButton ? { style: PRESSABLE } : { domAttributes: HIDDEN }) })
 
 type OurEdge = Edge<{ edge: CanvasEdge; from: Box; to: Box }, 'ours'>
 

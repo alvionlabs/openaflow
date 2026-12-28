@@ -1,7 +1,7 @@
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { projectDirName } from '@openaflow/server/testing'
@@ -188,6 +188,78 @@ const heightOf = (page: Page, selector: string) => page.locator(selector).evalua
 const sessionForm = (page: Page) => page.locator('main form')
 const startLink = (page: Page) => page.locator('[data-slot="next-step"]').getByRole('link', { name: 'New session' })
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
+/** The terminal beside the flow, and the step that opens it. */
+const split = (page: Page) => page.locator('[data-slot="flow-split"]')
+const stepButton = (page: Page) => page.getByRole('button', { name: /opens its terminal$/ })
+type Sent = { resize: { cols: number; rows: number }[]; input: string[] }
+/** What the page has sent to its sessions since the last call: each size, which draws a session's screen again, and the keys. */
+const sent = (page: Page): Promise<Sent> =>
+  page.evaluate(() => {
+    type Message = { type?: string; cols: number; rows: number; data: string } | null
+    const w = window as unknown as { sent?: Sent }
+    if (w.sent === undefined) {
+      const all: Sent = (w.sent = { resize: [], input: [] })
+      const post = MessagePort.prototype.postMessage
+      MessagePort.prototype.postMessage = function (this: MessagePort, m: Message) {
+        // React's own messages are null.
+        if (m?.type === 'resize') all.resize.push({ cols: m.cols, rows: m.rows })
+        if (m?.type === 'input') all.input.push(m.data)
+        post.call(this, m)
+      }
+    }
+    return { resize: w.sent.resize.splice(0), input: w.sent.input.splice(0) }
+  })
+const resizes = async (page: Page) => (await sent(page)).resize
+/** Holds Enter down on a button, as a keyboard repeats it, until the focus is in the terminal and well after. Answers what reached a session. */
+async function holdEnter(h: Harness, button: Locator): Promise<string[]> {
+  const { page } = h
+  await button.focus()
+  await sent(page)
+  await page.keyboard.down('Enter')
+  await sleep(300)
+  for (let after = 0; after < 15; ) {
+    await page.keyboard.down('Enter')
+    await sleep(33)
+    if (await inTerminal(page)) after++
+  }
+  await page.keyboard.up('Enter')
+  await sleep(100)
+  return (await sent(page)).input
+}
+/** Clicks the button and records each frame from there, for `ms`. `again`: a second click, so long after the first. */
+const framesOf = (page: Page, name: RegExp, ms = 500, again?: number) =>
+  page.evaluate(
+    async ([source, ms, again]) => {
+      const button = () => [...document.querySelectorAll<HTMLElement>('main button')].find((b) => new RegExp(source).test(b.getAttribute('aria-label') ?? b.textContent ?? ''))!
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect()
+      const frames: { at: number; flow: number; step: [left: number, right: number]; out: number; term: number | undefined; still: number[] }[] = []
+      const start = performance.now()
+      const first = button()
+      first.click()
+      for (let isAgain = again === null; ; ) {
+        await new Promise(requestAnimationFrame)
+        const at = performance.now() - start
+        if (!isAgain && at >= again!) {
+          isAgain = true
+          first.click()
+        }
+        // After this frame's layout, as it is drawn.
+        await new Promise((r) => setTimeout(r))
+        const canvas = box('[data-slot="flow-canvas"]')!
+        const step = box('button[data-slot="canvas-step"]') ?? new DOMRect()
+        frames.push({
+          at,
+          flow: Math.round(canvas.width),
+          step: [step.left - canvas.left, canvas.right - step.right],
+          out: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          term: box('[data-slot="term"]')?.width,
+          still: [scrollY, box('main h1')!.top, canvas.left, canvas.top, box('[data-slot="next-step"]')!.top, box('[data-slot="next-step"]')!.width],
+        })
+        if (at > ms) return frames
+      }
+    },
+    [name.source, ms, again ?? null] as const,
+  )
 const count = (text: string, part: string) => text.split(part).length - 1
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (process.platform === 'linux' || WIN))('real terminal tab (unpackaged)', () => {
@@ -273,9 +345,18 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await form.getByRole('radio', { name: 'Plan' }).click()
       await form.getByRole('textbox').fill('add a clock')
       await form.getByRole('button', { name: 'Start' }).click()
-      // The started session opens the Terminal tab on the repo row.
-      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
+      // The started session opens beside the flow, with the focus in it: typed text goes to it with no click.
+      await until('the terminal beside the flow', () => split(page).isVisible(), h)
       await until('the fake claude in xterm', async () => (await screen(page)).includes('ready>'), h)
+      await until('focus in xterm after the start', () => inTerminal(page), h)
+      await page.keyboard.type('hello')
+      await page.keyboard.press('Enter')
+      await until('the echo', async () => (await screen(page)).includes('got:hello'), h)
+      // The rest is about the tab.
+      await terminalTab(page).click()
+      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
+      await until('the replay in the tab', async () => (await screen(page)).includes('got:hello'), h)
+      await until('the split gone', async () => (await split(page).count()) === 0, h)
       const shown = await screen(page)
       expect(shown).toContain('--session-id')
       expect(shown).toContain('/pod:plan add a clock')
@@ -297,13 +378,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect(await terminalTab(page).locator('[data-slot="status"][data-tone="s-run"]').count()).toBe(1)
       // The Board reads it live, then hooked.
       await until('Live under the terminal', async () => (await page.locator('[data-slot="term-foot"]').innerText()).includes('Live'), h)
-
-      // The move to the tab after the start puts focus in xterm: typed text goes to the session with no click, and its
-      // answer shows in xterm.
-      await until('focus in xterm after the start', () => inTerminal(page), h)
-      await page.keyboard.type('hello')
-      await page.keyboard.press('Enter')
-      await until('the echo', async () => (await screen(page)).includes('got:hello'), h)
 
       // A reload keeps the tab open and replays the screen once.
       await page.reload()
@@ -378,29 +452,27 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
     async () => {
       const { page } = h
       const open = page.locator('[data-slot="next-step"]').getByRole('button', { name: 'Open terminal' })
-      // The tab already open: focus elsewhere, then Open terminal moves it into xterm, and keys reach the session.
+      // Claude waits for a first message, so the Start step is orange, and the terminal goes beside it, out of the tab.
+      await stepButton(page).waitFor()
       await page.getByRole('heading', { level: 1 }).focus()
       expect(await inTerminal(page)).toBe(false)
-      await open.click()
-      await until('focus in xterm (tab open)', () => inTerminal(page), h)
+      // By a held key, which is no answer to Claude.
+      expect(await holdEnter(h, open)).toEqual([])
+      expect(await split(page).isVisible()).toBe(true)
+      expect(await terminalTab(page).getAttribute('aria-selected')).toBe('false')
       await page.keyboard.type('focus1')
       await page.keyboard.press('Enter')
       await until('the echo of focus1', async () => (await screen(page)).includes('got:focus1'), h)
 
-      // The tab closed: Open terminal opens it, and focus goes into the new xterm once it is attached.
-      await terminalTab(page).click()
-      await until('the Terminal tab, closed', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'false', h)
+      // Already open there: the focus goes back into it.
+      await page.getByRole('heading', { level: 1 }).focus()
       await open.click()
-      await until('the Terminal tab, open again', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
-      await until('focus in xterm (tab reopened)', () => inTerminal(page), h)
-      await until('the replay', async () => (await screen(page)).includes('got:focus1'), h)
+      await until('focus in xterm (open already)', () => inTerminal(page), h)
       await page.keyboard.type('focus2')
       await page.keyboard.press('Enter')
       await until('the echo of focus2', async () => (await screen(page)).includes('got:focus2'), h)
 
       // Pressing the tab itself is not Open terminal: it takes no focus.
-      await terminalTab(page).click()
-      await until('the Terminal tab, closed', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'false', h)
       await terminalTab(page).click()
       await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
       await until('the replay after the tab press', async () => (await screen(page)).includes('got:focus2'), h)
@@ -633,7 +705,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // With Resume (after session-life S3): the same Claude session starts again in a new terminal, the bar leaves,
       // and focus goes into the new terminal. Then it ends again, for Dismiss below.
       if ((await bar.getByRole('button', { name: 'Resume' }).count()) === 1) {
-        await bar.getByRole('button', { name: 'Resume' }).click()
+        expect(await holdEnter(h, bar.getByRole('button', { name: 'Resume' }))).toEqual([])
         await until('the resumed fake in xterm', async () => (await screen(page)).includes('"--resume"'), h)
         await until('the stop bar gone', async () => (await page.locator('[data-slot="stop-bar"]').count()) === 0, h)
         await until('focus in xterm after Resume', () => inTerminal(page), h)
@@ -706,6 +778,187 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         }
       } finally {
         await column(page, undefined)
+      }
+    },
+    RUN_MS,
+  )
+
+  test(
+    'the terminal beside the flow',
+    async () => {
+      const { page } = h
+      const clock = join(dir, 'clock-app')
+      cpSync(join(DESKTOP, '..', 'model', 'fixtures', 'chess-web'), clock, { recursive: true })
+      expect((await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: clock }) })).status).toBe(201)
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await page.getByRole('link', { name: 'New session in clock-app' }).click()
+      const form = sessionForm(page)
+      await form.getByRole('textbox').fill('add a clock')
+      expect(await holdEnter(h, form.getByRole('button', { name: 'Start' }))).toEqual([])
+
+      // Right after Start: the flow and the terminal are both in view, and the page didn't scroll.
+      await until('focus in the terminal after the start', () => inTerminal(page), h)
+      const flow = page.locator('[data-slot="flow-canvas"]')
+      const [left, right] = [(await flow.boundingBox())!, (await split(page).boundingBox())!]
+      expect([left.width, left.height, right.x - left.x - left.width, right.y, right.height]).toEqual([320, 400, 16, left.y, 400])
+      expect([await page.evaluate(() => scrollY), left.y + left.height < 900]).toEqual([0, true])
+      await until('a fit in the split', async () => fits((await boxFit(page))!), h)
+
+      // Its session takes the plan and asks: the flow has its other steps, and the same terminal stays.
+      await split(page).locator('[data-slot="term"]').evaluate((el) => el.setAttribute('data-same', ''))
+      const same = page.locator('[data-slot="term"][data-same]')
+      await page.keyboard.type('ask /pod:autopilot sparring-ladder')
+      await page.keyboard.press('Enter')
+      await until('the orange step of the plan', async () => (await stepButton(page).count()) === 1 && (await stepButton(page).innerText()).includes('has a question'), h)
+      await until('the flow of the plan', async () => (await page.locator('[data-slot="flow-step"]').count()) > 5, h)
+      expect([await same.count(), await inTerminal(page)]).toEqual([1, true])
+      // The canvas goes to the new current step on its own.
+      await until('the step in the middle of the canvas', async () => {
+        const [box, card] = [(await flow.boundingBox())!, (await stepButton(page).boundingBox())!]
+        return Math.abs(card.x - box.x - 66) < 1
+      }, h)
+
+      // Each move: nothing outside the box moves, nothing runs over, and the step stays in the canvas.
+      type Frames = Awaited<ReturnType<typeof framesOf>>
+      const smooth = (frames: Frames, what: string) => {
+        for (const f of frames) {
+          expect(f.still, what).toEqual(frames[0]!.still)
+          expect(f.out, what).toBe(0)
+          expect(Math.min(...f.step), `${what}: the step at ${Math.round(f.at)} ms, the flow ${f.flow} px`).toBeGreaterThanOrEqual(-1)
+        }
+        // The terminal has one width all the way.
+        expect(new Set(frames.flatMap((f) => (f.term === undefined ? [] : [Math.round(f.term)]))).size, what).toBeLessThanOrEqual(1)
+      }
+      const widths = (frames: Frames) => new Set(frames.map((f) => f.flow))
+      const close = /^Close the terminal$/
+      const step = /opens its terminal$/
+      await resizes(page)
+      // Whatever this machine's own setting says.
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      const closing = await framesOf(page, close)
+      smooth(closing, 'closing')
+      expect(widths(closing).size).toBeGreaterThan(3)
+      expect(closing.at(-1)!.flow).toBeGreaterThan(900)
+      expect([await split(page).count(), await resizes(page)]).toEqual([0, []])
+      expect(await stepButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
+
+      // A drag from the step pans, and opens nothing. The view is then the user's own.
+      const at = (await stepButton(page).boundingBox())!
+      const center = [at.x + at.width / 2, at.y + at.height / 2] as const
+      await page.mouse.move(...center)
+      await page.mouse.down()
+      await page.mouse.move(center[0] + 90, center[1] + 40, { steps: 5 })
+      await page.mouse.up()
+      const moved = (await stepButton(page).boundingBox())!
+      expect([Math.round(moved.x - at.x), Math.round(moved.y - at.y), await split(page).count()]).toEqual([90, 40, 0])
+      // The canvas drops a click that comes with the end of a drag, for one timer.
+      await sleep(100)
+      // Moved out of view, the step comes back when the Tab key reaches it.
+      const box = (await flow.boundingBox())!
+      const canvas = page.getByRole('group', { name: 'Run flow canvas' })
+      await canvas.focus()
+      for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowRight')
+      expect((await stepButton(page).boundingBox())!.x).toBeLessThan(box.x)
+      await page.getByRole('button', { name: 'Go to the current step' }).focus()
+      await page.keyboard.press('Tab')
+      expect(await stepButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
+      await until('the focused step in view', async () => {
+        const b = (await stepButton(page).boundingBox())!
+        return b.x >= box.x && b.x + b.width <= box.x + box.width && b.y >= box.y && b.y + b.height <= box.y + box.height
+      }, h)
+      await sleep(250)
+
+      const opening = await framesOf(page, step)
+      smooth(opening, 'opening')
+      expect(widths(opening).size, JSON.stringify(opening.map((f) => [Math.round(f.at), f.flow]))).toBeGreaterThan(3)
+      expect(opening.at(-1)!.flow).toBe(320)
+      await until('focus in the terminal', () => inTerminal(page), h)
+      const opened = await resizes(page)
+      expect(opened).toHaveLength(1)
+      await until('a fit after the move', async () => fits((await boxFit(page))!), h)
+      expect((await boxFit(page))!.rows).toBe(opened[0]!.rows)
+
+      // A press during the move turns it around: the open one keeps its terminal, and one that never opened makes none.
+      await split(page).locator('[data-slot="term"]').evaluate((el) => el.setAttribute('data-same', ''))
+      const backOpen = await framesOf(page, step, 600, 90)
+      smooth(backOpen, 'closing, then opening')
+      expect([backOpen.at(-1)!.flow, Math.max(...widths(backOpen)) > 330, await same.count(), await resizes(page)]).toEqual([320, true, 1, []])
+      await framesOf(page, close)
+      const backClosed = await framesOf(page, step, 600, 90)
+      smooth(backClosed, 'opening, then closing')
+      expect([Math.min(...widths(backClosed)) < 900, backClosed.at(-1)!.flow > 900, await split(page).count(), await resizes(page)]).toEqual([true, true, 0, []])
+
+      // A real press, and keys that reach the session. The page's canvas handle resizes it once, at the end.
+      await stepButton(page).click()
+      await until('focus in the terminal again', () => inTerminal(page), h)
+      expect(await resizes(page)).toHaveLength(1)
+      const handle = (await page.getByRole('separator', { name: 'Resize the run flow canvas' }).boundingBox())!
+      await page.mouse.move(handle.x + 100, handle.y + 4)
+      await page.mouse.down()
+      await page.mouse.move(handle.x + 100, handle.y + 104, { steps: 10 })
+      await sleep(200)
+      expect(await resizes(page)).toEqual([])
+      await page.mouse.up()
+      await sleep(300)
+      expect(await resizes(page)).toHaveLength(1)
+      expect((await split(page).boundingBox())!.height).toBe(500)
+      expect(fits((await boxFit(page))!)).toBe(true)
+      await page.getByRole('separator', { name: 'Resize the run flow canvas' }).dblclick()
+
+      // With reduced motion, everything is there in the first frame.
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      try {
+        expect([...widths(await framesOf(page, close))]).toHaveLength(1)
+        await resizes(page)
+        expect([...widths(await framesOf(page, step))]).toEqual([320])
+        await until('focus in the terminal with reduced motion', () => inTerminal(page), h)
+        expect(await resizes(page)).toHaveLength(1)
+      } finally {
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+      }
+
+      // Enter held on the step opens the split, and never answers the question. A new press does.
+      await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+      await until('the split closed', async () => (await split(page).count()) === 0, h)
+      expect(await holdEnter(h, stepButton(page))).toEqual([])
+      expect([await split(page).count(), await stepButton(page).count()]).toEqual([1, 1])
+
+      // The answer reaches Claude. It goes on, and the terminal stays, though the step is no button any more.
+      await page.keyboard.type('the blue one')
+      await page.keyboard.press('Enter')
+      await until('the answer', async () => (await screen(page)).includes('got:the blue one'), h)
+      await until('the step goes on', async () => (await stepButton(page).count()) === 0, h)
+      expect(await inTerminal(page)).toBe(true)
+      await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+      expect(await page.evaluate(() => document.activeElement?.matches('main h1') === true)).toBe(true)
+      await until('the split gone', async () => (await split(page).count()) === 0, h)
+
+      // At 800 px the terminal goes under the flow, and the page scrolls just until it is in view.
+      await terminalTab(page).click()
+      await until('the terminal in its tab', async () => (await screen(page)).includes('got:the blue one'), h)
+      await page.locator('[data-slot="term"]').click()
+      await page.keyboard.type('ask again')
+      await page.keyboard.press('Enter')
+      await until('the orange step again', async () => (await stepButton(page).count()) === 1, h)
+      try {
+        await page.setViewportSize({ width: 800, height: 700 })
+        // The terminal in the tab takes the new size first.
+        await until('a fit in the tab at 800 px', async () => (await resizes(page)).length > 0 && fits((await boxFit(page))!), h)
+        await sleep(200)
+        await page.evaluate(() => scrollTo(0, 0))
+        await resizes(page)
+        await stepButton(page).click()
+        await until('focus in the terminal under the flow', () => inTerminal(page), h)
+        await until('the terminal in view', async () => {
+          const [over, under] = [(await flow.boundingBox())!, (await split(page).boundingBox())!]
+          return under.y >= over.y + over.height && under.width === over.width && Math.abs(under.y + under.height - 700) < 1.5
+        }, h)
+        expect(await resizes(page)).toHaveLength(1)
+        await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+        await until('the split gone from under the flow', async () => (await split(page).count()) === 0, h)
+        expect(await resizes(page)).toEqual([])
+      } finally {
+        await page.setViewportSize({ width: 1280, height: 900 })
       }
     },
     RUN_MS,

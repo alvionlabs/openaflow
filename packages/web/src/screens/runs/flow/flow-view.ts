@@ -9,9 +9,9 @@ import type { FlowTone } from './canvas/canvas-view.ts'
 export type FlowMark = 'check' | 'dot' | 'alert' | 'blocked' | 'circle' | 'skipped' | 'unknown'
 /**
  * `key`: `<stage key>:<step key>`. `optional`: drawn as a detour, off the main path, with dashed edges into and out of it. It
- * branches off the step that `detourOf` names.
+ * branches off the step that `detourOf` names. `terminal`: a press on the step opens the terminal of that session.
  */
-export type FlowStep = Pick<Step, 'key' | 'label' | 'detail' | 'state' | 'detourOf' | 'waitsOnPr'> & { word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
+export type FlowStep = Pick<Step, 'key' | 'label' | 'detail' | 'state' | 'detourOf' | 'waitsOnPr' | 'terminal'> & { word: string; mark: FlowMark; highlight: boolean; dim: boolean; optional: boolean }
 export type FlowStage = { key: string; caption: string; steps: FlowStep[] }
 /** `key`: the step it names. */
 export type FlowSummary = { key: string; label: string; detail: string; mark: FlowMark; word: string; state: StepState }
@@ -49,6 +49,12 @@ const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
 }
 export const flowTone = (state: RunState | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
 
+/** The session whose terminal a press on the step opens: only a step that needs the user there. A PR waits on the page, not in a terminal. */
+const terminalOf = (step: Step): string | undefined => (step.state === 'you' && !step.waitsOnPr ? step.terminal : undefined)
+
+/** Whether a step of the flow opens the terminal of `session`. */
+export const hasStepFor = (stages: readonly Stage[], session: string): boolean => stages.some((stage) => stage.steps.some((step) => terminalOf(step) === session))
+
 /** One column per stage that has steps, in flow order; each step with its mark, word, and look. */
 export function flowStages(stages: Stage[]): FlowStage[] {
   const detours = new Map<string, string | undefined>(stages.flatMap((stage) => stage.steps.map((step) => [`${stage.key}:${step.key}`, step.detourOf] as const)))
@@ -71,6 +77,7 @@ export function flowStages(stages: Stage[]): FlowStage[] {
         optional: step.detourOf !== undefined && detours.get(step.detourOf) === undefined,
         ...(step.detourOf === undefined ? {} : { detourOf: step.detourOf }),
         ...(step.waitsOnPr ? { waitsOnPr: true as const } : {}),
+        ...(terminalOf(step) === undefined ? {} : { terminal: step.terminal }),
       })),
     }))
 }

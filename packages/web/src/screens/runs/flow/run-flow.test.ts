@@ -11,7 +11,7 @@ import { hashFor, type View } from '../../../selection.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
 import { TYPED } from '../sessions/new-session-flow.ts'
 import { HEIGHT_KEY, useCanvasHeight } from './canvas-height.ts'
-import { RunFlow } from './RunFlow.tsx'
+import { RunFlow, type Split } from './RunFlow.tsx'
 import { flowEdges, flowStages } from './flow-view.ts'
 
 // chess-web as in next-step.test.ts: plan sparring-ladder on wave 3 of sprint ladder, three PENDING entries for you.
@@ -145,7 +145,7 @@ function measuredPage(px: number, scrollBar: () => number = () => 0, boxOf: (el:
       for (const [o, w] of watching) {
         // As in the browser, an observer that watches nothing hears nothing.
         if (w.on.size === 0) continue
-        const entries = [...w.on].map((target) => ({ target, contentRect: new DOMRect(0, 0, width, 40) }) as unknown as ResizeObserverEntry)
+        const entries = [...w.on].map((target) => ({ target, contentRect: boxOf(target) ?? new DOMRect(0, 0, width, 40) }) as unknown as ResizeObserverEntry)
         w.tell(entries, o as ResizeObserver)
       }
     })
@@ -159,7 +159,7 @@ function measuredPage(px: number, scrollBar: () => number = () => 0, boxOf: (el:
 }
 
 /** The flow with the page's saved canvas height, as the run screen gives it. */
-const Flow = ({ stages }: { stages: Stage[] }) => createElement(RunFlow, { stages, canvas: useCanvasHeight(window.localStorage) })
+const Flow = ({ stages, split }: { stages: Stage[]; split?: Split }) => createElement(RunFlow, { stages, split, canvas: useCanvasHeight(window.localStorage) })
 
 /** The canvas's handle, and what a drag of it needs: jsdom has no pointer capture. */
 const handleOf = (dom: Dom) => dom.getByRole('separator', { name: 'Resize the run flow canvas' })
@@ -637,9 +637,13 @@ describe('run flow canvas', () => {
   /** Six steps with step `now` running. */
   const at = (now: number) => sprint(...[0, 1, 2, 3, 4, 5].map((i): StepState => (i < now ? 'done' : i === now ? 'live' : 'wait')))
 
+  /** The width of the canvas, when it isn't as wide as the page's column. */
+  let canvasWidth: number | undefined
   /** A page `px` wide that lays the list out as the browser does: 188 by 84 cards, 32 px apart, under a 16 px heading. */
   function laidOut(px: number) {
+    canvasWidth = undefined
     const page = measuredPage(px, undefined, (el) => {
+      if (canvasWidth !== undefined && el.parentElement?.dataset['slot'] === 'flow-canvas') return new DOMRect(0, 0, canvasWidth, 398)
       const column = el.closest('[data-slot="flow-grid"] > ol > li')
       if (!column || el === column) return undefined
       const x = 220 * [...column.parentElement!.children].indexOf(column)
@@ -704,6 +708,27 @@ describe('run flow canvas', () => {
       dom.rerender(flowAt(2))
       expect(middleOf(dom, 'Wave 2'), `move ${i}, follows`).toEqual({ ...CENTER, x: 400 })
     }
+    // The split makes the canvas 320 px wide, and Close gives its width back. Each time the step is in the middle, also
+    // after the user moved the view, and the canvas follows again.
+    const split = (open?: string): Split => ({ open, title: 'Live', panel: () => null, onOpen: () => {}, onClose: () => {}, onLeave: () => {} })
+    const show = (now: number, open?: string) => {
+      dom.rerender(createElement(Flow, { stages: at(now), split: split(open) }))
+      canvasWidth = open === undefined ? undefined : 318
+      page.tell()
+    }
+    for (const move of [moves[1]!, moves[2]!, async () => {}]) {
+      await move()
+      show(2, 'a session')
+      expect(middleOf(dom, 'Wave 2')).toEqual({ ...CENTER, x: 159 })
+      show(3, 'a session')
+      expect(middleOf(dom, 'Wave 3')).toEqual({ ...CENTER, x: 159 })
+      await move()
+      show(2)
+      expect(middleOf(dom, 'Wave 2')).toEqual({ ...CENTER, x: 400 })
+    }
+    // The section stays wide, so the split never folds the flow.
+    show(2, 'a session')
+    expect(shown(dom)).toMatchObject({ steps: 7, fold: undefined })
   })
 
   it('a short flow opens whole, and the zoom bar shows and changes the zoom', async () => {
