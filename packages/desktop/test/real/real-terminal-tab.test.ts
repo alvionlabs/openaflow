@@ -1135,7 +1135,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // Half-typed text: Archive by hand asks, and Cancel leaves all as it was.
       await page.keyboard.type('half typed')
       await until('the text on the screen', async () => (await screen(page)).includes('half typed'), h)
-      const dialog = page.getByRole('dialog', { name: 'Archive fix the half?' })
+      const dialog = page.getByRole('dialog', { name: 'Archive "fix the half"?' })
       await until('the dialog about the text', async () => {
         if ((await dialog.count()) === 0) {
           await page.locator('#run-menu-trigger').click()
