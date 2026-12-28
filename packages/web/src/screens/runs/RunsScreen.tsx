@@ -10,6 +10,8 @@ import { cn } from '../../components/ui/cn.ts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { Logo } from '../../theme/Logo.tsx'
+import { ArchiveLink } from '../archive/ArchiveLink.tsx'
+import { ArchiveScreen } from '../archive/ArchiveScreen.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
@@ -78,6 +80,8 @@ type Props = {
   settings?: { back: string } | undefined
   /** On `#new`: the New session page takes the main column, for the repo that the hash names. */
   newSession?: { repoId?: string } | undefined
+  /** On `#archive`: the Archive takes the main column. */
+  archive?: { id?: string } | undefined
   /** The New session page's text and pick, which the page's caller keeps; this screen's own when not given. */
   draft?: RefObject<Draft> | undefined
   /** The flag that shows the Reload banner; the page's when not given. */
@@ -102,7 +106,7 @@ const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files:
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
  * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
  */
-export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, draft, reloadFlag }: Props) {
+export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, archive, draft, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [picking, setPicking] = useState(false)
   const canvas = useCanvasHeight(store.current)
@@ -209,7 +213,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }
 
   // After a removal the page goes to the next run in the sidebar.
-  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun: settings !== undefined || newSession !== undefined || archive !== undefined, planFallback, navigate })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
   const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
@@ -372,24 +376,27 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             auto={(r) => switchView(r, board)?.on === true}
             onNewSession={askFocus}
           />
-          {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Plus data-icon="inline-start" />
-              Add repo
-            </Button>
-            {/* While its page is open it keeps the hover fill. */}
-            <Button
-              ref={settingsButton}
-              variant="ghost"
-              className="flex-auto aria-[current=page]:bg-muted"
-              aria-current={settings ? 'page' : undefined}
-              onClick={() => {
-                if (!settings) go(SETTINGS_HASH)
-              }}
-            >
-              Settings
-            </Button>
+          <div className="grid min-w-0 gap-2">
+            {board?.archive && <ArchiveLink rows={board.archive} open={archive !== undefined} />}
+            {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+                <Plus data-icon="inline-start" />
+                Add repo
+              </Button>
+              {/* While its page is open it keeps the hover fill. */}
+              <Button
+                ref={settingsButton}
+                variant="ghost"
+                className="flex-auto aria-[current=page]:bg-muted"
+                aria-current={settings ? 'page' : undefined}
+                onClick={() => {
+                  if (!settings) go(SETTINGS_HASH)
+                }}
+              >
+                Settings
+              </Button>
+            </div>
           </div>
         </aside>
         <SidebarHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
@@ -413,6 +420,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <p className="text-muted-foreground">{waitsText}</p>
             )}
+          </MainColumn>
+        ) : archive ? (
+          <MainColumn size="page">
+            <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
+            {board ? <ArchiveScreen rows={board.archive} now={now} /> : <p className="text-muted-foreground">{waitsText}</p>}
           </MainColumn>
         ) : (
           <MainColumn size={view === 'board' ? 'board' : 'run'}>

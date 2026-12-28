@@ -12,11 +12,14 @@
 //                                     viewer itself says when the run or the file is gone.
 //   #settings                         the settings page beside the sidebar, with no run selected
 //   #new/<repoId>                     the New session page for that repo, with no run selected; #new names none
+//   #archive                          the Archive, with no run selected
+//   #archive/<id>                     one archived run. The `run/<id>` form of an archived run goes here
 // A hash that names no run falls back to the page of its repo, else to the first run's pipeline; no runs means
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
-import { hashFor, isRepoRow, LIVE_TICK_MS, parseHash, type RouteKey, type RunSummary, type View } from '@openaflow/model'
+import { hashFor, isRepoRow, LIVE_TICK_MS, parseHash, type ArchivedRun, type RouteKey, type RunSummary, type View } from '@openaflow/model'
+import { archiveHash, findArchived, parseArchive } from './screens/archive/archive-view.ts'
 
 // The tick and the hash form live in the model, so the desktop shell keeps the page's pace and opens its runs.
 export { hashFor, LIVE_TICK_MS, parseHash }
@@ -34,6 +37,8 @@ export type Selection = {
   settings?: true
   /** `#new` and `#new/<repoId>`: the New session page in the main column, with no run selected. The repo can be gone. */
   newSession?: { repoId?: string }
+  /** `#archive` and `#archive/<id>`: the Archive in the main column, with no run selected. */
+  archive?: { id?: string }
   /** The `file` view's path inside the plan's state folder (`reports/x.html`). */
   file?: string
 }
@@ -85,7 +90,8 @@ export function nextBack(back: string | undefined, from: string, to: string): st
  * `fallback` hash's run when it names one, else its repo's own page, else the first run's pipeline; a plan-less run → its pipeline; a fix run never gets the board, and
  * a plan run never the agent view; a slice that `slicesOf(run)` doesn't list → the board
  * with none open; an agent that `agentsOf(run)` doesn't list → the pipeline. Without
- * `slicesOf` or `agentsOf`, a slice or agent is kept as named.
+ * `slicesOf` or `agentsOf`, a slice or agent is kept as named. A `run/<id>` hash of a run in `archived` goes to its
+ * Archive page.
  */
 export function resolveSelection(
   runs: RunSummary[],
@@ -93,12 +99,15 @@ export function resolveSelection(
   slicesOf?: (run: RunSummary) => string[],
   agentsOf?: (run: RunSummary) => string[],
   fallback?: string,
+  archived?: readonly ArchivedRun[],
 ): Selection {
   // The settings page selects no run and asks for no hash, so nothing rewrites `#settings`.
   if (hash === SETTINGS_HASH) return { run: undefined, view: 'pipeline', slice: undefined, hash: undefined, settings: true }
   // The New session page selects none either. It keeps its own hash, which `followRepoId` moved to the repo's id now.
   const newSession = parseNewSession(hash)
   if (newSession) return { run: undefined, view: 'pipeline', slice: undefined, hash, newSession }
+  const archive = parseArchive(hash)
+  if (archive) return { run: undefined, view: 'pipeline', slice: undefined, hash, archive }
   const key = parseHash(hash)
   const named = key && runs.find((r) => namesRun(key, r))
   // The viewer: the named run or none, never another, and no hash, so nothing rewrites a `file` hash.
@@ -106,6 +115,8 @@ export function resolveSelection(
   // A run that vanished (its repo was just removed) goes to `fallback`, the run the remove planned, when it names one.
   const back = fallback === undefined ? undefined : parseHash(fallback)
   const planned = back && runs.find((r) => namesRun(back, r))
+  const gone = !named && !planned && key?.id !== undefined ? findArchived(archived, key.id) : undefined
+  if (gone) return { run: undefined, view: 'pipeline', slice: undefined, hash: archiveHash(gone.id), archive: { id: gone.id } }
   const run = named ?? planned ?? (key && runs.find((r) => r.repoId === key.repoId && isRepoRow(r))) ?? runs[0]
   // No runs: an empty hash, so a removed run's hash leaves the URL.
   if (!run) return { run: undefined, view: 'pipeline', slice: undefined, hash: '' }

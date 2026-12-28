@@ -18,6 +18,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
 | Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
+| Archive | The page of the runs that ended, of all repos | hash `#archive`, one run at `#archive/<id>` |
+| Archive link | The way to the Archive, at the bottom of the sidebar | `ArchiveLink` |
 | Main column | Everything beside the sidebar | `MainColumn` |
 | Run header | Title, progress, and actions of the open run. Also the status, on a page with no run flow | `RunHeader` |
 | Progress strip | One segment for each slot, in the run header of a run with two slots or more | `ProgressStrip` |
@@ -65,7 +67,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - The New session page, from top to bottom: the heading, the repo list, the text field, the kind buttons, one line of help for the picked kind, any error, then **Start** at the right. What concerns the repo's workflow comes last, under a line: the version, **Use**, and the setup offer with its warning before **Set up**.
 - Nothing on the New session page ever covers the text field. The kinds are all in view, and the repo list opens upward, over the heading.
 - When the page is under 768 px wide (`@max-3xl/app`), the sidebar stacks above the main column instead of squeezing beside it. The app's window is at least 800 px wide, so the app always shows the two columns.
-- The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Add repo** and **Settings**. Only the runs list scrolls.
+- The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Archive**, then **Add repo** and **Settings**. Only the runs list scrolls.
 - Runs are grouped by repo, on two levels only. The repos keep one order, by name: no activity, state, or pick moves one, so each + stays in its place. Inside a repo, the newest activity is first.
 - The ⋯ and the + on a repo row show on hover, on focus, and on a touch screen, the ⋯ left of the +. Their places are always kept, on one rail at the right.
 - A sidebar run is a plain row, not a card. Its sign starts under its repo's name (32 px), so the two levels are clear. Its fill for hover and for the open run covers the full width of the list. Its name takes as many lines as it needs, and is never cut.
@@ -151,6 +153,12 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 - The flow and the strip show the run's settled cards, so they always agree with the status word.
 - Text on a card is for the user: plain words, with no option names or code words.
 - Dim a card by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown card's label is muted.
+
+## Archive
+
+- **Archive link:** a plain link under the runs list, with the number of runs that finished since the user last saw them. With none, only the word shows. The link's name says the number. With no run store, there is no link.
+- **The list:** one list of all repos under `Today`, `Yesterday`, then the date, newest first. A row has a sign (a green check for a finished run, an empty circle for one that the user archived), the name, the repo and the kind of work, then the PR or `Archived by you`. A new run has a `new` tag until the user leaves the Archive. An empty Archive says so in one line.
+- The Archive takes the main column at the width of the Settings page.
 
 ## Tailwind
 
