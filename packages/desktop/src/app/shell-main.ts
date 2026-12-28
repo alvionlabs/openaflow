@@ -45,13 +45,13 @@ export type ShellContext = {
   /** Registers the toast activator at the start. Electron then writes a Start-menu shortcut, so a dev run doesn't. */
   activatorAtStart: boolean
   /**
-   * For a Restart now: no live session → true with no question; else the quit question. Cancel → false; a confirm
-   * ends every session first → true, and the quit after it asks nothing.
+   * For a Restart now: no live session → true with no question; all done → the ends, then true; else the quit
+   * question. Cancel → false; a confirm ends every session first → true. The quit after it asks nothing.
    */
   endSessions(): Promise<boolean>
   /**
-   * The quit goes through (no live session, a confirm, the server failed, a Windows shutdown): once, before the ends
-   * and the stops. Never on Cancel. Use this, not `before-quit`, which also fires for a quit that Cancel stops.
+   * The quit goes through (no live session, all done, a confirm, the server failed, a Windows shutdown): once, before
+   * the ends and the stops. Never on Cancel. Use this, not `before-quit`, which also fires for a quit that Cancel stops.
    */
   onQuitThrough(fn: () => void): void
 }
@@ -153,7 +153,8 @@ export function startShell(o: ShellOptions): ShellContext | undefined {
     quit: () => app.quit(),
     sessions: {
       live: () => roster.live(),
-      ask: (q) => (testHooks ? testHooks.quitAnswer() : showQuitDialog(q)),
+      states: () => relay.quitStates(),
+      ask: (q) => (testHooks ? testHooks.quitAnswer(q) : showQuitDialog(q)),
       confirmed: (count) => {
         relay.silence()
         tellQuitting(count)
