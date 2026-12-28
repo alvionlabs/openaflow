@@ -703,6 +703,9 @@ function checkSteps(ctx: Ctx): Step[] {
   return [review, fix]
 }
 
+/** What a PR's step says before there is a PR. */
+export const NOT_OPEN = 'not open yet'
+
 /** A PR gh found by its head branch: a one-off run's `task-<slug>` or `fix-<slug>`, or a plan's final PR on `<plan-slug>`. */
 export const prByBranch = (repo: Pick<BoardRepo, 'prs'>, branch: string): PrStatus | undefined => repo.prs.find((p) => p.branch === branch)
 
@@ -714,7 +717,7 @@ function shipStep(ctx: Ctx): Step {
   const n = handBackPr(ctx.plan)
   if (n === undefined) {
     const pr = prByBranch(ctx.repo, ctx.plan.slug)
-    if (!pr) return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: 'not open yet' }
+    if (!pr) return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: NOT_OPEN }
     if (pr.state === 'merged') return { key: 'final-pr', label: 'Final PR', state: 'done', detail: `merged PR #${pr.number}` }
     if (pr.state === 'closed') return { key: 'final-pr', label: 'Final PR', state: 'blocked', detail: `PR #${pr.number} · closed` }
     return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${pr.number} · after review` }

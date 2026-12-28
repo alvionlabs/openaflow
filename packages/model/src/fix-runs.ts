@@ -6,7 +6,7 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
+import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import type { QueueItem } from './run-model.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
@@ -286,7 +286,7 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
   const turn = runTurn(repo, name, now)
   const run = { agents, state: state ?? summary(repo, name, agents, turn).state }
   const ship: Step = !pr
-    ? { key: 'pr', label: 'PR', state: 'wait', detail: 'not open yet' }
+    ? { key: 'pr', label: 'PR', state: 'wait', detail: NOT_OPEN }
     : pr.state === 'open' && !waiting
       ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · after review` }
       : { key: 'pr', label: 'PR', state: PR_STEP[pr.state].state, detail: `PR #${pr.number} · ${PR_STEP[pr.state].text}` }

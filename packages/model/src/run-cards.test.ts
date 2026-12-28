@@ -384,6 +384,8 @@ describe('nothing vanishes', () => {
     // pod went on past its hand-back: nothing waits on the user now.
     const goesOn = plan(WORKING, docs, [], [gh(80, 'open', 'alpha')])
     expect([only(goesOn, 'merge'), only(goesOn, 'main')].map((c) => [c.state, c.waitsOnPr])).toEqual([['live', undefined], ['wait', undefined]])
+    // Before there is a PR, it is only a step that didn't start.
+    for (const early of [plan({}, {}), task(WORKING, [taskAgent('b', 'engineer', 5, 1, LIVE)])]) expect(only(early, 'merge')).toMatchObject({ state: 'wait', detail: 'not started' })
     // A merged task with no transcript left was built, and its PR proves it.
     expect(task({}, [], [gh(36, 'merged', TASK)]).slots.flatMap((s) => s.cards.map((c) => c.state))).toEqual(['done', 'done', 'done'])
   })

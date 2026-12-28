@@ -24,6 +24,7 @@ import {
   isSliceDone,
   isType,
   namesSlice,
+  NOT_OPEN,
   plannersOf,
   roleOf,
   sliceAsks,
@@ -172,7 +173,7 @@ const mergeCard = ({ state, detail, waitsOnPr }: Pick<Step, 'state' | 'detail' |
   label: 'Merge',
   who: YOU,
   state,
-  detail: state === 'you' && pr !== undefined ? `PR #${pr} is ready` : detail,
+  detail: state === 'you' && pr !== undefined ? `PR #${pr} is ready` : detail === NOT_OPEN ? NOT_STARTED : detail,
   ...(waitsOnPr ? { waitsOnPr } : {}),
 })
 
