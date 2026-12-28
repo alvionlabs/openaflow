@@ -165,6 +165,8 @@ const askKind = ({ tool }: HookEvent): AskKind | undefined => (tool === undefine
 /** A line that says nothing about its agent: a note names none, and a compact can come in the middle of a turn. */
 const saysNothing = (e: HookEvent) => e.event === 'Notification' || (e.event === 'SessionStart' && e.source === 'compact')
 const MAIN = ''
+/** The form of an agent's id that goes to the Board. It names the agent's transcript file. */
+const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/
 
 const STARTS = new Set<unknown>(['startup', 'resume', 'clear'] satisfies TurnStart[])
 /** A source the app doesn't know reads as a new session: the kind that gets the fewest words typed. */
@@ -215,7 +217,8 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
   if (asking.size > 0) {
     // The oldest one: the prompt that came first is most likely the one on the screen.
     const [kind] = asking.values()
-    return { state: 'asks', at, ...(kind && { kind }) }
+    const agents = [...asking.keys()].filter((id) => AGENT_ID.test(id))
+    return { state: 'asks', at, ...(kind && { kind }), ...(agents.length > 0 && { agents }) }
   }
   return ended ? { state: 'ended', why: ended, at, ...(atStart ? { atStart } : {}) } : { state: 'working', at }
 }

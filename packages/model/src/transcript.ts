@@ -47,6 +47,9 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
   const turns: Turn[] = [turn]
   // A message streams over several records with the same id; its last record has the final usage.
   const usageById = new Map<string, { tokens: number; turn: Turn }>()
+  // A reviewer's report is read for its number of fixes. The text of its newest message can come in several records.
+  const isReviewer = info.agentType === 'pod:reviewer'
+  let said = { id: undefined as unknown, text: '' }
 
   for (const line of jsonl.split('\n')) {
     const record = parseJson(line)
@@ -80,6 +83,15 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
       prompt ??= promptText(message.content)
     } else if (record.type === 'assistant') {
       if (typeof message.model === 'string') model = message.model
+      if (isReviewer && Array.isArray(message.content)) {
+        if (message.id === undefined || message.id !== said.id) said = { id: message.id, text: '' }
+        for (const b of message.content) {
+          if (!isObject(b)) continue
+          if (b.type === 'text' && typeof b.text === 'string') said.text += `${b.text}\n`
+          else if (isHandback(b) && isObject(b.input) && typeof b.input.message === 'string') turn.handedBack = { fixes: countFixes(b.input.message) }
+        }
+        if (message.stop_reason === 'end_turn') turn.saidFixes = countFixes(said.text) ?? turn.saidFixes
+      }
       if (message.stop_reason === 'end_turn' || (Array.isArray(message.content) && message.content.some(isHandback))) {
         turn.ended = true
         if (Number.isFinite(time)) turn.endedAt ??= time
@@ -100,6 +112,8 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
     }
   }
   if (model !== undefined) run.model = model
+  const fixes = fixesOf(turn)
+  if (fixes !== undefined) run.fixes = fixes
   if (startedAt !== undefined) run.startedAt = startedAt
   if (lastAt !== undefined) run.lastAt = lastAt
   if (active.length > 0) run.active = active
@@ -109,6 +123,8 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
     run.turns = timed.map((t) => {
       const out: AgentTurn = { startedAt: t.startedAt, lastAt: t.lastAt, tokens: t.tokens ?? 0 }
       if (t.endedAt !== undefined) out.endedAt = t.endedAt
+      const fixes = fixesOf(t)
+      if (fixes !== undefined) out.fixes = fixes
       return out
     })
     run.resumedAt = timed.at(-1)!.startedAt
@@ -119,7 +135,46 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
 /** Whether an agent of any type ended, by its transcript alone: its last turn handed back, or ended by itself. */
 export const hasTranscriptEnded = (jsonl: string): boolean => parseAgentTranscript({ id: '', session: '', meta: '{"agentType":"pod:any"}', jsonl })?.ended === true
 
-type Turn = { ended: boolean; startedAt?: number; endedAt?: number; lastAt?: number; tokens?: number }
+type Turn = {
+  ended: boolean
+  startedAt?: number
+  endedAt?: number
+  lastAt?: number
+  tokens?: number
+  /** From the hand-back call. It wins over the text. */
+  handedBack?: { fixes: number | undefined }
+  /** From the text that ended the turn. */
+  saidFixes?: number
+}
+
+const fixesOf = (t: Turn) => (t.handedBack ? t.handedBack.fixes : t.saidFixes)
+
+/** A line's marks before its first word: a list mark or a heading, then bold or code. */
+const MARKS = String.raw`^\s*(?:(?:[-*+]|#+|\d+[.)])\s+)?[*_\x60]*`
+const VERDICT = new RegExp(`${MARKS}Verdict\\W*(pass|fix|incomplete)\\b`, 'im')
+const FINDINGS = new RegExp(`${MARKS}Findings\\b`)
+/** The report's parts that can follow Findings. */
+const AFTER_FINDINGS = new RegExp(`${MARKS}(?:Dismissed|Ran|Coverage|Verdict|PR)[*_]*\\s*(?::|\\(|—|$)`)
+const FIX_LINE = new RegExp(`${MARKS}\\[FIX\\]`)
+/** The `Findings` label, with what stands before the first finding of its own line. */
+const LABEL = /^.*?Findings[^[]*/
+
+/** How many `[FIX]` findings a reviewer's report holds. Undefined without a verdict: then nothing was reviewed. */
+function countFixes(report: string): number | undefined {
+  const verdict = VERDICT.exec(report)?.[1]?.toLowerCase()
+  if (verdict === 'pass') return 0
+  if (verdict !== 'fix') return undefined
+  let inFindings = false
+  let fixes = 0
+  for (let line of report.split('\n')) {
+    if (FINDINGS.test(line)) {
+      inFindings = true
+      line = line.replace(LABEL, '')
+    } else if (AFTER_FINDINGS.test(line)) inFindings = false
+    if (inFindings && FIX_LINE.test(line)) fixes += 1
+  }
+  return fixes
+}
 
 /** A user record that brings a prompt: text, and no tool result (a tool's answer is no prompt). */
 function isPrompt(content: unknown): boolean {
