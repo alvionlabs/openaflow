@@ -129,8 +129,11 @@ function deps(gh: GhReader = fakeGh()): BoardServiceDeps {
   return { configFile, portsDir, claudeDir, transcriptDays: 30, platform, gh, now: () => NOW }
 }
 
-/** The Board with every run started in the app, for a test of what else decides its rows. */
-const asApp = (b: model.Board): model.Board => ({ ...b, repos: b.repos.map(withAppRuns) })
+/** The deps with an app session in `repoPath` that named these plans and one-off runs. */
+function withRuns(repoPath: string, slugs: string[], gh?: GhReader): BoardServiceDeps {
+  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 1000, state: 'live', plans: slugs.map((slug) => ({ slug, at: 1 })) }
+  return { ...deps(gh), hosted: { list: () => [record], hooks: createHookReader(join(root, 'hooks')) } }
+}
 
 const ENGINEER_PROMPT = '- **sprint slug:** ladder\n- **slice code:** T1\n- **branch name:** ladder-T1\n'
 
@@ -499,7 +502,7 @@ describe('board service', () => {
     for (const h of board.repos.flatMap((r) => r.hosted ?? [])) expect('resume' in h).toBe(h.state === 'ended' || h.state === 'stopped')
   })
 
-  test("a dismissed session's run leaves", async () => {
+  test("without saved runs, a run shows while a session that named it is there", async () => {
     const a = copyFixture('a')
     await register(a)
     // The engineer ran in `session-1`, which no app session holds: only the plan file it wrote names the run.
@@ -568,7 +571,7 @@ describe('board service', () => {
         createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader(), work: model.podWork })
       return { store, hosted, openKeeper, rec, a, configDir }
     }
-    /** The runs of today's list in the repo, and the session that the repo's page shows. */
+    /** The runs of the list in the repo, and the session that the repo's page shows. */
     const shownOn = (r: model.BoardRepo) => ({
       refs: model.listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).flatMap((x) => x.plan ?? []).sort(),
       page: model.shownSession(model.rowSessions(r, undefined, NOW))?.marker,
@@ -580,7 +583,7 @@ describe('board service', () => {
       const { store, hosted, openKeeper, rec, a, configDir } = await oldFiles()
       const today = await createBoardService({ ...deps(), hosted }).build()
       expect(today.repos.map(shownOn)).toEqual([
-        { refs: ['old-plan', 'sparring-ladder', 'task-quick'], page: id(2) },
+        { refs: ['sparring-ladder'], page: id(2) },
         { refs: [], page: id(5) },
         { refs: [], page: id(7) },
       ])
@@ -597,9 +600,9 @@ describe('board service', () => {
       await claim(3200, a, 'old-plan')
 
       const board = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
-      // Nothing that showed is gone, and each run and session that showed has a record. Session 3 and 6 didn't.
+      // Nothing that showed is gone, also what only a port claim listed. Session 3 and 6 didn't show.
       expect(board.repos.map(({ saved: _, refs: _refs, ...r }) => r)).toEqual(today.repos)
-      expect(board.repos.map(shownOn).map((r) => r.refs)).toEqual(today.repos.map(shownOn).map((r) => r.refs))
+      expect(board.repos.map(shownOn).map((r) => r.refs)).toEqual([['old-plan', 'sparring-ladder', 'task-quick'], [], []])
       expect(rowsOf(board)).toEqual([
         [['talk', [id(2)]], ['sparring-ladder', [id(1)]], ['task-quick', [id(1)]], ['old-plan', [id(1)]]],
         [['work', [id(4)]], ['work', [id(5)]]],
@@ -731,12 +734,16 @@ describe('board service', () => {
     })
 
     test('a broken run store hides nothing', async () => {
-      const { hosted, openKeeper } = await oldFiles()
-      const today = await createBoardService({ ...deps(), hosted }).build()
+      const { hosted, openKeeper, a } = await oldFiles()
+      // The task merged 8 days ago, and its branch is still there. The old plan was cleaned up.
+      await writeFile(join(a, '.git', 'refs', 'heads', 'task-quick'), `${'a'.repeat(40)}\n`)
+      const gh = () => fakeGh({}, 'ok', { 'task-quick': { number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'task-quick', mergedAt: NOW - 8 * 24 * 60 * 60_000 } })
+      const today = await createBoardService({ ...deps(gh()), hosted }).build()
+      expect(shownOn(today.repos[0]!).refs).toEqual(['sparring-ladder', 'task-quick'])
       const lines: string[] = []
       const log = (l: string) => void lines.push(l)
       const keeper = await openKeeper()
-      const service = createBoardService({ ...deps(), hosted, runs: keeper, log })
+      const service = createBoardService({ ...deps(gh()), hosted, runs: keeper, log })
       expect((await service.build()).repos[0]!.saved).toHaveLength(4)
       // Every later call of the store fails.
       await keeper.close()
@@ -749,7 +756,7 @@ describe('board service', () => {
       const status = () => ({ state: 'unavailable' as const })
       for (const runs of [{ before: fail, sync: fail, status }, { before, sync: fail, status }]) {
         lines.length = 0
-        const { repos, ...rest } = await createBoardService({ ...deps(), hosted, runs, log }).build()
+        const { repos, ...rest } = await createBoardService({ ...deps(gh()), hosted, runs, log }).build()
         expect(rest).toEqual({ ...today, repos: undefined, runStore: { state: 'unavailable' } })
         expect(repos.map(shownOn)).toEqual(today.repos.map(shownOn))
         expect(repos.some((r) => 'refs' in r)).toBe(false)
@@ -1040,18 +1047,18 @@ describe('board service', () => {
     expect(gh.refreshed).toEqual([{ repoPath: normalizeRepoPath(repo, platform), numbers: [] }])
   })
 
-  test('a fix claim: refreshGh asks gh for its branch; the Board has its branch PR and its agents', async () => {
+  test('a fix run: refreshGh asks gh for its branch; the Board has its branch PR and its agents', async () => {
     const repo = copyFixture()
     const path = normalizeRepoPath(repo, platform)
     await claim(3200, repo, 'fix-clock')
-    // A claim named like a plan, and one that names no fix, ask gh for no branch.
+    // A claim asks gh for no branch, whatever it names.
     await claim(3300, repo, 'sparring-ladder')
-    await claim(3400, repo, 'somename')
+    await claim(3400, repo, 'fix-other')
     await transcript(repo, 'eng1', 'pod:engineer', 'Standalone /pod:fix slice. Parent repo: E:/r. Merge-target: main. Branch: fix-clock. Ports: 3210/3211.')
     await transcript(repo, 'rev1', 'pod:reviewer', 'kind: fix. Task as given: x.\nPR: https://github.com/o/r/pull/95. Branch: fix-clock. Merge-target: main.')
 
     const gh = fakeGh({}, 'ok', { 'fix-clock': { number: 95, state: 'open', checks: 'none', checkedAt: NOW, branch: 'fix-clock' } })
-    const service = createBoardService(deps(gh))
+    const service = createBoardService(withRuns(repo, [], gh))
     const board = await service.build()
     await service.refreshGh(board)
     expect(gh.refreshed).toEqual([{ repoPath: path, numbers: [], branches: ['fix-clock'] }])
@@ -1061,10 +1068,10 @@ describe('board service', () => {
       ['eng1', 'fix-clock', undefined, undefined],
       ['rev1', 'fix-clock', 'fix', 95],
     ])
-    expect(model.listRuns(asApp(board), NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'fix-clock', where: 'review', state: 'running', portBase: 3200 })
+    expect(model.listRuns(board, NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'fix-clock', where: 'review', state: 'running', portBase: 3200 })
   })
 
-  test('a /pod:task claim: refreshGh asks gh for its branch; the Board has its branch PR, its agents, and a task run', async () => {
+  test('a /pod:task run: refreshGh asks gh for its branch; the Board has its branch PR, its agents, and a task run', async () => {
     const repo = copyFixture()
     const path = normalizeRepoPath(repo, platform)
     await claim(3200, repo, 'task-clock')
@@ -1073,7 +1080,7 @@ describe('board service', () => {
     await transcript(repo, 'rev1', 'pod:reviewer', '- **kind:** task\n- **PR URL:** https://github.com/o/r/pull/95\n- **merge-target:** main\n- **task:**\n  make the clock test use fake timers.\n- **branch:** task-clock\n- **round:** 1')
 
     const gh = fakeGh({}, 'ok', { 'task-clock': { number: 95, state: 'open', checks: 'none', checkedAt: NOW, branch: 'task-clock' } })
-    const service = createBoardService(deps(gh))
+    const service = createBoardService(withRuns(repo, [], gh))
     const board = await service.build()
     await service.refreshGh(board)
     expect(gh.refreshed).toEqual([{ repoPath: path, numbers: [], branches: ['task-clock'] }])
@@ -1083,7 +1090,7 @@ describe('board service', () => {
       ['eng1', 'task-clock', undefined, undefined],
       ['rev1', 'task-clock', 'task', 95],
     ])
-    expect(model.listRuns(asApp(board), NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'task-clock', where: 'review', state: 'running', portBase: 3200 })
+    expect(model.listRuns(board, NOW).find((x) => x.fix === 'clock')).toMatchObject({ plan: 'task-clock', where: 'review', state: 'running', portBase: 3200 })
     expect(model.oneOffKind('task-clock')).toBe('task')
   })
 
@@ -1161,7 +1168,7 @@ describe('board service', () => {
     expect(await step()).toEqual([undefined, []])
   })
 
-  test("a claimed archived plan with no hand-back yet: refreshGh asks gh for the plan's branch; the Board has its final PR", async () => {
+  test("an archived plan with no hand-back yet: refreshGh asks gh for the plan's branch; the Board has its final PR", async () => {
     // chess-web's ui-polish close-out before pod writes the hand-back: the final PR is open on `ui-polish`.
     const repo = copyFixture('chess-web', 'chess-web-ui-polish')
     await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), '# Handoff Queue\n')
@@ -1169,7 +1176,7 @@ describe('board service', () => {
     const path = normalizeRepoPath(repo, platform)
     const pr: PrStatus = { number: 91, state: 'open', checks: 'pass', checkedAt: NOW, branch: 'ui-polish' }
     const gh = fakeGh({}, 'ok', { 'ui-polish': pr })
-    const service = createBoardService(deps(gh))
+    const service = createBoardService(withRuns(repo, ['ui-polish'], gh))
     const board = await service.build()
     await service.refreshGh(board)
     expect(gh.refreshed).toEqual([{ repoPath: path, numbers: [], branches: ['ui-polish'] }])
@@ -1216,7 +1223,7 @@ describe('board service', () => {
     const final: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'ui-polish', base: 'ui-polish-staging' }
     const staging: PrStatus = { number: 95, state: 'open', checks: 'pass', checkedAt: NOW, branch: 'ui-polish-staging', base: 'main' }
     const gh = fakeGh({}, 'ok', { 'ui-polish': final, 'ui-polish-staging': staging })
-    const service = createBoardService(deps(gh))
+    const service = createBoardService(withRuns(repo, ['ui-polish'], gh))
     const board = await service.build()
     await service.refreshGh(board)
     expect(gh.refreshed).toEqual([{ repoPath: path, numbers: [], branches: ['ui-polish'], staging: ['ui-polish-staging'] }])
@@ -1259,7 +1266,7 @@ describe('board service', () => {
     test('each ask says whether its first read is done', async () => {
       const repo = copyFixture()
       await claim(3200, repo, 'fix-clock')
-      const service = createBoardService(deps(createGhReader({ exec: noPrs, now: () => NOW })))
+      const service = createBoardService(withRuns(repo, ['fix-clock'], createGhReader({ exec: noPrs, now: () => NOW })))
       const first = await service.build()
       expect(first.repos[0]!.ghReads).toContainEqual({ branch: 'fix-clock', read: false })
       await service.refreshGh(first)
@@ -1273,7 +1280,7 @@ describe('board service', () => {
       let t = NOW
       let answers = false
       const exec: GhExec = async (args) => (args[0] === 'auth' || answers ? noPrs(args, '') : { status: 'failed', stdout: '' })
-      const service = createBoardService(deps(createGhReader({ exec, now: () => t })))
+      const service = createBoardService(withRuns(repo, ['fix-clock'], createGhReader({ exec, now: () => t })))
       const board = await service.build()
       await service.refreshGh(board)
       // gh is ok by now and its first read failed, so nothing else can change from here.
@@ -1302,7 +1309,7 @@ describe('board service', () => {
       await claim(3200, repo, 'ui-polish')
       const final: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'ui-polish', base: 'ui-polish-staging' }
       const gh: GhReader = { ...fakeGh({}, 'ok', { 'ui-polish': final }), prRead: () => false, branchRead: (_p, b) => b === 'ui-polish' }
-      const board = await createBoardService(deps(gh)).build()
+      const board = await createBoardService(withRuns(repo, ['ui-polish'], gh)).build()
       expect(board.repos[0]!.ghReads).toEqual(expect.arrayContaining([{ branch: 'ui-polish', read: true }, { branch: 'ui-polish-staging', staging: true, read: false }]))
     })
 
@@ -1329,7 +1336,7 @@ describe('board service', () => {
     await claim(3200, repo, 'fix-clock')
     const pr: PrStatus = { number: 77, state: 'open', checks: 'none', checkedAt: NOW, branch: 'fix-clock' }
     const gh = fakeGh({ 77: 'open' }, 'ok', { 'fix-clock': pr })
-    const board = await createBoardService(deps(gh)).build()
+    const board = await createBoardService(withRuns(repo, ['fix-clock'], gh)).build()
     expect(gh.asked).toContain(77)
     expect(board.repos[0]!.prs.filter((p) => p.number === 77)).toEqual([pr])
   })
@@ -1498,24 +1505,23 @@ describe('transcript cache', () => {
     expect(parsedIds()).toEqual(['eng1'])
   })
 
-  test('a session past the window stays off the Board, whatever a fix claim names', async () => {
+  test('a session past the window stays off the Board, whatever run a session named', async () => {
     const repo = copyFixture()
     await register(repo)
     // A plan's reviewer, whose prompt only mentions the fix run in a sentence.
     await transcript(repo, 'rev1', 'pod:reviewer', '- **plan:** sparring-ladder\nThis follows fix-old.\n')
-    await writeFile(join(portsDir, '3100'), `${repo} fix-old\n`)
     const old = new Date(NOW - 40 * 24 * 60 * 60_000)
     const session = dirname(subagentsOf(repo))
     await utimes(subagentsOf(repo), old, old)
     await utimes(session, old, old)
 
-    const board = await createBoardService(deps()).build()
+    const board = await createBoardService(withRuns(repo, ['fix-old'])).build()
     const onBoard = board.repos[0]!
     expect(onBoard.agents).toEqual([])
     // The plan gets no session from it.
     expect(model.replySession(onBoard, 'sparring-ladder', NOW)).toBeUndefined()
     // The fix run stays listed, with no session either.
-    expect(model.listRuns(asApp(board), NOW).map((r) => r.plan)).toContain('fix-old')
+    expect(model.listRuns(board, NOW).map((r) => r.plan)).toContain('fix-old')
     expect(model.replySession(onBoard, 'fix-old', NOW)).toBeUndefined()
   })
 
@@ -1632,16 +1638,15 @@ describe('finalPrBranches', () => {
     ].join('\n')
   const handBack = (slug: string, pending = true) =>
     `- \`[2026-10-20 · PENDING · orchestrator → human · plan: ${slug}]\` plan ${slug} complete — final PR https://github.com/o/r/pull/9 **Resolution:** ${pending ? 'pending' : '2026-10-20 — merged'}`
-  const branches = (plans: Record<string, string>, claimed: string[] = [], queue: string[] = []) =>
-    finalPrBranches(repoOf(plans, claimed, queue), NOW)
-  const repoOf = (plans: Record<string, string>, claimed: string[], queue: string[] = []): model.BoardRepo => ({
+  const branches = (plans: Record<string, string>, queue: string[] = []) => finalPrBranches(repoOf(plans, queue), NOW)
+  const repoOf = (plans: Record<string, string>, queue: string[] = []): model.BoardRepo => ({
     id: 'r', name: 'r', path: '/r', source: 'registered', agents: [], prs: [],
     model: model.buildRepoModel({
       'pod-docs/README.md': README,
       'pod-docs/handoff-queue.md': ['# Handoff Queue', '', ...queue, ''].join('\n'),
       ...Object.fromEntries(Object.entries(plans).map(([slug, doc]) => [`pod-docs/plans/${slug}.md`, doc])),
     }),
-    claims: claimed.map((plan) => ({ portBase: 3100, repoPath: '/r', plan })),
+    claims: [],
   })
 
   test('a plan with every sprint done (final review, close-out) gives its slug; one mid-sprint gives none', () => {
@@ -1651,18 +1656,18 @@ describe('finalPrBranches', () => {
     expect(branches({ alpha: plan('alpha', 'active', []) })).toEqual([])
   })
 
-  test('an archived or done plan only while a claim names it, or an app session did and its branch is there', () => {
+  test('an archived or done plan only while an app session named it and its branch is there, claimed or not', () => {
     const plans = { alpha: plan('alpha', 'archived', [['one', 'done']]), beta: plan('beta', 'done', [['b', 'done']]) }
     expect(branches(plans)).toEqual([])
-    expect(branches(plans, ['alpha', 'beta'])).toEqual(['alpha', 'beta'])
-    const app = { ...repoOf(plans, []), claims: [], hosted: withAppRuns(repoOf(plans, [])).hosted }
-    expect(finalPrBranches({ ...app, branches: ['alpha'] }, NOW)).toEqual(['alpha'])
+    const claims = ['alpha', 'beta'].map((plan) => ({ portBase: 3100, repoPath: '/r', plan }))
+    expect(finalPrBranches({ ...repoOf(plans), claims }, NOW)).toEqual([])
+    for (const over of [{}, { claims }]) expect(finalPrBranches({ ...withAppRuns(repoOf(plans)), branches: ['alpha'], ...over }, NOW)).toEqual(['alpha'])
   })
 
   test('a pending hand-back is asked by number, not by branch; a resolved one is no hand-back', () => {
     const plans = { alpha: plan('alpha', 'active', [['one', 'done']]) }
-    expect(branches(plans, [], [handBack('alpha')])).toEqual([])
-    expect(branches(plans, [], [handBack('alpha', false)])).toEqual(['alpha'])
+    expect(branches(plans, [handBack('alpha')])).toEqual([])
+    expect(branches(plans, [handBack('alpha', false)])).toEqual(['alpha'])
   })
 })
 
@@ -1678,7 +1683,7 @@ describe('livePrNumbers: the PR a pending entry waits on', () => {
     )
 
   test('the final PR and the door PR are asked by number while the entry is pending, whatever the plan, once', () => {
-    // The archived, unclaimed plan gives nothing else.
+    // The archived plan gives nothing else.
     expect(numbers([note(COMPLETE), note(DOOR)])).toEqual([20, 21])
     expect(numbers([note(DOOR, 'pending', ''), note(DOOR)])).toEqual([21])
   })

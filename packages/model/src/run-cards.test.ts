@@ -285,7 +285,7 @@ describe('the Start card', () => {
     expect(keys(task(WORKING, [taskAgent('b', 'engineer', 5, 1, LIVE)]))).toEqual(['build', 'review', 'merge'])
     expect(keys(task(WORKING, [], [gh(36, 'open', TASK)]))).toEqual(['build', 'review', 'merge'])
     // An idle task with nothing to read, and a repo's own page.
-    const idle = { ...base({}), claims: [{ portBase: 3100, repoPath: '/r', plan: TASK }] }
+    const idle = { ...base({}), refs: [TASK] }
     const run: RunSummary = { repoId: 'r', repo: 'r', plan: TASK, fix: 'scroll', where: 'build', state: 'idle' }
     expect(only(runCards(idle, run, NOW), 'start').state).toBe('unknown')
     expect(runCards(idle, { repoId: 'r', repo: 'r', where: 'x', state: 'idle' }, NOW)).toEqual({ slots: [] })

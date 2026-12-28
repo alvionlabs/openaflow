@@ -131,9 +131,9 @@ describe('join', () => {
     const blank = hosted({ sessionId: '', sessions: [''] })
     expect(joinedRun(repoOf([agent({ plan: 'alpha', session: '' })], [blank]), blank, NOW)).toBeUndefined()
 
-    // A plan the list doesn't show (all sprints done, nothing running) is no row: the repo row takes the session.
+    // A plan the list doesn't show (all sprints done, and its branch gone) is no row: the repo row takes the session.
     const done = files({ 'pod-docs/plans/alpha.md': planDoc('alpha', 'done') })
-    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], {}, done)
+    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], { branches: [] }, done)
     expect(joinedRun(unlisted, fresh, NOW)).toBeUndefined()
     expect(rowSessions(unlisted, undefined, NOW)).toEqual([fresh])
 

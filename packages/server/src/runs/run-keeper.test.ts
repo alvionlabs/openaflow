@@ -81,7 +81,7 @@ const hosted = (n: number, named: Record<string, number> = {}, over: Partial<Hos
 })
 const engineer = (n: number, branch: string, startedAt: number): AgentRun => ({ id: `${branch}-${n}`, session: session(n), type: 'pod:engineer', branch, startedAt, lastAt: startedAt + 5, tokens: 1, ended: true })
 
-/** A repo with the plans `alpha` and `beta`, and a claim for each one-off run that an agent works on. */
+/** A repo with the plans `alpha` and `beta`, and a claim for each one-off run that an agent works on: it changes nothing. */
 const repo = (sessions: HostedSession[], agents: AgentRun[] = [], path = REPO): BoardRepo => ({
   id: path,
   name: path,
@@ -147,9 +147,8 @@ test('saves the state that the list shows', async () => {
   expect(await saved(repo(sessions({ state: 'working', at: 9 })))).toEqual(['needs-you', 'idle', 'running', 'needs-you', 'running'])
   expect(await saved(repo(sessions(done)))).toEqual(['needs-you', 'idle', 'needs-you', 'needs-you', 'needs-you'])
 
-  // Its session's record is gone, so the list has no row for it: the last state stays.
-  await board(repo(sessions(done).slice(1)))
-  expect((await store.list()).find((r) => r.id === ids[0])?.state).toBe('needs-you')
+  // Its session's record is gone: the run stays in the list, and nothing goes on in it.
+  expect((await saved(repo(sessions(done).slice(1))))[0]).toBe('idle')
   // A Board from before a Resume still has the old marker.
   keeper.resumed(marker(2), marker(6))
   await board(repo([hosted(2, {}, { turn: { ...done, why: 'error' } })]))

@@ -38,7 +38,7 @@ export type SessionState = Pick<StoredSession, 'marker' | 'state'>
 export type BoardStart = {
   /** The closed sessions that only archived runs have: they aren't on the Board, and nothing reads their hook file. */
   hidden: ReadonlySet<string>
-  /** The runs of the repo that can show, from its sessions and agents, before its PRs are known. `undefined`: today's rules say it, until the first start is over. */
+  /** The runs of the repo that can show, from its sessions and agents, before its PRs are known. `undefined`: until the first start is over, those that are found. */
   refsOf(repo: BoardRepo): string[] | undefined
 }
 
@@ -207,7 +207,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
 
   /**
    * The runs that are there in the repo, by what an ended run left: a name of one counts only for new work. Until the first
-   * start is over, also each one that showed before it. `runs`: all that are saved for the repo.
+   * start is over, also each one that a port claim names: the version before listed it for that. `runs`: all that are saved for the repo.
    */
   function foundIn(repo: BoardRepo, runs: readonly StoredRun[], now: number, isSettled: boolean): FoundRun[] {
     const ends = runs.flatMap(endOf)
@@ -215,10 +215,10 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     const again = ends.filter((e) => all.some((f) => f.ref === e.ref))
     const found = again.length > 0 ? work.found(work.without(repo, again), now) : all
     if (isSettled) return found
-    const shown = new Set(rowsOf(repo, now).flatMap((r) => r.plan ?? []))
+    const claimed = new Set(repo.claims.map((c) => c.plan))
     // With no word about the branches, each run that an app session worked on is there.
     const { branches: _none, ...open } = repo
-    const others = work.found(open, now).filter(({ ref }) => shown.has(ref) && !found.some((f) => f.ref === ref) && !ends.some((e) => e.ref === ref))
+    const others = work.found(open, now).filter(({ ref }) => claimed.has(ref) && !found.some((f) => f.ref === ref) && !ends.some((e) => e.ref === ref))
     return [...found, ...others]
   }
 

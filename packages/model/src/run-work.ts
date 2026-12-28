@@ -4,10 +4,10 @@
 
 import type { RunPr, RunRecord } from './archive.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
-import { fixPr, fixRunNames, isAppFixRun, oneOffKind, oneOffOf } from './fix-runs.ts'
+import { fixPr, foundFixRuns, oneOffKind, oneOffOf } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
-import { finalMerged, finalPr, handBackPr, isAppPlan, isFinishedPlan, isHalted, pendingHandBack, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
+import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFoundPlan, isHalted, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
@@ -17,7 +17,6 @@ import type { RunSummary } from './runs.ts'
 import { turnNow } from './session-turn.ts'
 import { SKILLS } from './skills.ts'
 import { agentState } from './transcript.ts'
-import { canStay } from './unclaimed-runs.ts'
 
 /** A saved run that ended (finished or archived) at `at`. `sessions`: the markers of its sessions. `pr`: the number of its PR. */
 export type EndedRef = { ref: string; at: number; sessions: string[]; pr?: number }
@@ -47,17 +46,10 @@ const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live
 
 // ---- Which runs there are ----
 
-/** A plan that isn't archived and has a sprint to do, a halt, or a final PR that waits. */
-const hasWorkLeft = (repo: BoardRepo, plan: PlanModel): boolean =>
-  !isFinishedPlan(plan) || (plan.status !== 'archived' && (isHalted(plan) || pendingHandBack(repo, plan) !== undefined))
-
 function found(repo: BoardRepo, now: number): FoundRun[] {
   if (repo.error !== undefined || !repo.model.docs.supported) return []
-  // The join would ask the runs list, so the transcripts alone say whether an agent runs.
-  const isThere = (ref: string) => canStay(repo, { branch: ref, working: runAgents(repo, ref).some((a) => agentState(a, now) === 'running') })
-  const plans = repo.model.plans.filter((p) => isAppPlan(repo, p) && (hasWorkLeft(repo, p) || isThere(p.slug))).map((p) => p.slug)
-  const oneOffs = fixRunNames(repo).filter((name) => isAppFixRun(repo, name) && isThere(name))
-  return [...plans, ...oneOffs].map((ref) => foundRun(repo, ref, now))
+  const plans = repo.model.plans.filter((p) => isFoundPlan(repo, p, now)).map((p) => p.slug)
+  return [...plans, ...foundFixRuns(repo, now)].map((ref) => foundRun(repo, ref, now))
 }
 
 function foundRun(repo: BoardRepo, ref: string, now: number): FoundRun {

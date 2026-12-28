@@ -97,7 +97,7 @@ describe('slice and wave minutes count active time only', () => {
 describe('fix run steps count active time only', () => {
   it('an engineer that slept mid-build reads its active minutes', () => {
     const eng = { ...parse('fx', [0, 5, 10, 400, 404], true), branch: 'fix-scroll' }
-    const r: BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'claim', model: buildRepoModel({ 'pod-docs/README.md': README }), agents: [eng], prs: [], claims: [{ portBase: 3100, repoPath: '/r', plan: 'fix-scroll' }] }
+    const r: BoardRepo = { id: 'r', name: 'r', path: '/r', source: 'claim', model: buildRepoModel({ 'pod-docs/README.md': README }), agents: [eng], prs: [], claims: [], refs: ['fix-scroll'] }
     const build = buildFixPipeline(r, 'fix-scroll', ms(500))?.stages[0]?.steps[0]
     expect(build?.detail).toBe('14 min · 40 tok')
   })

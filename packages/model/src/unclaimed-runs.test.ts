@@ -6,7 +6,7 @@ import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { listRows, listRuns } from './runs.ts'
 import { runStep } from './send.ts'
 
-// The runs of the app that no port claim names: a finished plan, and a one-off run. Every snapshot is built inline:
+// The runs that are found by the files alone, with no list from the server: a finished plan, and a one-off run. Every snapshot is built inline:
 // test/no-io.test.ts scans this folder, so no file reads here.
 
 const NOW = Date.UTC(2026, 11, 26, 12)
@@ -44,7 +44,7 @@ const word = (r: BoardRepo, run: string) => {
   return step?.kind === 'send' ? step.send.key : undefined
 }
 
-describe('a finished plan with no claim', () => {
+describe('a finished plan', () => {
   const named = [app({ plans: [{ slug: 'alpha', at: NOW - 5 * DAY }] })]
   const handed = planFiles([entry('PENDING', COMPLETE)])
   const plan = (over: Partial<BoardRepo>, files = handed) => repo({ hosted: named, branches: ['alpha'], ...over }, files)
@@ -67,34 +67,21 @@ describe('a finished plan with no claim', () => {
       expect(rows(plan(closed, resolved)).map((x) => x.slice(0, 2))).toEqual([['alpha', 'closing out']])
       expect(word(plan(closed, resolved), 'alpha')).toBe('final-merged:12')
       expect(names(plan({ ...closed, branches: [] }, resolved))).toEqual([])
-      expect(names(plan({ ...closed, hosted: [{ ...named[0]!, continuedAt: NOW - MIN }] }, resolved))).toEqual([])
-      expect(names(plan({ prs: [pr(12, 'merged', branch, { mergedAt: NOW - 8 * DAY })] }, resolved))).toEqual([])
+      // pod had its `continue`, and couldn't delete the branch: the plan stays, with nothing more to send.
+      const told = plan({ ...closed, hosted: [{ ...named[0]!, continuedAt: NOW - MIN }] }, resolved)
+      expect([names(told), word(told, 'alpha')]).toEqual([['alpha'], undefined])
     }
-    // Before gh has answered, nothing says that this one still waits.
-    expect(names(plan({}, resolved))).toEqual([])
     // With no entry at all, the PR on the plan's branch says the same.
     expect(word(plan({ prs: [pr(12, 'merged', 'alpha', { mergedAt: NOW - HOUR })] }, planFiles()), 'alpha')).toBe('final-merged:12')
     expect(names(plan({ prs: [pr(12, 'open', 'alpha')] }, resolved))).toEqual(['alpha'])
   })
 
-  test('a finished one never stays for ever', () => {
-    const merged = (ago: number) => [pr(12, 'merged', undefined, { mergedAt: NOW - ago })]
-    const old = planFiles([entry('PENDING', COMPLETE, 'pending', '2026-12-01'), entry('BLOCKED', 'Halted at gate 1.', 'pending', '2026-12-01')])
-    // The cleanup failed, and nobody told pod to go on; gh gives no answer; the PR was closed.
-    expect(names(plan({ prs: merged(6 * DAY) }, old))).toEqual(['alpha'])
-    expect(names(plan({ prs: merged(8 * DAY) }, old))).toEqual([])
-    expect(names(plan({}, handed))).toEqual(['alpha'])
-    expect(names(plan({}, old))).toEqual([])
-    expect(names(plan({ prs: [pr(12, 'closed', undefined)] }))).toEqual(['alpha'])
-    expect(names(plan({ prs: [pr(12, 'closed', undefined)] }, old))).toEqual([])
+  test('a finished one stays while its branch is there, however old it is and whatever gh says', () => {
+    const old = planFiles([entry('PENDING', COMPLETE, 'pending', '2026-12-01')])
+    const states = [[], [pr(12, 'closed', undefined)], [pr(12, 'merged', undefined, { mergedAt: NOW - 8 * DAY })]]
     // Branches that can't be read say nothing.
-    expect(names(plan({ branches: undefined, prs: merged(HOUR) }))).toEqual(['alpha'])
-    expect(names(plan({ branches: undefined, prs: merged(8 * DAY) }, old))).toEqual([])
-    // pod had its `continue` after the merge, and couldn't delete the branch.
-    const told = (ago: number) => [{ ...named[0]!, continuedAt: NOW - ago }]
-    expect(names(plan({ prs: merged(HOUR), hosted: told(30 * MIN) }))).toEqual([])
-    expect(names(plan({ prs: merged(HOUR), hosted: told(2 * HOUR) }))).toEqual(['alpha'])
-    expect(names(plan({ prs: [pr(12, 'open', undefined)], hosted: told(MIN) }))).toEqual(['alpha'])
+    for (const prs of states) for (const branches of [['alpha'], undefined]) expect(names(plan({ prs, branches }, old))).toEqual(['alpha'])
+    for (const prs of states) expect(names(plan({ prs, branches: [] }, old))).toEqual([])
   })
 
   test('a plan whose doc still reads active stays through the same close-out', () => {
@@ -104,7 +91,7 @@ describe('a finished plan with no claim', () => {
     expect(names(plan({ ...merged, branches: [] }, active))).toEqual([])
   })
 
-  test('from another terminal, or after a Dismiss, it never shows', () => {
+  test('from another terminal, it never shows', () => {
     const open = { agents: [reporter(MIN, { session: 'else' })], prs: [pr(12, 'open', undefined)] }
     const claims = [{ portBase: 3100, repoPath: '/r', plan: 'alpha' }]
     for (const claimed of [{}, { claims }]) {
@@ -115,7 +102,7 @@ describe('a finished plan with no claim', () => {
   })
 })
 
-describe('a one-off run with no claim', () => {
+describe('a one-off run', () => {
   const task = (over: Partial<BoardRepo>) => repo({ branches: [TASK], ...over })
   const done = [engineer(3 * HOUR), reviewer(2 * HOUR)]
   const mergedPr = (ago: number) => [pr(36, 'merged', TASK, { mergedAt: NOW - ago })]
@@ -133,34 +120,37 @@ describe('a one-off run with no claim', () => {
     // Merged: the card still gives `continue`, until pod deleted the branch.
     expect(word(task({ agents: done, prs: mergedPr(HOUR) }), TASK)).toBe('fix-merged:36')
     expect(names(task({ agents: done, prs: mergedPr(HOUR), branches: ['main'] }))).toEqual([])
+    // Its `continue` ended, and the branch is still there: nothing more to send.
+    const told = task({ agents: done, prs: mergedPr(HOUR), hosted: [app({ continuedAt: NOW - MIN })] })
+    expect([names(told), word(told, TASK)]).toEqual([[TASK], undefined])
   })
 
-  test('old finished ones stay away, also before gh has answered', () => {
+  test('old finished ones stay away, also before gh has answered, and one whose branch is there stays', () => {
     const branch = (n: number) => `task-old-${n}`
     const old = Array.from({ length: 60 }, (_, n) => engineer((n + 1) * 10 * HOUR, { branch: branch(n) }))
     const reads = old.map((a) => ({ branch: a.branch!, read: false }))
     // Each was cleaned up. The newest task still runs.
     expect(names(task({ agents: [...old, engineer(MIN)], ghReads: reads }))).toEqual([TASK])
-    // The branch of one stayed: pod had its `continue` after the last agent, or a week passed.
+    // The branch of one stayed: no `continue`, no time, and no word from gh takes it away.
     const left = (ago: number, over: Partial<BoardRepo> = {}) => names(task({ agents: [engineer(ago)], ghReads: [{ branch: TASK, read: false }], ...over }))
-    expect(left(DAY, { hosted: [app({ continuedAt: NOW - HOUR })] })).toEqual([])
-    expect(left(8 * DAY)).toEqual([])
-    // gh is missing or logged out, and nothing says that the run is over.
-    expect(left(DAY)).toEqual([TASK])
-    // gh found no PR: `continue` was for something else.
-    expect(left(DAY, { hosted: [app({ continuedAt: NOW - HOUR })], ghReads: [{ branch: TASK, read: true }] })).toEqual([TASK])
+    expect(left(DAY, { hosted: [app({ continuedAt: NOW - HOUR })] })).toEqual([TASK])
+    expect(left(8 * DAY)).toEqual([TASK])
+    expect(left(8 * DAY, { branches: undefined })).toEqual([TASK])
+    expect(left(DAY, { branches: [] })).toEqual([])
   })
 
   test('each run once, and only its own', () => {
     const claims = [{ portBase: 3100, repoPath: '/r', plan: 'task-other' }, { portBase: 3200, repoPath: '/r', plan: 'task-other' }]
     const agents = [engineer(MIN), engineer(2 * MIN), engineer(3 * MIN, { branch: 'task-other' })]
-    expect(names(task({ agents, claims }))).toEqual([TASK, 'task-other'])
-    expect(names(task({ agents, claims: [...claims, { portBase: 3300, repoPath: '/r', plan: TASK }] }))).toEqual([TASK, 'task-other'])
+    const branches = [TASK, 'task-other']
+    expect(names(task({ agents, claims, branches, hosted: [app({ plans: [{ slug: TASK, at: 1 }] })] }))).toEqual(branches)
+    // One that a session named and that has no agent yet, and one that only a claim names.
+    expect(names(task({ claims, branches, hosted: [app({ plans: [{ slug: TASK, at: 1 }] })] }))).toEqual([TASK])
     // The slice of a sprint that is named like a task is no task, and a plan of that name is the plan's run.
     expect(names(task({ agents: [engineer(MIN, { branch: 'task-ui-A1', slice: 'A1', sprint: 'task-ui' })], branches: ['task-ui-A1'] }))).toEqual([])
     const files = { ...planFiles(), [`pod-docs/plans/${TASK}.md`]: planFiles([], 'active')['pod-docs/plans/alpha.md']!.replace('done', 'active') }
     expect(rows(repo({ agents: [engineer(MIN)], hosted: [app({ plans: [{ slug: TASK, at: 1 }] })] }, files)).map((x) => x.slice(0, 2))).toEqual([[TASK, 'one · not drafted']])
-    // From another terminal, or after a Dismiss, with a claim and with none.
+    // From another terminal, with a claim and with none.
     for (const claimed of [[], [{ portBase: 3300, repoPath: '/r', plan: TASK }]])
       for (const hosted of [[], [app({ sessions: ['else'] })]]) expect(names(task({ agents, claims: claimed, hosted }))).toEqual([])
   })

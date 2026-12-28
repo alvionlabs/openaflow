@@ -88,8 +88,8 @@ const pushed = (extra: Partial<BoardRepo> = {}, rows: BoardRow[] = PUSHED, queue
 
 /** Every sprint done, with a hand-back of PR #12. */
 const DONE: Opts = { sprints: [['one', 'done']], docs: { one: [[1, 'A1', 'merged', 'done']] }, queue: [handBack(12)] }
-/** Claimed, so the plan stays a run once its PR merges. */
-const closing = (extra: Partial<BoardRepo> = {}, opts: Opts = DONE) => repo(files(opts), { claims: [claim('alpha')], ...extra })
+/** pod didn't clean up yet, so the plan stays a run once its PR merges. */
+const closing = (extra: Partial<BoardRepo> = {}, opts: Opts = DONE) => repo(files(opts), { branches: ['alpha'], ...extra })
 
 /** Sprint one done, sprint two current with no doc yet. */
 const BETWEEN: Opts = { sprints: [['one', 'done'], ['two', 'planned']], docs: { one: [[1, 'A1', 'merged', 'done']] } }
@@ -116,9 +116,7 @@ describe('runReplies', () => {
     ])
     // A finished run waits for nothing, also with that entry still open.
     expect(replies(closing({ prs: [gh(12, 'merged')], saved: [{ id: 'a', kind: 'work', ref: 'alpha', startedAt: 1, sessions: [], finishedAt: NOW }] }))).toEqual([])
-    // Once pod resolves the entry, nothing.
-    expect(replies(closing({ prs: [gh(12, 'merged')] }, { ...DONE, queue: [handBack(12, false)] }))).toEqual([])
-    // pod archives the plan before the final merge. Archived and claimed, long after its last agent wrote:
+    // pod archives the plan before the final merge. Archived, long after its last agent wrote:
     const archived: Opts = { ...DONE, status: 'archived' }
     const old = { agents: [ended({ type: 'pod:reporter', plan: 'alpha', lastAt: NOW - 120 * MIN })] }
     // gh open, closed, or unknown → still waiting on your merge: one continue, one try.
@@ -128,10 +126,14 @@ describe('runReplies', () => {
     expect(replies(closing({ ...old, prs: [gh(12, 'merged')] }, archived))).toEqual([
       { reply: 'continue', signal: 'final-merged', why: 'PR #12 merged: pod cleans up.', pr: 12, key: 'final-merged:12' },
     ])
-    // Once pod resolves the entry, nothing; with no claim, continue until pod cleaned up.
-    expect(replies(closing({ ...old, prs: [gh(12, 'merged')] }, { ...archived, queue: [handBack(12, false)] }))).toEqual([])
-    expect(replies(repo(files(archived), { ...old, prs: [gh(12, 'merged')], branches: ['alpha'] })).map((x) => x.key)).toEqual(['final-merged:12'])
-    expect(replies(repo(files(archived), { ...old, prs: [gh(12, 'merged')], branches: [] }))).toEqual([])
+    // The entry open or resolved: `continue` until pod cleaned up, also with the port claim gone or still there.
+    for (const pending of [true, false]) {
+      for (const claims of [[], [claim('alpha')]]) {
+        const at = (branches: string[]) => closing({ ...old, claims, prs: [gh(12, 'merged')], branches }, { ...archived, queue: [handBack(12, pending)] })
+        expect(replies(at(['alpha'])).map((x) => x.key)).toEqual(['final-merged:12'])
+        expect(replies(at([]))).toEqual([])
+      }
+    }
     // A hand-back beside a handed-back wave: the hand-back wins.
     expect(replies(pushed({}, PUSHED, [handBack(12)])).map((x) => x.signal)).toEqual(['final-waiting', 'final-waiting'])
   })

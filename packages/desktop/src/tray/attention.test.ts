@@ -50,7 +50,7 @@ const engineer = (over: Partial<AgentRun> = {}): AgentRun => ({
 function chess(edits: Edit[] = [], extra: Partial<BoardRepo> = {}): BoardRepo {
   const files = loadFixture('chess-web')
   for (const e of edits) e(files)
-  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], ...extra })
+  return withAppRuns({ id: 'chess', name: 'chess-web', path: '/c', source: 'registered', model: buildRepoModel(files), agents: [], prs: [], claims: [], branches: [PLAN, 'fix-scroll', 'task-scroll'], ...extra })
 }
 const boardOf = (repos: BoardRepo[], extra: Partial<Board> = {}): Board => ({ generatedAt: NOW, gh: 'ok', repos, ...extra })
 const items = (...repos: BoardRepo[]) => attentionItems(boardOf(repos), NOW)
