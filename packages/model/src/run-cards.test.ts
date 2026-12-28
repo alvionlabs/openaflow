@@ -235,6 +235,11 @@ describe('work that goes back', () => {
 
   it('a task', () => {
     const { round1 } = moments((agents) => task(WORKING, agents), [taskAgent('b', 'engineer', 90, 50)], taskAgent)
+    // The review asked for fixes, so its PR is not ready.
+    const asked = task(WORKING, [taskAgent('b', 'engineer', 90, 50), round1], [gh(36, 'open', TASK)])
+    expect(only(asked, 'review').state).toBe('live')
+    expect(only(asked, 'merge')).toMatchObject({ state: 'wait' })
+    expect(only(asked, 'merge')).not.toHaveProperty('waitsOnPr')
     // Nothing goes back once the PR merged, or after the last round.
     const merged = task(STOPPED, [round1], [gh(36, 'merged', TASK)])
     expect([only(merged, 'review').detail, merged.back?.active]).toEqual(['1 round', undefined])

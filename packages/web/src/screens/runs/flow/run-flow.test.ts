@@ -142,7 +142,7 @@ function shown(dom: Dom) {
   return {
     cards: flow.querySelectorAll('[data-slot="flow-card"]').length,
     paths: flow.querySelectorAll('[data-slot="flow-edge"] path').length,
-    fold: flow.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded'),
+    fold: flow.querySelector('button[aria-expanded]:not([data-slot="canvas-card"])')?.getAttribute('aria-expanded'),
   }
 }
 
@@ -233,7 +233,7 @@ describe('run flow', () => {
     const dom = renderDom(screen('blocked'))
     const flow = () => dom.getByRole('region', { name: 'Run flow' })
     const box = () => flow().querySelector<HTMLElement>('[data-slot="flow-canvas"]')
-    const line = () => flow().querySelector<HTMLElement>('button[aria-expanded]')
+    const line = () => flow().querySelector<HTMLElement>('button[aria-expanded]:not([data-slot="canvas-card"])')
     const toned = [['blocked', 'blocked'], ['needs-you', 'needs-you'], ['running', undefined], ['idle', undefined]] as const
     for (const [state, tone] of toned) {
       dom.rerender(screen(state))
@@ -603,7 +603,7 @@ describe('run flow canvas', () => {
     }
     // The split makes the canvas 320 px wide, and Close gives its width back. Each time the step is in the middle, also
     // after the user moved the view, and the canvas follows again.
-    const split = (open: boolean): Split => ({ open, card: undefined, title: 'Live', panel: () => null, onOpen: () => {}, onClose: () => {}, onLeave: () => {} })
+    const split = (open: boolean): Split => ({ open, hasTerminal: true, card: undefined, title: 'Live', closeLabel: 'Close', panel: () => null, closes: () => false, onOpen: () => {}, onClose: () => {}, onLeave: () => {} })
     const show = (now: number, open = false) => {
       dom.rerender(createElement(Flow, { flow: at(now), split: split(open) }))
       canvasWidth = open ? 318 : undefined

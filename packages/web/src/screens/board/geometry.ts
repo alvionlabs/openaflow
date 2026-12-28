@@ -1,8 +1,7 @@
 // Where the edges go, on the wave board and in screen 1's run flow: a
 // curve from the right edge of one card to the left edge of the next, each at its
-// card's middle; a straight line from the middle of a card's bottom edge to the
-// next card's top edge; and a small arrowhead. In the drawing box's own
-// coordinates. Pure, so the SVG drawing is only glue.
+// card's middle; a step route between the same two points; and a small arrowhead.
+// In the drawing box's own coordinates. Pure, so the SVG drawing is only glue.
 
 export type Box = { left: number; top: number; right: number; bottom: number }
 
@@ -17,12 +16,6 @@ export function edgePath(from: Box, to: Box, origin: Box): string {
   const y2 = (to.top + to.bottom) / 2 - origin.top
   const m = (x1 + x2) / 2
   return `M${n(x1)} ${n(y1)} C${n(m)} ${n(y1)} ${n(m)} ${n(y2)} ${n(x2)} ${n(y2)}`
-}
-
-/** `M x y1 L x y2`: from the middle of `from`'s bottom edge straight down to `to`'s top edge, relative to `origin`. */
-export function downPath(from: Box, to: Box, origin: Box): string {
-  const x = (from.left + from.right) / 2 - origin.left
-  return `M${n(x)} ${n(from.bottom - origin.top)} L${n(x)} ${n(to.top - origin.top)}`
 }
 
 /** An open chevron, 5 deep and 8 wide, with its tip on (`x`, `y`), pointing `dir`. */
@@ -59,17 +52,4 @@ function step(x1: number, y1: number, x2: number, y2: number): string {
 /** Across to a later column: from `from`'s right edge to `to`'s left edge, each at its mid-line, by a step route. */
 export function stepPath(from: Box, to: Box, origin: Box): string {
   return step(from.right - origin.left, (from.top + from.bottom) / 2 - origin.top, to.left - origin.left, (to.top + to.bottom) / 2 - origin.top)
-}
-
-/**
- * Back to an earlier column, by the same step route through the gap: from two thirds down `from`'s left
- * edge to a third down `to`'s right edge, so it never runs along a line that meets either card at its
- * mid-line. Relative to `origin`.
- */
-export function backPath(from: Box, to: Box, origin: Box): string {
-  const x1 = from.left - origin.left
-  const y1 = from.top + ((from.bottom - from.top) * 2) / 3 - origin.top
-  const x2 = to.right - origin.left
-  const y2 = to.top + (to.bottom - to.top) / 3 - origin.top
-  return step(x1, y1, x2, y2)
 }

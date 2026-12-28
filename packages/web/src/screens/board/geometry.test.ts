@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backPath, downPath, edgePath, headPath, stepPath } from './geometry.ts'
+import { edgePath, headPath, stepPath } from './geometry.ts'
 
 describe('edge path', () => {
   const origin = { left: 100, top: 50, right: 900, bottom: 650 }
@@ -19,19 +19,11 @@ describe('edge path', () => {
   })
 })
 
-describe('down path and heads', () => {
-  const origin = { left: 100, top: 50, right: 900, bottom: 650 }
-
-  it('runs straight down from the middle of one card bottom edge to the middle of the next card top edge', () => {
-    const from = { left: 110, top: 60, right: 330, bottom: 138 }
-    const to = { left: 110, top: 154, right: 330, bottom: 232 }
-    // x = 220 - 100 = 120; y1 = 138 - 50 = 88; y2 = 154 - 50 = 104
-    expect(downPath(from, to, origin)).toBe('M120 88 L120 104')
-  })
-
+describe('heads', () => {
   it('draws a small chevron with its tip on the point', () => {
     expect(headPath(270, 180.5, 'right')).toBe('M265 176.5 L270 180.5 L265 184.5')
     expect(headPath(120, 104, 'down')).toBe('M116 99 L120 104 L124 99')
+    expect(headPath(230, 120, 'left')).toBe('M235 116 L230 120 L235 124')
   })
 })
 
@@ -56,18 +48,5 @@ describe('step path', () => {
     expect(stepPath(from(60, 140), to(60.3, 140.3), origin)).toBe('M230 50 L262 50.3')
     // A 4 px step: the corner radius shrinks to half of it, 2 px.
     expect(stepPath(from(60, 140), to(64, 144), origin)).toBe('M230 50 L244 50 Q246 50 246 52 L246 52 Q246 54 248 54 L262 54')
-  })
-})
-
-describe('back path', () => {
-  const origin = { left: 100, top: 50, right: 900, bottom: 650 }
-
-  it('runs the same step route back to an earlier column: from two thirds down the left edge to a third down the right edge', () => {
-    // From x 370 (left edge) back to x 330 (right edge): gap middle 350 (x 250 in the box).
-    const from = { left: 370, top: 60, right: 590, bottom: 120 }
-    const to = { left: 110, top: 150, right: 330, bottom: 210 }
-    // x1 = 270, y1 = 60 + 40 - 50 = 50; x2 = 230, y2 = 150 + 20 - 50 = 120
-    expect(backPath(from, to, origin)).toBe('M270 50 L256 50 Q250 50 250 56 L250 114 Q250 120 244 120 L230 120')
-    expect(headPath(230, 120, 'left')).toBe('M235 116 L230 120 L235 124')
   })
 })
