@@ -820,7 +820,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('focus in the terminal after the start', () => inTerminal(page), h)
       const flow = page.locator('[data-slot="flow-canvas"]')
       const [left, right] = [(await flow.boundingBox())!, (await split(page).boundingBox())!]
-      expect([left.width, left.height, right.x - left.x - left.width, right.y, right.height]).toEqual([320, 400, 16, left.y, 400])
+      expect([left.width, left.height, right.x - left.x - left.width, right.y, right.height]).toEqual([320, 500, 16, left.y, 500])
       expect([await page.evaluate(() => scrollY), left.y + left.height < 900]).toEqual([0, true])
       await until('a fit in the split', async () => fits((await boxFit(page))!), h)
 
@@ -922,7 +922,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.mouse.up()
       await sleep(300)
       expect(await resizes(page)).toHaveLength(1)
-      expect((await split(page).boundingBox())!.height).toBe(500)
+      expect((await split(page).boundingBox())!.height).toBe(600)
       expect(fits((await boxFit(page))!)).toBe(true)
       await page.getByRole('separator', { name: 'Resize the run flow canvas' }).dblclick()
 

@@ -5,7 +5,7 @@ import { useState } from 'react'
 
 export const HEIGHT_MIN = 300
 export const HEIGHT_MAX = 600
-export const HEIGHT_DEFAULT = 400
+export const HEIGHT_DEFAULT = 500
 /** One Up or Down key press. */
 const HEIGHT_STEP = 16
 export const HEIGHT_KEY = 'openaflow-canvas-height'
