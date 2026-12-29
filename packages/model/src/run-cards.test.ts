@@ -219,7 +219,8 @@ describe('work that goes back', () => {
     // A second dispatch for the same problems is the same time. One problem, and a report with no number.
     expect(read({ ...asked, fixes: 1 }, a('f0', 'engineer', 29, 28.5, LIVE), fix(1, false))).toMatchObject({ fix: [['live', 'fixes 1 problem']], active: '1 fix needed' })
     const { fixes: _, ...noNumber } = asked
-    expect(read(noNumber)).toMatchObject({ review: ['done', 'finished'], rest: undefined })
+    // It didn't pass, so work can still go back.
+    expect(read(noNumber)).toMatchObject({ review: ['done', 'finished'], rest: 'fixes, if needed', active: undefined })
     expect(read(noNumber, fix(1, false))).toMatchObject({ fix: [['live', 'fixes the problems']], active: 'fixes needed' })
     expect(read(noNumber, fix(10, true)).rest).toBe('fixes made')
     return { read, asked }

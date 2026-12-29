@@ -176,8 +176,9 @@ function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, i
   if (review.detail === WAITS_FOR_FIXES) return arrow({ times: sent.length + (fix ? 0 : 1), is: 'needed', fixes: found })
   const newest = sent.at(-1)
   if (newest) return arrow({ times: sent.length, is: newest.works.at(-1)!.state === 'ended' ? 'made' : 'dropped', fixes: newest.found })
-  // Nothing went back, and nothing will.
-  return isHandedOver || review.state === 'done' || review.state === 'skipped' ? { review, fixCards } : arrow({ times: 0 })
+  // Nothing went back. Nothing will after the hand-over, a pass, or a skipped review. One that ended with no number is no pass.
+  const isOver = isHandedOver || foundBy(last) === 0 || review.state === 'skipped'
+  return isOver ? { review, fixCards } : arrow({ times: 0 })
 }
 
 /** The card of a PR that the user merges, from what the pipeline reads of it. */
