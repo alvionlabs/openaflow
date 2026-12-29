@@ -54,7 +54,7 @@ function RunItYourself({ view }: { view: ReplyPanelView }) {
   const [open, setOpen] = useState(false)
   return (
     <Collapsible className="grid min-w-0 justify-items-start gap-2" open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+      <CollapsibleTrigger className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
         Run it yourself
         {open ? <ChevronDown data-icon="inline-end" /> : <ChevronRight data-icon="inline-end" />}
       </CollapsibleTrigger>

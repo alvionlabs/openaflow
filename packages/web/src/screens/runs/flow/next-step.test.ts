@@ -494,7 +494,7 @@ describe('merge warnings', () => {
 
   it('merge is not the main button when the final review still fails, with and without a report', () => {
     const bare = chess([manual, onlyQueue(COMPLETE)], { prs: [gh(80, 'open')] })
-    expect(cardButtons(steps(bare).card, false)).toEqual([{ kind: 'merge', primary: false, small: false }])
+    expect(cardButtons(steps(bare).card, false)).toEqual([{ kind: 'merge', primary: false }])
     const withReport = chess([manual, report, onlyQueue(COMPLETE)], { prs: [gh(80, 'open')] })
     expect(cardButtons(steps(withReport).card, false)).toMatchObject([
       { kind: 'report', primary: true },
@@ -896,7 +896,7 @@ describe('open report', () => {
   // The final PR merged and an engineer works on, so no Merge and no reply hides the hand-back.
   const goneOn = { prs: [gh(80, 'merged')], agents: [engineer({ ended: false, lastAt: NOW })] }
   const noReport = ({ report: _report, ...card }: NextItem): NextItem => card
-  const labels = (card: NextItem, terminals = true) => cardButtons(card, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}${b.small ? ' sm' : ''}`)
+  const labels = (card: NextItem, terminals = true) => cardButtons(card, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}`)
 
   it('open report buttons', () => {
     // The web item keeps the model's report on the card, and never on the rest.
@@ -906,25 +906,25 @@ describe('open report', () => {
     const handBack = steps(chess([manual, withReport, onlyQueue(DONE)], goneOn)).card
     expect(handBack).toMatchObject({ title: 'The plan is done', detail: 'Read what it built.', report: REPORT, action: { kind: 'answer' } })
 
-    // The hand-back card: Open report first, primary and small; Answer after it, small and not primary.
-    expect(labels(handBack)).toEqual(['report primary sm', 'answer sm'])
+    // The hand-back card: Open report first, primary; Answer after it, not primary.
+    expect(labels(handBack)).toEqual(['report primary', 'answer'])
     expect(cardButtons(handBack, true)[0]).toMatchObject({ kind: 'report', href: REPORT })
-    // Any other card: its own button stays primary, and Open report follows, small and not primary.
-    expect(labels(done.card)).toEqual(['answer primary', 'report sm'])
+    // Any other card: its own button stays primary, and Open report follows, not primary.
+    expect(labels(done.card)).toEqual(['answer primary', 'report'])
     const merge = steps(chess([manual, withReport, onlyQueue(entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass`))], { prs: [gh(80, 'open')] })).card
     expect(merge).toMatchObject({ key: 'pr:80', report: REPORT })
-    expect(labels(merge)).toEqual(['merge primary', 'report sm'])
+    expect(labels(merge)).toEqual(['merge primary', 'report'])
     // Open terminal (the waiting card) in the desktop app; the browser shows its note, so Open report is alone.
     const waiting: NextItem = { key: 'waiting:m', tier: 'pending', status: 'needs-you', goesOn: true, title: WAITING_TITLE, action: { kind: 'open-terminal', marker: 'm' }, report: REPORT }
-    expect(labels(waiting)).toEqual(['open-terminal primary', 'report sm'])
-    expect(labels(waiting, false)).toEqual(['report sm'])
+    expect(labels(waiting)).toEqual(['open-terminal primary', 'report'])
+    expect(labels(waiting, false)).toEqual(['report'])
     // A reply's own buttons are its panel's rows, and the calm card has none: Open report alone.
     const reply = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], { prs: [gh(80, 'merged')], agents: [engineer()] })).card
     expect(reply).toMatchObject({ tier: 'reply', report: REPORT })
-    expect(labels(reply)).toEqual(['report sm'])
+    expect(labels(reply)).toEqual(['report'])
     const calm = steps(chess([manual, withReport, onlyQueue(`${DONE} **Answer (human):** thanks`)], goneOn)).card
     expect(calm).toMatchObject({ tier: 'nothing', report: REPORT })
-    expect(labels(calm)).toEqual(['report sm'])
+    expect(labels(calm)).toEqual(['report'])
 
     // The card draws that order: the link to the report, with the document icon, then Answer; Merge, then the link;
     // a reply's panel, then the link.
