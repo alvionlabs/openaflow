@@ -10,6 +10,7 @@ import { createBoardService } from '../../board/board-service.ts'
 import { createGhReader, type GhExec } from '../../github/gh.ts'
 import { createRemoveRepoRoutes, type RemoveRepoRouteDeps } from './remove-repo-routes.ts'
 import { removeRepo } from '../../repos/repos-config.ts'
+import { ignoresCase } from '../../repos/repo-paths.ts'
 import { MAX_DOC_BYTES } from '../../repos/repo-files.ts'
 import { projectDirName } from '../../sessions/session-paths.ts'
 import { createSessionToken } from '../session-token.ts'
@@ -345,16 +346,19 @@ describe('remove-repo route: leftover port claims', () => {
     await worktree(join(claimPath, '.claude', 'worktrees', 'other'))
     await claim(3100, `${claimPath}/ old\n`)
     await claim(3200, `${claimPath} task-done`)
+    // Where the file system ignores case, this names the same repo, and its claim goes too.
+    const upper = join(root, 'repos', 'CLAIM')
+    const knowsCase = !(await ignoresCase(claimPath))
     const others = {
       3300: `${claimPath}-2 task-done`,
       3400: `${claimPath} 2 task-done`,
       3500: `${claimPath}/inner task-done`,
-      3600: `${join(root, 'repos', 'CLAIM')} task-done`,
+      ...(knowsCase ? { 3600: `${upper} task-done` } : {}),
       3700: 'not a claim',
     }
     for (const [port, text] of Object.entries(others)) await claim(Number(port), text)
     for (const p of [`${claimPath}-2`, `${claimPath} 2`, join(claimPath, 'inner')]) await gitRepo(p)
-    if (platform === 'linux') await gitRepo(join(root, 'repos', 'CLAIM'))
+    if (knowsCase) await gitRepo(upper)
     const s = await setup()
     const id = s.idOf(claimPath)
     expect(left(s.board(), claimPath)).toEqual([3100, 3200])
