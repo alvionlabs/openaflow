@@ -1232,3 +1232,16 @@ Decision:
 - **Agent defaults:** with no number, the words are "problems left" and "fixes needed". A fix that never handed back stays "needed". A fix that no review checked says "fixes not checked", in orange, once pod hands over. In a one-off run with a problem left, Merge is orange too, because its PR can be merged. "In orange" means the sign and the border: status colors never color text.
 Options not chosen: a limit that shows from the start (it caused the wrong picture above); a new card or a new arrow for each time (the flow grows).
 Consequences: this replaces "the reason and the round" in the decision of 2026-12-27. **Try again** and **Skip and merge** come with issue #292.
+
+## 2026-12-28 — The stack says "all tests passed" only with proof (human)
+Context: the drawing [final-review-words.html](design-drafts/final-review-words.html) shows "all tests passed" on the stack of finished engineers. The human wants these words only with proof. Built on 2026-12-29.
+Decision:
+- **Any flow** can give a stack words of its own (`stackSays`). Without them, the stack keeps the title of the last work.
+- **Proof** is a record that the project's whole test command ran on the wave's merged code, after the last engineer of the wave ended, and that it passed. A failed run, or a new engineer after it, ends the proof.
+- **Pod's flow shows the title for now.** No data that the app can read is such a proof.
+What is not proof, checked on real runs:
+- An engineer's report, a merged wave PR, or a finished sprint row: each only says so.
+- The orchestrator's test command: in all 24 calls found, a pipe, a `;`, or a `&` hides the exit code, so a failed run also reads as a success.
+- Green checks on a wave PR: this repo's wave PRs run no CI. "Pass" also counts skipped jobs, and it doesn't say which checks ran.
+Options not chosen: to read the words from test output or a PR's text (a guess, and different in each project).
+Consequences: pod must record the result of the wave's tests before the words can show.

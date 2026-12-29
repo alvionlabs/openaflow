@@ -10,7 +10,7 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - **Pod's translator** (`run-cards.ts`): `runCards(repo, run, now)` gives the cards of any run. It takes what a review, a PR, the go, and the research say from `pipeline.ts`, `fix-runs.ts`, and `flow-steps.ts`. The wave board and the Log tab still use `buildPipeline`.
 - **Slots:** a plan has Researcher, Plan, Engineer, Final review, and Merge, then Merge to main in a repo with a staging branch. A one-off run has Engineer, Reviewer, and Merge. The Plan card also holds the picked look, the wait for the go, and the sprint-planner. The Merge card holds the reporter.
 - **Start** is alone until the first agent starts, the plan is written, or a task has a PR. A Talk, Research, or Idea run then shows only its Researcher cards.
-- **Stack** (`slotParts`): two or more `done` cards of a slot, the last to finish on top. One that waits, needs you, or failed never goes on it.
+- **Stack** (`slotParts`): two or more `done` cards of a slot, the last to finish on top. One that waits, needs you, or failed never goes on it. With `stackSays` on its slot, the stack shows those words in place of its top card's detail. Pod's translator doesn't set it yet: no data proves that a wave's tests passed ([decision](../decisions.md#2026-12-28--the-stack-says-all-tests-passed-only-with-proof-human)).
 - **The review** (`reviewCards`): in a plan it is `Final review`, in a one-off run `Reviewer`. It is orange with `1 problem left` when pod hands over a PR whose review still fails. In a plan, Merge waits then. `ownReason` keeps these words when the session stops.
 - **The arrow back** (`sentBack`): it gets how many times work went back, how many fixes, and whether they are needed or made. A fix that never handed back is never `made`. It counts from the second time on.
 - **The state of the run decides** (`settleCards`): while it runs, a card is always live, also between agents. When it needs you, a card is orange.
@@ -52,3 +52,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-28 · real-runs · changed: a finished run turns the border green, and the Archive shows the saved cards, read-only. · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
 - 2026-12-29 · task flow-words · changed: a working card has the turning ring of the sidebar, in place of the blue dot.
 - 2026-12-29 · task flow-words · changed: **Final review** in a plan, a problem left is orange, and the arrow back says what was fixed and counts from the second time on.
+- 2026-12-29 · task flow-words · added: a stack can have words of its own (`stackSays`). Pod's flow keeps the title of the last work.

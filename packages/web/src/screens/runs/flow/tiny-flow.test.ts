@@ -82,6 +82,18 @@ describe("a flow that is not pod's", () => {
     expect(says({ times: 3, is: 'made' })).toBe('1 fix made · 3rd time')
   })
 
+  it('gives a stack words of its own, which no single card has', () => {
+    const Box = ({ writers }: { writers: FlowCard[] }) =>
+      createElement(RunFlow, { flow: settleCards({ slots: [{ key: 'write', cards: writers, stackSays: 'all texts are checked' }] }, 'running'), canvas: useCanvasHeight(window.localStorage), tone: undefined })
+    const [first, second, late] = [card('First', 'done', { detail: 'the intro' }), card('Second', 'done', { detail: 'the end' }), card('Late', 'live', { detail: 'the title' })]
+    const dom = renderDom(createElement(Box, { writers: [first, late] }))
+    const texts = () => [...dom.container.querySelectorAll('[data-slot="flow-card"]')].map((c) => c.textContent)
+    expect(texts()).toEqual([expect.stringContaining('the intro'), expect.stringContaining('the title')])
+    dom.rerender(createElement(Box, { writers: [first, second, late] }))
+    expect(texts()).toEqual([expect.stringContaining('all texts are checked'), expect.stringContaining('the title')])
+    expect(texts()[0]).not.toContain('the end')
+  })
+
   it('ends finished, with the green border, and shows the same on the archived page', async () => {
     const flow = settleCards(translate({ agent: 'ended', pr: 'merged' }), 'idle')
     const id = 'tiny'

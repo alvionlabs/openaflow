@@ -54,8 +54,11 @@ export type FlowCard = {
   /** The marker of the session that needs the user. Only `settleCards` sets it. */
   terminal?: string
 }
-/** One place on the path, from left to right. */
-export type FlowSlot = { key: string; cards: FlowCard[] }
+/**
+ * One place on the path, from left to right. `stackSays`: what is true of all its finished cards together, such as a check
+ * that they passed. Its stack shows it in place of the detail of the card on top. Only on proof.
+ */
+export type FlowSlot = { key: string; cards: FlowCard[]; stackSays?: string }
 /** Work that goes back between two slots. `rest`: its words at rest. `active`: its words while work goes back now. */
 export type FlowBack = { from: string; to: string; rest: string; active?: string }
 export type CardFlow = { slots: FlowSlot[]; back?: FlowBack }

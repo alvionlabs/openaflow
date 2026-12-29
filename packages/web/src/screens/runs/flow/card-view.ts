@@ -72,7 +72,8 @@ export const slotsOf = (flow: CardFlow): FlowSlot[] => flow.slots.filter((s) => 
 export function boxesOf(slot: FlowSlot): SlotBox[] {
   const { stack, cards } = slotParts(slot)
   const [top] = stack
-  return [...(top ? [{ id: stackId(slot.key), card: top, stack: { slot: slot.key, count: stack.length } }] : []), ...cards.map((card) => ({ id: card.key, card }))]
+  const shown = top && { ...top, detail: slot.stackSays ?? top.detail }
+  return [...(shown ? [{ id: stackId(slot.key), card: shown, stack: { slot: slot.key, count: stack.length } }] : []), ...cards.map((card) => ({ id: card.key, card }))]
 }
 
 /** The box that shows `id`, a card or a stack: a card on a stack is where its stack is. Nothing when it is gone. */

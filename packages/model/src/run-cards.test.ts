@@ -233,6 +233,11 @@ describe('work that goes back', () => {
     expect(only(plan({}, { sprints: BUILT }), 'review')).toMatchObject({ label: 'Final review', state: 'wait', detail: 'the whole plan' })
     // The review asked, and no engineer began: its card is the live one, and the arrow says why.
     expect(read(asked)).toMatchObject({ fix: [], review: ['live', expect.any(String)], active: '2 fixes needed' })
+    // The fix joins the stack. No data proves that a wave's tests ran, not a merged PR with green checks either: the stack keeps its title.
+    const green = [gh(5, 'merged', 'one-w1'), gh(6, 'merged', 'one-w2'), ...prs]
+    const fixed = slot(plan(WORKING, { sprints: BUILT }, [...built, asked, make('f1', 'engineer', 28, 10)], green), 'build')
+    expect(slotParts({ key: 'build', cards: fixed }).stack.map((c) => c.detail)).toEqual(['fixes 2 problems', 'Title B1', 'Title A1'])
+    expect(plan(WORKING, { sprints: BUILT }, built, green).slots.filter((s) => s.stackSays !== undefined)).toEqual([])
     // An engineer of the plan that goes on after the review does the fix, and its own card stays done.
     const goesOn = plan(WORKING, { sprints: BUILT }, [built[0]!, again(built[1]!, 28, 1, false), agent('r1', 'reviewer', 40, 30, { plan: 'alpha', fixes: 2 })], prs)
     expect(short(slot(goesOn, 'build'))).toEqual([['done', 'Title A1'], ['done', 'Title B1'], ['live', 'fixes 2 problems']])
