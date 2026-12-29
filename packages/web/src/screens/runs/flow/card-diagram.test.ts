@@ -111,6 +111,17 @@ describe('the stack and its background', () => {
   })
 })
 
+describe('the signs', () => {
+  it('a card that works has the turning ring of the sidebar, and no other card has it', () => {
+    const dom = draw({ flow: flowOf(TWO_LIVE) })
+    const rings = inCanvas(dom, 'canvas-card').map((e) => e.querySelector('[data-slot="status-sign"]')?.getAttribute('data-sign'))
+    expect(rings).toEqual([undefined, undefined, 'running', 'running', undefined, undefined])
+    // Only with motion allowed does it turn.
+    const ring = inCanvas(dom, 'status-sign')[0]!.firstElementChild!
+    expect(ring.className.split(' ').filter((c) => c.includes('animate'))).toEqual([expect.stringMatching(/^motion-safe:animate-\[spin/)])
+  })
+})
+
 describe('the arrows', () => {
   it('are bright up to where the run is, and the one that goes back says why while work goes back', () => {
     const dom = draw({ flow: flowOf(TWO_LIVE) })

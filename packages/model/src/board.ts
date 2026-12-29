@@ -47,8 +47,8 @@ export type AgentRun = {
   /** Set only on an agent resumed after a hand-back (SendMessage): when its last turn's prompt came. A time only. */
   resumedAt?: number
   /**
-   * A `pod:reviewer`'s: how many `[FIX]` findings its last turn handed back. A verdict `pass` gives 0. Missing with no
-   * hand-back yet, or one with no verdict. Only the number leaves the transcript.
+   * A `pod:reviewer`'s: how many `[FIX]` findings its last turn handed back. Only a verdict `pass` gives 0. Missing
+   * with no hand-back yet, one with no verdict, or a `fix` whose findings can't be read. Only the number leaves the transcript.
    */
   fixes?: number
   /** Set only with `resumedAt`: each turn, from its prompt to its hand-back (absent while it works). Times and tokens only. */

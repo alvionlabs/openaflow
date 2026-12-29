@@ -43,6 +43,6 @@ describe('the strip and the summary', () => {
 
   it('says the time of a card once', () => {
     const at = (detail: string, time?: string) => workOf(card('a', 'live', { detail, log: { agent: 'x', ...(time === undefined ? {} : { time }) } }))
-    expect([at('True states', '1 min so far'), at('round 1 · 6 min', '6 min so far'), at('True states')]).toEqual([{ text: 'True states', time: '1 min so far' }, { text: 'round 1 · 6 min' }, { text: 'True states' }])
+    expect([at('True states', '1 min so far'), at('6 min', '6 min so far'), at('True states')]).toEqual([{ text: 'True states', time: '1 min so far' }, { text: '6 min' }, { text: 'True states' }])
   })
 })

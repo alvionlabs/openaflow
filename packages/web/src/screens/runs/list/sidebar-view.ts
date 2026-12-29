@@ -15,19 +15,17 @@ import {
   type RunSummary,
   type Unsupported,
 } from '@openaflow/model'
+import type { StatusShape } from '../../../components/StatusSign.tsx'
 import { hashFor } from '../../../selection.ts'
 import { sessionName } from '../flow/plan-view.ts'
 import { repoHints } from '../repo-hints.ts'
 import { runChip, runStatus, type ShownStatus } from '../runs-view.ts'
 
-/** A run's status as a shape: a turning ring, a solid dot, a dot with an exclamation mark, a hollow circle, and a check. */
-export type Sign = 'running' | 'needs-you' | 'blocked' | 'idle' | 'finished'
-
 /**
  * One run, or the repo's session that is in no run. `word`: its status in words, for hover and screen readers.
  * `isTemporary`: the name is the user's own text, until Claude's title or a rename takes its place.
  */
-export type SidebarRun = { run: RunSummary; href: string; name: string; isTemporary: boolean; sign: Sign; word: string }
+export type SidebarRun = { run: RunSummary; href: string; name: string; isTemporary: boolean; sign: StatusShape; word: string }
 
 export type RepoGroup = {
   repo: BoardRepo
@@ -45,7 +43,7 @@ export type RepoGroup = {
   needsYou: boolean
 }
 
-const SIGNS: Record<ShownStatus, Sign> = { finished: 'finished', running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
+const SIGNS: Record<ShownStatus, StatusShape> = { finished: 'finished', running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
 
 const TROUBLE: Record<Unsupported, string> = {
   'no-state': 'No docs yet: start with Map',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   currentCard,
   isReached,
+  sentBack,
   settleCards,
   slotParts,
   type CardFlow,
@@ -99,6 +100,13 @@ describe('the cards agree with the state of the run', () => {
     expect(settleCards(flow(), 'running')).toEqual(flow())
   })
 
+  it('stopped: a card keeps its own reason, and gets the terminal of the session', () => {
+    const left = flow([card('a', 'done')], [card('b', 'you', { detail: '1 problem left', ownReason: true })])
+    expect(settleCards(left, 'needs-you', stopped).slots[1]!.cards[0]).toMatchObject({ state: 'you', detail: '1 problem left', terminal: 'm2' })
+    // A question is newer.
+    expect(settleCards(left, 'needs-you', asks).slots[1]!.cards[0]).toMatchObject({ state: 'you', detail: 'has a question' })
+  })
+
   it('stopped or blocked: a card says so, unless one does already', () => {
     const held = flow([card('a', 'done')], [card('b', 'held')])
     expect(settleCards(held, 'needs-you', stopped).slots[1]!.cards[0]).toMatchObject({ state: 'you', detail: 'was interrupted', terminal: 'm2' })
@@ -121,5 +129,26 @@ describe('the cards agree with the state of the run', () => {
     expect(at(card('h', 'held'), card('l', 'live'))).toBe('l')
     expect(at(card('h', 'held'), card('u', 'unknown'))).toBe('w')
     expect(currentCard(flow([card('h', 'held'), card('d', 'done')], [card('z', 'skipped')]))?.key).toBe('d')
+  })
+})
+
+describe('the arrow of work that goes back', () => {
+  const back = (work: Parameters<typeof sentBack>[2]) => sentBack('check', 'write', work)
+
+  it('counts from the second time on', () => {
+    const says = (work: Parameters<typeof sentBack>[2]) => back(work).active ?? back(work).rest
+    expect(back({ times: 0 })).toEqual({ from: 'check', to: 'write', rest: 'fixes, if needed' })
+    expect([1, 2, 3, 4, 11, 21, 112].map((times) => says({ times, is: 'needed', fixes: 1 }))).toEqual([
+      '1 fix needed', '1 fix needed · 2nd time', '1 fix needed · 3rd time', '1 fix needed · 4th time', '1 fix needed · 11th time', '1 fix needed · 21st time', '1 fix needed · 112th time',
+    ])
+    expect(says({ times: 2, is: 'made', fixes: 2 })).toBe('2 fixes made · 2nd time')
+    expect(says({ times: 1, is: 'made' })).toBe('fixes made')
+  })
+
+  it('is at rest when the run is idle, and then never says that the fixes were made', () => {
+    const needed = back({ times: 1, is: 'needed', fixes: 2 })
+    expect(needed.active).toBe('2 fixes needed')
+    expect(settleCards({ ...flow([card('a', 'live')]), back: needed }, 'idle').back).toEqual({ from: 'check', to: 'write', rest: '2 fixes needed' })
+    expect(back({ times: 1, is: 'dropped', fixes: 2 })).toEqual({ from: 'check', to: 'write', rest: '2 fixes needed' })
   })
 })
