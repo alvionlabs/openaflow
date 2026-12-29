@@ -382,6 +382,8 @@ describe('the fixes of a review', () => {
     expect(review(assistant(5, 'm1', { content: [{ type: 'text', text: three }] }))).not.toHaveProperty('fixes')
     expect(review(call(5, 'm1', 'SECRET\n- [FIX] task: no verdict line'))).not.toHaveProperty('fixes')
     expect(review(call(5, 'm1', report('incomplete — round')))).not.toHaveProperty('fixes')
+    // 0 means that the review passed, so one that asks for fixes never says it.
+    expect(review(call(5, 'm1', report('fix', '  - task: SECRET, with no mark')))).not.toHaveProperty('fixes')
     expect(parse(meta('pod:engineer'), jsonl(user(0, PROMPT), call(5, 'm1', three)))).not.toHaveProperty('fixes')
   })
 })
