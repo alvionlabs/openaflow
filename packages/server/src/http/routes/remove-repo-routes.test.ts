@@ -1,14 +1,16 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Board, NewActionEntry } from '@openaflow/model'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { createApp } from '../app.ts'
+import { createLeftoverClaims } from '../../board/leftover-claims.ts'
 import { createBoardService } from '../../board/board-service.ts'
 import { createGhReader, type GhExec } from '../../github/gh.ts'
 import { createRemoveRepoRoutes, type RemoveRepoRouteDeps } from './remove-repo-routes.ts'
 import { removeRepo } from '../../repos/repos-config.ts'
+import { projectDirName } from '../../sessions/session-paths.ts'
 import { createSessionToken } from '../session-token.ts'
 
 const API = 3060
@@ -97,6 +99,7 @@ async function setup(opts: SetupOpts = {}) {
     removeRepo: opts.removeRepo ?? ((p) => removeRepo(cfgFile, p, platform)),
     rebuild: source.rebuild,
     forgetToggles: opts.forgetToggles ?? (async () => {}),
+    claims: createLeftoverClaims({ portsDir: join(root, 'ports'), claudeDir: join(root, 'claude'), platform, now: () => NOW }),
     log: {
       append: async (e) => {
         events.push('log')
@@ -278,6 +281,142 @@ describe('remove-repo route', () => {
     }
     expect(await readFile(cfgFile)).toEqual(before)
     expect(s.logged).toEqual([])
+  })
+})
+
+describe('remove-repo route: leftover port claims', () => {
+  const MIN = 60_000
+  const ports = () => join(root, 'ports')
+  const claim = async (port: number, text: string, age = 180 * MIN) => {
+    await writeFile(join(ports(), String(port)), text)
+    await utimes(join(ports(), String(port)), new Date(NOW - age), new Date(NOW - age))
+  }
+  const claimsNow = async () => Object.fromEntries(await Promise.all((await readdir(ports())).map(async (f) => [Number(f), await readFile(join(ports(), f), 'utf8')])))
+  /** The repo has git, the archived plan `old`, and these refs under `refs/`. */
+  const gitRepo = async (path: string, ...refs: string[]) => {
+    await makeRepo(path)
+    await mkdir(join(path, '.git', 'refs', 'heads'), { recursive: true })
+    await mkdir(join(path, 'pod-docs', 'plans', 'archive'), { recursive: true })
+    await writeFile(join(path, 'pod-docs', 'plans', 'archive', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old').replace('Status: active', 'Status: archived'))
+    for (const ref of refs) {
+      await mkdir(join(path, '.git', 'refs', ref, '..'), { recursive: true })
+      await writeFile(join(path, '.git', 'refs', ref), `${'a'.repeat(40)}\n`)
+    }
+  }
+  const agent = async (path: string, age: number) => {
+    const dir = join(root, 'claude', 'projects', projectDirName(path), 's1', 'subagents')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'agent-a.jsonl'), '{}\n')
+    await utimes(join(dir, 'agent-a.jsonl'), new Date(NOW - age), new Date(NOW - age))
+  }
+  const left = (b: Board, path: string) => b.repos.find((r) => r.path === path)?.claims.filter((c) => c.leftover).map((c) => c.portBase)
+
+  test('a repo that only old claims list is removed with them, and every other claim stays', async () => {
+    await gitRepo(claimPath, 'heads/main')
+    await agent(claimPath, 121 * MIN)
+    await claim(3100, `${claimPath}/ old\n`)
+    await claim(3200, `${claimPath} task-done`)
+    const others = {
+      3300: `${claimPath}-2 task-done`,
+      3400: `${claimPath} 2 task-done`,
+      3500: `${claimPath}/inner task-done`,
+      3600: `${join(root, 'repos', 'CLAIM')} task-done`,
+      3700: 'not a claim',
+    }
+    for (const [port, text] of Object.entries(others)) await claim(Number(port), text)
+    for (const p of [`${claimPath}-2`, `${claimPath} 2`, join(claimPath, 'inner')]) await gitRepo(p)
+    if (platform === 'linux') await gitRepo(join(root, 'repos', 'CLAIM'))
+    const s = await setup()
+    const id = s.idOf(claimPath)
+    expect(left(s.board(), claimPath)).toEqual([3100, 3200])
+    const before = await snapshot(claimPath)
+    const res = await s.post({ repoId: id, path: claimPath, claims: [3200, 3100], kept: [] })
+    expect(await res.json()).toEqual({ outcome: 'removed', path: claimPath, logged: true })
+    expect(await claimsNow()).toEqual({ ...others, 3110: `${bothPath} alpha` })
+    expect(await snapshot(claimPath)).toEqual(before)
+    expect(s.board().repos.map((r) => r.path)).not.toContain(claimPath)
+    expect(s.logged).toEqual([{ action: 'remove-repo', repoId: id, repo: 'claim', target: claimPath, result: 'removed', message: 'Deleted port claims 3100, 3200.' }])
+  })
+
+  test('a registered repo leaves the config with its old claims, and one that a run may hold keeps it on the Board', async () => {
+    await gitRepo(regPath, 'heads/task-live')
+    await claim(3100, `${regPath} old`)
+    await claim(3200, `${regPath} task-live`)
+    const s = await setup()
+    const res = await s.post({ repoId: s.idOf(regPath), claims: [3100], kept: [3200] })
+    expect(res.status).toBe(200)
+    expect((await config()).repos).toEqual([{ path: bothPath }])
+    expect(Object.keys(await claimsNow())).toEqual(['3110', '3200'])
+    expect(s.board().repos.find((r) => r.path === regPath)).toMatchObject({ source: 'claim', claims: [{ portBase: 3200 }] })
+  })
+
+  test.each<[string, string, () => Promise<unknown>]>([
+    ['a plan that is not archived', 'alpha', () => gitRepo(claimPath)],
+    ['a plan that the repo has no file of', 'gone', () => gitRepo(claimPath)],
+    ['an archived plan with its branch', 'old', () => gitRepo(claimPath, 'heads/old')],
+    ['an archived plan whose branch is on the remote only', 'old', () => gitRepo(claimPath, 'remotes/origin/old')],
+    ['an archived plan whose remote branch is packed', 'old', async () => {
+      await gitRepo(claimPath)
+      await writeFile(join(claimPath, '.git', 'packed-refs'), `${'a'.repeat(40)} refs/remotes/origin/old\n`)
+    }],
+    ['a task with its branch', 'task-x', () => gitRepo(claimPath, 'heads/task-x')],
+    ['a repo whose branches can not be read', 'task-x', () => makeRepo(claimPath)],
+    ['an agent of the repo that worked 2 hours ago', 'task-x', async () => {
+      await gitRepo(claimPath)
+      await agent(claimPath, 120 * MIN)
+    }],
+    ['a claim that is new: the run has no branch and no agent yet', 'task-new', async () => {
+      await gitRepo(claimPath)
+      await claim(3100, `${claimPath} task-new`, 119 * MIN)
+    }],
+  ])('a claim stays for %s', async (_name, plan, make) => {
+    await claim(3100, `${claimPath} ${plan}`)
+    await make()
+    const s = await setup()
+    expect(left(s.board(), claimPath)).toEqual([])
+    const before = await claimsNow()
+    // Also when a page says that it goes.
+    const id = s.idOf(claimPath)
+    expect((await s.post({ repoId: id, claims: [3100], kept: [] })).status).toBe(409)
+    expect((await s.post({ repoId: id, claims: [], kept: [3100] })).status).toBe(404)
+    expect([await claimsNow(), s.logged]).toEqual([before, []])
+  })
+
+  test('nothing changes when the claims are not those that the dialog named', async () => {
+    await gitRepo(regPath)
+    await claim(3100, `${regPath} old`)
+    const s = await setup()
+    // A run starts while the dialog is open.
+    await claim(3200, `${regPath} task-new`, 0)
+    const before = [await config(), await claimsNow()]
+    const res = await s.post({ repoId: s.idOf(regPath), claims: [3100], kept: [] })
+    expect([res.status, await res.json()]).toEqual([409, { error: 'claims changed' }])
+    expect([await config(), await claimsNow()]).toEqual(before)
+    // The next dialog names it.
+    expect(s.board().repos.find((r) => r.path === regPath)!.claims.map((c) => [c.portBase, c.leftover])).toEqual([[3100, true], [3200, undefined]])
+  })
+
+  test('a claim that another run took in the last moment stays, and the answer says so', async () => {
+    await gitRepo(regPath)
+    await claim(3100, `${regPath} old`)
+    const taken = `${bothPath} task-other`
+    const s = await setup({
+      removeRepo: async (p) => {
+        await claim(3100, taken, 0)
+        return removeRepo(cfgFile, p, platform)
+      },
+    })
+    const id = s.idOf(regPath)
+    const res = await s.post({ repoId: id, claims: [3100], kept: [] })
+    expect([res.status, await res.json()]).toEqual([500, { error: 'claims unwritable' }])
+    expect((await claimsNow())[3100]).toBe(taken)
+    expect(s.logged).toEqual([{ action: 'remove-repo', repoId: id, repo: 'reg', target: regPath, result: 'failed', message: "Couldn't delete port claim 3100." }])
+  })
+
+  test('validates the claims of the body', async () => {
+    const s = await setup()
+    for (const claims of ['3100', [3100.5], ['3100'], {}]) expect((await s.post({ repoId: s.idOf(regPath), claims, kept: [] })).status, JSON.stringify(claims)).toBe(400)
+    expect((await s.post({ repoId: s.idOf(regPath), claims: [] })).status).toBe(400)
   })
 })
 

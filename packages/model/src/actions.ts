@@ -104,7 +104,7 @@ export type UseWorkflowVersionResult = { outcome: 'updated'; logged: boolean }
 /**
  * One logged action. A merge's `target` is `PR #N`; an answer's is the queue entry's
  * `<date> · <TYPE> · <from → to>`, never the answer text or the body; a resolve's (Close or Keep) the same. An old resume's is
- * `<run> · <word>`; `auto` marks one the automatic check sent, a send's too. A remove-repo's is the repo's path.
+ * `<run> · <word>`; `auto` marks one the automatic check sent, a send's too. A remove-repo's is the repo's path, and its `message` names the port claims that went, or that couldn't be deleted.
  * A send's is `<run> · <text>`, the app's own text and never the one Claude received; its `message` is a block's reason.
  * An old forget-run's is `<run> · port base <N>`.
  * An archive-run's and a restore-run's is `<ref, or the kind of a run with none> · <first 8 of the run's id>`, never its name.

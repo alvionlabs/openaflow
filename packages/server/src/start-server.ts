@@ -18,6 +18,7 @@ import { createAutoContinue } from './auto-continue/auto-continue.ts'
 import { createAutoContinueStore } from './auto-continue/auto-continue-store.ts'
 import { createBoardService } from './board/board-service.ts'
 import { portsDir } from './board/claims.ts'
+import { createLeftoverClaims } from './board/leftover-claims.ts'
 import { resolveBin } from './tools/bin-path.ts'
 import { claudeBin } from './sessions/claude-runner.ts'
 import { CHANNELS, readServerArgs, type Channel } from './settings/channel.ts'
@@ -246,6 +247,7 @@ export async function startServer(
             removeRepo: (p) => removeRepo(configFile, p, platform),
             rebuild: () => watcher.rebuild(),
             forgetToggles: store.forgetPath,
+            claims: createLeftoverClaims({ ...settings, platform, now: Date.now }),
             log,
           }),
         )

@@ -3,17 +3,21 @@
 // small driver that sends the request. Every reply carries the number of the request it answers,
 // so a reply that arrives after a cancel or another open is dropped.
 
-import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
+import { oneOffKind, runName, type BoardRepo, type Claim, type RemoveRepoResult, type RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, postAction, RESTARTED, type ActionReply } from '../../../actions-client.ts'
 import { RELOAD, TRY_AGAIN } from '../../../add-repo.ts'
 import type { ConfirmDialogProps } from '../../../components/ConfirmDialog.tsx'
 import { hashFor } from '../../../selection.ts'
 
+/** A port claim in the dialog. `name`: its run's. */
+export type ClaimRow = { portBase: number; name: string }
+
 /**
- * The repo to remove. `alsoClaimed`: a port claim lists it too, so it stays on the board. `runs`: how many
+ * The repo to remove. `isRegistered`: the config has it, and not only port claims. `goes`: the claims of runs that are over,
+ * which go with it. `stays`: those that a run may still hold. One keeps the repo on the board. `runs`: how many
  * sidebar runs are its own. `returnTo`: the id of the ⋯ button that gets focus back when the dialog closes.
  */
-export type RemoveTarget = { repoId: string; name: string; path: string; alsoClaimed: boolean; runs: number; returnTo: string }
+export type RemoveTarget = { repoId: string; name: string; path: string; isRegistered: boolean; goes: ClaimRow[]; stays: ClaimRow[]; runs: number; returnTo: string }
 
 /** What the shared confirm dialog shows: all of `ConfirmDialog`'s props but its two handlers. */
 export type ConfirmDialogView = Omit<ConfirmDialogProps, 'onConfirm' | 'onCancel'>
@@ -81,7 +85,9 @@ export function createRemoveFlow(
     if (state.kind === 'error' && e.type === 'removed' && !e.reply.ok) warnUnknown('remove repo', REMOVE_ERRORS, e.reply)
     const s = state
     if (s.kind === 'removing') {
-      void post<RemoveRepoResult>('remove-repo', { repoId: s.target.repoId, path: s.target.path }).then((reply) => dispatch({ type: 'removed', seq: s.seq, reply }))
+      const { repoId, path, goes, stays } = s.target
+      const claims = { claims: goes.map((c) => c.portBase), kept: stays.map((c) => c.portBase) }
+      void post<RemoveRepoResult>('remove-repo', { repoId, path, ...claims }).then((reply) => dispatch({ type: 'removed', seq: s.seq, reply }))
     }
   }
   return {
@@ -104,24 +110,42 @@ export function repoOfRun(repos: BoardRepo[], run: RunSummary | undefined): Boar
 }
 
 /**
- * What Remove acts on, or undefined for a repo only a port claim lists (the board would list it again
- * from the claim), and, as a safety check, for a repo whose id another Board repo shares (the page couldn't tell them apart).
+ * What Remove acts on, or, as a safety check, undefined for a repo whose id another Board repo shares (the page couldn't
+ * tell them apart).
  */
 export function removeTarget(
   repo: BoardRepo | undefined,
   ctx: { repos: BoardRepo[]; runs: RunSummary[]; returnTo: string },
 ): RemoveTarget | undefined {
-  if (!repo || repo.source === 'claim') return undefined
+  if (!repo) return undefined
   if (ctx.repos.filter((r) => r.id === repo.id).length > 1) return undefined
   const runs = ctx.runs.filter((r) => isRunOf(r, repo.id, repo.name)).length
-  return { repoId: repo.id, name: repo.name, path: repo.path, alsoClaimed: repo.source === 'both', runs, returnTo: ctx.returnTo }
+  const rows = (claims: Claim[]) => claims.map((c) => ({ portBase: c.portBase, name: claimName(repo, c, ctx.runs) }))
+  const [goes, stays] = [rows(repo.claims.filter((c) => c.leftover)), rows(repo.claims.filter((c) => !c.leftover))]
+  return { repoId: repo.id, name: repo.name, path: repo.path, isRegistered: repo.source !== 'claim', goes, stays, runs, returnTo: ctx.returnTo }
+}
+
+/** The name of a claim's run: as the sidebar has it, else from its plan or its slug. */
+function claimName(repo: BoardRepo, { plan }: Claim, runs: RunSummary[]): string {
+  const listed = runs.find((r) => isRunOf(r, repo.id, repo.name) && r.plan === plan)
+  const isOneOff = oneOffKind(plan) !== undefined && !repo.model.plans.some((p) => p.slug === plan)
+  return runName(listed ?? { repoId: repo.id, repo: repo.name, plan, where: '', state: 'idle', ...(isOneOff ? { fix: plan.slice(plan.indexOf('-') + 1) } : {}) }, repo)
 }
 
 /** Whether a run is this repo's: its id and, as a safety check, its name. */
 const isRunOf = (run: RunSummary, repoId: string, name: string) => run.repoId === repoId && run.repo === name
 
 const DETAIL = 'The board stops watching this folder. No files change.'
-const CLAIM_NOTE = 'A running pod run also lists this repo through its port claim, so it stays in the sidebar until that run ends.'
+const DETAIL_CLAIMS = 'The board stops watching this folder. No files in it change.'
+const ONLY_CLAIMS = 'This repo is here only because of the port claims of its runs. No files in the folder change.'
+
+/** Why the repo stays. The app can't see a pod run in another terminal, so it says `may`. */
+function staysNote(stays: ClaimRow[]): string {
+  const [first, ...more] = stays
+  if (first && more.length === 0) return `"${first.name}" may still use port ${first.portBase}, so this repo stays in the sidebar until that run is over.`
+  const names = stays.map((c) => `"${c.name}" (port ${c.portBase})`)
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)} may still use their ports, so this repo stays in the sidebar until those runs are over.`
+}
 
 /** The remove-repo route's words. Short and warm, with no period at the end (DESIGN.md, "Forms and errors"). */
 export const REMOVE_ERRORS: ReadonlyMap<string, string> = new Map([
@@ -130,6 +154,8 @@ export const REMOVE_ERRORS: ReadonlyMap<string, string> = new Map([
   ['config unreadable', "Can't read config.json. Please fix it and try again"],
   ['config unwritable', "Couldn't save that. Please try again"],
   ['ambiguous repo', 'Two repos share this id, so nothing changed'],
+  ['claims changed', 'Its port claims changed just now. Please cancel and try again'],
+  ['claims unwritable', "Couldn't delete a port claim. Please cancel and try again"],
 ])
 
 /**
@@ -150,16 +176,21 @@ export function warnUnknown(action: string, errors: ReadonlyMap<string, string>,
 /** The dialog's words and state; undefined while closed. The path tells apart two repos with one name. */
 export function confirmView(s: RemoveState): ConfirmDialogView | undefined {
   if (s.kind === 'idle') return undefined
+  const { name, path, isRegistered, goes, stays } = s.target
+  const canRemove = isRegistered || goes.length > 0
   const v: ConfirmDialogView = {
-    heading: `Remove ${s.target.name}?`,
-    detail: DETAIL,
-    details: [{ label: 'Folder', value: s.target.path }],
-    confirmLabel: 'Remove',
+    heading: canRemove ? `Remove ${name}?` : `${name} can't be removed yet`,
+    detail: !isRegistered ? ONLY_CLAIMS : goes.length > 0 ? DETAIL_CLAIMS : DETAIL,
+    details: [{ label: 'Folder', value: path }, ...goes.map((c) => ({ label: `Old port claim ${c.portBase}`, value: c.name }))],
+    ...(canRemove ? { confirmLabel: 'Remove' } : {}),
     busy: s.kind === 'removing',
     returnFocusTo: s.target.returnTo,
   }
-  // A claim keeps the repo, and its runs, on the board. A repo that is only registered gets no runs line.
-  if (s.target.alsoClaimed) v.notes = [CLAIM_NOTE]
+  const notes = [
+    ...(goes.length > 0 ? [`${goes.length === 1 ? 'The old port claim is' : 'The old port claims are'} deleted too.`] : []),
+    ...(stays.length > 0 ? [staysNote(stays)] : []),
+  ]
+  if (notes.length > 0) v.notes = notes
   if (s.kind === 'removing') v.status = 'Removing…'
   if (s.kind === 'error') v.error = refusalText(REMOVE_ERRORS, s.message)
   return v
@@ -171,7 +202,7 @@ export function confirmView(s: RemoveState): ConfirmDialogView | undefined {
  * keeps the repo on the board or the open run is another repo's (a remove from the sidebar).
  */
 export function hashAfterRemove(runs: RunSummary[], selected: RunSummary | undefined, target: RemoveTarget): string | undefined {
-  if (target.alsoClaimed) return undefined
+  if (target.stays.length > 0) return undefined
   if (selected && !isRunOf(selected, target.repoId, target.name)) return undefined
   const at = selected ? runs.indexOf(selected) : -1
   // A run whose repo shares the id but not the name is a sibling repo's, and stays.

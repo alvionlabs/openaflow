@@ -3,8 +3,8 @@ import type { BoardRepo, RemoveRepoResult, RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, RESTARTED, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import { INITIAL, REMOVE_ERRORS, confirmView, createRemoveFlow, hashAfterRemove, navigateAfterRemove, reduce, removeTarget, repoOfRun, type Post, type RemoveEvent, type RemoveState, type RemoveTarget } from './remove-flow.ts'
 
-const A: RemoveTarget = { repoId: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', alsoClaimed: false, runs: 2, returnTo: 'run-menu-trigger' }
-const B: RemoveTarget = { repoId: 'rb', name: 'beta-repo', path: 'C:/code/beta-repo', alsoClaimed: false, runs: 1, returnTo: 'run-menu-trigger' }
+const A: RemoveTarget = { repoId: 'ra', name: 'alpha-repo', path: 'C:/code/alpha-repo', isRegistered: true, goes: [], stays: [], runs: 2, returnTo: 'run-menu-trigger' }
+const B: RemoveTarget = { repoId: 'rb', name: 'beta-repo', path: 'C:/code/beta-repo', isRegistered: true, goes: [], stays: [], runs: 1, returnTo: 'run-menu-trigger' }
 
 type Call = { path: string; body: object; resolve: (r: ActionReply<unknown>) => void }
 
@@ -52,7 +52,7 @@ describe('remove flow', () => {
     t.flow.remove()
     t.flow.remove()
     expect(t.flow.state().kind).toBe('removing')
-    expect(t.calls.map((c) => [c.path, c.body])).toEqual([['remove-repo', { repoId: 'ra', path: A.path }]])
+    expect(t.calls.map((c) => [c.path, c.body])).toEqual([['remove-repo', { repoId: 'ra', path: A.path, claims: [], kept: [] }]])
     await t.answer(0, ok)
     expect(t.flow.state().kind).toBe('idle')
     expect(t.removed).toEqual([A])
@@ -130,6 +130,8 @@ describe('error text', () => {
       ['config unreadable', 500, "Can't read config.json. Please fix it and try again"],
       ['config unwritable', 500, "Couldn't save that. Please try again"],
       ['ambiguous repo', 409, 'Two repos share this id, so nothing changed'],
+      ['claims changed', 409, 'Its port claims changed just now. Please cancel and try again'],
+      ['claims unwritable', 500, "Couldn't delete a port claim. Please cancel and try again"],
     ]
     for (const [word, status, text] of words) expect(confirmView((await failWith(word, status)).flow.state())!.error, word).toBe(text)
   })
@@ -156,7 +158,7 @@ describe('error text', () => {
 
   it('no message ends with a period', () => {
     for (const text of [...REMOVE_ERRORS.values(), 'Something went wrong. Please try again', 'Reload, then try again']) expect(text, text).not.toMatch(/\.$/)
-    expect(REMOVE_ERRORS.size).toBe(5)
+    expect(REMOVE_ERRORS.size).toBe(7)
   })
 })
 
@@ -179,9 +181,22 @@ describe('dialog view', () => {
     expect(confirmView({ kind: 'confirm', seq: 1, target: { ...A, runs: 0 } })!.notes).toBeUndefined()
   })
 
-  it('a repo a port claim also lists keeps its runs: the claim note, no run count', () => {
-    const v = confirmView({ kind: 'confirm', seq: 1, target: { ...A, alsoClaimed: true } })!
-    expect(v.notes).toEqual(['A running pod run also lists this repo through its port claim, so it stays in the sidebar until that run ends.'])
+  it('names each port claim that goes, and each run that may still hold one and so keeps the repo', () => {
+    const old = { portBase: 3100, name: 'Old plan' }
+    const [one, two] = [{ portBase: 3200, name: 'Fix the clock' }, { portBase: 3300, name: 'Tags' }]
+    const view = (over: Partial<RemoveTarget>) => confirmView({ kind: 'confirm', seq: 1, target: { ...A, ...over } })!
+    const facts = (over: Partial<RemoveTarget>) => view(over).details!.slice(1).map((f) => `${f.label}: ${f.value}`)
+    // All go: the repo leaves.
+    expect([facts({ goes: [old] }), view({ goes: [old] }).notes!.join()]).toEqual([['Old port claim 3100: Old plan'], expect.not.stringContaining('stays')])
+    // One stays, also on a repo that only claims list. The user reads it before Remove.
+    for (const isRegistered of [true, false]) {
+      const v = view({ isRegistered, goes: [old], stays: [one] })
+      expect([v.confirmLabel, v.notes!.join()]).toEqual(['Remove', expect.stringMatching(/"Fix the clock" may still use port 3200.*stays in the sidebar/)])
+    }
+    expect(view({ stays: [one, two] }).notes!.join()).toMatch(/"Fix the clock" \(port 3200\) and "Tags" \(port 3300\).*stays in the sidebar/)
+    // Nothing would change: there is nothing to confirm.
+    const none = view({ isRegistered: false, stays: [one] })
+    expect([none.confirmLabel, none.notes!.join()]).toEqual([undefined, expect.stringContaining('"Fix the clock"')])
   })
 
   it('sends focus back to the ⋯ it was opened from', () => {
@@ -201,10 +216,15 @@ const runOf = (repoId: string, name: string, plan?: string): RunSummary => ({ re
 const ctx = (repos: BoardRepo[], runs: RunSummary[] = [runOf('ra', 'alpha-repo', 'x'), runOf('ra', 'alpha-repo', 'y')]) => ({ repos, runs, returnTo: 'run-menu-trigger' })
 
 describe('removeTarget', () => {
-  it('offers Remove for a repo in the config, and not for one listed only through a claim', () => {
+  it('offers Remove for each repo, with its claims under the names that their runs have', () => {
     expect(removeTarget(repo({}), ctx([repo({})]))).toEqual(A)
-    expect(removeTarget(repo({ source: 'both' }), ctx([repo({})]))).toEqual({ ...A, alsoClaimed: true })
-    expect(removeTarget(repo({ source: 'claim' }), ctx([repo({})]))).toBeUndefined()
+    const claim = (portBase: number, plan: string, leftover?: true) => ({ portBase, repoPath: A.path, plan, ...(leftover ? { leftover } : {}) })
+    const claims = [claim(3100, 'old', true), claim(3200, 'task-fix-clock', true), claim(3300, 'x'), claim(3400, 'gone-plan')]
+    const model = { plans: [{ slug: 'old', title: 'Old plan' }], queue: [] } as unknown as BoardRepo['model']
+    const runs = [{ ...runOf('ra', 'alpha-repo', 'x'), name: 'My run' }]
+    const target = { ...A, runs: 1, goes: [{ portBase: 3100, name: 'Old plan' }, { portBase: 3200, name: 'Fix clock' }], stays: [{ portBase: 3300, name: 'My run' }, { portBase: 3400, name: 'Gone plan' }] }
+    expect(removeTarget(repo({ source: 'both', claims, model }), ctx([repo({})], runs))).toEqual(target)
+    expect(removeTarget(repo({ source: 'claim', claims, model }), ctx([repo({})], runs))).toEqual({ ...target, isRegistered: false })
     expect(removeTarget(undefined, ctx([]))).toBeUndefined()
   })
 
@@ -242,8 +262,10 @@ describe('hashAfterRemove', () => {
     expect(hashAfterRemove(only, only[0], A)).toBe('')
   })
 
-  it('stays put when a claim keeps the repo on the board', () => {
-    expect(hashAfterRemove(runs, runs[1], { ...A, alsoClaimed: true })).toBeUndefined()
+  it('stays put when a claim keeps the repo on the board, and moves on when all its claims go', () => {
+    const claim = { portBase: 3100, name: 'X' }
+    expect(hashAfterRemove(runs, runs[1], { ...A, stays: [claim] })).toBeUndefined()
+    expect(hashAfterRemove(runs, runs[1], { ...A, goes: [claim] })).toBe('#/rc/two')
   })
 
   it('stays put when the open run belongs to another repo (a remove from the sidebar)', () => {

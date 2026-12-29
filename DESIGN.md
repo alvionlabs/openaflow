@@ -434,6 +434,7 @@ Decided on 2026-11-13 in the Add repo dialog ([choices](.openaflow/workflows/cla
 - In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group, in every dialog too.
 - Show facts in a dialog as a labelled list (muted label, mono value in `--foreground`) under an open Details disclosure (`Facts`), never as unlabelled lines.
 - A dialog that removes something opens with focus on Cancel.
+- **Remove repo** lists each old port claim that goes, with its run's name, under Details. When a run may still hold one, a line names that run and says that the repo stays in the sidebar. When only such claims list the repo, there is nothing to confirm: the title says that the repo can't be removed yet, and the one button is **Close**.
 - After a failed delete, focus returns to Cancel.
 - A run's name in a sentence has straight quotes, as in `Archive "Fix the clock"?`. A name is often a sentence of its own.
 - Keep error text short and warm: a few plain words, no period at the end, and what you can do next ('Something went wrong. Please try again'). Put the exact cause in the console.

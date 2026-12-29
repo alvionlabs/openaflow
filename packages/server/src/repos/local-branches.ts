@@ -54,3 +54,20 @@ export function createBranchReader(): (repoPath: string, names: readonly string[
     }
   }
 }
+
+/** Which of `names` a remote of the repo has, as git last saw it: nothing is fetched. `undefined`: this can't tell. */
+export async function readRemoteBranches(repoPath: string, names: readonly string[]): Promise<string[] | undefined> {
+  const orNone = <T>(none: T) => (err: unknown) => {
+    if (isMissing(err)) return none
+    throw err
+  }
+  try {
+    const home = await refsHome(repoPath)
+    const remotes = path.join(home, 'refs', 'remotes')
+    const loose = (await Promise.all((await readdir(remotes).catch(orNone([]))).map((r) => readdir(path.join(remotes, r))))).flat()
+    const packed = [...(await readFile(path.join(home, 'packed-refs'), 'utf8').catch(orNone(''))).matchAll(/^[0-9a-f]+ refs\/remotes\/[^/\s]+\/(\S+)$/gm)].map((m) => m[1]!)
+    return names.filter((name) => loose.includes(name) || packed.includes(name))
+  } catch {
+    return undefined
+  }
+}

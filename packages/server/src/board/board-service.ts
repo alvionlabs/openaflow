@@ -31,6 +31,7 @@ import {
   sessionLabel,
 } from '@openaflow/model'
 import { readClaims } from './claims.ts'
+import { createLeftoverClaims } from './leftover-claims.ts'
 import type { GhReader } from '../github/gh.ts'
 import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
 import { createBranchReader } from '../repos/local-branches.ts'
@@ -95,6 +96,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
   // Which folder each session started in, from the head of its own file: its agents are placed by it.
   const sessionCwds = createSessionCwdCache()
   const localBranches = createBranchReader()
+  const leftovers = createLeftoverClaims({ ...deps, now })
   // An unreadable config (a half-saved edit, say) keeps the last list it read.
   let lastRegistered: string[] = []
   // The labels last sent; none yet, so the first build sends.
@@ -260,7 +262,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     }
     const agents = await agentsOf(entry, listed, sessionFiles)
     // The runs gh is asked about need the sessions, the agents, and the branches, but no PR.
-    const known: BoardRepo = { ...base, model, agents, prs: [] }
+    const known: BoardRepo = { ...base, claims: await leftovers.mark(entry, model, entry.claims), model, agents, prs: [] }
     const refs = start?.refsOf(known)
     // A saved run whose branch wasn't asked for would read as cleaned up.
     const branches = await localBranches(entry.path, [...new Set([...model.plans.map((p) => p.slug), ...fixRunNames(known), ...(refs ?? [])])])

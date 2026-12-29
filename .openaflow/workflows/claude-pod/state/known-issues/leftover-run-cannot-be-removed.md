@@ -20,6 +20,8 @@ Status: fixed · found 2026-11-05 · PR #88 · fixed in plan ui-rework (slice K1
 
 **Since 2026-12-28 (sprint run-end):** **Archive this run** takes the place of Forget and Dismiss, for each run in the sidebar. It deletes nothing, the port claim included. A port claim alone no longer keeps a run in the list.
 
+**Since 2026-12-29 (task archive-followups):** **Remove repo** deletes the port claims that are proved to be left over, so a repo that only old claims list can go too.
+
 **Workaround (before the fix):** press Continue if the session can still run. Otherwise delete `<os temp>\pod-ports\<port base>` by hand; the run's ⋯ menu shows the port base.
 
 **Evidence:** driven by the PR #88 reviewer. One real leftover existed on the human's machine and was removed by hand.
