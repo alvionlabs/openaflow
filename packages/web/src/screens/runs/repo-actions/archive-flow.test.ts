@@ -22,7 +22,9 @@ const NAMES = { a: 'Add a clock', b: 'Fix the scroll', c: 'Why is it slow' } as 
 type Id = keyof typeof NAMES
 /** The saved run's own id: a run's hash takes only a UUID. */
 const uuid = (id: Id) => `${id.repeat(8)}-0000-4000-8000-000000000000`
-const session = (marker: string): HostedSession => ({ marker, sessionId: marker, liveSession: marker, sessions: [marker], skill: 'task', startedAt: 1, state: 'ended', endedAt: Date.now(), hooked: true, prompted: true, resume: 'ok' })
+/** One end for all runs: with a clock read for each, a millisecond could change their order. */
+const ENDED_AT = Date.now()
+const session = (marker: string): HostedSession => ({ marker, sessionId: marker, liveSession: marker, sessions: [marker], skill: 'task', startedAt: 1, state: 'ended', endedAt: ENDED_AT, hooked: true, prompted: true, resume: 'ok' })
 /** The Board with these runs, newest first; every other one is in the Archive. */
 const send = (...ids: Id[]) => {
   const repo: BoardRepo = {
