@@ -1,9 +1,12 @@
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { podWork, type ArchivedRun, type HostedSession } from '@openaflow/model'
+import { buildRepoModel, podWork, type ArchivedRun, type HostedSession } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { M, MIN, NOTHING_LEFT, NOW, PATH, sendWorld, type SendWorld } from '../../test/send-world.ts'
+import { M, MIN, NOTHING_LEFT, NOW, PATH, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
+import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createSessionCheck } from '../sessions/session-check.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
+import { createUserPrompts } from '../sessions/user-prompts.ts'
 import { createRunArchive, type RunArchive } from './run-archive.ts'
 import { createRunKeeper, type RunKeeper } from './run-keeper.ts'
 import { openRunStore } from './run-store.ts'
@@ -26,7 +29,7 @@ let retryMs: number | undefined
 
 async function open() {
   const store = await openRunStore({ configDir: w.root, writable: true, log: () => {} })
-  keeper = createRunKeeper({ store, writable: true, platform: process.platform, claudeDir: join(w.root, 'claude'), titles: createTitleReader(), work: podWork, autoOff: (_repo, ref) => w.store.set(PATH, ref, false) })
+  keeper = createRunKeeper({ store, writable: true, platform: process.platform, claudeDir: join(w.root, 'claude'), titles: createTitleReader(), prompts: createUserPrompts({ hooks: w.hooks, terminals: w.host.terminals }), work: podWork, autoOff: (_repo, ref) => w.store.set(PATH, ref, false) })
   const { check } = createSessionCheck({ ...w.deps(), send: { mayHoldWord: async () => false } })
   archive = createRunArchive({
     runs: keeper,
@@ -149,6 +152,7 @@ describe('the end of a session', () => {
     expect(ends).toHaveLength(1)
     onEnd = () => {}
     w.clock.now += 10 * MIN
+    w.host.press([NOW + MIN, 'enter'])
     w.hookLine(NOW + MIN, 'UserPromptSubmit', { prompt: 'one more thing' })
     w.hookLine(NOW + 2 * MIN, 'Stop', NOTHING_LEFT)
     // Also after a restart of the server.
@@ -196,6 +200,112 @@ describe('the end of a session', () => {
     onCheck = () => archive.stop()
     await retry()
     expect(ends).toEqual([])
+  })
+})
+
+describe('a session that goes on after its run was archived', () => {
+  /** Moves the run to the Archive, with its session open. */
+  const archived = async () => {
+    const run = (await build()).saved[0]!
+    onEnd = () => Promise.reject(new Error('typed'))
+    await press(run.id)
+    await archive.settled()
+    w.clock.now += 10 * MIN
+    return run
+  }
+  /** The user sends a prompt: the Enter, then Claude's line. */
+  const type = (at: number, prompt: string, lag = 0) => {
+    w.host.press([at, 'enter'])
+    w.hookLine(at + lag, 'UserPromptSubmit', { prompt })
+  }
+  const title = (text: string) => appendFileSync(sessionFileOf(join(w.root, 'claude'), PATH, S), JSON.stringify({ type: 'ai-title', aiTitle: text }) + '\n')
+  const said = (at: number) => appendFileSync(sessionFileOf(join(w.root, 'claude'), PATH, S), JSON.stringify({ type: 'user', timestamp: new Date(at).toISOString() }) + '\n')
+
+  test('gets one run of its own, a talk, that stays when it stops, and the archived run stays as it is', async () => {
+    title('The old title')
+    const old = await archived()
+    const before = (await build()).archive[0]!
+    // A second after the archive, with a line that comes late.
+    type(NOW + 1000, '  why is the build slow?\nsecond line', 500)
+    const { saved, archive: rows, hosted } = await build()
+    expect(saved).toEqual([{ id: expect.any(String), kind: 'talk', name: 'why is the build slow?', nameFrom: 'text', startedAt: NOW + 1500, sessions: [M] }])
+    expect(hosted).toEqual([M])
+    // Its session is that of the new run now.
+    const { openSessions: _, ...kept } = before
+    expect(rows).toEqual([kept])
+    // Two servers, a restart, and more prompts make no second one. The app's tries to end it stay off.
+    type(NOW + 3 * MIN, 'and the tests?')
+    w.hookLine(NOW + 4 * MIN, 'Stop', NOTHING_LEFT)
+    onEnd = () => {}
+    ends = []
+    const first = keeper
+    await open()
+    await Promise.all([first, keeper].map((k) => k.sync(structuredClone(w.board.repos), w.clock.now, { records: w.records })))
+    await first.close()
+    await retry()
+    expect(ends).toEqual([])
+    expect((await build()).saved.map((r) => r.id)).toEqual([saved[0]!.id])
+
+    // Claude's title takes the place of the text only when it is a new one.
+    said(NOW + 1000)
+    title('The old title')
+    expect((await build()).saved[0]).toMatchObject({ name: 'why is the build slow?' })
+    title('Slow build')
+    expect((await build()).saved[0]).toMatchObject({ name: 'Slow build', nameFrom: 'claude' })
+
+    // Restore still brings the old one back, beside the new one.
+    expect(await archive.restore(old.id)).toMatchObject({ moved: true })
+    expect((await build()).saved).toEqual([old, expect.objectContaining({ id: saved[0]!.id })])
+    await press(old.id)
+
+    // It stops: it stays on the Board, and is archived as any other. Then only a prompt after that makes a run again.
+    w.records[0]!.state = 'ended'
+    expect(await build()).toMatchObject({ saved: [{ id: saved[0]!.id }], hosted: [M], hidden: [] })
+    expect(await press(saved[0]!.id)).toMatchObject({ moved: true })
+    expect(await build()).toMatchObject({ saved: [], hosted: [], hidden: [M] })
+  })
+
+  test.each([
+    ['one from before the archive', () => w.hookLine(NOW + MIN, 'UserPromptSubmit', { prompt: 'x' }), () => w.host.press([NOW - MIN, 'enter'])],
+    ['one that waited since then for the end of the turn, also with an answer to a question later', () => {
+      w.hookLine(NOW + MIN, 'PermissionRequest', { tool_name: 'Bash' })
+      w.hookLine(NOW + 2 * MIN, 'Stop')
+      w.hookLine(NOW + 2 * MIN + 100, 'UserPromptSubmit', { prompt: 'queued' })
+      w.host.press([NOW + MIN + 500, 'enter'])
+    }, () => {
+      w.hookLine(NOW - MIN, 'UserPromptSubmit', { prompt: 'x' })
+      w.host.press([NOW - 30_000, 'enter'])
+    }],
+    ['a word that the app typed', () => w.hookLine(NOW + 200, 'UserPromptSubmit', { prompt: 'continue' }), () => {}],
+    ['one that Claude Code wrote', () => type(NOW + MIN, '<task-notification>done'), () => {}],
+    ['a word that Claude Code handles itself', () => type(NOW + MIN, '/exit'), () => {}],
+  ])('%s makes none', async (_name, later, earlier) => {
+    const id = (await build()).saved[0]!.id
+    earlier()
+    expect(await keeper.archive(w.board.repos[0]!, id, 'user', NOW)).toBe('archived')
+    later()
+    expect((await build()).saved).toEqual([])
+    // The next one that the user sends does.
+    type(NOW + 5 * MIN, 'now this')
+    expect((await build()).saved).toMatchObject([{ kind: 'talk', name: 'now this' }])
+  })
+
+  test('one that the app sees only once the session closed, or while the host is silent, still counts', async () => {
+    await archived()
+    await build()
+    // Both between two Boards, and the host never answers.
+    w.host.on.keys = () => new Promise(() => {})
+    w.hookLine(NOW + MIN, 'UserPromptSubmit', { prompt: 'last words' })
+    w.records[0]!.state = 'stopped'
+    expect(await build()).toMatchObject({ saved: [{ name: 'last words', sessions: [M] }], hosted: [M] })
+  })
+
+  test('one that names a plan goes to the run of that plan', async () => {
+    await archived()
+    const model = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/beta.md': '# Plan: Beta\n\n_Generated: 2026-12-01 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| one | g | planned | — |\n' })
+    w.repo = { ...w.repo, model }
+    type(NOW + MIN, '/pod:code beta')
+    expect((await build()).saved).toEqual([{ id: expect.any(String), kind: 'work', ref: 'beta', startedAt: NOW + MIN, sessions: [M] }])
   })
 })
 

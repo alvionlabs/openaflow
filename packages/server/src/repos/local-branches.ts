@@ -54,3 +54,34 @@ export function createBranchReader(): (repoPath: string, names: readonly string[
     }
   }
 }
+
+/** Which of `names` a remote of the repo has, as git last saw it: nothing is fetched. In doubt it has it. `undefined`: this can't tell. */
+export async function readRemoteBranches(repoPath: string, names: readonly string[]): Promise<string[] | undefined> {
+  const orNone = <T>(none: T) => (err: unknown) => {
+    if (isMissing(err)) return none
+    throw err
+  }
+  try {
+    const home = await refsHome(repoPath)
+    const remotes = path.join(home, 'refs', 'remotes')
+    // A remote's name can hold a slash, so a ref is read by its last part. The branch `x/old` then counts as `old` too.
+    const loose = (await readdir(remotes, { recursive: true }).catch(orNone([]))).filter((ref) => path.dirname(ref) !== '.').map((ref) => path.basename(ref))
+    const packed = [...(await readFile(path.join(home, 'packed-refs'), 'utf8').catch(orNone(''))).matchAll(/^[0-9a-f]+ refs\/remotes\/\S+\/(\S+)$/gm)].map((m) => m[1]!)
+    return names.filter((name) => loose.includes(name) || packed.includes(name))
+  } catch {
+    return undefined
+  }
+}
+
+/** The main folder of the repo and each worktree that git knows, also one that is gone. It rejects when that can't be read. */
+export async function checkoutsOf(repoPath: string): Promise<string[]> {
+  const home = await refsHome(repoPath)
+  const own = path.join(home, 'worktrees')
+  const names = await readdir(own).catch((err: unknown) => {
+    if (isMissing(err)) return []
+    throw err
+  })
+  // `gitdir` names the `.git` file of the worktree. Its path can be relative to the folder it is in.
+  const worktrees = await Promise.all(names.map(async (name) => path.dirname(path.resolve(own, name, (await readFile(path.join(own, name, 'gitdir'), 'utf8')).trim()))))
+  return [...(path.basename(home) === '.git' ? [path.dirname(home)] : []), ...worktrees]
+}

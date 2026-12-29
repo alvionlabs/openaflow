@@ -8,6 +8,7 @@ import {
   isCleanedUp,
   isFinishedPlan,
   isRepoRow,
+  listRuns,
   podWork,
   prByBranch,
   rowSessions,
@@ -139,13 +140,20 @@ export function finishLine(repo: BoardRepo, run: RunSummary, now: number): strin
   return notYet('something of it is still open')
 }
 
-/** The work that the stop bar names: the run of the page, or the session itself on a repo's own page. */
+/** The work that the stop bar names: the run of the page, or on a repo's own page the session's run, else the session itself. */
 export function stopWork(repo: BoardRepo, run: RunSummary, session: HostedSession, now: number): StopWork {
-  if (isRepoRow(run)) return { name: sessionName(session), about: NO_RUN }
+  if (isRepoRow(run)) {
+    const saved = ownRun(repo, session.marker)
+    const own = saved && listRuns({ generatedAt: now, gh: 'unknown', repos: [repo] }, now).find((r) => r.id === saved.id)
+    return own ? stopWork(repo, own, session, now) : { name: sessionName(session), about: NO_RUN }
+  }
   return { name: runName(run, repo), about: podWork.record(repo, run, now).about, finish: finishLine(repo, run, now) }
 }
 
-/** One session to pick on the page of a repo. `name`: that of its run in the Archive. */
+/** The live run that has the session. Of several, the newest one. */
+const ownRun = (repo: BoardRepo, marker: string) => repo.saved?.findLast((r) => r.sessions.includes(marker))
+
+/** One session to pick on the page of a repo. `name`: that of its run. */
 export type PageSession = { marker: string; name: string; started: string }
 
 /**
@@ -154,10 +162,11 @@ export type PageSession = { marker: string; name: string; started: string }
  */
 export function pageSessions(repo: BoardRepo, run: RunSummary, shown: string, archive: readonly ArchivedRun[], now: number): PageSession[] {
   if (!isRepoRow(run)) return []
-  return rowSessions(repo, undefined, now)
-    .filter((s) => isOpen(s, now) || s.marker === shown)
+  const own = rowSessions(repo, undefined, now)
+  return (repo.hosted ?? [])
+    .filter((s) => s.marker === shown || (own.includes(s) && isOpen(s, now)))
     .sort((a, b) => b.startedAt - a.startedAt)
-    .map((s) => ({ marker: s.marker, name: archive.find((r) => r.openSessions?.includes(s.marker))?.name ?? sessionName(s), started: whenOf(s.startedAt, now) }))
+    .map((s) => ({ marker: s.marker, name: ownRun(repo, s.marker)?.name ?? archive.find((r) => r.openSessions?.includes(s.marker))?.name ?? sessionName(s), started: whenOf(s.startedAt, now) }))
 }
 
 /**

@@ -11,6 +11,7 @@ import { createAnswerRoutes } from '../src/http/routes/answer-routes.ts'
 import { createApp } from '../src/http/app.ts'
 import { createAutoContinue } from '../src/auto-continue/auto-continue.ts'
 import { createAutoContinueStore } from '../src/auto-continue/auto-continue-store.ts'
+import { createLeftoverClaims } from '../src/board/leftover-claims.ts'
 import { createBoardService } from '../src/board/board-service.ts'
 import { createGhReader, type GhExec } from '../src/github/gh.ts'
 import { repoId } from '../src/repos/repo-paths.ts'
@@ -178,7 +179,7 @@ async function setup() {
       .route('/', createAnswerRoutes({ board: source.board, rebuild, log }))
       .route('/', createResumeRoutes({ board: source.board, rebuild, store, now: () => NOW }))
       .route('/', createSendRoutes({ board: source.board, send, now: () => NOW }))
-      .route('/', createRemoveRepoRoutes({ board: source.board, removeRepo: (p) => removeRepo(cfgFile, p, platform), rebuild, log, forgetToggles: store.forgetPath })),
+      .route('/', createRemoveRepoRoutes({ board: source.board, removeRepo: (p) => removeRepo(cfgFile, p, platform), rebuild, log, forgetToggles: store.forgetPath, claims: createLeftoverClaims({ portsDir: join(root, 'ports'), claudeDir: join(root, 'claude'), platform, now: () => NOW }) })),
   })
   const post = (path: string, body: unknown) => app.request(`/api/actions/${path}`, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) })
   /** The id of the repo at `path` on the current Board. */

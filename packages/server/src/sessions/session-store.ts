@@ -7,7 +7,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isSkillId, type HostedSession, type SessionResume, type SkillId, type StopReason, type StoredSessionState } from '@openaflow/model'
-import { readHookState, type HookState } from './hook-state.ts'
+import { promptText, readHookState, type HookState } from './hook-state.ts'
 import { isScrollback } from '../settings/settings-store.ts'
 import type { SessionInfo, TerminalEvent } from './terminal-channel.ts'
 import { sessionFileOf } from './session-paths.ts'
@@ -350,6 +350,11 @@ export function createHookReader(dir: string, o: { readText?(file: string): Prom
         cache.delete(marker)
         return undefined
       }
+    },
+    /** The text of one prompt, read anew: nothing keeps it. */
+    async promptText(marker: string, at: number): Promise<string | undefined> {
+      if (!UUID_V4.test(marker)) return undefined
+      return readText(path.join(dir, `${marker}.jsonl`)).then((text) => promptText(text, at), () => undefined)
     },
     /** Forgets every marker not in the list. */
     retain(markers: readonly string[]) {

@@ -82,3 +82,4 @@ stateDiagram-v2
 - 2026-12-27 · real-runs, sprint agent-cards · added: the turn of a session that asks names the agents that ask (`agents`) · [live-steps.md](live-steps.md)
 - 2026-12-28 · real-runs · removed: the Dismiss route and button. added: the app ends the session of archived runs, and reads the session title for the run name (PRs #314, #327 to #330). · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
 - 2026-12-28 · real-runs, review fixes · added: the list of open sessions on a repo's page, and the note of a session list that can't be read. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)
+- 2026-12-29 · task archive-followups · changed: the press that opens the **Terminal** tab scrolls the terminal, or the stop bar, into the window. The focus stays on the tab. A tab that opens by itself scrolls nothing.

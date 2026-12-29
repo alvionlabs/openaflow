@@ -268,9 +268,9 @@ describe('a session where the docs cannot be read', () => {
 describe("the ⋯ on a repo's row", () => {
   const board = boardOf([repoOf('alpha', { x: {}, y: {} }), repoOf('claimed', {}, { source: 'claim' })])
 
-  it('is there once for a repo that can be removed, and starts work in that repo or removes it', async () => {
+  it('is there on each repo, starts work in that repo, and removes it, or says why a port claim keeps it', async () => {
     const dom = show(board, (r) => r.plan === 'x')
-    expect(side(dom).getAllByRole('button', { name: /^More for/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['More for alpha'])
+    expect(side(dom).getAllByRole('button', { name: /^More for/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['More for alpha', 'More for claimed'])
     await dom.user.click(side(dom).getByRole('button', { name: 'More for alpha' }))
     await dom.findByRole('menu')
     expect(dom.getAllByRole('menuitem').map((i) => [i.textContent, i.getAttribute('href')])).toEqual([
@@ -279,6 +279,11 @@ describe("the ⋯ on a repo's row", () => {
     ])
     await dom.user.click(dom.getByRole('menuitem', { name: 'Remove repo' }))
     expect(await dom.findByRole('dialog', { name: 'Remove alpha?' })).toBeTruthy()
+    // It is here only because of a claim that a run may still hold: nothing to confirm.
+    await dom.user.click(dom.getByRole('button', { name: 'Cancel' }))
+    await dom.user.click(await dom.findByRole('button', { name: 'More for claimed' }))
+    await dom.user.click(await dom.findByRole('menuitem', { name: 'Remove repo' }))
+    expect(within(await dom.findByRole('dialog', { name: "claimed can't be removed yet" })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close'])
   })
 
   it('after a removal the page goes to the next repo, from a run of it and from its own page', () => {

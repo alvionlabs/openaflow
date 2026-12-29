@@ -12,7 +12,8 @@ export type ConfirmDialogProps = {
   detail: string
   details?: Fact[]
   notes?: string[]
-  confirmLabel: string
+  /** Left out: there is nothing to confirm, and the one button is Close. */
+  confirmLabel?: string
   busy: boolean
   status?: string
   error?: string
@@ -47,11 +48,13 @@ export function ConfirmDialog({ heading, detail, details, notes, confirmLabel, b
       <DialogFooter>
         {/* The safe button takes the first focus, and focus again after a refusal, so Enter deletes nothing and keeps the Details list open. */}
         <Button ref={cancel} variant="outline" disabled={busy} onClick={onCancel}>
-          Cancel
+          {confirmLabel === undefined ? 'Close' : 'Cancel'}
         </Button>
-        <Button variant="destructive-solid" disabled={busy} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
+        {confirmLabel !== undefined && (
+          <Button variant="destructive-solid" disabled={busy} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        )}
       </DialogFooter>
     </AppDialog>
   )

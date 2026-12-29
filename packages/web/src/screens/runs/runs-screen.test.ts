@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, renderHook, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRows, listRuns, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, listRows, listRuns, type AgentRun, type Board, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary, type SavedRun } from '@openaflow/model'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
@@ -385,6 +385,37 @@ describe('Open terminal opens the session that the card talks about', () => {
     await shows(NEWER)
   })
 
+  it("a session on a repo's page stays there when it gets a run, also stopped and resumed, until the user leaves", async () => {
+    const { dom, props, shows, other } = openRun(chess([], { hosted: undefined }))
+    const s = { ...props.board!.repos[0]!.hosted![0]!, marker: OLD, sessionId: OLD, liveSession: OLD, sessions: [OLD], plans: [], skill: 'plain' as const, state: 'live' as const }
+    const talk = { id: 'r1', kind: 'talk' as const, name: 'why is it slow', startedAt: NOW, sessions: [OLD] }
+    const at = (hosted: HostedSession[], saved: SavedRun[] = []) => {
+      const p = propsOf([{ ...props.board!.repos[0]!, claims: [], refs: [], hosted, saved }])
+      return { ...p, selected: listRows(p.board!, NOW).find((r) => r.plan === undefined && r.id === undefined)! }
+    }
+    dom.rerender(screenOf(at([s])))
+    await dom.user.click(tabNamed(dom, 'Terminal'))
+    await shows(OLD)
+    const term = dom.container.querySelector('[data-slot="term"]')
+    attached.length = 0
+    const above = () => [dom.container.querySelector('[data-slot="next-step"]')!.textContent, dom.container.querySelector('main header')?.textContent]
+    const before = above()
+    dom.rerender(screenOf(at([s], [talk])))
+    // Nothing above the terminal changes either, so it stays in its place.
+    expect(above()).toEqual(before)
+    expect(dom.container.querySelector('[data-slot="term"]')).toBe(term)
+    expect(attached).toEqual([])
+    // It stops: the bar names its run, and not `In no run`.
+    dom.rerender(screenOf(at([{ ...s, state: 'ended', resume: 'ok' }], [talk])))
+    expect(dom.container.querySelector('[data-slot="stop-bar"]')!.textContent).toContain('why is it slow')
+    // Resumed, it goes on here in its new terminal.
+    dom.rerender(screenOf(at([{ ...s, marker: NEWER, sessions: [OLD] }], [{ ...talk, sessions: [NEWER] }])))
+    await shows(NEWER)
+    dom.rerender(screenOf(other))
+    dom.rerender(screenOf(at([{ ...s, marker: NEWER }], [{ ...talk, sessions: [NEWER] }])))
+    expect(dom.queryByRole('tab', { name: 'Terminal' })).toBeNull()
+  })
+
   it('a row of the Waiting tab opens its own session too', async () => {
     const { dom, press, shows } = openRun(twoSessions([onlyQueue(BLOCKED)], {}, trouble))
     await dom.user.click(tabNamed(dom, 'Waiting'))
@@ -401,6 +432,35 @@ describe('Open terminal opens the session that the card talks about', () => {
     expect(posts).toEqual([{ path: '/api/actions/resume-session', body: { repoId: 'chess', marker: OLD } }])
     dom.rerender(screenOf(propsOf([{ ...repo, hosted: repo.hosted!.filter((s) => s.marker !== OLD) }])))
     await shows(NEWER)
+  })
+
+  // Whether an ended session has its stop bar first in the panel is TerminalTab's: the panel is what scrolls.
+  it.each([
+    ['a live session', twoSessions([], {})],
+    ['a stopped one', withAppSession({ ...chess([onlyQueue()]), hosted: undefined }, PLAN, { state: 'ended', resume: 'ok' })],
+  ])('a press that opens the Terminal tab scrolls to it, and nothing else does: %s', async (name, repo) => {
+    const { dom, props, other } = openRun(repo)
+    const press = () => dom.user.keyboard('{Enter}')
+    act(() => tabNamed(dom, 'Terminal').focus())
+    await press()
+    expect([openTab(dom), scrolled]).toEqual(['Terminal', ['terminal-panel']])
+    expect(dom.container.querySelector('[data-slot="stop-bar"]') !== null).toBe(name === 'a stopped one')
+    // The focus stays on the tab, so the next key never goes to Claude.
+    expect(focused()).toBe(tabNamed(dom, 'Terminal'))
+    // A new Board, another run with the same open tab, the press that closes it, and another tab.
+    dom.rerender(screenOf({ ...props, now: NOW + 1000 }))
+    dom.rerender(screenOf(other))
+    dom.rerender(screenOf(props))
+    act(() => tabNamed(dom, 'Terminal').focus())
+    await press()
+    expect(openTab(dom)).toBeUndefined()
+    await dom.user.click(tabNamed(dom, 'Log'))
+    expect(scrolled).toEqual(['terminal-panel'])
+    dom.unmount()
+    // A reload opens the stored tab.
+    const again = renderDom(screenOf({ ...props, storage: storage('terminal') }))
+    expect(openTab(again)).toBe('Terminal')
+    expect(scrolled).toEqual(['terminal-panel'])
   })
 
   it('a new session on the same row takes the place of the one that shows', async () => {

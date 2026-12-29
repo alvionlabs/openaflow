@@ -13,7 +13,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo row | The fold chevron, the repo's name, its count of notes, the ⋯, and the + | `RepoGroup` |
 | Repo menu | The ⋯ menu on a repo row | `RepoMenu` |
 | Run page | The page of one run. Its flow is there from the first moment, with the Start card. Its Auto-continue switch comes with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
-| Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run | hash `#/<repoId>` |
+| Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run, or that got one while its terminal showed here | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
 | Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
@@ -178,6 +178,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
   3. **What the buttons do:** Resume goes on with the same conversation. Archive moves the run out of the sidebar, and deletes nothing. When Resume can't start, the reason takes the place of its line.
 - The buttons are in one row under the text: **Resume** as the main button, then **Archive** as `variant="outline"`. While one of them runs, both are off.
 - On the page of a repo, a session that is in no run says so. It has no Archive.
+- **A session that gets a run while the repo page shows it** stays there until the user leaves the page: the same terminal, the same focus, and nothing over it moves. The new run is in the sidebar. The stop bar then names that run, with **Resume** only: **Archive** is on the run's page.
 - **Session list:** an archived run can leave its session open, and it then shows on the repo page. With more than one, a `Select` over the terminal lists each open session, newest first: the name of its run, and in muted text when it started. With one, there is no list. A pick leaves the focus on the list, so the next key never goes to Claude.
 
 ## Tailwind
@@ -312,7 +313,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 ### Tabs
 
 - The run screen's tabs are the stock `Tabs` with the `line` variant. All tabs can be closed (`value={null}`).
-- A press on a closed tab opens it. A press on the open tab closes it, also with Enter and Space. Arrow keys only move focus. With all tabs closed, the Tab key still reaches the tab bar.
+- A press on a closed tab opens it. The press that opens the Terminal tab also scrolls the page until the terminal, or the stop bar of an ended session, is in the window. The focus stays on the tab. A tab that opens by itself, or after a reload, scrolls nothing. A press on the open tab closes it, also with Enter and Space. Arrow keys only move focus. With all tabs closed, the Tab key still reaches the tab bar.
 - A tab has `role="tab"` and `aria-selected`. Tests find tabs by role and name.
 
 ### Status
@@ -434,6 +435,7 @@ Decided on 2026-11-13 in the Add repo dialog ([choices](.openaflow/workflows/cla
 - In a form, a field and its label or error sit 8 px apart. Groups sit 16 px apart. The actions row sits at least 24 px below the last group, in every dialog too.
 - Show facts in a dialog as a labelled list (muted label, mono value in `--foreground`) under an open Details disclosure (`Facts`), never as unlabelled lines.
 - A dialog that removes something opens with focus on Cancel.
+- **Remove repo** lists each old port claim that goes, with its run's name, under Details. When a run may still hold one, a line names that run and says that the repo stays in the sidebar. When only such claims list the repo, there is nothing to confirm: the title says that the repo can't be removed yet, and the one button is **Close**.
 - After a failed delete, focus returns to Cancel.
 - A run's name in a sentence has straight quotes, as in `Archive "Fix the clock"?`. A name is often a sentence of its own.
 - Keep error text short and warm: a few plain words, no period at the end, and what you can do next ('Something went wrong. Please try again'). Put the exact cause in the console.

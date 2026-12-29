@@ -221,8 +221,13 @@ const heightOf = (page: Page, selector: string) => page.locator(selector).evalua
 const sessionForm = (page: Page) => page.locator('main form')
 const startLink = (page: Page) => page.locator('[data-slot="next-step"]').getByRole('link', { name: 'New session' })
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
+/** The whole terminal, with its line or its stop bar, is in the window. */
+const inWindow = (page: Page) => page.locator('[data-slot="terminal-panel"]').evaluate((el) => {
+  const { top, bottom } = el.getBoundingClientRect()
+  return top >= 0 && bottom <= window.innerHeight + 1
+})
 /**
- * Scrolls to the terminal, as a user does. The tab opens under the window's edge, and xterm draws nothing while it is out
+ * Scrolls to the terminal, as a user does. After a reload, the tab is under the window's edge, and xterm draws nothing while it is out
  * of view. The exception is one frame after its reset, so whether it has read the replay by then is chance.
  */
 const toTerminal = (page: Page) => page.locator('[data-slot="term"]').evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
@@ -527,8 +532,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
 
       // Pressing the tab itself is not Open terminal: it takes no focus.
       await terminalTab(page).click()
-      await until('the Terminal tab, open', async () => (await terminalTab(page).getAttribute('aria-selected')) === 'true', h)
-      await toTerminal(page)
+      await until('the Terminal tab, open, and in the window', () => inWindow(page), h)
       await until('the replay after the tab press', async () => (await screen(page)).includes('got:focus2'), h)
       await sleep(500)
       expect(await inTerminal(page)).toBe(false)
@@ -1168,6 +1172,27 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await toTerminal(page)
       await until('the open session on the page of its repo', async () => (await screen(page)).includes('half typed'), h)
       expect((await row()).hosted?.map((s) => [s.marker, s.state])).toEqual([[marker, 'live']])
+
+      // The user sends it, so the session gets a run of its own. The page and its terminal stay, and nothing scrolls.
+      await page.locator('[data-slot="term"] textarea').focus()
+      const where = () => page.evaluate(() => [location.hash, scrollY, document.querySelector('[data-slot="term"]')!.getBoundingClientRect().top])
+      const before = await where()
+      await page.locator('[data-slot="term"]').evaluate((el) => void el.setAttribute('data-same', ''))
+      await page.keyboard.press('Enter')
+      hook('UserPromptSubmit', { prompt: 'half typed' })
+      await until('the new run', async () => (await row()).saved?.length === 1, h)
+      expect((await row()).saved).toEqual([expect.objectContaining({ kind: 'talk', name: 'half typed', sessions: [marker] })])
+      const link = page.locator('#side').getByRole('link', { name: /half typed/ })
+      await link.waitFor()
+      expect([await where(), await page.locator('[data-same]').count(), await inTerminal(page)]).toEqual([before, 1, true])
+      // Its session closes: the run keeps its page, with the stop bar.
+      writeFileSync(join(h.dir, 'claude', 'projects', projectDirName((await row()).path), `${liveSession}.jsonl`), '{"type":"user"}\n')
+      await page.keyboard.type('bye')
+      await page.keyboard.press('Enter')
+      await until('the stop bar', () => page.locator('[data-slot="stop-bar"]').isVisible(), h)
+      await link.click()
+      await until('the stop bar on the page of the run', async () => (await page.locator('main h1').innerText()) === 'half typed' && (await page.locator('[data-slot="stop-bar"]').isVisible()), h)
+      expect(await page.locator('[data-slot="stop-bar"]').getByRole('button').allInnerTexts()).toEqual(['Resume', 'Archive'])
     },
     2 * RUN_MS,
   )

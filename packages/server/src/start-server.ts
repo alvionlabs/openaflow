@@ -18,6 +18,7 @@ import { createAutoContinue } from './auto-continue/auto-continue.ts'
 import { createAutoContinueStore } from './auto-continue/auto-continue-store.ts'
 import { createBoardService } from './board/board-service.ts'
 import { portsDir } from './board/claims.ts'
+import { createLeftoverClaims } from './board/leftover-claims.ts'
 import { resolveBin } from './tools/bin-path.ts'
 import { claudeBin } from './sessions/claude-runner.ts'
 import { CHANNELS, readServerArgs, type Channel } from './settings/channel.ts'
@@ -49,6 +50,7 @@ import { createSettingsStore } from './settings/settings-store.ts'
 import { createSetupRoutes } from './http/routes/setup-routes.ts'
 import { createHookReader, createSessionStore, followChannel, reconcileSessions, type StoredSession } from './sessions/session-store.ts'
 import { createTitleReader } from './sessions/session-title.ts'
+import { createUserPrompts } from './sessions/user-prompts.ts'
 import { createSessionToken, writeSessionToken } from './http/session-token.ts'
 import { createResponseTracker, createShutdown, createWorkTracker } from './lifecycle/shutdown.ts'
 import { createTerminalChannel } from './sessions/terminal-channel.ts'
@@ -146,11 +148,12 @@ export async function startServer(
   const writable = terminals !== undefined
   // The saved runs: like the sessions, written only with a terminal channel. The store opens in any case, or says it can't.
   const runStore = await openRunStore({ configDir, writable, log: (line) => console.log(line) })
-  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
+  const hooks = createHookReader(join(configDir, 'hooks'))
+  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), prompts: createUserPrompts({ hooks, terminals }), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
   const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.
-  const hosted = { list: sessions.list, gap: sessions.gap, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
+  const hosted = { list: sessions.list, gap: sessions.gap, hooks, ...(terminals ? { labels: terminals.labels } : {}) }
   // The env a session starts from: the tool finder's in production, read at each start.
   const sessionEnv = () => (tools ? tools.env() : env)
   // The scope probe runs once per start, and only with a terminal channel; set once the tools are checked.
@@ -244,6 +247,7 @@ export async function startServer(
             removeRepo: (p) => removeRepo(configFile, p, platform),
             rebuild: () => watcher.rebuild(),
             forgetToggles: store.forgetPath,
+            claims: createLeftoverClaims({ ...settings, platform, now: Date.now }),
             log,
           }),
         )

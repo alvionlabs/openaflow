@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { ArrowLeft, Plus, X } from 'lucide-react'
-import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runCards, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type RunSummary } from '@openaflow/model'
+import { buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { AlertMessage } from '../../components/AlertMessage.tsx'
@@ -102,6 +102,16 @@ function pageStorage(): TabStorage | undefined {
 
 const NO_FLOW: CardFlow = { slots: [] }
 
+/** The repo as if no run had the session, and the repo's own row then. `undefined`: no run has it. */
+function withOwnSession(repo: BoardRepo, session: HostedSession, now: number): { repo: BoardRepo; row: RunSummary } | undefined {
+  if (sessionThatLeft(repo, session, now) === undefined) return undefined
+  const saved = repo.saved?.map((r) => ({ ...r, sessions: r.sessions.filter((m) => m !== session.marker) }))
+  // Its plans and its Claude sessions, whose agents a run has, are what joins it to one.
+  const free: BoardRepo = { ...repo, ...(saved ? { saved } : {}), hosted: repo.hosted!.map((s) => (s.marker === session.marker ? { ...s, plans: [], sessions: [] } : s)) }
+  const row = listRows({ generatedAt: now, gh: 'unknown', repos: [free] }, now).find(isRepoRow)
+  return row && { repo: free, row }
+}
+
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
 /**
@@ -133,13 +143,20 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const isFix = selected?.fix !== undefined
   const fixPipeline = repo && isFix && selected?.plan !== undefined ? buildFixPipeline(repo, selected.plan, now) : undefined
   const pipeline = repo && !isFix && selected?.plan !== undefined ? buildPipeline(repo, selected.plan, now) : undefined
-  const header = runHeader(selected, repo, now, board?.transcriptDays)
   const toggle = board?.autoContinue?.find((t) => t.repoId === selected?.repoId && t.run === selected?.plan)
-  const steps = nextSteps(selected, repo, now, toggle)
   const runKey = useRunKey(selected)
   const runHash = selected ? hashFor(selected) : 'none'
   // The run's hosted session, or the one that Open terminal asked for, and where it shows: desktop app only.
-  const { session: rowSession, beside, card: pressed, show, close: closeSplit } = useAskedSession(runKey, selected, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
+  const { session: rowSession, beside, card: pressed, show, close: closeSplit } = useAskedSession(
+    runKey,
+    selected,
+    (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined),
+    (before) => (repo && selected && isRepoRow(selected) ? sessionThatLeft(repo, before, now) : undefined),
+  )
+  // A repo's page that keeps a session which has a run by now goes on as before, so nothing over the terminal moves.
+  const own = repo && selected && rowSession && isRepoRow(selected) ? withOwnSession(repo, rowSession, now) : undefined
+  const header = runHeader(own?.row ?? selected, own?.repo ?? repo, now, board?.transcriptDays)
+  const steps = nextSteps(own?.row ?? selected, own?.repo ?? repo, now, toggle)
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
@@ -153,7 +170,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const autoSwitch = switchView(selected, board)
   // The header's status: the word of the selected run's sign, and on a repo's own page the word of its session's sign. A
   // repo with no session says why its docs can't be read, or nothing: its runs may be at work.
-  const ownSession = repo && selected && isRepoRow(selected) ? shownSession(rowSessions(repo, undefined, now)) : undefined
+  const ownSession = repo && selected && isRepoRow(selected) ? shownSession(rowSessions(own?.repo ?? repo, undefined, now)) : undefined
   const status = ownSession
     ? runChip(sessionState(ownSession, now))
     : selected && (!isRepoRow(selected) || selected.state !== 'idle')
@@ -185,10 +202,20 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     setAsks((n) => n + 1)
   }
   const openCard = side.shown?.opened ?? (split === undefined ? undefined : cardOf(flow, split, pressed)?.key)
+  // The press that opens the Terminal tab brings the terminal into view. A tab that is open already, or opens by itself, doesn't.
+  const tabPanel = useRef<HTMLDivElement>(null)
+  const revealTerminal = useRef(false)
   const pressTab = (t: Tab) => {
     if (t === 'terminal') closeSplit()
+    revealTerminal.current = t === 'terminal' && shown !== t
     press(t)
   }
+  useEffect(() => {
+    if (shown !== 'terminal' || !revealTerminal.current) return
+    revealTerminal.current = false
+    // Without the focus, which stays on the tab. The panel starts with the stop bar of an ended session.
+    tabPanel.current?.querySelector('[data-slot="terminal-panel"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [shown])
   // A started session whose page has no flow, such as the page of its repo: the tab has its terminal.
   const noFlow = beside && terminal && !onFlow
   useEffect(() => {
@@ -542,7 +569,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                     ))}
                   </TabsList>
                   {shown && (
-                    <TabsContent value={shown}>
+                    <TabsContent ref={tabPanel} value={shown}>
                       {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} control={control} openTerminal={openTerminal} />}
                       {shown === 'log' && (
                         <LogTab

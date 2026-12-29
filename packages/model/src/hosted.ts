@@ -89,13 +89,25 @@ export function runSessions(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'
 
 /**
  * The session that the row's Terminal tab shows: its own (`runSessions`), else one that it shares with another run. A shared
- * one never counts for the row's state. `asked`: as in `shownSession`; it can name a shared one too.
+ * one never counts for the row's state. `asked`: as in `shownSession`; it can name a shared one too, and on the repo's own
+ * page any session of the repo (`sessionThatLeft`).
  */
 export function terminalSession(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'>, now: number, asked?: string): HostedSession | undefined {
   const own = runSessions(repo, run, now)
   const markers = savedRun(repo, run)?.sessions ?? []
-  const shared = (repo.hosted ?? []).filter((s) => markers.includes(s.marker) && !own.includes(s))
+  const isRepoPage = run.plan === undefined && run.id === undefined
+  const shared = (repo.hosted ?? []).filter((s) => (isRepoPage ? s.marker === asked : markers.includes(s.marker)) && !own.includes(s))
   return shared.find((s) => s.marker === asked) ?? shownSession(own, asked) ?? shownSession(shared)
+}
+
+/**
+ * The session that the repo's own page showed, once a run has it: the user who looks at it there stays with it, also when it
+ * goes on in a new one after a Resume. `undefined`: it is still the page's own, or it is gone.
+ */
+export function sessionThatLeft(repo: BoardRepo, shown: HostedSession, now: number): HostedSession | undefined {
+  const all = repo.hosted ?? []
+  const next = all.find((s) => s.marker === shown.marker) ?? all.find((s) => s.sessions.includes(shown.liveSession))
+  return next && !rowSessions(repo, undefined, now).includes(next) ? next : undefined
 }
 
 /**

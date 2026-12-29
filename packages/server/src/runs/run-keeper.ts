@@ -28,6 +28,7 @@ import { sameRepoPath } from '../repos/repo-paths.ts'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import type { StoredSession } from '../sessions/session-store.ts'
 import type { TitleReader } from '../sessions/session-title.ts'
+import type { UserPrompts } from '../sessions/user-prompts.ts'
 import type { NewRun, RunChange, RunStore, StoredRun } from './run-store.ts'
 
 export type RunStart = { marker: string; repoPath: string; skill: SkillId; text: string; startedAt: number }
@@ -90,6 +91,8 @@ export type RunKeeperDeps = {
   platform: NodeJS.Platform
   claudeDir: string
   titles: TitleReader
+  /** The first prompt that the user sent in a session after a time. Left out: a session of archived runs never gets a new one. */
+  prompts?: UserPrompts
   /** Turns off the Auto-continue of a run that goes to the Archive. It rejects when that can't be saved, and the run then stays. */
   autoOff?: (repo: Pick<BoardRepo, 'path' | 'caseless'>, ref: string) => Promise<void>
   /** A UUID v4. Left out: `crypto.randomUUID`. */
@@ -162,6 +165,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   const begun = new Set<string>()
   /** Changes that must not be lost when the store fails for a moment: the next turn tries them again. */
   const owed: (() => Promise<void>)[] = []
+  /** The sessions that were open at the last Board: one that closed since is looked at once more. */
+  let wereOpen: ReadonlySet<string> = new Set()
   let isImported = false
   let last: Promise<unknown> = Promise.resolve()
 
@@ -337,6 +342,18 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       }
     }
 
+    // A session that only archived runs have goes on when the user sends a prompt there: that is a talk of its own.
+    if (deps.prompts && o.isSettled) {
+      for (const [marker, archivedAt] of leftOver(saved)) {
+        const session = sessions.find((s) => s.marker === marker)
+        if (!session || !(isOpen(session) || wereOpen.has(marker))) continue
+        const prompt = await deps.prompts(marker, archivedAt)
+        if (!prompt) continue
+        const name = shortName(prompt.text ?? '')
+        add({ kind: 'talk', startedAt: prompt.at, sessions: [marker], fromStart: true, ...(name === undefined ? {} : { name, nameFrom: 'text' as const }) })
+      }
+    }
+
     // The first start after the update: each session with no run that is open, or that its repo's page shows.
     if (o.isFirstStart) {
       const shown = shownSession(rowSessions(repo, undefined, now))
@@ -363,19 +380,24 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       const fields: Extract<RunChange, { do: 'set' }>['fields'] = {}
       const state = rows.find((r) => r.id === run.id)?.state
       if (state !== undefined && state !== run.state) fields.state = state
-      const file = titleFile(repo, run)
-      const title = file === undefined ? undefined : shortName((await deps.titles.read(file)) ?? '')
+      const from = titleFrom(repo, run, saved)
+      const title = from && shortName((await deps.titles.read(from.file, from.after)) ?? '')
       if (title !== undefined) Object.assign(fields, { name: title, nameFrom: 'claude' })
       if (Object.keys(fields).length > 0) changes.push({ do: 'set', id: run.id, fields })
     }
     return changes
   }
 
-  /** The file that can hold Claude's title for the run: that of its first session, while the title can still replace the name. */
-  function titleFile(repo: BoardRepo, run: StoredRun): string | undefined {
+  /**
+   * The file that can hold Claude's title for the run: that of its first session, while the title can still replace the name.
+   * A run that began in the middle of a session takes only a title from after that (`after`). `runs`: those of the repo.
+   */
+  function titleFrom(repo: BoardRepo, run: StoredRun, runs: readonly StoredRun[]): { file: string; after?: number } | undefined {
     if (!run.fromStart || run.nameFrom === 'claude' || run.nameFrom === 'user' || run.finishedAt !== undefined || !isLive(run)) return undefined
     const first = repo.hosted?.find((s) => s.marker === run.sessions[0])
-    return first && sessionFileOf(deps.claudeDir, repo.path, first.sessionId)
+    if (!first) return undefined
+    const isLater = runs.some((r) => r.startedAt < run.startedAt && r.sessions.includes(first.marker))
+    return isLater ? { file: sessionFileOf(deps.claudeDir, repo.path, first.liveSession), after: run.startedAt } : { file: sessionFileOf(deps.claudeDir, repo.path, first.sessionId) }
   }
 
   /** The version before kept no word of a dismiss: a run with no `ref` whose sessions are all gone was dismissed. */
@@ -405,7 +427,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     for (const board of repos) {
       const mine = runs.filter((r) => isIn(board, r))
       const repo = asNow(board)
-      files.push(...mine.flatMap((r) => titleFile(repo, r) ?? []))
+      files.push(...mine.flatMap((r) => titleFrom(repo, r, mine)?.file ?? []))
       changes.push(...(await changesOf(board, mine, now, { isSettled, isFirstStart })))
     }
     deps.titles.retain(files)
@@ -501,6 +523,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         const markers = markersOf(records)
         const runs = deps.writable ? await update(repos, markers, now, o) : await store.list()
         const isSettled = await settled()
+        wereOpen = new Set(records.filter(isOpen).flatMap((r) => markerNow(r.marker) ?? []))
         const hidden = hiddenOf(runs, records)
         for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
         const left = leftOver(runs)
