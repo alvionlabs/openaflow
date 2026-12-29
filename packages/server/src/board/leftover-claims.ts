@@ -73,8 +73,7 @@ export function createLeftoverClaims(d: LeftoverDeps): LeftoverClaims {
   }
 
   async function leftoverOf({ path: repoPath, caseless }: Place, model: RepoModel, docs: RepoDocs, claims: readonly Claim[]): Promise<ClaimFile[]> {
-    // The model skips docs that lead out of the repo, for one: then nobody knows its plans.
-    if (docs === 'unread' || model.docs.supported !== (docs === 'read')) return []
+    if (docs === 'unread') return []
     const quietSince = d.now() - QUIET_MS
     const over: ClaimFile[] = []
     for (const claim of claims) {
@@ -90,7 +89,7 @@ export function createLeftoverClaims(d: LeftoverDeps): LeftoverClaims {
   return {
     async mark(repo, model, claims) {
       if (claims.length === 0) return []
-      const docs = await docsOf(repo.path)
+      const docs = await docsOf(repo.path, model)
       if (docs === 'unread') return claims.map((c) => ({ ...c, unread: true as const }))
       const over = new Set((await leftoverOf(repo, model, docs, claims).catch(() => [])).map((c) => c.portBase))
       return claims.map((c) => (over.has(c.portBase) ? { ...c, leftover: true as const } : c))
@@ -99,7 +98,7 @@ export function createLeftoverClaims(d: LeftoverDeps): LeftoverClaims {
       const caseless = await (d.ignoresCase ?? probeIgnoresCase)(repoPath)
       const claims = (await readClaims(d.portsDir)).filter((c) => sameRepoPath(c.repoPath, repoPath, d.platform, caseless))
       const model = claims.length === 0 ? undefined : await readRepoFiles(repoPath).then(buildRepoModel, () => undefined)
-      const leftover = model ? await leftoverOf({ path: repoPath, caseless }, model, await docsOf(repoPath), claims) : []
+      const leftover = model ? await leftoverOf({ path: repoPath, caseless }, model, await docsOf(repoPath, model), claims) : []
       return { leftover, kept: claims.filter((c) => !leftover.some((l) => l.portBase === c.portBase)) }
     },
     async remove(claim) {

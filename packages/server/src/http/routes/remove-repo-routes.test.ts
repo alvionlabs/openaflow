@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Board, NewActionEntry } from '@openaflow/model'
@@ -341,6 +341,8 @@ describe('remove-repo route: leftover port claims', () => {
     await rm(join(claimPath, 'pod-docs'), { recursive: true })
     await mkdir(join(claimPath, '.git', 'refs', 'heads'), { recursive: true })
   }
+  /** A folder link: a junction on Windows, which needs no admin rights. The target can be gone. */
+  const link = (at: string, target: string) => symlink(target, at, platform === 'win32' ? 'junction' : 'dir')
   const readme = async (path: string, version: number) => {
     await mkdir(join(path, 'pod-docs'), { recursive: true })
     await writeFile(join(path, 'pod-docs', 'README.md'), `# pod docs\n\npod docs: ${version}\n`)
@@ -391,6 +393,8 @@ describe('remove-repo route: leftover port claims', () => {
     ['a one-off run', 'task-old-demo', async () => {}],
     ['any other name', 'old-demo', () => worktree(join(root, 'elsewhere'))],
     ['a one-off run, with docs in a worktree only', 'task-old-demo', async () => readme(await worktree(join(root, 'elsewhere')), 2)],
+    // A plain file proves that no docs are under it.
+    ...['docs', 'pod-docs', '.openaflow'].map((file): [string, string, () => Promise<unknown>] => [`any other name, where ${file} is a plain file`, 'old-demo', () => writeFile(join(claimPath, file), 'x')]),
   ])('a repo with no pod docs is removed with the old claim of %s', async (_name, plan, more) => {
     await bareRepo()
     await more()
@@ -402,13 +406,37 @@ describe('remove-repo route: leftover port claims', () => {
     expect(s.board().repos.map((r) => r.path)).not.toContain(claimPath)
   })
 
-  test('the Board says when a claim stays because the docs can not be read', async () => {
+  const unreadOf = async () => (await setup()).board().repos.find((r) => r.path === claimPath)!.claims.map((c) => [c.leftover, c.unread])
+
+  test('the Board does not blame the docs for a claim that stays for its branch', async () => {
     await gitRepo(claimPath, 'heads/task-x')
     await claim(3100, `${claimPath} task-x`)
-    const claims = async () => (await setup()).board().repos.find((r) => r.path === claimPath)!.claims.map((c) => c.unread)
-    expect(await claims()).toEqual([undefined])
-    await readme(claimPath, 3)
-    expect(await claims()).toEqual([true])
+    expect(await unreadOf()).toEqual([[undefined, undefined]])
+  })
+
+  test.each<[string, () => Promise<unknown>]>([
+    ['of another version', () => readme(claimPath, 3)],
+    ...['docs', 'pod-docs', '.openaflow'].map((dir): [string, () => Promise<unknown>] => [`where ${dir} leads nowhere`, () => link(join(claimPath, dir), join(root, 'away'))]),
+    // The app reads no docs outside the repo, though these are good.
+    ['where pod-docs leads out of the repo', async () => {
+      await gitRepo(join(root, 'out'))
+      await link(join(claimPath, 'pod-docs'), join(root, 'out', 'pod-docs'))
+    }],
+    ['where a workflow leads out of the repo', async () => {
+      await readme(join(root, 'out'), 2)
+      await mkdir(join(claimPath, '.openaflow', 'workflows', 'a'), { recursive: true })
+      await link(join(claimPath, '.openaflow', 'workflows', 'a', 'state'), join(root, 'out', 'pod-docs'))
+    }],
+    ['of a workflow with a name that the app does not take', () => workflow('My_flow', 2)],
+    ['in pod-docs, beside an .openaflow with no workflow', async () => {
+      await readme(claimPath, 2)
+      await mkdir(join(claimPath, '.openaflow'))
+    }],
+  ])('the Board says that a claim stays because the app can not read docs %s', async (_name, make) => {
+    await bareRepo()
+    await make()
+    await claim(3100, `${claimPath} task-old`)
+    expect(await unreadOf()).toEqual([[undefined, true]])
   })
 
   test('a registered repo leaves the config with its old claims, and one that a run may hold keeps it on the Board', async () => {
@@ -481,6 +509,10 @@ describe('remove-repo route: leftover port claims', () => {
     ['a live plan in a worktree of the repo', 'old', async () => {
       await gitRepo(claimPath)
       await livePlan(await worktree(join(claimPath, '.claude', 'worktrees', 'old-w1')))
+    }],
+    ['an archived plan, and a worktree whose docs lead nowhere', 'old', async () => {
+      await gitRepo(claimPath)
+      await link(join(await worktree(join(root, 'elsewhere')), 'pod-docs'), join(root, 'away'))
     }],
     ['a live plan in a worktree that is elsewhere', 'old', async () => {
       await gitRepo(claimPath)
