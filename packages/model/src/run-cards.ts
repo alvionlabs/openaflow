@@ -191,6 +191,9 @@ const mergeCard = ({ state, detail, waitsOnPr }: Pick<Step, 'state' | 'detail' |
   ...(waitsOnPr ? { waitsOnPr } : {}),
 })
 
+/** The Merge card of any run. While a problem is left, that comes first: the PR isn't the next thing yet, though it can be open. */
+const mergeAfter = (isLeft: boolean, merge: () => FlowCard): FlowCard => (isLeft ? waits('merge', 'Merge', YOU) : merge())
+
 // ---- A plan ----
 
 type PlanCtx = FlowCtx & Ctx & { stopped: boolean; roles: ReadonlyMap<string, AgentRole> }
@@ -220,8 +223,7 @@ function planFlow(repo: BoardRepo, slug: string, now: number, state: PlanState):
       { key: 'plan', cards: [planCard(ctx, isHandedOver)] },
       { key: 'build', cards: withNext(ctx, [...engineers, ...fixCards, ...waveMerges(ctx)], isHandedOver) },
       { key: 'review', cards: [review] },
-      // The problem that is left comes first, so the PR isn't the next thing yet, though it is open.
-      { key: 'merge', cards: [isFailing ? waits('merge', 'Merge', YOU) : finalMerge(ctx, isChecking)] },
+      { key: 'merge', cards: [mergeAfter(isFailing, () => finalMerge(ctx, isChecking))] },
       ...(staging ? [{ key: 'main', cards: [{ key: 'main', label: 'Merge to main', who: YOU, ...staging }] }] : []),
     ],
     ...(back ? { back } : {}),
@@ -351,6 +353,11 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
   const newestReview = reviews.at(-1)
   // A session that is still at work can send the PR back.
   const isHandedOver = isMerged || (merge.state === 'you' && turn !== 'working' && turn !== 'asks')
+  // Also when pod stopped after a fix that no review checked: the PR then waits for a review, not for the merge.
+  const isYours = isHandedOver || (pr?.state === 'open' && state === 'needs-you' && turn === 'stopped')
+  const isFailing = isYours && !isMerged && newestReview?.state === 'ended' && fixesOf(newestReview) > 0
+  // Before the hand-over, the last review that ended says whether a problem is left.
+  const isLeft = isFailing || (!isHandedOver && pr?.state === 'open' && fixesOf(reviews.findLast((x) => x.state === 'ended')) > 0)
   const { review, fixCards, back } = reviewCards(ctx, {
     names: REVIEWER,
     reviews,
@@ -359,14 +366,14 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
     reading: isMerged && reading.state === 'wait' ? { state: 'unknown', detail: 'not recorded' } : reading,
     isHandedOver,
     isPassed: false,
-    isFailing: isHandedOver && !isMerged && newestReview?.state === 'ended' && fixesOf(newestReview) > 0,
+    isFailing,
   })
   return {
     slots: [
       // With no engineer left to read, the PR or the review proves that the change was built.
       { key: 'build', cards: [agentCard(ctx, 'engineer', 'Engineer', newest ? stateOf(ctx, newest) : 'done', 'builds the change', builds), ...fixCards] },
       { key: 'review', cards: [review] },
-      { key: 'merge', cards: [merge] },
+      { key: 'merge', cards: [mergeAfter(isLeft, () => merge)] },
     ],
     ...(back ? { back } : {}),
   }

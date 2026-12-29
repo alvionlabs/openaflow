@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { withAppSession } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
+import { nextStepItems } from './next-steps.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { listRows, type RunSummary } from './runs.ts'
@@ -72,19 +73,21 @@ const ERROR: Partial<HostedSession> = { turn: { state: 'ended', why: 'error', at
 const asks = (...agents: string[]): Partial<HostedSession> => ({ turn: { state: 'asks', at, kind: 'question', ...(agents.length > 0 ? { agents } : {}) } })
 
 const base = (docs: Docs, over: Partial<BoardRepo> = {}): BoardRepo => ({ id: 'r', name: 'r', path: '/r', source: 'registered', model: modelOf(docs), agents: [], prs: [], claims: [], ...over })
-/** The run as the runs list shows it, and its cards. */
-function cardsOf(repo: BoardRepo, name: string): CardFlow {
+/** The run as the runs list shows it. */
+function runOf(repo: BoardRepo, name: string): RunSummary {
   const run = listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((x) => (x.plan ?? x.id) === name)
   if (!run) throw new Error(`no run ${name}`)
-  return runCards(repo, run, NOW)
+  return run
 }
+const cardsOf = (repo: BoardRepo, name: string): CardFlow => runCards(repo, runOf(repo, name), NOW)
 /** The cards of plan alpha, whose session holds the agents. */
 const plan = (session: Partial<HostedSession>, docs: Docs, agents: AgentRun[] = [], prs: PrStatus[] = []): CardFlow =>
   cardsOf(withAppSession(base(docs, { agents, prs, claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }), 'alpha', { sessionId: 's', ...session }), 'alpha')
 
 const TASK = 'task-scroll'
-const task = (session: Partial<HostedSession>, agents: AgentRun[] = [], prs: PrStatus[] = []): CardFlow =>
-  cardsOf(withAppSession(base({}, { agents, prs, claims: [{ portBase: 3100, repoPath: '/r', plan: TASK }] }), TASK, { sessionId: 's', ...session }), TASK)
+const taskRepo = (session: Partial<HostedSession>, agents: AgentRun[], prs: PrStatus[]): BoardRepo =>
+  withAppSession(base({}, { agents, prs, claims: [{ portBase: 3100, repoPath: '/r', plan: TASK }] }), TASK, { sessionId: 's', ...session })
+const task = (session: Partial<HostedSession>, agents: AgentRun[] = [], prs: PrStatus[] = []): CardFlow => cardsOf(taskRepo(session, agents, prs), TASK)
 const taskAgent = (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over: Partial<AgentRun> = {}) =>
   agent(id, type, from, to, { branch: TASK, ...(type === 'reviewer' ? { kind: 'task' } : {}), ...over })
 
@@ -285,10 +288,28 @@ describe('work that goes back', () => {
     expect([only(merged, 'review').state, only(merged, 'review').detail, merged.back]).toEqual(['done', 'found 2 problems', undefined])
     const last = [asked, taskAgent('f1', 'engineer', 28, 20), taskAgent('r2', 'reviewer', 18, 12, { round: 2, fixes: 1 }), taskAgent('f2', 'engineer', 10, 4)]
     for (const agents of [last.slice(0, 3), last]) expect(only(task(WORKING, agents), 'review')).toMatchObject({ state: 'done', detail: 'found 1 problem' })
-    // The PR is the user's now, and the problem is still there.
-    const left = task(STOPPED, last.slice(0, 3), [gh(36, 'open', TASK)])
-    expect(only(left, 'review')).toMatchObject({ state: 'you', detail: '1 problem left' })
-    expect(only(left, 'merge')).toMatchObject({ state: 'you', detail: 'PR #36 is ready' })
+    // The PR is the user's now, and the problem is still there: only the review is orange, as in a plan.
+    const open = [gh(36, 'open', TASK)]
+    const read = (flow: CardFlow) => ['review', 'merge'].map((key) => [only(flow, key).state, only(flow, key).detail])
+    const NOT_YET = ['wait', 'not started']
+    for (const [agents, words] of [[last.slice(0, 3), '1 problem left'], [last, 'fixes not checked'], [[builder, asked], '2 problems left']] as const) {
+      const left = task(STOPPED, [...agents], open)
+      expect(read(left)).toEqual([['you', words], NOT_YET])
+      expect(currentCard(left)).toMatchObject({ key: 'reviewer', terminal: expect.any(String) })
+    }
+    // The user can merge it all the same.
+    const repo = taskRepo(STOPPED, last.slice(0, 3), open)
+    expect(nextStepItems(runOf(repo, TASK), repo, NOW)?.card.action).toEqual({ kind: 'merge', repoId: 'r', number: 36 })
+    expect(read(task(STOPPED, last.slice(0, 3), [gh(36, 'merged', TASK)]))).toEqual([['done', 'found 1 problem'], ['done', expect.any(String)]])
+    // Work goes back again, and a review checks it: Merge still waits, until the review passes.
+    const f2 = taskAgent('f2', 'engineer', 10, 4)
+    expect(read(task(WORKING, [...last.slice(0, 3), { ...f2, ...LIVE }], open))).toEqual([['held', 'waits for the fixes'], NOT_YET])
+    const checks = (over: Partial<AgentRun>) => [...last, taskAgent('r3', 'reviewer', 3, 1, { round: 3, ...over })]
+    expect(read(task(WORKING, checks(LIVE), open))).toEqual([['live', 'checks the fixes'], NOT_YET])
+    const READY = ['you', 'PR #36 is ready']
+    expect(read(task(STOPPED, checks({ fixes: 0 }), open))).toEqual([['done', 'passed'], READY])
+    expect(read(task(STOPPED, checks({}), open))).toEqual([['done', 'finished'], READY])
+    expect(only(task(STOPPED, last, [gh(36, 'closed', TASK)]), 'merge')).toMatchObject({ detail: 'PR #36 · closed' })
   })
 
   it('a continued engineer and reviewer: the fix is a card of its own, and the builder stays done', () => {

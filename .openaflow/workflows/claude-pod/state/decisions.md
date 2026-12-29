@@ -1227,10 +1227,11 @@ Context: beside 23 engineers, the arrow said "sends work back, 2 rounds at most"
 Decision:
 - **Name:** in a plan, the card is **Final review**. It says "the whole plan", "waits for the fixes", "checks the fixes", "passed", or "1 problem left" in orange. In a one-off run it stays **Reviewer**.
 - **Arrow:** "fixes, if needed", then "2 fixes needed" in blue, then "2 fixes made". It counts only from the second time on: "1 fix needed · 2nd time". When the review found nothing, the arrow is gone at the end.
+- **A problem left in a one-off run (human, 2026-12-29):** the same as in a plan. Only **Reviewer** is orange, and Merge says "not started" until a review passes. The Next step card still offers **Merge**.
 - **No "round"** in the flow.
 - **Any flow** can use the arrow and its count. Only pod's translator knows pod's words.
-- **Agent defaults:** with no number, the words are "problems left" and "fixes needed". A fix that never handed back stays "needed". A fix that no review checked says "fixes not checked", in orange, once pod hands over. In a one-off run with a problem left, Merge is orange too, because its PR can be merged. "In orange" means the sign and the border: status colors never color text.
-Options not chosen: a limit that shows from the start (it caused the wrong picture above); a new card or a new arrow for each time (the flow grows).
+- **Agent defaults:** with no number, the words are "problems left" and "fixes needed". A fix that never handed back stays "needed". A fix that no review checked says "fixes not checked", in orange, once pod hands over. "In orange" means the sign and the border: status colors never color text.
+Options not chosen: a limit that shows from the start (it caused the wrong picture above); a new card or a new arrow for each time (the flow grows); Reviewer and Merge both orange in a one-off run (it doesn't show what comes first).
 Consequences: this replaces "the reason and the round" in the decision of 2026-12-27. **Try again** and **Skip and merge** come with issue #292.
 
 ## 2026-12-28 — The stack says "all tests passed" only with proof (human)
