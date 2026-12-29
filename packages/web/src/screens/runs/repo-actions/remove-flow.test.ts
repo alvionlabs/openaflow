@@ -194,6 +194,10 @@ describe('dialog view', () => {
       expect([v.confirmLabel, v.notes!.join()]).toEqual(['Remove', expect.stringMatching(/"Fix the clock" may still use port 3200.*stays in the sidebar/)])
     }
     expect(view({ stays: [one, two] }).notes!.join()).toMatch(/"Fix the clock" \(port 3200\) and "Tags" \(port 3300\).*stays in the sidebar/)
+    // The run may be over long ago, and the app can't see it: no promise about its end.
+    const unread = view({ isRegistered: false, stays: [one, two], unread: true }).notes!.join()
+    expect(unread).toMatch(/docs.*"Fix the clock" \(port 3200\) and "Tags" \(port 3300\).*stays in the sidebar/)
+    expect(unread).not.toContain('until')
     // Nothing would change: there is nothing to confirm.
     const none = view({ isRegistered: false, stays: [one] })
     expect([none.confirmLabel, none.notes!.join()]).toEqual([undefined, expect.stringContaining('"Fix the clock"')])
@@ -225,6 +229,7 @@ describe('removeTarget', () => {
     const target = { ...A, runs: 1, goes: [{ portBase: 3100, name: 'Old plan' }, { portBase: 3200, name: 'Fix clock' }], stays: [{ portBase: 3300, name: 'My run' }, { portBase: 3400, name: 'Gone plan' }] }
     expect(removeTarget(repo({ source: 'both', claims, model }), ctx([repo({})], runs))).toEqual(target)
     expect(removeTarget(repo({ source: 'claim', claims, model }), ctx([repo({})], runs))).toEqual({ ...target, isRegistered: false })
+    expect(removeTarget(repo({ source: 'claim', claims: [{ ...claim(3300, 'x'), unread: true }], model }), ctx([repo({})], runs))).toMatchObject({ unread: true })
     expect(removeTarget(undefined, ctx([]))).toBeUndefined()
   })
 

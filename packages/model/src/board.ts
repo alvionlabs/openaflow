@@ -85,8 +85,8 @@ export type PrStatus = {
 
 export type GhStatus = 'ok' | 'missing' | 'logged-out' | 'unknown'
 
-/** `leftover`: proved to be of a run that is over, so Remove repo deletes its file. Missing: a run may still hold it. */
-export type Claim = { portBase: number; repoPath: string; plan: string; leftover?: true }
+/** `leftover`: proved to be of a run that is over, so Remove repo deletes its file. Missing: a run may still hold it. `unread`: the app can't read the repo's docs, so it can't tell. */
+export type Claim = { portBase: number; repoPath: string; plan: string; leftover?: true; unread?: true }
 
 /**
  * One PR the server asks gh about, by number or by head branch, and whether gh has answered that ask once.
