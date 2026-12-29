@@ -355,6 +355,11 @@ describe('remove-repo route: leftover port claims', () => {
     ['a plan that the repo has no file of', 'gone', () => gitRepo(claimPath)],
     ['an archived plan with its branch', 'old', () => gitRepo(claimPath, 'heads/old')],
     ['an archived plan whose branch is on the remote only', 'old', () => gitRepo(claimPath, 'remotes/origin/old')],
+    ['an archived plan whose branch is on a remote with a slash in its name', 'old', () => gitRepo(claimPath, 'remotes/team/fork/old')],
+    ['an archived plan whose branch is packed for such a remote', 'old', async () => {
+      await gitRepo(claimPath)
+      await writeFile(join(claimPath, '.git', 'packed-refs'), `${'a'.repeat(40)} refs/remotes/team/fork/old\n`)
+    }],
     ['an archived plan whose remote branch is packed', 'old', async () => {
       await gitRepo(claimPath)
       await writeFile(join(claimPath, '.git', 'packed-refs'), `${'a'.repeat(40)} refs/remotes/origin/old\n`)

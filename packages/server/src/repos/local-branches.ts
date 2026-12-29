@@ -55,7 +55,7 @@ export function createBranchReader(): (repoPath: string, names: readonly string[
   }
 }
 
-/** Which of `names` a remote of the repo has, as git last saw it: nothing is fetched. `undefined`: this can't tell. */
+/** Which of `names` a remote of the repo has, as git last saw it: nothing is fetched. In doubt it has it. `undefined`: this can't tell. */
 export async function readRemoteBranches(repoPath: string, names: readonly string[]): Promise<string[] | undefined> {
   const orNone = <T>(none: T) => (err: unknown) => {
     if (isMissing(err)) return none
@@ -64,8 +64,9 @@ export async function readRemoteBranches(repoPath: string, names: readonly strin
   try {
     const home = await refsHome(repoPath)
     const remotes = path.join(home, 'refs', 'remotes')
-    const loose = (await Promise.all((await readdir(remotes).catch(orNone([]))).map((r) => readdir(path.join(remotes, r))))).flat()
-    const packed = [...(await readFile(path.join(home, 'packed-refs'), 'utf8').catch(orNone(''))).matchAll(/^[0-9a-f]+ refs\/remotes\/[^/\s]+\/(\S+)$/gm)].map((m) => m[1]!)
+    // A remote's name can hold a slash, so a ref is read by its last part. The branch `x/old` then counts as `old` too.
+    const loose = (await readdir(remotes, { recursive: true }).catch(orNone([]))).filter((ref) => path.dirname(ref) !== '.').map((ref) => path.basename(ref))
+    const packed = [...(await readFile(path.join(home, 'packed-refs'), 'utf8').catch(orNone(''))).matchAll(/^[0-9a-f]+ refs\/remotes\/\S+\/(\S+)$/gm)].map((m) => m[1]!)
     return names.filter((name) => loose.includes(name) || packed.includes(name))
   } catch {
     return undefined
