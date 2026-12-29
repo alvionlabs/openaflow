@@ -1215,3 +1215,9 @@ Decision, to build as one small task after the plan's merge:
 - **A repo that only an old port claim lists:** **Remove repo** also deletes the leftover claim files of that repo.
 Options not chosen: to keep each as it is (a terminal out of view, a session that no page shows once it closes, a repo that can't be removed).
 Consequences: until the task is built, the values under "Defaults of plan real-runs" stay in use.
+
+## 2026-12-28 — A card that works shows the sidebar's turning ring (human)
+Context: a working card had a blue dot that got brighter and dimmer. The sidebar had a turning ring for the same state. The human approved the drawing [final-review-words.html](design-drafts/final-review-words.html). Built on 2026-12-29.
+Decision: a card that works has the sidebar's ring, as large as the other signs of the cards (16 px). With reduced motion it stands still. Every flow gets it, not only pod's.
+Options not chosen: a larger ring (then all signs must grow); a glow (too fancy); a light that runs around the border (too restless for long work).
+Consequences: the status word in the corner of the flow box keeps its dot.

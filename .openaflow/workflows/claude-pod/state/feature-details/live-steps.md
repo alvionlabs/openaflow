@@ -14,7 +14,7 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - **The state of the run decides** (`settleCards`): while it runs, a card is always live, also between agents. When it needs you, a card is orange.
 - **Who asks:** the hook lines carry the agent's id, and the Board sends the ids of the agents that ask (`turn.agents`). Only their cards turn orange. With no id, all working engineers of that session do.
 - **Fixes:** the transcript parser counts the `[FIX]` findings in a reviewer's report (`AgentRun.fixes`). Only the number leaves the transcript. Without it, the arrow says `fixes needed`, with no number.
-- **Signs:** an empty circle only means "not started yet". A circle with a line is skipped. A half circle is done for now, and it says what it waits for. A question mark is a result that the app can't read. The app never shows a card as done without proof.
+- **Signs:** a card that works has the turning ring of the sidebar (`StatusSign`). An empty circle only means "not started yet". A circle with a line is skipped. A half circle is done for now, and it says what it waits for. A question mark is a result that the app can't read. The app never shows a card as done without proof.
 - **The side panel** (`FlowSplit.tsx`, `use-side-panel.ts`): one thing at a time, beside the flow, and under it in a narrow column. `pressOf` in `card-view.ts` decides what a press opens: a terminal, a log, or the list of a stack. `agents/AgentLog.tsx` shows the same tool log as the engineer view (`engineer/ToolLog.tsx`), so no prompt or output shows. The browser version has logs and lists, but no terminal.
 - **A terminal** gets one resize per opening, after the 200 ms move or when it takes the place of a log. The side panel's terminal and the Terminal tab never show together.
 - **What Claude wants:** the hook reader gives the open question a kind: a permission, a question, or a plan. The card and the Next step card take their words from one function (`askWords`). With an unknown kind, the words are "waits for your answer".
@@ -48,3 +48,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-28 · real-runs · changed: the stack steps down and to the right, like the urgent banner (PR #323).
 - 2026-12-28 · real-runs · changed: the flow takes 40% of the width beside the side panel, and the cards show Claude's logo (PR #325).
 - 2026-12-28 · real-runs · changed: a finished run turns the border green, and the Archive shows the saved cards, read-only. · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
+- 2026-12-29 · task flow-words · changed: a working card has the turning ring of the sidebar, in place of the blue dot.

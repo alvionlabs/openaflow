@@ -16,7 +16,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run, or that got one while its terminal showed here | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
-| Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
+| Status sign | A status as a shape: a run's in the sidebar, and the turning ring on a card that works | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Archive | The page of the runs that ended, of all repos | hash `#archive`, one run at `#archive/<id>` |
 | Archive link | The way to the Archive, at the bottom of the sidebar | `ArchiveLink` |
@@ -143,7 +143,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 | State | Sign | Meaning |
 |---|---|---|
 | Waiting | Empty circle | Nothing of it has begun. It means only that |
-| Running | Blue dot | Claude works on it, or prepares it |
+| Running | Turning blue ring, the one of the sidebar (`StatusSign`), as large as the other signs. With reduced motion it stands still | Claude works on it, or prepares it |
 | On hold (`held`) | Blue half circle (`Contrast`) | Its work is done for now, and it waits for something. The card says for what, and keeps the plain border |
 | Needs you | Alert | It needs you |
 | Blocked | Circle with a slash (`Ban`) | It is blocked |
