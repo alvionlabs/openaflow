@@ -514,6 +514,16 @@ describe('remove-repo route: leftover port claims', () => {
       await gitRepo(claimPath)
       await link(join(await worktree(join(root, 'elsewhere')), 'pod-docs'), join(root, 'away'))
     }],
+    ...[['pod-docs', 'plans'], ['.openaflow', 'workflows']].map(([over, name]): [string, string, () => Promise<unknown>] => [
+      `an archived plan, and a worktree whose ${over}/${name} leads nowhere`,
+      'old',
+      async () => {
+        await gitRepo(claimPath)
+        const dir = join(await worktree(join(root, 'elsewhere')), over!)
+        await mkdir(dir)
+        await link(join(dir, name!), join(root, 'away'))
+      },
+    ]),
     ['a live plan in a worktree that is elsewhere', 'old', async () => {
       await gitRepo(claimPath)
       await livePlan(await worktree(join(root, 'elsewhere')), '.openaflow/workflows/a/state')
