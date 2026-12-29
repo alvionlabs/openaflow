@@ -127,12 +127,13 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/design-drafts/agent-cards-choices.html), part **The design**.
 
 - **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. No captions, and no sprint or wave.
-- **The path of a plan:** Researcher, Plan, Engineer, Reviewer, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
+- **The path of a plan:** Researcher, Plan, Engineer, Final review, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
 - **Side by side:** each engineer that isn't finished has its own card, one above the other. Its detail is the title of its work.
 - **Stack:** two or more finished cards of a slot become one, above the others. It has their number. The edges of one more card, or of two from three on, show behind it, each 6 px down and to the right, as on the urgent banner. The top card gives up that room, so the stack is as wide as a card. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
 - **Shared background:** the raised fill, 12 px around the boxes of a slot, only with two boxes or more. A stack counts as one box. It is never a button.
 - **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
-- **Back arrow:** under the cards, from the reviewer to the engineers, with its words below. At rest it is faint. While work goes back it is blue (`--running`), and it says how many fixes and which round.
+- **The review of a plan** says `the whole plan`, then `waits for the fixes`, `checks the fixes`, and `passed`. When it still finds a problem and pod hands over, it is orange: `1 problem left`. Merge then waits. The reviewer of a one-off run shows its time in the first review.
+- **Back arrow:** under the cards, from the review to the engineers, with its words below. There is one arrow, however often work goes back. At rest it is faint: `fixes, if needed`, or `2 fixes made`. While work goes back it is blue (`--running`): `2 fixes needed`. It counts from the second time on: `1 fix needed · 2nd time`. When the review found nothing, the arrow is gone. The flow never says "round".
 - **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the side panel, and the open tab stay.
 - Cards, slots, stacks, and arrows are general: only pod's translator (`run-cards.ts`) knows pod's words. `general-steps.test.ts` checks this.
 

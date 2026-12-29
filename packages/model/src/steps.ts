@@ -49,6 +49,8 @@ export type FlowCard = {
   endedAt?: number
   /** `you` because a PR waits on the user's merge. */
   waitsOnPr?: true
+  /** `you` for what `detail` says, so the words of a stopped session don't take its place. */
+  ownReason?: true
   /** The marker of the session that needs the user. Only `settleCards` sets it. */
   terminal?: string
 }
@@ -149,7 +151,7 @@ function cardChange(flow: CardFlow, state: StepsState, session: WaitingSession |
   }
   if (!cards.some(stopsAt)) return onCurrent((c) => (state === 'blocked' ? cardAs(c, 'blocked', HELD) : cardAs(c, 'you', session?.says ?? NEEDS_YOU, session?.marker)))
   // The card that the stop left waiting for the user, and not one whose PR waits.
-  return onCurrent((c) => (session && c.state === 'you' && !c.waitsOnPr ? cardAs(c, 'you', session.says, session.marker) : c))
+  return onCurrent((c) => (session && c.state === 'you' && !c.waitsOnPr ? cardAs(c, 'you', c.ownReason ? c.detail : session.says, session.marker) : c))
 }
 
 /** The current card, where one whose PR waits counts as done: whatever else the run needs has another card. */

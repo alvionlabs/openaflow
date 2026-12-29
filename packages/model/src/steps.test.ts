@@ -100,6 +100,13 @@ describe('the cards agree with the state of the run', () => {
     expect(settleCards(flow(), 'running')).toEqual(flow())
   })
 
+  it('stopped: a card keeps its own reason, and gets the terminal of the session', () => {
+    const left = flow([card('a', 'done')], [card('b', 'you', { detail: '1 problem left', ownReason: true })])
+    expect(settleCards(left, 'needs-you', stopped).slots[1]!.cards[0]).toMatchObject({ state: 'you', detail: '1 problem left', terminal: 'm2' })
+    // A question is newer.
+    expect(settleCards(left, 'needs-you', asks).slots[1]!.cards[0]).toMatchObject({ state: 'you', detail: 'has a question' })
+  })
+
   it('stopped or blocked: a card says so, unless one does already', () => {
     const held = flow([card('a', 'done')], [card('b', 'held')])
     expect(settleCards(held, 'needs-you', stopped).slots[1]!.cards[0]).toMatchObject({ state: 'you', detail: 'was interrupted', terminal: 'm2' })

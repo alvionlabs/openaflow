@@ -1,6 +1,6 @@
 // The translator from pod's files, agents, and PRs to the general agent cards of a run (steps.ts). `runCards` gives them for
 // any run: a plan, a one-off run, or one with no plan yet. Only this file turns pod's words into cards.
-// A slot is one place on the path: Researcher, Plan, Engineer, Reviewer, Merge, and Merge to main with a staging branch.
+// A slot is one place on the path: Researcher, Plan, Engineer, the review, Merge, and Merge to main with a staging branch.
 // What a review, a PR, the go, and the research say comes from the readings in pipeline.ts, fix-runs.ts, and flow-steps.ts.
 // Rule: a card is `done` only on data that proves it. Pure. The design is `Agent cards` in the plan real-runs.
 
@@ -26,6 +26,7 @@ import {
   namesSlice,
   NOT_OPEN,
   plannersOf,
+  reviewStillFails,
   roleOf,
   sliceAsks,
   spend,
@@ -38,15 +39,16 @@ import {
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
-import { settleCards, type CardFlow, type CardLog, type CardState, type FlowCard, type FlowSlot, type Who } from './steps.ts'
+import { sentBack, settleCards, type CardFlow, type CardLog, type CardState, type FlowBack, type FlowCard, type FlowSlot, type SentBack, type Who } from './steps.ts'
 
 const CLAUDE: Who = { icon: 'claude', name: 'Claude' }
 const WITH_YOU: Who = { icon: 'claude', name: 'Claude, with you' }
 const YOU: Who = { icon: 'person', name: 'you' }
 
 const NOT_STARTED = 'not started'
-const SENDS_BACK = 'sends work back, 2 rounds at most'
-/** pod reviews at most this many times, so nothing goes back after the last one. */
+const WAITS_FOR_FIXES = 'waits for the fixes'
+const CHECKS_FIXES = 'checks the fixes'
+/** By itself, pod reviews at most this many times, so after the last one only the user sends work back. */
 const MAX_ROUNDS = 2
 
 /** One turn of an agent. A continued agent has several. */
@@ -55,6 +57,8 @@ type Work = Pick<FixAgent, 'a' | 'state' | 'turn'>
 type Ctx = { repo: BoardRepo; now: number; state: PlanState; all: readonly Work[] }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+/** `1 problem`, or `problems` when the app has no number. */
+const problems = (n: number) => (n === 0 ? 'problems' : plural(n, 'problem', 'problems'))
 const startOf = (x: Work) => x.a.startedAt ?? 0
 const waits = (key: string, label: string, who: Who, detail = NOT_STARTED): FlowCard => ({ key, label, who, state: 'wait', detail })
 
@@ -107,8 +111,9 @@ const researcherCards = (ctx: Ctx, works: readonly Work[]): FlowCard[] =>
 
 // ---- A review, and the work that it sends back ----
 
-/** How many problems this turn of a reviewer found. Missing or 0: no number that the app can say. */
-const fixesOf = (x: Work | undefined): number => (x?.turn === undefined ? x?.a.fixes : x.a.turns?.[x.turn]?.fixes) ?? 0
+/** How many problems this turn of a reviewer found. 0 only when it passed. Missing: no number that the app can say. */
+const foundBy = (x: Work | undefined): number | undefined => (x?.turn === undefined ? x?.a.fixes : x.a.turns?.[x.turn]?.fixes)
+const fixesOf = (x: Work | undefined): number => foundBy(x) ?? 0
 
 /** The round of each review: the reviewer's own field, else one more than the last review that ended or got a fix. */
 function roundsOf(reviews: readonly Work[], fixes: readonly Work[]): number[] {
@@ -122,7 +127,13 @@ function roundsOf(reviews: readonly Work[], fixes: readonly Work[]): number[] {
   return rounds
 }
 
+/** The card of the review. `starts`: its words before it runs, and during the first review. A one-off run shows the time. */
+type ReviewCard = { label: string; starts?: string }
+const FINAL_REVIEW = { label: 'Final review', starts: 'the whole plan' } satisfies ReviewCard
+const REVIEWER: ReviewCard = { label: 'Reviewer' }
+
 type ReviewOf = {
+  names: ReviewCard
   reviews: readonly Work[]
   /** The engineers' turns that fix what a review found. */
   fixes: readonly Work[]
@@ -132,40 +143,42 @@ type ReviewOf = {
   isHandedOver: boolean
   /** pod's own note says that the review passed. */
   isPassed: boolean
+  /** The user has the PR, and the last review did not pass. */
+  isFailing: boolean
 }
 
-/** The reviewer's one card, a card for the fix of each round, and the words of the arrow while work goes back. */
-function reviewCards(ctx: Ctx, { reviews, fixes, reading, isHandedOver, isPassed }: ReviewOf): { review: FlowCard; fixCards: FlowCard[]; active?: string } {
-  const rounds = roundsOf(reviews, fixes)
+/** The review's one card, a card for the fix of each time that work went back, and the arrow back. */
+function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, isPassed, isFailing }: ReviewOf): { review: FlowCard; fixCards: FlowCard[]; back?: FlowBack } {
   /** The review that asked for a fix: the last one that began before it. */
   const askedBy = (f: Work) => reviews.findLastIndex((r) => startOf(r) < startOf(f))
-  const fixRounds = [...new Set(fixes.map((f) => rounds[askedBy(f)] ?? 1))]
-  const fixCards = fixRounds.map((round) => {
-    const works = fixes.filter((f) => (rounds[askedBy(f)] ?? 1) === round)
-    const found = fixesOf(reviews[askedBy(works.at(-1)!)])
-    return agentCard(ctx, `fix:${round}`, 'Engineer', stateOf(ctx, works.at(-1)!), found > 0 ? `fixes ${plural(found, 'problem', 'problems')}` : 'fixes the problems', works)
-  })
+  /** Each time that work went back: the review that asked, and the turns that fix what it found. */
+  const sent = [...new Set(fixes.map(askedBy))].map((asked) => ({ found: fixesOf(reviews[asked]), works: fixes.filter((f) => askedBy(f) === asked) }))
+  const fixCards = sent.map(({ found, works }, i) =>
+    agentCard(ctx, `fix:${i + 1}`, 'Engineer', stateOf(ctx, works.at(-1)!), found > 0 ? `fixes ${problems(found)}` : 'fixes the problems', works))
 
   const last = reviews.at(-1)
-  const round = rounds.at(-1) ?? 1
-  const card = (state: CardState, detail: string) => agentCard(ctx, 'reviewer', 'Reviewer', state, detail, reviews)
-  if (last?.state === 'running') return { review: card('live', [`round ${round}`, timeOf([last], ctx.now)?.replace(' so far', '')].filter(Boolean).join(' · ')), fixCards }
-
   const found = fixesOf(last)
   const fix = fixes.findLast((f) => last === undefined || startOf(f) > startOf(last))
-  // A fix at work always holds the review. Else only until pod hands the PR over.
-  if (fix ? fix.state === 'running' || (fix.state !== 'ended' && !isHandedOver) : last?.state === 'ended' && found > 0 && round < MAX_ROUNDS && !isHandedOver) {
-    const needed = found > 0 ? plural(found, 'fix needed', 'fixes needed') : 'fixes needed'
-    return { review: card('held', 'waits for the fixes'), fixCards, active: `${needed} · round ${round} of ${Math.max(round, MAX_ROUNDS)}` }
+  const round = roundsOf(reviews, fixes).at(-1) ?? 1
+  const card = (state: CardState, detail: string, over: Partial<FlowCard> = {}): FlowCard => ({ ...agentCard(ctx, 'reviewer', names.label, state, detail, reviews), ...over })
+  const cardNow = (): FlowCard => {
+    if (last?.state === 'running') return card('live', sent.length > 0 ? CHECKS_FIXES : (names.starts ?? timeOf([last], ctx.now) ?? 'checks the change'))
+    // A fix at work always holds the review. Else only until pod hands the PR over.
+    if (fix ? fix.state === 'running' || (fix.state !== 'ended' && !isHandedOver) : last?.state === 'ended' && found > 0 && round < MAX_ROUNDS && !isHandedOver) return card('held', WAITS_FOR_FIXES)
+    if (fix && ((round < MAX_ROUNDS && !isHandedOver) || (isFailing && ctx.state === 'running'))) return card('held', `${CHECKS_FIXES} next`)
+    if (isFailing) return card(ctx.state === 'running' ? 'held' : 'you', fix ? 'fixes not checked' : `${problems(found)} left`, { ownReason: true })
+    if (reading.state === 'done' && last) return card('done', isPassed || foundBy(last) === 0 ? 'passed' : found > 0 ? `found ${problems(found)}` : 'finished')
+    return card(reading.state, reading.state === 'wait' ? (names.starts ?? reading.detail) : reading.detail)
   }
-  if (fix && round < MAX_ROUNDS && !isHandedOver) return { review: card('held', 'checks the fixes next'), fixCards }
-  if (reading.state === 'done' && last) return { review: card('done', isPassed ? `passed in round ${round}` : plural(round, 'round', 'rounds')), fixCards }
-  return { review: card(reading.state, reading.detail), fixCards }
-}
+  const review = cardNow()
 
-/** The arrow from the review back to the work. A review that will not run sends nothing back. */
-const backOf = (review: FlowCard, active?: string): Pick<CardFlow, 'back'> =>
-  review.state === 'skipped' ? {} : { back: { from: 'review', to: 'build', rest: SENDS_BACK, ...(active === undefined ? {} : { active }) } }
+  const arrow = (work: SentBack) => ({ review, fixCards, back: sentBack('review', 'build', work) })
+  if (review.detail === WAITS_FOR_FIXES) return arrow({ times: sent.length + (fix ? 0 : 1), is: 'needed', fixes: found })
+  const newest = sent.at(-1)
+  if (newest) return arrow({ times: sent.length, is: newest.works.at(-1)!.state === 'ended' ? 'made' : 'dropped', fixes: newest.found })
+  // Nothing went back, and nothing will.
+  return isHandedOver || review.state === 'done' || review.state === 'skipped' ? { review, fixCards } : arrow({ times: 0 })
+}
 
 /** The card of a PR that the user merges, from what the pipeline reads of it. */
 const mergeCard = ({ state, detail, waitsOnPr }: Pick<Step, 'state' | 'detail' | 'waitsOnPr'>, pr: number | undefined): FlowCard => ({
@@ -196,7 +209,8 @@ function planFlow(repo: BoardRepo, slug: string, now: number, state: PlanState):
   const { isHandedOver, isPassed } = handOver(repo, plan)
   const reading = fromPipeline('check', 'review')(ctx) ?? { state: 'wait', detail: NOT_STARTED }
   const fixes = [...worksIn('fix-pass'), ...continued].sort((x, y) => startOf(x) - startOf(y))
-  const { review, fixCards, active } = reviewCards(ctx, { reviews, fixes, reading, isHandedOver, isPassed })
+  const isFailing = reviewStillFails(repo, plan)
+  const { review, fixCards, back } = reviewCards(ctx, { names: FINAL_REVIEW, reviews, fixes, reading, isHandedOver, isPassed, isFailing })
   const isChecking = [...reviews, ...fixes].some((x) => x.state === 'running')
   const staging = readStaging(ctx)
   return {
@@ -205,10 +219,11 @@ function planFlow(repo: BoardRepo, slug: string, now: number, state: PlanState):
       { key: 'plan', cards: [planCard(ctx, isHandedOver)] },
       { key: 'build', cards: withNext(ctx, [...engineers, ...fixCards, ...waveMerges(ctx)], isHandedOver) },
       { key: 'review', cards: [review] },
-      { key: 'merge', cards: [finalMerge(ctx, isChecking)] },
+      // The problem that is left comes first, so the PR isn't the next thing yet, though it is open.
+      { key: 'merge', cards: [isFailing ? waits('merge', 'Merge', YOU) : finalMerge(ctx, isChecking)] },
       ...(staging ? [{ key: 'main', cards: [{ key: 'main', label: 'Merge to main', who: YOU, ...staging }] }] : []),
     ],
-    ...backOf(review, active),
+    ...(back ? { back } : {}),
   }
 }
 
@@ -332,14 +347,18 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
   const reading = read((reviews.at(-1)?.round ?? 1) === 1 ? 'round-1' : 'round-2')
   const isMerged = pr?.state === 'merged'
   const turn = runTurn(repo, name, now)?.state
-  const { review, fixCards, active } = reviewCards(ctx, {
+  const newestReview = reviews.at(-1)
+  // A session that is still at work can send the PR back.
+  const isHandedOver = isMerged || (merge.state === 'you' && turn !== 'working' && turn !== 'asks')
+  const { review, fixCards, back } = reviewCards(ctx, {
+    names: REVIEWER,
     reviews,
     fixes: agents.filter((x) => x.role === 'fix pass'),
     // It merged, so a review that nobody can find is not one that didn't start.
     reading: isMerged && reading.state === 'wait' ? { state: 'unknown', detail: 'not recorded' } : reading,
-    // A session that is still at work can send the PR back.
-    isHandedOver: isMerged || (merge.state === 'you' && turn !== 'working' && turn !== 'asks'),
+    isHandedOver,
     isPassed: false,
+    isFailing: isHandedOver && !isMerged && newestReview?.state === 'ended' && fixesOf(newestReview) > 0,
   })
   return {
     slots: [
@@ -348,7 +367,7 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
       { key: 'review', cards: [review] },
       { key: 'merge', cards: [merge] },
     ],
-    ...backOf(review, active),
+    ...(back ? { back } : {}),
   }
 }
 
@@ -370,16 +389,15 @@ function planlessFlow(repo: BoardRepo, run: RunSummary, now: number, state: Plan
   const research: FlowSlot = { key: 'research', cards: researcherCards({ repo, now, state, all: works }, works) }
   const first = repo.hosted?.find((s) => s.marker === savedRun(repo, run)?.sessions[0]) ?? sessions[0]
   if (first?.skill !== 'plan' && first?.skill !== 'ship') return settleCards({ slots: [research] }, state, session)
-  const review = waits('reviewer', 'Reviewer', CLAUDE)
   const slots: FlowSlot[] = [
     research,
     { key: 'plan', cards: [waits('plan', 'Plan', WITH_YOU)] },
     { key: 'build', cards: [waits('next', 'Engineer', CLAUDE)] },
-    { key: 'review', cards: [review] },
+    { key: 'review', cards: [waits('reviewer', FINAL_REVIEW.label, CLAUDE, FINAL_REVIEW.starts)] },
     { key: 'merge', cards: [waits('merge', 'Merge', YOU)] },
     ...(repo.model.staging === undefined ? [] : [{ key: 'main', cards: [waits('main', 'Merge to main', YOU)] }]),
   ]
-  return settleCards({ slots, ...backOf(review) }, state, session)
+  return settleCards({ slots, back: sentBack('review', 'build', { times: 0 }) }, state, session)
 }
 
 /**

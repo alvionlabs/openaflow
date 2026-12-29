@@ -164,20 +164,20 @@ describe('merge warnings', () => {
     expect(merged).toMatchObject({ key: `entry:${DOOR}`, entry: { done: 'PR #78 merged' } })
   })
 
-  it('the final review still fails: a warning and a secondary Merge on the card, and a blocked reviewer in the flow', () => {
+  it('the final review still fails: a warning and a secondary Merge on the card, and an orange review in the flow', () => {
     const review = (repo: BoardRepo) => flowCards(repo, runOf(repo, PLAN)).find((c) => c.key === 'reviewer')
     const at = (words: string, state: PrStatus['state'] = 'open') => chess([manual, onlyQueue(complete(words))], { prs: [gh(80, state)] })
     for (const words of ['still failing', '**still failing**']) {
       expect(card(at(words))).toMatchObject({ key: 'pr:80', warnings: ['The final review still fails.'], mergeSecondary: true })
-      expect(review(at(words))).toMatchObject({ state: 'blocked', detail: 'still failing' })
+      expect(review(at(words))).toMatchObject({ state: 'you', detail: 'problems left' })
     }
     const pass = at('pass')
     expect(card(pass)).toMatchObject({ key: 'pr:80' })
     expect(card(pass)).not.toHaveProperty('warnings')
     expect(card(pass)).not.toHaveProperty('mergeSecondary')
-    expect(review(pass)?.state).not.toBe('blocked')
-    // Merged anyway: you took it, so nothing reads blocked.
-    expect(review(at('still failing', 'merged'))?.state).not.toBe('blocked')
+    expect(review(pass)?.state).not.toBe('you')
+    // Merged anyway: you took it, so nothing is left for you.
+    expect(review(at('still failing', 'merged'))?.state).not.toBe('you')
   })
 })
 

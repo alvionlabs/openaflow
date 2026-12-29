@@ -1221,3 +1221,14 @@ Context: a working card had a blue dot that got brighter and dimmer. The sidebar
 Decision: a card that works has the sidebar's ring, as large as the other signs of the cards (16 px). With reduced motion it stands still. Every flow gets it, not only pod's.
 Options not chosen: a larger ring (then all signs must grow); a glow (too fancy); a light that runs around the border (too restless for long work).
 Consequences: the status word in the corner of the flow box keeps its dot.
+
+## 2026-12-28 — The final review, and an arrow back that counts from the second time (human, with agent defaults)
+Context: beside 23 engineers, the arrow said "sends work back, 2 rounds at most". The human then expected a reviewer for each engineer. The drawing is [final-review-words.html](design-drafts/final-review-words.html), pictures 1 to 7. Built on 2026-12-29.
+Decision:
+- **Name:** in a plan, the card is **Final review**. It says "the whole plan", "waits for the fixes", "checks the fixes", "passed", or "1 problem left" in orange. In a one-off run it stays **Reviewer**.
+- **Arrow:** "fixes, if needed", then "2 fixes needed" in blue, then "2 fixes made". It counts only from the second time on: "1 fix needed · 2nd time". When the review found nothing, the arrow is gone at the end.
+- **No "round"** in the flow.
+- **Any flow** can use the arrow and its count. Only pod's translator knows pod's words.
+- **Agent defaults:** with no number, the words are "problems left" and "fixes needed". A fix that never handed back stays "needed". A fix that no review checked says "fixes not checked", in orange, once pod hands over. In a one-off run with a problem left, Merge is orange too, because its PR can be merged. "In orange" means the sign and the border: status colors never color text.
+Options not chosen: a limit that shows from the start (it caused the wrong picture above); a new card or a new arrow for each time (the flow grows).
+Consequences: this replaces "the reason and the round" in the decision of 2026-12-27. **Try again** and **Skip and merge** come with issue #292.
