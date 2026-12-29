@@ -6,6 +6,7 @@ import { readdir, readFile, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { buildRepoModel, oneOffKind, type Claim, type RepoModel } from '@openaflow/model'
 import { createBranchReader, readRemoteBranches } from '../repos/local-branches.ts'
+import { isPlanNameInUse } from '../repos/plan-name-use.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
 import { ignoresCase as probeIgnoresCase, sameRepoPath } from '../repos/repo-paths.ts'
 import { projectDirName } from '../sessions/session-paths.ts'
@@ -27,12 +28,6 @@ export type LeftoverClaims = {
   read(repoPath: string): Promise<{ leftover: ClaimFile[]; kept: Claim[] }>
   /** Deletes the file, but only while it is as it was judged. `false`: it stayed. */
   remove(claim: ClaimFile): Promise<boolean>
-}
-
-/** A plan doc beside the archived one has the name too. The model keeps one plan for each name, and that can be the old one. */
-function isNameUsedAgain(model: RepoModel, slug: string): boolean {
-  const docs = (model.stateFiles ?? []).filter((f) => f.endsWith(`/plans/${slug}.md`) || f.endsWith(`/plans/archive/${slug}.md`))
-  return docs.length > 1 && docs.some((f) => f.endsWith(`/plans/${slug}.md`))
 }
 
 const isGone = (err: unknown) => (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
@@ -65,12 +60,16 @@ export function createLeftoverClaims(d: LeftoverDeps): LeftoverClaims {
     }
   }
 
-  /** Nothing of the run is there: its branch is gone, and a plan is archived too. pod archives a plan before its last PR merges, and can have its branch on the remote only. */
+  /**
+   * Nothing of the run is there: its branch is gone, here and on the remote, no plan at work can have the name, and a plan is
+   * archived. pod archives a plan before its last PR merges, and can have its branch on the remote only.
+   */
   async function isOver(repoPath: string, model: RepoModel, name: string): Promise<boolean> {
     const plan = model.plans.find((p) => p.slug === name)
-    if (plan ? plan.status !== 'archived' || isNameUsedAgain(model, name) : oneOffKind(name) === undefined) return false
+    if (plan ? plan.status !== 'archived' : oneOffKind(name) === undefined) return false
     if ((await localBranches(repoPath, [name]))?.length !== 0) return false
-    return !plan || (await readRemoteBranches(repoPath, [name]))?.length === 0
+    if ((await readRemoteBranches(repoPath, [name]))?.length !== 0) return false
+    return !(await isPlanNameInUse(repoPath, name))
   }
 
   async function leftoverOf({ path: repoPath, caseless }: Place, model: RepoModel, claims: readonly Claim[]): Promise<ClaimFile[]> {

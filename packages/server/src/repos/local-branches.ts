@@ -72,3 +72,16 @@ export async function readRemoteBranches(repoPath: string, names: readonly strin
     return undefined
   }
 }
+
+/** The main folder of the repo and each worktree that git knows, also one that is gone. It rejects when that can't be read. */
+export async function checkoutsOf(repoPath: string): Promise<string[]> {
+  const home = await refsHome(repoPath)
+  const own = path.join(home, 'worktrees')
+  const names = await readdir(own).catch((err: unknown) => {
+    if (isMissing(err)) return []
+    throw err
+  })
+  // `gitdir` names the `.git` file of the worktree. Its path can be relative to the folder it is in.
+  const worktrees = await Promise.all(names.map(async (name) => path.dirname(path.resolve(own, name, (await readFile(path.join(own, name, 'gitdir'), 'utf8')).trim()))))
+  return [...(path.basename(home) === '.git' ? [path.dirname(home)] : []), ...worktrees]
+}

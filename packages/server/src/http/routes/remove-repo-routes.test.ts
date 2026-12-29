@@ -10,6 +10,7 @@ import { createBoardService } from '../../board/board-service.ts'
 import { createGhReader, type GhExec } from '../../github/gh.ts'
 import { createRemoveRepoRoutes, type RemoveRepoRouteDeps } from './remove-repo-routes.ts'
 import { removeRepo } from '../../repos/repos-config.ts'
+import { MAX_DOC_BYTES } from '../../repos/repo-files.ts'
 import { projectDirName } from '../../sessions/session-paths.ts'
 import { createSessionToken } from '../session-token.ts'
 
@@ -303,6 +304,31 @@ describe('remove-repo route: leftover port claims', () => {
       await writeFile(join(path, '.git', 'refs', ref), `${'a'.repeat(40)}\n`)
     }
   }
+  /** The plan `old` as a pod run at work writes it. `state`: the folder of its docs. */
+  const livePlan = async (path: string, state = 'pod-docs') => {
+    await mkdir(join(path, state, 'plans'), { recursive: true })
+    await writeFile(join(path, state, 'plans', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old'))
+  }
+  /** A workflow of the repo with the archived plan `old`. `version`: of its docs. Answers the folder of its docs. */
+  const workflow = async (name: string, version: number | 'folder' | 'large' | undefined) => {
+    const state = `.openaflow/workflows/${name}/state`
+    const readme = join(claimPath, state, 'README.md')
+    await mkdir(join(claimPath, state, 'plans', 'archive'), { recursive: true })
+    await writeFile(join(claimPath, state, 'plans', 'archive', 'old.md'), PLAN.replace('Status: active', 'Status: archived'))
+    if (version === 'folder') await mkdir(readme)
+    else if (version !== undefined) await writeFile(readme, `# pod docs\n\npod docs: ${version === 'large' ? 2 : version}\n${version === 'large' ? ' '.repeat(MAX_DOC_BYTES) : ''}`)
+    return state
+  }
+  /** Makes `path` a worktree of the repo, as git writes one. */
+  const worktree = async (path: string, repo = claimPath) => {
+    const own = join(repo, '.git', 'worktrees', 'w')
+    await mkdir(own, { recursive: true })
+    await mkdir(path, { recursive: true })
+    await writeFile(join(own, 'gitdir'), `${join(path, '.git')}\n`)
+    await writeFile(join(own, 'commondir'), '../..\n')
+    await writeFile(join(path, '.git'), `gitdir: ${own}\n`)
+    return path
+  }
   const agent = async (path: string, age: number) => {
     const dir = join(root, 'claude', 'projects', projectDirName(path), 's1', 'subagents')
     await mkdir(dir, { recursive: true })
@@ -314,6 +340,9 @@ describe('remove-repo route: leftover port claims', () => {
   test('a repo that only old claims list is removed with them, and every other claim stays', async () => {
     await gitRepo(claimPath, 'heads/main')
     await agent(claimPath, 121 * MIN)
+    // Nothing here has the name of a run: a workflow that can be read, the docs from before it, and a worktree.
+    await workflow('a', 2)
+    await worktree(join(claimPath, '.claude', 'worktrees', 'other'))
     await claim(3100, `${claimPath}/ old\n`)
     await claim(3200, `${claimPath} task-done`)
     const others = {
@@ -366,17 +395,61 @@ describe('remove-repo route: leftover port claims', () => {
     }],
     ['a plan that has the name of an archived one', 'old', async () => {
       await gitRepo(claimPath)
-      await writeFile(join(claimPath, 'pod-docs', 'plans', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old'))
+      await livePlan(claimPath)
     }],
     ['a plan that has the name of an archived one in another workflow', 'old', async () => {
       await gitRepo(claimPath)
-      for (const [name, folder] of [['a', 'plans/archive'], ['b', 'plans']] as const) {
-        const state = join(claimPath, '.openaflow', 'workflows', name, 'state')
-        await mkdir(join(state, folder), { recursive: true })
-        await writeFile(join(state, 'README.md'), '# pod docs\n\npod docs: 2\n')
-        await writeFile(join(state, folder, 'old.md'), PLAN.replace('Status: active', name === 'a' ? 'Status: archived' : 'Status: active'))
-      }
+      await workflow('a', 2)
+      await livePlan(claimPath, await workflow('b', 2))
     }],
+    ['a live plan in a workflow whose docs have another version', 'old', async () => {
+      await gitRepo(claimPath)
+      await workflow('a', 2)
+      await livePlan(claimPath, await workflow('b', 1))
+    }],
+    ['a live plan in the pod-docs of a repo that is set up', 'old', async () => {
+      await gitRepo(claimPath)
+      await workflow('a', 2)
+      await livePlan(claimPath)
+    }],
+    ['a live plan in a workflow with a name that the app does not take', 'old', async () => {
+      await gitRepo(claimPath)
+      await workflow('a', 2)
+      await livePlan(claimPath, await workflow('My_flow', 2))
+    }],
+    ...([['has another version', 3], ['has no README', undefined], ['has a README that can not be read', 'folder'], ['has a README that is too large', 'large']] as const).map(
+      ([what, version]): [string, string, () => Promise<unknown>] => [`a repo with a workflow that ${what}, and so with plans that nobody can see`, 'old', async () => {
+        await gitRepo(claimPath)
+        await workflow('a', 2)
+        await workflow('b', version)
+      }],
+    ),
+    ['a repo that is set up, and whose pod-docs have another version', 'old', async () => {
+      await gitRepo(claimPath)
+      await workflow('a', 2)
+      await writeFile(join(claimPath, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 3\n')
+    }],
+    ['a live plan in a worktree of the repo', 'old', async () => {
+      await gitRepo(claimPath)
+      await livePlan(await worktree(join(claimPath, '.claude', 'worktrees', 'old-w1')))
+    }],
+    ['a live plan in a worktree that is elsewhere', 'old', async () => {
+      await gitRepo(claimPath)
+      await livePlan(await worktree(join(root, 'elsewhere')), '.openaflow/workflows/a/state')
+    }],
+    ['a repo with a worktree whose folder went away', 'old', async () => {
+      await gitRepo(claimPath)
+      await rm(await worktree(join(root, 'elsewhere')), { recursive: true })
+    }],
+    ['a live plan in the main folder, when the claim names a worktree', 'old', async () => {
+      const main = join(root, 'main')
+      await gitRepo(main)
+      await livePlan(main)
+      await gitRepo(claimPath)
+      await rm(join(claimPath, '.git'), { recursive: true })
+      await worktree(claimPath, main)
+    }],
+    ['a task whose branch is on the remote only', 'task-x', () => gitRepo(claimPath, 'remotes/origin/task-x')],
     ['a task with its branch', 'task-x', () => gitRepo(claimPath, 'heads/task-x')],
     ['a repo whose branches can not be read', 'task-x', () => makeRepo(claimPath)],
     ['an agent of the repo that worked 2 hours ago', 'task-x', async () => {
