@@ -6,7 +6,7 @@ import { readdir, readFile, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { buildRepoModel, oneOffKind, type Claim, type RepoModel } from '@openaflow/model'
 import { createBranchReader, readRemoteBranches } from '../repos/local-branches.ts'
-import { isPlanNameInUse } from '../repos/plan-name-use.ts'
+import { docsOf, isPlanNameInUse, type RepoDocs } from '../repos/plan-name-use.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
 import { ignoresCase as probeIgnoresCase, sameRepoPath } from '../repos/repo-paths.ts'
 import { projectDirName } from '../sessions/session-paths.ts'
@@ -22,7 +22,7 @@ export type ClaimFile = Claim & { text: string; mtimeMs: number }
 type Place = { path: string; caseless: boolean }
 
 export type LeftoverClaims = {
-  /** Marks the claims of the repo that are leftovers. `claims`: those of the repo, as `readClaims` gives them. */
+  /** Marks the claims of the repo that are leftovers, or each one when the docs can't be read. `claims`: those of the repo, as `readClaims` gives them. */
   mark(repo: Place, model: RepoModel, claims: readonly Claim[]): Promise<Claim[]>
   /** The repo's claims, all read anew. */
   read(repoPath: string): Promise<{ leftover: ClaimFile[]; kept: Claim[] }>
@@ -62,18 +62,19 @@ export function createLeftoverClaims(d: LeftoverDeps): LeftoverClaims {
 
   /**
    * Nothing of the run is there: its branch is gone, here and on the remote, no plan at work can have the name, and a plan is
-   * archived. pod archives a plan before its last PR merges, and can have its branch on the remote only.
+   * archived. With no pod docs in any checkout there is no plan, so any name can be over. pod archives a plan before its last PR merges, and can have its branch on the remote only.
    */
-  async function isOver(repoPath: string, model: RepoModel, name: string): Promise<boolean> {
+  async function isOver(repoPath: string, model: RepoModel, docs: RepoDocs, name: string): Promise<boolean> {
     const plan = model.plans.find((p) => p.slug === name)
-    if (plan ? plan.status !== 'archived' : oneOffKind(name) === undefined) return false
+    if (plan ? plan.status !== 'archived' : oneOffKind(name) === undefined && docs !== 'none') return false
     if ((await localBranches(repoPath, [name]))?.length !== 0) return false
     if ((await readRemoteBranches(repoPath, [name]))?.length !== 0) return false
     return !(await isPlanNameInUse(repoPath, name))
   }
 
-  async function leftoverOf({ path: repoPath, caseless }: Place, model: RepoModel, claims: readonly Claim[]): Promise<ClaimFile[]> {
-    if (!model.docs.supported) return []
+  async function leftoverOf({ path: repoPath, caseless }: Place, model: RepoModel, docs: RepoDocs, claims: readonly Claim[]): Promise<ClaimFile[]> {
+    // The model skips docs that lead out of the repo, for one: then nobody knows its plans.
+    if (docs === 'unread' || model.docs.supported !== (docs === 'read')) return []
     const quietSince = d.now() - QUIET_MS
     const over: ClaimFile[] = []
     for (const claim of claims) {
@@ -81,21 +82,24 @@ export function createLeftoverClaims(d: LeftoverDeps): LeftoverClaims {
       const now = file && parseClaim(String(claim.portBase), file.text)
       // The file can be another run's by now, also one of another repo.
       if (!file || !now || file.mtimeMs >= quietSince || now.plan !== claim.plan || !sameRepoPath(now.repoPath, repoPath, d.platform, caseless)) continue
-      if (await isOver(repoPath, model, claim.plan)) over.push({ ...claim, ...file })
+      if (await isOver(repoPath, model, docs, claim.plan)) over.push({ ...claim, ...file })
     }
     return over.length > 0 && !(await workedSince(repoPath, quietSince)) ? over : []
   }
 
   return {
     async mark(repo, model, claims) {
-      const over = new Set((await leftoverOf(repo, model, claims).catch(() => [])).map((c) => c.portBase))
+      if (claims.length === 0) return []
+      const docs = await docsOf(repo.path)
+      if (docs === 'unread') return claims.map((c) => ({ ...c, unread: true as const }))
+      const over = new Set((await leftoverOf(repo, model, docs, claims).catch(() => [])).map((c) => c.portBase))
       return claims.map((c) => (over.has(c.portBase) ? { ...c, leftover: true as const } : c))
     },
     async read(repoPath) {
       const caseless = await (d.ignoresCase ?? probeIgnoresCase)(repoPath)
       const claims = (await readClaims(d.portsDir)).filter((c) => sameRepoPath(c.repoPath, repoPath, d.platform, caseless))
       const model = claims.length === 0 ? undefined : await readRepoFiles(repoPath).then(buildRepoModel, () => undefined)
-      const leftover = model ? await leftoverOf({ path: repoPath, caseless }, model, claims) : []
+      const leftover = model ? await leftoverOf({ path: repoPath, caseless }, model, await docsOf(repoPath), claims) : []
       return { leftover, kept: claims.filter((c) => !leftover.some((l) => l.portBase === c.portBase)) }
     },
     async remove(claim) {

@@ -14,10 +14,11 @@ export type ClaimRow = { portBase: number; name: string }
 
 /**
  * The repo to remove. `isRegistered`: the config has it, and not only port claims. `goes`: the claims of runs that are over,
- * which go with it. `stays`: those that a run may still hold. One keeps the repo on the board. `runs`: how many
+ * which go with it. `stays`: those that a run may still hold. One keeps the repo on the board. `unread`: the app can't read the
+ * repo's docs, so it can't tell which runs are over. `runs`: how many
  * sidebar runs are its own. `returnTo`: the id of the ⋯ button that gets focus back when the dialog closes.
  */
-export type RemoveTarget = { repoId: string; name: string; path: string; isRegistered: boolean; goes: ClaimRow[]; stays: ClaimRow[]; runs: number; returnTo: string }
+export type RemoveTarget = { repoId: string; name: string; path: string; isRegistered: boolean; goes: ClaimRow[]; stays: ClaimRow[]; unread?: true; runs: number; returnTo: string }
 
 /** What the shared confirm dialog shows: all of `ConfirmDialog`'s props but its two handlers. */
 export type ConfirmDialogView = Omit<ConfirmDialogProps, 'onConfirm' | 'onCancel'>
@@ -122,7 +123,7 @@ export function removeTarget(
   const runs = ctx.runs.filter((r) => isRunOf(r, repo.id, repo.name)).length
   const rows = (claims: Claim[]) => claims.map((c) => ({ portBase: c.portBase, name: claimName(repo, c, ctx.runs) }))
   const [goes, stays] = [rows(repo.claims.filter((c) => c.leftover)), rows(repo.claims.filter((c) => !c.leftover))]
-  return { repoId: repo.id, name: repo.name, path: repo.path, isRegistered: repo.source !== 'claim', goes, stays, runs, returnTo: ctx.returnTo }
+  return { repoId: repo.id, name: repo.name, path: repo.path, isRegistered: repo.source !== 'claim', goes, stays, ...(repo.claims.some((c) => c.unread) ? { unread: true as const } : {}), runs, returnTo: ctx.returnTo }
 }
 
 /** The name of a claim's run: as the sidebar has it, else from its plan or its slug. */
@@ -140,11 +141,13 @@ const DETAIL_CLAIMS = 'The board stops watching this folder. No files in it chan
 const ONLY_CLAIMS = 'This repo is here only because of the port claims of its runs. No files in the folder change.'
 
 /** Why the repo stays. The app can't see a pod run in another terminal, so it says `may`. */
-function staysNote(stays: ClaimRow[]): string {
+function staysNote(stays: ClaimRow[], unread: boolean): string {
   const [first, ...more] = stays
+  const rows = stays.map((c) => `"${c.name}" (port ${c.portBase})`)
+  const names = [rows.slice(0, -1).join(', '), rows.at(-1)].filter(Boolean).join(' and ')
+  if (unread) return `The app can't read the pod docs of this repo, so it can't tell if ${names} ${stays.length === 1 ? 'is' : 'are'} over. This repo stays in the sidebar.`
   if (first && more.length === 0) return `"${first.name}" may still use port ${first.portBase}, so this repo stays in the sidebar until that run is over.`
-  const names = stays.map((c) => `"${c.name}" (port ${c.portBase})`)
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)} may still use their ports, so this repo stays in the sidebar until those runs are over.`
+  return `${names} may still use their ports, so this repo stays in the sidebar until those runs are over.`
 }
 
 /** The remove-repo route's words. Short and warm, with no period at the end (DESIGN.md, "Forms and errors"). */
@@ -176,7 +179,7 @@ export function warnUnknown(action: string, errors: ReadonlyMap<string, string>,
 /** The dialog's words and state; undefined while closed. The path tells apart two repos with one name. */
 export function confirmView(s: RemoveState): ConfirmDialogView | undefined {
   if (s.kind === 'idle') return undefined
-  const { name, path, isRegistered, goes, stays } = s.target
+  const { name, path, isRegistered, goes, stays, unread } = s.target
   const canRemove = isRegistered || goes.length > 0
   const v: ConfirmDialogView = {
     heading: canRemove ? `Remove ${name}?` : `${name} can't be removed yet`,
@@ -188,7 +191,7 @@ export function confirmView(s: RemoveState): ConfirmDialogView | undefined {
   }
   const notes = [
     ...(goes.length > 0 ? [`${goes.length === 1 ? 'The old port claim is' : 'The old port claims are'} deleted too.`] : []),
-    ...(stays.length > 0 ? [staysNote(stays)] : []),
+    ...(stays.length > 0 ? [staysNote(stays, unread === true)] : []),
   ]
   if (notes.length > 0) v.notes = notes
   if (s.kind === 'removing') v.status = 'Removing…'
