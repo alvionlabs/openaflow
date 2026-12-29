@@ -294,28 +294,34 @@ describe('remove-repo route: leftover port claims', () => {
     await utimes(join(ports(), String(port)), new Date(NOW - age), new Date(NOW - age))
   }
   const claimsNow = async () => Object.fromEntries(await Promise.all((await readdir(ports())).map(async (f) => [Number(f), await readFile(join(ports(), f), 'utf8')])))
+  /** The plan `old` in its place, as pod leaves an archived one. `state`: the folder of its docs. */
+  const planOld = async (path: string, status: string, state = 'pod-docs') => {
+    await mkdir(join(path, state, 'plans'), { recursive: true })
+    await writeFile(join(path, state, 'plans', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old').replace(' · Status: active', status))
+  }
+  const ARCHIVED = ' · Status: archived'
+  /** A plan that somebody moved to `plans/archive/`. */
+  const movedPlan = async (path: string, name: string, status = 'archived') => {
+    await mkdir(join(path, 'pod-docs', 'plans', 'archive'), { recursive: true })
+    await writeFile(join(path, 'pod-docs', 'plans', 'archive', `${name}.md`), PLAN.replace('Status: active', `Status: ${status}`))
+  }
   /** The repo has git, the archived plan `old`, and these refs under `refs/`. */
   const gitRepo = async (path: string, ...refs: string[]) => {
     await makeRepo(path)
     await mkdir(join(path, '.git', 'refs', 'heads'), { recursive: true })
-    await mkdir(join(path, 'pod-docs', 'plans', 'archive'), { recursive: true })
-    await writeFile(join(path, 'pod-docs', 'plans', 'archive', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old').replace('Status: active', 'Status: archived'))
+    await planOld(path, ARCHIVED)
     for (const ref of refs) {
       await mkdir(join(path, '.git', 'refs', ref, '..'), { recursive: true })
       await writeFile(join(path, '.git', 'refs', ref), `${'a'.repeat(40)}\n`)
     }
   }
   /** The plan `old` as a pod run at work writes it. `state`: the folder of its docs. */
-  const livePlan = async (path: string, state = 'pod-docs') => {
-    await mkdir(join(path, state, 'plans'), { recursive: true })
-    await writeFile(join(path, state, 'plans', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old'))
-  }
+  const livePlan = (path: string, state?: string) => planOld(path, ' · Status: active', state)
   /** A workflow of the repo with the archived plan `old`. `version`: of its docs. Answers the folder of its docs. */
   const workflow = async (name: string, version: number | 'folder' | 'large' | undefined) => {
     const state = `.openaflow/workflows/${name}/state`
     const readme = join(claimPath, state, 'README.md')
-    await mkdir(join(claimPath, state, 'plans', 'archive'), { recursive: true })
-    await writeFile(join(claimPath, state, 'plans', 'archive', 'old.md'), PLAN.replace('Status: active', 'Status: archived'))
+    await planOld(claimPath, ARCHIVED, state)
     if (version === 'folder') await mkdir(readme)
     else if (version !== undefined) await writeFile(readme, `# pod docs\n\npod docs: ${version === 'large' ? 2 : version}\n${version === 'large' ? ' '.repeat(MAX_DOC_BYTES) : ''}`)
     return state
@@ -341,10 +347,11 @@ describe('remove-repo route: leftover port claims', () => {
   test('a repo that only old claims list is removed with them, and every other claim stays', async () => {
     await gitRepo(claimPath, 'heads/main')
     await agent(claimPath, 121 * MIN)
-    // Nothing here has the name of a run: a workflow that can be read, the docs from before it, and a worktree.
-    await workflow('a', 2)
-    await worktree(join(claimPath, '.claude', 'worktrees', 'other'))
+    // The plan is archived in each place: the docs, and those of an old worktree.
+    await planOld(await worktree(join(claimPath, '.claude', 'worktrees', 'other')), ARCHIVED)
     await claim(3100, `${claimPath}/ old\n`)
+    await movedPlan(claimPath, 'moved')
+    await claim(3150, `${claimPath} moved`)
     await claim(3200, `${claimPath} task-done`)
     // Where the file system ignores case, this names the same repo, and its claim goes too.
     const upper = join(root, 'repos', 'CLAIM')
@@ -361,14 +368,14 @@ describe('remove-repo route: leftover port claims', () => {
     if (knowsCase) await gitRepo(upper)
     const s = await setup()
     const id = s.idOf(claimPath)
-    expect(left(s.board(), claimPath)).toEqual([3100, 3200])
+    expect(left(s.board(), claimPath)).toEqual([3100, 3150, 3200])
     const before = await snapshot(claimPath)
-    const res = await s.post({ repoId: id, path: claimPath, claims: [3200, 3100], kept: [] })
+    const res = await s.post({ repoId: id, path: claimPath, claims: [3200, 3100, 3150], kept: [] })
     expect(await res.json()).toEqual({ outcome: 'removed', path: claimPath, logged: true })
     expect(await claimsNow()).toEqual({ ...others, 3110: `${bothPath} alpha` })
     expect(await snapshot(claimPath)).toEqual(before)
     expect(s.board().repos.map((r) => r.path)).not.toContain(claimPath)
-    expect(s.logged).toEqual([{ action: 'remove-repo', repoId: id, repo: 'claim', target: claimPath, result: 'removed', message: 'Deleted port claims 3100, 3200.' }])
+    expect(s.logged).toEqual([{ action: 'remove-repo', repoId: id, repo: 'claim', target: claimPath, result: 'removed', message: 'Deleted port claims 3100, 3150, 3200.' }])
   })
 
   test('a registered repo leaves the config with its old claims, and one that a run may hold keeps it on the Board', async () => {
@@ -385,6 +392,10 @@ describe('remove-repo route: leftover port claims', () => {
 
   test.each<[string, string, () => Promise<unknown>]>([
     ['a plan that is not archived', 'alpha', () => gitRepo(claimPath)],
+    ['a plan in the archive folder that is not archived', 'moved', async () => {
+      await gitRepo(claimPath)
+      await movedPlan(claimPath, 'moved', 'active')
+    }],
     ['a plan that the repo has no file of', 'gone', () => gitRepo(claimPath)],
     ['an archived plan with its branch', 'old', () => gitRepo(claimPath, 'heads/old')],
     ['an archived plan whose branch is on the remote only', 'old', () => gitRepo(claimPath, 'remotes/origin/old')],
@@ -399,6 +410,7 @@ describe('remove-repo route: leftover port claims', () => {
     }],
     ['a plan that has the name of an archived one', 'old', async () => {
       await gitRepo(claimPath)
+      await movedPlan(claimPath, 'old')
       await livePlan(claimPath)
     }],
     ['a plan that has the name of an archived one in another workflow', 'old', async () => {
@@ -440,6 +452,26 @@ describe('remove-repo route: leftover port claims', () => {
     ['a live plan in a worktree that is elsewhere', 'old', async () => {
       await gitRepo(claimPath)
       await livePlan(await worktree(join(root, 'elsewhere')), '.openaflow/workflows/a/state')
+    }],
+    ['a plan that is archived in the main folder, and live in the same place of a worktree', 'old', async () => {
+      await gitRepo(claimPath)
+      await livePlan(await worktree(join(root, 'elsewhere')), await workflow('a', 2))
+    }],
+    ...([['with no status', ''], ['with a status that the app does not know', ' · Status: parked']] as const).map(([what, status]): [string, string, () => Promise<unknown>] => [
+      `a plan ${what} in a worktree`,
+      'old',
+      async () => {
+        await gitRepo(claimPath)
+        await planOld(await worktree(join(root, 'elsewhere')), status)
+      },
+    ]),
+    ['an archived plan whose doc in a worktree is too large to read', 'old', async () => {
+      await gitRepo(claimPath)
+      await planOld(await worktree(join(root, 'elsewhere')), ARCHIVED + ' '.repeat(MAX_DOC_BYTES))
+    }],
+    ['an archived plan whose doc in a worktree can not be read', 'old', async () => {
+      await gitRepo(claimPath)
+      await mkdir(join(await worktree(join(root, 'elsewhere')), 'pod-docs', 'plans', 'old.md'), { recursive: true })
     }],
     ['a repo with a worktree whose folder went away', 'old', async () => {
       await gitRepo(claimPath)
