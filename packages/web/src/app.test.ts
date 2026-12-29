@@ -103,3 +103,103 @@ describe('the page by its hash', () => {
     expect(kept()).toEqual(['add a clock', 'Task'])
   })
 })
+
+describe('a finished run leaves with its page', () => {
+  const PATH = '/api/actions/archive-run'
+  const SIDE = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const TASK = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  type Post = { id: string; by: string; answer(status: number, body: object): Promise<void> }
+  let posts: Post[]
+  /** The run `side`, finished or not, a task with its engineer, and a second repo with a run. */
+  const board = (over: { side?: boolean; task?: boolean } = {}) => {
+    const repo = repoOf('notes')
+    const engineer = { id: 'e1', session: 's-task', type: 'pod:engineer', tokens: 0, ended: true, branch: 'task-clock', startedAt: 1000, lastAt: 2000 }
+    const at = (on: boolean | undefined) => (on ? { finishedAt: 5000 } : {})
+    const saved = [
+      { id: SIDE, kind: 'work' as const, ref: 'side', startedAt: 1000, sessions: [], ...at(over.side) },
+      { id: TASK, kind: 'work' as const, ref: 'task-clock', startedAt: 1000, sessions: [], ...at(over.task) },
+    ]
+    return [{ ...repo, agents: [...repo.agents, engineer], refs: ['side', 'task-clock'], saved }, repoOf('other')]
+  }
+  const ids = () => posts.map((p) => p.id)
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const show = (hash: string) =>
+    act(async () => {
+      window.history.replaceState(null, '', hash)
+      window.dispatchEvent(new Event('hashchange'))
+    })
+  beforeEach(() => {
+    posts = []
+    vi.useFakeTimers()
+    const request = ({ path, body }: { path: string; body?: string }) =>
+      new Promise((resolve) => {
+        if (path === PATH) posts.push({ ...(JSON.parse(body!) as { id: string; by: string }), answer: (status, reply) => act(async () => resolve({ status, body: JSON.stringify(reply) })) })
+      })
+    Object.assign(window, { openaflow: { connectTerminals: () => new Promise(() => {}), events: () => () => {}, request } })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('stays in every view of its page, moves once the user leaves, and says nothing', async () => {
+    window.location.hash = '#/notes/side'
+    const dom = renderDom(createElement(App))
+    send(...board())
+    // It finishes while its page is open, in the wave board and the file viewer too.
+    send(...board({ side: true }))
+    for (const hash of ['#/notes/side/board', '#/notes/side/file/plans%2Fside.md', `#/notes/run/${SIDE}`, '#/notes/side']) {
+      await show(hash)
+      await wait(60_000)
+      expect(ids(), hash).toEqual([])
+    }
+    await show('#settings')
+    expect(posts).toMatchObject([{ id: SIDE, by: 'leave' }])
+    await posts[0]!.answer(200, { outcome: 'archived', logged: true })
+    expect(dom.container.querySelector('[data-slot="archive-message"]')!.textContent).toBe('')
+    dom.unmount()
+
+    // The view of an engineer is the run's page too. Another run, New session, and the Archive aren't.
+    for (const away of ['#/other/side', '#new/notes', '#archive']) {
+      posts = []
+      window.location.hash = '#/notes/task-clock/agent/e1'
+      const again = renderDom(createElement(App))
+      send(...board({ task: true }))
+      expect(window.location.hash).toBe('#/notes/task-clock/agent/e1')
+      await wait(1000)
+      expect(ids()).toEqual([])
+      await show(away)
+      expect(ids(), away).toEqual([TASK])
+      again.unmount()
+    }
+  })
+
+  it('goes at once when its page is not open, one try at a time, and again 30 s after a failed one', async () => {
+    window.location.hash = '#/other/side'
+    renderDom(createElement(App))
+    send(...board({ side: true }))
+    expect(ids()).toEqual([SIDE])
+    // The answer is still on its way: no Board and no wait sends another.
+    send(...board({ side: true }))
+    await wait(60_000)
+    expect(ids()).toEqual([SIDE])
+    await posts[0]!.answer(500, { error: 'not saved' })
+    await wait(29_000)
+    expect(ids()).toEqual([SIDE])
+    await wait(2000)
+    expect(ids()).toEqual([SIDE, SIDE])
+    // The user opened it before the next try, so it stays.
+    await posts[1]!.answer(500, { error: 'not saved' })
+    await show('#/notes/side')
+    await wait(60_000)
+    expect(ids()).toHaveLength(2)
+    // A store that is locked for a moment answers the same as none, so the tries go on until the run moved.
+    await show('#/other/side')
+    expect(ids()).toHaveLength(3)
+    await posts[2]!.answer(409, { error: 'no run store' })
+    await wait(31_000)
+    expect(ids()).toHaveLength(4)
+    await posts[3]!.answer(200, { outcome: 'archived', logged: true })
+    const [notes, other] = board()
+    send({ ...notes!, refs: ['task-clock'], saved: notes!.saved!.slice(1) }, other!)
+    await wait(120_000)
+    expect(ids()).toHaveLength(4)
+  })
+})

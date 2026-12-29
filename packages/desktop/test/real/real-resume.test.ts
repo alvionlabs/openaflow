@@ -62,10 +62,11 @@ async function workflowDir(h: Harness): Promise<string> {
 const screen = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-slot="term"]:not([data-saved]) .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
 const terminalTab = (page: Page) => page.getByRole('tab', { name: 'Terminal' })
 
-/** The repo's page with its Terminal tab open. A restart is a new origin, so the stored open tab is gone. */
-async function openTerminalTab(h: Harness, w: LifeWorld, repoId: string): Promise<void> {
+/** The page of the repo's one run, which has no plan yet, with its Terminal tab open. A restart is a new origin, so the stored open tab is gone. */
+async function openTerminalTab(h: Harness, w: LifeWorld): Promise<void> {
   await h.page.setViewportSize({ width: 1280, height: 900 }).catch(() => {})
-  await h.page.evaluate((id) => (location.hash = `#/${id}`), repoId)
+  const repo = (await lifeRepo(h, w))!
+  await h.page.evaluate((hash) => (location.hash = hash), `#/${repo.id}/run/${repo.saved![0]!.id}`)
   await lifeUntil('the Terminal tab', async () => (await terminalTab(h.page).count()) === 1, 30_000, w)
   if ((await terminalTab(h.page).getAttribute('aria-selected')) !== 'true') await terminalTab(h.page).click()
   await lifeUntil('the Terminal tab, open', async () => (await terminalTab(h.page).getAttribute('aria-selected')) === 'true', 15_000, w)
@@ -169,11 +170,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         })()
         writeLifeTranscript(w, repo.path, sessionId)
         await lifeUntil('resume ok on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'ok', 30_000, w)
-        await openTerminalTab(h, w, repo.id)
+        await openTerminalTab(h, w)
 
         const bar = h.page.locator('[data-slot="stop-bar"]')
         await lifeUntil('the stop bar with Resume', async () => (await bar.getByRole('button', { name: 'Resume' }).count()) === 1, 30_000, w)
-        expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Resume', 'Dismiss'])
+        expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Resume', 'Archive'])
         // Under the bar: the saved screen, faded, with the fake's own output.
         const saved = h.page.locator('[data-slot="term"][data-faded][data-saved]')
         await lifeUntil('the saved screen', async () => (await saved.count()) === 1 && (await saved.innerText()).includes('life-claude args:'), 30_000, w)
@@ -191,6 +192,42 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
     })
   }, RESTART_MS)
 
+  test.runIf(!PACKAGED)('a restored run', async () => {
+    await inWorld((w) =>
+      withApp(w, async (h) => {
+        const { page } = h
+        const { marker, repoId, sessionId } = await lifeSession(h, w)
+        const { id } = (await lifeRepo(h, w))!.saved![0]!
+        expect((await postAction(h, 'rename-run', { repoId, id, name: 'Chess clock' })).status).toBe(200)
+        await testHooks(h).kill(marker)
+        writeLifeTranscript(w, (await lifeRepo(h, w))!.path, sessionId)
+        await lifeUntil('resume ok on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'ok', 30_000, w)
+        await openTerminalTab(h, w)
+        const bar = page.locator('[data-slot="stop-bar"]')
+        await bar.getByRole('button', { name: 'Archive' }).click()
+
+        // The page of the repo, and a message that leads to the run in the Archive.
+        const heading = () => page.locator('main h1').innerText()
+        await lifeUntil('the page of the repo', async () => (await heading()) === 'life-repo', 15_000, w)
+        expect((await lifeRepo(h, w))!.saved ?? []).toEqual([])
+        const message = page.locator('[data-slot="archive-message"]')
+        expect(await message.innerText()).toContain('"Chess clock" moved to the Archive')
+        await message.getByRole('link').click()
+        await lifeUntil('the run in the Archive', async () => (await heading()) === 'Chess clock', 15_000, w)
+        await page.getByRole('button', { name: 'Restore' }).click()
+
+        // The same run, stopped. Resume goes on with the same conversation.
+        await lifeUntil('the page of the run', async () => (await page.evaluate(() => location.hash)) === `#/${repoId}/run/${id}`, 15_000, w)
+        expect(await heading()).toBe('Chess clock')
+        await openTerminalTab(h, w)
+        await bar.getByRole('button', { name: 'Resume' }).click()
+        await lifeUntil('the resumed fake in xterm', async () => (await screen(page)).includes('"--resume"'), 30_000, w)
+        expect(lifeStarts(w).at(-1)!.args.slice(0, 2)).toEqual(['--resume', sessionId])
+        expect(await heading()).toBe('Chess clock')
+      }),
+    )
+  }, RUN_MS)
+
   test.runIf(!PACKAGED)("can't resume", async () => {
     await inWorld((w) =>
       withApp(w, async (h) => {
@@ -200,11 +237,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (LINUX || WIN))(`r
         // No transcript: the Board reads no conversation, and the route says so.
         await lifeUntil('no conversation on the Board', async () => (await hostedOf(h, w, marker))?.resume === 'no conversation', 15_000, w)
         expect(await postAction(h, 'resume-session', { repoId, marker })).toEqual({ status: 409, body: { error: "can't resume: no conversation" } })
-        await openTerminalTab(h, w, repoId)
+        await openTerminalTab(h, w)
         const bar = h.page.locator('[data-slot="stop-bar"]')
-        await lifeUntil("Can't resume on the stop bar", async () => (await bar.locator('[data-slot="status"]').innerText()) === "Can't resume", 15_000, w)
-        expect(await bar.innerText()).toContain('The session file is gone.')
-        expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Dismiss'])
+        await lifeUntil("Can't resume on the stop bar", async () => (await bar.innerText()).includes("Can't resume. The session file is gone."), 15_000, w)
+        expect(await bar.getByRole('button').allInnerTexts()).toEqual(['Archive'])
         expect(lifeStarts(w)).toHaveLength(1)
       }),
     )

@@ -191,7 +191,7 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
    * The fixture, without the hand-back unless asked (the reporter runs before pod writes it), or with
    * it resolved, as the human leaves it after the merge.
    */
-  const repo = (opts: { claims?: Claim[]; handBack?: boolean | 'resolved'; agents?: AgentRun[]; prs?: PrStatus[] } = {}): BoardRepo => {
+  const repo = (opts: { claims?: Claim[]; handBack?: boolean | 'resolved'; agents?: AgentRun[]; prs?: PrStatus[]; branches?: string[] } = {}): BoardRepo => {
     const files = loadFixture('chess-web-ui-polish')
     const queue = files['pod-docs/handoff-queue.md']!
     if (!opts.handBack) files['pod-docs/handoff-queue.md'] = '# Handoff Queue\n'
@@ -205,6 +205,7 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
       agents: opts.agents ?? [reporter()],
       prs: opts.prs ?? [],
       claims: opts.claims ?? [CLAIM],
+      ...(opts.branches ? { branches: opts.branches } : {}),
     })
   }
   const runs = (r: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)
@@ -226,7 +227,7 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
     const r = repo({ handBack: true })
     expect(runs(r).map((x) => [x.plan, x.where, x.state])).toEqual([['ui-polish', 'final PR', 'needs-you']])
     const ship = buildPipeline(r, 'ui-polish', NOW)?.stages.find((s) => s.key === 'ship')?.steps
-    expect(ship).toEqual([{ key: 'final-pr', label: 'Final PR', state: 'you', detail: 'PR #91 · you merge', merge: { number: 91 } }])
+    expect(ship).toEqual([{ key: 'final-pr', label: 'Final PR', state: 'you', detail: 'PR #91 · you merge', merge: { number: 91 }, waitsOnPr: true }])
   })
 
   test('before the hand-back, Ship shows the final PR gh found by the plan branch', () => {
@@ -237,14 +238,14 @@ describe('a run in its close-out (chess-web ui-polish)', () => {
     expect(shipOf([])).toEqual([{ key: 'final-pr', label: 'Final PR', state: 'wait', detail: 'not open yet' }])
   })
 
-  test('after the merge, a leftover claim with nothing running leaves the list (hand-back resolved or deleted)', () => {
+  test('after the merge and the cleanup, it leaves the list, also with its claim there (hand-back resolved or deleted)', () => {
     // Off the list: its app session is on the repo row.
     const idle = [{ repoId: 'chess-web', repo: 'chess-web', where: 'session · no plan yet', state: 'running' }]
     const merged: PrStatus = { number: 91, state: 'merged', checks: 'pass', checkedAt: NOW }
     const done = { ...reporter(), ended: true, lastAt: NOW - 3 * 60 * 60_000 }
-    expect(runs(repo({ handBack: 'resolved', agents: [done], prs: [merged] }))).toEqual(idle)
-    expect(runs(repo({ handBack: false, agents: [done], prs: [merged] }))).toEqual(idle)
-    expect(runs(repo({ handBack: 'resolved', agents: [] }))).toEqual(idle)
+    expect(runs(repo({ handBack: 'resolved', agents: [done], prs: [merged], branches: [] }))).toEqual(idle)
+    expect(runs(repo({ handBack: false, agents: [done], prs: [merged], branches: [] }))).toEqual(idle)
+    expect(runs(repo({ handBack: 'resolved', agents: [], branches: [] }))).toEqual(idle)
   })
 
   test('a resolved hand-back with the reporter still running stays closing out', () => {

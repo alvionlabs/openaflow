@@ -47,11 +47,17 @@ export const PLANS_MAX = 20
 /** How many past sessions a resumed record keeps, the newest ones. */
 export const PAST_SESSIONS_MAX = 20
 
-export type SessionsFile = { v: 1; sessions: StoredSession[] }
+/** `partial`: the file was written after one that couldn't be read, so sessions from before are missing. */
+export type SessionsFile = { v: 1; sessions: StoredSession[]; partial?: true }
+
+/** Why the list can miss sessions: its file can't be read, or it was written anew after one that couldn't. */
+export type SessionGap = 'unreadable' | 'partial'
 
 export type SessionStore = {
   /** The records, oldest first. A read-only store reads the file again when it changed. */
   list(): StoredSession[]
+  /** As of the last `list`. `undefined`: the list has every session. */
+  gap(): SessionGap | undefined
   /** Saves a new record (state `starting`). Memory changes at once; the promise settles after the write. */
   add(record: StoredSession): Promise<void>
   /** `started`: a `starting` record is `live` with its pid. */
@@ -62,7 +68,7 @@ export type SessionStore = {
   exited(marker: string, exitCode: number): Promise<void>
   /** `lost`: each named `starting` or `live` record is `stopped · terminals restarted`. */
   lost(ids: readonly string[]): Promise<void>
-  /** Dismiss: removes the record. `false` when there was none. */
+  /** Removes the record of a session that another one resumed. `false` when there was none. */
   remove(marker: string): Promise<boolean>
   /** Applies a reconcile's states to the records it names. Internal to `reconcileSessions`. */
   settle(changes: ReadonlyMap<string, Partial<StoredSession>>): Promise<void>
@@ -72,7 +78,7 @@ export type SessionStore = {
   onChange(fn: () => void): () => void
 }
 
-/** A run marker or session id: a lowercase UUID v4. The marker names the hook file Dismiss deletes. */
+/** A run marker or session id: a lowercase UUID v4. The marker names the hook file that Resume deletes. */
 export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const STATES = new Set<unknown>(['starting', 'live', 'ended', 'stopped'] satisfies StoredSessionState[])
 const REASONS = new Set<unknown>(['terminals restarted', 'app closed'] satisfies StopReason[])
@@ -120,14 +126,17 @@ function readRecord(v: unknown): StoredSession | undefined {
 /** `r` with no `resumedFrom`: it leaves `starting`. */
 const leftStarting = ({ resumedFrom: _, ...r }: StoredSession): StoredSession => r
 
-/** The file's records. A missing file is empty; a file that doesn't parse is empty with one log line. */
-function readStore(file: string, log: (line: string) => void): StoredSession[] {
+type ReadSessions = { records: StoredSession[]; gap?: SessionGap }
+
+/** The file's records. A missing file is empty; one that can't be read says so in `gap`, with one log line. */
+function readStore(file: string, log: (line: string) => void): ReadSessions {
   let text: string
   try {
     text = readFileSync(file, 'utf8')
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log(`openaflow: could not read ${path.basename(file)}; no hosted sessions are listed`)
-    return []
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { records: [] }
+    log(`openaflow: could not read ${path.basename(file)}; no hosted sessions are listed`)
+    return { records: [], gap: 'unreadable' }
   }
   let data: unknown
   try {
@@ -137,14 +146,14 @@ function readStore(file: string, log: (line: string) => void): StoredSession[] {
   }
   if (!isRecord(data) || data.v !== 1 || !Array.isArray(data.sessions)) {
     log(`openaflow: ${path.basename(file)} is unreadable; no hosted sessions are listed until the next change`)
-    return []
+    return { records: [], gap: 'unreadable' }
   }
   const out: StoredSession[] = []
   for (const raw of data.sessions) {
     const r = readRecord(raw)
     if (r && !out.some((o) => o.marker === r.marker)) out.push(r)
   }
-  return out
+  return { records: out, ...(data.partial === true ? { gap: 'partial' as const } : {}) }
 }
 
 /** The file's size and change time, or `''` when it is missing. */
@@ -157,8 +166,19 @@ function fileStamp(file: string): string {
   }
 }
 
-export function createSessionStore(o: { file: string; writable: boolean; now: () => number; log: (line: string) => void }): SessionStore {
-  let records = readStore(o.file, o.log)
+/**
+ * Told of a change that the saved runs follow, before the listeners, whether a route or a late event of the host made it.
+ * Not called for a read-only store.
+ */
+export type SessionFollower = {
+  /** A session never started, and its record goes. */
+  startFailed(marker: string): void
+  /** `to` resumed `from`, and it did start. Also when that is known only late: after a `504`, or at the next reconcile. */
+  resumed(from: string, to: string): void
+}
+
+export function createSessionStore(o: { file: string; writable: boolean; now: () => number; log: (line: string) => void; follower?: SessionFollower }): SessionStore {
+  let { records, gap } = readStore(o.file, o.log)
   let readStamp = o.writable ? '' : fileStamp(o.file)
   const listeners = new Set<() => void>()
   let writes: Promise<void> = Promise.resolve()
@@ -166,7 +186,7 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
 
   /** Writes the whole store to a temp file, then renames it over the real one. One write at a time, in order. */
   const save = (): Promise<void> => {
-    const body: SessionsFile = { v: 1, sessions: records }
+    const body: SessionsFile = { v: 1, sessions: records, ...(gap ? { partial: true as const } : {}) }
     const text = JSON.stringify(body, null, 2) + '\n'
     writes = writes.then(async () => {
       const temp = `${o.file}.${process.pid}.${++tempCount}.tmp`
@@ -190,6 +210,12 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
     return save()
   }
 
+  /** `r` as it leaves `starting` because its program did start. */
+  const didStart = (r: StoredSession): StoredSession => {
+    if (o.writable && r.resumedFrom !== undefined) o.follower?.resumed(r.resumedFrom, r.marker)
+    return leftStarting(r)
+  }
+
   /** Changes one record when `when` holds for it; an unknown marker changes nothing. */
   const change = (marker: string, when: (r: StoredSession) => boolean, to: (r: StoredSession) => StoredSession | undefined): Promise<void> => {
     const i = records.findIndex((r) => r.marker === marker)
@@ -204,15 +230,19 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
         const stamp = fileStamp(o.file)
         if (stamp !== readStamp) {
           readStamp = stamp
-          records = readStore(o.file, o.log)
+          ;({ records, gap } = readStore(o.file, o.log))
         }
       }
       return records
     },
+    gap: () => gap,
     add: (record) => commit([...records.filter((r) => r.marker !== record.marker), record]),
-    started: (marker, pid) => change(marker, (r) => r.state === 'starting', (r) => ({ ...leftStarting(r), state: 'live', pid })),
-    failed: (marker) => change(marker, (r) => r.state === 'starting', () => undefined),
-    exited: (marker, exitCode) => change(marker, isOpen, (r) => ({ ...leftStarting(r), state: 'ended', exitCode, endedAt: o.now() })),
+    started: (marker, pid) => change(marker, (r) => r.state === 'starting', (r) => ({ ...didStart(r), state: 'live', pid })),
+    failed: (marker) => change(marker, (r) => r.state === 'starting', () => {
+        if (o.writable) o.follower?.startFailed(marker)
+        return undefined
+      }),
+    exited: (marker, exitCode) => change(marker, isOpen, (r) => ({ ...didStart(r), state: 'ended', exitCode, endedAt: o.now() })),
     lost(ids) {
       const named = new Set(ids)
       if (!records.some((r) => named.has(r.marker) && isOpen(r))) return Promise.resolve()
@@ -227,7 +257,12 @@ export function createSessionStore(o: { file: string; writable: boolean; now: ()
     settle(changes) {
       if (changes.size === 0) return Promise.resolve()
       // Each reconcile change moves its record to `live`, `ended`, or `stopped`: out of `starting`.
-      return commit(records.map((r) => (changes.has(r.marker) ? { ...leftStarting(r), ...changes.get(r.marker) } : r)))
+      return commit(
+        records.map((r) => {
+          const to = changes.get(r.marker)
+          return to ? { ...(to.state === 'live' || to.state === 'ended' ? didStart(r) : leftStarting(r)), ...to } : r
+        }),
+      )
     },
     saved: () => writes,
     onChange(fn) {

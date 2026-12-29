@@ -10,6 +10,7 @@ import type { Channel } from './settings/channel.ts'
 import { liveConfigDir } from './settings/config.ts'
 import type { ParentChannel } from './lifecycle/parent-link.ts'
 import { readSessionToken } from './http/session-token.ts'
+import { openRunStore } from './runs/run-store.ts'
 import { startServer, type Production, type Started } from './start-server.ts'
 import { projectDirName } from './sessions/session-paths.ts'
 import { editDenyRule } from './repos/workflow-flags.ts'
@@ -674,6 +675,69 @@ describe('hosted sessions', () => {
     await expect.poll(async () => (await board()).autoContinue, { timeout: 10_000 }).toEqual([{ repoId, run: 'alpha', lastKey: 'sprint-done:one' }])
   })
 
+  test('tells the quit what each session does', async () => {
+    const repo = join(tmp, 'shop')
+    const gone = join(tmp, 'gone')
+    await mkdir(repo)
+    await mkdir(join(repo, 'pod-docs', 'plans'), { recursive: true })
+    await writeFile(join(repo, 'pod-docs', 'README.md'), '# pod docs\n\npod docs: 2\n')
+    await writeFile(join(repo, 'pod-docs', 'handoff-queue.md'), '')
+    await writeFile(join(repo, 'pod-docs', 'plans', 'alpha.md'), ['# Plan: Alpha list', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', '| one | goal | planned | — |', ''].join('\n'))
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    const at = Date.now() - 600_000
+    const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
+    const session = (n: number) => `${String(n).repeat(8)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
+    const rec = (n: number, over: Record<string, unknown> = {}) => ({ marker: id(n), repoPath: repo, sessionId: session(n), skill: 'plan', startedAt: at + n, state: 'live', pid: 5, ...over })
+    await writeFile(
+      join(cfg, 'sessions.json'),
+      JSON.stringify({ v: 1, sessions: [rec(1), rec(2), rec(3), rec(4, { skill: 'plain' }), rec(5, { state: 'ended' }), rec(6), rec(7, { repoPath: gone })] }),
+    )
+    const hook = (n: number, event: string, over: Record<string, unknown> = {}) =>
+      appendFileSync(join(cfg, 'hooks', `${id(n)}.jsonl`), JSON.stringify({ v: 1, at, payload: { hook_event_name: event, session_id: session(n), ...over } }) + '\n')
+    const none = { background_tasks: [], session_crons: [] }
+    for (const n of [1, 2, 3, 4, 6, 7]) hook(n, 'SessionStart', { source: 'startup' })
+    // 1 is on the plan, which waits for `go`. 2 works. 3 asks. 4 is a talk that rests. 6 holds typed text. 7's repo left the Board.
+    hook(1, 'UserPromptSubmit', { prompt: '/pod:code alpha' })
+    for (const n of [2, 3, 4, 6, 7]) hook(n, 'UserPromptSubmit', { prompt: 'x' })
+    hook(3, 'PermissionRequest', { tool_name: 'Bash' })
+    for (const n of [1, 4, 6, 7]) hook(n, 'Stop', none)
+
+    const main = fakeMain()
+    const { send: push } = main.link
+    main.link.send = (m) => {
+      push(m)
+      const { op, req, id: of } = m as Record<string, string>
+      if (op === 'list') setImmediate(() => main.answer({ op: 'list', req, sessions: [1, 2, 3, 4, 6, 7].map((n) => ({ id: id(n), pid: 5, live: true, startedAt: 1 })) }))
+      if (op === 'keys') setImmediate(() => main.answer({ op: 'keys', req, keys: of === id(6) ? [{ at: at + 1, kind: 'text' }] : [], seq: 0 }))
+    }
+    const { started } = await start(envFor({ OPENAFLOW_API_PORT: String(await freePort()) }), { webDir }, main.link)
+    const turnOf = async (n: number) =>
+      (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { hosted?: { marker: string; turn?: { state: string } }[] }[] }).repos[0]!.hosted?.find((h) => h.marker === id(n))?.turn?.state
+    const ask = async (req: number) => {
+      main.answer({ op: 'quit-ask', req })
+      await until(() => main.sent.some((m) => m.op === 'quit-states' && m.req === req))
+      const { states } = main.sent.find((m) => m.op === 'quit-states' && m.req === req) as { states: { id: string; label: string; state: string }[] }
+      return states.map((s) => [s.id[0], s.label, s.state])
+    }
+    expect(await ask(1)).toEqual([
+      ['1', 'shop · Alpha list', 'waits'],
+      ['2', 'shop · Plan session', 'works'],
+      ['3', 'shop · Plan session', 'asks'],
+      ['4', 'shop · Just talk', 'done'],
+      ['6', 'shop · Plan session', 'text'],
+      ['7', 'gone · Plan session', 'done'],
+    ])
+    // Fresh at each question: the Board may not have this line yet.
+    hook(1, 'UserPromptSubmit', { prompt: 'go' })
+    expect((await ask(2))[0]).toEqual(['1', 'shop · Alpha list', 'works'])
+    // It rests again, and its run waits: a Board that still says "running" must not make it `done`.
+    await until(async () => (await turnOf(1)) === 'working')
+    hook(1, 'Stop', none)
+    expect((await ask(3))[0]).toEqual(['1', 'shop · Alpha list', 'waits'])
+    expect(logs.join('\n')).not.toContain('Alpha list')
+  })
+
   test('sweep after reconcile', async () => {
     const M2 = '22222222-2222-4222-8222-222222222222'
     const M3 = '33333333-3333-4333-8333-333333333333'
@@ -810,8 +874,15 @@ describe('hosted sessions', () => {
     const startMsg = main.sent.find((m) => m.op === 'start')!
     const args = (startMsg.spec as { args: string[] }).args
     expect(args.slice(-9)).toEqual(['--plugin-dir', hooksPlugin, '--add-dir', join(workflows, 'claude-pod'), '--disallowedTools', editDenyRule(join(workflows, 'claude-pod'), process.platform), '--plugin-dir', join(workflows, 'claude-pod'), '/pod:plan'])
-    main.answer({ op: 'started', req: startMsg.req, id: (startMsg.spec as { id: string }).id, pid: 4321 })
-    expect((await res).status).toBe(200)
+    const id = (startMsg.spec as { id: string }).id
+    main.answer({ op: 'started', req: startMsg.req, id, pid: 4321 })
+    const answer = await res
+    expect(answer.status).toBe(200)
+    // Its run is saved, and on the Board when the answer comes. The old session got one at the first start.
+    const { run } = JSON.parse(answer.text) as { run: string }
+    const saved = (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { saved?: { id: string; sessions: string[] }[] }[] }).repos[0]!.saved!
+    expect(saved.map((r) => r.sessions)).toEqual([[M], [id]])
+    expect(saved[1]!.id).toBe(run)
   })
 
   test('with no workflows dir: no Board workflow, and New session and setup answer workflow missing', async () => {
@@ -865,7 +936,68 @@ describe('hosted sessions', () => {
     const board = await send(started.port, '/api/board')
     expect(board.status).toBe(200)
     expect((JSON.parse(board.text) as { repos: { path: string }[] }).repos.map((r) => r.path)).toEqual([repo])
+    expect(JSON.parse(board.text)).toMatchObject({ runStore: { state: 'unavailable' } })
     expect(logs.filter((l) => l.includes('runs.db'))).toHaveLength(1)
+  })
+
+  test('a rename and an archive reach the run store', async () => {
+    const repo = join(tmp, 'repo')
+    await mkdir(repo)
+    await mkdir(cfg, { recursive: true })
+    await writeFile(join(cfg, 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
+    // An open session of the version before: the first start saves a run for it.
+    await writeFile(join(cfg, 'sessions.json'), JSON.stringify({ v: 1, sessions: [{ marker: M, repoPath: repo, sessionId: S, skill: 'plan', startedAt: 1, state: 'live', pid: 5 }] }))
+    const main = fakeMain()
+    const { started } = await startProduction({}, main.link)
+    const token = await pageToken(started.port)
+    const saved = async () => (JSON.parse((await send(started.port, '/api/board')).text) as { repos: { id: string; saved?: { id: string; name?: string }[] }[] }).repos[0]!
+    const before = await saved()
+    expect(before.saved).toHaveLength(1)
+    const res = await send(started.port, '/api/actions/rename-run', {
+      method: 'POST',
+      headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token },
+      body: JSON.stringify({ repoId: before.id, id: before.saved![0]!.id, name: 'My run' }),
+    })
+    expect(res).toMatchObject({ status: 200 })
+    expect((await saved()).saved![0]!.name).toBe('My run')
+    // In the file itself, as another server reads it.
+    const other = await openRunStore({ configDir: cfg, writable: false, log: () => {} })
+    expect((await other.list()).map((r) => r.name)).toEqual(['My run'])
+
+    // Main ends its session once the user archives the run and says so.
+    const act = async (route: string, body: object) =>
+      JSON.parse((await send(started.port, `/api/actions/${route}`, { method: 'POST', headers: { Origin: `http://127.0.0.1:${started.port}`, 'Content-Type': 'application/json', 'X-OpenAFlow-Token': token }, body: JSON.stringify(body) })).text) as object
+    const id = before.saved![0]!.id
+    expect(await act('archive-run', { repoId: before.id, id, by: 'user' })).toEqual({ error: 'session at work', why: 'unknown' })
+    expect(await act('archive-run', { repoId: before.id, id, by: 'user', end: true })).toEqual({ outcome: 'archived', logged: true })
+    await until(() => main.sent.some((m) => m.op === 'end'))
+    expect(main.sent.filter((m) => m.op === 'end')).toEqual([expect.objectContaining({ id: M })])
+    expect(main.sent.find((m) => m.op === 'end')).not.toHaveProperty('seq')
+    expect((await saved()).saved).toBeUndefined()
+    const page = await send(started.port, `/api/archive/${id}`, { headers: { 'X-OpenAFlow-Token': token } })
+    expect(JSON.parse(page.text)).toMatchObject({ id, name: 'My run', by: 'user', canRestore: true, session: M })
+    expect((await send(started.port, `/api/archive/${id}`)).status).toBe(403)
+    expect((await other.list())[0]).toMatchObject({ archivedBy: 'user' })
+    await other.close()
+    expect(logs.join('\n')).not.toContain('My run')
+
+    // Main never said that the session ended. The next server tries again, and only with the number of the keys.
+    await mkdir(join(cfg, 'hooks'), { recursive: true })
+    await writeFile(join(cfg, 'hooks', `${M}.jsonl`), JSON.stringify({ v: 1, at: Date.now() - 600_000, payload: { hook_event_name: 'SessionStart', session_id: S, source: 'startup' } }) + '\n')
+    const entry = running.pop()!
+    entry.started.stop()
+    await entry.exited
+    const next = fakeMain()
+    const { send: push } = next.link
+    next.link.send = (m) => {
+      push(m)
+      const { op, req } = m as Record<string, string>
+      if (op === 'list') setImmediate(() => next.answer({ op: 'list', req, sessions: [{ id: M, pid: 5, live: true, startedAt: 1 }] }))
+      if (op === 'keys') setImmediate(() => next.answer({ op: 'keys', req, keys: [], seq: 4 }))
+    }
+    await startProduction({}, next.link)
+    await until(() => next.sent.some((m) => m.op === 'end'))
+    expect(next.sent.find((m) => m.op === 'end')).toMatchObject({ id: M, seq: 4 })
   })
 })
 

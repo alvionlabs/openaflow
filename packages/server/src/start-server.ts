@@ -7,7 +7,9 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
+import { podWork, repoPathKey } from '@openaflow/model'
 import { createActionLog } from './board/action-log.ts'
+import { createArchiveActions, createArchiveRead } from './http/routes/archive-routes.ts'
 import { createActionRoutes } from './http/routes/action-routes.ts'
 import { createAnswerRoutes } from './http/routes/answer-routes.ts'
 import { createTimelineSource } from './board/agent-timeline.ts'
@@ -25,7 +27,7 @@ import { createFoundGhExec, createGhReader, defaultGhExec } from './github/gh.ts
 import { openWithFallback, wantedPort } from './http/listen.ts'
 import { blocksSideload, managedSettingsPath } from './settings/managed-settings.ts'
 import { createRemoveRepoRoutes } from './http/routes/remove-repo-routes.ts'
-import { createForgetRunRoutes } from './http/routes/forget-run-routes.ts'
+import { createRenameRunRoutes } from './http/routes/rename-run-routes.ts'
 import { addRepo, removeRepo } from './repos/repos-config.ts'
 import { createResumeRoutes } from './http/routes/resume-routes.ts'
 import { scopeProbe, type ScopeProbe } from './sessions/run-wrapper.ts'
@@ -34,15 +36,19 @@ import { createRestCheck } from './sessions/session-rest.ts'
 import { createOwnerFile } from './auto-continue/owner-file.ts'
 import { folderUser, markFolder } from './auto-continue/folder-mark.ts'
 import { createStopPath, guardOutput, linkParent, type ParentChannel } from './lifecycle/parent-link.ts'
+import { createRunArchive } from './runs/run-archive.ts'
+import { createRunKeeper } from './runs/run-keeper.ts'
 import { openRunStore } from './runs/run-store.ts'
 import { createScreenRoutes } from './http/routes/screen-routes.ts'
 import { createSendRoutes } from './http/routes/send-routes.ts'
 import { createSendPath } from './sessions/send-path.ts'
+import { createQuitStates, createSessionCheck } from './sessions/session-check.ts'
 import { createSessionRoutes } from './http/routes/session-routes.ts'
 import { createSettingsActions, createSettingsRead, type SettingsRouteDeps } from './http/routes/settings-routes.ts'
 import { createSettingsStore } from './settings/settings-store.ts'
 import { createSetupRoutes } from './http/routes/setup-routes.ts'
 import { createHookReader, createSessionStore, followChannel, reconcileSessions, type StoredSession } from './sessions/session-store.ts'
+import { createTitleReader } from './sessions/session-title.ts'
 import { createSessionToken, writeSessionToken } from './http/session-token.ts'
 import { createResponseTracker, createShutdown, createWorkTracker } from './lifecycle/shutdown.ts'
 import { createTerminalChannel } from './sessions/terminal-channel.ts'
@@ -137,12 +143,14 @@ export async function startServer(
   const gh = createGhReader({ exec: ghExec, ...(tools ? { ghFound: () => tools.path('gh') !== undefined } : {}) })
   // The hosted sessions: written only with a terminal channel, and every change of theirs rebuilds the Board.
   const terminals = o.terminals ? createTerminalChannel({ link: o.terminals, log: (line) => console.log(line) }) : undefined
-  const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable: terminals !== undefined, now: Date.now, log: (line) => console.log(line) })
+  const writable = terminals !== undefined
+  // The saved runs: like the sessions, written only with a terminal channel. The store opens in any case, or says it can't.
+  const runStore = await openRunStore({ configDir, writable, log: (line) => console.log(line) })
+  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
+  const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
-  // The saved runs: like the sessions, written only with a terminal channel. It opens in any case, or says it can't.
-  const runs = await openRunStore({ configDir, writable: terminals !== undefined, log: (line) => console.log(line) })
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.
-  const hosted = { list: sessions.list, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
+  const hosted = { list: sessions.list, gap: sessions.gap, hooks: createHookReader(join(configDir, 'hooks')), ...(terminals ? { labels: terminals.labels } : {}) }
   // The env a session starts from: the tool finder's in production, read at each start.
   const sessionEnv = () => (tools ? tools.env() : env)
   // The scope probe runs once per start, and only with a terminal channel; set once the tools are checked.
@@ -174,6 +182,7 @@ export async function startServer(
     hosted,
     workflow: () => workflows.bundled(),
     sideload: () => blocksSideload(managedSettings),
+    runs,
   })
   const watcher = createBoardWatcher({ service, ...settings, poll: env.OPENAFLOW_POLL === '1' })
 
@@ -181,7 +190,11 @@ export async function startServer(
   const boardNow = { board: () => watcher.board(), rebuild: () => watcher.rebuild() }
   sessions.onChange(() => void watcher.rebuild())
   // The send route and the automatic check share the one send path. Only a terminal channel can type.
-  const sendPath = terminals ? createSendPath({ ...boardNow, terminals, sessions: sessions.list, hooks: hosted.hooks, idle: createIdleCheck(activity), rested: createRestCheck(activity), now: Date.now, log, store }) : undefined
+  const sessionFacts = { sessions: sessions.list, hooks: hosted.hooks, idle: createIdleCheck(activity), rested: createRestCheck(activity), now: Date.now }
+  const sendPath = terminals ? createSendPath({ ...boardNow, ...sessionFacts, terminals, log, store }) : undefined
+  // The quit and the Archive ask the same: can this session end with nothing lost?
+  const sessionEnds = terminals && sendPath ? { ...createSessionCheck({ ...sessionFacts, terminals, send: sendPath }), end: terminals.end } : undefined
+  const archive = createRunArchive({ runs, board: boardNow.board, sessions: sessions.list, hooks: hosted.hooks, now: Date.now, ...(sessionEnds ? { terminals: sessionEnds } : {}) })
   const owner = createOwnerFile({ dir: configDir })
   const auto = createAutoContinue({ ...boardNow, subscribe: (fn) => watcher.subscribe(fn), send: sendPath, owner: owner.check })
 
@@ -201,6 +214,7 @@ export async function startServer(
       tools,
       screens: createScreenRoutes({ store: sessions, configDir }),
       settings: createSettingsRead(settingsDeps()),
+      archive: createArchiveRead({ archive }),
       views,
       addRepo: (p) => addRepo(configFile, p, platform),
       timeline: createTimelineSource({ board: () => watcher.board(), ...settings, now: Date.now }).timeline,
@@ -220,6 +234,8 @@ export async function startServer(
         .route('/', createAnswerRoutes({ board: () => watcher.board(), rebuild: () => watcher.rebuild(), log }))
         .route('/', createSettingsActions(settingsDeps()))
         .route('/', createResumeRoutes({ ...boardNow, store }))
+        .route('/', createRenameRunRoutes({ ...boardNow, runs, writable }))
+        .route('/', createArchiveActions({ archive, runs, writable, rebuild: boardNow.rebuild, log }))
         .route('/', createSendRoutes({ board: () => watcher.board(), send: sendPath, now: Date.now }))
         .route(
           '/',
@@ -238,6 +254,7 @@ export async function startServer(
             rebuild: () => watcher.rebuild(),
             log,
             store: sessions,
+            runs,
             terminals,
             claude: () => tools?.path('claude'),
             pluginDir,
@@ -255,17 +272,6 @@ export async function startServer(
         .route(
           '/',
           createSetupRoutes({ board: () => watcher.board(), configFile, rebuild: () => watcher.rebuild(), log, workflows, platform }),
-        )
-        .route(
-          '/',
-          createForgetRunRoutes({
-            board: () => watcher.board(),
-            portsDir: settings.portsDir,
-            platform,
-            now: Date.now,
-            rebuild: () => watcher.rebuild(),
-            log,
-          }),
         ),
     })
 
@@ -298,6 +304,8 @@ export async function startServer(
       void probe()
     }
     await watcher.start()
+    // After the first Board: until then main gets no answer, and asks the user about every session.
+    if (terminals && sessionEnds) terminals.onQuitAsk(createQuitStates({ ...boardNow, ...sessionFacts, check: sessionEnds.check }))
     bound = await openWithFallback(want, open)
   } catch (err) {
     await watcher.close().catch(() => {})
@@ -319,14 +327,23 @@ export async function startServer(
   // Then main ends whatever the sessions it set to `stopped · app closed` left, with each one's scope stop.
   if (terminals) void reconcileSessions(sessions, { list: () => terminals.list() }).then((closed) => sweep(terminals, closed, sessions.list()))
 
+  if (writable) archive.start()
+
   const release = () => {
     owner.release()
     unmark()
   }
   // The run store closes last, after the drain and the watcher: a running action or a Board can still use it.
   const reading = { close: () => watcher.close().finally(() => runs.close()) }
+  // A quit ends the sessions itself. Nothing here starts another end, or reads the store once it closes.
+  const sending = {
+    stop() {
+      sendPath?.stop()
+      archive.stop()
+    },
+  }
   // The terminal channel stays open through the drain: a start in flight still gets its answer, or its 30 s limit.
-  const stop = createShutdown({ auto, send: sendPath, server: bound.server, work, responses, watcher: reading, release, exit: o.exit ?? ((code) => process.exit(code)) })
+  const stop = createShutdown({ auto, send: sending, server: bound.server, work, responses, watcher: reading, release, exit: o.exit ?? ((code) => process.exit(code)) })
   return { port: bound.port, stop, ...(tokenToParent ? { token } : {}) }
 }
 

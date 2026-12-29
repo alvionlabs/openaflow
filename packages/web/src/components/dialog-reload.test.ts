@@ -54,7 +54,7 @@ describe('one Reload', () => {
     expect(drawn(createElement(AlertMessage, { message: RELOAD })).reloads).toBe(0)
   })
 
-  it('Remove repo, Forget, and Add repo show it on the page flag after a bad-token reply', async () => {
+  it('Remove repo, Archive, and Add repo show it on the page flag after a bad-token reply', async () => {
     // Before any stale reply: the line alone.
     expect(drawn(confirm(RELOAD))).toEqual({ alert: RELOAD, reloads: 0 })
     await postAction('remove-repo', {}, staleReply)

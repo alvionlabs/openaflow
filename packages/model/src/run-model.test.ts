@@ -367,20 +367,21 @@ describe('buildRepoModel', () => {
       return { repo, states: model.listRuns({ generatedAt: 0, gh: 'ok', repos: [repo] }, 0).map((r) => r.state) }
     }
 
-    // An answered ask still waits on you, and its run still reads needs-you.
+    // An answered ask stays listed until pod resolves it. It stops the run no more.
     const asked = stateOf([ask + answer])
     const item = asked.repo.model.queue[0]!
     expect(item).toMatchObject({ needsYou: true, isPending: true, answer: 'go ahead' })
     expect(model.isAnswerable(item)).toBe(false)
-    expect(asked.states).toEqual(['needs-you'])
+    expect(asked.states).toEqual(['idle'])
     expect(stateOf([ask]).states).toEqual(['needs-you'])
 
-    // An answered orchestrator BLOCKED keeps the plan halted.
+    // An answered orchestrator BLOCKED still halts pod, which reads the answer when it resumes. The run just isn't red.
     const halted = stateOf([halt + answer])
     const alpha = halted.repo.model.plans[0]!
     expect(alpha.queue[0]).toMatchObject({ needsYou: true, answer: 'go ahead' })
     expect(model.isHalted(alpha)).toBe(true)
-    expect(halted.states).toEqual(['blocked'])
+    expect(halted.states).toEqual(['idle'])
+    expect(stateOf([halt]).states).toEqual(['blocked'])
     expect(model.latestHalt(files([halt + answer])['pod-docs/handoff-queue.md']!)).toEqual(model.latestHalt(halt))
   })
 

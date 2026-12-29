@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { BoardRepo, PrStatus } from './board.ts'
+import type { BoardRepo, HostedSession, PrStatus } from './board.ts'
 import { buildRepoModel } from './run-model.ts'
 import { runName } from './run-name.ts'
 import type { RunSummary } from './runs.ts'
@@ -27,6 +27,24 @@ describe('run name', () => {
     expect(runName(planRun(), repoWith())).toBe('Sprint column view')
     expect(runName(planRun({ plan: 'run_header-spacing' }), repoWith())).toBe('Run header spacing')
     expect(runName(planRun(), undefined)).toBe('Sprint column')
+  })
+
+  it('a saved name', () => {
+    const name = 'My own words'
+    const repo = repoWith({ prs: [pr('fix(runs): Calm the header')] })
+    expect(runName(planRun({ id: 'a', title: 'Own title', name }), repo)).toBe(name)
+    expect(runName({ ...fixRun, id: 'a', name }, repo)).toBe(name)
+    // Saved with no name: today's.
+    expect(runName(planRun({ id: 'a', title: 'Own title' }), repo)).toBe('Own title')
+    expect(runName({ ...fixRun, id: 'a' }, repo)).toBe('Calm the header')
+    // With no plan either, the kind of work that it started with.
+    const row: RunSummary = { repoId: 'r', repo: 'web', id: 'a', where: 'x', state: 'running' }
+    const session = (marker: string, skill: HostedSession['skill']): HostedSession => ({ marker, sessionId: marker, liveSession: marker, sessions: [marker], skill, startedAt: NOW, state: 'live', hooked: true, prompted: true })
+    const started = (first: HostedSession['skill']) =>
+      repoWith({ hosted: [session('m-2', 'task'), session('m-1', first)], saved: [{ id: 'a', kind: 'work', startedAt: NOW, sessions: ['m-1', 'm-2'] }] })
+    expect(runName(row, started('plan'))).toBe('Plan session')
+    expect(runName(row, started('plain'))).toBe('Just talk')
+    expect(runName({ ...row, name }, started('plan'))).toBe(name)
   })
 
   it('a repo row: the repo', () => {

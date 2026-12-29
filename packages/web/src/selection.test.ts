@@ -115,6 +115,32 @@ describe('routes', () => {
   })
 })
 
+describe("a saved run's hash", () => {
+  const id = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const other = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const hash = `#/notes/run/${id}`
+  const page = run('notes')
+
+  it('opens the run before it has a plan, after it got one, and after it was folded into another', () => {
+    const talk = { ...run('notes'), id }
+    // Its own row, never the page of the repo, whichever comes first.
+    for (const rows of [[talk, page], [page, talk]]) {
+      expect(resolveSelection(rows, hash)).toMatchObject({ run: talk, hash })
+      expect(resolveSelection(rows, '#/notes').run).toBe(page)
+    }
+    // The plan's form then takes the URL, and still opens the run.
+    const planned = { ...run('notes', 'tags'), id }
+    expect(resolveSelection([page, planned], hash)).toMatchObject({ run: planned, hash: '#/notes/tags' })
+    const joined = { ...run('notes', 'tags'), id: other, was: [id] }
+    expect(resolveSelection([page, joined], hash)).toMatchObject({ run: joined, hash: '#/notes/tags' })
+    expect(resolveSelection([page, joined], '#/notes/tags').run).toBe(joined)
+  })
+
+  it('of a run that is gone opens the page of its repo', () => {
+    expect(resolveSelection([{ ...run('notes'), id: other }, page], hash)).toMatchObject({ run: page, hash: '#/notes' })
+  })
+})
+
 describe('live clock', () => {
   afterEach(() => vi.useRealTimers())
 
@@ -249,7 +275,7 @@ describe('settings route', () => {
     expect(nextBack(undefined, run, '#/e--projects-b')).toBeUndefined()
   })
 
-  it('a remove or forget from the sidebar never moves the page off #settings', () => {
+  it('a remove or an archive never moves the page off #settings', () => {
     expect(moveAfterRemoval('#/e--projects-b', false)).toBe('#/e--projects-b')
     expect(moveAfterRemoval(undefined, false)).toBeUndefined()
     expect(moveAfterRemoval('#/e--projects-b', true)).toBeUndefined()
@@ -326,5 +352,26 @@ describe('file view', () => {
   it('a file hash follows its repo to a new id', () => {
     const known = new Map([['old', '/p']])
     expect(followRepoId('#/old/alpha/file/reports%2Fx.html', known, [{ id: 'new', path: '/p' }])).toBe('#/new/alpha/file/reports%2Fx.html')
+  })
+})
+
+describe("the Archive's hashes", () => {
+  const [GONE, OLDER, LIVE, FOLDED, UNKNOWN] = [1, 2, 3, 4, 5].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string, string, string]
+  const runs: RunSummary[] = [{ repoId: 'a', repo: 'a', id: LIVE, plan: 'x', where: '', state: 'idle', was: [FOLDED] }]
+  const archived = [{ id: GONE, was: [OLDER], repo: 'a', name: 'Old', about: 'Task', endedAt: 1, by: 'finish' as const }]
+  const at = (hash: string, fallback?: string) => resolveSelection(runs, hash, undefined, undefined, fallback, archived)
+
+  it('opens the list and one run, with no run selected, and keeps the hash', () => {
+    expect(at('#archive')).toMatchObject({ run: undefined, hash: '#archive', archive: {} })
+    expect(at('#archive/gone')).toMatchObject({ run: undefined, hash: '#archive/gone', archive: { id: 'gone' } })
+    // Also with no Board list, and with no runs at all.
+    expect(resolveSelection([], '#archive')).toMatchObject({ hash: '#archive', archive: {} })
+  })
+
+  it('leads the old link of an archived run to its page, also by an old id, and no other link', () => {
+    for (const hash of [`#/a/run/${GONE}`, `#/a/run/${OLDER}`]) expect(at(hash)).toMatchObject({ hash: `#archive/${GONE}`, archive: { id: GONE } })
+    for (const hash of [`#/a/run/${LIVE}`, `#/a/run/${FOLDED}`, `#/a/run/${UNKNOWN}`]) expect(at(hash).archive).toBeUndefined()
+    // The run that a removal planned to go to wins.
+    expect(at(`#/a/run/${GONE}`, '#/a/x').run?.id).toBe(LIVE)
   })
 })

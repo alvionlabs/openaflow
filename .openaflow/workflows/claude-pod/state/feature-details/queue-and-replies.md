@@ -72,3 +72,4 @@ Which reply pod waits for on a run (`continue`, `go`, or `try`), why, and the ha
 - 2026-12-21 · shadcn-layouts (sprint layouts-run-screen) · changed: a Waiting row opens in the stock Collapsible panel, with `Show less` on its first line; the actions go under the text when the main column is under 512 px, not at an 820 px window. The tab, the Reply panel, the Answer form, and the Merge confirm are Tailwind classes.
 - 2026-12-26 · run-from-board · a `PENDING` never stops a run; a one-way door note is a merge warning; Close needs only its merged PR · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: an entry that joins no plan shows only on the repo's own page, no longer in the Waiting tab of every run. One that names a listed one-off run shows on that run.
+- 2026-12-27 · real-runs, sprint run-steps · changed: an answered `BLOCKED` reads "answered", in gray, in the Waiting tab · [live-steps.md](live-steps.md)

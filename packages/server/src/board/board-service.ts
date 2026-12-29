@@ -6,12 +6,13 @@
 import path from 'node:path'
 import {
   buildRepoModel,
-  canFinishedPlanStay,
   closedFinalPrs,
   fixRunNames,
+  goneRefs,
   handBackPr,
+  isRun,
+  listedFixRuns,
   parseAgentTranscript,
-  possibleFixRuns,
   stagingBranches,
   settlingPr,
   type ActionEntry,
@@ -34,12 +35,13 @@ import type { GhReader } from '../github/gh.ts'
 import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
 import { createBranchReader } from '../repos/local-branches.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
-import { hostedSession, resumeFacts, resumeOf, type HookReader, type StoredSession } from '../sessions/session-store.ts'
+import { hostedSession, resumeFacts, resumeOf, type HookReader, type SessionGap, type StoredSession } from '../sessions/session-store.ts'
 import type { SessionLabel } from '../sessions/terminal-channel.ts'
 import { loadRepos } from '../repos/repos-config.ts'
 import type { WorkflowBundle } from '../repos/workflow-resolver.ts'
 import { agentOfRepo, createAgentFileCache, createSessionCwdCache, listAgentFiles, type AgentFile } from './transcript-files.ts'
 import { sessionFileOf } from '../sessions/session-paths.ts'
+import type { BoardStart, RunKeeper } from '../runs/run-keeper.ts'
 
 export type BoardServiceDeps = {
   configFile: string
@@ -60,9 +62,9 @@ export type BoardServiceDeps = {
   sendTroubles?: () => Promise<SendTrouble[]>
   /**
    * The session store's records and their hook files, read on every build. No dep, no `hosted` on any repo.
-   * `labels` gets every open session's label at the first build, then whenever the list differs from the last one.
+   * `gap`: why the list can miss sessions. `labels` gets every open session's label at the first build, then whenever the list differs from the last one.
    */
-  hosted?: { list(): StoredSession[]; hooks: Pick<HookReader, 'read'>; labels?: (labels: SessionLabel[]) => void }
+  hosted?: { list(): StoredSession[]; gap?(): SessionGap | undefined; hooks: Pick<HookReader, 'read'>; labels?: (labels: SessionLabel[]) => void }
   /** The bundled workflow plugin, read on every build. No dep, or no bundle: no `workflow` on the Board. */
   workflow?: () => WorkflowBundle | undefined
   /**
@@ -70,6 +72,10 @@ export type BoardServiceDeps = {
    * build, and only when a session ended before its first hook line. No dep: no session is `blocked`.
    */
   sideload?: () => Promise<boolean>
+  /** The saved runs, brought up to date on every build. No dep, or a store that fails: no `saved`, `refs`, or `archive`. */
+  runs?: Pick<RunKeeper, 'before' | 'sync' | 'status'>
+  /** The console. Left out: `console.log`. */
+  log?: (line: string) => void
 }
 
 export type BoardService = {
@@ -93,6 +99,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
   let lastRegistered: string[] = []
   // The labels last sent; none yet, so the first build sends.
   let lastLabels: string | undefined
+  let runsFailed = false
 
   /** The registered paths, and whether the config file exists but couldn't be read this time. */
   async function registered(): Promise<{ paths: string[]; unreadable: boolean }> {
@@ -174,11 +181,12 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
    * no prompt is `blocked: 'sideload'` when the managed settings turn sideloading off (sprint default-workflow §7):
    * claude refused the `--plugin-dir` flags before its first hook could run.
    */
-  async function hostedAll(records: readonly StoredSession[]): Promise<HostedSession[]> {
+  async function hostedAll(records: readonly StoredSession[], hidden: ReadonlySet<string> | undefined): Promise<HostedSession[]> {
     const hooks = deps.hosted?.hooks
     if (!hooks) return []
-    const all = await Promise.all(records.map(async (r) => hostedSession(r, await hooks.read(r.marker))))
-    const qualifies = (h: HostedSession) => h.state === 'ended' && !h.hooked && !h.prompted
+    // A hidden one leaves the Board in `sync`: until then its id says which agents are of an archived run.
+    const all = await Promise.all(records.map(async (r) => hostedSession(r, hidden?.has(r.marker) ? undefined : await hooks.read(r.marker))))
+    const qualifies = (h: HostedSession) => !hidden?.has(h.marker) && h.state === 'ended' && !h.hooked && !h.prompted
     if (!deps.sideload || !all.some(qualifies)) return all
     const blocked = await deps.sideload().catch(() => false)
     return blocked ? all.map((h) => (qualifies(h) ? { ...h, blocked: 'sideload' as const } : h)) : all
@@ -213,6 +221,19 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     send(labels)
   }
 
+  /** Runs a step of the saved runs. A failure takes nothing off the Board: the runs list then works by the files alone. */
+  async function withRuns<T>(step: (runs: NonNullable<BoardServiceDeps['runs']>) => Promise<T>): Promise<T | undefined> {
+    if (!deps.runs) return undefined
+    try {
+      return await step(deps.runs)
+    } catch (err) {
+      // Once, not at each Board. Only the error's kind: a message could hold a run's name.
+      if (!runsFailed) (deps.log ?? console.log)(`openaflow: could not bring the saved runs up to date (${err instanceof Error ? err.name : typeof err}); the board shows runs without them`)
+      runsFailed = true
+      return undefined
+    }
+  }
+
   async function buildRepo(
     entry: RepoEntry,
     id: string,
@@ -220,6 +241,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     sessionFiles: string[],
     records: readonly StoredSession[],
     all: readonly HostedSession[],
+    start: BoardStart | undefined,
   ): Promise<BoardRepo> {
     const base = {
       id,
@@ -239,8 +261,13 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     const agents = await agentsOf(entry, listed, sessionFiles)
     // The runs gh is asked about need the sessions, the agents, and the branches, but no PR.
     const known: BoardRepo = { ...base, model, agents, prs: [] }
-    const branches = await localBranches(entry.path, [...model.plans.map((p) => p.slug), ...fixRunNames(known)])
+    const refs = start?.refsOf(known)
+    // A saved run whose branch wasn't asked for would read as cleaned up.
+    const branches = await localBranches(entry.path, [...new Set([...model.plans.map((p) => p.slug), ...fixRunNames(known), ...(refs ?? [])])])
     if (branches) known.branches = branches
+    // Again, now that the branches say which runs are cleaned up. A live saved run is among them in any case.
+    const shown = start?.refsOf(known)
+    if (shown) known.refs = shown
     const numbers = prNumbers(known, now())
     const numbered = numbers
       .map((n) => deps.gh.get(entry.path, n))
@@ -271,8 +298,10 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       const sessionFiles: string[] = []
       const { ids } = repoIds(entries, deps.platform)
       const records = deps.hosted?.list() ?? []
-      const all = await hostedAll(records)
-      const repos = await Promise.all(entries.map((e, i) => buildRepo(e, ids[i]!, listed, sessionFiles, records, all)))
+      const gap = deps.hosted?.gap?.()
+      const start = await withRuns((runs) => runs.before(records, now()))
+      const all = await hostedAll(records, start?.hidden)
+      const repos = await Promise.all(entries.map((e, i) => buildRepo(e, ids[i]!, listed, sessionFiles, records, all, start)))
       // Forget transcripts no repo listed this time: out of the day window, deleted, or their repo gone.
       agentRuns.retain(listed)
       sessionCwds.retain(sessionFiles)
@@ -282,11 +311,18 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
         const mine = troubles.filter((t) => repo.hosted?.some((h) => h.marker === t.marker))
         if (mine.length > 0) repo.sendTrouble = mine
       }
+      // Named before the runs were: without the store, the list has what is found.
+      for (const repo of repos) delete repo.refs
+      const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable && gap !== 'unreadable', records, hasGap: gap !== undefined })))
+      if (synced) runsFailed = false
       sendLabels(repos)
       const board: Board = { generatedAt: now(), gh: deps.gh.status(), repos, transcriptDays: deps.transcriptDays }
       const checkedAt = deps.gh.checkedAt()
       if (checkedAt !== undefined) board.ghCheckedAt = checkedAt
       if (configUnreadable) board.configError = 'config unreadable'
+      if (synced) board.archive = synced.archive
+      const runStore = deps.runs?.status()
+      if (runStore) board.runStore = runStore
       if (deps.actions) board.actions = deps.actions()
       const bundle = deps.workflow?.()
       if (bundle) board.workflow = { source: bundle.source, version: bundle.version }
@@ -305,7 +341,12 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       // One repo at a time: the first call settles `gh auth status` for the rest.
       for (const repo of board.repos) {
         if (repo.error !== undefined) continue
-        if (await deps.gh.refresh(repo.path, prNumbers(repo, now()), prBranches(repo, now()), stagingBranches(repo))) changed = true
+        const heads = prBranches(repo, now())
+        // The PR that gh found last on the branch was an ended run's of that name, so it isn't on the Board. A merged one
+        // is final for gh, unless the branch is asked about as one that is used again.
+        const again = heads.filter((b) => isLeftOut(repo, deps.gh.getBranch(repo.path, b)))
+        const once = heads.filter((b) => !again.includes(b))
+        if (await deps.gh.refresh(repo.path, prNumbers(repo, now()), once, [...stagingBranches(repo), ...again])) changed = true
       }
       return changed
     },
@@ -314,19 +355,15 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
 
 /**
  * The PRs the board asks gh about: per plan that isn't archived, the open PRs
- * of its current sprint's slices, plus its hand-back PR (the model's `handBackPr`). An archived plan a
- * claim names (pod archives it before the final merge) gives its hand-back PR too. Then the PR
+ * of its current sprint's slices, plus its hand-back PR (the model's `handBackPr`). Then the PR
  * that settles each pending entry (`settlingPr`), so its merged state can make the entry Done; once each, and
  * only while the entry is pending (a merged PR is final in the gh cache, so it is asked once). In first-seen order.
  */
-export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = []): number[] {
+export function livePrNumbers(model: RepoModel): number[] {
   const numbers = new Set<number>()
   for (const plan of model.plans) {
-    if (plan.status === 'archived') {
-      const handBack = claims.some((c) => c.plan === plan.slug) ? handBackPr(plan) : undefined
-      if (handBack !== undefined) numbers.add(handBack)
-      continue
-    }
+    // Its hand-back entry, while it is pending, gives its final PR below.
+    if (plan.status === 'archived') continue
     const sprint = plan.sprints.find((s) => s.slug === plan.currentSprint)
     for (const slice of sprint?.waves.flatMap((w) => w.slices) ?? []) {
       if (slice.pr.state === 'open' && slice.pr.number !== undefined) numbers.add(slice.pr.number)
@@ -342,12 +379,12 @@ export function livePrNumbers(model: RepoModel, claims: Pick<Claim, 'plan'>[] = 
 }
 
 /** The PRs gh is asked about by number: `livePrNumbers`, then the final PRs that only a closed entry names. */
-const prNumbers = (repo: BoardRepo, now: number) => [...new Set([...livePrNumbers(repo.model, repo.claims), ...closedFinalPrs(repo, now)])]
+const prNumbers = (repo: BoardRepo, now: number) => [...new Set([...livePrNumbers(repo.model), ...closedFinalPrs(repo, now)])]
 
 /**
  * The plan branches the board asks gh about by head, for a final PR pod opened before it wrote the
  * hand-back: per plan in its final review or close-out with no pending hand-back (that PR is asked by
- * number). In close-out: an archived or done plan that can still be a run (`canFinishedPlanStay`), or any other plan with
+ * number). In close-out: an archived or done plan that is a run in the list (`isRun`), or any other plan with
  * every sprint done. Any PR on the branch counts, whatever its base (a plan doc doesn't record its merge-target).
  */
 export function finalPrBranches(repo: BoardRepo, now: number): string[] {
@@ -355,14 +392,16 @@ export function finalPrBranches(repo: BoardRepo, now: number): string[] {
   return repo.model.plans
     .filter((plan) => {
       if (handBackPr(plan) !== undefined) return false
-      if (finished.has(plan.status)) return canFinishedPlanStay(repo, plan, now)
+      if (finished.has(plan.status)) return isRun(repo, plan, now)
       return plan.sprints.length > 0 && plan.sprints.every((s) => s.status === 'done')
     })
     .map((plan) => plan.slug)
 }
 
-/** The head branches gh is asked about: those of the one-off (task or fix) runs that can be listed, then each final PR's. */
-const prBranches = (repo: BoardRepo, now: number) => [...possibleFixRuns(repo, now), ...finalPrBranches(repo, now)]
+/** The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, and those of saved runs whose plan file is gone. */
+const prBranches = (repo: BoardRepo, now: number) => [...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo)]
+
+const isLeftOut = (repo: BoardRepo, pr: PrStatus | undefined) => pr !== undefined && !repo.prs.some((p) => p.number === pr.number)
 
 function folderError(err: unknown): string {
   const code = (err as NodeJS.ErrnoException | undefined)?.code

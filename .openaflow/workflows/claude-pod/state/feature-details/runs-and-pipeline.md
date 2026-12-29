@@ -2,7 +2,7 @@
 
 ## What it is
 
-Screen 1: the sidebar's runs list, grouped by repo, and the selected run's header, flow, Next step card, and Waiting and Log tabs. A run shows only when a session started in OpenAFlow worked on it. Run rules and the card's words are pure, in `packages/model/src`. The views are in `packages/web/src/screens/runs`. The card's buttons are in [resume.md](resume.md).
+Screen 1: the sidebar's runs list, grouped by repo, and the selected run's header, flow, Next step card, and Waiting and Log tabs. A run shows only when a session started in OpenAFlow worked on it, and it stays until it moves to the Archive ([saved-runs.md](saved-runs.md)). Run rules and the card's words are pure, in `packages/model/src`. The views are in `packages/web/src/screens/runs`. The card's buttons are in [resume.md](resume.md).
 
 ## How it works
 
@@ -18,12 +18,9 @@ flowchart TD
   S --> C[Next step card, toasts]
 ```
 
-- **Which runs** (`isRun`, `isAppRun`): a plan, or a one-off run `task-<slug>` or `fix-<slug>` that a claim or an app session's agent names, and only if a record in `repo.hosted`, in any state, named it or holds the session of one of its agents. A session names a plan by a `/pod:code`, `/pod:autopilot`, or `/pod:sprint` prompt, or by a `Write` or `Edit` of its plan doc. Dismiss removes the record, so the run leaves. A repo with no app run shows one row whose card says so.
-- **When a run is over:** a claimed one, when its claim goes (a claimed archived plan, when nothing of its close-out is left). A finished plan or a one-off run with no claim stays while its PR is open or merged, or a plan's close-out runs, also when its plan-complete entry is closed. It leaves when the first of these comes (`staysUnclaimed` in `unclaimed-runs.ts`):
-  1. Its local branch is gone: pod cleaned up. The server reads the branches from git's files (`local-branches.ts`), so it needs no gh. A repo whose branches can't be read skips this step.
-  2. You told pod `continue` after the merge, and that turn ended. While gh hasn't answered, a `continue` after the run's last agent counts.
-  3. 7 days passed with no activity (`LEFTOVER_MS`).
-- **A repo's own page** (`listRows`, `#/<repoId>`): each repo has one row with no plan, also when it has runs. Its page holds the session that joins no run, and the notes for the whole repo. `listRuns` gives only the runs.
+- **Which runs** (`isRun`): the ones the server names in `repo.refs`: each saved run that isn't archived, and each found one that no saved run holds. A plan is found when an app session named it (a `/pod:code`, `/pod:autopilot`, or `/pod:sprint` prompt, or a `Write` or `Edit` of its plan doc) or worked on it, and it has unfinished work or its local branch is there (`found-runs.ts`, `run-work.ts`). Port claims only give a port number. A repo with no app run shows one row whose card says so.
+- **When a run is over:** when it is archived. It is finished when its PR merged and pod cleaned up, and you archive any other run by hand. No time limit and no claim takes a run off the list ([saved-runs.md](saved-runs.md)).
+- **A repo's own page** (`listRows`, `#/<repoId>`): each repo has one row with no plan, also when it has runs. Its page holds the sessions that join no run (with more than one open, a list picks one), and the notes for the whole repo. `listRuns` gives only the runs.
 - **Each note shows in one place** (`waitingEntries`): a plan run has the entries that join its plan, a one-off run the ones that name it, and the repo's own row all the others. So a run's Waiting tab, its count, and its card are about that run only.
 - **One session, one run** (`joinedRun`): the run it touched last.
 - **A session's turn** (`turnNow`): `asks` while a question, permission request, or plan approval is open. `stopped` at once after an API error, an interrupt, a closed session, or a start with no prompt. A normal `Stop` with no background task and no wake-up left also reads `stopped` at once (`STOP_LISTS_PROVED` is `true`: a real session proved that `Stop` lists them).
@@ -49,22 +46,18 @@ flowchart TD
 
 ## Watch out
 
-- **gh is asked only about runs that can still show** (`possibleFixRuns`, `canFinishedPlanStay`). When a plan's hand-back entry is closed, gh is still asked about its PR by number (`closedFinalPrs`), so the run doesn't leave until gh finds the PR by its branch. The list filters the same runs, so change the rule there, never in the server.
-- A one-off run with no claim is known only by its agents, so it leaves when their session is past the 30-day transcript window, also with an open PR.
-- A Resume starts a new hook file, so an old `continue` is forgotten. A run whose cleanup failed can then come back until its 7 days are over.
+- **gh is asked only about runs that can still show** (`repo.refs` and what is found). When a plan's hand-back entry is closed, gh is still asked about its PR by number (`closedFinalPrs`). Change the rule in the model, never in the server.
+- A Resume starts a new hook file, so an old `continue` is forgotten. A run whose cleanup failed then stays until you archive it.
 - An agent of a one-off run never shows under Other activity, also after its run left the list.
 - **The join must never read a run's turn** (`joinedRun`, `isRun`): `runTurn` calls the join, so the two would call each other for ever.
 - A test or a fixture copy shows no run without a session record. Use `withAppSession` or `writeAppSession` (`packages/model/test/load-fixture.ts`).
 - A background task that never ends keeps its session reading as working, so a real stop doesn't show.
-- A hidden run's leftover port claim can't be removed in the app: delete the claim file.
-- An answer doesn't clear a stop: the row reads answered, and the run `needs-you`, until pod resolves the entry.
-- **A leftover claimed fix run stays until someone frees its claim** (**Forget this run** in the ⋯ menu, once the run would leave without the claim, or Dismiss its session; write `<ports dir>/<port base>` with `<repo path> <run name>` to undo). `Remove repo` doesn't help: a claim file adds the repo back.
+- A repo that only a leftover port claim lists stays in the sidebar with "No runs yet". The app can't remove it: delete the claim file.
+- After you answer a `BLOCKED`, the row reads answered, and the run follows its session: running, needs you, or idle. The listing, the replies, and the sends still count the entry until pod resolves it ([live-steps.md](live-steps.md)).
 - The server refuses a text with a line break or a tab. `oneLine` turns each into a space as it enters the field, so the user sees what is sent.
 - Key `NextStepCard`, `WaitingTab` and `HeaderMenu` by the run, and keep the card's reply slot mounted for any run with a plan: otherwise a Continue result vanishes when the Board drops the reply. It shows on the next card until Close.
-- The flow's Sprint stage is keyed `sprint` (steps `sprint:<slug>` and `sprint:<slug>/wave-N` after `flowStages`), while `buildPipeline` keeps one `sprint:<slug>` stage per sprint for the wave board and the Log tab. Look a step up by the flow's keys when testing the flow.
-- Each flow step keeps `relative`: it holds its `sr-only` word. Measure the cards against the grid (`data-slot="flow-grid"`), not the clear box around it.
-- The clear box around the grid (`absolute`, `overflow-hidden`, `opacity-0`) cuts off what is wider than the column. Never make it `hidden` or `invisible`: screen readers would lose the steps.
-- Every card is on the page twice: `flow-step` in the clear grid, for screen readers, and `canvas-step` in the canvas, `aria-hidden`. Change `stepClass` and `StepContent`, which both use, or the measured sizes stop matching.
+- The run flow shows agent cards (`runCards`, [live-steps.md](live-steps.md)). `buildPipeline` and its stages stay for the wave board, the Log tab, and the readings that the cards use.
+- Every card is on the page twice: `flow-card` in a clear list (`opacity-0`), which screen readers read and which gives the sizes, and `canvas-card` on the canvas. Change `cardClass` and `CardContent`, which both use, or the sizes stop matching. Never make the list `hidden` or `invisible`: screen readers would lose the cards.
 - React Flow measures each node after the first paint and then draws an edge only between nodes that hold a `Handle`. Without the two hidden ones in `CanvasNodeContent`, every edge goes away a moment after the page loads.
 - React Flow's stylesheet has its own cascade layer. `plain-css-layer.ts` puts it inside `plain`; without that, it beats every Tailwind class.
 - `RunFlow` and `NextStepCard` are siblings: key them differently (`flow:<run>` and `<run>`). A shared key left the last run's flow on screen after a run switch.
@@ -207,3 +200,8 @@ flowchart TD
 - 2026-12-26 · task sidebar-new-session · added: the New session page. It replaces the ⋯ menu's dialog and the form on the start card, which now links to the page. "Plain session" is "Just talk", `init` is "Map", and Map shows only where a repo needs it.
 - 2026-12-26 · task sidebar-new-session · changed: the sidebar groups runs by repo in a fixed order, with a **+** and a ⋯ on each repo; a run is a status sign and its full name, with no card, word, repo line, or tag; a session with no plan is named by its kind of work.
 - 2026-12-27 · task real-test-fixes · fixed (test only): `real-layout` failed at times with "timed out waiting for the line on hover". The real mouse pointer was over the test's window, so Windows sent the window a move or a leave, and the hover was lost. The test's window now ignores the real pointer.
+- 2026-12-27 · real-runs, sprint saved-runs · changed: a saved run has its own row before it has a plan, with its saved name; the repo's page keeps only a session that is in no saved run · [saved-runs.md](saved-runs.md)
+- 2026-12-27 · real-runs, sprint run-steps · changed: the flow draws general steps, the status word sits in the flow box, and an answered run is no longer red · [live-steps.md](live-steps.md)
+- 2026-12-27 · real-runs, sprint agent-cards · changed: the flow shows agent cards · fixed: a task's PR no longer waits on you while Claude works on what round 1 of the review found (`isWaiting`) · PR #321
+- 2026-12-28 · real-runs · changed: the server lists the runs (`repo.refs`), a run stays until it is archived, and **Forget**, **Dismiss**, the claim rule, and the 7-day rule are gone (PRs #328 to #330). · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
+- 2026-12-28 · real-runs, review fixes · changed: a repo's page can pick among several open sessions, and a PR that merged before a run began no longer counts for it. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)

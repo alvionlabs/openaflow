@@ -498,7 +498,14 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
     }
     const sides = () => main().getByRole('region', { name: 'Engineer for T1' }).locator('[data-slot="ev-side"]')
     const shape = async () => {
-      const [a, b] = [await boxOf(sides().nth(0)), await boxOf(sides().nth(1))]
+      // Both at the same moment: right after a resize, the page above them can still move by a few pixels between two reads.
+      const [a, b] = await sides().evaluateAll((els) =>
+        els.map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return { x, y, width, height }
+        }),
+      )
+      if (!a || !b) return 'no columns'
       expect((await page()).sideways).toBe(0)
       if (b.x >= a.x + a.width && b.y === a.y) return 'two columns'
       return b.x === a.x && b.y >= a.y + a.height ? 'stacked' : `neither: ${JSON.stringify([a, b])}`

@@ -5,7 +5,7 @@ import { autoMaySend, sendableFrom } from './auto-continue.ts'
 import type { AutoToggleView, Board, BoardRepo, HostedSession, SessionTurn } from './board.ts'
 import { fixPr } from './fix-runs.ts'
 import { rowSessions, touchedAt } from './hosted.ts'
-import { finalMerged, isAutopilot, isHalted, stopsRun } from './pipeline.ts'
+import { finalMerged, isAutopilot, isFinishedRun, isHalted, stopsRun } from './pipeline.ts'
 import { runReplies, type ReplySignal, type RunReply } from './replies.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
@@ -87,6 +87,7 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
 type Decision = { kind: 'send'; send: RunSend; turn: Ended; reply?: RunReply } | Extract<RunStep, { kind: 'resume' }>
 
 function decide(repo: BoardRepo, run: string, now: number): Decision | undefined {
+  if (isFinishedRun(repo, run)) return undefined
   // A session of the run that works or asks, or one that says nothing yet: not a stop.
   if (runTurn(repo, run, now)?.state !== 'stopped') return undefined
   const target = targetOf(repo, run, now)

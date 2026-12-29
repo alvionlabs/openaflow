@@ -2,7 +2,10 @@ import { describe, expect, test } from 'vitest'
 import { withAppSession } from '../test/load-fixture.ts'
 import type { AgentRun, AutoToggleView, BoardRepo, HostedSession, PrStatus, SessionTurn } from './board.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
+import { runReplies } from './replies.ts'
+import { listRuns } from './runs.ts'
 import { autoDue, autoWillSend, runStep, sendText, type SendWord } from './send.ts'
+import { waitingPrs } from './waiting-prs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -138,6 +141,80 @@ test('the word a run gets', () => {
   expect(step(on(base(), closed(ended())))).toEqual(resume('continue'))
   expect(step(on(base({ sprints: [['one', 'planned']] }), closed({ state: 'stopped' })))).toEqual(resume('go'))
   for (const why of ['no folder', 'no conversation', 'in use', undefined] as const) expect(step(on(base(auto), { state: 'ended', ...(why ? { resume: why } : {}) }))).toBeUndefined()
+})
+
+// The answer changes how a run looks (`planState`), and nothing that is listed, offered, or typed.
+test('a run that the server names gets `continue` for its cleanup, and nothing once that is over', () => {
+  const STAGING_PR = gh(13, 'open', { branch: 'pod-staging' })
+  const merged = [gh(12, 'merged', { branch: 'alpha', base: 'pod-staging', mergedAt: AT - MIN })]
+  const toggle = { repoId: 'r', run: 'alpha' }
+  const both = (repo: BoardRepo) => [step(repo), autoWillSend(repo, toggle, NOW)]
+  const named = (extra: Partial<BoardRepo>, over: Partial<HostedSession> = {}, o: Opts = DONE) => on(base(o, { refs: ['alpha'], branches: ['alpha'], prs: merged, ...extra }), { ...ended(), ...over })
+  const clean = { word: 'continue', key: 'final-merged:12', marker: 'm' }
+  expect(both(named({}))).toEqual([{ kind: 'send', send: clean }, clean])
+  // pod closed its entry, and the port claim is still there: the cleanup is still to do.
+  const closedEntry: Opts = { ...DONE, queue: [COMPLETE.replace('pending', 'merged')] }
+  expect(both(named({ claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }, {}, closedEntry))).toEqual([{ kind: 'send', send: clean }, clean])
+  // Cleaned up, by either sign, while the staging PR still waits: no second `continue`.
+  expect(both(named({ branches: [], prs: [...merged, STAGING_PR] }))).toEqual([undefined, undefined])
+  expect(both(named({ prs: [...merged, STAGING_PR] }, { continuedAt: AT }))).toEqual([undefined, undefined])
+  // Finished: nothing, whatever the files say.
+  const saved = [{ id: 'a', kind: 'work' as const, ref: 'alpha', startedAt: 1, sessions: ['m'], finishedAt: NOW }]
+  for (const o of [DONE, { ...DONE, queue: [ANSWERED] }, { autopilot: true }]) expect(both(named({ saved }, {}, o)), JSON.stringify(o)).toEqual([undefined, undefined])
+  expect(both(named({ saved, prs: [] }, {}, { autopilot: true }))).toEqual([undefined, undefined])
+  // A staging PR that another plan opens later isn't this run's.
+  const later = { prs: [...merged, STAGING_PR] }
+  expect([waitingPrs(named(later), NOW).length, waitingPrs(named({ ...later, saved }), NOW).length]).toEqual([1, 0])
+  const oneOff = { ...task('merged', { mergedAt: AT - MIN }), refs: [TASK] }
+  expect(step(on({ ...oneOff, branches: [TASK] }, ended(), TASK), TASK)).toEqual(send('continue', 'fix-merged:36'))
+  expect(step(on({ ...oneOff, branches: [] }, ended(), TASK), TASK)).toBeUndefined()
+})
+
+test('an answered BLOCKED', () => {
+  const toYou = ANSWERED.replace('orchestrator → human', 'engineer → human')
+  const pushed = { rows: PUSHED, autopilot: true }
+  const alive: AgentRun[] = [{ id: 'e', session: 'm', type: 'pod:engineer', plan: 'alpha', sprint: 'one', slice: 'A1', tokens: 0, ended: false, startedAt: NOW - 90 * MIN, lastAt: NOW - 45 * MIN }]
+  const listed = (repo: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).some((r) => r.plan === 'alpha')
+  const signals = (repo: BoardRepo) => runReplies(repo, 'alpha', NOW).map((r) => r.signal)
+  const auto = (repo: BoardRepo) => autoWillSend(repo, { repoId: 'r', run: 'alpha' }, NOW)
+
+  // Every sprint is done and nothing else keeps the plan: only the halt lists it, answered or not.
+  const over = (queue: string[], extra: Partial<BoardRepo>) => {
+    const docs = files({ sprints: [['one', 'done']], rows: [[1, 'A1', 'merged', 'done']], queue })
+    return on({ ...base({}, extra), model: buildRepoModel(docs) }, ended())
+  }
+  expect([[], [BLOCKED], [ANSWERED]].map((queue) => listed(over(queue, { branches: [] })))).toEqual([false, true, true])
+  // A halt hides the reply of a merge, answered or not.
+  const mergedToo = on(base({ rows: PUSHED, queue: [ANSWERED] }, { prs: [gh(7, 'merged')] }), ended())
+  expect(signals(mergedToo)).toEqual(['answered'])
+
+  for (const line of [ANSWERED, toYou]) {
+    for (const o of [{}, { autopilot: true }]) {
+      const repo = on(base({ ...o, queue: [line] }), ended())
+      const key = `answered:alpha:1:${line === ANSWERED ? '82f925f4' : 'ed9ae2c9'}`
+      expect(signals(repo)).toEqual(['answered'])
+      expect(step(repo)).toEqual(send('continue', key))
+      expect(auto(repo)).toEqual({ word: 'continue', key, marker: 'm' })
+      // Once for an answer, and never into a session that works or asks, or after an error.
+      expect(autoWillSend(repo, { repoId: 'r', run: 'alpha', answeredKeys: [key] }, NOW)).toBeUndefined()
+      for (const turn of [{ state: 'working', at: AT }, { state: 'asks', at: AT }] as const) {
+        const busy = on(base({ ...o, queue: [line] }), { turn })
+        expect([signals(busy), step(busy), auto(busy)]).toEqual([[], undefined, undefined])
+      }
+      expect(auto(on(base({ ...o, queue: [line] }), ended('error')))).toBeUndefined()
+      // An engineer that has been quiet for 45 minutes holds the reply of another run back, and never this one.
+      expect(signals(on(base({ ...o, queue: [line] }, { agents: alive }), {}))).toEqual(['answered'])
+      // Another BLOCKED with no answer: nothing to send.
+      const both = on(base({ ...o, queue: [line, BLOCKED] }), ended())
+      expect([signals(both), step(both), auto(both)]).toEqual([[], undefined, undefined])
+    }
+  }
+  // Autopilot halted on its wave PR: `continue` is how it goes on, also with an agent that wrote lately. But the open PR is yours first.
+  const recent = alive.map((a) => ({ ...a, ended: true, lastAt: NOW - 10 * MIN }))
+  const halted = (over: Partial<HostedSession>) => on(base({ ...pushed, queue: [ANSWERED] }, { agents: recent, prs: [gh(7, 'open')] }), over)
+  expect(signals(halted({}))).toEqual(['answered'])
+  expect(signals(halted(ended()))).toEqual(['answered'])
+  expect([step(halted(ended())), auto(halted(ended()))]).toEqual([undefined, undefined])
 })
 
 test('the target session', () => {

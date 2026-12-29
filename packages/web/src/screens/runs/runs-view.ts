@@ -23,12 +23,17 @@ import { toggleTab, type Tab } from './tab-memory.ts'
 export type ChipClass = 's-run' | 's-ok' | 's-you' | 's-bad' | 's-idle'
 export type Chip = { cls: ChipClass; label: string }
 
-const RUN_CHIPS: Record<Exclude<RunState, 'unsupported'>, Chip> = {
+/** The status of a run as the page shows it: its state, or `finished` once it has `finishedAt`. */
+export type ShownStatus = RunState | 'finished'
+export const runStatus = (run: Pick<RunSummary, 'state' | 'finishedAt'>): ShownStatus => (run.finishedAt === undefined ? run.state : 'finished')
+
+const RUN_CHIPS: Record<Exclude<ShownStatus, 'unsupported'>, Chip> = {
   blocked: { cls: 's-bad', label: 'blocked' },
   'needs-you': { cls: 's-you', label: 'needs you' },
   running: { cls: 's-run', label: 'running' },
   idle: { cls: 's-idle', label: 'idle' },
   error: { cls: 's-bad', label: 'error' },
+  finished: { cls: 's-ok', label: 'finished' },
 }
 
 /** An unsupported run's chip names the fix its card gives (`emptyMessage`): never `update pod` for a set-up repo. */
@@ -41,7 +46,7 @@ const UNSUPPORTED_LABELS: Record<Unsupported, string> = {
 }
 
 /** A run's chip. An unsupported run reads its reason (`RunSummary.unsupported`); with none, `update pod` as before. */
-export const runChip = (s: RunState, why?: Unsupported): Chip =>
+export const runChip = (s: ShownStatus, why?: Unsupported): Chip =>
   s === 'unsupported' ? { cls: 's-you', label: why === undefined ? 'update pod' : UNSUPPORTED_LABELS[why] } : RUN_CHIPS[s]
 
 const LOST: Chip = { cls: 's-bad', label: 'lost · retrying' }
@@ -58,6 +63,7 @@ const NEXT_STATUS: Record<NextStatus, Chip> = {
   ready: { cls: 's-ok', label: 'Ready' },
   running: { cls: 's-run', label: 'Running' },
   idle: { cls: 's-idle', label: 'Idle' },
+  finished: { cls: 's-ok', label: 'Finished' },
 }
 
 /** The Next step card's status: its dot class and word. */
@@ -140,7 +146,12 @@ const clock = (ms: number) => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-/** What's wrong above the main view, in order: the lost stream, the config error, then gh. Each has a chip. */
+function storeBanner(store: NonNullable<Board['runStore']>): Banner {
+  if (store.state === 'unavailable') return { chip: { cls: 's-you', label: 'runs not saved' }, text: "Runs can't be saved now. Your sessions still work, but the names of new runs are not kept." }
+  return { chip: { cls: 's-you', label: 'new runs list' }, text: `The saved runs couldn't be read, so the app started a new list. The old file is ${store.file}` }
+}
+
+/** What's wrong above the main view, in order: the lost stream, the config error, the run store, then gh. Each has a chip. */
 export function banners(board: Board | undefined, stream: StreamState): Banner[] {
   const out: Banner[] = []
   if (stream === 'lost') out.push({ chip: LOST, text: 'Lost the connection to the server. Showing the last board; retrying.' })
@@ -151,6 +162,7 @@ export function banners(board: Board | undefined, stream: StreamState): Banner[]
       text: "The board's config file can't be read, so the repo list may be out of date. The board never overwrites it.",
     })
   }
+  if (board.runStore) out.push(storeBanner(board.runStore))
   const gh = GH_BANNERS[board.gh]
   if (gh) out.push(board.ghCheckedAt === undefined ? gh : { ...gh, text: `${gh.text} Last checked ${clock(board.ghCheckedAt)}.` })
   return out

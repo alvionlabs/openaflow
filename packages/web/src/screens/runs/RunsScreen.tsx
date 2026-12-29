@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
-import { Plus } from 'lucide-react'
-import { buildFixPipeline, buildFlow, buildPipeline, rowSessions, shownSession, type Board, type BoardRepo, type RunSummary } from '@openaflow/model'
+import { ArrowLeft, Plus, X } from 'lucide-react'
+import { buildFixPipeline, buildPipeline, isRepoRow, rowSessions, runCards, sessionState, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
+import { AlertMessage } from '../../components/AlertMessage.tsx'
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx'
 import { Status } from '../../components/Status.tsx'
 import { Button, buttonVariants } from '../../components/ui/Button.tsx'
@@ -10,13 +11,16 @@ import { cn } from '../../components/ui/cn.ts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs.tsx'
 import { terminalBridge } from '../../desktop-bridge.ts'
 import { Logo } from '../../theme/Logo.tsx'
+import { archiveHash } from '../archive/archive-view.ts'
+import { ArchiveLink } from '../archive/ArchiveLink.tsx'
+import { ArchiveScreen } from '../archive/ArchiveScreen.tsx'
 import { WaveBoard } from '../board/WaveBoard.tsx'
 import { SettingsScreen } from '../settings/SettingsScreen.tsx'
 import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
 import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { useCanvasHeight } from './flow/canvas-height.ts'
-import { RunFlow } from './flow/RunFlow.tsx'
+import { RunFlow, type Split } from './flow/RunFlow.tsx'
 import { MainColumn } from './MainColumn.tsx'
 import { Notice } from './Notice.tsx'
 import { elsewhere } from './header/elsewhere.ts'
@@ -26,30 +30,37 @@ import { NextStepCard } from './flow/NextStepCard.tsx'
 import { EMPTY_DRAFT, type Draft } from './sessions/draft.ts'
 import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
-import { forgetTarget } from './repo-actions/forget-flow.ts'
+import type { ArchiveTarget } from './repo-actions/archive-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
+import { cardFor, cardOf, flowTone, slotsOf, workOf } from './flow/card-view.ts'
+import { PanelTitle } from './flow/FlowSplit.tsx'
+import { AgentList } from './agents/AgentList.tsx'
+import { AgentLog } from './agents/AgentLog.tsx'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
 import { moreButtonId, removeTarget, repoOfRun } from './repo-actions/remove-flow.ts'
-import { useRemovalConfirm } from './repo-actions/use-removal-confirm.ts'
+import { useRemovalConfirm, type RemovalConfirm } from './repo-actions/use-removal-confirm.ts'
 import { RunHeader } from './header/RunHeader.tsx'
 import { RunsList } from './list/RunsList.tsx'
 import { SidebarHandle } from './list/SidebarHandle.tsx'
 import { UrgentBanner } from './header/UrgentBanner.tsx'
 import { readFolded, saveFolded } from './list/folded-repos.ts'
-import { repoGroups, sessionState, sidebarOrder } from './list/sidebar-view.ts'
+import { repoGroups, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
-import { useAskedSession } from './use-asked-session.ts'
+import { useAskedSession, useRunKey } from './use-asked-session.ts'
+import { closesSide, useSidePanel, type SideShown } from './use-side-panel.ts'
 import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
 import { QuitOverlay } from './header/QuitOverlay.tsx'
-import { hasTerminalTab, tabDot } from './terminal/terminal-tab.ts'
-import { TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
+import { guardHeldKeys } from './terminal/held-keys.ts'
+import { hasTerminalTab, pageSessions, stopWork, tabDot } from './terminal/terminal-tab.ts'
+import { SessionPicker } from './terminal/SessionPicker.tsx'
+import { BAR_ARCHIVE_ID, TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
-import { banners, connectionStatus, runChip } from './runs-view.ts'
+import { banners, connectionStatus, runChip, runStatus } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
 
 type Props = {
@@ -72,6 +83,8 @@ type Props = {
   settings?: { back: string } | undefined
   /** On `#new`: the New session page takes the main column, for the repo that the hash names. */
   newSession?: { repoId?: string } | undefined
+  /** On `#archive`: the Archive takes the main column. */
+  archive?: { id?: string } | undefined
   /** The New session page's text and pick, which the page's caller keeps; this screen's own when not given. */
   draft?: RefObject<Draft> | undefined
   /** The flag that shows the Reload banner; the page's when not given. */
@@ -87,6 +100,8 @@ function pageStorage(): TabStorage | undefined {
   }
 }
 
+const NO_FLOW: CardFlow = { slots: [] }
+
 const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files: 'Files', terminal: 'Terminal' }
 
 /**
@@ -94,7 +109,7 @@ const TAB_LABELS: Record<Tab, string> = { waiting: 'Waiting', log: 'Log', files:
  * the flow, the Next step card, and the tabs. The sidebar is 200 to 400 px wide (sidebar-width.ts). In a window whose
  * page is under 768 px, narrower than the app allows, the sidebar sits on top instead.
  */
-export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, draft, reloadFlag }: Props) {
+export function RunsScreen({ board, stream, runs, selected, view, slice, agent, now, storage, planFallback, navigate, settings, newSession, archive, draft, reloadFlag }: Props) {
   const store = useRef(storage ?? pageStorage())
   const [picking, setPicking] = useState(false)
   const canvas = useCanvasHeight(store.current)
@@ -104,6 +119,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   // The terminal host's heartbeat banner and the quit overlay: the desktop app only, since the browser has no bridge.
   const [hostDown, setHostDown] = useState(false)
   useEffect(() => watchBanner(bridge, setHostDown), [bridge])
+  // On the New session page too: a key held on Start is still down when its terminal opens.
+  useEffect(() => guardHeldKeys(window), [])
   const [quitting, setQuitting] = useState<number | undefined>(undefined)
   useEffect(() => watchOverlay(bridge, setQuitting), [bridge])
   const repoButton = useRef<HTMLButtonElement>(null)
@@ -119,15 +136,15 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const header = runHeader(selected, repo, now, board?.transcriptDays)
   const toggle = board?.autoContinue?.find((t) => t.repoId === selected?.repoId && t.run === selected?.plan)
   const steps = nextSteps(selected, repo, now, toggle)
-  const runKey = selected ? hashFor(selected) : 'none'
-  const { asked, openTerminal } = useAskedSession(runKey)
-  // The row's hosted session, or the one that Open terminal asked for, and its Terminal tab: desktop app only.
-  const rowSession = repo && selected ? shownSession(rowSessions(repo, selected.plan, now), asked) : undefined
+  const runKey = useRunKey(selected)
+  const runHash = selected ? hashFor(selected) : 'none'
+  // The run's hosted session, or the one that Open terminal asked for, and where it shows: desktop app only.
+  const { session: rowSession, beside, card: pressed, show, close: closeSplit } = useAskedSession(runKey, selected, (asked) => (repo && selected ? terminalSession(repo, selected, now, asked) : undefined))
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
   const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
   const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
-  const { shown, press, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, view, agent, terminal, files })
+  const { shown, press, askTerminal, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, runKey, view, agent, terminal, files })
   // The browser build shows the session under the card; the card may already say to open the desktop app.
   const cardNote = steps !== undefined && cardTerminal(steps.card, false).note !== undefined
   const notices = banners(board, stream)
@@ -136,11 +153,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const autoSwitch = switchView(selected, board)
   // The header's status: the word of the selected run's sign, and on a repo's own page the word of its session's sign. A
   // repo with no session says why its docs can't be read, or nothing: its runs may be at work.
-  const ownSession = repo && selected && selected.plan === undefined ? shownSession(rowSessions(repo, undefined, now)) : undefined
+  const ownSession = repo && selected && isRepoRow(selected) ? shownSession(rowSessions(repo, undefined, now)) : undefined
   const status = ownSession
     ? runChip(sessionState(ownSession, now))
-    : selected && (selected.plan !== undefined || selected.state !== 'idle')
-      ? runChip(selected.state, selected.unsupported)
+    : selected && (!isRepoRow(selected) || selected.state !== 'idle')
+      ? runChip(runStatus(selected), selected.unsupported)
       : undefined
   // Screen 1 only: the wave board and the engineer view have no urgent banner.
   const urgentSlot = board !== undefined && selected !== undefined && repo !== undefined && view !== 'board'
@@ -149,10 +166,34 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   useEffect(() => {
     const pending = focusFor.current
     focusFor.current = undefined
-    if (focusOnArrival(pending, runKey)) runTitle.current?.focus()
-  }, [runKey])
-  // A plan's full flow (Think → You → sprints → Check → Ship); a fix run's Build, Review, Ship.
-  const stages = fixPipeline?.stages ?? (repo && pipeline && selected?.plan !== undefined ? (buildFlow(repo, selected.plan, now) ?? []) : [])
+    if (focusOnArrival(pending, runHash)) runTitle.current?.focus()
+  }, [runHash])
+  // The cards of any run. A repo's own page has none.
+  const flow = useMemo(() => (repo && selected ? runCards(repo, selected, now) : NO_FLOW), [repo, selected, now])
+  // A page with a flow says its status on the flow. Every other page, the wave board view too, says it in the title row.
+  const onFlow = slotsOf(flow).length > 0
+  // One terminal for a session on the page: beside the flow, or in its tab.
+  const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
+  // A log or a list takes the same place. What opens last shows there.
+  const side = useSidePanel(runKey, flow)
+  // Each ask for the terminal's focus. One that comes before the page draws that the last was taken changes nothing else.
+  const [asks, setAsks] = useState(0)
+  const openTerminal = (marker: string, at: 'tab' | 'beside' = marker === split || cardFor(flow, marker) ? 'beside' : 'tab', card?: string) => {
+    if (at === 'beside') side.close()
+    show(marker, at === 'beside', card)
+    askTerminal(at)
+    setAsks((n) => n + 1)
+  }
+  const openCard = side.shown?.opened ?? (split === undefined ? undefined : cardOf(flow, split, pressed)?.key)
+  const pressTab = (t: Tab) => {
+    if (t === 'terminal') closeSplit()
+    press(t)
+  }
+  // A started session whose page has no flow, such as the page of its repo: the tab has its terminal.
+  const noFlow = beside && terminal && !onFlow
+  useEffect(() => {
+    if (noFlow && rowSession) openTerminal(rowSession.marker, 'tab')
+  }, [noFlow])
 
   const repos = board?.repos ?? []
   // New session starts in the repo of the run you were on, also from the settings page; else in the first repo.
@@ -177,19 +218,20 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     saveFolded(store.current, next)
   }
 
-  // After a removal the page goes to the next run in the sidebar.
-  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, showsNoRun: settings !== undefined || newSession !== undefined, planFallback, navigate })
+  // The button that had the focus can leave with its run or with the message: the title of the page then takes it.
+  const focusTitle = () =>
+    setTimeout(() => {
+      if (document.activeElement === null || document.activeElement === document.body) (runTitle.current ?? document.getElementById(MENU_TRIGGER_ID))?.focus()
+    }, 0)
+  // After a removal or an archive, the page goes to the next run in the sidebar.
+  const showsNoRun = settings !== undefined || newSession !== undefined || archive !== undefined
+  const removal = useRemovalConfirm({ runs: sidebarOrder(groups, selected), selected, runKey, showsNoRun, planFallback, navigate, onArchived: focusTitle })
   const toRemove = removeTarget(repo, { repos, runs, returnTo: MENU_TRIGGER_ID })
   const sideTarget = (r: BoardRepo) => removeTarget(r, { repos, runs, returnTo: moreButtonId(r) })
-  const toForget = header ? forgetTarget(repo, selected, header.title, now) : undefined
-
-  // After Dismiss the stop bar leaves with its button: focus goes to the run title, unless the user has moved to
-  // another run since the press.
-  const shownRun = useRef(runKey)
-  shownRun.current = runKey
-  const dismissedOn = (key: string) => () => {
-    if (shownRun.current === key) runTitle.current?.focus()
-  }
+  const archiveTarget = (from: ArchiveTarget['from'], returnTo: string): ArchiveTarget | undefined =>
+    selected?.id !== undefined && header ? { repoId: selected.repoId, id: selected.id, name: header.title, from, returnTo } : undefined
+  const fromMenu = archiveTarget('menu', MENU_TRIGGER_ID)
+  const fromBar = archiveTarget('bar', BAR_ARCHIVE_ID)
 
   const commitWidth = (w: number) => {
     setSideWidth(w)
@@ -218,11 +260,86 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     repoButton.current?.focus()
   }
 
+  const terminalPanel = (at: { beside?: boolean; hold?: boolean }) =>
+    repo &&
+    rowSession && (
+      <TerminalTab
+        key={runKey}
+        repoId={repo.id}
+        repoPath={repo.path}
+        session={rowSession}
+        now={now}
+        bridge={bridge}
+        work={() => stopWork(repo, selected!, rowSession, now)}
+        {...(fromBar
+          ? { archive: { press: () => removal.archive.press(fromBar), busy: removal.archive.busy, error: removal.archive.failure('bar'), clear: removal.archive.clearFailure } }
+          : {})}
+        focus={focusTerminal}
+        asks={asks}
+        onFocusDone={focusDone}
+        {...at}
+      />
+    )
+
+  /** Whether this page can show the terminal of a session: the desktop app has it, and the session is on this run. */
+  const canShow = (marker: string) => bridge !== undefined && repo !== undefined && selected !== undefined && terminalSession(repo, selected, now, marker)?.marker === marker
+  const sidePart = (shown: SideShown): Pick<Split, 'before' | 'title' | 'closeLabel' | 'panel'> => {
+    if (shown.kind === 'list') {
+      const items = shown.cards.map((card) => {
+        const { text, time } = workOf(card)
+        return { key: card.key, text, ...(time === undefined ? {} : { time }), hasLog: card.log !== undefined }
+      })
+      const row = items.find((i) => i.key === shown.row && i.hasLog)?.key
+      return {
+        title: (
+          <PanelTitle takesFocus={row === undefined} count={items.length}>
+            {shown.cards[0]?.label}
+          </PanelTitle>
+        ),
+        closeLabel: 'Close the list',
+        panel: () => <AgentList items={items} focusKey={row} onPick={(key) => side.openLog(key, shown.slot)} />,
+      }
+    }
+    const { card, log, back } = shown
+    const agent = repo?.agents.find((a) => a.id === log.agent)
+    const { text, time } = workOf(card)
+    const { terminal: marker } = log
+    return {
+      before: back !== undefined && (
+        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => side.openList(back, card.key)}>
+          <ArrowLeft data-icon="inline-start" />
+          Back to the list
+        </Button>
+      ),
+      title: (
+        <PanelTitle takesFocus line={[text, time].filter(Boolean).join(' · ')}>
+          {card.label}
+        </PanelTitle>
+      ),
+      closeLabel: 'Close the log',
+      panel: (_hold, reveal) =>
+        repo && (
+          <AgentLog
+            repoId={repo.id}
+            agent={agent ?? { id: log.agent, ended: true }}
+            // The agent's own kind: the card can be one of its results, such as a plan.
+            label={agent?.type.split(':').at(-1)?.replaceAll('-', ' ') || card.label}
+            onReady={reveal}
+            {...(marker !== undefined && canShow(marker) ? { onTerminal: () => openTerminal(marker, 'beside', card.key) } : {})}
+          />
+        ),
+    }
+  }
+  // A log or a list that closes stays as it was until the panel is closed.
+  const lastSide = useRef<ReturnType<typeof sidePart>>(undefined)
+  if (side.shown) lastSide.current = sidePart(side.shown)
+  else if (split !== undefined) lastSide.current = undefined
+
   const menu = (
     <HeaderMenu
       key={runKey}
       portBase={selected?.portBase}
-      {...(toForget ? { forget: { onPick: () => removal.openForget(toForget) } } : {})}
+      {...(fromMenu ? { archive: { onPick: () => removal.archive.press(fromMenu) } } : {})}
       {...(toRemove ? { remove: { onPick: () => removal.openRemove(toRemove) } } : {})}
     />
   )
@@ -269,24 +386,27 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             auto={(r) => switchView(r, board)?.on === true}
             onNewSession={askFocus}
           />
-          {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
-              <Plus data-icon="inline-start" />
-              Add repo
-            </Button>
-            {/* While its page is open it keeps the hover fill. */}
-            <Button
-              ref={settingsButton}
-              variant="ghost"
-              className="flex-auto aria-[current=page]:bg-muted"
-              aria-current={settings ? 'page' : undefined}
-              onClick={() => {
-                if (!settings) go(SETTINGS_HASH)
-              }}
-            >
-              Settings
-            </Button>
+          <div className="grid min-w-0 gap-2">
+            {board?.archive && <ArchiveLink rows={board.archive} open={archive !== undefined} />}
+            {/* Under about 240 px of sidebar the two don't fit on one row, and Settings wraps. */}
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Button ref={repoButton} variant="outline" className="flex-auto" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+                <Plus data-icon="inline-start" />
+                Add repo
+              </Button>
+              {/* While its page is open it keeps the hover fill. */}
+              <Button
+                ref={settingsButton}
+                variant="ghost"
+                className="flex-auto aria-[current=page]:bg-muted"
+                aria-current={settings ? 'page' : undefined}
+                onClick={() => {
+                  if (!settings) go(SETTINGS_HASH)
+                }}
+              >
+                Settings
+              </Button>
+            </div>
           </div>
         </aside>
         <SidebarHandle width={sideWidth} onResize={setSideWidth} onCommit={commitWidth} />
@@ -306,6 +426,26 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                 {...(board.workflow ? { workflow: board.workflow } : {})}
                 draft={draft ?? ownDraft}
                 focusAsk={focusAsk}
+              />
+            ) : (
+              <p className="text-muted-foreground">{waitsText}</p>
+            )}
+          </MainColumn>
+        ) : archive ? (
+          // One run has its flow, so it is as wide as the run page.
+          <MainColumn size={archive.id === undefined ? 'page' : 'run'}>
+            <TopBanners reloadFlag={reloadFlag} hostDown={hostDown} />
+            {board ? (
+              <ArchiveScreen
+                rows={board.archive}
+                now={now}
+                runId={archive.id}
+                canvas={canvas}
+                live={(id) => {
+                  const run = runs.find((r) => r.id === id || r.was?.includes(id))
+                  return run && hashFor(run)
+                }}
+                onOpen={go}
               />
             ) : (
               <p className="text-muted-foreground">{waitsText}</p>
@@ -338,7 +478,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
               </div>
             ) : view === 'board' && pipeline && selected.plan !== undefined ? (
               <>
-                {header && <RunHeader header={header} status={status} actions={menu} auto={auto} />}
+                {header && <RunHeader header={header} runKey={runKey} status={status} actions={menu} auto={auto} />}
                 <p className="mb-6 text-sm">
                   <a href={hashFor(selected)}>Back to the run</a>
                 </p>
@@ -347,16 +487,49 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
             ) : (
               <>
                 {header && (
-                  <RunHeader header={header} status={status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
+                  <RunHeader header={header} runKey={runKey} status={onFlow ? undefined : status} titleRef={runTitle} actions={menu} auto={auto} {...(pipeline ? { boardHref: hashFor(selected, 'board') } : {})} />
                 )}
-                <RunFlow key={`flow:${runKey}`} stages={stages} canvas={canvas} />
+                <RunFlow
+                  key={`flow:${runKey}`}
+                  flow={flow}
+                  canvas={canvas}
+                  status={status}
+                  tone={flowTone(runStatus(selected))}
+                  split={{
+                    open: side.shown !== undefined || split !== undefined,
+                    hasTerminal: bridge !== undefined,
+                    ask: side.shown?.ask,
+                    ...(lastSide.current ?? {
+                      title: rowSession && <TerminalFoot session={rowSession} repoPath={repo.path} now={now} beside />,
+                      closeLabel: 'Close the terminal',
+                      // Never two terminals of one session, also while the panel closes.
+                      panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,
+                    }),
+                    card: openCard,
+                    closes: (at) => (side.shown ? closesSide(flow, side.shown, at) : at.kind !== 'list' && at.card === openCard),
+                    onOpen: (at) => {
+                      if (at.kind === 'terminal') return openTerminal(at.session, 'beside', at.card)
+                      closeSplit()
+                      // A terminal that was still on its way must not take the focus later.
+                      focusDone()
+                      if (at.kind === 'log') side.openLog(at.card)
+                      else side.openList(at.slot)
+                    },
+                    onClose: () => {
+                      side.close()
+                      closeSplit()
+                      focusDone()
+                    },
+                    onLeave: () => runTitle.current?.focus(),
+                  }}
+                />
                 {steps && <NextStepCard key={runKey} repo={repo} run={selected} card={steps.card} control={control} openTerminal={openTerminal} />}
                 {!bridge && rowSession && <TerminalNote session={rowSession} now={now} note={!cardNote} />}
                 {/* The tabs can all be closed: the value is then null. A press on the open tab closes it, and only onClick hears that. */}
                 <Tabs value={shown ?? null} className="mt-10">
                   <TabsList variant="line" aria-label="More about this run">
                     {tabs.map((t) => (
-                      <TabsTrigger key={t} value={t} onClick={() => press(t)}>
+                      <TabsTrigger key={t} value={t} onClick={() => pressTab(t)}>
                         {t === 'terminal' && dot && <Status tone={dot} aria-hidden="true" />}
                         {TAB_LABELS[t]}
                         {t === 'waiting' && (
@@ -384,17 +557,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                       )}
                       {shown === 'files' && selected && <FilesTab key={runKey} repo={repo} run={selected} />}
                       {shown === 'terminal' && rowSession && (
-                        <TerminalTab
-                          key={runKey}
-                          repoId={repo.id}
-                          repoPath={repo.path}
-                          session={rowSession}
-                          now={now}
-                          bridge={bridge}
-                          onDismissed={dismissedOn(runKey)}
-                          focus={focusTerminal}
-                          onFocusDone={focusDone}
-                        />
+                        <>
+                          {/* It asks for no focus: the next key must not go to Claude. */}
+                          <SessionPicker sessions={pageSessions(repo, selected, rowSession.marker, board.archive ?? [], now)} shown={rowSession.marker} onPick={(marker) => show(marker, false)} />
+                          {terminalPanel({})}
+                        </>
                       )}
                     </TabsContent>
                   )}
@@ -405,8 +572,60 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
         )}
       </div>
       {removal.dialog && <ConfirmDialog key={removal.dialog.key} {...removal.dialog.view} onConfirm={removal.dialog.onConfirm} onCancel={removal.dialog.onCancel} />}
+      <ArchiveMessage archive={removal.archive} onLeft={focusTitle} />
       {quitting !== undefined && <QuitOverlay count={quitting} />}
       {picking && <AddRepoDialog onClose={closePicker} />}
+    </div>
+  )
+}
+
+/**
+ * The short message in the corner after Archive by hand: the run, and a link to it in the Archive. Archive from the ⋯ menu
+ * that failed says why in the same place. It lies over the page, so nothing moves, and it never takes the focus.
+ */
+function ArchiveMessage({ archive: { moved, message, failure, clearFailure }, onLeft }: { archive: RemovalConfirm['archive']; onLeft: () => void }) {
+  const failed = failure('menu')
+  const close = (end: () => void) => (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Close"
+      onClick={() => {
+        end()
+        onLeft()
+      }}
+    >
+      <X />
+    </Button>
+  )
+  return (
+    <div className="pointer-events-none fixed right-4 bottom-4 z-40 grid w-96 max-w-[calc(100vw-2rem)] gap-2">
+      {failed !== undefined && (
+        <div className="pointer-events-auto flex items-start gap-2 rounded-lg border bg-popover py-2 pr-2 pl-4 shadow-lg">
+          <AlertMessage message={failed} className="flex-1" />
+          {close(clearFailure)}
+        </div>
+      )}
+      <div
+        className={moved && 'pointer-events-auto flex items-start gap-2 rounded-lg border bg-popover py-2 pr-2 pl-4 shadow-lg'}
+        onPointerEnter={() => message.hold('pointer', true)}
+        onPointerLeave={() => message.hold('pointer', false)}
+        onFocus={() => message.hold('focus', true)}
+        onBlur={() => message.hold('focus', false)}
+      >
+        {/* The live region is there before its first message, so a screen reader hears it. */}
+        <p className={cn('min-w-0 flex-1 text-sm wrap-anywhere', moved && 'py-1')} role="status" data-slot="archive-message">
+          {moved && (
+            <>
+              <span className="font-semibold">"{moved.name}"</span> moved to the Archive.{' '}
+              <a href={archiveHash(moved.id)} onClick={message.close}>
+                Open it there
+              </a>
+            </>
+          )}
+        </p>
+        {moved && close(message.close)}
+      </div>
     </div>
   )
 }

@@ -28,7 +28,7 @@ export const RESUME_ERRORS: ReadonlyMap<string, string> = new Map([
   ['too many sessions', START_ERRORS.get('too many sessions')!],
   // A set-up repo with no bundle: a retry never works, so reinstall, as New session says.
   ['workflow missing', START_ERRORS.get('workflow missing')!],
-  // Another window resumed or dismissed it; the Board catches up.
+  // Another window resumed it, or its run moved to the Archive; the Board catches up.
   ['no session', 'This session is already gone'],
   ['session is live', 'This session is already running'],
   [UNREACHABLE, RESUME_FAILED],

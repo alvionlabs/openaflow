@@ -1,16 +1,16 @@
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { HostedSession } from '@openaflow/model'
+import type { HostedSession, SavedRun } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
-import { DESKTOP, getBoard, harnessDir, killOurs, LAUNCH_MS, launchHarness, packagedApp, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
+import { DESKTOP, endLifeProcesses, getBoard, harnessDir, hostedOf, killOurs, LAUNCH_MS, launchHarness, launchLife, lifeChildrenUp, lifeDetails, lifeRepo, lifeSession, lifeStarts, lifeUntil, makeLifeWorld, packagedApp, pageRequest, portOpen, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
 import { stillRuns, type KnownProcess } from '../known-process.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
 import type { TestQuit, TestTerminals } from '../../src/app/test-hooks-main.ts'
 
-// Hosted sessions through the product path, in the real Electron app: the New session and Dismiss routes, the
+// Hosted sessions through the product path, in the real Electron app: the New session route, the
 // server's session store, main's terminal link, and the pty host, with test/fixtures/fake-session-claude.mjs as
 // `claude` (OPENAFLOW_CLAUDE_BIN). The fake writes one line per start beside its own copy, and its `SessionStart`
 // hook line only once the test makes a gate file there. Temp folders only; never the real `claude`.
@@ -84,7 +84,17 @@ const openGate = (w: World) => writeFileSync(join(w.bin, 'hook-gate'), '')
 /** Ends each start of the fake that still runs and is still this world's: its script is in `w.bin`. */
 const endFakes = (w: World) => void signalOwned(starts(w).map((s) => s.pid), tempToken(w.dir))
 
-const launch = (w: World) => launchHarness({ dir: w.dir, env: { OPENAFLOW_CLAUDE_BIN: w.claude } })
+/** `gh`: a folder with a fake `gh`, first on the app's PATH. */
+const launch = (w: World, gh?: string) => launchHarness({ dir: w.dir, env: { OPENAFLOW_CLAUDE_BIN: w.claude, ...(gh === undefined ? {} : { PATH: `${gh}:${process.env.PATH ?? ''}` }) } })
+
+/** A `gh` that is logged in and lists the PRs of `prs.json`, once a test writes it there. */
+function fakeGh(w: World): string {
+  const dir = join(w.dir, 'gh-bin')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\n[ "$1 $2" = "pr list" ] && [ -f "${dir}/prs.json" ] && cat "${dir}/prs.json"\nexit 0\n`)
+  chmodSync(join(dir, 'gh'), 0o755)
+  return dir
+}
 
 // --- The server, as the page talks to it ---
 
@@ -207,15 +217,6 @@ function joinToRun(w: World, session: string): void {
   for (const p of [mainFile, meta, agent, sub, join(project, session)]) utimesSync(p, old, old)
 }
 
-/** Dismiss frees the session: the record, the hook file, and the host's session are gone, and a repeat is `404`. */
-async function dismissCheck(h: Harness, w: World, repoId: string, marker: string): Promise<void> {
-  expect(await post(h, 'dismiss-session', { repoId, marker }), await details(h, w)).toEqual({ status: 200, body: { outcome: 'dismissed', logged: true } })
-  expect(await hosted(h, w, marker)).toBeUndefined()
-  expect(existsSync(join(w.cfg, 'hooks', `${marker}.jsonl`))).toBe(false)
-  await until('the host to drop the session', async () => (await hooks(h).list()).every((s) => s.id !== marker), 15_000, h, w)
-  expect(await post(h, 'dismiss-session', { repoId, marker })).toEqual({ status: 404, body: { error: 'no session' } })
-}
-
 // --- The checks ---
 
 async function productPathCheck(h: Harness, w: World): Promise<void> {
@@ -242,9 +243,6 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
   expect(await hosted(h, w, marker)).toMatchObject({ state: 'live', liveSession: sessionId, sessions: [sessionId] })
 
-  // A live session can't be dismissed.
-  expect(await post(h, 'dismiss-session', { repoId, marker })).toEqual({ status: 409, body: { error: 'session is live' } })
-
   // A run joins the session: the automatic check leaves this stop to you, for its turn stopped on an API error.
   const stop = { hook_event_name: 'StopFailure', session_id: sessionId, error: 'rate_limit' }
   appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: stop }) + '\n')
@@ -260,13 +258,12 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   expect(starts(w)).toHaveLength(1)
   expect(readText(join(w.cfg, 'actions.jsonl'))).not.toContain('"action":"resume"')
 
-  // The program ends: the Board reads ended, and Dismiss frees it.
+  // The program ends: the Board reads ended.
   await hooks(h).kill(marker)
   await until('the session ended', async () => (await hosted(h, w, marker))?.state === 'ended', 15_000, h, w)
-  await dismissCheck(h, w, repoId, marker)
 
-  // Dismissed, the session is no longer hosted. The earlier app session keeps the run on the Board with the toggle on,
-  // and Auto-continue still starts no `claude`: it types only into a live session. The Board changed, so it checked.
+  // The run stays on the Board with the toggle on, and Auto-continue still starts no `claude`: it types only into a live
+  // session. The Board changed, so it checked.
   expect((await board(h)).autoContinue).toEqual([{ repoId, run: 'alpha' }])
   await sleep(5_000)
   expect(starts(w)).toHaveLength(1)
@@ -319,7 +316,10 @@ async function windowsShimsCheck(h: Harness, w: World): Promise<void> {
   for (const marker of [npmMarker, cmdMarker]) await until(`${marker} ended`, async () => (await hosted(h, w, marker))?.state === 'ended', 15_000, h, w)
 }
 
-/** The app made its run store, and left it whole and closed: it opens here, with its tables and no journal beside it. */
+/**
+ * The app made its run store, and left it whole and closed: it opens here, with no journal beside it. It holds the run of
+ * plan `alpha`, which the first start took over, and the run of the new session, folded into it once the session joined.
+ */
 function runStoreCheck(w: World): void {
   const file = join(w.cfg, 'runs.db')
   expect(existsSync(file), readText(join(w.dir, 'shell', 'desktop.log')).slice(-6_000)).toBe(true)
@@ -327,9 +327,141 @@ function runStoreCheck(w: World): void {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     expect(db.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
-    expect(db.prepare('SELECT id FROM runs').all()).toEqual([])
+    expect(db.prepare('SELECT ref, name, name_from, from_start FROM runs WHERE folded_into IS NULL').all()).toEqual([{ ref: 'alpha', name: null, name_from: null, from_start: 0 }])
+    expect(db.prepare('SELECT ref, from_start FROM runs WHERE folded_into = (SELECT id FROM runs WHERE ref = ?)').all('alpha')).toEqual([{ ref: null, from_start: 1 }])
   } finally {
     db.close()
+  }
+}
+
+/** The runs in the sidebar, from top to bottom: each link's name, without its status, and its hash. */
+const sidebarRuns = (h: Harness) =>
+  h.page.getByRole('list', { name: 'Runs in alpha-repo' }).getByRole('link').evaluateAll((links) => links.map((a) => [(a.getAttribute('aria-label') ?? '').replace(/, [^,]*$/, ''), a.getAttribute('href')]))
+const heading = (h: Harness) => h.page.locator('main h1').innerText()
+const inTerminal = (h: Harness) => h.page.evaluate(() => document.activeElement?.matches('[data-slot="term"]:not([data-faded]) textarea.xterm-helper-textarea') === true)
+const drawn = (h: Harness) => h.page.evaluate(() => [...document.querySelectorAll('[data-slot="term"] .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
+
+/** Start on the New session page, as a user does. Answers the run that the page opened. */
+async function startOnPage(h: Harness, w: World, kind: string, text: string): Promise<{ run: SavedRun; repoId: string }> {
+  await until('the repo on the Board', async () => (await repoOf(h, w)) !== undefined, 60_000, h, w)
+  const repoId = (await repoOf(h, w))!.id
+  await h.page.evaluate((hash) => (location.hash = hash), `#new/${repoId}`)
+  const form = h.page.locator('main form')
+  await form.getByRole('radio', { name: kind }).click()
+  await form.getByRole('textbox').fill(text)
+  await form.getByRole('button', { name: 'Start' }).click()
+  await until(`the page of the run "${text}"`, async () => (await heading(h)) === text, 30_000, h, w)
+  const run = (await repoOf(h, w))!.saved!.find((r) => r.name === text)!
+  expect(await h.page.evaluate(() => location.hash)).toBe(`#/${repoId}/run/${run.id}`)
+  await until('focus in the terminal', () => inTerminal(h), 30_000, h, w)
+  return { run, repoId }
+}
+
+/** A run opens at once by its name. It keeps its place when it gets a plan, and both runs are there after a restart. */
+async function restartCheck(w: World): Promise<void> {
+  const talk = 'why is the build slow'
+  let runs: string[][] = []
+  await withApp(w, async (h) => {
+    const { run, repoId } = await startOnPage(h, w, 'Task', TEXT)
+    // The flow is there before any agent, and before Claude's first hook line (the gate is shut).
+    const cards = () => h.page.locator('[data-slot="flow-card"]').allTextContents()
+    await until('the flow of the new run', async () => (await cards()).length > 0, 15_000, h, w)
+    expect(await cards()).toEqual([expect.stringMatching(/^Start \((running|needs you)\)/)])
+    openGate(w)
+    const marker = run.sessions[0]!
+    await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
+    await h.page.keyboard.type('before')
+    await h.page.keyboard.press('Enter')
+    await until('the answer', async () => (await drawn(h)).includes('got:before'), 15_000, h, w)
+
+    // Its session dispatches plan alpha: the hash follows, and the same terminal keeps the focus and the keys.
+    await h.page.evaluate(() => document.querySelector('[data-slot="term"]')!.setAttribute('data-same', ''))
+    joinToRun(w, (await hosted(h, w, marker))!.sessionId)
+    await until('the hash of plan alpha', async () => (await h.page.evaluate(() => location.hash)) === `#/${repoId}/alpha`, 30_000, h, w)
+    await until('the flow of the plan', async () => (await cards()).length > 1, 15_000, h, w)
+    expect([await heading(h), await inTerminal(h), await h.page.locator('[data-slot="term"][data-same]').count()]).toEqual([TEXT, true, 1])
+    await h.page.keyboard.type('after')
+    await h.page.keyboard.press('Enter')
+    await until('the answer after the plan', async () => (await drawn(h)).includes('got:after'), 15_000, h, w)
+
+    const second = await startOnPage(h, w, 'Just talk', talk)
+    runs = [[talk, `#/${repoId}/run/${second.run.id}`], [TEXT, `#/${repoId}/alpha`]]
+    await until('both runs in the sidebar', async () => JSON.stringify(await sidebarRuns(h)) === JSON.stringify(runs), 15_000, h, w)
+  })
+  await withApp(w, async (h) => {
+    await until('both runs after the restart', async () => JSON.stringify(await sidebarRuns(h)) === JSON.stringify(runs), 60_000, h, w)
+    await h.page.getByRole('link', { name: talk }).click()
+    await until('the page of the run', async () => (await heading(h)) === talk, 15_000, h, w)
+    expect(await h.page.evaluate(() => location.hash)).toBe(runs[0]![1])
+    // Its last session is there to resume. Archive moves the run away, and the next run shows, with the focus on its title.
+    if ((await h.page.getByRole('tab', { name: 'Terminal' }).getAttribute('aria-selected')) !== 'true') await h.page.getByRole('tab', { name: 'Terminal' }).click()
+    await h.page.locator('[data-slot="stop-bar"]').getByRole('button', { name: 'Archive' }).click()
+    await until('the page of the next run', async () => (await heading(h)) === TEXT, 15_000, h, w)
+    await until('focus on the title', () => h.page.evaluate(() => document.activeElement?.matches('main h1') === true), 5_000, h, w)
+    expect(await sidebarRuns(h)).toEqual([runs[1]])
+  })
+}
+
+/** A task of the page goes on to a merged PR and pod's cleanup, moves to the Archive when the user leaves, and is all there after a restart. */
+async function finishCheck(w: World): Promise<void> {
+  const gh = fakeGh(w)
+  const branch = join(w.repo, '.git', 'refs', 'heads', 'task-clock')
+  mkdirSync(join(w.repo, '.git', 'refs', 'heads'), { recursive: true })
+  writeFileSync(branch, `${'a'.repeat(40)}\n`)
+  openGate(w)
+  let id = ''
+  await withApp(w, async (h) => {
+    const { run, repoId } = await startOnPage(h, w, 'Task', TEXT)
+    id = run.id
+    const marker = run.sessions[0]!
+    await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
+    const session = (await hosted(h, w, marker))!.sessionId
+
+    // Its engineer builds the branch, and the PR merges.
+    const sub = join(w.dir, 'claude', 'projects', projectDirName(w.repo), session, 'subagents')
+    mkdirSync(sub, { recursive: true })
+    const line = (type: string, message: object) => JSON.stringify({ type, cwd: w.repo, timestamp: new Date().toISOString(), message }) + '\n'
+    writeFileSync(join(sub, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'pod:engineer', description: 'Build the clock' }))
+    const handBack = { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'SubagentHandback', input: { message: 'done' } }], stop_reason: 'end_turn' }
+    writeFileSync(join(sub, 'agent-e1.jsonl'), line('user', { role: 'user', content: '- **branch name:** task-clock' }) + line('assistant', handBack))
+    const at = new Date().toISOString()
+    writeFileSync(join(gh, 'prs.json'), JSON.stringify([{ number: 7, state: 'MERGED', url: 'https://github.com/o/r/pull/7', headRefName: 'task-clock', mergedAt: at, createdAt: at }]))
+    const hook = (event: string, more: object) =>
+      appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: { hook_event_name: event, session_id: session, ...more } }) + '\n')
+    hook('UserPromptSubmit', { prompt: PROMPT })
+    await until('the merged PR on the Board', async () => (await repoOf(h, w))!.prs.some((p) => p.number === 7 && p.state === 'merged'), 90_000, h, w)
+
+    // Pod cleans up, and its turn ends: the run is finished, and its page stays.
+    rmSync(branch)
+    hook('Stop', { background_tasks: [], session_crons: [] })
+    const card = h.page.locator('[data-slot="next-step"]')
+    await until('the Finished card', () => card.getByRole('heading', { name: 'Finished' }).isVisible(), 60_000, h, w)
+    expect(await card.getByRole('link').evaluateAll((links) => links.map((a) => [a.textContent, a.getAttribute('href')]))).toEqual([['Start another', `#new/${repoId}`], ['Open PR', 'https://github.com/o/r/pull/7']])
+    await sleep(3_000)
+    expect([await heading(h), (await board(h)).archive]).toEqual([TEXT, []])
+    await h.page.getByRole('button', { name: 'Settings' }).click()
+    await until('the run in the Archive', async () => (await board(h)).archive?.[0]?.id === id, 15_000, h, w)
+    expect(await sidebarRuns(h).catch(() => [])).toEqual([])
+  }, gh)
+  await withApp(w, async (h) => {
+    await until('the Archive with one new run', async () => (await h.page.getByRole('link', { name: 'Archive, 1 new run' }).count()) === 1, 60_000, h, w)
+    await h.page.getByRole('link', { name: 'Archive, 1 new run' }).click()
+    await h.page.getByRole('link', { name: TEXT }).click()
+    await until('the page of the archived run', async () => (await heading(h)) === TEXT, 15_000, h, w)
+    const main = h.page.locator('main')
+    expect(await main.getByRole('link', { name: 'PR #7' }).getAttribute('href')).toBe('https://github.com/o/r/pull/7')
+    expect(await main.locator('[data-slot="flow-card"]').count()).toBeGreaterThan(1)
+    await until('its last screen', async () => (await main.locator('pre').innerText()).includes(PROMPT), 15_000, h, w)
+    expect(await main.getByRole('button', { name: 'Restore' }).count()).toBe(0)
+  }, gh)
+}
+
+async function withApp(w: World, run: (h: Harness) => Promise<void>, gh?: string): Promise<void> {
+  const h = await launch(w, gh)
+  try {
+    await run(h)
+  } finally {
+    await h.close()
   }
 }
 
@@ -356,7 +488,7 @@ async function inWorld(check: (h: Harness, w: World) => Promise<void>, prepare: 
 
 describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform === 'linux' || WIN))(`real session (${PACKAGED ? 'packaged' : 'unpackaged'})`, () => {
   test('a new session through the product path', async () => {
-    // An earlier app session named the plan, so its run stays on the Board after the new session is dismissed.
+    // An earlier app session named the plan, so its run is on the Board before the new session joins it.
     await inWorld(productPathCheck, (w) => writeAppSession(w.cfg, w.repo, ['alpha']), runStoreCheck)
   }, RUN_MS)
 
@@ -393,7 +525,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
   test.runIf(!PACKAGED)('host crash', async () => {
     await inWorld(async (h, w) => {
-      const { marker, repoId } = await liveSession(h, w)
+      const { marker } = await liveSession(h, w)
       const old = await hooks(h).hostPid()
       expect(old).toBeGreaterThan(0)
       killOurs(h, old!)
@@ -402,7 +534,6 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
       expect(await hosted(h, w, marker)).toMatchObject({ state: 'stopped', stopReason: 'terminals restarted' })
       await until('a new host process', async () => ((await hooks(h).hostPid()) ?? old) !== old, 30_000, h, w)
       expect(starts(w)).toHaveLength(1)
-      await dismissCheck(h, w, repoId, marker)
     })
   }, RUN_MS)
 
@@ -430,13 +561,79 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
         expect(starts(w)).toHaveLength(1)
         await until('the test hook', () => hooks(second).ready(), 60_000, second, w)
         expect(await hooks(second).list()).toEqual([])
-        await dismissCheck(second, w, (await repoOf(second, w))!.id, marker)
       } finally {
         await second.close()
       }
       expect(starts(w).every((s) => !stillRuns(s))).toBe(true)
     } finally {
       endFakes(w)
+      await removeWithRetry(w.dir)
+    }
+  }, RESTART_MS)
+
+  test.runIf(!PACKAGED)('a started run survives a restart', async () => {
+    const w = makeWorld()
+    try {
+      await restartCheck(w)
+    } finally {
+      endFakes(w)
+      await removeWithRetry(w.dir)
+    }
+  }, RESTART_MS)
+
+  test.runIf(!PACKAGED && !WIN)('a task from Start to the Archive', async () => {
+    const w = makeWorld()
+    try {
+      await finishCheck(w)
+    } finally {
+      endFakes(w)
+      await removeWithRetry(w.dir)
+    }
+  }, RESTART_MS)
+
+  test('an archived run ends its session', async () => {
+    const w = makeLifeWorld()
+    try {
+      const first = await launchLife(w)
+      let id: string
+      let marker: string
+      try {
+        ;({ marker } = await lifeSession(first, w))
+        const [child] = await lifeChildrenUp(w, ['detached'])
+        const fake = lifeStarts(w)[0]!
+        const repo = (await lifeRepo(first, w))!
+        id = repo.saved!.find((r) => r.sessions.includes(marker))!.id
+        // Claude answered a prompt, and left nothing at work.
+        const hook = (event: string, more: object) => appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: { hook_event_name: event, session_id: repo.hosted!.find((x) => x.marker === marker)!.sessionId, ...more } }) + '\n')
+        const ask = (more: object = {}) => postAction(first, 'archive-run', { repoId: repo.id, id, by: 'user', ...more })
+        hook('UserPromptSubmit', { prompt: 'x' })
+        expect(await ask()).toEqual({ status: 409, body: { error: 'session at work', why: 'works' } })
+        expect([stillRuns(fake), stillRuns(child!)]).toEqual([true, true])
+        hook('Stop', { background_tasks: [], session_crons: [] })
+        expect(await ask(), lifeDetails(w)).toEqual({ status: 200, body: { outcome: 'archived', logged: true } })
+        await lifeUntil('the fake claude and its child ended', async () => !stillRuns(fake) && !stillRuns(child!) && !(await portOpen(child!.port)), 30_000, w)
+        await lifeUntil('its session off the Board', async () => (await hostedOf(first, w, marker)) === undefined, 15_000, w)
+        expect((await getBoard(first)).archive).toEqual([expect.objectContaining({ id, by: 'user', canRestore: true })])
+      } finally {
+        await first.close()
+      }
+      const second = await launchLife(w)
+      try {
+        await lifeUntil('the repo on the Board', async () => (await lifeRepo(second, w)) !== undefined, 60_000, w)
+        const board = await getBoard(second)
+        expect(board.archive!.map((r) => r.id)).toEqual([id])
+        expect((await lifeRepo(second, w))!.saved).toBeUndefined()
+        expect((await pageRequest(second.page, { path: `/api/sessions/${marker}/screen` })).body).toContain('life-claude args')
+        // It comes back stopped, with its session.
+        expect(await postAction(second, 'restore-run', { id })).toEqual({ status: 200, body: { outcome: 'restored', logged: true } })
+        expect((await lifeRepo(second, w))!.saved!.map((r) => [r.id, r.sessions])).toEqual([[id, [marker]]])
+        expect(await hostedOf(second, w, marker)).toMatchObject({ state: 'ended' })
+        expect(lifeStarts(w)).toHaveLength(1)
+      } finally {
+        await second.close()
+      }
+    } finally {
+      await endLifeProcesses(w)
       await removeWithRetry(w.dir)
     }
   }, RESTART_MS)

@@ -90,3 +90,4 @@ sequenceDiagram
 - 2026-12-21 · shadcn-look · the Auto-continue toggle button left the header's top row for a switch in the progress row (blue when on); the routes didn't change · [report](../reports/shadcn-look.html)
 - 2026-12-26 · run-from-board · Continue, Go, Resume autopilot, and Auto-continue type into the live session through one gated send path; `claude -p --resume` removed · [report](../reports/run-from-board.html)
 - 2026-12-26 · task-runs-without-claim · a press right after a stop goes out at once when nothing of the session can still run ([decision](../decisions.md#2026-12-26--a-press-doesnt-wait-for-60-s-of-quiet-when-nothing-can-still-run-human)).
+- 2026-12-28 · real-runs · changed: a restored or archived run has Auto-continue off; **Archive** turns the toggle off before it moves the run. · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)

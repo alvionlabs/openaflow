@@ -1,0 +1,58 @@
+# Saved runs
+
+## What it is
+
+The app saves each run and talk itself, in `<config>/runs.db`. A run has a page and a name from the moment you press **Start**. It stays in the sidebar until it moves to the Archive: by itself when it is finished, or when you press **Archive**. You can restore a run that you archived by hand.
+
+## How it works
+
+```mermaid
+stateDiagram-v2
+  [*] --> live: Start, or a run that is found
+  live --> finished: PR merged and cleanup ended
+  finished --> archived: you leave its page
+  live --> archived: Archive by hand
+  archived --> live: Restore (by hand only, not finished)
+```
+
+- **Which runs show:** each saved run that isn't archived, plus each plan or one-off run that an app session worked on and that still has work or its local branch. Port claims don't count. The server sends them as `repo.refs` (`found-runs.ts`, `run-work.ts`).
+- **An old PR:** a PR that merged before the run began never finishes it, and isn't its PR (`isBeforeRun`). A builder that started after the merge, or only later starts, say so.
+- **Finished** (`isFinished`): gh says the run's PR merged, pod's cleanup turn ended (branch gone, or a `continue` after the merge ended), no session works or asks, no `BLOCKED` waits, and no staging PR waits. It is saved once and never taken back.
+- **Archive** saves a record (name, cards, PR, what was left), turns off the run's Auto-continue, and deletes nothing.
+- **Session end:** when all runs of a session are archived, the session ends, but only if `session-check.ts` says `free`. In doubt it stays open, and the server tries again each 30 s, until you type a prompt there.
+- **Restore** brings back the same run: id, name, start, and sessions, with Auto-continue off. It starts no session. An ended one shows **Resume**. A newer live run with the same plan or task refuses it, also under another spelling of the repo's path.
+- **An ended run takes no new work.** A reused plan or task name makes a new run.
+- **Name:** the first line of your text, cut to 120 characters. Then Claude's session title, once. Your own name always wins, and a name that you are typing stays when the run joins a plan.
+- **Store:** `run-store.ts` is the interface. `sqlite/` is the only provider, and the only folder with SQL. Only a server with a terminal channel writes. The keeper (`run-keeper.ts`) is the one writer of runs. When another server saved since the read, the keeper plans the change again, so two servers save each run once.
+- **First start after the update:** when `sessions.json` can't be read, or was written anew after that, no run counts as dismissed, and the first start isn't over.
+- **Open sessions of archived runs** stay on the repo's page. With more than one, a list picks which (`SessionPicker.tsx`).
+
+**Worked example.** A `task-clock` run's PR #41 merges. You press **Continue**, and pod deletes the branch. The page says **Finished**. You open another run: the page posts `archive-run` with `by: 'leave'`. The sidebar link shows `Archive 1`. Claude's session ends if nothing works, asks, or is typed.
+
+**Logic:** `packages/server/src/runs/` (`run-keeper.ts`, `run-archive.ts`), `sessions/session-check.ts`, `http/routes/archive-routes.ts`; `packages/model/src/archive.ts`, `run-work.ts`; `packages/web/src/screens/archive/`.
+
+## Why it's this way
+
+- **SQLite behind an interface**, so another database can replace it. Turned down: `better-sqlite3` first (native code for each system), and a JSON file ([decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human)).
+- **Never guess an end:** work with no PR ends only when you archive it. Turned down: a time limit.
+- **Session ends at the archive**, so you can still answer pod's last question. Turned down: end at once.
+- **Restore only for a hand archive** ([decision](../decisions.md#2026-12-28--a-run-that-you-archived-by-hand-can-come-back-human)). A finished run has none.
+
+## Watch out
+
+- **When an old merge counts** (`isBeforeRun` in `run-work.ts`): a PR that merged before the run began is not its PR, with one exception. A finished plan with all sprints done keeps it while only a reviewer or a reporter started since the merge: its new session is there to clean up. So a finished plan that you extend can say **Finished** too early, when you type `continue` before pod adds the sprint ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141)).
+- A plan that gets another sprint after its merge has a Merge card that waits again. Runs saved twice before the fix stay double.
+- **In doubt, keep:** a broken or locked store never hides a run, and a session that the app can't read is never ended without a question.
+- **A replaced name is cleaned out of the file** (`VACUUM`), because it can be your own words. The file has mode `0600`. No name goes to a log.
+- **The lock** (`runs.db.lock`) is empty and stays. Only a server with the lock alone moves a damaged file.
+- **Storage only adds tables**, so the older version still opens the file.
+- A run that another process writes into `runs.db` (a test seed) shows on the Board only after the server restarts.
+- Not proved: Windows for ending one session, an update with real files, and the packaged app.
+
+## History
+
+- 2026-12-27 · real-runs, sprint saved-runs · added: the store (PR #311), the keeper, names, and the rename (PR #314).
+- 2026-12-27 · real-runs, sprint run-steps · changed: a run with no plan yet has a flow, and the keeper saves the state that the list shows · [live-steps.md](live-steps.md)
+- 2026-12-28 · real-runs, sprint run-end · added: Finished, the Archive, **Restore**, the session end, and the new listing rule; removed: the old end rules (PRs #327 to #330) · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
+- 2026-12-28 · real-runs, review fixes · fixed: a reused name, **Restore** under another path spelling, two servers, an unreadable session list, a typed name, and open sessions out of reach. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)
+- 2026-12-28 · real-runs, last review fix · fixed: a finished plan that a new session closes out keeps its merged PR, and finishes · [PR #333](https://github.com/alvionlabs/openaflow/pull/333)

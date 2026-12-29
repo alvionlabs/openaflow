@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentRun, BoardRepo, HostedSession } from './board.ts'
-import { isHostedSession, joinedRun, rowSessions, sessionDot, sessionLabel, sessionView, sessionWord, shownSession, WAITING_AFTER_MS } from './hosted.ts'
+import type { AgentRun, BoardRepo, HostedSession, SavedRun } from './board.ts'
+import { isHostedSession, joinedRun, rowSessions, runSessions, sessionDot, sessionLabel, sessionView, sessionWord, shownSession, terminalSession, WAITING_AFTER_MS } from './hosted.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
 import { listRuns } from './runs.ts'
@@ -131,9 +131,9 @@ describe('join', () => {
     const blank = hosted({ sessionId: '', sessions: [''] })
     expect(joinedRun(repoOf([agent({ plan: 'alpha', session: '' })], [blank]), blank, NOW)).toBeUndefined()
 
-    // A plan the list doesn't show (all sprints done, nothing running) is no row: the repo row takes the session.
+    // A plan the list doesn't show (all sprints done, and its branch gone) is no row: the repo row takes the session.
     const done = files({ 'pod-docs/plans/alpha.md': planDoc('alpha', 'done') })
-    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], {}, done)
+    const unlisted = repoOf([agent({ plan: 'alpha', session: 'sess-start', ended: true, lastAt: NOW - 40 * MIN })], [fresh], { branches: [] }, done)
     expect(joinedRun(unlisted, fresh, NOW)).toBeUndefined()
     expect(rowSessions(unlisted, undefined, NOW)).toEqual([fresh])
 
@@ -146,6 +146,42 @@ describe('join', () => {
     const a = hosted({ marker: 'm-a', sessionId: 'x-a', startedAt: NOW - 9 * MIN })
     const b = hosted({ marker: 'm-b', sessionId: 'x-b', startedAt: NOW - 3 * MIN })
     expect(rowSessions(repoOf([], [a, b]), undefined, NOW).map((x) => x.marker)).toEqual(['m-a', 'm-b'])
+  })
+})
+
+describe('saved runs', () => {
+  const saved = (id: string, sessions: string[], over: Partial<SavedRun> = {}): SavedRun => ({ id, kind: 'work', startedAt: NOW, sessions, ...over })
+  const marks = (xs: HostedSession[]) => xs.map((s) => s.marker)
+  const list = (repo: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
+
+  it('a session in two runs', () => {
+    // It made alpha, then went on to beta, where it asks you something.
+    const s = hosted({ marker: 'm', plans: [{ slug: 'alpha', at: NOW - 9 * MIN }, { slug: 'beta', at: NOW - MIN }], turn: { state: 'asks', at: NOW - MIN } })
+    const early = hosted({ marker: 'm-early', sessionId: 'x-early', state: 'ended', startedAt: NOW - 60 * MIN })
+    const a = { id: 'a', plan: 'alpha' }
+    const b = { id: 'b', plan: 'beta' }
+    // alpha needs an app session of its own to be listed, and `s` named it.
+    const repo = repoOf([], [early, s], { saved: [saved('a', ['m-early', 'm'], { ref: 'alpha' }), saved('b', ['m'], { ref: 'beta' })] })
+    expect(list(repo).filter((r) => r.id !== undefined).map((r) => [r.id, r.state])).toEqual([['a', 'idle'], ['b', 'needs-you']])
+    expect([marks(runSessions(repo, a, NOW)), marks(runSessions(repo, b, NOW))]).toEqual([[], ['m']])
+    expect([terminalSession(repo, a, NOW)?.marker, terminalSession(repo, b, NOW)?.marker]).toEqual(['m', 'm'])
+    // The one you asked for shows while the run has it. A run's own session comes before a shared one.
+    expect(terminalSession(repo, a, NOW, 'm-early')?.marker).toBe('m-early')
+    expect(terminalSession(repo, b, NOW, 'm-early')?.marker).toBe('m')
+    const mine = hosted({ marker: 'm-mine', sessionId: 'x-mine', state: 'ended', startedAt: NOW - 90 * MIN, plans: [{ slug: 'alpha', at: 1 }] })
+    expect(terminalSession({ ...repo, hosted: [mine, s] }, a, NOW)?.marker).toBe('m-mine')
+  })
+
+  it('a run with no plan has its sessions, and the repo page the rest', () => {
+    const [one, two, loose] = ['m-1', 'm-2', 'm-3'].map((marker) => hosted({ marker, sessionId: marker }))
+    const repo = repoOf([], [one!, two!, loose!], { saved: [saved('a', ['m-2', 'm-1', 'm-gone'])] })
+    expect(marks(runSessions(repo, { id: 'a' }, NOW))).toEqual(['m-1', 'm-2'])
+    expect(marks(runSessions(repo, {}, NOW))).toEqual(['m-3'])
+    expect(marks(rowSessions(repo, undefined, NOW))).toEqual(['m-3'])
+    // The session took a plan before the server saved that: it counts for the plan alone.
+    const took = { ...repo, hosted: [{ ...one!, plans: [{ slug: 'alpha', at: NOW }], turn: { state: 'asks' as const, at: NOW } }] }
+    expect([marks(runSessions(took, { id: 'a' }, NOW)), marks(runSessions(took, { plan: 'alpha' }, NOW))]).toEqual([[], ['m-1']])
+    expect(list(took).map((r) => [r.id ?? r.plan, r.state])).toEqual([['a', 'idle'], ['alpha', 'needs-you']])
   })
 })
 
@@ -195,7 +231,7 @@ describe('shown session', () => {
     expect(shownSession([at('first', 'live', 4), at('second', 'live', 4)])?.marker).toBe('second')
     // The one the user asked for, open or not, while the row has it.
     const row = [at('old', 'live', 9), at('ended', 'ended', 5), at('new', 'live', 1)]
-    expect(['old', 'ended', 'dismissed'].map((m) => shownSession(row, m)?.marker)).toEqual(['old', 'ended', 'new'])
+    expect(['old', 'ended', 'gone'].map((m) => shownSession(row, m)?.marker)).toEqual(['old', 'ended', 'new'])
   })
 })
 

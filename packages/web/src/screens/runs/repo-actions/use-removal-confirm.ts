@@ -1,9 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunSummary } from '@openaflow/model'
 import { returnFocus } from '../../../components/dialog-focus.ts'
-import { hashFor, moveAfterRemoval } from '../../../selection.ts'
+import { moveAfterRemoval } from '../../../selection.ts'
 import { MENU_TRIGGER_ID } from '../header/HeaderMenu.tsx'
-import { INITIAL as FORGET_IDLE, createForgetFlow, forgetView, hashAfterForget, navigateAfterForget, type ForgetState, type ForgetTarget } from './forget-flow.ts'
+import {
+  INITIAL as ARCHIVE_IDLE,
+  archiveFailure,
+  archiveView,
+  createArchiveFlow,
+  createMovedMessage,
+  hashAfterArchive,
+  navigateAfterArchive,
+  type ArchiveState,
+  type ArchiveTarget,
+  type Moved,
+  type MovedMessage,
+} from './archive-flow.ts'
 import {
   INITIAL as REMOVE_IDLE,
   confirmView as removeView,
@@ -18,28 +30,42 @@ import {
 type Page = {
   runs: RunSummary[]
   selected: RunSummary | undefined
-  /** The settings page or the New session page is open: a removal doesn't move the page off it. */
+  /** The open run's key on the page (`useRunKey`): another one closes the dialog. */
+  runKey: string
+  /** The settings page, the New session page, or the Archive is open: a removal doesn't move the page off it. */
   showsNoRun: boolean
   /** Sets the run the page falls back to while a removal is in flight; undefined clears it. */
   planFallback?: ((hash: string | undefined) => void) | undefined
   navigate?: ((hash: string) => void) | undefined
+  /** After Archive, once the page moved: the button that was pressed left with its run. */
+  onArchived: () => void
 }
 
 export type RemovalConfirm = {
   openRemove: (target: RemoveTarget) => void
-  openForget: (target: ForgetTarget) => void
+  /** Archive this run, from the header's ⋯ or the stop bar. */
+  archive: {
+    press: (target: ArchiveTarget) => void
+    /** Its request is out. */
+    busy: boolean
+    /** Why the last press on that place failed. */
+    failure: (from: ArchiveTarget['from']) => string | undefined
+    clearFailure: () => void
+    /** The run that the last press moved, while the message about it shows. */
+    moved: Moved | undefined
+    message: MovedMessage
+  }
   /** What the open confirm dialog shows and does; undefined while none is open. */
   dialog: { key: string; view: ConfirmDialogView; onConfirm: () => void; onCancel: () => void } | undefined
 }
 
 /**
- * Remove repo and Forget this run on the page: the two flows (remove-flow.ts, forget-flow.ts), the one confirm dialog
- * they share, where the page goes after a removal, and where focus goes when the dialog closes.
+ * Remove repo and Archive this run on the page: the two flows (remove-flow.ts, archive-flow.ts), the one confirm dialog
+ * they share, where the page goes after them, the message after Archive, and where focus goes when the dialog closes.
  */
-export function useRemovalConfirm({ runs, selected, showsNoRun, planFallback, navigate }: Page): RemovalConfirm {
-  const runKey = selected ? hashFor(selected) : 'none'
-  const latest = useRef({ planFallback, navigate, selected, showsNoRun })
-  latest.current = { planFallback, navigate, selected, showsNoRun }
+export function useRemovalConfirm({ runs, selected, runKey, showsNoRun, planFallback, navigate, onArchived }: Page): RemovalConfirm {
+  const latest = useRef({ planFallback, navigate, onArchived, selected, showsNoRun })
+  latest.current = { planFallback, navigate, onArchived, selected, showsNoRun }
 
   // Remove repo, from the header's ⋯ or a repo row's ⋯. After a removal the page moves on when the open run's repo left.
   const [removeState, setRemoveState] = useState<RemoveState>(REMOVE_IDLE)
@@ -67,36 +93,59 @@ export function useRemovalConfirm({ runs, selected, showsNoRun, planFallback, na
     removeFlow.remove(after)
   }
 
-  // Forget this run, from the header's ⋯ only. The dialog keeps the target taken at open.
-  const [forgetState, setForgetState] = useState<ForgetState>(FORGET_IDLE)
-  const forgetFlow = useMemo(
+  // Archive this run, from the header's ⋯ or the stop bar.
+  const [archiveState, setArchiveState] = useState<ArchiveState>(ARCHIVE_IDLE)
+  const [moved, setMoved] = useState<Moved>()
+  const message = useMemo(() => createMovedMessage(setMoved), [])
+  // The file viewer takes this screen's place: an answer that comes then moves no page.
+  const isHere = useRef(false)
+  useEffect(() => {
+    isHere.current = true
+    return () => {
+      isHere.current = false
+      message.close()
+    }
+  }, [message])
+  const archiveFlow = useMemo(
     () =>
-      createForgetFlow(setForgetState, (target, after) => {
-        const go = moveAfterRemoval(navigateAfterForget(latest.current.selected, target, after), latest.current.showsNoRun)
-        if (go !== undefined) latest.current.navigate?.(go)
+      createArchiveFlow(setArchiveState, (target, after) => {
+        if (isHere.current) {
+          const go = moveAfterRemoval(navigateAfterArchive(latest.current.selected, target, after), latest.current.showsNoRun)
+          if (go !== undefined) latest.current.navigate?.(go)
+          message.show({ id: target.id, name: target.name })
+          latest.current.onArchived()
+        }
         latest.current.planFallback?.(undefined)
       }),
-    [],
+    [message],
   )
-  // A run change cancels: when the new Board comes first, the page has already moved to the planned run.
-  useEffect(() => forgetFlow.cancel(), [runKey, forgetFlow])
+  // Another run closes the dialog and the failure of the last one. A request that is out goes on.
+  useEffect(() => archiveFlow.cancel(), [runKey, archiveFlow])
+  const isArchiving = archiveState.kind === 'posting' || archiveState.kind === 'ending'
   useEffect(() => {
-    if (forgetState.kind !== 'forgetting') latest.current.planFallback?.(undefined)
-  }, [forgetState.kind])
-  const pressForget = () => {
-    if (forgetState.kind !== 'confirm' && forgetState.kind !== 'error') return
-    const after = hashAfterForget(runs, selected, forgetState.target)
+    if (!isArchiving) latest.current.planFallback?.(undefined)
+  }, [isArchiving])
+  const pressArchive = (target: ArchiveTarget) => {
+    if (isArchiving) return
+    const after = hashAfterArchive(runs, selected, target)
     planFallback?.(after)
-    forgetFlow.forget(after)
+    message.close()
+    archiveFlow.archive(target, after)
+  }
+  const confirmArchive = () => {
+    if (archiveState.kind !== 'asks') return
+    const after = hashAfterArchive(runs, selected, archiveState.target)
+    planFallback?.(after)
+    archiveFlow.confirm(after)
   }
 
   // One confirm dialog on the screen: at most one of the two is open, since the dialog makes the page inert.
   const removing = removeView(removeState)
-  const forgetting = forgetView(forgetState)
+  const archiving = archiveView(archiveState)
   const dialog = removing
     ? { key: 'remove', view: removing, onConfirm: pressRemove, onCancel: () => removeFlow.cancel() }
-    : forgetting
-      ? { key: 'forget', view: forgetting, onConfirm: pressForget, onCancel: () => forgetFlow.cancel() }
+    : archiving
+      ? { key: 'archive', view: archiving, onConfirm: confirmArchive, onCancel: () => archiveFlow.cancel() }
       : undefined
   // The dialog sends focus to its ⋯ button; when that left with its card, focus falls to the header's ⋯.
   const dialogOpen = dialog !== undefined
@@ -106,5 +155,9 @@ export function useRemovalConfirm({ runs, selected, showsNoRun, planFallback, na
     wasOpen.current = dialogOpen
   }, [dialogOpen])
 
-  return { openRemove: removeFlow.open, openForget: forgetFlow.open, dialog }
+  return {
+    openRemove: removeFlow.open,
+    archive: { press: pressArchive, busy: isArchiving, failure: (from) => archiveFailure(archiveState, from), clearFailure: archiveFlow.cancel, moved, message },
+    dialog,
+  }
 }

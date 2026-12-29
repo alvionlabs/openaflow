@@ -28,3 +28,22 @@ export const MIGRATIONS: readonly string[] = [
   CREATE TABLE imported (done INTEGER PRIMARY KEY CHECK (done = 1)) STRICT;
   `,
 ]
+
+/**
+ * How runs end. No step above: `user_version` stays, so the version before still opens the file. Each writer makes them
+ * when they are missing, and a reader without them sees no ended run.
+ * `record`: a `StoredRecord` as JSON; `flow`: its cards. `first_start` holds one row once the first start of the version
+ * with the Archive is over.
+ */
+export const ENDS = `
+  CREATE TABLE IF NOT EXISTS run_ends (
+    run_id TEXT PRIMARY KEY REFERENCES runs (id) ON DELETE CASCADE,
+    finished_at REAL,
+    archived_at REAL,
+    archived_by TEXT CHECK (archived_by IN ('finish', 'user')),
+    seen INTEGER NOT NULL DEFAULT 0,
+    record TEXT,
+    flow TEXT
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS first_start (done INTEGER PRIMARY KEY CHECK (done = 1)) STRICT;
+`

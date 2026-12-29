@@ -2,16 +2,15 @@
 // browser. It works as the sidebar's width does (list/sidebar-width.ts).
 
 import { useState } from 'react'
-import type { TabStorage } from '../tab-memory.ts'
 
 export const HEIGHT_MIN = 300
 export const HEIGHT_MAX = 600
-export const HEIGHT_DEFAULT = 400
+export const HEIGHT_DEFAULT = 500
 /** One Up or Down key press. */
 const HEIGHT_STEP = 16
 export const HEIGHT_KEY = 'openaflow-canvas-height'
 
-type Storage = TabStorage | null | undefined
+type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'> | null | undefined
 
 const clampHeight = (n: number): number => Math.min(HEIGHT_MAX, Math.max(HEIGHT_MIN, Math.round(n)))
 
@@ -50,6 +49,8 @@ export const dragHeight = (start: number, distance: number): number => clampHeig
 
 export type CanvasHeight = {
   height: number
+  /** A drag of the handle is on. */
+  moving: boolean
   /** Each new height while dragging. */
   onResize: (height: number) => void
   /** The height to remember: at the end of a drag, after a key press, or on a reset. */
@@ -59,9 +60,15 @@ export type CanvasHeight = {
 /** The height for this page view. The run screen holds it, so it stays when the run changes. */
 export function useCanvasHeight(storage: Storage): CanvasHeight {
   const [height, setHeight] = useState(() => readHeight(storage))
+  const [moving, setMoving] = useState(false)
+  const onResize = (next: number) => {
+    setHeight(next)
+    setMoving(true)
+  }
   const onCommit = (next: number) => {
     setHeight(next)
+    setMoving(false)
     saveHeight(storage, next)
   }
-  return { height, onResize: setHeight, onCommit }
+  return { height, moving, onResize, onCommit }
 }

@@ -40,6 +40,8 @@ const GROUNDS = ['--background', '--card', '--popover', '--muted', '--accent']
 const TEXT = (theme: 'light' | 'dark', v: (name: string) => string): [text: string, ground: string][] => [
   ...GROUNDS.map((g): [string, string] => ['--foreground', g]),
   ...GROUNDS.map((g): [string, string] => ['--muted-foreground', g]),
+  // The number on a stack of cards.
+  ['--foreground', '--border'],
   ['--primary-foreground', '--primary'],
   ...['--background', '--card', '--popover', '--accent'].map((g): [string, string] => ['--destructive', g]),
   ['#ffffff', '--destructive-solid'],
@@ -84,11 +86,11 @@ describe('theme', () => {
     }
   })
 
-  it('focus ring stands out', () => {
-    // A ring is not text: WCAG asks 3:1 against what it sits on, the page or a fill.
+  it('the focus ring and the blue of what runs stand out', () => {
+    // A ring, a sign, or an arrow is not text: WCAG asks 3:1 against what it sits on, the page or a fill.
     for (const [theme, tokens] of THEMES) {
       for (const ground of ['--background', '--card']) {
-        expect(contrast(valueOf(tokens, '--ring'), valueOf(tokens, ground)), `${theme}: --ring on ${ground}`).toBeGreaterThanOrEqual(3)
+        for (const color of ['--ring', '--running']) expect(contrast(valueOf(tokens, color), valueOf(tokens, ground)), `${theme}: ${color} on ${ground}`).toBeGreaterThanOrEqual(3)
       }
     }
   })

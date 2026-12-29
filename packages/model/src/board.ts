@@ -3,6 +3,7 @@
 // The shapes are the sprint's shared contract (.openaflow/workflows/claude-pod/state/sprints/archive/server-runs.md).
 
 import type { ActionEntry, SendOutcome } from './actions.ts'
+import type { ArchivedRun, RunPr } from './archive.ts'
 import type { AutoToggle } from './auto-continue.ts'
 import type { RepoModel } from './run-model.ts'
 import type { SendWord } from './send.ts'
@@ -45,12 +46,17 @@ export type AgentRun = {
   ended: boolean
   /** Set only on an agent resumed after a hand-back (SendMessage): when its last turn's prompt came. A time only. */
   resumedAt?: number
+  /**
+   * A `pod:reviewer`'s: how many `[FIX]` findings its last turn handed back. A verdict `pass` gives 0. Missing with no
+   * hand-back yet, or one with no verdict. Only the number leaves the transcript.
+   */
+  fixes?: number
   /** Set only with `resumedAt`: each turn, from its prompt to its hand-back (absent while it works). Times and tokens only. */
   turns?: AgentTurn[]
 }
 
 /** One turn of a continued agent. `lastAt` is its last record; `tokens` the messages that finished in it. */
-export type AgentTurn = { startedAt: number; endedAt?: number; lastAt: number; tokens: number }
+export type AgentTurn = { startedAt: number; endedAt?: number; lastAt: number; tokens: number; fixes?: number }
 
 export type AgentState = 'running' | 'ended' | 'stale'
 
@@ -100,8 +106,12 @@ export type StopReason = 'terminals restarted' | 'app closed'
  */
 export type SessionTurn =
   | { state: 'working'; at: number }
-  | { state: 'asks'; at: number }
+  /** `agents`: the ids of the subagents with an open question, oldest first. The main Claude is not in it. Missing: none. */
+  | { state: 'asks'; at: number; kind?: AskKind; agents?: string[] }
   | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
+
+/** What Claude asks for: a permission, an answer to its question, or a go for its plan. Missing: the hook line didn't say. */
+export type AskKind = 'permission' | 'question' | 'plan'
 
 /** The turn is a session's start, and no prompt came after it: a new session, a resumed one, or an empty one after `/clear`. */
 export type TurnStart = 'startup' | 'resume' | 'clear'
@@ -172,6 +182,12 @@ export type SavedRun = {
   sessions: string[]
   /** The ids of the runs that were folded into this one. */
   was?: string[]
+  /** When the run finished (`RunWork.isFinished`). It is never taken back. Missing: it didn't. */
+  finishedAt?: number
+  /** Only on a finished run: what was left behind, in plain words. */
+  left?: string[]
+  /** Only on a finished run: its PR. */
+  pr?: RunPr
 }
 
 export type BoardRepo = {
@@ -196,6 +212,11 @@ export type BoardRepo = {
   sendTrouble?: SendTrouble[]
   /** The repo's saved runs, oldest first. Missing when it has none, or the server has no run store. */
   saved?: SavedRun[]
+  /**
+   * The plans and one-off runs that show: the `ref` of each live saved run, and each found one that no saved run holds
+   * (`RunWork.found`). The runs list has exactly these. Missing: the server has no run store, and the files alone decide.
+   */
+  refs?: string[]
 }
 
 /** A send into the run's session `marker` that Claude didn't receive as the app typed it, or may not have. */
@@ -227,4 +248,6 @@ export type Board = {
    * the path of the old one. `unavailable`: runs aren't saved now. Missing: all is well.
    */
   runStore?: { state: 'replaced'; file: string } | { state: 'unavailable' }
+  /** The archived runs of all repos, also removed ones, newest first. Missing: the server has no run store. */
+  archive?: ArchivedRun[]
 }

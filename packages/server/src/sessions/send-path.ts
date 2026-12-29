@@ -41,6 +41,8 @@ export type SendPath = {
   retryOff(): Promise<void>
   /** `false`: a trouble stands on the session, or its toggle still has to go off. */
   mayAuto(ask: Pick<SendAsk, 'repoId' | 'run' | 'marker'>): boolean
+  /** A word of the app may be in the session's input box: a send into it runs, or one before left its word there. */
+  mayHoldWord(marker: string): Promise<boolean>
   /** Ends each running send now, and takes no new one: a quit doesn't wait for a prompt line. */
   stop(): void
   /**
@@ -91,6 +93,9 @@ export function createSendPath(d: SendPathDeps): SendPath {
       waits.add(end)
       p.then(resolve, reject).finally(() => waits.delete(end))
     })
+
+  /** A send that ended so may have left its word in the box. */
+  const leavesWord = (outcome: SendOutcome | undefined) => outcome === 'left' || outcome === 'unconfirmed'
 
   const isLive = (marker: string) => d.sessions().find((r) => r.marker === marker)?.state === 'live'
 
@@ -180,7 +185,7 @@ export function createSendPath(d: SendPathDeps): SendPath {
       }
       await troubles()
       const before = wrong.get(marker)?.trouble.outcome
-      const first = await orStop(gate(ask, { keys: input.keys, wordLeft: before === 'left' || before === 'unconfirmed' }))
+      const first = await orStop(gate(ask, { keys: input.keys, wordLeft: leavesWord(before) }))
       if (first.reason) return await blocked(first.reason)
 
       // The key goes first, so a server that dies in the middle never sends for this stop again by itself.
@@ -248,6 +253,10 @@ export function createSendPath(d: SendPathDeps): SendPath {
     mayAuto({ repoId, run, marker }) {
       const repo = d.board().repos.find((r) => r.id === repoId)
       return repo !== undefined && !wrong.has(marker) && !offs.has(`${repoPathKey(repo)}\n${run}`)
+    },
+    async mayHoldWord(marker) {
+      await troubles()
+      return sending.has(marker) || leavesWord(wrong.get(marker)?.trouble.outcome)
     },
     stop() {
       stopped = true

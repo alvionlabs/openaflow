@@ -9,13 +9,22 @@ import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
-import { agentState, IDLE_GAP_MS, STALE_MS } from './transcript.ts'
-import { appSessionsOf, canStay, staysUnclaimed, type UnclaimedRun } from './unclaimed-runs.ts'
+import { PREPARES, WORKS, type StepState } from './steps.ts'
+import { agentState, IDLE_GAP_MS } from './transcript.ts'
+import { appSessionsOf, canStay } from './found-runs.ts'
 
-/** `skipped`: the plan didn't take this step (no research, no UI); the flow shows it dim. */
-export type StepState = 'done' | 'live' | 'wait' | 'you' | 'blocked' | 'unknown' | 'skipped'
-/** `merge` is set only on a step that shows a PR waiting on you (see `waitingPrs`). */
-export type Step = { key: string; label: string; state: StepState; detail: string; merge?: { number: number } }
+/** One reading of the plan or the one-off run. The cards of the run page are made from these (run-cards.ts). */
+export type Step = {
+  key: string
+  label: string
+  state: StepState
+  /** For `skipped`: only the reason, or '' when it isn't known. */
+  detail: string
+  /** `you` because a PR waits on the user's merge. */
+  waitsOnPr?: true
+  /** The PR that waits on the user, on a step that shows its merge. */
+  merge?: { number: number }
+}
 export type Stage = { key: string; caption: string; steps: Step[] }
 export type LogRow = { code: string; title: string; model?: string; confidence?: string; minutes?: number; tokens?: number; live: boolean }
 export type LogGroup = { sprint: string; wave: number; label: string; status: string; rows: LogRow[] }
@@ -51,9 +60,18 @@ export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanMod
 export const reviewStillFails = (repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanModel, 'slug' | 'queue'>): boolean =>
   pendingHandBack(repo, plan) !== undefined && handBack(plan)?.stillFailing === true
 
-/** A pending BLOCKED entry from the orchestrator halts the plan. */
+/**
+ * A pending BLOCKED entry from the orchestrator halts the plan, answered or not: pod reads the answer when it resumes.
+ * The listing, the replies, and the sends read this. What the run looks like reads `isHaltedNow`.
+ */
 export const isHalted = (plan: Pick<PlanModel, 'queue'>) =>
   plan.queue.some((e) => e.isPending && e.type === 'BLOCKED' && FROM_ORCHESTRATOR.test(e.route.trim()))
+
+/** A BLOCKED that has your answer. It stays pending, and listed, until pod resolves it, but it makes no run red. */
+export const isAnsweredBlocked = (e: Pick<QueueItem, 'type' | 'answer'>) => e.type.trim().toUpperCase() === 'BLOCKED' && e.answer !== undefined
+
+/** The plan is halted, and a halt of it has no answer yet: what the run's state, its steps, and its words read. */
+export const isHaltedNow = (plan: Pick<PlanModel, 'queue'>) => isHalted({ queue: plan.queue.filter((e) => !isAnsweredBlocked(e)) })
 
 /** A `/pod:autopilot` run (see `PlanModel.autopilot`): pod merges its wave PRs itself unless it halts. */
 export const isAutopilot = (plan: Pick<PlanModel, 'autopilot'>) => plan.autopilot === true
@@ -68,8 +86,8 @@ const namesOpenSlice = (e: Pick<QueueItem, 'slice' | 'sprint'>, plan: Pick<PlanM
 /**
  * The one rule for what stops a run: a BLOCKED to you, or the plan's own plan-complete entry (`planComplete`). Any
  * other PENDING stays listed and answerable, whatever its words are, and pod goes on with it.
- * An answer doesn't clear a stop: pod reads it when it resumes. With no `plan` (an entry that joins none), only a
- * BLOCKED stops. Run state, the flow, the Log, the wave board, Next step and the banner all read this.
+ * An answer doesn't clear a stop for the replies and the sends: pod reads it when it resumes. What the run looks like
+ * leaves an answered BLOCKED out (`holdsRun`). With no `plan` (an entry that joins none), only a BLOCKED stops.
  */
 export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean {
   if (!e.isPending || !TO_HUMAN.test(e.route.trim())) return false
@@ -79,17 +97,17 @@ export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean 
 /**
  * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry while the run's
  * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. It stays listed and
- * answerable. A BLOCKED always holds: pod must resolve it before it resumes.
+ * answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
  */
 export const holdsRun = (repo: BoardRepo, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !(planComplete(e) !== undefined && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now)))
+  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(planComplete(e) !== undefined && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now)))
 
 /**
- * A stop on the plan as a whole: halted (`isHalted`), its session asks you, or an entry that holds the run and names no open slice.
+ * A stop on the plan as a whole: halted with no answer (`isHaltedNow`), its session asks you, or an entry that holds the run and names no open slice.
  * It reads first on the wave in progress: pod has stopped, so nothing it holds reads running.
  */
 export const isPlanHeld = (repo: BoardRepo, plan: PlanModel, now: number) =>
-  isHalted(plan) || runTurn(repo, plan.slug, now)?.state === 'asks' || plan.queue.some((e) => holdsRun(repo, plan, e, now) && !namesOpenSlice(e, plan))
+  isHaltedNow(plan) || runTurn(repo, plan.slug, now)?.state === 'asks' || plan.queue.some((e) => holdsRun(repo, plan, e, now) && !namesOpenSlice(e, plan))
 
 /** What a step with a PR waiting on you says: under autopilot, only a stop hands the merge to you. */
 export const waitingWords = (plan: Pick<PlanModel, 'autopilot'>) => (isAutopilot(plan) ? 'autopilot stopped' : 'you merge')
@@ -102,7 +120,8 @@ export const isBlockedSlice = (s: SliceModel) =>
 export const isSliceDone = (s: SliceModel) =>
   isDone({ wave: 0, slice: s.code, title: s.title, branch: s.branch, status: s.status, confidence: s.confidence, pr: s.pr.state === 'merged' ? 'merged' : '—' })
 
-const isType = (a: AgentRun, role: string) => new RegExp(`(^|:)${role}$`).test(a.type)
+/** The agent has this role, with or without its plugin's prefix. */
+export const isType = (a: AgentRun, role: string) => new RegExp(`(^|:)${role}$`).test(a.type)
 
 export type AgentRole =
   | { kind: 'review' }
@@ -158,7 +177,7 @@ export const isDrafting = (repo: BoardRepo, plan: PlanModel, now: number) =>
  */
 export const ENGINEER_QUIET_MS = 60 * 60 * 1000
 
-const isAtWork = (a: AgentRun, now: number) => !a.ended && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS
+export const isAtWork = (a: AgentRun, now: number) => !a.ended && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS
 
 /** The slice's own engineer, or its wave's fix engineer, at work on it while it is unfinished. None is once the run's session stopped. */
 function sliceAtWork(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean {
@@ -227,83 +246,39 @@ export const hasAppSession = (repo: Pick<BoardRepo, 'hosted' | 'agents'>, run: s
 export const isAppPlan = (repo: Pick<BoardRepo, 'hosted' | 'agents'>, plan: PlanModel): boolean =>
   hasAppSession(repo, plan.slug, (a) => isPlanAgent(a, plan))
 
-/** A port claim names the plan. pod deletes it only on resume after the merge, so it can outlive the run. */
-export const isClaimed = (repo: Pick<BoardRepo, 'claims'>, plan: Pick<PlanModel, 'slug'>) => repo.claims.some((c) => c.plan === plan.slug)
+/** A plan that isn't archived and has a sprint to do, a halt, or a final PR that waits. */
+const hasWorkLeft = (repo: BoardRepo, plan: PlanModel): boolean =>
+  !isFinishedPlan(plan) || (plan.status !== 'archived' && (isHalted(plan) || pendingHandBack(repo, plan) !== undefined))
 
 /**
- * One of the plan's agents wrote within the last STALE_MS, ended or not. It bridges the gaps between
- * close-out steps (the final review ended, the reporter not started; the reporter ended, the hand-back not written).
+ * An app run's plan (`isAppPlan`) with work left, or a finished one that pod didn't clean up (`canStay`). One from another
+ * terminal is never found. A port claim says nothing about a run: it only gives its port base.
  */
-const planAgentRecent = (repo: BoardRepo, plan: PlanModel, now: number) =>
-  repo.agents.some((a) => isPlanAgent(a, plan) && a.lastAt !== undefined && now - a.lastAt < STALE_MS)
+export const isFoundPlan = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
+  repo.error === undefined &&
+  repo.model.docs.supported &&
+  isAppPlan(repo, plan) &&
+  (hasWorkLeft(repo, plan) || canStay(repo, { branch: plan.slug, working: planAgentRunning(repo, plan, now) }))
+
+/** The plan is a run in the list: the server names it (`BoardRepo.refs`). With no such list, it is found (`isFoundPlan`). */
+export const isRun = (repo: BoardRepo, plan: PlanModel, now: number): boolean => (repo.refs ? repo.refs.includes(plan.slug) : isFoundPlan(repo, plan, now))
 
 /**
- * A finished plan is closing out (pod archives the plan before the final merge) while its hand-back entry is pending
- * (merged or not: pod waits for `continue` to clean up after the merge), it's halted, or one of its agents wrote recently.
- */
-const isClosingOut = (repo: BoardRepo, plan: PlanModel, now: number) =>
-  handBackPr(plan) !== undefined || isHalted(plan) || planAgentRecent(repo, plan, now)
-
-function unclaimedPlan(repo: BoardRepo, plan: PlanModel, now: number): UnclaimedRun {
-  const isOwn = (a: AgentRun) => isPlanAgent(a, plan)
-  const notes = plan.queue.filter((e) => e.isPending && (planComplete(e)?.slug === plan.slug || isHalted({ queue: [e] })))
-  return {
-    branch: plan.slug,
-    pr: finalPr(repo, plan),
-    working: planAgentRunning(repo, plan, now),
-    agents: repo.agents.filter(isOwn),
-    sessions: appSessionsOf(repo, plan.slug, isOwn),
-    times: notes.map((e) => (e.date === undefined ? undefined : Date.parse(`${e.date}T00:00:00Z`))),
-  }
-}
-
-/**
- * The finished plan can be a run, whatever gh says of its final PR: a claim names it, or it's an app run that pod hasn't
- * cleaned up (`canStay`). So gh is asked about its PR.
- */
-export const canFinishedPlanStay = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
-  isClaimed(repo, plan) || (isAppPlan(repo, plan) && canStay(repo, { branch: plan.slug, working: planAgentRunning(repo, plan, now) }))
-
-/**
- * The final PRs that only a closed hand-back entry names, of the plans no claim names and that can still be runs. gh is
- * asked about them too, or the run would leave the board until gh finds the PR by its branch.
+ * The final PRs that only a closed hand-back entry names, of the plans in the list. gh is asked about them too: it may not
+ * find the PR by its branch.
  */
 export const closedFinalPrs = (repo: BoardRepo, now: number): number[] =>
   repo.model.plans.flatMap((plan) => {
     const n = closedHandBackPr(plan)
-    return n !== undefined && !isClaimed(repo, plan) && canFinishedPlanStay(repo, plan, now) ? [n] : []
+    return n !== undefined && isRun(repo, plan, now) ? [n] : []
   })
 
 /**
- * Only an app run (`isAppPlan`) is a run: one from another terminal shows nowhere, claimed or not.
- * An app run's plan is a run while a claim names it and it isn't archived. A claimed archived plan is a run while it is
- * closing out (`isClosingOut`); else the claim is a leftover and the plan is finished. Unclaimed, a plan is a run
- * unless it's archived or finished. Finished: every sprint done, no hand-back waiting, no halt, and none of
- * its agents running (a final review runs after the last sprint is done). A finished one stays while its final PR is open
- * or merged, or it is closing out, until pod cleaned up (`staysUnclaimed`).
- */
-export function isRun(repo: BoardRepo, plan: PlanModel, now: number): boolean {
-  if (repo.error !== undefined || !repo.model.docs.supported) return false
-  if (!isAppPlan(repo, plan)) return false
-  const isArchived = plan.status === 'archived'
-  if (isClaimed(repo, plan)) return !isArchived || isClosingOut(repo, plan, now)
-  if (
-    !isArchived &&
-    (plan.sprints.some((s) => s.status !== 'done') ||
-      pendingHandBack(repo, plan) !== undefined ||
-      isHalted(plan) ||
-      planAgentRunning(repo, plan, now))
-  )
-    return true
-  return (finalPr(repo, plan)?.state === 'open' || finalMerged(repo, plan) || isClosingOut(repo, plan, now)) && staysUnclaimed(repo, unclaimedPlan(repo, plan, now), now)
-}
-
-/**
  * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is halted
- * (`isHalted`: the merge is then yours to override with) or its session stopped (`runTurn`); else `waveHandedPr`.
+ * with no answer (`isHaltedNow`: the merge is then yours to override with) or its session stopped (`runTurn`); else `waveHandedPr`.
  */
 export function waveWaitingPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
-  if (isAutopilot(plan) && !isHalted(plan) && !isRunStopped(repo, plan.slug, now)) return undefined
+  if (isAutopilot(plan) && !isHaltedNow(plan) && !isRunStopped(repo, plan.slug, now)) return undefined
   return waveHandedPr(repo, plan, s, w, now)
 }
 
@@ -372,22 +347,25 @@ export function stagingPr(repo: Pick<BoardRepo, 'model' | 'prs'>, plan: PlanMode
   return pr?.state === 'open' ? pr.number : undefined
 }
 
-/** The staging PR waiting on you, while the plan is on the runs list. */
+/** The saved run of this plan or one-off run finished: nothing goes into its session any more, and nothing of it waits on you. */
+export const isFinishedRun = (repo: Pick<BoardRepo, 'saved'>, run: string): boolean => repo.saved?.some((r) => r.ref === run && r.finishedAt !== undefined) ?? false
+
+/** The staging PR waiting on you, while the plan is on the runs list and didn't finish. */
 export const stagingWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined =>
-  isRun(repo, plan, now) ? stagingPr(repo, plan) : undefined
+  isRun(repo, plan, now) && !isFinishedRun(repo, plan.slug) ? stagingPr(repo, plan) : undefined
 
 /** A plan run's state, as the runs list shows it. */
 export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
 
 /**
- * First match wins: blocked → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
+ * First match wins: blocked (`isHaltedNow`, or a slice that the docs call blocked) → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
  * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged → with no
  * turn data, running or idle by its agents.
  */
 export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanState {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   const slices = current?.waves.flatMap((w) => w.slices) ?? []
-  if (isHalted(plan) || slices.some(isBlockedSlice)) return 'blocked'
+  if (isHaltedNow(plan) || slices.some(isBlockedSlice)) return 'blocked'
   if (
     plan.queue.some((e) => holdsRun(repo, plan, e, now)) ||
     current?.waves.some((w) => waveWaitingPr(repo, plan, current, w, now) !== undefined) ||
@@ -404,11 +382,12 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
 
 /**
  * The run reads running on a wave, so pod isn't waiting for a reply: `planReplies` reads this, so the card and
- * `runStep` agree with the running views. A stop or a PR waiting on you doesn't read running, so it doesn't wait.
+ * `runStep` agree with the running views. A stop or a PR waiting on you doesn't read running, so it doesn't wait. Nor does
+ * a BLOCKED that you answered, though the run can read running then: pod needs the reply to go on.
  */
 export function waitsOnWave(repo: BoardRepo, plan: PlanModel, now: number): boolean {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
-  if (!current || planState(repo, plan, now) !== 'running') return false
+  if (!current || isHalted(plan) || plan.queue.some((e) => stopsRun(e)) || planState(repo, plan, now) !== 'running') return false
   return current.waves.some((w) => isWaveRunning(repo, plan, current, w, now))
 }
 
@@ -417,13 +396,16 @@ export function waitsOnWave(repo: BoardRepo, plan: PlanModel, now: number): bool
 /** `stopped`: the run's session stands still, so none of its agents is live. */
 type Ctx = { repo: BoardRepo; plan: PlanModel; now: number; stopped: boolean; agents: { a: AgentRun; role: AgentRole; live: boolean }[]; state: PlanState }
 
-/** The plan's pipeline stages and slice log; undefined for a plan the repo doesn't have. Never throws. */
-export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): Pipeline | undefined {
+/**
+ * The plan's pipeline stages and slice log; undefined for a plan the repo doesn't have. Never throws. `state`: the one that
+ * the runs list shows, when the caller has it. The list can raise `planState` (a session that waits at a trust prompt).
+ */
+export function buildPipeline(repo: BoardRepo, planSlug: string, now: number, state?: PlanState): Pipeline | undefined {
   const plan = repo.model.plans.find((p) => p.slug === planSlug)
   if (!plan) return undefined
   const stopped = isRunStopped(repo, planSlug, now)
   const agents = repo.agents.map((a) => ({ a, role: roleOf(a, plan), live: !stopped && isRunning(a, now) }))
-  const ctx: Ctx = { repo, plan, now, stopped, agents, state: planState(repo, plan, now) }
+  const ctx: Ctx = { repo, plan, now, stopped, agents, state: state ?? planState(repo, plan, now) }
   const n = plan.sprints.length
   const stages: Stage[] = [
     {
@@ -432,7 +414,7 @@ export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): P
       // Autopilot records no Go: the run starts on its own command.
       steps: [
         { key: 'plan', label: 'Plan', state: 'done', detail: count(n, 'sprint') },
-        ...(isAutopilot(plan) ? [] : [{ key: 'go', label: 'Go', state: 'unknown' as const, detail: 'not recorded yet' }]),
+        ...(isAutopilot(plan) ? [] : [goStep(ctx)]),
       ],
     },
     ...plan.sprints.map((s, i) => ({ key: `sprint:${s.slug}`, caption: `Sprint ${i + 1} of ${n}`, steps: sprintSteps(ctx, s) })),
@@ -446,6 +428,37 @@ export function buildPipeline(repo: BoardRepo, planSlug: string, now: number): P
 const plural = (n: number, word: string) => (n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`)
 const count = (n: number, word: string) => `${n} ${plural(n, word)}`
 
+/** pod writes no go, but it drafts a sprint only after yours, so the first draft proves it. */
+function goStep({ repo, plan }: Ctx): Step {
+  const isProved = plan.sprints.some((s) => s.status === 'done' || s.hasDoc) || plannersOf(repo, plan).length > 0
+  return { key: 'go', label: 'Go', state: isProved ? 'done' : 'wait', detail: isProved ? 'work started' : 'starts the first sprint' }
+}
+
+export const plannersOf = (repo: BoardRepo, plan: PlanModel) => repo.agents.filter((a) => isType(a, 'sprint-planner') && a.plan === plan.slug)
+
+const startOf = (a: Pick<AgentRun, 'startedAt'>) => a.startedAt ?? 0
+
+/** What a step says whose agent never handed back. */
+export const CUT_OFF: Partial<Record<StepState, string>> = { live: WORKS, you: 'stopped before it ended', unknown: 'stopped before it ended' }
+
+/**
+ * A step whose newest agent, `last`, never handed back. While the run works and nothing began after it, the agent is only
+ * quiet. When the run needs you, the step does, unless a later agent handed back: pod went on past it. `agents`: all of the run's.
+ */
+export function cutOffState(state: PlanState, last: Pick<AgentRun, 'startedAt'>, agents: readonly Pick<AgentRun, 'startedAt' | 'ended'>[]): StepState {
+  const later = agents.filter((a) => startOf(a) > startOf(last))
+  if (state === 'running' && later.length === 0) return 'live'
+  return state === 'needs-you' && !later.some((a) => a.ended) ? 'you' : 'unknown'
+}
+
+/** The planner of the next sprint stopped before it wrote the sprint: nothing of the plan began after it. */
+export function cutOffPlanner({ repo, plan, state }: Pick<Ctx, 'repo' | 'plan' | 'state'>): StepState | undefined {
+  const last = plannersOf(repo, plan).sort((x, y) => startOf(x) - startOf(y)).at(-1)
+  const agents = repo.agents.filter((a) => isPlanAgent(a, plan))
+  if (!last || last.ended || agents.some((a) => startOf(a) > startOf(last))) return undefined
+  return cutOffState(state, last, agents)
+}
+
 function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
   const one = (state: StepState, detail: string): Step[] => [{ key: s.slug, label: s.slug, state, detail }]
   if (s.status === 'done') return one('done', s.hasDoc ? count(s.waves.length, 'wave') : 'done')
@@ -454,7 +467,7 @@ function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
       const state = waveState(ctx, s, w)
       const step: Step = { key: `${s.slug}/wave-${w.wave}`, label: `Wave ${w.wave}`, state, detail: waveDetail(ctx, s, w, state) }
       const n = state === 'you' ? waveWaitingPr(ctx.repo, ctx.plan, s, w, ctx.now) : undefined
-      if (n !== undefined) return Object.assign(step, { detail: `PR #${n} · ${waitingWords(ctx.plan)}`, merge: { number: n } })
+      if (n !== undefined) return Object.assign(step, { detail: `PR #${n} · ${waitingWords(ctx.plan)}`, merge: { number: n }, ...(waveAsks(ctx, s, w) ? {} : { waitsOnPr: true as const }) })
       // Autopilot, not stopped at this wave: the PR is pod's to merge. No merge here; the card's state is
       // the wave's own (running while its engineer works, else the run's), and its detail says pod merges.
       const auto = state !== 'done' && isAutopilot(ctx.plan) && isWaveLive(ctx, s, w) ? waveHandedPr(ctx.repo, ctx.plan, s, w, ctx.now) : undefined
@@ -463,6 +476,8 @@ function sprintSteps(ctx: Ctx, s: SprintModel): Step[] {
     })
   }
   if (s.slug === ctx.plan.currentSprint && isDrafting(ctx.repo, ctx.plan, ctx.now)) return one('live', 'drafting')
+  const cutOff = s.slug === ctx.plan.currentSprint ? cutOffPlanner(ctx) : undefined
+  if (cutOff) return one(cutOff, CUT_OFF[cutOff] ?? '')
   const slices = s.waves.reduce((k, w) => k + w.slices.length, 0)
   return one('wait', slices > 0 ? `${count(slices, 'slice')} planned` : 'not drafted')
 }
@@ -481,7 +496,7 @@ function sliceAgents(ctx: Ctx, s: SprintModel, code: string) {
 }
 
 /**
- * Wave step state, first match wins: blocked → done → you → live → wait.
+ * Wave step state, first match wins: blocked → done → you → live → unknown (it began, and nothing works on it) → wait.
  * A done wave reads done even with a pending ask for the human. Only a stop naming one
  * of its unfinished slices, or a PR waiting on you, makes a wave `you`, so it agrees with its cards.
  */
@@ -489,21 +504,33 @@ function waveState(ctx: Ctx, s: SprintModel, w: WaveModel): StepState {
   if (w.slices.some(isBlockedSlice)) return 'blocked'
   if (w.slices.every(isSliceDone)) return 'done'
   if (waveAsks(ctx, s, w) || waveWaitingPr(ctx.repo, ctx.plan, s, w, ctx.now) !== undefined) return 'you'
-  if (!isWaveLive(ctx, s, w)) return 'wait'
+  const still = hasBegun(ctx, s, w) ? 'unknown' : 'wait'
+  if (!isWaveLive(ctx, s, w)) return still
   // A stop on the whole plan reads first. Then a running wave is a fact about it; else the wave in progress
-  // reads the run's state (running, as when another of the plan's agents works; or waiting when the run is idle).
+  // reads the run's state (running, as when another of the plan's agents works). In an idle run it stands still.
   if (!isPlanHeld(ctx.repo, ctx.plan, ctx.now) && isWaveRunning(ctx.repo, ctx.plan, s, w, ctx.now)) return 'live'
-  return IN_PROGRESS_STEP[ctx.state]
+  return ctx.state === 'idle' ? still : IN_PROGRESS_STEP[ctx.state]
 }
+
+/** An agent worked on the wave, or one of its slices is pushed or done. */
+const hasBegun = (ctx: Ctx, s: SprintModel, w: WaveModel): boolean =>
+  waveAgents(ctx, s, w).length > 0 || w.slices.some((x) => isSliceDone(x) || x.status.trim().toLowerCase() === 'pushed')
 
 /** A stop that names an unfinished slice of this wave. */
 function waveAsks(ctx: Ctx, s: SprintModel, w: WaveModel): boolean {
-  const open = new Set(w.slices.filter((x) => !isSliceDone(x)).map((x) => x.code))
-  return ctx.plan.queue.some((e) => holdsRun(ctx.repo, ctx.plan, e, ctx.now) && e.slice !== undefined && open.has(e.slice) && (e.sprint === undefined || e.sprint === s.slug))
+  return w.slices.some((x) => !isSliceDone(x) && sliceAsks(ctx, s, x.code))
 }
 
+/** A stop that names this slice of the sprint. */
+export const sliceAsks = ({ repo, plan, now }: Pick<Ctx, 'repo' | 'plan' | 'now'>, s: SprintModel, code: string): boolean =>
+  plan.queue.some((e) => holdsRun(repo, plan, e, now) && namesSlice(e, s, code))
+
+/** The entry names this slice, under this sprint or none. */
+export const namesSlice = (e: Pick<QueueItem, 'slice' | 'sprint'>, s: Pick<SprintModel, 'slug'>, code: string): boolean =>
+  e.slice === code && (e.sprint === undefined || e.sprint === s.slug)
+
 /** The flow's wave in progress with no engineer of its own at work, by the run's state. */
-const IN_PROGRESS_STEP: Record<PlanState, StepState> = { blocked: 'blocked', 'needs-you': 'you', running: 'live', idle: 'wait' }
+const IN_PROGRESS_STEP: Record<Exclude<PlanState, 'idle'>, StepState> = { blocked: 'blocked', 'needs-you': 'you', running: 'live' }
 
 /** The current wave of the current sprint, or a wave that runs (`isWaveRunning`). */
 function isWaveLive(ctx: Ctx, s: SprintModel, w: WaveModel): boolean {
@@ -558,13 +585,25 @@ function waveDetail(ctx: Ctx, s: SprintModel, w: WaveModel, state: StepState): s
   // A wave not reached yet; the wave in progress keeps its plain count while it waits.
   if (state === 'wait' && !isWaveLive(ctx, s, w)) return `${count(w.slices.length, 'slice')} planned`
   const agents = waveAgents(ctx, s, w)
-  if (agents.length === 0) return count(w.slices.length, 'slice')
   const live = state === 'live'
+  if (agents.length === 0) return live && ctx.state === 'running' ? (hasBegun(ctx, s, w) ? WORKS : PREPARES) : count(w.slices.length, 'slice')
   const { minutes, tokens } = spend(agents, ctx.now)
   const parts = [count(agents.length, 'engineer')]
   if (minutes !== undefined) parts.push(live ? `${minutes} min so far` : `${minutes} min`)
   if (!live && tokens !== undefined) parts.push(`${formatTokens(tokens)} tok`)
   return parts.join(' · ')
+}
+
+/** Why a review, or what follows a failed one, will not run. */
+export const NO_REVIEW = 'no review asked'
+export const REVIEW_PASSED = 'the review passed'
+
+/** How far pod is with the final PR. `note`: its last plan-complete entry, also a resolved one. `isPassed`: that note says so. */
+export function handOver(repo: Pick<BoardRepo, 'prs'>, plan: PlanModel) {
+  const isMerged = finalMerged(repo, plan)
+  const isHandedOver = handBackPr(plan) !== undefined || isMerged
+  const note = plan.queue.map((e) => planComplete({ ...e, isPending: true })).findLast((c) => c?.slug === plan.slug)
+  return { isMerged, isHandedOver, note, isPassed: isHandedOver && note?.stillFailing === false }
 }
 
 function checkSteps(ctx: Ctx): Step[] {
@@ -574,28 +613,57 @@ function checkSteps(ctx: Ctx): Step[] {
   const passes = of('fix-pass')
   const liveReview = reviews.findLast((x) => x.live)
   const livePass = passes.findIndex((x) => x.live)
-  // The session stopped before this agent handed back: the step isn't done.
-  const cutOff = (xs: Ctx['agents']) => ctx.stopped && xs.length > 0 && !xs.at(-1)!.a.ended
+  const own = ctx.repo.agents.filter((a) => isPlanAgent(a, ctx.plan))
+  // The newest agent never handed back: the step isn't done.
+  const cutOff = (xs: Ctx['agents']): Pick<Step, 'state' | 'detail'> | undefined => {
+    const last = xs.at(-1)?.a
+    if (!last || last.ended) return undefined
+    const state = cutOffState(ctx.state, last, own)
+    return { state, detail: CUT_OFF[state] ?? '' }
+  }
+  // pod handed the final PR over, or it merged: what didn't run by then will not run. Its note says how the review ended.
+  const { isMerged, isHandedOver, note, isPassed } = handOver(ctx.repo, ctx.plan)
+  const isUnreviewed = isHandedOver && reviews.length === 0 && finalPr(ctx.repo, ctx.plan)?.reviewSkipped === true
 
   const review: Step = liveReview
     ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${liveReview.a.round ?? reviews.indexOf(liveReview) + 1}` }
     : reviewStillFails(ctx.repo, ctx.plan)
       ? { key: 'review', label: 'Final review', state: 'blocked', detail: 'still failing' }
-      : cutOff(reviews)
-        ? { key: 'review', label: 'Final review', state: 'wait', detail: 'stopped' }
-        : reviews.length > 0
-          ? { key: 'review', label: 'Final review', state: 'done', detail: count(reviews.length, 'round') }
-          : { key: 'review', label: 'Final review', state: 'wait', detail: 'not started' }
+      : {
+          key: 'review',
+          label: 'Final review',
+          ...((isPassed ? undefined : cutOff(reviews)) ??
+            (reviews.length > 0
+              ? { state: 'done', detail: count(reviews.length, 'round') }
+              : isUnreviewed
+                ? { state: 'skipped', detail: NO_REVIEW }
+                : isPassed
+                  ? { state: 'done', detail: 'passed' }
+                  : isHandedOver
+                    ? { state: 'unknown', detail: 'not recorded' }
+                    : { state: 'wait', detail: 'not started' })),
+        }
+  // No reason but one that the data gives.
+  const isReviewed = isPassed || (note === undefined && reviews.at(-1)?.a.ended === true)
+  const whySkipped = isUnreviewed ? 'no review' : isReviewed ? REVIEW_PASSED : ''
   const fix: Step =
     livePass >= 0
       ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${livePass + 1}` }
-      : cutOff(passes)
-        ? { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'stopped' }
-        : passes.length > 0
-          ? { key: 'fix', label: 'Fix pass', state: 'done', detail: count(passes.length, 'pass') }
-          : { key: 'fix', label: 'Fix pass', state: 'wait', detail: 'only if review fails' }
+      : {
+          key: 'fix',
+          label: 'Fix pass',
+          ...(cutOff(passes) ??
+            (passes.length > 0
+              ? { state: 'done', detail: count(passes.length, 'pass') }
+              : isMerged || (isHandedOver && note?.stillFailing !== true)
+                ? { state: 'skipped', detail: whySkipped }
+                : { state: 'wait', detail: 'only if review fails' })),
+        }
   return [review, fix]
 }
+
+/** What a PR's step says before there is a PR. */
+export const NOT_OPEN = 'not open yet'
 
 /** A PR gh found by its head branch: a one-off run's `task-<slug>` or `fix-<slug>`, or a plan's final PR on `<plan-slug>`. */
 export const prByBranch = (repo: Pick<BoardRepo, 'prs'>, branch: string): PrStatus | undefined => repo.prs.find((p) => p.branch === branch)
@@ -608,13 +676,15 @@ function shipStep(ctx: Ctx): Step {
   const n = handBackPr(ctx.plan)
   if (n === undefined) {
     const pr = prByBranch(ctx.repo, ctx.plan.slug)
-    if (!pr) return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: 'not open yet' }
+    if (!pr) return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: NOT_OPEN }
     if (pr.state === 'merged') return { key: 'final-pr', label: 'Final PR', state: 'done', detail: `merged PR #${pr.number}` }
     if (pr.state === 'closed') return { key: 'final-pr', label: 'Final PR', state: 'blocked', detail: `PR #${pr.number} · closed` }
     return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${pr.number} · after review` }
   }
   if (pendingHandBack(ctx.repo, ctx.plan) === undefined) return { key: 'final-pr', label: 'Final PR', state: 'done', detail: `merged PR #${n}` }
-  const step: Step = { key: 'final-pr', label: 'Final PR', state: 'you', detail: `PR #${n} · you merge` }
+  // The run works past its hand-back, so nothing waits on you now.
+  if (ctx.state === 'running') return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${n} · open` }
+  const step: Step = { key: 'final-pr', label: 'Final PR', state: 'you', detail: `PR #${n} · you merge`, waitsOnPr: true }
   if (finalWaitingPr(ctx.repo, ctx.plan, ctx.now) !== undefined) step.merge = { number: n }
   return step
 }

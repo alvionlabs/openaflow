@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { WAITING_AFTER_MS, type HostedSession } from '@openaflow/model'
+import { buildRepoModel, WAITING_AFTER_MS, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn } from '../../../../test/markup.ts'
@@ -9,12 +9,13 @@ import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { createTerminalLink } from '../../../terminal-link.ts'
 import { StopBarPanel, TerminalNote, TerminalTab } from './TerminalTab.tsx'
 import { SavedScreen } from './TerminalView.tsx'
-import { browserView, canAttach, CANT_RESUME, clock, ENDED_NO_TIME, focusMove, screenHandlers, screenUnder, wantSaved, focusRun, keepFocusAsk, RESUME_BLOCKED, RESUME_LINE, SIDELOAD_LINE, stopBar, terminalOptions, DEFAULT_SCROLLBACK, tabDot, terminalBody, UNAVAILABLE } from './terminal-tab.ts'
+import { ARCHIVE_LINE, barStatus, browserView, canAttach, CANT_RESUME, clock, ENDED_NO_TIME, finishLine, focusMove, screenHandlers, screenUnder, wantSaved, focusRun, asksFocusOn, RESUME_BLOCKED, RESUME_LINE, SIDELOAD_LINE, stopBar, stopWork, type StopWork, terminalOptions, DEFAULT_SCROLLBACK, tabDot, terminalBody, UNAVAILABLE } from './terminal-tab.ts'
 
 // Local times, so the HH:MM checks hold in any time zone.
 const START = new Date(2026, 10, 15, 13, 40).getTime()
 const END = new Date(2026, 10, 15, 14, 2).getTime()
 const NOW = START + 60_000
+const RUN = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
 
 const session = (over: Partial<HostedSession> = {}): HostedSession => ({
   marker: '7f3c9a12-0000-4000-8000-000000000001',
@@ -41,8 +42,9 @@ const ENDED_UNTIMED = session({ state: 'ended' })
 
 // The desktop app's bridge; the view's effects never run in a static render, so it is never called.
 const BRIDGE: TerminalBridge = { connect: async () => {}, onHostState: () => () => {} }
+const WORK: StopWork = { name: 'Add a clock', about: 'Task', finish: 'Finished.' }
 const tab = (s: HostedSession, bridge: TerminalBridge | undefined = undefined) =>
-  renderToStaticMarkup(createElement(TerminalTab, { repoId: 'notes', repoPath: '/notes', session: s, now: NOW, bridge }))
+  renderToStaticMarkup(createElement(TerminalTab, { repoId: 'notes', repoPath: '/notes', session: s, now: NOW, bridge, work: () => WORK, archive: { press: () => {}, busy: false, clear: () => {} } }))
 const buttons = (html: string) => buttonsIn(html).map((b) => b.name)
 /** The buttons with `disabled`, in order. */
 const disabled = (html: string) => buttonsIn(html).map((b) => b.attrs['disabled'] !== undefined)
@@ -74,20 +76,20 @@ describe('terminal tab', () => {
   it('stop bar', () => {
     // Starting, live, and waiting give the terminal.
     for (const s of [STARTING, LIVE, WAITING]) expect(terminalBody(s, START + WAITING_AFTER_MS, true).kind).toBe('terminal')
-    // Ended and stopped give the stop bar: the session's idle dot, its word, when it ended.
-    expect(terminalBody(ENDED, NOW, true)).toEqual({ kind: 'stopped', bar: { dot: 's-idle', word: 'Ended · Claude exited', line: 'The terminal ended at 14:02.', resume: false } })
-    expect(stopBar(ENDED_CODE, NOW, true)).toEqual({ dot: 's-idle', word: 'Ended · Claude exited with code 3', line: 'The terminal ended at 14:02.', resume: false })
-    expect(stopBar(RESTARTED, NOW, true)).toEqual({ dot: 's-idle', word: 'Stopped · terminals restarted', line: 'The terminal ended at 14:02.', resume: false })
-    // No end time: the line says it ended, with no time.
-    expect(stopBar(APP_CLOSED, NOW, true)).toEqual({ dot: 's-idle', word: 'Stopped · app closed', line: ENDED_NO_TIME, resume: false })
-    expect(stopBar(ENDED_UNTIMED, NOW, true).line).toBe(ENDED_NO_TIME)
+    // Ended and stopped give the stop bar: why and when it stopped.
+    expect(terminalBody(ENDED, NOW, true)).toEqual({ kind: 'stopped', bar: { dot: 's-idle', word: 'Ended · Claude exited', line: 'Its Claude session stopped at 14:02.', resume: false } })
+    expect(stopBar(ENDED_CODE, NOW, true).word).toBe('Ended · Claude exited with code 3')
+    // On another day, the time has its day.
+    expect(stopBar(ENDED, NOW + 24 * 3_600_000, true).line).toBe('Its Claude session stopped at Nov 15, 14:02.')
+    // No end time: what its turn did last says about when.
+    expect(stopBar(APP_CLOSED, NOW, true)).toEqual({ dot: 's-idle', word: 'Stopped · app closed', line: 'Its Claude session stopped.', resume: false })
+    expect(stopBar({ ...APP_CLOSED, turn: { state: 'ended', why: 'done', at: END } }, NOW, true).line).toBe('Its Claude session stopped. It was last active at 14:02.')
 
-    // Drawn: the bar has Dismiss and nothing else (no Resume in this sprint), over the faded last screen.
+    // Drawn over the faded last screen, with Archive and no Resume.
     for (const s of [ENDED, ENDED_CODE, RESTARTED, APP_CLOSED]) {
       const html = tab(s)
-      expect(buttons(html)).toEqual(['Dismiss'])
+      expect(buttons(html)).toEqual(['Archive'])
       expect(html).not.toContain('Resume')
-      expect(primaryIn(html)).toEqual([])
       const bar = partIn(html, 'stop-bar')
       expect(statusesIn(bar.html)).toEqual([{ word: stopBar(s, NOW, false).word, tone: 's-idle' }])
       expect(bar.text).toContain(stopBar(s, NOW, false).line)
@@ -107,60 +109,45 @@ describe('terminal tab', () => {
     // With no link (it can't connect), a live session says the terminal is not available only once the link says so.
     expect(tab(LIVE)).not.toContain(UNAVAILABLE)
 
-    // resume `ok`: today's dot and word, the end line and the Resume line, then Resume (primary) and Dismiss.
-    for (const s of [ENDED, ENDED_CODE, RESTARTED, APP_CLOSED].map((x) => ({ ...x, resume: 'ok' as const }))) {
-      const today = stopBar({ ...s, resume: undefined }, NOW, true)
-      const bar = stopBar(s, NOW, true)
-      expect(bar).toEqual({ dot: 's-idle', word: today.word, line: `${today.line} ${RESUME_LINE}`, resume: true })
+    // resume `ok`: Resume (primary), then Archive, and what each one does.
+    for (const s of [ENDED, APP_CLOSED].map((x) => ({ ...x, resume: 'ok' as const }))) {
       const html = tab(s, BRIDGE)
-      expect(buttons(html)).toEqual(['Resume', 'Dismiss'])
+      expect(buttons(html)).toEqual(['Resume', 'Archive'])
       expect(primaryIn(html)).toEqual(['Resume'])
-      expect(buttonsIn(partIn(html, 'stop-bar').html).map((b) => b.attrs['data-slot'])).toEqual(['button', 'button'])
-      expect(statusesIn(partIn(html, 'stop-bar').html)).toEqual([{ word: today.word, tone: 's-idle' }])
-      expect(html).toContain(text(bar.line))
+      for (const line of [RESUME_LINE, ARCHIVE_LINE]) expect(partIn(html, 'stop-bar').text).toContain(line)
     }
-    expect(RESUME_LINE).toBe('Resume starts the same Claude session again.')
-    expect(stopBar({ ...APP_CLOSED, resume: 'ok' }, NOW, true).line).toBe('The terminal has ended. Resume starts the same Claude session again.')
-
-    // Each can't resume reason: the blocked dot, the word Can't resume, the reason's line, and Dismiss only.
-    expect(RESUME_BLOCKED).toEqual({ 'no folder': 'The repo folder is gone.', 'no conversation': 'The session file is gone.', 'in use': 'Another terminal holds this session.' })
+    // Each can't resume reason shows, beside why and when it stopped.
     for (const reason of ['no folder', 'no conversation', 'in use'] as const) {
-      for (const s of [ENDED, APP_CLOSED].map((x) => ({ ...x, resume: reason }))) {
-        expect(stopBar(s, NOW, true)).toEqual({ dot: 's-bad', word: CANT_RESUME, line: RESUME_BLOCKED[reason], resume: false })
-        const html = tab(s, BRIDGE)
-        expect(buttons(html)).toEqual(['Dismiss'])
-        expect(statusesIn(html)).toEqual([{ word: "Can't resume", tone: 's-bad' }])
-        expect(html).toContain(RESUME_BLOCKED[reason])
-        expect(html).not.toContain(stopBar({ ...s, resume: undefined }, NOW, true).word)
-      }
+      const html = tab({ ...ENDED, resume: reason }, BRIDGE)
+      expect(buttons(html)).toEqual(['Archive'])
+      expect(statusesIn(html)).toEqual([{ word: 'Ended · Claude exited', tone: 's-idle' }])
+      expect(html).toContain(text(`${CANT_RESUME}. ${RESUME_BLOCKED[reason]}`))
     }
-    // A word this page doesn't know (a newer server): today's bar, Dismiss only.
-    expect(stopBar({ ...ENDED, resume: 'later' as never }, NOW, true)).toEqual(stopBar(ENDED, NOW, true))
-    // No resume field (a server before Resume): today's bar, Dismiss only.
-    for (const s of [ENDED, APP_CLOSED]) {
-      expect(stopBar(s, NOW, true)).toEqual({ ...stopBar(s, NOW, false), resume: false })
-      expect(buttons(tab(s, BRIDGE))).toEqual(['Dismiss'])
-      expect(tab(s, BRIDGE)).not.toContain(RESUME_LINE)
-    }
+    // A word this page doesn't know (a newer server), and no resume field: no Resume, and no reason.
+    for (const resume of ['later' as never, undefined]) expect(stopBar({ ...ENDED, resume }, NOW, true)).toEqual(stopBar(ENDED, NOW, false))
 
-    // While Resume runs: Resuming…, both buttons off. While Dismiss runs: both off too. The error box under the bar.
+    // While Resume or Archive runs, both are off. The error box is under the bar.
     const bar = stopBar({ ...ENDED, resume: 'ok' }, NOW, true)
-    const panel = (o: { busy?: 'resume' | 'dismiss'; error?: string }) =>
-      renderToStaticMarkup(createElement(StopBarPanel, { bar, ...o, onResume: () => {}, onDismiss: () => {} }))
-    expect(buttons(panel({}))).toEqual(['Resume', 'Dismiss'])
-    expect(disabled(panel({}))).toEqual([false, false])
-    expect(buttons(panel({ busy: 'resume' }))).toEqual(['Resuming…', 'Dismiss'])
-    expect(disabled(panel({ busy: 'resume' }))).toEqual([true, true])
+    const panel = (o: { busy?: 'resume' | 'archive'; error?: string }) =>
+      renderToStaticMarkup(createElement(StopBarPanel, { bar, work: WORK, ...o, onResume: () => {}, onArchive: () => {} }))
     const busy = (html: string) => buttonsIn(html).map((b) => b.attrs['aria-busy'])
-    expect(busy(panel({ busy: 'resume' }))).toEqual(['true', 'false'])
-    expect(buttons(panel({ busy: 'dismiss' }))).toEqual(['Resume', 'Dismiss'])
-    expect(disabled(panel({ busy: 'dismiss' }))).toEqual([true, true])
-    expect(busy(panel({ busy: 'dismiss' }))).toEqual(['false', 'true'])
+    expect(disabled(panel({}))).toEqual([false, false])
+    expect([disabled(panel({ busy: 'resume' })), busy(panel({ busy: 'resume' }))]).toEqual([[true, true], ['true', 'false']])
+    expect([disabled(panel({ busy: 'archive' })), busy(panel({ busy: 'archive' }))]).toEqual([[true, true], ['false', 'true']])
     const failed = panel({ error: 'Ten sessions are open. End one, then try again' })
     expect(failed).toContain('role="alert"')
-    expect(failed).toContain('Ten sessions are open. End one, then try again')
     expect(failed.indexOf('stop-bar')).toBeLessThan(failed.indexOf('role="alert"'))
     expect(disabled(failed)).toEqual([false, false])
+  })
+
+  it('one error shows, of the button pressed last', () => {
+    const both = { archiving: false, archiveError: 'a', resuming: false, offers: true, resumeError: 'r' }
+    expect(barStatus({ ...both, last: 'archive' })).toEqual({ error: 'a' })
+    expect(barStatus({ ...both, last: 'resume' })).toEqual({ error: 'r' })
+    // The bar itself says why once it offers no Resume.
+    expect(barStatus({ ...both, last: 'resume', offers: false })).toEqual({})
+    expect(barStatus({ ...both, archiveError: undefined, resuming: true, last: 'resume', resumeError: undefined })).toEqual({ busy: 'resume' })
+    expect(barStatus({ ...both, archiving: true, archiveError: undefined, last: 'archive' })).toEqual({ busy: 'archive' })
   })
 
   it('focus request', () => {
@@ -177,10 +164,15 @@ describe('terminal tab', () => {
     // Junk names no run: the shown one.
     expect(focusRun('#junk', '#/notes')).toBe('#/notes')
 
-    // A request stays while its run shows, and while none is asked; another run showing drops it.
-    expect(keepFocusAsk('#/notes', '#/notes')).toBe(true)
-    expect(keepFocusAsk(undefined, '#/notes')).toBe(true)
-    expect(keepFocusAsk('#/notes', '#/other/plan-a')).toBe(false)
+    expect(focusRun(`#/notes/run/${RUN}`, '#/x')).toBe(`#/notes/run/${RUN}`)
+
+    // A request stays while its run shows, also once that run has a plan; another run showing drops it.
+    const row = (repoId: string, over: Partial<RunSummary> = {}): RunSummary => ({ repoId, repo: repoId, where: '', state: 'idle', ...over })
+    expect(asksFocusOn('#/notes', row('notes'))).toBe(true)
+    expect(asksFocusOn('#/notes', row('notes', { id: RUN }))).toBe(false)
+    expect(asksFocusOn(undefined, row('notes'))).toBe(false)
+    expect(asksFocusOn('#/notes', row('other', { plan: 'plan-a' }))).toBe(false)
+    for (const run of [{ id: RUN }, { id: RUN, plan: 'plan-a' }, { id: 'b', plan: 'plan-a', was: [RUN] }]) expect(asksFocusOn(`#/notes/run/${RUN}`, row('notes', run))).toBe(true)
 
     // The view takes focus once attached; waits while it attaches; drops the request on a screen that can't take keys.
     expect(focusMove({ attached: true, ended: false, lost: false })).toBe('take')
@@ -207,7 +199,7 @@ describe('terminal tab', () => {
       expect(html).toContain(v.line)
       expect(html).toContain(DESKTOP_TERMINAL)
       expect(html).not.toContain('<button')
-      expect(html).not.toContain('Dismiss')
+      expect(html).not.toContain('Archive')
       expect(html).not.toContain('Resume')
     }
 
@@ -221,7 +213,7 @@ describe('terminal tab', () => {
       }
       // The tab with no bridge (it never draws there, but if it did): no Resume, no Resume line.
       const html = tab({ ...s, resume: 'ok' })
-      expect(buttons(html)).toEqual(['Dismiss'])
+      expect(buttons(html)).toEqual(['Archive'])
       expect(html).not.toContain('Resume')
       expect(stopBar({ ...s, resume: 'ok' }, NOW, false).resume).toBe(false)
     }
@@ -346,21 +338,64 @@ describe('sideload stop line', () => {
   const BLOCKED = session({ state: 'ended', exitCode: 1, endedAt: END, hooked: false, prompted: false, blocked: 'sideload', resume: 'ok' })
   const LINE = "Claude couldn't start. Your organization's disableSideloadFlags setting blocks the plugins OpenAFlow loads."
 
-  it('names disableSideloadFlags, offers no Resume, keeps Dismiss', () => {
+  it('names disableSideloadFlags, offers no Resume, keeps Archive', () => {
     expect(SIDELOAD_LINE).toBe(LINE)
     const bar = stopBar(BLOCKED, NOW, true)
-    expect(bar.line).toBe(LINE)
+    expect(bar.cant).toBe(LINE)
     expect(bar.resume).toBe(false)
     const html = tab(BLOCKED, BRIDGE)
-    expect(buttons(html)).toEqual(['Dismiss'])
+    expect(buttons(html)).toEqual(['Archive'])
     expect(elementsIn(html, 'code').map((c) => c.text)).toEqual(['disableSideloadFlags'])
     expect(html.replace(/<[^>]+>/g, '')).toContain(text(LINE))
     expect(html).not.toContain(RESUME_LINE)
     // Even with a resume reason, the sideload line wins and no Resume shows.
-    expect(buttons(tab({ ...BLOCKED, resume: 'in use' }, BRIDGE))).toEqual(['Dismiss'])
+    expect(buttons(tab({ ...BLOCKED, resume: 'in use' }, BRIDGE))).toEqual(['Archive'])
   })
 
   it('shows the same line for a stopped session', () => {
-    expect(stopBar({ ...BLOCKED, state: 'stopped' }, NOW, true).line).toBe(LINE)
+    expect(stopBar({ ...BLOCKED, state: 'stopped' }, NOW, true).cant).toBe(LINE)
+  })
+})
+
+describe('the stop bar', () => {
+  const ID = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const plan = (status: string) => ['# Plan: Clock', '', '_Generated: 2026-11-01 · Status: active_', '', '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|---|---|---|---|', `| one | One | ${status} | — |`, ''].join('\n')
+  const pr = (state: PrStatus['state'], over: Partial<PrStatus> = {}): PrStatus => ({ number: 7, state, checks: 'pass', checkedAt: NOW, branch: 'task-clock', ...over })
+  const repoOf = (over: Partial<BoardRepo> = {}, sprint = 'done'): BoardRepo => ({
+    id: 'notes', name: 'notes', path: '/notes', source: 'registered', agents: [], claims: [], prs: [], hosted: [{ ...ENDED, plans: [{ slug: 'task-clock', at: START }] }],
+    model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/clock.md': plan(sprint), 'pod-docs/handoff-queue.md': '# Handoff Queue\n' }),
+    ...over,
+  })
+  const run = (over: Partial<RunSummary> = {}): RunSummary => ({ repoId: 'notes', repo: 'notes', plan: 'task-clock', fix: 'clock', id: ID, name: 'Add a clock', where: '', state: 'idle', ...over })
+  const clockPlan = run({ plan: 'clock', fix: undefined })
+
+  it('names the run and its kind, and says finished, not finished, or that the user decides', () => {
+    const says = (repo: BoardRepo, r = run()) => stopWork(repo, r, ENDED, NOW)
+    expect(says(repoOf(), run({ finishedAt: NOW }))).toEqual({ name: 'Add a clock', about: 'Task', finish: 'Finished.' })
+    expect(says(repoOf(), clockPlan).about).toBe('Plan')
+    // What it still waits for.
+    const waits: [BoardRepo, RunSummary, RegExp][] = [
+      [repoOf({ prs: [pr('open')] }), run(), /PR #7 waits for its merge/],
+      [repoOf({ prs: [pr('merged', { mergedAt: START })], branches: ['task-clock'] }), run(), /PR #7 merged, but Claude didn't clean up/],
+      [repoOf({}, 'planned'), clockPlan, /its plan still has work to do/],
+      [repoOf({ prs: [pr('open')] }), run({ state: 'blocked' }), /your answer/],
+    ]
+    for (const [repo, r, what] of waits) {
+      expect(finishLine(repo, r, NOW)).toMatch(/^Not finished yet: /)
+      expect(finishLine(repo, r, NOW)).toMatch(what)
+    }
+    // No PR, or one that was closed without a merge: only the user knows.
+    for (const [repo, r] of [[repoOf(), run()], [repoOf(), run({ plan: undefined, fix: undefined })], [repoOf({ prs: [pr('closed')] }), run()]] as const) expect(finishLine(repo, r, NOW)).toMatch(/only you can say/)
+    // All of it is on the bar.
+    const bar = partIn(tab({ ...ENDED, resume: 'ok' }, BRIDGE), 'stop-bar').text
+    for (const part of [WORK.name, WORK.about, WORK.finish!]) expect(bar).toContain(part)
+  })
+
+  it('a session in no run says so, and has no Archive', () => {
+    const work = stopWork(repoOf(), run({ plan: undefined, fix: undefined, id: undefined, name: undefined }), ENDED, NOW)
+    expect(work).toEqual({ name: 'Plan session', about: 'In no run' })
+    const html = renderToStaticMarkup(createElement(TerminalTab, { repoId: 'notes', repoPath: '/notes', session: { ...ENDED, resume: 'ok' }, now: NOW, bridge: BRIDGE, work: () => work }))
+    expect(buttons(html)).toEqual(['Resume'])
+    expect(html).not.toContain('Archive')
   })
 })

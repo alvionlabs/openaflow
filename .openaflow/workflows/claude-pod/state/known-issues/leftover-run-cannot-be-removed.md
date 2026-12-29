@@ -18,6 +18,8 @@ Status: fixed · found 2026-11-05 · PR #88 · fixed in plan ui-rework (slice K1
 
 **Since 2026-12-26:** a run of an app session also shows with no claim until pod deletes its branch, for 7 days at most. Until then Forget isn't offered, because the run would still show. Dismiss the session to take it off now.
 
+**Since 2026-12-28 (sprint run-end):** **Archive this run** takes the place of Forget and Dismiss, for each run in the sidebar. It deletes nothing, the port claim included. A port claim alone no longer keeps a run in the list.
+
 **Workaround (before the fix):** press Continue if the session can still run. Otherwise delete `<os temp>\pod-ports\<port base>` by hand; the run's ⋯ menu shows the port base.
 
 **Evidence:** driven by the PR #88 reviewer. One real leftover existed on the human's machine and was removed by hand.

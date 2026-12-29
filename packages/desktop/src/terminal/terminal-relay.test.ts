@@ -2,7 +2,7 @@ import type { StartSpec } from '@openaflow/pty-host/protocol'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createPtyHostStarter, MAX_RESTARTS, type HostProcess } from './pty-host-starter.ts'
 import { createSessionRoster } from './session-roster.ts'
-import { startTerminalRelay, TERMINAL_MESSAGE } from './terminal-relay.ts'
+import { END_KEYS_MS, QUIT_ASK_MS, startTerminalRelay, TERMINAL_MESSAGE } from './terminal-relay.ts'
 
 // The real starter and the real roster run here, with a fake host process and a fake ender: the words `terminal host
 // exited` and `terminals unavailable` are the starter's, and the roster decides who is ended or swept.
@@ -581,5 +581,118 @@ describe('the terminal relay', () => {
     t.host().message({ type: 'start-failed', id: 'run-b', error: 'id in use' })
     await settle()
     expect(t.roster.live()).toEqual([{ id: 'run-b', pid: 6, stop: STOP, state: 'live' }])
+  })
+
+  test('ends one session', async () => {
+    const s = setup()
+    s.starter.start()
+    s.ready()
+    s.ask({ op: 'start', req: 1, spec: spec('run-a'), stop: STOP })
+    s.ask({ op: 'start', req: 2, spec: spec('run-b') })
+    await settle()
+    s.host().message({ type: 'started', id: 'run-a', pid: 5 })
+    s.host().message({ type: 'started', id: 'run-b', pid: 6 })
+    await settle()
+    const failed = (req: number, id: string, error: string) => ({ via: 'reply', m: { type: T, op: 'end-failed', req, id, error } })
+    /** Asks, saves the screens, and gives the question for the keys, if one came. */
+    const end = async (req: number, id: string, seq?: unknown) => {
+      s.out.length = 0
+      s.posted().length = 0
+      s.ask({ op: 'end', req, id, ...(seq === undefined ? {} : { seq }) })
+      await settle()
+      expect(s.posted()).toEqual([{ type: 'flush' }])
+      s.host().message({ type: 'flushed' })
+      await settle()
+      return s.posted()[1] as unknown as { type: string; req: number } | undefined
+    }
+    const keys = async (ask: { req: number } | undefined, seq: number) => {
+      s.host().message({ type: 'keys', req: ask!.req, id: 'run-a', keys: [], seq })
+      await settle()
+    }
+
+    // A key since the check, a host that says nothing, and one that lost the session: each ends nothing.
+    await keys(await end(3, 'run-a', 4), 5)
+    expect(s.out).toEqual([failed(3, 'run-a', 'typed')])
+    const silent = await end(4, 'run-a', 4)
+    await vi.advanceTimersByTimeAsync(END_KEYS_MS)
+    expect(s.out).toEqual([failed(4, 'run-a', 'no answer')])
+    await keys(silent, 4)
+    s.host().message({ type: 'input-failed', req: (await end(5, 'run-a', 4))!.req, id: 'run-a', error: 'no session' })
+    await settle()
+    expect(s.out).toEqual([failed(5, 'run-a', 'no session')])
+    // A number that can't be read is never "in any case".
+    s.out.length = 0
+    for (const bad of [{ seq: 'x' }, { seq: null }, { seq: 1.5 }, { id: 7 }, { req: 0 }]) s.ask({ op: 'end', req: 6, id: 'run-a', ...bad })
+    await settle()
+    expect(s.log).toHaveBeenCalledTimes(5)
+    expect(s.out).toEqual([])
+    expect(s.ender.end).not.toHaveBeenCalled()
+    expect(s.roster.live().map((x) => x.id)).toEqual(['run-a', 'run-b'])
+
+    // The same number: it ends, and the exit closes the record as always.
+    s.ender.end.mockImplementationOnce(async () => s.host().message({ type: 'exit', id: 'run-a', exitCode: 129 }))
+    await keys(await end(7, 'run-a', 4), 4)
+    expect(s.out).toEqual([
+      { via: 'send', m: { type: T, op: 'exit', id: 'run-a', exitCode: 129 } },
+      { via: 'reply', m: { type: T, op: 'ended', req: 7, id: 'run-a' } },
+    ])
+    expect(s.ender.end.mock.calls).toEqual([['run-a', 5, STOP]])
+    expect(s.roster.live().map((x) => x.id)).toEqual(['run-b'])
+
+    // No number: no question for the keys.
+    expect(await end(8, 'run-b')).toBeUndefined()
+    expect(s.out).toEqual([{ via: 'reply', m: { type: T, op: 'ended', req: 8, id: 'run-b' } }])
+    expect(s.ender.end.mock.calls.slice(1)).toEqual([['run-b', 6, undefined]])
+    s.out.length = 0
+    s.ask({ op: 'end', req: 9, id: 'run-b' })
+    await settle()
+    expect(s.out).toEqual([failed(9, 'run-b', 'no session')])
+  })
+
+  test('asks the server before a quit', async () => {
+    const s = setup()
+    const ask = async () => {
+      s.out.length = 0
+      const answer = s.relay.quitStates()
+      await settle()
+      expect(s.out).toEqual([{ via: 'send', m: { type: T, op: 'quit-ask', req: expect.any(Number) } }])
+      return { answer, req: (s.out[0]!.m as { req: number }).req }
+    }
+    const state = (over: Record<string, unknown> = {}) => ({ id: 'run-a', label: 'shop · Alpha', state: 'works', ...over })
+
+    const first = await ask()
+    const all = ['works', 'asks', 'text', 'waits', 'done', 'unknown'].map((x) => state({ state: x }))
+    s.ask({ op: 'quit-states', req: first.req, states: [...all, state({ label: `a\u0007b${'d'.repeat(200)}` })] })
+    expect(await first.answer).toEqual([...all, state({ label: `ab${'d'.repeat(118)}` })])
+
+    for (const states of [undefined, 'x', [null], [state({ state: 'free' })], [state(), state({ id: 5 })], [state({ label: undefined })]]) {
+      const { answer, req } = await ask()
+      s.log.mockClear()
+      s.ask({ op: 'quit-states', req, states })
+      expect(await answer, JSON.stringify(states)).toBeUndefined()
+      expect(s.log).toHaveBeenCalledOnce()
+      expect(s.log.mock.calls[0]![0]).not.toContain('Alpha')
+    }
+
+    // No answer in time. A late one is no answer to the next question.
+    const late = await ask()
+    let done = false
+    void late.answer.then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(QUIT_ASK_MS - 1)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await late.answer).toBeUndefined()
+    const next = await ask()
+    s.ask({ op: 'quit-states', req: late.req, states: [state({ state: 'done' })] })
+    s.ask({ op: 'quit-states', req: next.req, states: [state()] })
+    expect(await next.answer).toEqual([state()])
+
+    // The relay stops with a question open, and after it none goes out.
+    const open = await ask()
+    s.stop()
+    expect(await open.answer).toBeUndefined()
+    s.out.length = 0
+    expect(await s.relay.quitStates()).toBeUndefined()
+    expect(s.out).toEqual([])
   })
 })

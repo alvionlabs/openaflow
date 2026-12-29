@@ -3,10 +3,12 @@
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { BoardRepo, HostedSession } from './board.ts'
-import { isAppFixRun, listedFixRuns } from './fix-runs.ts'
+import type { BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
+import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
+import type { RunState, RunSummary } from './runs.ts'
+import { turnNow } from './session-turn.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
@@ -30,10 +32,10 @@ export function isAppRun(repo: BoardRepo, run: string): boolean {
   return plan ? isAppPlan(repo, plan) : isAppFixRun(repo, run)
 }
 
-/** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, then one-off runs). */
+/** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, one-off runs, then plans whose file is gone). */
 function listedRuns(repo: BoardRepo, now: number): string[] {
-  if (repo.error !== undefined || !repo.model.docs.supported) return []
-  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now)]
+  if (!repo.refs && (repo.error !== undefined || !repo.model.docs.supported)) return []
+  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now), ...goneRefs(repo)]
 }
 
 /**
@@ -61,9 +63,50 @@ export function joinedRun(repo: BoardRepo, session: HostedSession, now: number):
   return best?.run
 }
 
-/** The hosted sessions on one row, oldest first: a run's (`run` its plan slug or claim name), or the repo row's (`undefined`). */
+/** The saved run of a row, and `undefined` for the repo's own page or a run that isn't saved. */
+export const savedRun = (repo: Pick<BoardRepo, 'saved'>, run: Pick<RunSummary, 'id'>): SavedRun | undefined =>
+  run.id === undefined ? undefined : repo.saved?.find((r) => r.id === run.id)
+
+/** The saved run with no plan yet that has the session. Of several, the newest one, so the session counts for one run. */
+const planlessRun = (repo: BoardRepo, s: HostedSession): SavedRun | undefined => repo.saved?.findLast((r) => r.ref === undefined && r.sessions.includes(s.marker))
+
+/**
+ * The hosted sessions on one row, oldest first: a run's (`run` its plan slug or claim name), or the repo row's
+ * (`undefined`), which leaves out those of a saved run with no plan yet. `runSessions` reads any row.
+ */
 export function rowSessions(repo: BoardRepo, run: string | undefined, now: number): HostedSession[] {
-  return (repo.hosted ?? []).filter((s) => joinedRun(repo, s, now) === run)
+  return (repo.hosted ?? []).filter((s) => joinedRun(repo, s, now) === run && (run !== undefined || planlessRun(repo, s) === undefined))
+}
+
+/**
+ * The sessions of any row, oldest first: a run with a plan, a saved run with no plan yet, or the repo's own page. A session
+ * is on one row only: the listed run it touched last, else its run with no plan yet, else the repo's page.
+ */
+export function runSessions(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'>, now: number): HostedSession[] {
+  if (run.plan !== undefined || run.id === undefined) return rowSessions(repo, run.plan, now)
+  return (repo.hosted ?? []).filter((s) => planlessRun(repo, s)?.id === run.id && joinedRun(repo, s, now) === undefined)
+}
+
+/**
+ * The session that the row's Terminal tab shows: its own (`runSessions`), else one that it shares with another run. A shared
+ * one never counts for the row's state. `asked`: as in `shownSession`; it can name a shared one too.
+ */
+export function terminalSession(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'>, now: number, asked?: string): HostedSession | undefined {
+  const own = runSessions(repo, run, now)
+  const markers = savedRun(repo, run)?.sessions ?? []
+  const shared = (repo.hosted ?? []).filter((s) => markers.includes(s.marker) && !own.includes(s))
+  return shared.find((s) => s.marker === asked) ?? shownSession(own, asked) ?? shownSession(shared)
+}
+
+/**
+ * pod cleaned up after the merge of the run's PR: the run's local branch is gone, or a `continue` after the merge ended by
+ * itself. `continue` counts only with the time of the merge. Branches that can't be read say nothing.
+ */
+export function isCleanedUp(repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number): boolean {
+  if (pr?.state !== 'merged') return false
+  if (repo.branches?.includes(run) === false) return true
+  const { mergedAt } = pr
+  return mergedAt !== undefined && rowSessions(repo, run, now).some((s) => s.continuedAt !== undefined && s.continuedAt > mergedAt)
 }
 
 const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'
@@ -108,6 +151,29 @@ export function sessionWord(s: HostedSession, now: number): string {
 const DOTS: Record<SessionView, SessionDot> = { starting: 'run', live: 'run', waiting: 'you', ended: 'idle', stopped: 'idle' }
 
 export const sessionDot = (view: SessionView): SessionDot => DOTS[view]
+
+const STATES: Record<SessionDot, RunState> = { run: 'running', you: 'needs-you', idle: 'idle' }
+
+/** The state that its shown session gives the repo's own page. A run with no plan yet has its own rule (`planlessState`). */
+export const sessionState = (s: HostedSession, now: number): RunState => STATES[sessionDot(sessionView(s, now))]
+
+/**
+ * A run with no plan yet: its shown session, and the state that it gives the run. The list and the run keeper both read this.
+ * An open session whose turn ended needs you, except in a talk, where only an API error does. No session of its own: idle.
+ */
+export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'>, now: number): { state: RunState; session?: HostedSession } {
+  const session = shownSession(runSessions(repo, { id: run.id }, now))
+  if (!session) return { state: 'idle' }
+  if (!isOpen(session)) return { state: 'idle', session }
+  if (sessionView(session, now) === 'waiting') return { state: 'needs-you', session }
+  const turn = endedTurn(repo, session, now)
+  if (!turn) return { state: 'running', session }
+  return { state: run.kind === 'talk' && turn.why !== 'error' ? 'idle' : 'needs-you', session }
+}
+
+/** The turn of a live session that stands still: it ended, or no prompt came yet. */
+export const endedTurn = (repo: BoardRepo, s: HostedSession, now: number): Extract<SessionTurn, { state: 'ended' }> | undefined =>
+  s.state === 'live' && s.turn?.state === 'ended' && turnNow(repo, s, now) === 'stopped' ? s.turn : undefined
 
 /** The session's name in the quit dialog: `<repo name> · <joined run>`, or `<repo name> · no plan yet` on the repo row. */
 export const sessionLabel = (repo: BoardRepo, session: HostedSession, now: number): string =>

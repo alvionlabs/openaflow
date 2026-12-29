@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
 import * as model from './index.ts'
-import type { AgentRun, Board, BoardRepo, HostedSession, PrStatus } from './board.ts'
+import type { AgentRun, Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { rowSessions } from './hosted.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
-import { activeRuns, listRuns, runActivity, type RunSummary } from './runs.ts'
+import { activeRuns, listRows, listRuns, runActivity, type RunSummary } from './runs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -186,11 +186,11 @@ describe('listRuns', () => {
     const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
     const handBack = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass')
 
-    // Archived plans drop out, even with a sprint not done.
-    const archived = repo('r', planFiles({ status: 'archived' }))
+    // Archived plans drop out once pod cleaned up, even with a sprint not done.
+    const archived = repo('r', planFiles({ status: 'archived' }), { branches: [] })
     expect(runsOf(archived)).toEqual([ONLY_SESSION])
-    // A finished plan (every sprint done, no hand-back, nothing running) drops out.
-    expect(runsOf(repo('r', planFiles(done)))).toEqual([ONLY_SESSION])
+    // A finished plan (every sprint done, no hand-back, nothing running) drops out too.
+    expect(runsOf(repo('r', planFiles(done), { branches: [] }))).toEqual([ONLY_SESSION])
     // A pending hand-back keeps it, until its PR is known to be merged and pod cleaned up.
     expect(runsOf(repo('r', planFiles({ ...done, queue: [handBack] }))).map((r) => r.plan)).toEqual(['alpha'])
     const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
@@ -240,7 +240,7 @@ describe('listRuns', () => {
     expect(runsOf(repo('r', {}, { error: 'folder not found' }))[0]).not.toHaveProperty('unsupported')
   })
 
-  it('a live claim keeps its plan listed through the close-out', () => {
+  it('a finished plan stays through the close-out, until pod deleted its branch', () => {
     const closed = { status: 'archived', sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
     const claim = { portBase: 3200, repoPath: '/r/r', plan: 'alpha' }
     const reporter = running({ type: 'pod:reporter', plan: 'alpha' })
@@ -265,53 +265,20 @@ describe('listRuns', () => {
     const halt = queueLine('BLOCKED', 'orchestrator → human', 'plan: alpha', 'Gate 2 halted')
     expect(view(repo('r', planFiles({ ...closed, queue: [halt] }), { claims: [claim] }))).toEqual([['alpha', 'closing out', 'blocked']])
 
-    // With no claim, or a claim for another plan, the reporter keeps it. With nothing of it at work, it stays off the list.
-    const none = [ONLY_SESSION]
-    for (const claims of [[], [{ ...claim, plan: 'beta' }]]) expect(view(repo('r', planFiles(closed), { claims, agents: [reporter] }))).toEqual([['alpha', 'closing out', 'running']])
-    expect(runsOf(repo('r', planFiles(closed), { claims: [{ ...claim, plan: 'Alpha' }] }))).toEqual(none)
-
-    // A claimed plan that isn't archived yet, every sprint done and nothing running, stays listed too.
-    const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
-    expect(view(repo('r', planFiles(done), { claims: [claim] }))).toEqual([['alpha', 'all sprints done', 'idle']])
-    // A claim on a plan mid-sprint changes nothing.
-    expect(view(repo('r', planFiles(), { claims: [claim] }))).toEqual([['alpha', 'one · wave 2/2', 'idle']])
-  })
-
-  it('a leftover claim on a finished plan does not keep it listed', () => {
-    const closed = { status: 'archived', sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
-    const claim = { portBase: 3200, repoPath: '/r/r', plan: 'alpha' }
-    const body = 'plan alpha complete — final PR https://github.com/o/r/pull/12, review pass'
-    const resolved = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', body, false)
-    const pending = queueLine('PENDING', 'orchestrator → human', 'plan: alpha', body)
-    const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
-    const none = [ONLY_SESSION]
-    const view = (r: BoardRepo) => runsOf(r).map((x) => [x.plan, x.where, x.state])
-    const ended = (minutesAgo: number, type = 'pod:reporter') => agent({ type, plan: 'alpha', startedAt: NOW - 60 * MIN, lastAt: NOW - minutesAgo * MIN, ended: true })
-
-    // The claim is still there, nothing of the plan has run for over 30 minutes: finished, off the list.
-    expect(runsOf(repo('r', planFiles({ ...closed, queue: [resolved] }), { claims: [claim] }))).toEqual(none)
-    expect(runsOf(repo('r', planFiles(closed), { claims: [claim] }))).toEqual(none)
-    expect(runsOf(repo('r', planFiles({ ...closed, queue: [resolved] }), { claims: [claim], agents: [ended(31)] }))).toEqual(none)
-    // A hand-back still pending in the queue but its PR known merged: pod waits for continue to clean up, so listed.
-    expect(view(repo('r', planFiles({ ...closed, queue: [pending] }), { claims: [claim], prs: [merged] }))).toEqual([['alpha', 'closing out', 'needs-you']])
-    expect(view(repo('r', planFiles({ ...closed, queue: [pending] }), { claims: [claim], prs: [merged], agents: [ended(120)] }))).toEqual([['alpha', 'closing out', 'needs-you']])
-    // Resolved after the merge: off the list.
-    expect(runsOf(repo('r', planFiles({ ...closed, queue: [resolved] }), { claims: [claim], prs: [merged] }))).toEqual(none)
-    // An agent of the plan left running long ago (stale, never ended) doesn't keep it either.
+    // With its branch gone, the reporter keeps it. With nothing of it at work, it leaves, also with its claim there.
+    expect(view(repo('r', planFiles(closed), { claims: [claim], agents: [reporter], branches: [] }))).toEqual([['alpha', 'closing out', 'running']])
+    const ended = agent({ type: 'pod:reporter', plan: 'alpha', startedAt: NOW - 60 * MIN, lastAt: NOW - MIN, ended: true })
     const stale = agent({ type: 'pod:reporter', plan: 'alpha', lastAt: NOW - 31 * MIN })
-    expect(runsOf(repo('r', planFiles(closed), { claims: [claim], agents: [stale] }))).toEqual(none)
-
-    // A resolved hand-back with one of its agents running: still closing out.
-    const reporter = running({ type: 'pod:reporter', plan: 'alpha' })
-    expect(view(repo('r', planFiles({ ...closed, queue: [resolved] }), { claims: [claim], agents: [reporter] }))).toEqual([['alpha', 'closing out', 'running']])
-
-    // The gap between steps: the final review ended, the reporter not started yet. An agent of the plan
-    // active within the last 30 minutes keeps it closing out, idle.
-    expect(view(repo('r', planFiles(closed), { claims: [claim], agents: [ended(5, 'pod:reviewer')] }))).toEqual([['alpha', 'closing out', 'idle']])
-    // The reporter just handed back, before pod writes the hand-back entry.
-    expect(view(repo('r', planFiles(closed), { claims: [claim], agents: [ended(1)] }))).toEqual([['alpha', 'closing out', 'idle']])
-    // Another plan's recent agent doesn't count.
-    expect(runsOf(repo('r', planFiles(closed), { claims: [claim], agents: [{ ...ended(1), plan: 'beta' }] }))).toEqual(none)
+    for (const agents of [[], [ended], [stale]]) {
+      expect(view(repo('r', planFiles(closed), { claims: [claim], agents }))).toEqual([['alpha', 'closing out', 'idle']])
+      expect(runsOf(repo('r', planFiles(closed), { claims: [claim], agents, branches: [] }))).toEqual([ONLY_SESSION])
+    }
+    // Its PR merged, and pod waits for `continue` to clean up.
+    const merged = { number: 12, state: 'merged' as const, checks: 'pass' as const, checkedAt: NOW }
+    expect(view(repo('r', planFiles({ ...closed, queue: [handBack] }), { prs: [merged] }))).toEqual([['alpha', 'closing out', 'needs-you']])
+    // One that isn't archived yet.
+    const done = { sprints: [['one', 'done']] as SprintRow[], board: DONE_BOARD }
+    expect(view(repo('r', planFiles(done)))).toEqual([['alpha', 'all sprints done', 'idle']])
   })
 
   it('count', () => {
@@ -582,5 +549,145 @@ describe('hosted sessions on the runs list', () => {
     // No agent yet: the session that named it is on its row, so the repo row is gone.
     expect(runsOf(named('alpha')).map((run) => [run.plan, run.state])).toEqual([['alpha', 'idle']])
     expect(runsOf(named('other')).map((run) => run.plan)).toEqual([undefined])
+  })
+
+  it('the state of a run with no plan', () => {
+    const at = NOW - MIN
+    const end = (why: 'done' | 'error' | 'interrupted', atStart?: 'startup' | 'resume' | 'clear'): Partial<HostedSession> => ({ turn: { state: 'ended', why, at, ...(atStart ? { atStart } : {}) } })
+    const table: [Partial<HostedSession>, work: string, talk: string][] = [
+      [{ state: 'starting', hooked: false }, 'running', 'running'],
+      [{ turn: { state: 'working', at } }, 'running', 'running'],
+      [{}, 'running', 'running'],
+      [{ hooked: false, startedAt: NOW - 9_999 }, 'running', 'running'],
+      [{ turn: { state: 'asks', at } }, 'needs-you', 'needs-you'],
+      [{ hooked: false, startedAt: NOW - 10_000 }, 'needs-you', 'needs-you'],
+      [end('done'), 'needs-you', 'idle'],
+      [{ ...end('done', 'startup'), prompted: false }, 'needs-you', 'idle'],
+      [end('done', 'resume'), 'needs-you', 'idle'],
+      [end('error'), 'needs-you', 'needs-you'],
+      [end('interrupted'), 'needs-you', 'idle'],
+      [{ ...end('error'), state: 'ended' }, 'idle', 'idle'],
+      [{ turn: { state: 'working', at }, state: 'stopped' }, 'idle', 'idle'],
+    ]
+    for (const [over, work, talk] of table) {
+      const read = (kind: SavedRun['kind'], ...more: HostedSession[]) => {
+        const saved: SavedRun = { id: 'a', kind, startedAt: 1, sessions: ['m', 'm-old'] }
+        return runsOf(repo('r', { 'pod-docs/README.md': README }, { hosted: [hosted({ marker: 'm', ...over }), ...more], saved: [saved] })).find((run) => run.id === 'a')?.state
+      }
+      expect([read('work'), read('talk')], JSON.stringify(over)).toEqual([work, talk])
+      // An older session of the run that closed says nothing while a newer one shows.
+      expect(read('work', hosted({ marker: 'm-old', state: 'ended', startedAt: 1 }))).toBe(work)
+      // The page of a repo keeps its own rule: a session that is open reads running, also once its turn ended.
+      const page = repoRow(repo('r', { 'pod-docs/README.md': README }, { hosted: [hosted(over)] }))[0]?.state
+      if (over.turn?.state === 'ended' && over.state === undefined) expect(page).toBe('running')
+    }
+  })
+
+  it('saved runs in the list', () => {
+    const saved = (id: string, over: Partial<SavedRun> = {}): SavedRun => ({ id, kind: 'work', startedAt: NOW - 5 * MIN, sessions: [], ...over })
+    const read = (r: BoardRepo) => runsOf(r).map((run) => [run.id, run.plan, run.state])
+    const own = hosted({ marker: 'm-own', plans: [{ slug: 'alpha', at: 1 }] })
+    const talk = hosted({ marker: 'm-talk', turn: { state: 'asks', at: NOW - MIN } })
+    const loose = hosted({ marker: 'm-loose', state: 'ended' })
+    const plain = repo('r', planFiles(), { hosted: [own, talk, loose] })
+    const plan = saved('id-plan', { ref: 'alpha', name: 'My plan', nameFrom: 'user', was: ['id-old'], sessions: ['m-own'] })
+    const talkRun = saved('id-talk', { kind: 'talk', name: 'why is it slow', nameFrom: 'text', sessions: ['m-talk'] })
+
+    // Nothing saved: today's list, with none of the new fields.
+    expect(runsOf({ ...plain, saved: [] })).toStrictEqual(runsOf(plain))
+    expect(runsOf(plain).map((run) => run.plan)).toEqual([undefined, 'alpha'])
+
+    // The run with a plan is today's row and its saved fields, once, also when two records name the plan.
+    const both = { ...plain, saved: [plan, talkRun, saved('id-twin', { ref: 'alpha' })] }
+    const today = runsOf(plain).find((run) => run.plan === 'alpha')
+    expect(runsOf(both).filter((run) => run.plan === 'alpha')).toStrictEqual([{ ...today, id: 'id-plan', name: 'My plan', nameFrom: 'user', was: ['id-old'] }])
+    // The one with no plan is a row of its own, by its session's state. The repo's page keeps the session of no run.
+    expect(runsOf(both).filter((run) => run.id === 'id-talk')).toStrictEqual([
+      { repoId: 'id-r', repo: 'r', id: 'id-talk', name: 'why is it slow', nameFrom: 'text', where: 'session · waiting for you', state: 'needs-you' },
+    ])
+    expect(runsOf(both).filter((run) => run.plan === undefined && run.id === undefined)).toEqual([rowOf('idle', 'session ended')])
+    // The repo's page is there once, also when no session is left for it.
+    const onlyTalk = repo('r', { 'pod-docs/README.md': README }, { hosted: [talk], saved: [talkRun] })
+    expect(read(onlyTalk)).toEqual([['id-talk', undefined, 'needs-you']])
+    expect(listRows(board(onlyTalk), NOW).map((run) => [run.id, run.where])).toEqual([['id-talk', 'session · waiting for you'], [undefined, 'no active plan']])
+
+    // No record of its session is left: the run stays. A repo whose docs can't be read still shows it, beside its own row.
+    for (const none of [[], undefined]) expect(read({ ...onlyTalk, hosted: none })).toEqual([['id-talk', undefined, 'idle']])
+    for (const bad of [repo('r', { 'pod-docs/README.md': 'pod docs: 1\n' }), repo('r', {}, { error: 'folder not found' })]) {
+      expect(read({ ...bad, hosted: [talk], saved: [talkRun] }).sort()).toEqual([['id-talk', undefined, 'needs-you'], [undefined, undefined, bad.error ? 'error' : 'unsupported']].sort())
+    }
+
+    // No plan of that name is found: it doesn't show, and its open session is on the repo's page.
+    const over = repo('r', { 'pod-docs/README.md': README }, { hosted: [own], saved: [plan] })
+    expect(runsOf(over)).toStrictEqual([rowOf('running', 'session · no plan yet')])
+
+    // A run with no plan sorts by its start, among the others.
+    const starts = repo('r', planFiles(), {
+      hosted: [own, hosted({ marker: 'm-1' }), hosted({ marker: 'm-2' })],
+      agents: [agent({ sprint: 'one', lastAt: NOW - 20 * MIN })],
+      saved: [saved('older', { startedAt: NOW - 30 * MIN, sessions: ['m-1'] }), saved('newer', { startedAt: NOW - 10 * MIN, sessions: ['m-2'] })],
+    })
+    expect(runsOf(starts).map((run) => run.id ?? run.plan)).toEqual(['newer', 'alpha', 'older'])
+  })
+})
+
+describe('the runs that the server names', () => {
+  const TASK = 'task-scroll'
+  const session = (over: Partial<HostedSession> = {}): HostedSession => ({
+    marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - 60 * MIN, state: 'live', hooked: true, prompted: true, turn: { state: 'ended', why: 'done', at: NOW - MIN }, ...over,
+  })
+  const saved = (ref: string, over: Partial<SavedRun> = {}): SavedRun => ({ id: `id-${ref}`, kind: 'work', ref, startedAt: NOW - 90 * MIN, sessions: [], ...over })
+  const refs = ['alpha', TASK, 'gone']
+  /** Alpha is done and archived. No branch, claim, agent, or session is left, and the plan file of `gone` neither. */
+  const left = (over: Partial<BoardRepo> = {}) =>
+    repo('r', planFiles({ sprints: [['one', 'done']], board: DONE_BOARD, status: 'archived' }), { hosted: [], branches: [], refs, saved: refs.map((ref) => saved(ref)), ...over })
+  const listed = (r: BoardRepo) => runsOf(r).filter((run) => run.plan !== undefined).map((run) => run.plan).sort()
+
+  it('are exactly the ones in the list, also with the branch and the agents gone', () => {
+    expect(listed(left({ refs: undefined }))).toEqual([])
+    expect(listed(left())).toEqual([...refs].sort())
+    // Each has its saved fields, once, and its start gives its place.
+    expect(runsOf(left()).filter((run) => run.plan === 'gone')).toMatchObject([{ id: 'id-gone', state: 'idle' }])
+    expect(runActivity(left(), runsOf(left()).find((run) => run.plan === 'gone')!)).toBe(NOW - 90 * MIN)
+    // A run that would show by the files alone doesn't.
+    const active = repo('r', planFiles(), { claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }, { portBase: 3100, repoPath: '/r', plan: TASK }] })
+    expect([listed(active), listed({ ...active, refs: [] })]).toEqual([['alpha', TASK], []])
+    // A repo that can't be read now keeps its runs, beside its own row.
+    const bad = repo('r', {}, { error: 'folder not found', hosted: [], refs, saved: refs.map((ref) => saved(ref)) })
+    expect(runsOf(bad).map((run) => run.plan).sort()).toEqual([...refs, undefined].sort())
+  })
+
+  it('a port claim that comes or goes changes nothing, and a merged one that pod did not clean up stays', () => {
+    const DAY = 24 * 60 * MIN
+    const app = session({ plans: [{ slug: 'alpha', at: NOW - 9 * DAY }, { slug: TASK, at: NOW - 9 * DAY }] })
+    const merged = (number: number, branch: string): PrStatus => ({ number, branch, state: 'merged', checks: 'pass', checkedAt: NOW, mergedAt: NOW - 8 * DAY })
+    const claims = ['alpha', TASK].map((plan, i) => ({ portBase: 3000 + i * 100, repoPath: '/r', plan }))
+    const both = ['alpha', TASK]
+    // With the server's list, and by the files alone.
+    for (const named of [both, undefined]) {
+      const at = (over: Partial<BoardRepo>) => left({ refs: named, saved: undefined, hosted: [app], prs: [merged(12, 'alpha'), merged(36, TASK)], branches: both, ...over })
+      expect([listed(at({})), listed(at({ claims }))]).toEqual([both, both])
+      expect(listed(at({ branches: [], claims }))).toEqual(named ?? [])
+      expect(runsOf(at({ claims })).flatMap((run) => run.portBase ?? []).sort()).toEqual([3000, 3100])
+    }
+  })
+
+  it('a session joins one that it named, also when its plan file is gone, and gives it its state', () => {
+    const on = (ref: string, over: Partial<HostedSession> = {}) => left({ hosted: [session({ plans: [{ slug: ref, at: 1 }], ...over })] })
+    const state = (r: BoardRepo, ref: string) => runsOf(r).find((run) => run.plan === ref)?.state
+    expect(rowSessions(on('gone'), 'gone', NOW)).toHaveLength(1)
+    expect(state(on('gone', { turn: { state: 'working', at: NOW } }), 'gone')).toBe('running')
+    expect(state(on('gone', { turn: { state: 'asks', at: NOW } }), 'gone')).toBe('needs-you')
+    expect(state(on('gone'), 'gone')).toBe('needs-you')
+    // One of a run that the server no longer names is on the repo's page.
+    expect(rowSessions({ ...on('gone'), refs: ['alpha'] }, undefined, NOW)).toHaveLength(1)
+  })
+
+  it('a finished one stays idle, whatever its session does', () => {
+    const end = { finishedAt: NOW - MIN, left: ['the local branch alpha'], pr: { number: 12 } }
+    for (const state of ['working', 'asks'] as const) {
+      const r = left({ hosted: [session({ plans: [{ slug: 'alpha', at: 1 }], turn: { state, at: NOW } })], saved: [saved('alpha', end)] })
+      expect(runsOf(r).find((run) => run.plan === 'alpha')).toMatchObject({ state: 'idle', ...end })
+    }
   })
 })

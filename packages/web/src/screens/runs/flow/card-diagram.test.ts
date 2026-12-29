@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { fireEvent } from '@testing-library/dom'
+import type { CardFlow, FlowCard } from '@openaflow/model'
+import { renderDom, type Dom } from '../../../../test/dom.ts'
+import { useCanvasHeight } from './canvas-height.ts'
+import type { Slide } from './canvas/FlowCanvas.tsx'
+import { CardDiagram } from './CardDiagram.tsx'
+import { stackId, type Press } from './card-view.ts'
+
+const card = (key: string, state: FlowCard['state'], over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: `${key} detail`, ...over })
+const log = (agent: string) => ({ log: { agent } })
+const done = (n: number) => Array.from({ length: n }, (_, i) => card(`Done ${i + 1}`, 'done', { ...log(`d${i + 1}`), endedAt: i + 1 }))
+/** Draft, then Build with `build`, then Check and Ship. */
+const flowOf = (build: FlowCard[], check: FlowCard['state'] = 'wait', active?: string): CardFlow => ({
+  slots: [
+    { key: 'draft', cards: [card('Draft', 'done')] },
+    { key: 'build', cards: build },
+    { key: 'check', cards: [card('Check', check, log('c'))] },
+    { key: 'ship', cards: [card('Ship', 'wait', { who: { icon: 'person', name: 'you' } })] },
+  ],
+  back: { from: 'check', to: 'build', rest: 'sends work back', ...(active === undefined ? {} : { active }) },
+})
+const TWO_LIVE = [...done(5), card('One', 'live', log('one')), card('Two', 'live', log('two'))]
+const ALL: Press['kind'][] = ['terminal', 'log', 'list']
+
+type Given = { flow: CardFlow; opens?: Press['kind'][]; opened?: string | undefined; slide?: Slide | undefined; onPress?: (press: Press) => void }
+const Page = ({ flow, opens = ALL, opened, slide, onPress = () => {} }: Given) =>
+  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), tone: undefined, corner: undefined, slide, opens: new Set(opens), opened, onPress })
+
+/** The width of the canvas on a page that lays the list out as the browser does: 188 by 84 cards. */
+let width = 1000
+let tell: (() => void)[] = []
+function laidOut() {
+  width = 1000
+  tell = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      on = new Set<Element>()
+      constructor(answer: ResizeObserverCallback) {
+        tell.push(() => this.on.size > 0 && answer([...this.on].map((target) => ({ target, contentRect: new DOMRect(0, 0, width, 398) }) as unknown as ResizeObserverEntry), this as unknown as ResizeObserver))
+      }
+      observe(el: Element) {
+        this.on.add(el)
+      }
+      unobserve(el: Element) {
+        this.on.delete(el)
+      }
+      disconnect() {
+        this.on.clear()
+      }
+    },
+  )
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.getAttribute('data-slot') !== 'flow-card') return new DOMRect(0, 0, width, 500)
+    const slot = this.closest('[data-slot="flow-slot"]')!
+    const row = [...slot.querySelectorAll('[data-slot="flow-card"]')].indexOf(this)
+    const count = slot.querySelectorAll('[data-slot="flow-card"]').length
+    return new DOMRect(232 * [...slot.parentElement!.children].indexOf(slot), 400 - 47 * count + 94 * row, 188, 84)
+  })
+  // Reduced motion: the view is there at once.
+  const media = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => Object.assign(media(query), { matches: query.includes('reduced-motion') }))
+}
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const inCanvas = (dom: Dom, slot: string) => [...dom.container.querySelectorAll<HTMLElement>(`[data-slot="flow-canvas"] [data-slot="${slot}"]`)]
+/** The arrows of the canvas: how each one looks. */
+const arrows = (dom: Dom) => inCanvas(dom, 'flow-edge').map((e) => e.dataset['look'])
+const words = (dom: Dom) => inCanvas(dom, 'flow-edge').map((e) => e.querySelector('text')?.textContent).filter(Boolean)
+const draw = (given: Given) => {
+  laidOut()
+  return renderDom(createElement(Page, given))
+}
+/** Where a box of the canvas is on the page, from every transform above it. */
+function leftOf(el: Element) {
+  let x = 0
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const [, dx, k] = /translate\((-?[\d.]+)px, ?-?[\d.]+px\)(?: scale\(([\d.]+)\))?/.exec(at.style.transform) ?? []
+    if (dx !== undefined) x = x * Number(k ?? 1) + Number(dx)
+  }
+  return Math.round(x)
+}
+
+describe('the stack and its background', () => {
+  it('two live and five done cards are two cards and a stack on one background; all done is only the stack', () => {
+    const dom = draw({ flow: flowOf(TWO_LIVE) })
+    expect(inCanvas(dom, 'canvas-card').map((e) => e.dataset['state'])).toEqual(['done', 'done', 'live', 'live', 'wait', 'wait'])
+    const stack = dom.getByRole('button', { name: /5/ })
+    // The last to finish is on top.
+    expect(stack.textContent).toContain('Done 5')
+    expect(inCanvas(dom, 'slot-background')).toHaveLength(1)
+    // One arrow between two slots, from and to the background, and the one that goes back.
+    expect(arrows(dom)).toHaveLength(4)
+    const ends = inCanvas(dom, 'flow-edge').slice(0, 2).map((e) => e.querySelector('path')!.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number))
+    expect(ends.map((d) => [d[0], d.at(-2)])).toEqual([[188, 220], [432, 464]])
+
+    dom.rerender(createElement(Page, { flow: flowOf(done(7), 'live') }))
+    expect(inCanvas(dom, 'canvas-card')).toHaveLength(4)
+    expect(dom.getByRole('button', { name: /7/ })).toBeTruthy()
+    expect(inCanvas(dom, 'slot-background')).toHaveLength(0)
+    // One finished card is a card.
+    dom.rerender(createElement(Page, { flow: flowOf(done(1), 'live') }))
+    expect(dom.getByRole('button', { name: /Done 1/ })).toBeTruthy()
+    expect(inCanvas(dom, 'slot-background')).toHaveLength(0)
+  })
+})
+
+describe('the arrows', () => {
+  it('are bright up to where the run is, and the one that goes back says why while work goes back', () => {
+    const dom = draw({ flow: flowOf(TWO_LIVE) })
+    expect([arrows(dom), words(dom)]).toEqual([['bright', 'faint', 'faint', 'faint'], ['sends work back']])
+    // The view has room for its words: the box is 498 px high.
+    const [, , y, zoom] = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(dom.container.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform)!.map(Number)
+    expect(Number(dom.container.querySelector('text')!.getAttribute('y')) * zoom! + y!).toBeLessThan(498)
+    dom.rerender(createElement(Page, { flow: flowOf([...done(5), card('Fix', 'live')], 'held', '2 fixes needed') }))
+    expect([arrows(dom), words(dom)]).toEqual([['bright', 'bright', 'faint', 'active'], ['2 fixes needed']])
+    // An arrow back needs both its slots.
+    const { back, slots } = flowOf(TWO_LIVE)
+    dom.rerender(createElement(Page, { flow: { slots: slots.slice(1, 2), back: back! } }))
+    expect([arrows(dom), dom.queryByText('sends work back')]).toEqual([[], null])
+  })
+})
+
+describe('a press on a card', () => {
+  const asks = card('Asks', 'you', { ...log('asks'), terminal: 'm' })
+  const flow = flowOf([...done(2), asks, card('One', 'live', log('one')), card('Later', 'wait')])
+
+  it('opens what the card has, by click and by key, and once for a held key', async () => {
+    const onPress = vi.fn()
+    const dom = draw({ flow, onPress })
+    const rows: [RegExp, Press][] = [
+      [/2/, { kind: 'list', slot: 'build' }],
+      [/Asks/, { kind: 'terminal', card: 'Asks', session: 'm' }],
+      [/One/, { kind: 'log', card: 'One' }],
+      [/Check/, { kind: 'log', card: 'Check' }],
+    ]
+    const buttons = () => inCanvas(dom, 'canvas-card').filter((e) => e.tagName === 'BUTTON')
+    // In reading order, so the Tab key goes from one to the next. Draft, Later, and Ship open nothing.
+    expect(buttons()).toEqual(rows.map(([name]) => dom.getByRole('button', { name })))
+    for (const [name, press] of rows) {
+      const button = dom.getByRole('button', { name })
+      onPress.mockClear()
+      // Not `user.click`: its press has no window, which the canvas's own drag needs.
+      fireEvent.click(button)
+      button.focus()
+      await dom.user.keyboard('{Enter}')
+      expect(onPress.mock.calls, press.kind).toEqual([[press], [press]])
+      // A held key: the browser presses again for each repeat that nothing stops.
+      expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false)
+    }
+
+    // The browser version has no terminal, so the card that asks opens its log.
+    dom.rerender(createElement(Page, { flow, onPress, opens: ['log', 'list'] }))
+    onPress.mockClear()
+    fireEvent.click(dom.getByRole('button', { name: /Asks/ }))
+    expect(onPress.mock.calls).toEqual([[{ kind: 'log', card: 'Asks' }]])
+    dom.rerender(createElement(Page, { flow, opens: ['terminal'] }))
+    expect(buttons().map((b) => b.textContent)).toEqual([expect.stringContaining('Asks')])
+    dom.rerender(createElement(Page, { flow, opens: [] }))
+    expect(buttons()).toEqual([])
+  })
+
+  it('marks what is open and keeps it in view in the narrow box, in place of the current card', async () => {
+    const dom = draw({ flow })
+    const open = (opened: string | undefined, to: number) => {
+      width = to
+      dom.rerender(createElement(Page, { flow, opened, slide: { to: to + 2, on: false } }))
+      for (const answer of tell) answer()
+    }
+    const middle = (el: Element) => leftOf(el) + 94
+    const asked = () => dom.getByRole('button', { name: /Asks/ })
+    const check = () => dom.getByRole('button', { name: /Check/ })
+    open('Check', 318)
+    expect([check().getAttribute('aria-expanded'), asked().getAttribute('aria-expanded')]).toEqual(['true', 'false'])
+    expect(middle(check())).toBe(159)
+    // The current card is the one that asks. The zoom bar still goes there.
+    await dom.user.click(dom.getByRole('button', { name: 'Go to the current step' }))
+    expect(middle(asked())).toBe(159)
+    open('Check', 300)
+    open('Check', 318)
+    expect(middle(check())).toBe(159)
+    // A card on the stack is where its stack is, and one that is gone gives way to the current card.
+    open('Done 1', 318)
+    expect(middle(dom.getByRole('button', { name: /2/ }))).toBe(159)
+    open(stackId('build'), 318)
+    expect(dom.getByRole('button', { name: /2/ }).getAttribute('aria-expanded')).toBe('true')
+    open('Gone', 318)
+    expect(middle(asked())).toBe(159)
+  })
+})
+
+describe('the list for a screen reader', () => {
+  it('has each card and the stack once, in order, then the words of the arrow back', () => {
+    const dom = draw({ flow: flowOf(TWO_LIVE) })
+    /** What a screen reader meets: no hidden part, and an owned button in its place in the list. */
+    const read = (node: Node): string => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent!
+      if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true' || node.getAttribute('data-slot') === 'flow-canvas') return ''
+      // A list of ids, so an id with a space names nothing.
+      const owned = node.getAttribute('aria-owns')?.split(' ') ?? []
+      return [...node.childNodes].map(read).join('') + owned.map((id) => document.getElementById(id)?.textContent).join('')
+    }
+    const text = read(dom.container)
+    const met = ['Draft', 'Done 5', 'One', 'Two', 'Check', 'Ship', 'sends work back']
+    const places = met.map((name) => {
+      // Its label and its detail, and no second time.
+      expect(text.split(name).length - 1, name).toBe(name === 'sends work back' ? 1 : 2)
+      return text.indexOf(name)
+    })
+    expect(places).toEqual([...places].sort((a, b) => a - b))
+    expect(text).not.toContain('Done 4')
+    // The canvas gives it only the buttons.
+    for (const el of [...inCanvas(dom, 'canvas-card'), ...inCanvas(dom, 'flow-edge')]) expect(el.closest('[aria-hidden="true"]') === null, el.textContent!).toBe(el.tagName === 'BUTTON')
+  })
+})

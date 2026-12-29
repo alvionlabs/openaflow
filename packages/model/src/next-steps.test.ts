@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture, withAppRuns, withAppSession } from '../test/load-fixture.ts'
-import type { BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
-import { BLOCKED_DETAIL, emptyMessage, entryRows, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, REPO_BLOCKED_DETAIL, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
-import { buildFlow } from './flow-steps.ts'
+import type { BoardRepo, Claim, HostedSession, PrStatus, SavedRun } from './board.ts'
+import { ASKS_DETAIL, BLOCKED_DETAIL, emptyMessage, entryRows, FINISHED_DETAIL, FINISHED_TITLE, MORE_DETAIL, MORE_TITLE, nextStepItems, NO_STATE, NOTHING_TITLE, PLAN_DONE_DETAIL, PLAN_DONE_TITLE, READ_TERMINAL, REPO_BLOCKED_DETAIL, RUNNING_TITLE, SESSION_ENDED_TITLE, START_DETAIL, START_TITLE, waitingEntries, type NextStepItem } from './next-steps.ts'
+import { runCards } from './run-cards.ts'
 import { buildRepoModel } from './run-model.ts'
 import { listRows, listRuns, type RunSummary } from './runs.ts'
 
@@ -45,6 +45,8 @@ const runOf = (repo: BoardRepo, plan: string | undefined): RunSummary => {
   if (!run) throw new Error(`no run ${plan}`)
   return run
 }
+/** The cards of the run's flow. */
+const flowCards = (repo: BoardRepo, run: RunSummary) => runCards(repo, run, NOW).slots.flatMap((s) => s.cards)
 /** The run, or with no plan the repo's own row, as the page lists it. */
 const rowOf = (repo: BoardRepo, plan: string | undefined): RunSummary => listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW).find((r) => r.plan === plan)!
 const all = (s: { card: NextStepItem; rest: NextStepItem[] } | undefined) => (s ? [s.card, ...s.rest] : [])
@@ -87,7 +89,7 @@ describe('next step items', () => {
     expect(nextStepItems(rowOf(stopped, TASK), stopped, NOW)?.card).toMatchObject({ tier: 'blocked', status: 'blocked', detail: BLOCKED_DETAIL, entry: { line: taskStop } })
     expect(rowOf(stopped, PLAN).state).not.toBe('blocked')
     // The one-off run left the list: its note stays readable, on the repo's page.
-    expect(waitingEntries({ ...repo, claims: [] }, rowOf({ ...repo, claims: [] }, undefined), NOW).map((e) => e.line)).toContain(taskNote)
+    expect(waitingEntries({ ...repo, branches: [] }, rowOf({ ...repo, branches: [] }, undefined), NOW).map((e) => e.line)).toContain(taskNote)
   })
 
   it("the page of a repo with runs offers more work, and doesn't say that it has no plan", () => {
@@ -162,8 +164,8 @@ describe('merge warnings', () => {
     expect(merged).toMatchObject({ key: `entry:${DOOR}`, entry: { done: 'PR #78 merged' } })
   })
 
-  it('the final review still fails: a warning and a secondary Merge on the card, and a blocked step in the flow', () => {
-    const review = (repo: BoardRepo) => buildFlow(repo, PLAN, NOW)!.flatMap((c) => c.steps).find((s) => s.key === 'review')
+  it('the final review still fails: a warning and a secondary Merge on the card, and a blocked reviewer in the flow', () => {
+    const review = (repo: BoardRepo) => flowCards(repo, runOf(repo, PLAN)).find((c) => c.key === 'reviewer')
     const at = (words: string, state: PrStatus['state'] = 'open') => chess([manual, onlyQueue(complete(words))], { prs: [gh(80, state)] })
     for (const words of ['still failing', '**still failing**']) {
       expect(card(at(words))).toMatchObject({ key: 'pr:80', warnings: ['The final review still fails.'], mergeSecondary: true })
@@ -308,6 +310,8 @@ describe('a session that stopped', () => {
           return s.card.key
         }
         expect(key([onlyQueue(T1_BLOCKED)], [])).toBe(`entry:${T1_BLOCKED}`)
+        // Answered: pod reads the answer on its reply, so that is the card.
+        for (const line of [T1_BLOCKED, T1_BLOCKED.replace('engineer', 'orchestrator')]) expect(key([onlyQueue(`${line} **Answer (human):** retry`)], [])).toBe(`reply:${PLAN}`)
         expect(key([onlyQueue(complete)], [gh(80, 'open')])).toBe('pr:80')
         expect(key([onlyQueue(), t1Pushed], [gh(78, 'open')])).toBe('pr:78')
         expect(key([onlyQueue(), t1Pushed], [gh(78, 'merged')])).toBe(`reply:${PLAN}`)
@@ -329,6 +333,20 @@ describe('a session that stopped', () => {
     expect(nextStepItems(run, row, NOW)!.card).toMatchObject({ key: 'waiting:mark-nothing-here', detail: s.card.detail })
   })
 
+  it('Claude asks: the card says the same as the orange one of the flow', () => {
+    const read = (kind?: 'permission' | 'question' | 'plan') => {
+      const repo = withAppSession(base(byHand), PLAN, { turn: { state: 'asks', at, ...(kind && { kind }) } })
+      const run = runOf(repo, PLAN)
+      const orange = flowCards(repo, run).find((c) => c.terminal !== undefined)!
+      return { card: nextStepItems(run, repo, NOW)!.card, says: orange.detail }
+    }
+    for (const kind of ['permission', 'question', 'plan'] as const) {
+      const { card, says } = read(kind)
+      expect(card).toEqual({ ...read().card, detail: `It ${says}. The app never answers for you.` })
+    }
+    expect(read()).toMatchObject({ card: { detail: ASKS_DETAIL }, says: 'waits for your answer' })
+  })
+
   it('pod works on past the hand-back: Merge stays, and the card says running', () => {
     const complete = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass, 0 open entries`)
     const repo = withAppSession(base([onlyQueue(complete)], { prs: [gh(80, 'open')] }), PLAN, { turn: { state: 'working', at } })
@@ -338,6 +356,105 @@ describe('a session that stopped', () => {
 })
 
 // Sprint file-viewer §10: a finished plan's card opens its report.
+describe('a finished run', () => {
+  const pr = { number: 80, url: 'https://github.com/o/r/pull/80' }
+  const finished = (over: Partial<HostedSession> = {}, end: Partial<SavedRun> = { pr }, queue: string[] = []) => {
+    const repo = chess([onlyQueue(...queue)], { refs: [PLAN], hosted: [], saved: [{ id: 'a', kind: 'work', ref: PLAN, startedAt: 1, sessions: ['m'], finishedAt: NOW, left: ['the local branch x'], ...end }] })
+    return withAppSession(repo, PLAN, { marker: 'm', turn: { state: 'ended', why: 'done', at: NOW - 60_000 }, ...over })
+  }
+  const stepsOf = (repo: BoardRepo) => nextStepItems(runOf(repo, PLAN), repo, NOW)!
+
+  it('has the Finished card, and nothing to send', () => {
+    const own = { kind: 'finished', repoId: 'chess' }
+    // Also while the user types on in its session, or after it closed.
+    for (const over of [{}, { turn: { state: 'working', at: NOW } }, { state: 'ended', resume: 'ok' }] as const) {
+      const { card, rest } = stepsOf(finished(over))
+      expect(card).toMatchObject({ tier: 'nothing', status: 'finished', title: FINISHED_TITLE, detail: FINISHED_DETAIL, left: ['the local branch x'] })
+      expect(card.action).toStrictEqual({ ...own, pr })
+      expect(card).not.toHaveProperty('step')
+      expect(rest).toEqual([])
+    }
+    const bare = stepsOf(finished({}, { left: [] })).card
+    expect(bare.action).toStrictEqual(own)
+    expect(bare).not.toHaveProperty('left')
+  })
+
+  it('opens the terminal while Claude asks', () => {
+    const asks = stepsOf(finished({ turn: { state: 'asks', at: NOW, kind: 'permission' } }))
+    expect(asks).toMatchObject({ card: { tier: 'nothing', status: 'finished', title: FINISHED_TITLE, action: { kind: 'finished', pr, terminal: 'm' } }, rest: [] })
+    expect(asks.card.detail).toContain('asks for permission')
+  })
+
+  it('keeps its open notes, and none of them stops it', () => {
+    const done = entry('PENDING', 'orchestrator → human', `plan: ${PLAN}`, `plan ${PLAN} complete — final PR https://github.com/o/r/pull/80, review pass, 0 open entries`)
+    const { card, rest } = stepsOf(finished({}, { pr }, [done, PICK]))
+    expect(card.title).toBe(FINISHED_TITLE)
+    expect(rest.map((i) => [i.entry?.line, i.tier, i.goesOn, i.status])).toEqual([[PICK, 'pending', true, 'idle'], [done, 'pending', true, 'idle']])
+  })
+})
+
+describe('a run with no plan yet', () => {
+  const stop = entry('BLOCKED', 'orchestrator → human', '', 'Sign in to npm again.')
+  const session = (over: Partial<HostedSession>): HostedSession => ({ marker: 'm', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan', startedAt: NOW - 60_000, state: 'live', hooked: true, prompted: true, ...over })
+  const files = (docs: string) => ({ 'pod-docs/README.md': `# pod docs\n\npod docs: ${docs}\n`, [QUEUE]: `${stop}\n${UNJOINED}\n` })
+  const repoWith = (over: Partial<HostedSession>, docs = '2', kind: 'work' | 'talk' = 'work'): BoardRepo => ({
+    id: 'notes', name: 'notes-app', path: '/n', source: 'registered', model: buildRepoModel(files(docs)), agents: [], prs: [], claims: [],
+    hosted: [session(over)],
+    saved: [{ id: 'a', kind, startedAt: NOW - 60_000, sessions: ['m'] }],
+  })
+  const rows = (repo: BoardRepo) => listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
+  const stepsOf = (repo: BoardRepo) => nextStepItems(rows(repo).find((r) => r.id === 'a'), repo, NOW)
+
+  it('its card is about its session, with none of the notes of the repo', () => {
+    const open = { kind: 'open-terminal', marker: 'm' }
+    // Also in a repo whose docs can't be read. Nothing here is a stop, so nothing raises a toast or a banner.
+    for (const docs of ['2', '1']) {
+      expect(stepsOf(repoWith({}, docs))).toMatchObject({ card: { tier: 'nothing', status: 'running', title: RUNNING_TITLE, action: open }, rest: [] })
+      expect(stepsOf(repoWith({ turn: { state: 'asks', at: NOW } }, docs))).toMatchObject({ card: { tier: 'pending', goesOn: true, status: 'needs-you', detail: ASKS_DETAIL, action: open }, rest: [] })
+      for (const state of ['ended', 'stopped'] as const) {
+        const [can, cannot] = (['ok', 'no conversation'] as const).map((resume) => stepsOf(repoWith({ state, resume }, docs))!)
+        for (const steps of [can!, cannot!]) expect(steps).toMatchObject({ card: { tier: 'nothing', status: 'idle', title: SESSION_ENDED_TITLE, action: open }, rest: [] })
+        expect(can!.card.detail).toMatch(/^Resume it in the Terminal tab/)
+        expect(cannot!.card.detail).toMatch(/^Resume can't start it again/)
+      }
+    }
+  })
+
+  it('after an ended turn, it has the state of the run and points to the last message of Claude, and raises no toast', () => {
+    const end = (why: 'done' | 'error' | 'interrupted', atStart?: 'startup' | 'clear' | 'resume'): Partial<HostedSession> => ({ turn: { state: 'ended', why, at: NOW, ...(atStart ? { atStart } : {}) } })
+    const read = (over: Partial<HostedSession>, kind: 'work' | 'talk') => {
+      const repo = repoWith(over, '2', kind)
+      const steps = stepsOf(repo)!
+      expect(steps.rest).toEqual([])
+      expect(steps.card).toMatchObject({ status: rows(repo).find((r) => r.id === 'a')!.state, action: { kind: 'open-terminal', marker: 'm' } })
+      // These two are the only tiers that raise neither a toast nor a banner.
+      if (steps.card.tier !== 'nothing') expect(steps.card).toMatchObject({ tier: 'pending', goesOn: true })
+      expect([RUNNING_TITLE, NOTHING_TITLE]).not.toContain(steps.card.title)
+      return steps.card
+    }
+    for (const over of [end('done'), end('done', 'resume'), end('error'), end('interrupted')]) {
+      for (const kind of ['work', 'talk'] as const) expect(read(over, kind).detail, JSON.stringify(over)).toBe(READ_TERMINAL)
+    }
+    expect([read(end('done'), 'work').status, read(end('done'), 'talk').status, read(end('error'), 'talk').status]).toEqual(['needs-you', 'idle', 'needs-you'])
+    // An empty conversation has no last message.
+    for (const start of ['startup', 'clear'] as const) expect(read({ ...end('done', start), prompted: false }, 'work').detail).not.toBe(READ_TERMINAL)
+  })
+
+  it('its session went on in another run: Open terminal still opens it', () => {
+    const repo = { ...repoWith({ plans: [{ slug: 'alpha', at: NOW }] }), model: buildRepoModel({ ...files('2'), 'pod-docs/plans/alpha.md': '# Plan: Alpha\n\n_Generated: 2026-10-18 · Status: active_\n\n## Sprint sequence\n\n| Sprint | Goal | Status | Depends on |\n|---|---|---|---|\n| one | g | planned | — |\n' }) }
+    expect(stepsOf(repo)?.card).toMatchObject({ status: 'idle', action: { kind: 'open-terminal', marker: 'm' } })
+  })
+
+  it("the notes stay on the repo's page, which knows that the repo has a run", () => {
+    const repo = repoWith({})
+    const page = rows(repo).find((r) => r.id === undefined)
+    expect(waitingEntries(repo, rows(repo).find((r) => r.id === 'a'), NOW)).toEqual([])
+    expect(all(nextStepItems(page, repo, NOW)).flatMap((i) => (i.entry ? [i.entry.line] : []))).toEqual([stop, UNJOINED])
+    const quiet = { ...repo, model: buildRepoModel({ ...files('2'), [QUEUE]: '' }) }
+    expect(nextStepItems(rows(quiet).find((r) => r.id === undefined), quiet, NOW)?.card).toMatchObject({ key: 'new-session', title: MORE_TITLE })
+  })
+})
+
 describe('plan report', () => {
   const MIN = 60_000
   const REPORT = `#/chess/${PLAN}/file/${encodeURIComponent(`reports/${PLAN}.html`)}`

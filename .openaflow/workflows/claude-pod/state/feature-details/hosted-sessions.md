@@ -2,7 +2,7 @@
 
 ## What it is
 
-A hosted session is an interactive `claude` that the app starts in the terminal host. The server keeps a record of each one, shows it on the Board as `repo.hosted`, and has three routes: New session, Resume, and Dismiss. It also serves a session's saved screen. The terminal side is in [terminal-host.md](terminal-host.md).
+A hosted session is an interactive `claude` that the app starts in the terminal host. The server keeps a record of each one, shows it on the Board as `repo.hosted`, and has two routes: New session and Resume. A session ends when its runs are archived ([saved-runs.md](saved-runs.md)). It also serves a session's saved screen. The terminal side is in [terminal-host.md](terminal-host.md).
 
 ## How it works
 
@@ -14,17 +14,15 @@ stateDiagram-v2
   live --> ended: exit
   live --> stopped: host lost, or app closed
   ended --> starting: Resume
-  ended --> [*]: Dismiss
   stopped --> starting: Resume
-  stopped --> [*]: Dismiss
 ```
 
 - **Channel** (`terminal-channel.ts`): only a server that main started has one (a real `parentPort` and `OPENAFLOW_TERMINALS=1`). Dev and `pnpm start` have none, so New session answers `409 no terminal host`.
-- **Store** (`session-store.ts`, `<config>/sessions.json`): written whole, by temp file and rename. Per record: repo, marker, pid, state, stop command, scrollback, times, and the plans it named (a Resume copies them). No typed text.
-- **Runs** (run-from-board): only a run that one of these sessions worked on shows on the board. The Board also carries each session's `turn` and `plans`, read from its hook file.
+- **Store** (`session-store.ts`, `<config>/sessions.json`): written whole, by temp file and rename. Per record: repo, marker, pid, state, stop command, scrollback, times, and the plans it named (a Resume copies them). No typed text. A file that can't be read is noted (`gap`), and the file written after it says `partial`.
+- **Runs:** only a run that one of these sessions worked on shows on the board. The Board also carries each session's `turn` and `plans`, read from its hook file. A closed session that only archived runs have is no longer on the Board.
 - **Reconcile** at each start: asks the host to `list`. Listed and live stays `live`; listed and ended becomes `ended`; unlisted becomes `stopped · app closed`. Records that changed during the wait keep their state.
 - **Plugins** (sprint default-workflow §6): every session loads the hooks plugin with `--plugin-dir`. A repo with `.openaflow/` (`model.openaflow`) also gets `--add-dir <workflow> --disallowedTools "Edit(//<workflow>/**)" --plugin-dir <workflow>` (`workflow-flags.ts`), right after the hooks plugin; a prompt stays last. The `--add-dir` lets claude read the workflow's own files (pod skills read `${CLAUDE_PLUGIN_ROOT}/…` early) with no "Do you want to proceed?" prompt. The one resolver (`workflow-resolver.ts`, from `OPENAFLOW_WORKFLOWS_DIR`) picks it. A repo without `.openaflow/` starts with the hooks plugin only, so an installed claude-pod writes `pod-docs/`.
-- **Routes**: `new-session`, `resume-session`, `dismiss-session`. First-match errors: `400 bad request`, `409 no terminal host`, `404`, `409 claude not found`, `409 workflow missing` (set-up repos only: no bundle, or only unknown sources), `409 run wrapper: …`, `409 session starting`, `409 too many sessions` (10 live or starting). Dismiss refuses a live session. Resume re-checks everything.
+- **Routes**: `new-session`, `resume-session`. First-match errors: `400 bad request`, `409 no terminal host`, `404`, `409 claude not found`, `409 workflow missing` (set-up repos only: no bundle, or only unknown sources), `409 run wrapper: …`, `409 session starting`, `409 too many sessions` (10 live or starting). Resume re-checks everything.
 - **Board**: `HostedSession` joins the hook file (`hooked`, `prompted`, `liveSession`) and carries no pid and no text. `Board.workflow` is the bundle's source and version. An `ended` session with no hook line and no prompt gets `blocked: 'sideload'` when Claude Code's managed settings file (`managed-settings.ts`) sets `disableSideloadFlags: true`. The Board reads that file at most once per build, and only when such a session exists. A session joins one run: the one it touched last, by an agent that holds one of its IDs or by a plan it named.
 - **Screen** (`screen-routes.ts`): `GET /api/sessions/<marker>/screen` with the token answers the saved text.
 
@@ -33,7 +31,7 @@ stateDiagram-v2
 ## Why it's this way
 
 - **A real `parentPort` turns the channel on:** the env alone would turn it on in a process that main never answers.
-- **No typed text in the store, log, or Board:** only the start itself carries it.
+- **No typed text in `sessions.json` or a log:** only the start itself carries it. Since 2026-12-27, the first line of your text is the run's first name, in the run store and on the Board, until Claude's title replaces it ([saved-runs.md](saved-runs.md)).
 - **Screens on disk, owner-only:** a Resume or restart needs something to show. Never on the Board or in a log; read with the token. Turned down: keeping no screen.
 - **The record keeps its stop command** ([settings.md](settings.md)): a sweep after a crash must use the stop its start used. Turned down: the current setting.
 - **A timeout keeps the record `starting`** ([decision](../decisions.md#2026-11-19--a-start-or-resume-that-times-out-keeps-the-record-starting-agent-default--override-anytime)). Turned down: dropping it.
@@ -45,12 +43,14 @@ stateDiagram-v2
 
 - xterm takes the focus without a scroll, and draws nothing while it is outside the window. So `TerminalTab` scrolls to itself when a focus request ends. A test that reads the terminal's text needs the terminal in the window.
 - A `504` leaves the record `starting`, so that repo answers `409 session starting` until a late answer or the next start.
-- A late `started` after a Resume's 504 leaves the old record too. Dismiss it by hand.
+- A late `started` after a Resume's 504 leaves the old record too.
 - Remove repo while a session is live leaves it running with no row, and it still counts toward the 10 ([decision](../decisions.md#2026-11-19--remove-repo-while-a-session-is-live-agent-default--override-anytime)).
 - `stopped · app closed` has no end time.
 - The scope probe's first run can take about 6 s; the first New session waits for it.
 - Records from before the settings sprint have no `stop`; the sweep sends none for them.
-- Dismiss removes the record, so the run leaves the board unless another app session holds it.
+- **Several open sessions on a repo's page:** a list, with each start time, picks one (`SessionPicker.tsx`). The page's status follows only the newest.
+- **The stop bar** (`TerminalTab.tsx`) names the run, says if it is finished, and offers **Resume** and **Archive**. Nothing removes a session record by hand any more.
+- The app ends an open session only when every run that has it is archived and `session-check.ts` says `free`, or after you confirm. The end takes the keys' `seq`, and is refused if you typed since.
 - Tests start sessions only with a fake `claude` behind `OPENAFLOW_CLAUDE_BIN`.
 - Resume reads the repo as it is now: a session started before setup resumes with the workflow plugin.
 - The settings preview shows the workflow folder whenever there is a bundle, even though a repo without `.openaflow/` doesn't load it.
@@ -77,3 +77,8 @@ stateDiagram-v2
 - 2026-11-15 · terminal-tab S1 · added: the session store, the terminal channel, the reconcile, the New session and Dismiss routes, `hosted` on the Board, the watch on hook files, and the two action log kinds.
 - 2026-12-26 · run-from-board · a session's turn and named plans decide which runs show and their state; Resume keeps the plans · [report](../reports/run-from-board.html)
 - 2026-12-26 · task sidebar-new-session · changed: a session starts from the New session page, no longer from a dialog or the Next step card. The routes didn't change.
+- 2026-12-27 · real-runs, sprint saved-runs · changed: a Start also saves a run, and New session answers its id. Resume moves the run to the new session · [saved-runs.md](saved-runs.md)
+- 2026-12-27 · real-runs, sprint run-steps · changed: the turn of a session that asks says what it asks for (`kind`), and a Start opens the terminal beside the flow · [live-steps.md](live-steps.md)
+- 2026-12-27 · real-runs, sprint agent-cards · added: the turn of a session that asks names the agents that ask (`agents`) · [live-steps.md](live-steps.md)
+- 2026-12-28 · real-runs · removed: the Dismiss route and button. added: the app ends the session of archived runs, and reads the session title for the run name (PRs #314, #327 to #330). · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
+- 2026-12-28 · real-runs, review fixes · added: the list of open sessions on a repo's page, and the note of a session list that can't be read. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)

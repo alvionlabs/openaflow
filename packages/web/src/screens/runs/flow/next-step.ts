@@ -61,11 +61,12 @@ export function nextSteps(run: RunSummary | undefined, repo: BoardRepo | undefin
 }
 
 /**
- * The marker of the session an item talks about, which Open terminal opens: a waiting, stop, trouble, or running card's, or
- * the one a reply goes to. Undefined for an item that doesn't live in the app's terminal.
+ * The marker of the session an item talks about, which Open terminal opens: a waiting, stop, trouble, or running card's, a
+ * finished run's while Claude asks there, or the one a reply goes to. Undefined for an item that doesn't live in the app's terminal.
  */
 export function terminalOf({ action, step }: NextItem): string | undefined {
   if (action.kind === 'open-terminal') return action.marker
+  if (action.kind === 'finished') return action.terminal
   if (action.kind !== 'reply') return undefined
   return (step?.kind === 'send' ? step.send.marker : step?.marker) ?? action.panel.hosted?.marker
 }
@@ -114,12 +115,22 @@ export function codeParts(text: string): { code: boolean; text: string }[] {
   return out
 }
 
-/** One button of the card's button row, in order. Open report and New session are links to a hash (`href`). */
+/** One button of the card's button row, in order. Open report, New session, and Start another are links to a hash (`href`), and Open PR to GitHub. */
 export type CardButton =
   | { kind: 'new-session'; href: string; primary: boolean; small: boolean }
-  | { kind: 'report'; href: string; primary: boolean; small: boolean }
+  | { kind: 'report' | 'start-another' | 'pr'; href: string; primary: boolean; small: boolean }
   | { kind: 'step'; step: RunStep; primary: boolean; small: boolean }
   | { kind: 'answer' | 'merge' | 'open-terminal'; primary: boolean; small: boolean }
+
+/** Open terminal first, while Claude asks there. Then Start another, in the desktop app, and Open PR when the PR has a link. */
+function finishedButtons({ repoId, pr, terminal }: Extract<NextItem['action'], { kind: 'finished' }>, terminals: boolean): CardButton[] {
+  const asks = terminals && terminal !== undefined
+  return [
+    ...(asks ? [{ kind: 'open-terminal', primary: true, small: false } as const] : []),
+    ...(terminals ? [{ kind: 'start-another', href: newSessionHash(repoId), primary: !asks, small: false } as const] : []),
+    ...(pr?.url?.startsWith('https://') ? [{ kind: 'pr', href: pr.url, primary: false, small: false } as const] : []),
+  ]
+}
 
 /**
  * The card's button row, in order (sprint file-viewer §10). The hand-back card (`PLAN_DONE_TITLE`, still an Answer):
@@ -130,6 +141,7 @@ export type CardButton =
 export function cardButtons(card: NextItem, terminals: boolean): CardButton[] {
   const a = card.action
   const { step, openTerminal, newSession } = cardTerminal(card, terminals)
+  if (a.kind === 'finished') return finishedButtons(a, terminals)
   if (newSession !== undefined) return [{ kind: 'new-session', href: newSession, primary: true, small: false }]
   const own = a.kind === 'answer' || a.kind === 'merge' ? a.kind : openTerminal ? 'open-terminal' : undefined
   const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: card.mergeSecondary !== true && step === undefined, small: false }]

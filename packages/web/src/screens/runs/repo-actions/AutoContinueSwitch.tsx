@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { DotLine } from '../../../components/DotLine.tsx'
 import { Label } from '../../../components/ui/Label.tsx'
 import { Switch } from '../../../components/ui/Switch.tsx'
-import { FORGET_ERRORS } from './forget-flow.ts'
 import { refusalText, warnUnknown } from './remove-flow.ts'
 import { TOGGLE_INITIAL, createToggleFlow, toggleView, type RunTarget, type ToggleState } from './resume-flow.ts'
 
@@ -10,10 +9,13 @@ const ERROR_ID = 'auto-continue-error'
 const SWITCH_ID = 'auto-continue-switch'
 
 /**
- * The auto-continue route's words, in Forget's short, warm words (DESIGN.md, "Forms and errors"). A dead or missing
+ * The auto-continue route's words, short and warm (DESIGN.md, "Forms and errors"). A dead or missing
  * token shows the reload text; any other word shows the try-again text, and its exact cause goes to the console.
  */
-export const TOGGLE_ERRORS: ReadonlyMap<string, string> = new Map(['not a run', 'bad request'].map((word) => [word, FORGET_ERRORS.get(word)!]))
+export const TOGGLE_ERRORS: ReadonlyMap<string, string> = new Map([
+  ['not a run', 'This run is already gone'],
+  ['bad request', "Something's off. Please reload and try again"],
+])
 /** The words under the switch for a refusal's word. No raw server word reaches the screen. */
 export const toggleText = (word: string): string => refusalText(TOGGLE_ERRORS, word)
 /** For the try-again text only: the raw word and status go to the console. */

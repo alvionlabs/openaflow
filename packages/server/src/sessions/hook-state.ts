@@ -2,7 +2,7 @@
 // .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
 
 import { createHash } from 'node:crypto'
-import type { SessionTurn, TurnStart } from '@openaflow/model'
+import type { AskKind, SessionTurn, TurnStart } from '@openaflow/model'
 
 export type HookEvent = {
   at: number
@@ -158,11 +158,15 @@ const parseLine = (line: string): Line | undefined => {
 }
 
 /** The tools that ask you something: the call itself is the question. */
-const ASKING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+const ASKING_TOOLS = new Map<string, AskKind>([['AskUserQuestion', 'question'], ['ExitPlanMode', 'plan']])
 const asks = (e: HookEvent) => e.event === 'PermissionRequest' || (e.event === 'PreToolUse' && ASKING_TOOLS.has(e.tool ?? ''))
+/** What a line that asks is for. An asking tool can raise a `PermissionRequest` too, so the tool decides; with none, nobody knows. */
+const askKind = ({ tool }: HookEvent): AskKind | undefined => (tool === undefined ? undefined : (ASKING_TOOLS.get(tool) ?? 'permission'))
 /** A line that says nothing about its agent: a note names none, and a compact can come in the middle of a turn. */
 const saysNothing = (e: HookEvent) => e.event === 'Notification' || (e.event === 'SessionStart' && e.source === 'compact')
 const MAIN = ''
+/** The form of an agent's id that goes to the Board. It names the agent's transcript file. */
+const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/
 
 const STARTS = new Set<unknown>(['startup', 'resume', 'clear'] satisfies TurnStart[])
 /** A source the app doesn't know reads as a new session: the kind that gets the fewest words typed. */
@@ -178,8 +182,8 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
   let ended: 'done' | 'error' | 'interrupted' | undefined = 'done'
   // Set from a session's start until a prompt or work comes after it.
   let atStart: TurnStart | undefined
-  // The agents that wait for an answer. An agent's own next line ends its question; the turn's end ends them all.
-  const asking = new Set<string>()
+  // The agents that wait for an answer, oldest first. An agent's own next line ends its question; the turn's end ends them all.
+  const asking = new Map<string, AskKind | undefined>()
   const end = (why: typeof ended) => {
     ended = why
     asking.clear()
@@ -193,7 +197,7 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
     } else if (e.event === 'UserPromptSubmit') ended = undefined
     else if (e.event === 'PermissionRequest' || e.event === 'PreToolUse') {
       ended = undefined
-      if (asks(e)) asking.add(agent)
+      if (asks(e)) asking.set(agent, askKind(e))
     } else if (agent !== MAIN) return // A subagent's end isn't the turn's.
     else if (e.event === 'Stop' && workLeft) ended = undefined
     else if (e.event === 'Stop') end('done')
@@ -210,7 +214,12 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
     if (at === undefined || ended === undefined || ended !== before) at = e.at
   }
   if (at === undefined) return undefined
-  if (asking.size > 0) return { state: 'asks', at }
+  if (asking.size > 0) {
+    // The oldest one: the prompt that came first is most likely the one on the screen.
+    const [kind] = asking.values()
+    const agents = [...asking.keys()].filter((id) => AGENT_ID.test(id))
+    return { state: 'asks', at, ...(kind && { kind }), ...(agents.length > 0 && { agents }) }
+  }
   return ended ? { state: 'ended', why: ended, at, ...(atStart ? { atStart } : {}) } : { state: 'working', at }
 }
 

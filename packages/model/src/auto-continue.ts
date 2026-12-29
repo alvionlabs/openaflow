@@ -48,7 +48,7 @@ export function sendableFrom(replies: RunReply[], word: 'continue' | 'go'): RunR
 export const AUTO_MERGED_MS = 30 * 60 * 1000
 
 /**
- * Whether auto-continue may send this reply. A merged fix run stays listed until cleanup frees its claim, so its
+ * Whether auto-continue may send this reply. A merged fix run stays listed until pod cleaned up, so its
  * `fix-merged` can be days old, with a session long gone quiet. Only a merge in the last AUTO_MERGED_MS sends, and never
  * one with no merge time. The Continue button has no such limit.
  */

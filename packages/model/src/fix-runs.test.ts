@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
-import type { AgentRun, Board, BoardRepo, Claim, PrStatus } from './board.ts'
+import type { AgentRun, Board, BoardRepo, Claim, HostedSession, PrStatus } from './board.ts'
 import { buildFixPipeline, fixRunAgents, fixRunNames, oneOffKind, otherActivity, OTHER_CAP, OTHER_WINDOW_MS } from './fix-runs.ts'
+import { nextStepItems } from './next-steps.ts'
 import { isPlanAgent, roleOf } from './pipeline.ts'
 import { replySession, runReplies } from './replies.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { activeRuns, listRuns } from './runs.ts'
+import { waitingPrs } from './waiting-prs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 // Agents carry only the fields readDispatch reads from real /pod:fix dispatches (made-up values).
@@ -160,6 +162,8 @@ describe('fix runs on the runs list', () => {
       const steps = buildFixPipeline(r, 'fix-scroll', NOW)!.stages.flatMap((s) => s.steps)
       expect(steps.find((s) => s.key === 'engineer')).toMatchObject({ state: 'done', detail: 'no transcript' })
       expect(steps.find((s) => s.key === 'round-1')).toMatchObject({ state: 'done', detail: 'no transcript' })
+      // Nothing says whether the review sent the run there.
+      for (const key of ['fix-pass', 'round-2']) expect(steps.find((s) => s.key === key)).toMatchObject({ state: 'unknown', detail: 'no transcript' })
       expect(steps.map((s) => s.detail)).not.toContain('not started')
       expect(steps.find((s) => s.key === 'pr')).toMatchObject({ state: 'done', detail: 'PR #36 · merged' })
       // Pod still waits for the word, so the card offers it to copy. With no session, nothing can send it.
@@ -226,6 +230,62 @@ describe('fix runs on the runs list', () => {
   it('a PR found for another branch is not this run’s', () => {
     const agents = [engineer('fix-scroll', 60, 40, { ended: true })]
     expect(rows(repo({ claims: [claim('fix-scroll')], agents, prs: [pr(36, 'open', 'fix-other')] }))[0]?.slice(2)).toEqual(['build', 'idle'])
+  })
+})
+
+describe('a review that found problems', () => {
+  const T = 'task-scroll'
+  const built = engineer(T, 60, 50, { ended: true })
+  const review = (from: number, to: number, over: Partial<AgentRun> = {}) => reviewer(from, to, { kind: 'task', branch: T, ended: true, round: 1, fixes: 2, ...over })
+  const WORKING: Partial<HostedSession> = { turn: { state: 'working', at: NOW - MIN } }
+  /** What the runs list, the merge button, the Ship step, and the Next step card say of the PR. */
+  const read = (agents: AgentRun[], over: Partial<HostedSession>) => {
+    const r = withAppSession(repo({ claims: [claim(T)], agents, prs: [pr(36, 'open', T)], hosted: [] }), T, over)
+    const run = listRuns(board(r), NOW).find((x) => x.plan === T)!
+    const { card, rest } = nextStepItems(run, r, NOW)!
+    return {
+      state: run.state,
+      waits: waitingPrs(r, NOW).map((x) => x.number),
+      ship: buildFixPipeline(r, T, NOW)!.stages.at(-1)!.steps[0]!.state,
+      offers: [card, ...rest].some((x) => x.action.kind === 'merge'),
+    }
+  }
+  const HOLDS = { state: 'running', waits: [], ship: 'wait', offers: false }
+  const WAITS = { state: 'needs-you', waits: [36], ship: 'you', offers: true }
+
+  it('holds the PR in round 1 while the session works, and never after that', () => {
+    const agents = [built, review(40, 30)]
+    expect(read(agents, WORKING)).toEqual(HOLDS)
+    // The session stopped, asks, is gone, or says nothing yet: the user can always merge what pod left.
+    const at = NOW - MIN
+    const others: Partial<HostedSession>[] = [
+      { turn: { state: 'ended', why: 'done', at } },
+      { turn: { state: 'ended', why: 'interrupted', at } },
+      { turn: { state: 'asks', at } },
+      { state: 'ended' },
+      {},
+    ]
+    for (const over of others) expect(read(agents, over), JSON.stringify(over)).toEqual(WAITS)
+  })
+
+  it('no number, a pass, and round 2 leave the PR to you while the session works', () => {
+    const fixed = engineer(T, 28, 20, { ended: true })
+    const { round: _, ...again } = review(15, 5)
+    const cases: [string, AgentRun[]][] = [
+      ['no number', [built, review(40, 30, { fixes: undefined })]],
+      ['a pass', [built, review(40, 30, { fixes: 0 })]],
+      ['round 2', [built, review(40, 30), fixed, review(15, 5, { round: 2 })]],
+      ['round 2 with no fix pass of an engineer', [built, review(40, 30), again]],
+    ]
+    for (const [why, agents] of cases) expect(read(agents, WORKING), why).toEqual(WAITS)
+  })
+
+  it('a continued reviewer reads by its last turn', () => {
+    const turns = (first: number, second: number) => [
+      { startedAt: NOW - 40 * MIN, endedAt: NOW - 30 * MIN, lastAt: NOW - 30 * MIN, tokens: 1, fixes: first },
+      { startedAt: NOW - 15 * MIN, endedAt: NOW - 5 * MIN, lastAt: NOW - 5 * MIN, tokens: 1, fixes: second },
+    ]
+    for (const second of [0, 1]) expect(read([built, review(40, 5, { fixes: second, turns: turns(2, second) })], WORKING), `${second}`).toEqual(WAITS)
   })
 })
 
@@ -335,7 +395,7 @@ describe('buildFixPipeline', () => {
     const built = [engineer('fix-scroll', 60, 40, { ended: true })]
     const reviewed = [...built, reviewer(39, 30, { ended: true })]
     // Open and reviewed: you merge, with merge set.
-    expect(ship(reviewed, [pr(36, 'open')])).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', merge: { number: 36 } })
+    expect(ship(reviewed, [pr(36, 'open')])).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', waitsOnPr: true, merge: { number: 36 } })
     expect(others(reviewed, [pr(36, 'open')])).toEqual([])
     // Before the review, merged, closed, or no PR: no merge.
     expect(ship(built, [pr(36, 'open')])).not.toHaveProperty('merge')
@@ -489,8 +549,8 @@ describe('task runs (/pod:task)', () => {
       ['reviewer', 1],
     ])
     expect(p.stages.map((s) => [s.caption, s.steps.map((x) => [x.label, x.state, x.detail])])).toEqual([
-      ['Build', [['Engineer', 'done', '20 min'], ['Fix pass', 'wait', 'only if review fails']]],
-      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'wait', 'only after a fix pass']]],
+      ['Build', [['Engineer', 'done', '20 min'], ['Fix pass', 'skipped', 'the review passed']]],
+      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'skipped', 'the review passed']]],
       ['Ship', [['PR', 'you', 'PR #36 · you merge']]],
     ])
     expect(p.stages[2]!.steps[0]!.merge).toEqual({ number: 36 })
@@ -560,6 +620,37 @@ describe('task runs (/pod:task)', () => {
 
 // A `/pod:task --no-review` PR: pod's PR template writes `skipped (--no-review)` in its body, which gh
 // reads into `reviewSkipped`. No reviewer comes, so the PR is yours once the engineer handed back.
+describe('an answered BLOCKED', () => {
+  const RUN = 'task-tabs'
+  const stop = `- \`[2026-10-20 · BLOCKED · engineer → human · slice: ${RUN}]\` No access. **Resolution:** pending`
+  const answered = `${stop} **Answer (human):** you have it now`
+  const at = NOW - 5 * MIN
+  const read = (queue: string[], over: Partial<HostedSession>, extra: Partial<BoardRepo> = {}) => {
+    const r = withAppSession({ ...repo({ claims: [claim(RUN)], ...extra }, { ...NO_PLANS, 'pod-docs/handoff-queue.md': queue.join('\n') }), hosted: [] }, RUN, over)
+    const run = listRuns(board(r), NOW).find((x) => x.plan === RUN)!
+    return { state: run.state, card: nextStepItems(run, r, NOW)!.card }
+  }
+  const ended = (why: 'done' | 'error' | 'interrupted') => ({ turn: { state: 'ended' as const, why, at } })
+  const stops: Partial<HostedSession>[] = [{ state: 'ended' }, ended('done'), ended('error'), ended('interrupted')]
+
+  it('the run reads what its session does, and the card of a stopped one opens the terminal', () => {
+    expect(read([answered], { turn: { state: 'working', at } }).state).toBe('running')
+    expect(read([answered], { turn: { state: 'asks', at } })).toMatchObject({ state: 'needs-you', card: { status: 'needs-you', action: { kind: 'open-terminal' } } })
+    for (const over of stops) {
+      expect(read([answered], over), JSON.stringify(over)).toMatchObject({ state: 'needs-you', card: { key: expect.stringMatching(/^stop:/), status: 'needs-you', action: { kind: 'open-terminal' } } })
+    }
+    // No turn yet: by its agents, else idle.
+    expect(read([answered], {}, { agents: [engineer(RUN, 10, 1)] }).state).toBe('running')
+    expect(read([answered], {}).state).toBe('idle')
+  })
+
+  it('one with no answer beside it still blocks the run', () => {
+    for (const over of [{}, { turn: { state: 'working' as const, at } }, ...stops]) {
+      expect(read([answered, stop], over), JSON.stringify(over)).toMatchObject({ state: 'blocked', card: { tier: 'blocked', status: 'blocked', entry: { line: stop } } })
+    }
+  })
+})
+
 describe('no-review task PRs', () => {
   const T = 'task-scroll'
   const eng = (from: number, to: number, over: Partial<AgentRun> = {}) => engineer(T, from, to, over)
@@ -573,11 +664,11 @@ describe('no-review task PRs', () => {
   it('no-review PR gets Merge', () => {
     const r = run([eng(60, 40, { ended: true })], [flagged(36)])
     expect(row(r)).toEqual(['PR', 'needs-you'])
-    expect(step(r, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', merge: { number: 36 } })
-    expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: 'skipped · --no-review' })
+    expect(step(r, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'you', detail: 'PR #36 · you merge', waitsOnPr: true, merge: { number: 36 } })
+    expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: 'no review asked' })
     // The rest of the flow reads as before.
     expect(step(r, 'engineer')).toMatchObject({ state: 'done' })
-    expect(step(r, 'round-2')).toMatchObject({ state: 'wait', detail: 'only after a fix pass' })
+    for (const key of ['fix-pass', 'round-2']) expect(step(r, key)).toMatchObject({ state: 'skipped', detail: 'no review' })
     expect(runReplies(r, T, NOW).map((x) => x.signal)).toEqual(['fix-waiting'])
   })
 
@@ -634,9 +725,9 @@ describe('no-review task PRs', () => {
     const merged = run([eng(60, 40, { ended: true })], [flagged(36, 'merged')])
     expect(row(merged)).toEqual(['PR', 'idle'])
     expect(step(merged, 'pr')).toEqual({ key: 'pr', label: 'PR', state: 'done', detail: 'PR #36 · merged' })
-    expect(step(merged, 'round-1')).toMatchObject({ state: 'skipped', detail: 'skipped · --no-review' })
+    expect(step(merged, 'round-1')).toMatchObject({ state: 'skipped', detail: 'no review asked' })
     // With no transcript left, the flag still says why no review ran.
-    expect(step(run([], [flagged(36, 'merged')]), 'round-1')).toMatchObject({ state: 'skipped', detail: 'skipped · --no-review' })
+    expect(step(run([], [flagged(36, 'merged')]), 'round-1')).toMatchObject({ state: 'skipped', detail: 'no review asked' })
     const closed = run([eng(60, 40, { ended: true })], [flagged(36, 'closed')])
     expect(row(closed)).toEqual(['PR', 'idle'])
     expect(step(closed, 'pr')?.merge).toBeUndefined()

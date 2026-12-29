@@ -9,7 +9,7 @@ import { NEED_RELOAD, RELOAD, RESTARTED } from './actions-client.ts'
  */
 export type AddResult = { status: number; error?: string; openaflow?: boolean; podDocs?: boolean }
 
-// Short and warm, with no period at the end (DESIGN.md, "Forms and errors"). Remove repo and Forget use the last two too.
+// Short and warm, with no period at the end (DESIGN.md, "Forms and errors"). Remove repo and Archive use the last two too.
 export const ADD_ALREADY = 'This repo is already here'
 export const ADD_BAD_PATH = "That path doesn't look right"
 export const TRY_AGAIN = 'Something went wrong. Please try again'

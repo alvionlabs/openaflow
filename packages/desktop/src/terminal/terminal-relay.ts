@@ -1,6 +1,6 @@
 // The main side of the terminal link with the server: the server's `start`, `list`, and `dispose` go to the pty
 // host starter, and so do its input requests (`keys`, `type`, `enter`, `release`); the answers, each session's `exit`,
-// and each host crash's `lost` go back. Its `stop`, `sweep`, and `labels`, and what the starter reports, feed the
+// and each host crash's `lost` go back. Its `end` goes to the roster, and before a quit main asks it `quit-ask`. Its `stop`, `sweep`, and `labels`, and what the starter reports, feed the
 // session roster. No `electron` import: shell-main.ts wires it. The rules are in .openaflow/workflows/claude-pod/state/sprints/archive/terminal-tab.md (§2),
 // .openaflow/workflows/claude-pod/state/sprints/archive/session-life.md (§3), .openaflow/workflows/claude-pod/state/sprints/archive/card-actions.md (§6), and .openaflow/workflows/claude-pod/state/feature-details/desktop.md
 // (Server terminal link).
@@ -18,7 +18,15 @@ export type TerminalRelay = {
   stop(): void
   /** From now on, no `exit` or `lost` goes to the server. Answers to its requests still go. */
   silence(): void
+  /**
+   * Asks the server what each open session does, before a quit. `undefined`: no answer in `QUIT_ASK_MS`, no server, or a
+   * bad answer. A session that the list misses is one that the server doesn't know.
+   */
+  quitStates(): Promise<QuitState[] | undefined>
 }
+
+/** The server's `QuitState` (terminal-channel.ts), its label cleaned. `waits`: Claude rests, but its run needs the user. */
+export type QuitState = { id: string; label: string; state: 'works' | 'asks' | 'text' | 'waits' | 'done' | 'unknown' }
 
 /** From the server. `req` is a positive integer, unique per server process. */
 export type ServerToMain =
@@ -29,6 +37,10 @@ export type ServerToMain =
   | { type: typeof TERMINAL_MESSAGE; op: 'dispose'; id: string }
   | { type: typeof TERMINAL_MESSAGE; op: 'keys' | 'enter' | 'release'; req: number; id: string }
   | { type: typeof TERMINAL_MESSAGE; op: 'type'; req: number; id: string; text: string; seq: number }
+  /** `seq`: end it only when no key came since. None: end it in any case. */
+  | { type: typeof TERMINAL_MESSAGE; op: 'end'; req: number; id: string; seq?: number }
+  /** The answer to `quit-ask`. */
+  | { type: typeof TERMINAL_MESSAGE; op: 'quit-states'; req: number; states: QuitState[] }
 
 /** To the server. Each message with a `req` gets one answer; `exit` goes once per session; `lost` at each host crash. */
 export type MainToServer =
@@ -39,6 +51,9 @@ export type MainToServer =
   | { type: typeof TERMINAL_MESSAGE; op: 'keys'; req: number; id: string; keys: Key[]; seq: number }
   | { type: typeof TERMINAL_MESSAGE; op: 'input-done'; req: number; id: string }
   | { type: typeof TERMINAL_MESSAGE; op: 'input-failed'; req: number; id: string; error: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'ended'; req: number; id: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'end-failed'; req: number; id: string; error: string }
+  | { type: typeof TERMINAL_MESSAGE; op: 'quit-ask'; req: number }
   | { type: typeof TERMINAL_MESSAGE; op: 'exit'; id: string; exitCode: number }
   | { type: typeof TERMINAL_MESSAGE; op: 'lost'; ids: string[] }
 
@@ -51,6 +66,10 @@ const LOG = 'openaflow desktop: terminal link ignored a bad message'
 const STOP_LOG = 'openaflow desktop: terminal link dropped a bad stop, so the session starts with none'
 export const STOP_MAX_ARGS = 32
 export const STOP_MAX_CHARS = 1_024
+/** The most a quit waits for the server. */
+export const QUIT_ASK_MS = 2_000
+/** The most an end waits for the host's keys. After that, what the server checked is too old. */
+export const END_KEYS_MS = 5_000
 export const LABELS_MAX = 100
 export const LABEL_MAX_CHARS = 120
 // C0, DEL, and C1: a label is plain text in a native dialog.
@@ -80,20 +99,25 @@ function readSweep(sessions: unknown): { id: string; stop?: string[] }[] | strin
   return out
 }
 
+const cleanLabel = (label: string) => label.replace(CONTROL, '').slice(0, LABEL_MAX_CHARS)
+
+const QUIT_STATES: ReadonlySet<unknown> = new Set<QuitState['state']>(['works', 'asks', 'text', 'waits', 'done', 'unknown'])
+const isQuitState = (s: unknown): s is QuitState => isRecord(s) && typeof s.id === 'string' && typeof s.label === 'string' && QUIT_STATES.has(s.state)
+
 /** The newest labels, cleaned: at most 100, control characters dropped, each cut to 120 characters. */
 function readLabels(labels: unknown): { id: string; label: string }[] | string {
   if (!Array.isArray(labels)) return 'labels with no list'
   if (!labels.every((l) => isRecord(l) && typeof l.id === 'string' && typeof l.label === 'string')) return 'labels with a bad entry'
   return (labels as { id: string; label: string }[])
     .slice(0, LABELS_MAX)
-    .map(({ id, label }) => ({ id, label: label.replace(CONTROL, '').slice(0, LABEL_MAX_CHARS) }))
+    .map(({ id, label }) => ({ id, label: cleanLabel(label) }))
 }
 
 /**
  * The op a terminal message asks for, or why it is bad. Only the shape needed to answer is checked here: the host
  * checks the rest of a spec and answers `start-failed` with its word.
  */
-function readOp(m: Record<string, unknown>): Op | { bad: string } {
+function readOp(m: Record<string, unknown>): Op | { bad: string; quitReq?: number } {
   const { op } = m
   if (op === 'start') {
     if (!isReq(m.req)) return { bad: 'start with no request number' }
@@ -117,6 +141,17 @@ function readOp(m: Record<string, unknown>): Op | { bad: string } {
     if (typeof m.text !== 'string' || !Number.isSafeInteger(m.seq)) return { bad: 'type with a bad text or sequence' }
     return { op, req: m.req, id: m.id, text: m.text, seq: m.seq as number }
   }
+  if (op === 'end') {
+    if (!isReq(m.req)) return { bad: 'end with no request number' }
+    if (typeof m.id !== 'string') return { bad: 'end with no session id' }
+    if (m.seq !== undefined && !Number.isSafeInteger(m.seq)) return { bad: 'end with a bad sequence' }
+    return { op, req: m.req, id: m.id, ...(m.seq === undefined ? {} : { seq: m.seq as number }) }
+  }
+  if (op === 'quit-states') {
+    if (!isReq(m.req)) return { bad: 'quit-states with no request number' }
+    if (!Array.isArray(m.states) || !m.states.every(isQuitState)) return { bad: 'quit-states with a bad shape', quitReq: m.req }
+    return { op, req: m.req, states: m.states.map(({ id, label, state }) => ({ id, label: cleanLabel(label), state })) }
+  }
   // Only the op's name, cut short: the message itself may carry the user's text.
   return { bad: typeof op === 'string' ? `unknown op ${JSON.stringify(op.slice(0, 40))}` : 'no op' }
 }
@@ -125,7 +160,7 @@ function readOp(m: Record<string, unknown>): Op | { bad: string } {
 export function startTerminalRelay(o: {
   server: Pick<ServerHost, 'send' | 'onMessage'>
   starter: Pick<PtyHostStarter, 'startSession' | 'list' | 'dispose' | 'input' | 'onEvent' | 'state' | 'held'>
-  roster: Pick<SessionRoster, 'starting' | 'started' | 'ended' | 'setLabels' | 'lost' | 'sweep'>
+  roster: Pick<SessionRoster, 'starting' | 'started' | 'ended' | 'end' | 'setLabels' | 'lost' | 'sweep'>
   log(line: string): void
 }): TerminalRelay {
   let on = true
@@ -133,6 +168,10 @@ export function startTerminalRelay(o: {
   let silent = false
   /** Ids with a start in flight here, and an exit that came before the start's answer went out. */
   const starting = new Map<string, { exitCode: number } | undefined>()
+
+  /** The questions of `quitStates` with no answer yet, by request number. */
+  const quitAsks = new Map<number, (states: QuitState[] | undefined) => void>()
+  let quitReq = 0
 
   // Once the starter is stopped (the quit), the server is stopping too, and a refusal would read as a host failure.
   const open = () => on && o.starter.state() !== 'stopped'
@@ -177,6 +216,25 @@ export function startTerminalRelay(o: {
     )
   }
 
+  /** Rejects with `typed` when a key came since `seq`, and when the host doesn't say in time. */
+  const noKeySince = async (id: string, seq: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('no answer')), END_KEYS_MS)))
+    try {
+      const keys = await Promise.race([o.starter.input({ type: 'keys', id }), late])
+      if (keys?.seq !== seq) throw new Error('typed')
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  const end = (req: number, id: string, seq: number | undefined, reply: (m: unknown) => void) => {
+    o.roster.end(id, seq === undefined ? undefined : () => noKeySince(id, seq)).then(
+      () => answer(reply, { op: 'ended', req, id }),
+      (err: unknown) => answer(reply, { op: 'end-failed', req, id, error: errorText(err) }),
+    )
+  }
+
   /** The server's sweep, less every id main holds: live, waiting for its pid, or with a start in flight here. */
   const sweep = (sessions: { id: string; stop?: string[] }[]) => {
     const held = new Set([...o.starter.held(), ...starting.keys()])
@@ -187,9 +245,15 @@ export function startTerminalRelay(o: {
   const offServer = o.server.onMessage((m, reply) => {
     if (!on || !isRecord(m) || m.type !== TERMINAL_MESSAGE) return
     const op = readOp(m)
-    if ('bad' in op) return o.log(`${LOG}: ${op.bad}`)
+    if ('bad' in op) {
+      o.log(`${LOG}: ${op.bad}`)
+      if (op.quitReq !== undefined) quitAsks.get(op.quitReq)?.(undefined)
+      return
+    }
     if (!open()) return
     if (op.op === 'start') start(op.req, op.spec, op.stop, reply)
+    else if (op.op === 'end') end(op.req, op.id, op.seq, reply)
+    else if (op.op === 'quit-states') quitAsks.get(op.req)?.(op.states)
     else if (op.op === 'sweep') sweep(op.sessions)
     else if (op.op === 'labels') o.roster.setLabels(op.labels)
     else if (op.op === 'list') {
@@ -226,9 +290,24 @@ export function startTerminalRelay(o: {
       on = false
       offServer()
       offStarter()
+      for (const settle of quitAsks.values()) settle(undefined)
     },
     silence() {
       silent = true
+    },
+    quitStates() {
+      if (!open()) return Promise.resolve(undefined)
+      const req = ++quitReq
+      return new Promise((resolve) => {
+        const settle = (states: QuitState[] | undefined) => {
+          clearTimeout(timer)
+          quitAsks.delete(req)
+          resolve(states)
+        }
+        const timer = setTimeout(() => settle(undefined), QUIT_ASK_MS)
+        quitAsks.set(req, settle)
+        send({ op: 'quit-ask', req })
+      })
     },
   }
 }

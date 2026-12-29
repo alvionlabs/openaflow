@@ -74,7 +74,7 @@ export type TabRequest = { save: Tab; go?: string }
  * an engineer's view, which always shows Log, goes to its run's own page: unless the page already moved on
  * (`hash` is no longer that view's), or there is no run.
  */
-export function tabRequest(tab: Tab, at: { view: View; run: Pick<RunSummary, 'repoId' | 'plan' | 'fix'> | undefined; agent: string | undefined; hash: string }): TabRequest {
+export function tabRequest(tab: Tab, at: { view: View; run: Pick<RunSummary, 'repoId' | 'plan' | 'fix' | 'id'> | undefined; agent: string | undefined; hash: string }): TabRequest {
   if (at.view === 'agent' && at.run && at.hash === hashFor(at.run, 'agent', at.agent)) return { save: tab, go: hashFor(at.run) }
   return { save: tab }
 }

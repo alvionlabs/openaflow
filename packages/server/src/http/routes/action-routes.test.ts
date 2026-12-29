@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ActionEntry, GhStatus, MergePreview, MergeResult, NewActionEntry } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { withAppRuns } from '@openaflow/model/testing'
 import { createActionRoutes } from './action-routes.ts'
 import { createApp } from '../app.ts'
 import { createBoardService, type BoardService } from '../../board/board-service.ts'
@@ -11,6 +10,7 @@ import { VIEW_FIELDS } from '../../github/gh-actions.ts'
 import { createGhReader, type ExecResult, type GhExec } from '../../github/gh.ts'
 import { createSessionToken } from '../session-token.ts'
 import { projectDirName } from '../../sessions/session-paths.ts'
+import { createHookReader, type StoredSession } from '../../sessions/session-store.ts'
 
 const API = 3040
 const WEB = 3041
@@ -147,7 +147,10 @@ async function setup(opts: { status?: GhStatus; append?: (e: Omit<ActionEntry, '
   opts.gh?.(gh)
   const reader = createGhReader({ exec: gh.exec, now: () => NOW })
   const logged: NewActionEntry[] = []
+  // An app session named the plan and the task, so both are runs of the app.
+  const session: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW, state: 'ended', plans: ['alpha', 'task-scroll'].map((slug) => ({ slug, at: 1 })) }
   const service: BoardService = createBoardService({
+    hosted: { list: () => [session], hooks: createHookReader(join(root, 'hooks')) },
     configFile: join(root, 'cfg', 'config.json'),
     portsDir: join(root, 'ports'),
     claudeDir: join(root, 'claude'),
@@ -157,11 +160,7 @@ async function setup(opts: { status?: GhStatus; append?: (e: Omit<ActionEntry, '
     now: () => NOW,
     actions: () => logged.map((e) => ({ at: NOW, ...e })),
   })
-  /** Every run of the Board started in the app. */
-  const build = async () => {
-    const b = await service.build()
-    return { ...b, repos: b.repos.map(withAppRuns) }
-  }
+  const build = () => service.build()
   let board = await build()
   await service.refreshGh(board)
   board = await build()
@@ -396,9 +395,8 @@ describe('merge routes', () => {
   })
 
   test('no-review PR can be previewed', async () => {
-    // A `/pod:task --no-review` run: its claim, one engineer that handed back, and no reviewer.
+    // A `/pod:task --no-review` run: one engineer that handed back, and no reviewer.
     const task = 'task-scroll'
-    await writeFile(join(root, 'ports', '3500'), `${repoPath} ${task}\n`)
     const sub = join(root, 'claude', 'projects', projectDirName(repoPath), 'session-1', 'subagents')
     await mkdir(sub, { recursive: true })
     await writeFile(join(sub, 'agent-eng1.meta.json'), JSON.stringify({ agentType: 'pod:engineer', description: 'Build task' }))

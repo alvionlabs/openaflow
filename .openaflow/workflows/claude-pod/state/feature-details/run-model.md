@@ -124,3 +124,4 @@ See [file-viewer.md](file-viewer.md). Both parts are pure and need only the `Rep
 - 2026-12-26 · run-from-board · the model reads only current pod's queue sentences, and adds session turns and the send rule · [report](../reports/run-from-board.html)
 - 2026-12-26 · task-agent-start-time · `queued_command` attachments give no time, so copies of the parent session's commands no longer move an agent's start, its turns, or its active spans.
 - 2026-12-26 · task-runs-without-claim · a task engineer's branch is also read from its slug field or its worktree path, so its run shows from the engineer on with no port claim.
+- 2026-12-27 · real-runs, sprint saved-runs · added: `SavedRun`, `isRepoRow`, `runSessions`, `terminalSession`, and the `run/<uuid>` hash · [saved-runs.md](saved-runs.md)

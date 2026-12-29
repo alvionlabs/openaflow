@@ -1,6 +1,6 @@
-// The New session, Resume, and Dismiss routes, mounted at /api/actions behind the action guard (app.ts). New session
+// The New session and Resume routes, mounted at /api/actions behind the action guard (app.ts). New session
 // starts the user's own interactive `claude` in the desktop's terminal host; Resume starts an ended or stopped one's
-// conversation again in a new session; Dismiss forgets a session that has ended or stopped. The rules are sprint
+// conversation again in a new session, and removes the old record. The rules are sprint
 // terminal-tab's shared contract §5 and session-life's §5; the why is in .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
 
 import { randomUUID } from 'node:crypto'
@@ -11,7 +11,6 @@ import {
   skillCommand,
   type Board,
   type BoardRepo,
-  type DismissSessionResult,
   type NewActionEntry,
   type NewSessionResult,
   type ResumeSessionResult,
@@ -22,6 +21,7 @@ import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
 import { hostedSession, PAST_SESSIONS_MAX, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
+import type { RunKeeper } from '../../runs/run-keeper.ts'
 import type { SettingsStore } from '../../settings/settings-store.ts'
 import { NoAnswer, type TerminalChannel } from '../../sessions/terminal-channel.ts'
 import type { WorkflowResolver } from '../../repos/workflow-resolver.ts'
@@ -33,6 +33,8 @@ export type SessionRouteDeps = {
   rebuild(): Promise<void>
   log: { append(entry: NewActionEntry): Promise<boolean> }
   store: SessionStore
+  /** Saves each new session's run. The session store tells it of a failed start and a Resume. Left out: no run is saved. */
+  runs?: Pick<RunKeeper, 'started'>
   /** The channel to the desktop's main process. None (dev, `pnpm start`): `409 no terminal host`. */
   terminals: Pick<TerminalChannel, 'start' | 'dispose'> | undefined
   /** The found `claude`'s absolute path, read at each start. */
@@ -232,34 +234,16 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       ...(cmd.typeYourself ? { typeYourself: true as const } : {}),
       ...used(start.scrollback, w),
     }
+    // Asked for before the record is there, so no Board shows the session without its run.
+    const saving = deps.runs?.started({ marker, repoPath: repo.path, skill, text: b.text, startedAt: record.startedAt })
     await deps.store.add(record)
+    const savedRun = await saving
     const base = { action: 'new-session', repoId: repo.id, repo: repo.name, target: targetOf(skill, marker) } as const
     const failure = await startSession(terminals, marker, run, { cols, rows }, w, start.scrollback)
     const logged = await settle(() => deps.log.append(failure ? { ...base, result: 'failed', message: failure.message } : { ...base, result: 'started' }))
     await settle(deps.rebuild)
     if (failure) return c.json({ error: failure.error }, failure.status)
-    return c.json({ outcome: 'started', marker, logged: logged === true, ...(typeYourself ? { typeYourself } : {}) } satisfies NewSessionResult)
-  })
-
-  app.post('/dismiss-session', async (c) => {
-    const b = await body(c)
-    if (!b || typeof b.repoId !== 'string' || typeof b.marker !== 'string') return c.json({ error: 'bad request' }, 400)
-    const terminals = deps.terminals
-    if (!terminals) return c.json({ error: 'no terminal host' }, 409)
-    const repo = deps.board().repos.find((r) => r.id === b.repoId)
-    // Only a marker the store holds goes on: it names the hook file deleted below.
-    const record = repo && deps.store.list().find((r) => r.marker === b.marker && inRepo(repo, r))
-    if (!repo || !record) return c.json({ error: 'no session' }, 404)
-    if (isOpen(record)) return c.json({ error: 'session is live' }, 409)
-
-    await deps.store.remove(record.marker)
-    const kept = await removeFiles(deps.configDir, record.marker)
-    // The host may still hold its screen; nothing else will ask for it.
-    terminals.dispose(record.marker)
-    const base = { action: 'dismiss-session', repoId: repo.id, repo: repo.name, target: targetOf(record.skill, record.marker) } as const
-    const logged = await settle(() => deps.log.append({ ...base, result: 'dismissed', ...kept }))
-    await settle(deps.rebuild)
-    return c.json({ outcome: 'dismissed', logged: logged === true } satisfies DismissSessionResult)
+    return c.json({ outcome: 'started', marker, logged: logged === true, ...(typeYourself ? { typeYourself } : {}), ...(savedRun === undefined ? {} : { run: savedRun }) } satisfies NewSessionResult)
   })
 
   app.post('/resume-session', async (c) => {

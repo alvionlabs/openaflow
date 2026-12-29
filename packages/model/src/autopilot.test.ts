@@ -128,7 +128,7 @@ describe('autopilot run, halted', () => {
   const r = repo({ sprintMarker: MARKER, queue: [HALT] })
 
   it('the wave step says autopilot stopped and keeps Merge as an override', () => {
-    expect(step(build(r), 'one/wave-1')).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · autopilot stopped', merge: { number: 9 } })
+    expect(step(build(r), 'one/wave-1')).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · autopilot stopped', merge: { number: 9 }, waitsOnPr: true })
     expect(waitingPrs(r, NOW)).toEqual([{ kind: 'wave', number: 9, run: 'alpha', sprint: 'one', wave: 1 }])
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]?.state).toBe('blocked')
   })
@@ -168,7 +168,7 @@ describe('autopilot run, its session stopped', () => {
     for (const why of ['done', 'error', 'interrupted'] as const) {
       const r = live({ state: 'ended', why, at }, 'open', [door])
       expect(waitingPrs(r, NOW), why).toEqual([{ kind: 'wave', number: 9, run: 'alpha', sprint: 'one', wave: 1 }])
-      expect(step(build(r), 'one/wave-1'), why).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · autopilot stopped', merge: { number: 9 } })
+      expect(step(build(r), 'one/wave-1'), why).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · autopilot stopped', merge: { number: 9 }, waitsOnPr: true })
       expect(run(r).state, why).toBe('needs-you')
       expect(card(r), why).toMatchObject({ key: 'pr:9', action: { kind: 'merge', number: 9 }, warnings: ['One-way door: drops the old table, undo: restore the dump.'] })
     }
@@ -193,8 +193,8 @@ describe('a /pod:code run (no marker) is unchanged', () => {
   it('reads you merge, with Merge, the wave-waiting reply, and the Go step', () => {
     const r = repo({})
     const p = build(r)
-    expect(step(p, 'one/wave-1')).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · you merge', merge: { number: 9 } })
-    expect(step(p, 'go')).toEqual({ key: 'go', label: 'Go', state: 'unknown', detail: 'not recorded yet' })
+    expect(step(p, 'one/wave-1')).toEqual({ key: 'one/wave-1', label: 'Wave 1', state: 'you', detail: 'PR #9 · you merge', merge: { number: 9 }, waitsOnPr: true })
+    expect(step(p, 'go')).toEqual({ key: 'go', label: 'Go', state: 'done', detail: 'work started' })
     expect(runReplies(r, 'alpha', NOW).map((x) => x.signal)).toEqual(['wave-waiting'])
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]?.state).toBe('needs-you')
   })

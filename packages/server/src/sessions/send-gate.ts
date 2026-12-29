@@ -23,9 +23,9 @@ export type SendGateDeps = {
   sessions(): readonly StoredSession[]
   hooks: Pick<HookReader, 'read'>
   /** The session's transcripts have been quiet for a minute (session-activity.ts). */
-  idle(repo: BoardRepo, session: string): boolean
+  idle(repo: Pick<BoardRepo, 'path'>, session: string): boolean
   /** The turn's end alone says that nothing of the session runs (session-rest.ts). */
-  rested(repo: BoardRepo, session: string, rest: Rest | undefined): boolean
+  rested(repo: Pick<BoardRepo, 'path'>, session: string, rest: Rest | undefined): boolean
   now(): number
 }
 
@@ -62,8 +62,21 @@ export function hasDraft(keys: readonly Key[], hook: Pick<HookState, 'events' | 
 }
 
 /** The Claude sessions of the terminal that got a prompt. After a `/clear`, the old one's work can still run. */
-function promptedSessions(s: HostedSession, hook: HookState): Set<string> {
+export function promptedSessions(s: Pick<HostedSession, 'liveSession'>, hook: Pick<HookState, 'prompts'>): Set<string> {
   return new Set(hook.prompts.map((p) => p.session || s.liveSession))
+}
+
+/** A question, a permission request, or a plan waits for the user. */
+export const isAsking = (hook: Pick<HookState, 'turn' | 'questions'> | undefined): boolean =>
+  hook?.turn?.state === 'asks' || hook?.questions.some((q) => q.to === undefined) === true
+
+/** The Board's repo with each session read again from its record and its hook file. One with no record is left out. */
+export function withFreshSessions(repo: BoardRepo, records: readonly StoredSession[], hooks: ReadonlyMap<string, HookState | undefined>): BoardRepo {
+  const hosted = (repo.hosted ?? []).flatMap((h) => {
+    const record = records.find((r) => r.marker === h.marker)
+    return record ? [{ ...hostedSession(record, hooks.get(h.marker)), ...(h.resume ? { resume: h.resume } : {}) }] : []
+  })
+  return { ...repo, hosted }
 }
 
 /** The first check that fails. With no `box`, the last look before Enter: the host holds the user's keys then. */
@@ -78,14 +91,10 @@ export function createSendGate(d: SendGateDeps): (ask: SendAsk, box?: InputBox) 
 
     const fail = (reason: SendBlock): GateAnswer => ({ reason, prompts: hook ? sentPrompts(hook).length : 0 })
     if (!onBoard || records.find((r) => r.marker === ask.marker)?.state !== 'live') return fail('closed')
-    const hosted = (onBoard.hosted ?? []).flatMap((h) => {
-      const record = records.find((r) => r.marker === h.marker)
-      return record ? [{ ...hostedSession(record, hooks.get(h.marker)), ...(h.resume ? { resume: h.resume } : {}) }] : []
-    })
-    const repo: BoardRepo = { ...onBoard, hosted }
-    const target = hosted.find((h) => h.marker === ask.marker)
+    const repo = withFreshSessions(onBoard, records, hooks)
+    const target = repo.hosted?.find((h) => h.marker === ask.marker)
 
-    if (target?.turn?.state === 'asks' || hook?.questions.some((q) => q.to === undefined)) return fail('asks')
+    if (isAsking(hook)) return fail('asks')
     if (!target || !hook || turnNow(repo, target, now) !== 'stopped') return fail('busy')
     // A press needs no quiet minute when the turn's end says that nothing runs. Auto-continue always waits for it.
     const isQuiet = (session: string) => (!ask.auto && d.rested(repo, session, hook.rests?.[session])) || d.idle(repo, session)

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { within } from '@testing-library/react'
 import { createElement } from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRows, type AgentRun, type Board, type BoardRepo, type HostedSession, type RunSummary } from '@openaflow/model'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildRepoModel, listRows, type AgentRun, type ArchivedRun, type Board, type BoardRepo, type HostedSession, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { RunsScreen } from '../RunsScreen.tsx'
@@ -11,7 +11,7 @@ import { hashAfterRemove, removeTarget } from '../repo-actions/remove-flow.ts'
 import { FOLDED_KEY } from './folded-repos.ts'
 import { repoGroups, sidebarOrder } from './sidebar-view.ts'
 
-vi.mock('../terminal/TerminalView.tsx', () => ({ TerminalView: () => null }))
+vi.mock('../terminal/TerminalView.tsx', () => ({ TerminalView: ({ id }: { id: string }) => `terminal ${id}` }))
 
 const NOW = Date.UTC(2026, 11, 26, 12)
 const MIN = 60_000
@@ -100,6 +100,59 @@ describe('runs grouped by repo', () => {
   })
 })
 
+describe('saved runs in the sidebar', () => {
+  const talkId = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+  const planId = '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f'
+  const board = (nameFrom: 'text' | 'claude' | 'user' = 'text', name = 'why is the build slow') => {
+    const repo = repoOf('notes', { x: { at: NOW - 60 * MIN } })
+    const saved: BoardRepo['saved'] = [
+      { id: planId, kind: 'work', ref: 'x', name: 'Add tags', nameFrom: 'claude', startedAt: NOW - 90 * MIN, sessions: [] },
+      { id: talkId, kind: 'talk', name, nameFrom, startedAt: NOW - MIN, sessions: ['m'] },
+    ]
+    return boardOf([{ ...repo, saved, hosted: [...(repo.hosted ?? []), talk()] }])
+  }
+  const links = (dom: Dom) => side(dom).getAllByRole('link', { name: /, (running|idle)/ }).map((l) => [l.getAttribute('aria-label'), l.getAttribute('href')])
+
+  it("lists a run with no plan by its name, beside the plan runs, and the repo's page doesn't repeat its session", () => {
+    const dom = show(board(), (r) => r.id === talkId)
+    expect(links(dom)).toEqual([['why is the build slow, running', `#/notes/run/${talkId}`], ['Add tags, idle', '#/notes/x']])
+    expect(side(dom).getAllByRole('link', { current: true }).map((l) => l.getAttribute('href'))).toEqual([`#/notes/run/${talkId}`])
+    expect(dom.getByRole('heading', { level: 1 }).textContent).toBe('why is the build slow')
+    dom.unmount()
+    // The page of the repo: its own row is the marked one, and it shows no session.
+    const page = show(board(), (r) => r.plan === undefined && r.id === undefined)
+    expect(side(page).getAllByRole('link', { current: true }).map((l) => l.getAttribute('href'))).toEqual(['#/notes'])
+    expect(within(page.getByRole('main')).queryByText('Just talk')).toBeNull()
+  })
+
+  it("marks a name from the user's text as temporary, until Claude's title or a rename replaces it", () => {
+    const temporary = (b: Board) => {
+      const dom = show(b, (r) => r.id === talkId)
+      const names = [...dom.container.querySelectorAll('nav [data-slot="run-name"][data-temporary]')].map((e) => e.textContent)
+      dom.unmount()
+      return names
+    }
+    expect(temporary(board('text'))).toEqual(['why is the build slow'])
+    expect(temporary(board('claude', 'Slow build'))).toEqual([])
+    expect(temporary(board('user', 'Build time'))).toEqual([])
+  })
+})
+
+describe('a finished run', () => {
+  it('says so in the sidebar and on its flow, and not by color alone', () => {
+    const repo = repoOf('notes', { x: { at: NOW - MIN } })
+    const saved: BoardRepo['saved'] = [{ id: '9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f', kind: 'work', ref: 'x', name: 'Add tags', nameFrom: 'claude', startedAt: NOW - 90 * MIN, finishedAt: NOW - MIN, sessions: [] }]
+    const dom = show(boardOf([{ ...repo, saved }]), (r) => r.plan === 'x')
+    // A check and the word, each apart from the color.
+    expect(side(dom).getByRole('link', { current: true }).getAttribute('aria-label')).toBe('Add tags, finished')
+    expect(signs(dom)).toEqual(['finished'])
+    expect(side(dom).getByTitle('Finished').parentElement!.querySelector('[data-sign] svg')).toBeTruthy()
+    const flow = within(dom.getByRole('region', { name: 'Run flow' }))
+    expect(flow.getByText('finished')).toBeTruthy()
+    expect(dom.container.querySelector('[data-slot="flow-canvas"]')!.getAttribute('data-tone')).toBe('finished')
+  })
+})
+
 describe('the sidebar on the page', () => {
   it('a run is a sign and its full name, and its link says the status that hover shows', () => {
     const long = `${'a'.repeat(80)} keep_the_ports off-the-server`
@@ -156,6 +209,43 @@ describe('the sidebar on the page', () => {
     const dom = show(boardOf([repoOf('notes', {}, { hosted: [talk()] })]), (r) => r.plan === undefined)
     expect(side(dom).getAllByRole('link', { current: true }).map((l) => l.getAttribute('aria-label'))).toEqual(['Just talk, running'])
     expect(within(dom.getByRole('heading', { level: 1, name: 'notes' }).closest('header')!).getByText('Just talk')).toBeTruthy()
+  })
+})
+
+describe('sessions that archived runs left open', () => {
+  const at = (marker: string, startedAt: number, over: Partial<HostedSession> = {}) => talk({ marker, sessionId: marker, liveSession: marker, sessions: [marker], startedAt, ...over })
+  const row = (name: string, openSessions?: string[]): ArchivedRun => ({ id: name, repo: 'notes', name, about: 'Task', endedAt: NOW, by: 'user', ...(openSessions ? { openSessions } : {}) })
+  const archive = [row('Fix the login', ['old']), row('Add tags', ['new']), row('Long gone')]
+  const page = (...hosted: HostedSession[]) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    ;(window as { openaflow?: unknown }).openaflow = { connectTerminals: () => new Promise(() => {}) }
+    const dom = show(boardOf([repoOf('notes', {}, { hosted })], { archive }), (r) => r.plan === undefined)
+    return { dom, picker: () => dom.queryByRole('combobox', { name: 'Session' }), open: () => dom.user.click(dom.getByRole('tab', { name: 'Terminal' })) }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (window as { openaflow?: unknown }).openaflow
+  })
+
+  it('are each reachable on the page of the repo, by the name of its run', async () => {
+    const { dom, picker, open } = page(at('old', NOW - 9 * MIN), at('gone', NOW - 5 * MIN, { state: 'ended' }), at('new', NOW - MIN), at('lone', NOW - 8 * MIN, { skill: 'research' }))
+    await open()
+    expect(dom.getByRole('tabpanel').textContent).toContain('terminal new')
+    expect(picker()).not.toBeNull()
+    expect(picker()!.textContent).toContain('Add tags')
+    await dom.user.click(picker()!)
+    expect((await dom.findAllByRole('option')).map((o) => o.textContent)).toEqual([expect.stringMatching(/^Add tags/), expect.stringMatching(/^Research/), expect.stringMatching(/^Fix the login/)])
+    await dom.user.click(dom.getByRole('option', { name: /Fix the login/ }))
+    await dom.waitFor(() => expect(dom.getByRole('tabpanel').textContent).toContain('terminal old'))
+    expect(dom.getByRole('tabpanel').textContent).not.toContain('terminal new')
+    expect(picker()!.textContent).toContain('Fix the login')
+  })
+
+  it('one alone needs no list, and neither does a run', async () => {
+    const { dom, picker, open } = page(at('old', NOW - 9 * MIN), at('gone', NOW - MIN, { state: 'ended' }))
+    await open()
+    expect(dom.getByRole('tabpanel').textContent).toContain('terminal old')
+    expect(picker()).toBeNull()
   })
 })
 

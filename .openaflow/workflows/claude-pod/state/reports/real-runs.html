@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan report: Real runs</title>
+<!--
+  pod plan report skeleton. /pod:code copies it at plan end to .openaflow/workflows/claude-pod/state/reports/<plan-slug>.html; the reporter fills it.
+  Keep: the <style> block, the section ids and their order, the classes below. Replace every UPPER_CASE placeholder
+  and every "fill:" note. Remove a block's example rows; never remove a section (empty → say so in one line).
+  The plan has a Look → set --accent and --display in :root to its palette and display font; change no other CSS.
+  At most 2,000 words.
+  No scripts but the Mermaid loader at the end, nothing else from the web. Images are JPEG files in the PLAN_SLUG/ folder
+  next to this page. No hand-drawn SVG: the one diagram is the Mermaid flowchart below; offline it shows as its text.
+  Scannable: every section opens with one <p class="lead"> takeaway. Anything a reader can skip goes in <details>.
+  No paragraph over three lines; prefer a table row, a list item, or a pill.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #1b1b1f; --muted: #5d5d66; --line: #d9d9e0; --soft: #f4f4f7;
+  --accent: #3554d1; --ok: #1d7a3e; --bad: #b42318; --warn: #a15c07;
+  --display: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #131316; --fg: #ececf1; --muted: #a2a2ad; --line: #34343c; --soft: #1d1d22;
+          --accent: #8da2ff; --ok: #5cc98a; --bad: #ff8a80; --warn: #f0b45c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.25; }
+h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .75rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; }
+a { color: var(--accent); }
+code, pre { font: 15px/1.45 ui-monospace, Consolas, monospace; }
+pre { background: var(--soft); padding: .75rem; overflow-x: auto; border-radius: 6px; }
+.meta { color: var(--muted); margin: 0 0 1rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .75rem 1rem; }
+nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2 14rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .25rem; }
+.stat { background: var(--soft); border-radius: 8px; padding: .5rem .75rem; }
+.stat b { display: block; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.note { color: var(--muted); font-size: .9rem; margin: 0 0 1rem; }
+.pill { display: inline-block; padding: 0 .5rem; border-radius: 99px; font-size: .9rem; border: 1px solid currentColor; white-space: nowrap; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+.lead { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; margin: .5rem 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: .5rem; }
+table.decisions td:first-child { font-weight: 600; min-width: 12rem; }
+.shots { display: grid; grid-template-columns: 3fr 1fr; gap: .75rem; align-items: start; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; }
+.small { display: block; color: var(--muted); font-size: .9rem; }
+table.risks td:first-child { font-weight: 600; }
+pre.mermaid { background: var(--soft); text-align: center; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { body { font-size: 16px; } .shots { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Real runs</h1>
+<p class="meta">Plan <code>real-runs</code> · final PR <a href="https://github.com/alvionlabs/openaflow/pull/331">#331</a> (verdict: <a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141">pass</a> after 2 rounds and one more check) · written 2026-12-28 by pod:reporter</p>
+
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#features">Key features</a></li>
+  <li><a href="#proof">Proof</a></li>
+  <li><a href="#risks">Risks and undo</a></li>
+  <li><a href="#fit">How it fits together, as built</a></li>
+  <li><a href="#decisions">Key decisions</a></li>
+  <li><a href="#left">What's left</a></li>
+</ol></nav>
+
+<section id="glance">
+<h2>At a glance</h2>
+<p><b>Goal:</b> the app saves each run itself, so a run has a real start, a name, a true state, and an end, and the quit box names the runs that still work.</p>
+<p><b>Shipped:</b></p>
+<ul>
+  <li>A run page and name from the moment you press <b>Start</b>, with rename.</li>
+  <li>A flow of agent cards, with a live log or Claude's terminal beside it.</li>
+  <li>A true state: running, needs you, blocked, or finished.</li>
+  <li>An Archive with a count of new finished runs, <b>Archive</b> by hand, and <b>Restore</b>.</li>
+  <li>A quit box that names only the sessions that may not be done.</li>
+  <li>A list to pick from when a repo's page holds more than one open session.</li>
+</ul>
+<div class="stats">
+  <div class="stat"><b>4 · 14 · 24</b><span>sprints · waves · slices</span></div>
+  <div class="stat"><b>20</b><span>PRs</span></div>
+  <div class="stat"><b>222 · +15.5k −4.2k</b><span>files · lines changed</span></div>
+  <div class="stat"><b>~28 h</b><span>wall time</span></div>
+  <div class="stat"><b>~9.6M</b><span>agent context</span></div>
+  <div class="stat"><b class="bad">fix</b><span>review, 2 rounds</span></div>
+</div>
+<p class="note">Time from commit dates. Context covers the sprints only: final size, not tokens billed. PRs include #331.</p>
+<h3>Look here first</h3>
+<ol>
+  <li><b>When a merge counts</b> (<code>run-work.ts</code>, <code>isBeforeRun</code>). This rule was wrong twice in the review. It decides if an old merged PR belongs to a run, and <b>Finished</b> is never taken back.</li>
+  <li><b>Ending a session</b> (<code>session-check.ts</code>, <code>run-archive.ts</code>). A wrong <code>free</code> ends work. The reviewer found no fault; Windows and a real <code>claude</code> are not tried.</li>
+  <li><b>Saving a run</b> (<code>run-keeper.ts</code>). PR #332 changed it late: a write that lost a race is tried again. Two real app processes are not tried.</li>
+  <li><b>The first start after the update</b> (<code>run-keeper.ts</code>, <code>session-store.ts</code>). Not tried with a user's real files.</li>
+  <li><b>The native quit box.</b> No agent has seen it: tests answer through a hook.</li>
+</ol>
+</section>
+
+<section id="features">
+<h2>Key features</h2>
+<p class="lead">A run now exists from Start to the Archive, without pod's port claims.</p>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>What changed</th><th>Shown by</th></tr>
+  <tr><td>Saved runs and names</td><td>Each run is saved, named, and renameable.</td><td>run shots below</td></tr>
+  <tr><td>Agent cards</td><td>Cards, a stack of finished engineers, a side panel.</td><td>run and stack shots</td></tr>
+  <tr><td>Finished</td><td>A merged, cleaned-up run says so and leaves.</td><td>finished card</td></tr>
+  <tr><td>Archive and Restore</td><td>One list by day; a hand-archived run comes back.</td><td>archive shots</td></tr>
+  <tr><td>Stopped-session bar</td><td>Names the run; <b>Resume</b> or <b>Archive</b>.</td><td>bar shot</td></tr>
+    <tr><td>Open sessions</td><td>A list to pick a session on a repo's page.</td><td>no screenshot</td></tr>
+  <tr><td>Quit box</td><td>Names working and waiting runs only.</td><td>no screenshot: native box</td></tr>
+</table></div>
+<h3>Run page</h3>
+<div class="shots">
+  <figure><img alt="Run flow with five finished engineers on a stack and one that needs you" src="real-runs/run-1200.jpg"><figcaption>1200 px, sample data</figcaption></figure>
+  <figure><img alt="Run flow with five finished engineers on a stack and one that needs you, narrow" src="real-runs/run-375.jpg"><figcaption>375 px, flow opened</figcaption></figure>
+</div>
+<h3>Finished engineers</h3>
+<div class="shots">
+  <figure><img alt="The list of finished engineers beside the flow" src="real-runs/stack-1200.jpg"><figcaption>1200 px</figcaption></figure>
+  <figure><img alt="The list of finished engineers beside the flow, narrow" src="real-runs/stack-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Archive</h3>
+<div class="shots">
+  <figure><img alt="The Archive list by day, with a new tag" src="real-runs/archive-1200.jpg"><figcaption>1200 px, sample data</figcaption></figure>
+  <figure><img alt="The Archive list by day, with a new tag, narrow" src="real-runs/archive-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Restore</h3>
+<div class="shots">
+  <figure><img alt="An archived run with the Restore button" src="real-runs/restore-1200.jpg"><figcaption>1200 px. Sample data has no saved terminal screen.</figcaption></figure>
+  <figure><img alt="An archived run with the Restore button, narrow" src="real-runs/restore-375.jpg"><figcaption>375 px</figcaption></figure>
+</div>
+<h3>Finished card</h3>
+<div class="shots">
+  <figure><img alt="The Finished card with Start another and Open PR" src="real-runs/finished-1280.jpg"><figcaption>1280 px, real app, taken during the build</figcaption></figure>
+  <figure><img alt="The Finished card with Start another and Open PR, narrow" src="real-runs/finished-375.jpg"><figcaption>375 px, real app</figcaption></figure>
+</div>
+<h3>Stopped-session bar</h3>
+<div class="shots">
+  <figure><img alt="The stopped-session bar with Resume and Archive" src="real-runs/bar-1280.jpg"><figcaption>1280 px, real app, taken during the build</figcaption></figure>
+  <figure><img alt="The stopped-session bar with Resume and Archive, narrow" src="real-runs/bar-375.jpg"><figcaption>375 px, real app</figcaption></figure>
+</div>
+</section>
+
+<section id="proof">
+<h2>Proof</h2>
+<p class="lead">All criteria are met or have a named gap; most rest on the engineers' own tests.</p>
+<div class="scroll"><table>
+  <tr><th>Criterion or feature</th><th>Result</th><th>Checked by</th><th>How</th></tr>
+  <tr><td>A merged, cleaned-up run says <b>Finished</b></td><td><span class="pill ok">met</span></td><td>reviewer</td><td>the last failing case, a plan closed out with no record from before its merge, is fixed in <a href="https://github.com/alvionlabs/openaflow/pull/333">#333</a></td></tr>
+  <tr><td>Real merge and real <code>claude</code>: Finished, then Archive</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>fake <code>claude</code> and made-up PR states only</td></tr>
+  <tr><td>Windows: ending one session, real-app tests</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>CI <code>unit</code> passes; <code>e2e</code> runs after the merge to <code>main</code></td></tr>
+  <tr><td>Update with a user's real files; native quit box</td><td><span class="pill warn">not checked</span></td><td>nobody</td><td>copies of older files; a test hook answers the box</td></tr>
+  <tr><td>A session that works, asks, or may hold text is not ended without a question</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>engineers' tests; round 1 found no fault here</td></tr>
+  <tr><td>Six bugs of review round 1 are fixed</td><td><span class="pill ok">met</span></td><td>reviewer</td><td>each repro gives the right result</td></tr>
+</table></div>
+<details><summary>The other Verification criteria</summary>
+<div class="scroll"><table>
+  <tr><th>Criterion</th><th>Result</th><th>Checked by</th></tr>
+  <tr><td>Page, name, and flow show before the first agent</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>A question turns a step orange and opens its terminal</td><td><span class="pill ok">met</span></td><td>engineer's tests; a real question turned Start orange in OpenAFlow Dev</td></tr>
+  <tr><td>While Claude works, one card or parallel group is live</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>Skipped, waiting, unknown each have a sign; 4.5:1 contrast</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>Stack of five; a failed or waiting engineer is never on it</td><td><span class="pill ok">met</span></td><td>engineer's tests; this report saw a stack of 5</td></tr>
+  <tr><td>Unknown asker turns all working engineers orange</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>A review that sends work back turns the arrow blue</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>A finished run stays in place, then moves, and its session ends</td><td><span class="pill ok">met</span></td><td>engineer's tests, fake <code>claude</code>; not the close-out case above</td></tr>
+  <tr><td>An archived run opens read-only with steps, PR, last screen</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>All works with no port claim</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>A user's name is never replaced; a temporary name is quieter</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>The Archive count rises and clears, also after a restart</td><td><span class="pill ok">met</span></td><td>engineer's tests; this report saw a count of 1</td></tr>
+  <tr><td>Archive shows a message with a link</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+  <tr><td>Quit names working or waiting runs; asks nothing when done</td><td><span class="pill ok">met</span></td><td>engineer's tests (the box itself: see above)</td></tr>
+  <tr><td>Tiny test flow runs; general step code has no pod word</td><td><span class="pill ok">met</span></td><td>engineer's tests</td></tr>
+</table></div>
+<p>Final code, on Linux: lint, types, build pass; 3675 unit tests passed, 219 skipped; 89 real desktop tests passed, 15 skipped. CI <code>unit</code> passes on Windows and Ubuntu. The reviewer broke 42 rules in <a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8167018809">round 1</a> (all caught) and 22 places in <a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8167766002">round 2</a> (19 caught). The human tried the side panel with a real Claude session.</p>
+</details>
+<h3>Not checked by this report</h3>
+<ul>
+  <li>No test was run again for this report. Results come from sprint docs, PR bodies, and the review comments.</li>
+  <li>The dialog and the message after <b>Archive</b> have no shot: the saved ones predate the quotes around the name.</li>
+  <li>macOS, a screen reader, and the packaged app after the last wave.</li>
+</ul>
+</section>
+
+<section id="risks">
+<h2>Risks and undo</h2>
+<p class="lead">A replaced name and unsent terminal text can't come back.</p>
+<div class="scroll"><table class="risks">
+  <tr><th>Risk</th><th>Undo</th></tr>
+  <tr><td>A finished plan that you extend can say <b>Finished</b> too early: its old branch is still there, and you type <code>continue</code> before pod adds the new sprint<span class="small"><code>packages/model/src/run-work.ts</code></span></td><td>Start a new session on the plan: it gets a new run. <code>claude --resume</code> opens the old conversation.</td></tr>
+  <tr><td>A plan with a new sprint after its merge: the Merge card waits again<span class="small"><code>model/src/run-work.ts</code></span></td><td>Revert PR #332.</td></tr>
+  <tr><td>A repo page's status follows only the newest open session<span class="small"><code>terminal/SessionPicker.tsx</code></span></td><td>Open the list to see the others.</td></tr>
+  <tr><td>Runs that two servers already saved twice stay double<span class="small"><code>runs/run-keeper.ts</code></span></td><td><b>Archive</b> the copy.</td></tr>
+  <tr><td>New file <code>runs.db</code> and tables<span class="small"><code>packages/server/src/runs/sqlite/</code></span></td><td>Go back a version: it still opens the file.</td></tr>
+  <tr><td>First start imports runs once<span class="small"><code>runs/run-keeper.ts</code></span></td><td>Delete <code>runs.db</code> to import again. Names and the Archive are lost.</td></tr>
+  <tr><td>Your first-line name is wiped when Claude's title replaces it<span class="small"><code>runs/sqlite/sqlite-run-store.ts</code></span></td><td>One-way. Rename the run.</td></tr>
+  <tr><td>The app ends Claude sessions<span class="small"><code>sessions/session-check.ts</code></span></td><td><code>claude --resume</code> keeps the conversation. Unsent text is lost.</td></tr>
+  <tr><td>Forget, Dismiss, and old end rules removed<span class="small"><code>model/src/found-runs.ts</code></span></td><td>Revert PR #330.</td></tr>
+  <tr><td>New write routes, behind the action guard<span class="small"><code>http/routes/archive-routes.ts</code></span></td><td>Revert; no new data leaves the machine.</td></tr>
+  <tr><td><code>node:sqlite</code> needs Node 22.13+ or 23.4+ from source<span class="small"><code>runs/sqlite/</code></span></td><td>Older Node runs, but saves no runs.</td></tr>
+</table></div>
+</section>
+
+<section id="fit">
+<h2>How it fits together, as built</h2>
+<p class="lead">The keeper writes runs; a separate archive module ends sessions; the page itself translates the Board into cards.</p>
+<pre class="mermaid">
+flowchart LR
+  BS["board-service.ts"] -- "refsOf, saved runs" --> K["run-keeper.ts"]
+  R["archive-routes.ts"] -- "archive, restore" --> A["run-archive.ts"]
+  A -- "saves the end" --> K
+  A -- "check, end" --> C["session-check.ts"]
+  K -- "RunStore" --> S["run-store.ts + sqlite/"]
+  K -- "RunWork (injected)" --> W["run-work.ts"]
+  W -- "runCards" --> T["run-cards.ts"]
+  P["RunsScreen.tsx"] -- "runCards" --> T
+  T -- "settleCards" --> G["steps.ts"]
+  V["ArchivedRunPage.tsx"] -- "CardFlow type, RunFlow" --> G
+  Q["quit-sequence.ts"] -. "quit-ask, by message" .-> C
+</pre>
+<h3>Differences from the plan</h3>
+<ul>
+  <li>General steps became agent cards (<code>CardFlow</code>), after the human's choice.</li>
+  <li>The page runs the translator on the Board. The plan drew translator → keeper → page.</li>
+  <li>Ending a session is in <code>run-archive.ts</code> and <code>session-check.ts</code>, not in the keeper.</li>
+  <li>The keeper reaches pod only through <code>RunWork</code>.</li>
+  <li>No <code>STEP</code> table: the store keeps one JSON record and the cards when a run ends.</li>
+  <li>Archive by hand, Restore, and the message were added to the plan during the build.</li>
+</ul>
+</section>
+
+<section id="decisions">
+<h2>Key decisions</h2>
+<p class="lead">The app keeps the run and never guesses that work is over.</p>
+<div class="scroll"><table class="decisions">
+  <tr><th>Decision</th><th>By</th><th>Why</th><th>Instead of</th><th>Consequence</th></tr>
+  <tr><td><a href="../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human">SQLite behind one interface</a></td><td>human</td><td>Another database can replace it.</td><td>A JSON file; <code>better-sqlite3</code> first</td><td>Newer Node from source.</td></tr>
+  <tr><td>Finished needs a merge and an ended cleanup</td><td>human</td><td>Never guess an end.</td><td>A time limit</td><td>Work with no PR waits for you.</td></tr>
+  <tr><td>A session ends when its run is archived</td><td>human</td><td>You can answer pod's last question.</td><td>End at once</td><td>A session can stay open.</td></tr>
+  <tr><td>Archive replaces Dismiss and Forget</td><td>human</td><td>One action that deletes nothing.</td><td>Two deleting actions</td><td>A claim-only repo can't be removed.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--a-run-that-you-archived-by-hand-can-come-back-human">Restore for hand archives</a></td><td>human</td><td>One press removes a run.</td><td>No way back</td><td>Only exception to "never reopened".</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-27--the-run-flow-shows-agents-with-a-stack-and-a-side-panel-human">Flow shows agents, not waves</a></td><td>human</td><td>You see who works.</td><td>Sprints and waves</td><td>Waves stay on the wave board.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--the-run-flow-box-is-500-px-high-by-default-human">Flow box 500 px</a></td><td>human</td><td>Three engineers fit.</td><td>400 px, or 65% zoom</td><td>Next step card sits lower.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--more-room-for-the-flow-beside-the-side-panel-and-claudes-logo-human-with-agent-defaults">Flow takes 40% beside the panel</a></td><td>human</td><td>The terminal was too dominant.</td><td>50%</td><td>Panel is narrower.</td></tr>
+  <tr><td>Wave 1 went to <code>main</code> first</td><td>human</td><td>CI proves SQLite on Windows.</td><td>A Windows machine, or wait</td><td><code>unit</code> passed on Windows.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">A doubtful session stays open</a></td><td>agent</td><td>It never ends work unasked.</td><td>End it</td><td>The quit box can ask once too often.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">Start opens the terminal beside the flow</a></td><td>agent</td><td>The new flow stays in view.</td><td>The Terminal tab</td><td>Narrow window: under the flow.</td></tr>
+  <tr><td>An old merge never finishes a new run</td><td>agent</td><td>A reused name showed <b>Finished</b>.</td><td>Count any merged PR</td><td>Brought a bug for closed-out plans, fixed in <a href="https://github.com/alvionlabs/openaflow/pull/333">#333</a>.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">A list for several open sessions</a></td><td>agent</td><td>Each one must be reachable.</td><td>Show only the newest</td><td>Status follows the newest.</td></tr>
+  <tr><td><a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">Unsent text keeps a session open</a></td><td>agent</td><td>No typed text is lost.</td><td>A talk run for a new prompt</td><td>Once closed, no page shows it.</td></tr>
+</table></div>
+</section>
+
+<section id="left">
+<h2>What's left</h2>
+<p class="lead">No known bug. 9 open <a href="../handoff-queue.md">queue entries</a>, and three choices to build as one task after the merge.</p>
+<h3>Fix next</h3>
+<ul>
+  <li>A finished plan that you extend can say <b>Finished</b> too early (<a href="https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141">last check</a>): rare, and it was so before this fix too.</li>
+  <li>Raise the file-watcher limit on this machine; only you can (<a href="../known-issues/inotify-limit-on-linux.md">known issue</a>).</li>
+</ul>
+<p class="note">Not a queue entry: if the Windows <code>e2e</code> job fails after the merge, fix it before the next merge.</p>
+<h3>Before hosting</h3>
+<ul>
+  <li>A damaged run file with a second server: it saves nothing until restart.</li>
+  <li>The app window closed once during a real-app test, with no cause found.</li>
+</ul>
+<h3>Someday</h3>
+<ul>
+  <li>A task PR merged before its fix pass no longer counts for the run.</li>
+  <li>Two working lines have no test that fails without them.</li>
+  <li>A step can still say "asks for permission" after you approve.</li>
+  <li>A key typed in the moment between Quit and the end of a done session is lost.</li>
+</ul>
+<p class="note">The plan's 26 defaults need no answer: <a href="../decisions.md#2026-12-28--defaults-of-plan-real-runs-agent-default--override-anytime">Defaults of plan real-runs</a>.</p>
+</section>
+
+</main>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "neutral", securityLevel: "strict" });
+</script>
+</body>
+</html>

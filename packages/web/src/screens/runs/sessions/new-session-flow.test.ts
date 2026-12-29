@@ -110,6 +110,27 @@ describe('new session flow', () => {
     vi.useRealTimers()
   })
 
+  it('where a start goes', async () => {
+    const run = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
+    const saved = (over: object) => ({ ...repo([session()]), saved: [{ kind: 'work' as const, startedAt: 0, sessions: [MARKER], ...over }] }) as BoardRepo
+    const after = async (answer: Partial<NewSessionResult>, ...boards: BoardRepo[]) => {
+      const { flow, moves, reply } = setup()
+      flow.start(input())
+      await reply(ok(answer))
+      expect(moves).toEqual([])
+      boards.forEach((b) => flow.board(b))
+      return moves
+    }
+    // Only once the Board lists the run: before that, its hash would open the page of the repo.
+    expect(await after({ run }, repo())).toEqual([])
+    expect(await after({ run }, repo(), saved({ id: run }))).toEqual([`go #/notes/run/${run}`, 'tab terminal'])
+    // The session was fast: its run joined another one before the first Board.
+    expect(await after({ run }, saved({ id: 'b', ref: 'tags', was: [run] }))).toEqual([`go #/notes/run/${run}`, 'tab terminal'])
+    // No run was saved, or the store failed since: the session is on the page of its repo.
+    expect(await after({}, repo([session()]))).toEqual(['go #/notes', 'tab terminal'])
+    expect(await after({ run }, repo([session()]))).toEqual(['go #/notes', 'tab terminal'])
+  })
+
   it('follows the session to its repo when the id of the repo changed while it started', async () => {
     const { flow, moves, reply } = setup()
     flow.board(repo())

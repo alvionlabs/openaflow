@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
@@ -328,11 +328,11 @@ describe('next step', () => {
     expect(s.card).toMatchObject({ key: entryKey(HALT), tier: 'blocked', status: 'blocked', action: { kind: 'answer', repoId: 'chess', line: HALT } })
     expect(order(s).slice(1)).toEqual(['merge pr:78', `pending ${entryKey(H1)}`, `pending ${entryKey(U1)}`, `pending ${entryKey(WAVE2)}`])
 
-    // The halt answered: only the answered reply (a halted plan hides the rest).
+    // The halt answered: the PR is pod's again, and only the answered reply is left (a halted plan hides the rest).
     const answered = chess([t1Pushed, onlyQueue(`${HALT} **Answer (human):** rerun it`)], { prs: [gh(78, 'open')], agents: [engineer()] })
-    expect(order(steps(answered))).toEqual(['merge pr:78', `reply reply:${PLAN}`, `info ${entryKey(`${HALT} **Answer (human):** rerun it`)}`])
-    const reply = steps(answered).rest[0]!
-    expect(reply).toMatchObject({ status: 'needs-you', title: 'Send continue' })
+    expect(order(steps(answered))).toEqual([`reply reply:${PLAN}`, `info ${entryKey(`${HALT} **Answer (human):** rerun it`)}`])
+    const reply = steps(answered).card
+    expect(reply).toMatchObject({ status: 'running', title: 'Send continue' })
     expect(reply.action.kind === 'reply' && reply.action.panel.rows.map((r) => r.key)).toEqual(['continue'])
   })
 
@@ -651,6 +651,9 @@ describe('hosted sessions', () => {
     const broken = bare({ model: buildRepoModel({}), error: 'folder not found' })
     expect(nextSteps(runs(broken)[0]!, broken, NOW)?.card.action.kind).toBe('none')
     expect(cannotStart(broken)).toBeDefined()
+    // Its runs with no plan still show, and never give the reason.
+    const talked = { ...broken, hosted: [session()], saved: [{ id: '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60', kind: 'talk' as const, startedAt: 1, sessions: [session().marker] }] }
+    expect(cannotStart(talked)).toBe(cannotStart(broken))
     // A live session in a no-docs repo: the running card, not a second start.
     const live = bare({ model: buildRepoModel({}), hosted: [session({ hooked: true })] })
     expect(rowSteps(live).card.action.kind).toBe('open-terminal')
@@ -848,6 +851,38 @@ describe('the button that moves the run on', () => {
     const { card, row } = draw(repo, true)
     for (const html of [card, row]) expect(buttonsIn(html).map((b) => b.name)).toEqual(['Open terminal'])
     expect(card).toContain('Auto-continue is off for this run.')
+  })
+})
+
+describe('a finished run', () => {
+  const URL = 'https://github.com/o/r/pull/80'
+  const card = (over: Partial<Extract<NextItem['action'], { kind: 'finished' }>> = {}): NextItem => ({
+    key: 'finished:a',
+    tier: 'nothing',
+    status: 'finished',
+    title: 'Finished',
+    left: ['the local branch x'],
+    action: { kind: 'finished', repoId: 'chess', pr: { number: 80, url: URL }, ...over },
+  })
+
+  it('starts another, opens the PR, and opens the terminal while Claude asks', () => {
+    const kinds = (item: NextItem, terminals = true) => cardButtons(item, terminals).map((b) => `${b.kind}${b.primary ? ' primary' : ''}`)
+    expect(kinds(card())).toEqual(['start-another primary', 'pr'])
+    expect(kinds(card({ terminal: 'm' }))).toEqual(['open-terminal primary', 'start-another', 'pr'])
+    // No link: gh was silent, or it isn't one to open.
+    for (const pr of [{ number: 80 }, { number: 80, url: 'javascript:alert(1)' }]) expect(kinds(card({ pr }))).toEqual(['start-another primary'])
+    // The browser version can't start or show a session.
+    expect(kinds(card({ terminal: 'm' }), false)).toEqual(['pr'])
+
+    vi.stubGlobal('window', { openaflow: { connectTerminals: async () => {} } })
+    try {
+      const repo = chess()
+      const html = renderToStaticMarkup(createElement(NextStepCard, { repo, run: listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)[0]!, card: card() }))
+      expect(elementsIn(html, 'a').map((a) => [a.text, a.attrs['href']])).toEqual([['Start another', '#new/chess'], ['Open PR', URL]])
+      expect(html).toContain('the local branch x')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

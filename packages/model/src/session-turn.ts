@@ -1,7 +1,7 @@
 // Reads a hosted session's turn at a time: does it work, ask, or stand still?
 // Pure. The turn itself comes from the hook file (server's hook-state.ts).
 
-import type { BoardRepo, HostedSession } from './board.ts'
+import type { AskKind, BoardRepo, HostedSession } from './board.ts'
 
 /**
  * A real session proved it on 2026-12-26, with Claude Code 2.1.358: a `Stop` line lists the background shells, the
@@ -11,6 +11,16 @@ import type { BoardRepo, HostedSession } from './board.ts'
  */
 export const STOP_LISTS_PROVED: boolean = true
 export const STOP_QUIET_MS = 60_000
+
+const ASK_WORDS: Record<AskKind, string> = {
+  permission: 'asks for permission',
+  question: 'has a question',
+  plan: 'has a plan for you to approve',
+}
+
+/** What the session's open question is for, in words that follow "it". The step and the Next step card both say it. */
+export const askWords = ({ turn }: Pick<HostedSession, 'turn'>): string | undefined =>
+  turn?.state === 'asks' && turn.kind ? ASK_WORDS[turn.kind] : undefined
 
 export type TurnNow = 'working' | 'asks' | 'stopped'
 

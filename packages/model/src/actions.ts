@@ -53,10 +53,8 @@ export type RemoveRepoOutcome = 'removed' | 'failed'
 /** What the remove-repo route sends back on success: the path taken out of the board's config. */
 export type RemoveRepoResult = { outcome: 'removed'; path: string; logged: boolean }
 
+/** An old log's `forget-run` entry: a port claim file that the user deleted. Only read now. */
 export type ForgetRunOutcome = 'removed' | 'failed'
-
-/** What the forget-run route sends back on success: the run whose one port claim file was deleted. */
-export type ForgetRunResult = { outcome: 'removed'; run: string; portBase: number; logged: boolean }
 
 export type NewSessionOutcome = 'started' | 'failed'
 
@@ -66,10 +64,8 @@ export type NewSessionOutcome = 'started' | 'failed'
  */
 export type NewSessionResult = { outcome: 'started'; marker: string; logged: boolean; typeYourself?: string; run?: string }
 
+/** An old log's `dismiss-session` entry: a session's record that the user deleted. Only read now. */
 export type DismissSessionOutcome = 'dismissed' | 'failed'
-
-/** What the dismiss-session route sends back on success. */
-export type DismissSessionResult = { outcome: 'dismissed'; logged: boolean }
 
 export type ResumeSessionOutcome = 'started' | 'failed'
 
@@ -78,6 +74,22 @@ export type ResumeSessionResult = { outcome: 'started'; marker: string; logged: 
 
 /** What the rename-run route sends back on success: the name as it was saved. It writes no action log line. */
 export type RenameRunResult = { outcome: 'renamed'; name: string }
+
+export type ArchiveRunOutcome = 'archived' | 'failed'
+
+/** What the archive-run route sends back on success. A repeat answers the same, and changes nothing. */
+export type ArchiveRunResult = { outcome: 'archived'; logged: boolean }
+
+export type RestoreRunOutcome = 'restored' | 'failed'
+
+/** What the restore-run route sends back on success. A repeat answers the same, and changes nothing. */
+export type RestoreRunResult = { outcome: 'restored'; logged: boolean }
+
+/**
+ * Why a session can't end without asking the user: Claude works or asks, text may be in the input box and not sent, or
+ * the app can't tell.
+ */
+export type SessionWhy = 'works' | 'asks' | 'text' | 'unknown'
 
 export type SetupWorkflowOutcome = 'created' | 'failed'
 
@@ -94,8 +106,9 @@ export type UseWorkflowVersionResult = { outcome: 'updated'; logged: boolean }
  * `<date> · <TYPE> · <from → to>`, never the answer text or the body; a resolve's (Close or Keep) the same. An old resume's is
  * `<run> · <word>`; `auto` marks one the automatic check sent, a send's too. A remove-repo's is the repo's path.
  * A send's is `<run> · <text>`, the app's own text and never the one Claude received; its `message` is a block's reason.
- * A forget-run's is `<run> · port base <N>`.
- * A new-session's and a dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.
+ * An old forget-run's is `<run> · port base <N>`.
+ * An archive-run's and a restore-run's is `<ref, or the kind of a run with none> · <first 8 of the run's id>`, never its name.
+ * A new-session's and an old dismiss-session's is `<skill command or plain> · <marker first 8>`, never the text.
  * A resume-session's is the same, with the new session's marker.
  * A setup-workflow's is `.openaflow/workflows/claude-pod · <bundled version>`. A use-workflow-version's is
  * `.openaflow/workflows/<name> · <old version> → <bundled version>`.
@@ -108,6 +121,8 @@ export type ActionEntry = { at: number; repoId: string; repo: string; target: st
   | { action: 'send'; result: SendOutcome; word: SendWord; auto: boolean }
   | { action: 'remove-repo'; result: RemoveRepoOutcome }
   | { action: 'forget-run'; result: ForgetRunOutcome }
+  | { action: 'archive-run'; result: ArchiveRunOutcome }
+  | { action: 'restore-run'; result: RestoreRunOutcome }
   | { action: 'new-session'; result: NewSessionOutcome }
   | { action: 'dismiss-session'; result: DismissSessionOutcome }
   | { action: 'resume-session'; result: ResumeSessionOutcome }

@@ -54,6 +54,8 @@ export type AppDeps = {
   screens?: Hono | undefined
   /** `GET /api/settings` (`createSettingsRead`), mounted at /api/settings behind the read guard. With none: 404. */
   settings?: Hono | undefined
+  /** `GET /api/archive/<id>` (`createArchiveRead`), mounted at /api/archive behind the read guard. With none: 404. */
+  archive?: Hono | undefined
   /**
    * The view ids (`createViewLinks`), one map per server start, so every app built from it keeps its ids. With it,
    * `POST /api/view` (behind the action guard) and `GET /view/*` (no token) exist, before the web app. With none: 404.
@@ -120,6 +122,11 @@ export function createApp(deps: AppDeps): Hono {
     // The settings name programs a session starts with: the token is required, as for the tool list.
     app.use('/api/settings', readGuard({ ports: deps.ports, token: deps.token }))
     app.route('/api/settings', deps.settings)
+  }
+  if (deps.archive) {
+    // An archived run's name can be the user's own text: the token is required, as for the tool list.
+    app.use('/api/archive/*', readGuard({ ports: deps.ports, token: deps.token }))
+    app.route('/api/archive', deps.archive)
   }
   // One app is built per server start (start-server.ts), so this is one id per start.
   const startId = randomUUID()

@@ -2,7 +2,7 @@
 
 ## What it is
 
-`packages/desktop` is the Electron main process. It runs the production server bundle in a `utilityProcess`, opens the board in a plain window, keeps a tray icon, and owns the quit. A quit with a live hosted session asks first, and a confirm ends every process those sessions started. Start it from source with `pnpm desktop:dev`, which builds and then runs `pnpm desktop`. Toasts are in [toasts.md](toasts.md). The installer, updates, and the first release are in [installer-and-updates.md](installer-and-updates.md).
+`packages/desktop` is the Electron main process. It runs the production server bundle in a `utilityProcess`, opens the board in a plain window, keeps a tray icon, and owns the quit. A quit with a hosted session that may not be done asks first, and a confirm ends every process those sessions started. Start it from source with `pnpm desktop:dev`, which builds and then runs `pnpm desktop`. Toasts are in [toasts.md](toasts.md). The installer, updates, and the first release are in [installer-and-updates.md](installer-and-updates.md).
 
 ## How it works
 
@@ -64,10 +64,10 @@
   - From a quit's confirm (or `endSessions()` true, or a Windows `session-end`), main sends the server no `exit` or `lost`, so the next start's reconcile reads those sessions `stopped · app closed`. Answers to the server's own requests still go.
 - **Quit with sessions** (`quit-sequence.ts`, glue in `quit-main.ts`, wired in `shell-main.ts`). The roster's live sessions (live, or waiting for their pid) decide, at each quit:
   - None live: today's flow (hide, then the server and host stops together).
-  - Else the native box, owned by the window when it shows: message `1 session is active. Quit ends it.` or `N sessions are active. Quit ends them.`; detail: one label a line (no label: `a session`), at most 10, then `and N more`; buttons `Quit and end sessions` and `Cancel`; Cancel is the default and the cancel button. Only the first button ends anything. Cancel, or a box that fails (logged `quit question failed, so nothing ends`), changes nothing, and the next quit asks again. A quit while the box is open, or while the ends run, is ignored.
+  - Else main asks the server what each session does (`quit-ask`, 2 s at most). All `done`: no box, and the sessions end. Else the native box, owned by the window when it shows: message `1 session may not be finished. Quit ends it.` or `N sessions may not be finished. Quit ends them.`; detail: one line a session, `<repo> · <run name>: <reason>` (Claude works, waits for you, text may not be sent yet, or the app can't tell what it does), at most 10, then `and N more`; buttons `Quit and end sessions` and `Cancel`; Cancel is the default and the cancel button. No answer from the server reads as can't tell. A session that starts or begins to work while the box is open brings a second box. Cancel, or a box that fails (logged `quit question failed, so nothing ends`), changes nothing. A quit while the box is open, or while the ends run, is ignored.
   - Confirm: the relay goes quiet, every window gets `openaflow:quitting {count}` (the page's `window.openaflow.onQuitting(fn)`, which returns a function that stops the calls), the roster's `endAll()` runs (the host's `flush`, at most 2 s, then each session's end, all at once, about 7 s), then the windows hide and today's stops run. Main logs `openaflow desktop: quit asked about <n> sessions: <answer>`.
   - After the server failed for good, a quit asks nothing: the error box came first, and the sessions end as after a confirm.
-  - `ctx.endSessions()` (for Restart now): no live session → `true`, no box. Else the same box: Cancel → `false`; confirm → the overlay event and `endAll()`, then `true`, and the quit after it asks nothing (no session is live any more). A quit during that box is ignored, so the caller quits its own way.
+  - `ctx.endSessions()` (for Restart now): no live session, or all done → ends them and `true`, no box. Else the same box: Cancel → `false`; confirm → the overlay event and `endAll()`, then `true`, and the quit after it asks nothing. A quit during that box is ignored, so the caller quits its own way.
   - `session-end` (Windows shutdown): no box; the relay goes quiet and `endAll()` starts; nothing waits.
   - The quit goes through (`ctx.onQuitThrough(fn)`, from the quit flow's `onThrough`): once, at a quit with no live session (before the hide), a confirm (before the ends), a quit after the server failed, or `session-end`. Never on Cancel, a failed box, or `endSessions()` alone (Restart now gets it from its own quit). The window flow's `quitting`, the notifier's close, and the updater's `quitting` hear only this, not `before-quit`, so after a Cancel the tray's Open still shows a hidden window, toasts still come, and the updater still asks. A listener that throws is logged (`a quit listener failed`) and the quit goes on.
   - Ending (`session-ender.ts`, `proc-scan.ts`): on Linux the session's stop command, then SIGHUP, SIGTERM, and SIGKILL to its process group, its descendants, and every process whose env holds `OPENAFLOW_RUN=<id>`; never pid 1 or below, main, its parent, the host, the current server, or a reused pid. On Windows a Job Object per session (`windows-jobs.ts`, one hidden `powershell.exe` child of main), then `taskkill /T /F`. Around them, one app job holds each pty host, so every session program, its console host, and all their children are born in it; the helper's exit (main's exit or crash) ends them. The starter's `prepare` gate keeps a new host from getting any request until it is in the app job (5 s at most). The Job Object helper starts only on Windows, at the app's start.
@@ -91,8 +91,10 @@ sequenceDiagram
   Server-->>Main: ready, port
   Human->>Main: Quit in the tray
   Main->>Main: prevent the quit
-  opt a hosted session is live
-    Main->>Human: N sessions are active. Quit ends them.
+  opt a hosted session is not done
+    Main->>Server: quit-ask
+    Human->>Main: (the box names them)
+    Main->>Human: N sessions may not be finished.
     Human-->>Main: Quit and end sessions (Cancel: stop here)
     Main->>Host: flush (at most 2 s)
     Main->>Main: end each session's processes (about 7 s)
@@ -221,3 +223,4 @@ sequenceDiagram
 - 2026-12-26 · task-linux-app-entry fix · fixed: a user's command in the app's own entry stays, also when it is one quoted path.
 - 2026-12-26 · task-linux-app-entry fix · fixed: GNOME shows the app entry for an AppImage whose path has a `%`.
 - 2026-12-26 · task-linux-app-entry fix · fixed: GNOME also shows the app entry when the path has both a `%` and a `=`.
+- 2026-12-28 · real-runs · changed: the quit box names only the sessions that may not be done, with a reason, and asks nothing when all are done (PR #328). · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)

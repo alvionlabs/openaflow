@@ -166,6 +166,11 @@
     text-decoration-color: currentColor;
   }
 
+  /* Tailwind gives a button the arrow. What you can press has the pointer, and what is off keeps the arrow. */
+  :is(button, [role='button'], [role='switch'], [role='tab'], [role='radio'], summary):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+    cursor: pointer;
+  }
+
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
