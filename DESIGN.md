@@ -252,7 +252,8 @@ Plan `shadcn-migration` moved every control to stock shadcn. Plan `shadcn-look` 
   - An item that removes something in a menu: `DropdownMenuItem` with `variant="destructive"` (see **Menus**).
   - The stock `Button` `variant="destructive"` stays in the kit, but nothing uses it.
   - Smaller: the same variant with `size="sm"`. Icon only: `size="icon"` or `size="icon-sm"`, with an `aria-label`.
-- A button is 32 px tall, or 28 px with `size="sm"` or `size="icon-sm"`, at every width.
+- A button is 32 px tall, or 28 px with `size="sm"` or `size="icon-sm"`, at every width. Buttons side by side have the same size.
+- The fill of a `ghost` button reaches the edge of its box (`bg-clip-border`), so it is as tall as an outline button beside it.
 - On a dark background, a bright filled button looks larger than an outline button of the same size (the irradiation illusion). Never resize one to fix it: both keep the same height. The outline button's border is `--line`, one step stronger than `--border`, so its edge is easy to see. The filled button stays the stronger one ([choices](.openaflow/workflows/claude-pod/state/design-drafts/second-button-choices.html), 2026-12-26; not chosen: the raised fill, with or without the border, because it already means selected or open).
 - `Button` is `type="button"` by default. A form's submit needs `type="submit"`.
 - A link that looks like a button stays a link: `<a className={buttonVariants({ … })}>`. When it adds classes that clash with the variant's own, wrap them in `cn()`, so the added class wins. Without `cn()`, both classes stay and the wrong one can win.

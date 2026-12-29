@@ -117,42 +117,42 @@ export function codeParts(text: string): { code: boolean; text: string }[] {
 
 /** One button of the card's button row, in order. Open report, New session, and Start another are links to a hash (`href`), and Open PR to GitHub. */
 export type CardButton =
-  | { kind: 'new-session'; href: string; primary: boolean; small: boolean }
-  | { kind: 'report' | 'start-another' | 'pr'; href: string; primary: boolean; small: boolean }
-  | { kind: 'step'; step: RunStep; primary: boolean; small: boolean }
-  | { kind: 'answer' | 'merge' | 'open-terminal'; primary: boolean; small: boolean }
+  | { kind: 'new-session'; href: string; primary: boolean }
+  | { kind: 'report' | 'start-another' | 'pr'; href: string; primary: boolean }
+  | { kind: 'step'; step: RunStep; primary: boolean }
+  | { kind: 'answer' | 'merge' | 'open-terminal'; primary: boolean }
 
 /** Open terminal first, while Claude asks there. Then Start another, in the desktop app, and Open PR when the PR has a link. */
 function finishedButtons({ repoId, pr, terminal }: Extract<NextItem['action'], { kind: 'finished' }>, terminals: boolean): CardButton[] {
   const asks = terminals && terminal !== undefined
   return [
-    ...(asks ? [{ kind: 'open-terminal', primary: true, small: false } as const] : []),
-    ...(terminals ? [{ kind: 'start-another', href: newSessionHash(repoId), primary: !asks, small: false } as const] : []),
-    ...(pr?.url?.startsWith('https://') ? [{ kind: 'pr', href: pr.url, primary: false, small: false } as const] : []),
+    ...(asks ? [{ kind: 'open-terminal', primary: true } as const] : []),
+    ...(terminals ? [{ kind: 'start-another', href: newSessionHash(repoId), primary: !asks } as const] : []),
+    ...(pr?.url?.startsWith('https://') ? [{ kind: 'pr', href: pr.url, primary: false } as const] : []),
   ]
 }
 
 /**
  * The card's button row, in order (sprint file-viewer §10). The hand-back card (`PLAN_DONE_TITLE`, still an Answer):
- * Open report first, primary and small, then Answer small. Any other card: its own button stays primary (a
- * stopped run's step, then Open terminal), then Open report small. With `mergeSecondary`, Merge is never primary: Open report leads when there is one. A reply for another
+ * Open report first, primary, then Answer. Any other card: its own button stays primary (a
+ * stopped run's step, then Open terminal), then Open report. With `mergeSecondary`, Merge is never primary: Open report leads when there is one. A reply for another
  * terminal has only its panel's Copy buttons, so its row holds Open report alone.
  */
 export function cardButtons(card: NextItem, terminals: boolean): CardButton[] {
   const a = card.action
   const { step, openTerminal, newSession } = cardTerminal(card, terminals)
   if (a.kind === 'finished') return finishedButtons(a, terminals)
-  if (newSession !== undefined) return [{ kind: 'new-session', href: newSession, primary: true, small: false }]
+  if (newSession !== undefined) return [{ kind: 'new-session', href: newSession, primary: true }]
   const own = a.kind === 'answer' || a.kind === 'merge' ? a.kind : openTerminal ? 'open-terminal' : undefined
-  const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: card.mergeSecondary !== true && step === undefined, small: false }]
-  if (step) ownButtons.unshift({ kind: 'step', step, primary: true, small: false })
+  const ownButtons: CardButton[] = own === undefined ? [] : [{ kind: own, primary: card.mergeSecondary !== true && step === undefined }]
+  if (step) ownButtons.unshift({ kind: 'step', step, primary: true })
   if (card.report === undefined) return ownButtons
   if (a.kind === 'answer' && card.title === PLAN_DONE_TITLE) {
     return [
-      { kind: 'report', href: card.report, primary: true, small: true },
-      { kind: 'answer', primary: false, small: true },
+      { kind: 'report', href: card.report, primary: true },
+      { kind: 'answer', primary: false },
     ]
   }
-  if (card.mergeSecondary) return [{ kind: 'report', href: card.report, primary: true, small: true }, ...ownButtons.map((b) => ({ ...b, small: true }))]
-  return [...ownButtons, { kind: 'report', href: card.report, primary: false, small: true }]
+  if (card.mergeSecondary) return [{ kind: 'report', href: card.report, primary: true }, ...ownButtons]
+  return [...ownButtons, { kind: 'report', href: card.report, primary: false }]
 }
