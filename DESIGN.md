@@ -311,7 +311,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 ### Tabs
 
 - The run screen's tabs are the stock `Tabs` with the `line` variant. All tabs can be closed (`value={null}`).
-- A press on a closed tab opens it. A press on the open tab closes it, also with Enter and Space. Arrow keys only move focus. With all tabs closed, the Tab key still reaches the tab bar.
+- A press on a closed tab opens it. The press that opens the Terminal tab also scrolls the page until the terminal, or the stop bar of an ended session, is in the window. The focus stays on the tab. A tab that opens by itself, or after a reload, scrolls nothing. A press on the open tab closes it, also with Enter and Space. Arrow keys only move focus. With all tabs closed, the Tab key still reaches the tab bar.
 - A tab has `role="tab"` and `aria-selected`. Tests find tabs by role and name.
 
 ### Status

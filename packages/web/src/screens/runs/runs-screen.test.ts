@@ -403,6 +403,35 @@ describe('Open terminal opens the session that the card talks about', () => {
     await shows(NEWER)
   })
 
+  // Whether an ended session has its stop bar first in the panel is TerminalTab's: the panel is what scrolls.
+  it.each([
+    ['a live session', twoSessions([], {})],
+    ['a stopped one', withAppSession({ ...chess([onlyQueue()]), hosted: undefined }, PLAN, { state: 'ended', resume: 'ok' })],
+  ])('a press that opens the Terminal tab scrolls to it, and nothing else does: %s', async (name, repo) => {
+    const { dom, props, other } = openRun(repo)
+    const press = () => dom.user.keyboard('{Enter}')
+    act(() => tabNamed(dom, 'Terminal').focus())
+    await press()
+    expect([openTab(dom), scrolled]).toEqual(['Terminal', ['terminal-panel']])
+    expect(dom.container.querySelector('[data-slot="stop-bar"]') !== null).toBe(name === 'a stopped one')
+    // The focus stays on the tab, so the next key never goes to Claude.
+    expect(focused()).toBe(tabNamed(dom, 'Terminal'))
+    // A new Board, another run with the same open tab, the press that closes it, and another tab.
+    dom.rerender(screenOf({ ...props, now: NOW + 1000 }))
+    dom.rerender(screenOf(other))
+    dom.rerender(screenOf(props))
+    act(() => tabNamed(dom, 'Terminal').focus())
+    await press()
+    expect(openTab(dom)).toBeUndefined()
+    await dom.user.click(tabNamed(dom, 'Log'))
+    expect(scrolled).toEqual(['terminal-panel'])
+    dom.unmount()
+    // A reload opens the stored tab.
+    const again = renderDom(screenOf({ ...props, storage: storage('terminal') }))
+    expect(openTab(again)).toBe('Terminal')
+    expect(scrolled).toEqual(['terminal-panel'])
+  })
+
   it('a new session on the same row takes the place of the one that shows', async () => {
     const { press, shows } = openRun(cases[0]![2])
     await press('Open terminal')

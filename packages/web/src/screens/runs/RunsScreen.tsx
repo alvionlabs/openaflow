@@ -185,10 +185,20 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
     setAsks((n) => n + 1)
   }
   const openCard = side.shown?.opened ?? (split === undefined ? undefined : cardOf(flow, split, pressed)?.key)
+  // The press that opens the Terminal tab brings the terminal into view. A tab that is open already, or opens by itself, doesn't.
+  const tabPanel = useRef<HTMLDivElement>(null)
+  const revealTerminal = useRef(false)
   const pressTab = (t: Tab) => {
     if (t === 'terminal') closeSplit()
+    revealTerminal.current = t === 'terminal' && shown !== t
     press(t)
   }
+  useEffect(() => {
+    if (shown !== 'terminal' || !revealTerminal.current) return
+    revealTerminal.current = false
+    // Without the focus, which stays on the tab. The panel starts with the stop bar of an ended session.
+    tabPanel.current?.querySelector('[data-slot="terminal-panel"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [shown])
   // A started session whose page has no flow, such as the page of its repo: the tab has its terminal.
   const noFlow = beside && terminal && !onFlow
   useEffect(() => {
@@ -542,7 +552,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                     ))}
                   </TabsList>
                   {shown && (
-                    <TabsContent value={shown}>
+                    <TabsContent ref={tabPanel} value={shown}>
                       {shown === 'waiting' && <WaitingTab key={runKey} repo={repo} run={selected} items={steps?.rest ?? []} control={control} openTerminal={openTerminal} />}
                       {shown === 'log' && (
                         <LogTab
