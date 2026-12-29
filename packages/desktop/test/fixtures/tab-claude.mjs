@@ -23,11 +23,14 @@ const hook = (payload) => {
   appendFileSync(join(dir, `${run}.jsonl`), `${JSON.stringify({ v: 1, at: Date.now(), payload: { session_id: session, ...payload } })}\n`)
 }
 hook({ hook_event_name: 'SessionStart', source })
+// It asks for focus reports, as Windows' ConPTY does for every program, and leaves them out of the lines that it reads.
+process.stdout.write('\x1b[?1004h')
 process.stdout.write('ready> ')
 
 const QUESTION = { tool_name: 'AskUserQuestion' }
 let isAsking = false
-createInterface({ input: process.stdin }).on('line', (line) => {
+createInterface({ input: process.stdin }).on('line', (raw) => {
+  const line = raw.replaceAll('\x1b[I', '').replaceAll('\x1b[O', '')
   if (isAsking) hook({ hook_event_name: 'PostToolUse', ...QUESTION })
   isAsking = line.startsWith('ask ')
   if (isAsking) {
