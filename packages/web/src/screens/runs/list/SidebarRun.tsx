@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { FastForward } from 'lucide-react'
+import { StatusSign } from '../../../components/StatusSign.tsx'
 import { cn } from '../../../components/ui/cn.ts'
-import { StatusSign } from './StatusSign.tsx'
 import type { SidebarRun as Run } from './sidebar-view.ts'
 
 /** A line break opportunity after each `_`, which browsers don't give; a hyphen already has one. */

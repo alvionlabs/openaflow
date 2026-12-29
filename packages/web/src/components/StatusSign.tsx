@@ -1,10 +1,11 @@
 import { Check, CircleAlert } from 'lucide-react'
-import { cn } from '../../../components/ui/cn.ts'
-import type { Sign } from './sidebar-view.ts'
+import { cn } from './ui/cn.ts'
 
+/** A run's status as a shape: a turning ring, a solid dot, a dot with an exclamation mark, a hollow circle, and a check. */
+export type StatusShape = 'running' | 'needs-you' | 'blocked' | 'idle' | 'finished'
 
 /** Each shape in the middle of a 14 px box, so the signs share one rail. */
-const SHAPES: Record<Exclude<Sign, 'blocked' | 'finished'>, string> = {
+const SHAPES: Record<Exclude<StatusShape, 'blocked' | 'finished'>, string> = {
   // A faint ring with one bright quarter. With reduced motion it stands still, and its shape still says running.
   running: 'size-3 border-2 border-[color-mix(in_srgb,var(--running)_30%,transparent)] border-t-running motion-safe:animate-[spin_1.6s_linear_infinite]',
   'needs-you': 'size-2.5 bg-needs-you',
@@ -12,7 +13,7 @@ const SHAPES: Record<Exclude<Sign, 'blocked' | 'finished'>, string> = {
 }
 
 /** A run's status in the sidebar, by shape and color. It has no words: the caller gives them. */
-export function StatusSign({ sign, className }: { sign: Sign; className?: string }) {
+export function StatusSign({ sign, className }: { sign: StatusShape; className?: string }) {
   return (
     <span className={cn('inline-flex size-3.5 flex-none items-center justify-center', className)} data-slot="status-sign" data-sign={sign} aria-hidden="true">
       {sign === 'blocked' ? (
