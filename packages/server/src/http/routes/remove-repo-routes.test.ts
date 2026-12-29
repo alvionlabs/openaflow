@@ -359,6 +359,19 @@ describe('remove-repo route: leftover port claims', () => {
       await gitRepo(claimPath)
       await writeFile(join(claimPath, '.git', 'packed-refs'), `${'a'.repeat(40)} refs/remotes/origin/old\n`)
     }],
+    ['a plan that has the name of an archived one', 'old', async () => {
+      await gitRepo(claimPath)
+      await writeFile(join(claimPath, 'pod-docs', 'plans', 'old.md'), PLAN.replace('Plan: alpha', 'Plan: old'))
+    }],
+    ['a plan that has the name of an archived one in another workflow', 'old', async () => {
+      await gitRepo(claimPath)
+      for (const [name, folder] of [['a', 'plans/archive'], ['b', 'plans']] as const) {
+        const state = join(claimPath, '.openaflow', 'workflows', name, 'state')
+        await mkdir(join(state, folder), { recursive: true })
+        await writeFile(join(state, 'README.md'), '# pod docs\n\npod docs: 2\n')
+        await writeFile(join(state, folder, 'old.md'), PLAN.replace('Status: active', name === 'a' ? 'Status: archived' : 'Status: active'))
+      }
+    }],
     ['a task with its branch', 'task-x', () => gitRepo(claimPath, 'heads/task-x')],
     ['a repo whose branches can not be read', 'task-x', () => makeRepo(claimPath)],
     ['an agent of the repo that worked 2 hours ago', 'task-x', async () => {
