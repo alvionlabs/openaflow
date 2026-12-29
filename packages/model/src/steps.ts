@@ -58,6 +58,24 @@ export type FlowSlot = { key: string; cards: FlowCard[] }
 export type FlowBack = { from: string; to: string; rest: string; active?: string }
 export type CardFlow = { slots: FlowSlot[]; back?: FlowBack }
 
+/**
+ * What went back between two steps so far. `times`: how many times, the current one too. `is`, of the last time: the fixes
+ * are `needed` and work goes back now, they are `made`, or it is `dropped`: nothing goes back now, and nothing shows that
+ * they were made. `fixes`: how many, when known.
+ */
+export type SentBack = { times: number; is?: 'needed' | 'made' | 'dropped'; fixes?: number | undefined }
+
+const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' })
+const nth = (n: number) => `${n}${{ zero: 'th', one: 'st', two: 'nd', few: 'rd', many: 'th', other: 'th' }[ORDINALS.select(n)]}`
+
+/** The one arrow between two steps, however often work goes back. It counts from the second time on. */
+export function sentBack(from: string, to: string, { times, is, fixes = 0 }: SentBack): FlowBack {
+  if (times === 0) return { from, to, rest: 'fixes, if needed' }
+  const count = fixes === 0 ? 'fixes' : fixes === 1 ? '1 fix' : `${fixes} fixes`
+  const words = `${count} ${is === 'made' ? 'made' : 'needed'}${times > 1 ? ` · ${nth(times)} time` : ''}`
+  return { from, to, rest: words, ...(is === 'needed' ? { active: words } : {}) }
+}
+
 const began = (c: FlowCard) => c.state !== 'wait' && c.state !== 'held' && c.state !== 'skipped'
 const stopsAt = (c: FlowCard) => c.state === 'you' || c.state === 'blocked'
 

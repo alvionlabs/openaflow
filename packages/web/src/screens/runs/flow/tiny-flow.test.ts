@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { within } from '@testing-library/react'
 import { createElement, Fragment } from 'react'
-import { settleCards, type CardFlow, type FlowCard, type StepsState, type WaitingSession } from '@openaflow/model'
+import { sentBack, settleCards, type CardFlow, type FlowCard, type StepsState, type WaitingSession } from '@openaflow/model'
 import { renderDom } from '../../../../test/dom.ts'
 import { ArchivedRunPage } from '../../archive/ArchivedRunPage.tsx'
 import { ProgressStrip } from '../header/ProgressStrip.tsx'
@@ -26,6 +26,15 @@ const translate = ({ agent, pr }: Work): CardFlow =>
           { key: 'pr', cards: [card('PR', pr === 'open' ? 'you' : pr ? 'done' : 'wait', { who: { icon: 'person', name: 'you' }, ...(pr === 'open' ? { waitsOnPr: true } : {}) })] },
         ],
       }
+
+/** A third one: work that another agent checks and sends back. */
+const checked = ({ writes, times, is }: { writes?: true; times: number; is?: 'needed' | 'made' }): CardFlow => ({
+  slots: [
+    { key: 'write', cards: [card('Writer', writes ? 'live' : 'done')] },
+    { key: 'check', cards: [card('Check', is === 'needed' ? 'held' : 'live')] },
+  ],
+  back: sentBack('check', 'write', { times, fixes: 1, ...(is === undefined ? {} : { is }) }),
+})
 
 const Page = ({ work, state, session }: { work: Work; state: StepsState; session?: WaitingSession | undefined }) => {
   const flow = settleCards(translate(work), state, session)
@@ -57,6 +66,20 @@ describe("a flow that is not pod's", () => {
       if (moment[2]) expect(cards[0]!.textContent).toContain('has a question')
     }
     expect(box()).toBe(first)
+  })
+
+  it('counts the work that goes back from the second time on, with one arrow', () => {
+    const Box = ({ flow }: { flow: CardFlow }) => createElement(RunFlow, { flow, canvas: useCanvasHeight(window.localStorage), tone: undefined })
+    const dom = renderDom(createElement(Box, { flow: checked({ times: 0 }) }))
+    const words = () => dom.container.querySelector('[data-slot="flow-slot"]')!.closest('ol')!.parentElement!.nextElementSibling?.textContent
+    const says = (work: Parameters<typeof checked>[0]) => {
+      dom.rerender(createElement(Box, { flow: checked(work) }))
+      return words()
+    }
+    expect(words()).toBe('fixes, if needed')
+    expect(says({ writes: true, times: 1, is: 'needed' })).toBe('1 fix needed')
+    expect(says({ writes: true, times: 3, is: 'needed' })).toBe('1 fix needed · 3rd time')
+    expect(says({ times: 3, is: 'made' })).toBe('1 fix made · 3rd time')
   })
 
   it('ends finished, with the green border, and shows the same on the archived page', async () => {
