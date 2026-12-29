@@ -230,7 +230,10 @@ const toTerminal = (page: Page) => page.locator('[data-slot="term"]').evaluate((
 const split = (page: Page) => page.locator('[data-slot="flow-split"]')
 const cardButton = (page: Page) => page.getByRole('button', { name: /opens its terminal$/ })
 type Sent = { resize: { cols: number; rows: number }[]; input: string[] }
-/** What the page has sent to its sessions since the last call: each size, which draws a session's screen again, and the keys. */
+/**
+ * What the page has sent to its sessions since the last call: each size, which draws a session's screen again, and the keys.
+ * A focus report (`ESC [ I` or `ESC [ O`) is no key: xterm sends one when the program asked for it, as Windows' ConPTY always does.
+ */
 const sent = (page: Page): Promise<Sent> =>
   page.evaluate(() => {
     type Message = { type?: string; cols: number; rows: number; data: string } | null
@@ -241,7 +244,7 @@ const sent = (page: Page): Promise<Sent> =>
       MessagePort.prototype.postMessage = function (this: MessagePort, m: Message) {
         // React's own messages are null.
         if (m?.type === 'resize') all.resize.push({ cols: m.cols, rows: m.rows })
-        if (m?.type === 'input') all.input.push(m.data)
+        if (m?.type === 'input' && m.data !== '\x1b[I' && m.data !== '\x1b[O') all.input.push(m.data)
         post.call(this, m)
       }
     }
