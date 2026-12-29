@@ -13,8 +13,9 @@ const buttonVariants = cva(
           "border-line bg-background hover:bg-hover hover:text-foreground aria-expanded:bg-raised aria-expanded:text-foreground dark:bg-input/30",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-raised aria-expanded:text-secondary-foreground",
+        // The fill reaches the edge of the box, as the outline button's border does. The base stops it 1 px inside.
         ghost:
-          "hover:bg-hover hover:text-foreground aria-expanded:bg-raised aria-expanded:text-foreground",
+          "bg-clip-border hover:bg-hover hover:text-foreground aria-expanded:bg-raised aria-expanded:text-foreground",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30",
         // Our own: the solid red for a removal. Its hover is one step darker, so white text keeps its contrast.

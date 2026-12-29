@@ -92,7 +92,7 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
     <InlinePanelActions className="mt-6 @max-sm/main:mt-4">
       {buttons.map((b) => {
         const mark = b.primary ? { [PRIMARY_MARK]: '' } : {}
-        const look = { variant: b.primary ? ('default' as const) : ('outline' as const), size: b.small ? ('sm' as const) : ('default' as const) }
+        const look = { variant: b.primary ? ('default' as const) : ('outline' as const) }
         if (b.kind === 'new-session' || b.kind === 'start-another') {
           return (
             <a key={b.kind} className={cn(buttonVariants(look), 'no-underline')} href={b.href}>
@@ -130,7 +130,7 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
               >
                 Answer
               </Button>
-              {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size={b.small ? 'sm' : 'md'} />}
+              {triage && <TriageButton target={triage} state={resolve} flow={resolveFlow} busy={saving} size="md" />}
             </Fragment>
           )
         }
