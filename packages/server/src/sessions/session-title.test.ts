@@ -40,6 +40,16 @@ test('reads the title', async () => {
   rmSync(file)
   expect(await reader.read(file)).toBe('Größe prüfen')
 
+  // After a moment, only a title that is not the one from before it. The limit starts there too.
+  const at = (ms: number) => line({ type: 'user', timestamp: new Date(ms).toISOString() })
+  writeFileSync(file, [title('Old'), at(1_000), title('Older'), 'x'.repeat(200) + '\n', at(90_000), title('Older')].join(''))
+  const later = createTitleReader({ maxBytes: 200 })
+  expect(await later.read(file, 90_000)).toBeUndefined()
+  appendFileSync(file, title('New'))
+  expect(await later.read(file, 90_000)).toBe('New')
+  expect(await later.read(file)).toBe('Old')
+  rmSync(file)
+
   // It stops at its limit: a title past it is never found.
   writeFileSync(file, 'x'.repeat(50) + '\n' + title('Too late'))
   const short = createTitleReader({ maxBytes: 60 })

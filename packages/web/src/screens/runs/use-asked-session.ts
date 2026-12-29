@@ -35,8 +35,10 @@ export type AskedSession = {
  *
  * Beside the flow, the session stays until it is gone: another one that starts, asks, or ends never takes its place. A
  * resumed session goes on with it. When it is gone, the terminal beside the flow closes.
+ *
+ * `follow`: on a repo's own page, the session that showed and that a run has by now. The page keeps it.
  */
-export function useAskedSession(runKey: string, selected: RunSummary | undefined, pick: (asked: string | undefined) => HostedSession | undefined): AskedSession {
+export function useAskedSession(runKey: string, selected: RunSummary | undefined, pick: (asked: string | undefined) => HostedSession | undefined, follow?: (shown: HostedSession) => HostedSession | undefined): AskedSession {
   const runId = selected?.id
   const [ask, setAsk] = useState<{ runKey: string; marker: string } | undefined>()
   // `run`: the hash of the run that a start goes to, before the page shows it. `runKey`: once it does.
@@ -64,6 +66,10 @@ export function useAskedSession(runKey: string, selected: RunSummary | undefined
   if (isFolded && before !== undefined && ask?.runKey !== runKey) setAsk({ runKey, marker: before.marker })
   const asked = ask?.runKey === runKey ? ask.marker : undefined
   const session = pick(asked)
+  if (at.runKey === runKey && before !== undefined && (asked === undefined || session?.marker !== asked)) {
+    const kept = follow?.(before)
+    if (kept) setAsk({ runKey, marker: kept.marker })
+  }
   let beside = isHere && session !== undefined
   if (beside && session && session.marker !== asked) {
     const goesOn = asked === undefined || (before !== undefined && session.sessions.includes(before.liveSession))

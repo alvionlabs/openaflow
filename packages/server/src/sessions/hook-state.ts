@@ -13,7 +13,7 @@ export type HookEvent = {
   kind?: string
   /** The `tool_name` of a tool event. */
   tool?: string
-  /** SHA-256 hex of the prompt. The prompt text itself never leaves this reader. */
+  /** SHA-256 hex of the prompt. Its text leaves this file only through `promptText`. */
   promptHash?: string
   /** Claude Code wrote the prompt itself (`BY_CLAUDE`). */
   byClaude?: true
@@ -326,6 +326,20 @@ function readContinued(lines: readonly Line[]): number | undefined {
     if (e.event === 'Stop' && !e.cut) at = Math.max(since, at ?? since)
   }
   return at
+}
+
+/** The text of the prompt whose line came at `at`: it names a run, as the text of a Start does. `undefined`: no such line, or it was cut. */
+export function promptText(text: string, at: number): string | undefined {
+  for (const line of text.split('\n')) {
+    if (!line.includes('"UserPromptSubmit"') || !line.includes(String(at))) continue
+    try {
+      const row = JSON.parse(line) as { at?: unknown; payload?: { hook_event_name?: unknown; prompt?: unknown } } | null
+      if (row?.at === at && row.payload?.hook_event_name === 'UserPromptSubmit') return str(row.payload.prompt)
+    } catch {
+      // A line that was cut short.
+    }
+  }
+  return undefined
 }
 
 /** The prompts that you or the app sent. Only these say what became of the text in the input box. */

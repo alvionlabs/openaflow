@@ -13,7 +13,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo row | The fold chevron, the repo's name, its count of notes, the ⋯, and the + | `RepoGroup` |
 | Repo menu | The ⋯ menu on a repo row | `RepoMenu` |
 | Run page | The page of one run. Its flow is there from the first moment, with the Start card. Its Auto-continue switch comes with its plan | hash `#/<repoId>/<plan>`, or `#/<repoId>/run/<id>` while the run has no plan |
-| Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run | hash `#/<repoId>` |
+| Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run, or that got one while its terminal showed here | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
 | Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
@@ -178,6 +178,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
   3. **What the buttons do:** Resume goes on with the same conversation. Archive moves the run out of the sidebar, and deletes nothing. When Resume can't start, the reason takes the place of its line.
 - The buttons are in one row under the text: **Resume** as the main button, then **Archive** as `variant="outline"`. While one of them runs, both are off.
 - On the page of a repo, a session that is in no run says so. It has no Archive.
+- **A session that gets a run while the repo page shows it** stays there until the user leaves the page: the same terminal, the same focus, and nothing over it moves. The new run is in the sidebar. The stop bar then names that run, with **Resume** only: **Archive** is on the run's page.
 - **Session list:** an archived run can leave its session open, and it then shows on the repo page. With more than one, a `Select` over the terminal lists each open session, newest first: the name of its run, and in muted text when it started. With one, there is no list. A pick leaves the focus on the list, so the next key never goes to Claude.
 
 ## Tailwind

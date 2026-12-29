@@ -1169,6 +1169,27 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await toTerminal(page)
       await until('the open session on the page of its repo', async () => (await screen(page)).includes('half typed'), h)
       expect((await row()).hosted?.map((s) => [s.marker, s.state])).toEqual([[marker, 'live']])
+
+      // The user sends it, so the session gets a run of its own. The page and its terminal stay, and nothing scrolls.
+      await page.locator('[data-slot="term"] textarea').focus()
+      const where = () => page.evaluate(() => [location.hash, scrollY, document.querySelector('[data-slot="term"]')!.getBoundingClientRect().top])
+      const before = await where()
+      await page.locator('[data-slot="term"]').evaluate((el) => void el.setAttribute('data-same', ''))
+      await page.keyboard.press('Enter')
+      hook('UserPromptSubmit', { prompt: 'half typed' })
+      await until('the new run', async () => (await row()).saved?.length === 1, h)
+      expect((await row()).saved).toEqual([expect.objectContaining({ kind: 'talk', name: 'half typed', sessions: [marker] })])
+      const link = page.locator('#side').getByRole('link', { name: /half typed/ })
+      await link.waitFor()
+      expect([await where(), await page.locator('[data-same]').count(), await inTerminal(page)]).toEqual([before, 1, true])
+      // Its session closes: the run keeps its page, with the stop bar.
+      writeFileSync(join(h.dir, 'claude', 'projects', projectDirName((await row()).path), `${liveSession}.jsonl`), '{"type":"user"}\n')
+      await page.keyboard.type('bye')
+      await page.keyboard.press('Enter')
+      await until('the stop bar', () => page.locator('[data-slot="stop-bar"]').isVisible(), h)
+      await link.click()
+      await until('the stop bar on the page of the run', async () => (await page.locator('main h1').innerText()) === 'half typed' && (await page.locator('[data-slot="stop-bar"]').isVisible()), h)
+      expect(await page.locator('[data-slot="stop-bar"]').getByRole('button').allInnerTexts()).toEqual(['Resume', 'Archive'])
     },
     2 * RUN_MS,
   )
