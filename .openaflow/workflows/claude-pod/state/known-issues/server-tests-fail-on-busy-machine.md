@@ -20,6 +20,7 @@ The test is now four tests on a sample repo of three docs, with every comparison
 - `packages/server/test/repo-id-clash.test.ts`
 - `packages/server/src/http/routes/resolve-routes.test.ts`
 - `packages/server/src/board/watcher.test.ts`
+- `packages/web/src/screens/runs/runs-screen.test.ts` (`Open terminal … › send`, a wait of 1 s, 2026-12-29)
 - `packages/server/src/sessions/claude-runner.test.ts` (see also [claude-runner-test-failed-once](claude-runner-test-failed-once.md))
 
 **What to do:** run the failed file alone, for example `pnpm vitest run packages/server/test/owned-pids.test.ts`. If it passes, also run `pnpm build`, because `pnpm verify` stops at a failed test, before its build step. Then report the test's name and its error, and go on. Don't run the whole suite again: that adds load to the machine and proves nothing about the test. If it fails alone, the failure is real: look into it.
