@@ -5,13 +5,18 @@ import { Status } from '../../../components/Status.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
-import type { FlowTone } from './canvas/canvas-view.ts'
-import { toneBorderClass } from './canvas/FlowCanvas.tsx'
-import { cardSummary, slotsOf, type Press } from './card-view.ts'
+import { cardSummary, slotsOf, type FlowTone, type Press } from './card-view.ts'
 import { CardDiagram, Sign } from './CardDiagram.tsx'
 import { FlowSplit } from './FlowSplit.tsx'
 
-/** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that box. */
+/** The border of each tone: 45% of the status color, mixed into the plain border. It never pulses. */
+const toneBorderClass: Record<FlowTone, string> = {
+  blocked: 'border-[color-mix(in_srgb,var(--blocked)_45%,var(--border))]',
+  'needs-you': 'border-[color-mix(in_srgb,var(--needs-you)_45%,var(--border))]',
+  finished: 'border-[color-mix(in_srgb,var(--ready)_45%,var(--border))]',
+}
+
+/** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that summary while the flow is folded, since no card shows then. */
 type Props = { flow: CardFlow; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined; split?: Split | undefined }
 
 /** The side panel, beside the flow. It takes any content. None: no card is a button. */
@@ -160,7 +165,6 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
             <CardDiagram
               flow={flow}
               canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }}
-              tone={tone}
               // A narrow column has the word in its flow summary line.
               corner={wide ? word : undefined}
               slide={slide}

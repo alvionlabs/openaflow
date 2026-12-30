@@ -1246,3 +1246,14 @@ What is not proof, checked on real runs:
 - Green checks on a wave PR: this repo's wave PRs run no CI. "Pass" also counts skipped jobs, and it doesn't say which checks ran.
 Options not chosen: to read the words from test output or a PR's text (a guess, and different in each project).
 Consequences: pod must record the result of the wave's tests before the words can show.
+
+## 2026-12-29 — Only cards have a colored border in the run flow (human)
+Context: when a run needed the user, orange showed on the flow box, on the card, and in the corner. The human found that too many colored borders. The drawing is [flow-border-choices.html](design-drafts/flow-border-choices.html), option b.
+Decision: the flow box always has the plain border, also for a finished or an archived run. A card that works has a softer blue border, one that needs you orange, and a blocked one red. The folded flow's line keeps its color, because no card shows there.
+Options not chosen: a glow around the box (too much color, and unclear in the light theme); no blue at all (the human wants the working card to stand out); the full blue (as strong as the orange).
+Consequences: this replaces the colored border of the flow box in the decision of 2026-12-27.
+
+## 2026-12-29 — The run flow is the page: no Next step card, no chat screen of our own (human)
+Context: the Next step card was wrong too often, such as "Nothing to do" while a merge waited. The drawing is [flow-only-page.html](design-drafts/flow-only-page.html). Not built yet: issue #292.
+Decision: a click on a card opens its terminal, and the user answers there. A card with no terminal has its own button, such as **Merge**. After the merge, the Merge card shows the cleanup. The Next step card goes away once each of its actions has its new place, and the states come first.
+Options not chosen: to repair the Next step card (it repeats what the flow says); our own chat screen for now (it must rebuild questions, images, and commands, and it is not clear if it may use the user's subscription); a separate card for the cleanup.

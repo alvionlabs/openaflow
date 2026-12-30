@@ -45,13 +45,13 @@ const Page = ({ work, state, session }: { work: Work; state: StepsState; session
 describe("a flow that is not pod's", () => {
   it('goes from Start through a question to a merged PR, on the flow box and the strip', () => {
     const question: WaitingSession = { marker: 'm', is: 'asking', says: 'has a question' }
-    const moments: [Work, StepsState, WaitingSession | undefined, string[], string | undefined, string | undefined][] = [
-      [{}, 'running', undefined, ['live'], undefined, undefined],
-      [{ agent: 'works' }, 'needs-you', question, ['you', 'wait'], '0 of 2 steps done', 'needs-you'],
-      [{ agent: 'works' }, 'running', undefined, ['live', 'wait'], '0 of 2 steps done', undefined],
-      [{ agent: 'ended' }, 'running', undefined, ['done', 'live'], '1 of 2 steps done', undefined],
-      [{ agent: 'ended', pr: 'open' }, 'needs-you', undefined, ['done', 'you'], '1 of 2 steps done', 'needs-you'],
-      [{ agent: 'ended', pr: 'merged' }, 'idle', undefined, ['done', 'done'], '2 of 2 steps done', undefined],
+    const moments: [Work, StepsState, WaitingSession | undefined, string[], string | undefined][] = [
+      [{}, 'running', undefined, ['live'], undefined],
+      [{ agent: 'works' }, 'needs-you', question, ['you', 'wait'], '0 of 2 steps done'],
+      [{ agent: 'works' }, 'running', undefined, ['live', 'wait'], '0 of 2 steps done'],
+      [{ agent: 'ended' }, 'running', undefined, ['done', 'live'], '1 of 2 steps done'],
+      [{ agent: 'ended', pr: 'open' }, 'needs-you', undefined, ['done', 'you'], '1 of 2 steps done'],
+      [{ agent: 'ended', pr: 'merged' }, 'idle', undefined, ['done', 'done'], '2 of 2 steps done'],
     ]
     const page = ([work, state, session]: (typeof moments)[number]) => createElement(Page, { work, state, session })
     const dom = renderDom(page(moments[0]!))
@@ -62,7 +62,6 @@ describe("a flow that is not pod's", () => {
       const cards = [...dom.container.querySelectorAll<HTMLElement>('[data-slot="flow-card"]')]
       expect(cards.map((c) => c.dataset['state'])).toEqual(moment[3])
       expect(dom.queryByRole('img')?.getAttribute('aria-label')).toBe(moment[4])
-      expect(box().dataset['tone']).toBe(moment[5])
       if (moment[2]) expect(cards[0]!.textContent).toContain('has a question')
     }
     expect(box()).toBe(first)
@@ -103,7 +102,6 @@ describe("a flow that is not pod's", () => {
     const dom = renderDom(createElement(Archived))
     await dom.waitFor(() => expect(dom.container.querySelector('[data-slot="flow-canvas"]')).not.toBeNull())
     delete (window as { openaflow?: unknown }).openaflow
-    expect(dom.container.querySelector('[data-slot="flow-canvas"]')!.getAttribute('data-tone')).toBe('finished')
     expect([...dom.container.querySelectorAll<HTMLElement>('[data-slot="flow-card"]')].map((c) => c.dataset['state'])).toEqual(['done', 'done'])
     expect(within(dom.getByRole('region', { name: 'Run flow' })).getByText('finished')).toBeTruthy()
   })
