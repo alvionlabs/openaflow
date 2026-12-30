@@ -11,7 +11,7 @@ const skill = (id: Exclude<SkillId, 'plain'>, label: string, line: string): Skil
 
 /** The fixed list. `plain` is a session with no skill: it has no button, and its label is the name of a talk. */
 export const SKILLS: readonly Skill[] = [
-  skill('init', 'Map', 'Write the docs that the other skills need.'),
+  skill('init', 'Map', 'Write the docs that skills need.'),
   skill('plan', 'Plan', 'Interview, then write a plan.'),
   skill('task', 'Task', 'One change, one PR.'),
   skill('ship', 'Ship', 'Research, plan, and build.'),
@@ -36,8 +36,9 @@ export function startedWork(skill: SkillId, text: string): { skill: SkillId; tex
 /**
  * The most characters a new session's text can have. The text is one argument on `claude`'s command line, and Windows
  * sets the limit: 32,767 UTF-16 units for the whole line. A character takes at most two of them (an emoji, or a quote with
- * its backslash), so this leaves about 12,000 for the paths and flags. On Linux one argument can have 128 KiB, and this is
- * at most 40 KB. The action routes' 64 KB body limit holds it too, also when each character is a 6-byte escape.
+ * its backslash), so this leaves about 12,000 for the paths and flags. cmd.exe takes only 8,191, but the text never goes
+ * through it: there the user types it in the terminal (`typeYourself`). On Linux one argument can have 128 KiB, and this is
+ * at most 40 KB. The 64 KB limits of a request and of a hook line hold it too.
  */
 export const START_TEXT_MAX = 10_000
 

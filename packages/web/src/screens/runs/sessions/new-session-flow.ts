@@ -232,7 +232,8 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
       if (isBusy(state)) return
       const mine = ++seq
       set({ kind: 'starting', input })
-      void post<NewSessionResult>('new-session', { repoId: input.repoId, skill: input.skill, text: input.text }).then((reply) => {
+      // The server drops the spaces at the ends too. They don't count, so a long row of them must not fill the request.
+      void post<NewSessionResult>('new-session', { repoId: input.repoId, skill: input.skill, text: input.text.trim() }).then((reply) => {
         if (reply.ok) deps.started?.(input)
         if (mine === seq && state.kind === 'starting') answered(input, reply)
       })
@@ -311,7 +312,7 @@ export const pickedSkill = (repo: BoardRepo | undefined, pick: SkillId | undefin
 /** By how much `text` is too long to start, for the line beside Start; undefined when it fits. */
 export function tooLong(text: string): string | undefined {
   const over = startTextLength(text) - START_TEXT_MAX
-  return over > 0 ? `${count(over)} ${over === 1 ? 'character' : 'characters'} over the ${count(START_TEXT_MAX)} limit` : undefined
+  return over > 0 ? `${count(over)} ${over === 1 ? 'character' : 'characters'} too long` : undefined
 }
 
 /** Why no session can start in `repo` (it can't be read, or its docs are newer than the app), and undefined when one can. */

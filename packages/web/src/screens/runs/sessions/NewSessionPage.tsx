@@ -184,7 +184,7 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
         onKeyDown={onKeyDown}
       />
       {idle?.fieldError && <FieldError id={errorId}>{idle.fieldError}</FieldError>}
-      {/* The skill's line shares the label's row, so nothing moves when it comes or goes. */}
+      {/* The skill's line shares the label's row, so nothing moves when it comes or goes. The longest one fits at 320 px. */}
       <p className="text-[0.8125rem] text-muted-foreground">
         <span id={skillsId}>Use a skill</span>
         {skill && <span aria-hidden="true"> · </span>}
@@ -219,12 +219,15 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
         {idle?.note ?? ''}
       </p>
       <InlinePanelActions className="justify-end">
-        {/* Beside Start, so that nothing above it moves. The field points at it. It is no alert: its count changes with each key. */}
-        {problem && (
-          <FieldError id={problemId} role={undefined}>
-            {problem}
-          </FieldError>
-        )}
+        {/* Beside Start, or over it in a narrow column, where its line is always kept: nothing moves when it comes or goes.
+            The field points at it. It is no alert: its count changes with each key. */}
+        <div className="min-h-5">
+          {problem && (
+            <FieldError id={problemId} role={undefined}>
+              {problem}
+            </FieldError>
+          )}
+        </div>
         <span className="sr-only" role="status">
           {problem ? 'The text is too long' : ''}
         </span>

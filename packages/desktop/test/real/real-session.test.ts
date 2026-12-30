@@ -347,6 +347,8 @@ async function startOnPage(h: Harness, w: World, skill: string | undefined, text
   const repoId = (await repoOf(h, w))!.id
   await h.page.evaluate((hash) => (location.hash = hash), `#new/${repoId}`)
   const form = h.page.locator('main form')
+  // The text of the last start is gone.
+  expect(await form.getByRole('textbox').inputValue()).toBe('')
   if (skill !== undefined) await form.getByRole('button', { name: skill }).click()
   await form.getByRole('textbox').fill(text)
   await form.getByRole('button', { name: 'Start' }).click()

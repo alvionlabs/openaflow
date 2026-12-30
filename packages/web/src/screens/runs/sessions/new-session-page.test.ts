@@ -177,8 +177,9 @@ describe('the New session page', () => {
     await dom.user.keyboard('{Enter}')
     expect(sent).toEqual([])
     field(dom).setSelectionRange(field(dom).value.length - 1234, field(dom).value.length)
+    // The spaces at the ends don't count, so they don't go out: with them, the request could be too large.
     await dom.user.keyboard('{Backspace}{Enter}')
-    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'plain', text: ` ${fits.replace('\n', ' ')}` }])
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'plain', text: fits.replace('\n', ' ') }])
   })
 
   it('keeps the text through a new Board, another repo and kind, a failed start, another page, and a reload', async () => {
