@@ -119,7 +119,7 @@ describe('archive by hand', () => {
     expect([title(dom), window.location.hash]).toEqual(['notes', '#/notes'])
   })
 
-  it.each([['works', /Claude still works/], ['asks', /Claude asks/], ['text', /text that you didn't send/], ['unknown', /can't tell/]])('asks first when the session is at work: %s', async (why, words) => {
+  it.each([['works', /Claude still works/], ['command', /background command/], ['asks', /Claude asks/], ['text', /text that you didn't send/], ['unknown', /can't tell/]])('asks first when the session is at work: %s', async (why, words) => {
     const dom = await open('a')
     await fromBar(dom)
     await posts[0]!.answer(409, atWork(why))

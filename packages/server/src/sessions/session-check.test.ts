@@ -8,6 +8,7 @@ let w: SendWorld
 afterEach(() => w?.remove())
 
 const S2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const SHELL = { id: 'b1', type: 'shell', status: 'running', description: 'serve the page', command: 'serve' }
 const refuse = (err: Error) => () => {
   throw err
 }
@@ -53,7 +54,18 @@ describe('can the session end', () => {
 
     ['a turn that runs', 'works', (w) => w.hookLine(NOW, 'UserPromptSubmit', { prompt: 'x' })],
     ['a turn that runs, with half-typed text', 'works', (w) => (w.hookLine(NOW - 10_000, 'UserPromptSubmit', { prompt: 'x' }), w.host.press([NOW, 'text']))],
-    ['a shell in the background', 'works', (w) => w.hookLine(NOW - 1.5 * MIN, 'Stop', { ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] })],
+    ['an agent in the background', 'works', (w) => w.hookLine(NOW - 1.5 * MIN, 'Stop', { ...NOTHING_LEFT, background_tasks: [{ id: 'x', type: 'subagent' }] })],
+    // The end of the session would end the command too.
+    ['a background command', 'command', (w) => w.hookLine(NOW - 1.5 * MIN, 'Stop', { ...NOTHING_LEFT, background_tasks: [SHELL] })],
+    ['a background command, with half-typed text', 'command', (w) => (w.hookLine(NOW - 1.5 * MIN, 'Stop', { ...NOTHING_LEFT, background_tasks: [SHELL] }), w.host.press([NOW, 'text']))],
+    ['Esc after a background command started', 'unknown', (w) => {
+      w.hookLine(NOW - 1.9 * MIN, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'serve', run_in_background: true } })
+      w.hookLine(NOW - 1.5 * MIN, 'Interrupt')
+    }],
+    ['a background command from before a /clear', 'command', (w) => {
+      w.hookLine(NOW - 1.9 * MIN, 'Stop', { ...NOTHING_LEFT, background_tasks: [SHELL] })
+      w.hookLine(NOW - 1.8 * MIN, 'SessionStart', { source: 'clear', session_id: S2 })
+    }],
     ['a wake-up', 'works', (w) => w.hookLine(NOW - 1.5 * MIN, 'Stop', { ...NOTHING_LEFT, session_crons: [{ id: 'x' }] })],
     ['a stop with no lists, inside the quiet minute', 'works', (w) => (w.hookLine(NOW - 5_000, 'Stop'), w.transcript(NOW - 5_000))],
     ['a stop a moment ago that lists nothing', free(), (w) => (w.hookLine(NOW - 5_000, 'Stop', NOTHING_LEFT), w.transcript(NOW - 5_000))],

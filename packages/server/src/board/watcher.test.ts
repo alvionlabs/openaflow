@@ -705,6 +705,24 @@ describe('board watcher', () => {
     await until(() => refreshes >= 3)
   })
 
+  test.concurrent('each gh refresh waits a whole tick after the one before, also after the first', async ({ world: { service, openWatcher } }) => {
+    // A PR is asked about again once its answer is a tick old. A refresh a moment too early would skip it, and a merge would show a tick late.
+    const real = service()
+    const [starts, ends]: [number[], number[]] = [[], []]
+    const slow: BoardService = {
+      build: real.build,
+      refreshGh: async () => {
+        starts.push(performance.now())
+        await new Promise((r) => setTimeout(r, 150))
+        ends.push(performance.now())
+        return false
+      },
+    }
+    await openWatcher({ service: slow, tickMs: 300 }).start()
+    await until(() => starts.length >= 2)
+    expect(starts[1]! - ends[0]!).toBeGreaterThan(290)
+  })
+
   test.concurrent('watches .openaflow', async ({ world: { configFile, portsDir, claudeDir, copyFixture, register, service } }) => {
     // Resolved, so the expected paths match the ones the watcher builds (temp-paths-resolve-differently.md).
     const repo = await realpath(copyFixture('chess-web'))

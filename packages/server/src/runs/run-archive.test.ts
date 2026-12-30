@@ -104,6 +104,7 @@ describe('the end of a session', () => {
 
   test.each([
     ['works', (): void => w.hookLine(NOW - 1000, 'UserPromptSubmit', { prompt: 'x' })],
+    ['command', (): void => w.hookLine(NOW - 1000, 'Stop', { ...NOTHING_LEFT, background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] })],
     ['asks', (): void => w.hookLine(NOW - 1000, 'PermissionRequest', { tool_name: 'Bash' })],
     ['text', (): void => w.host.press([NOW - 1000, 'text'])],
     ['unknown', (): void => void (w.host.on.keys = () => Promise.reject(new Error('no answer')))],

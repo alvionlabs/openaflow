@@ -10,7 +10,7 @@ import { noToken, staleToken } from '../../../reload-flag.ts'
 export type ArchiveReply = ActionReply<ArchiveRunResult> & { why?: SessionWhy }
 export type ArchiveBody = { repoId: string; id: string; by: 'leave' | 'user'; end?: true }
 
-const WHYS: readonly unknown[] = ['works', 'asks', 'text', 'unknown'] satisfies SessionWhy[]
+const WHYS: readonly unknown[] = ['works', 'command', 'asks', 'text', 'unknown'] satisfies SessionWhy[]
 
 /** Like `postAction`, and it keeps the refusal's `why`. */
 export async function postArchive(body: ArchiveBody): Promise<ArchiveReply> {

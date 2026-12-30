@@ -57,7 +57,7 @@ export type RunArchive = {
 
 const isOpen = (r: StoredSession) => r.state === 'starting' || r.state === 'live'
 /** The reason to tell the user, when several sessions have one. */
-const WHYS: readonly SessionWhy[] = ['works', 'asks', 'text', 'unknown']
+const WHYS: readonly SessionWhy[] = ['works', 'command', 'asks', 'text', 'unknown']
 
 export function createRunArchive(d: RunArchiveDeps): RunArchive {
   const tries = new Set<Promise<void>>()

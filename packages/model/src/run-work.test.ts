@@ -145,8 +145,8 @@ describe('finished', () => {
   })
 
   test('what was read before the server named the runs changes nothing', () => {
-    // The engineer never wrote that it ended, and the session says that it stopped.
-    const r = task({ refs: [], claims: [], agents: [agent('e', 'engineer', TASK, 9, 5, { ended: false })], hosted: [app({ turn: ENDED })], prs: [pr(36, 'merged', TASK, { mergedAt: NOW - 3 * MIN })] })
+    // The engineer never wrote that it ended, and the session says that it stopped. The review came after it.
+    const r = task({ refs: [], claims: [], agents: [agent('e', 'engineer', TASK, 9, 5, { ended: false }), agent('r', 'reviewer', TASK, 4, 3)], hosted: [app({ turn: ENDED })], prs: [pr(36, 'merged', TASK, { mergedAt: NOW - 3 * MIN })] })
     expect(runTurn(r, TASK, NOW)).toBeUndefined()
     r.refs = [TASK]
     expect(podWork.isFinished(r, TASK, NOW)).toBe(true)

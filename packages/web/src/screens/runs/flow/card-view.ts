@@ -27,17 +27,19 @@ export const WORDS: Record<CardState, string> = {
 
 /** The color of the folded flow's line, from the run's state. */
 export type FlowTone = 'blocked' | 'needs-you' | 'finished'
+type ShownState = RunState | 'merged' | 'finished'
 /** None while the run runs or is idle. A run that the app can't show asks something of you, as its sign does. */
-const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
+const TONES: Record<ShownState, FlowTone | undefined> = {
   blocked: 'blocked',
   error: 'blocked',
   'needs-you': 'needs-you',
   unsupported: 'needs-you',
+  merged: 'finished',
   finished: 'finished',
   running: undefined,
   idle: undefined,
 }
-export const flowTone = (state: RunState | 'finished' | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
+export const flowTone = (state: ShownState | undefined): FlowTone | undefined => (state === undefined ? undefined : TONES[state])
 
 // The ids of what isn't a card on the canvas.
 export const stackId = (slot: string): string => `stack ${slot}`

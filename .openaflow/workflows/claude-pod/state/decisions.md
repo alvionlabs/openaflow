@@ -1268,3 +1268,38 @@ Decision:
 - **Why 10,000:** the text is one argument of `claude`. Windows takes 32,767 units for the whole command line, and a character takes two at most, so about 12,000 stay for paths and flags. Linux takes 128 KiB for one argument, and the text has 40 KB at most. `cmd.exe` takes only 8,191, but the text never goes through it: the user then types it in the terminal.
 Options not chosen: 2,000 as before (too short for a pasted report); more than 10,000 (little room is left on Windows); a file or typed keys for a longer text (a second way to start, and it can fail in new ways); to refuse a skill when the text starts with a slash (it stops a text such as "/login returns 500").
 Consequences: this replaces **Just talk** and the picked kind in the decision of 2026-12-26.
+
+## 2026-12-30 — A run's state says only what is known: background commands (human, with agent defaults)
+Context: issue [#292](https://github.com/alvionlabs/openaflow/issues/292), "The states must be true first". Claude's turn had ended, and only the server of a test page was open. The run stayed "running", and the card said "Nothing to do".
+What Claude Code 2.1.358 sends, recorded: a `Stop` lists a command as `type: "shell"`, an agent as `type: "subagent"` with the id of its transcript, and a wake-up in `session_crons` with `schedule` and `next_fire_at`. Not recorded: a wake-up from another tool than `CronCreate`, any other type, and what a new conversation lists after a `/clear`.
+Decision:
+- **Only a `shell` is no work (human).** An agent, a wake-up, or a type that the app doesn't know is work.
+- **The turn has ended (human).** The run offers what you can do now, and the card says "Still running: 1 background command". The line goes away with a new turn, a newer list, or the end of the session. After an Esc, an error, or a cut line nothing lists the commands, so the card names none.
+- **Your press goes out.** Auto-continue sends nothing while a command may run, also after a quiet minute, an Esc, an error, or a `/clear` (human). Only a newer list of the same conversation, or Claude Code's note about that command, ends the wait.
+- **The app never ends a command without asking (agent default).** **Archive** and quit say that a background command still runs, and a run that leaves by itself keeps its session.
+- **Autopilot with a command left (agent default)** doesn't say that it stopped at its limit: it may wait for that command.
+- **A `continue` whose turn left a command (agent default)** doesn't prove the cleanup: the command can be the cleanup, and a finished run stays finished.
+Options not chosen: to read from the command if it is a server or a test (a guess); to hold a press too (a server would block the user for hours); to show the command's text (the Board holds no text of a session).
+Consequences: a long test that Claude waits for also reads "needs you". The app can't tell the two apart. Auto-continue can wait for good on a command that ended without a word after a `/clear`.
+
+## 2026-12-30 — A merged PR always reads merged (human, with agent defaults)
+Context: the same issue. gh had the merge, but a run that still read "running" wrote "Claude finishes up" over its Merge card, and no view named the merge.
+Decision:
+- **One field, `RunSummary.merged`,** says it for the sidebar, the status word of the flow, and the Next step card.
+- **At rest the run reads "merged",** with the green check. While Claude works on, it reads running, the card's title is "PR #7 merged", and the sidebar's word adds "PR merged".
+- **The Merge card keeps what the user did (agent default):** it can have the turning ring, but its words stay.
+- **A wave's merged PR (agent default)** stays in the flow, done, until pod writes it down. Each PR of a wave has its own card, so one that is still open shows beside it.
+- **A reply card wears the state of its run (agent default).** Before, it said "Needs you" beside an idle run.
+- **gh is asked each 30 s, also in the first minute.** Before, the second question came after 60 s. While gh has not answered about a run's PR, and its engineers are done, the Merge card says "PR not checked yet". The banner about gh stays as it is.
+Options not chosen: to show a merged run as "needs you" until the cleanup (it hides the merge behind orange); as "finished" (pod didn't clean up yet).
+Consequences: the cleanup on the Merge card comes with part 2 of the issue.
+
+## 2026-12-30 — What a session says of its agents counts before their transcripts (human, with agent defaults)
+Context: issue [#289](https://github.com/alvionlabs/openaflow/issues/289). One session had an engineer in each of two runs. "stop" ended both, and one row kept the turning ring.
+The cause, from the real files: a stopped agent gets no `SubagentStop`, and its transcript ends with an interrupt and no end. Its note says `killed`, and the next `Stop` lists nothing. The session counts for one run only, so that run read "stopped". The other run had no session, read the transcript alone, and stayed "running" for up to 30 minutes, or an hour in a plan.
+Decision:
+- **`AgentRun.work`** is the one place that says it. `over`: the note, a newer list that leaves the agent out, a turn that ended with no agent left, or the end of its program. `on`: the newest list names it, however long it is quiet. After a `/clear`, a list of the new conversation that leaves the agent out ends `on`, and proves no `over`. With neither, the age of its last write decides, as before.
+- **An agent that writes again counts as at work again.**
+- **A run whose session counts for another run (agent default)** reads that session's turn, but only when its own newest agent wrote no end. A question counts for it only when one of its own agents asks.
+- **Not sure (agent default):** an idle run that began and didn't merge, with nothing that says how it goes on, says "Not sure if Claude still works on this", with **Open terminal**, in place of "Nothing to do".
+Options not chosen: a shorter wait for a quiet agent (an agent in a long test would read as stopped); to give the session to both runs always (a run that was done long ago would need you each time that the session stops).

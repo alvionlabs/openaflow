@@ -349,9 +349,9 @@ describe('next step', () => {
     expect(reply.title).toBe('Send continue')
     expect(s.rest[0]?.detail).toBe(reply.action.panel.rows[0]?.why)
 
-    // The wave merged, and the chat is in another terminal: you paste the word there, so it needs you.
+    // The wave merged, and the chat is in another terminal: you paste the word there. The card wears the state of the run.
     const merged = chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [engineer()] })
-    expect(steps(merged).card).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: 'needs-you', title: 'Send continue', detail: 'PR #78 merged.' })
+    expect(steps(merged).card).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: runOf(merged).state, title: 'Send continue', detail: 'PR #78 merged.' })
     expect(steps(merged).card).not.toHaveProperty('step')
   })
 
@@ -731,34 +731,36 @@ describe('hosted sessions', () => {
     expect(nextSteps(runs(broken)[0]!, broken, NOW)?.card).toMatchObject({ key: 'nothing', detail: emptyMessage(runs(broken)[0]!, broken) })
     // A plan run with a live session it joins keeps its own card.
     const joined = chess([onlyQueue()], { agents: [engineer({ session: 'sess-x' })], hosted: [session()] })
-    expect(steps(joined).card).toMatchObject({ key: 'nothing', action: { kind: 'none' } })
+    expect(steps(joined).card).toMatchObject({ key: 'unsure', action: { kind: 'open-terminal' } })
   })
 
   // Wave PR #78 merged, the engineer's session sess-1: pod waits for a continue the board could send.
   const merged = (hosted?: HostedSession[]) => chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'merged')], agents: [engineer()], ...(hosted ? { hosted } : {}) })
+  /** What to do comes after the merge that it follows. */
+  const TYPE_IT = 'PR #78 merged. Open the terminal and type `continue`.'
   const held = (over: Partial<HostedSession> = {}) => session({ sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'], ...over })
 
   it('hosted reply', () => {
     // An outside run keeps its panel.
     const outside = steps(merged()).card
-    expect(outside).toMatchObject({ tier: 'reply', status: 'needs-you', title: 'Send continue' })
+    expect(outside).toMatchObject({ tier: 'reply', title: 'Send continue' })
     expect(outside.action.kind === 'reply' && outside.action.panel.hosted).toBeUndefined()
     expect(cardTerminal(outside, true)).toEqual({ openTerminal: false })
 
     // A hosted run whose session says nothing yet: the same title, and Open terminal with the word to type.
     for (const over of [{ state: 'live' as const }, { state: 'starting' as const }, { state: 'live' as const, hooked: false }]) {
       const card = steps(merged([held(over)])).card
-      expect(card, JSON.stringify(over)).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', status: 'needs-you', title: 'Send continue', detail: 'Open the terminal and type `continue`.' })
+      expect(card, JSON.stringify(over)).toMatchObject({ key: `reply:${PLAN}`, tier: 'reply', title: 'Send continue', detail: TYPE_IT })
       if (card.action.kind !== 'reply') throw new Error('not a reply')
       expect(card.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: false })
       // No `claude --resume` to copy: the session lives in the app's terminal.
       expect(card.action.panel.session).toBeUndefined()
-      expect(cardTerminal(card, true)).toEqual({ detail: 'Open the terminal and type `continue`.', openTerminal: true })
-      expect(cardTerminal(card, false)).toEqual({ detail: 'Open the terminal and type `continue`.', openTerminal: false, note: DESKTOP_TERMINAL })
+      expect(cardTerminal(card, true)).toEqual({ detail: TYPE_IT, openTerminal: true })
+      expect(cardTerminal(card, false)).toEqual({ detail: TYPE_IT, openTerminal: false, note: DESKTOP_TERMINAL })
     }
     // A session held under a later id (after /clear) is hosted too.
     const cleared = steps(merged([session({ sessionId: 'sess-0', liveSession: 'sess-1', sessions: ['sess-0', 'sess-1'] })])).card
-    expect(cleared.detail).toBe('Open the terminal and type `continue`.')
+    expect(cleared.detail).toBe(TYPE_IT)
     // The detail's word shows as code.
     expect(codeParts('Open the terminal and type `continue`.')).toEqual([
       { code: false, text: 'Open the terminal and type ' },
@@ -769,7 +771,7 @@ describe('hosted sessions', () => {
   })
 
   it('stopped hosted reply', () => {
-    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, press New session and enter \`/pod:code ${PLAN}\`.`
+    const CANT_RESUME = `PR #78 merged. This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, press New session and enter \`/pod:code ${PLAN}\`.`
     for (const over of [{ state: 'ended' as const, exitCode: 0 }, { state: 'stopped' as const, stopReason: 'app closed' as const }, { state: 'stopped' as const, stopReason: 'terminals restarted' as const }]) {
       const card = steps(merged([held(over)])).card
       expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)
@@ -780,12 +782,12 @@ describe('hosted sessions', () => {
 
     // Resume works (`resume` is ok): it is the step, before the word.
     const resumable = steps(merged([held({ state: 'ended', exitCode: 0, resume: 'ok' })])).card
-    expect(resumable.detail).toBe("This run's terminal has stopped. Resume it, then send `continue`.")
+    expect(resumable.detail).toBe("PR #78 merged. This run's terminal has stopped. Resume it, then send `continue`.")
     if (resumable.action.kind !== 'reply') throw new Error('not a reply')
     expect(resumable.action.panel.hosted).toEqual({ marker: 'mark-1', word: 'continue', stopped: true, resumable: true })
     expect(cardTerminal(resumable, true)).toMatchObject({ openTerminal: true, detail: resumable.detail, step: { kind: 'resume', marker: 'mark-1', word: 'continue' } })
     const stopped = steps(merged([held({ state: 'stopped', stopReason: 'app closed', resume: 'ok' })])).card
-    expect(stopped.detail).toBe("This run's terminal has stopped. Resume it, then send `continue`.")
+    expect(stopped.detail).toBe("PR #78 merged. This run's terminal has stopped. Resume it, then send `continue`.")
     // Any other answer names a new session. Dismiss would take the run off the board.
     for (const resume of ['no folder', 'no conversation', 'in use'] as const) {
       const card = steps(merged([held({ state: 'ended', exitCode: 0, resume })])).card
@@ -794,7 +796,7 @@ describe('hosted sessions', () => {
     }
     // A session still open never says to resume, whatever `resume` holds.
     const open = steps(merged([held({ state: 'live', resume: 'ok' })])).card
-    expect(open.detail).toBe('Open the terminal and type `continue`.')
+    expect(open.detail).toBe('PR #78 merged. Open the terminal and type `continue`.')
   })
 })
 

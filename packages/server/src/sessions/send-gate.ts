@@ -96,6 +96,8 @@ export function createSendGate(d: SendGateDeps): (ask: SendAsk, box?: InputBox) 
 
     if (isAsking(hook)) return fail('asks')
     if (!target || !hook || turnNow(repo, target, now) !== 'stopped') return fail('busy')
+    // A command writes no transcript, so quiet files don't show it. The user can press in spite of it, but nothing goes out by itself.
+    if (ask.auto && hook.commands) return fail('busy')
     // A press needs no quiet minute when the turn's end says that nothing runs. Auto-continue always waits for it.
     const isQuiet = (session: string) => (!ask.auto && d.rested(repo, session, hook.rests?.[session])) || d.idle(repo, session)
     if (![...promptedSessions(target, hook)].every(isQuiet)) return fail('busy')

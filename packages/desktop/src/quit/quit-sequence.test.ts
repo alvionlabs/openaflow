@@ -439,20 +439,20 @@ describe('asks only when needed', () => {
   })
 
   test('each other state is named with its own words, and the done ones are not', async () => {
-    const states = ['works', 'done', 'asks', 'waits', 'text', 'unknown'] as const
+    const states = ['works', 'command', 'done', 'asks', 'waits', 'text', 'unknown'] as const
     // The server's names win: the last labels may be old.
     const s = withSessions({ live: open(...states.map(() => 'old')), server: states.map((x, i) => says(`s${i + 1}`, x, `repo · ${x} run`)) })
     s.flow.beforeQuit(s.event())
     await settle()
     const lines = s.asked[0]!.detail.split('\n')
-    expect(lines.map((l) => l.split(' run')[0])).toEqual(['repo · works', 'repo · asks', 'repo · waits', 'repo · text', 'repo · unknown'])
-    const [works, asks, waits, text, tell] = lines.map((l) => l.split(' run')[1])
+    expect(lines.map((l) => l.split(' run')[0])).toEqual(['repo · works', 'repo · command', 'repo · asks', 'repo · waits', 'repo · text', 'repo · unknown'])
+    const [works, command, asks, waits, text, tell] = lines.map((l) => l.split(' run')[1])
     expect(asks).toBe(waits)
-    expect(new Set([works, asks, text, tell]).size).toBe(4)
+    expect(new Set([works, command, asks, text, tell]).size).toBe(5)
     // A confirm ends the done one too. No name goes to the log.
     s.answer('end')
     await settle()
-    expect(s.order).toEqual(['ask', 'confirmed 6', 'endAll'])
+    expect(s.order).toEqual(['ask', 'confirmed 7', 'endAll'])
     expect(JSON.stringify(s.log.mock.calls)).not.toMatch(/ run|old/)
     await quits(s)
   })

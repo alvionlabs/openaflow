@@ -185,6 +185,7 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
             <CodeText text={detail} />
           </p>
         )}
+        {card.still && <p className={detailClass}>{card.still}</p>}
         {card.left && <p className={detailClass}>Left behind: {card.left.join(', ')}.</p>}
         {card.warnings && (
           <ul className="mt-3 grid max-w-[72ch] gap-1.5" data-slot="next-warnings">

@@ -323,7 +323,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - On the run flow, in the run header, and on every card in the main column, a status is a dot and a word, never color alone.
 - A run's status is on its page exactly once: on the run flow, or, on a page with no flow (a repo page, the wave board view), at the right end of the run header's title row.
 - A run whose Claude only talks with you reads idle when its turn ends by itself. After you answer a `BLOCKED`, the run is no longer red: it reads as its session does.
-- In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, a hollow gray circle is idle, and a green check is finished. Hover shows the word, and the link's name says it. With reduced motion the ring stands still.
+- In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, a hollow gray circle is idle, and a green check is merged or finished. Hover shows the word, and the link's name says it. A run that works or needs you after its PR merged keeps its own sign, and its word adds `PR merged`. With reduced motion the ring stands still.
 - The name of a run that needs you is bold.
 - The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
 - Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.
@@ -355,6 +355,10 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
 - **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the side panel when an orange card has that session or the panel shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
+
+### Still running
+
+- While a background command is left after Claude's turn ended, the Next step card has one more muted line under its detail: **Still running: 1 background command**. It has the number and never the command's text, so it has one length. It is no status, so it has no dot.
 
 ### Finished card
 

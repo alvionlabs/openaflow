@@ -33,7 +33,7 @@ export type SessionLabel = { id: string; label: string }
  * What an open session does, for the quit. `waits`: Claude rests, but the session's run needs the user. `done`: an end
  * loses nothing. `label`: `<repo> · <the run's name>`, or the session's own name when it is in no run.
  */
-export type QuitState = { id: string; label: string; state: 'works' | 'asks' | 'text' | 'waits' | 'done' | 'unknown' }
+export type QuitState = { id: string; label: string; state: 'works' | 'command' | 'asks' | 'text' | 'waits' | 'done' | 'unknown' }
 export type SessionInfo = { id: string; pid: number; live: boolean; startedAt: number }
 
 /** One user key: when and what kind, never the text (sprint card-actions §5). */

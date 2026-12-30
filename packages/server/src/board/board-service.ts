@@ -36,6 +36,7 @@ import type { GhReader } from '../github/gh.ts'
 import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
 import { createBranchReader } from '../repos/local-branches.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
+import { agentWork, type HookState } from '../sessions/hook-state.ts'
 import { hostedSession, resumeFacts, resumeOf, type HookReader, type SessionGap, type StoredSession } from '../sessions/session-store.ts'
 import type { SessionLabel } from '../sessions/terminal-channel.ts'
 import { loadRepos } from '../repos/repos-config.ts'
@@ -167,6 +168,36 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     return runs
   }
 
+  /**
+   * The agents with what the app knows of each from its session (`AgentRun.work`), for one that wrote no end. An agent runs in
+   * the program of its session: once that closed, or a newer one resumed the session, only an agent that wrote since is another program's.
+   */
+  async function withWork(agents: AgentRun[], hosted: readonly HostedSession[]): Promise<AgentRun[]> {
+    const { hooks } = deps.hosted ?? {}
+    if (!hooks) return agents
+    const lines = new Map<string, Promise<HookState | undefined>>()
+    const linesOf = (marker: string) => {
+      const read = lines.get(marker) ?? hooks.read(marker)
+      lines.set(marker, read)
+      return read
+    }
+    return Promise.all(
+      agents.map(async (a) => {
+        if (a.ended || a.session === '') return a
+        const holders = hosted.filter((h) => h.sessions.includes(a.session))
+        const isGone = (h: HostedSession) => (a.lastAt ?? 0) < h.startedAt || ((h.state === 'ended' || h.state === 'stopped') && (h.endedAt === undefined || (a.lastAt ?? 0) <= h.endedAt))
+        if (holders.length > 0 && holders.every(isGone)) return { ...a, work: 'over' as const }
+        const found: AgentRun['work'][] = []
+        for (const h of holders.filter((h) => !isGone(h) && h.state === 'live')) {
+          const hook = await linesOf(h.marker)
+          found.push(hook && agentWork(hook, a))
+        }
+        const work = found.find((w) => w === 'on') ?? found.find((w) => w !== undefined)
+        return work === undefined ? a : { ...a, work }
+      }),
+    )
+  }
+
   /** What gh has answered, for the asks `refresh` makes. A head asked both ways counts as a plain head there too. */
   function readsOf(repoPath: string, numbers: number[], heads: string[], stagingHeads: string[]): GhRead[] {
     const { prRead, branchRead } = deps.gh
@@ -260,7 +291,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     } catch (err) {
       return { ...base, error: folderError(err), model: buildRepoModel({}), agents: [], prs: [] }
     }
-    const agents = await agentsOf(entry, listed, sessionFiles)
+    const agents = await withWork(await agentsOf(entry, listed, sessionFiles), base.hosted ?? [])
     // The runs gh is asked about need the sessions, the agents, and the branches, but no PR.
     const known: BoardRepo = { ...base, claims: await leftovers.mark(entry, model, entry.claims), model, agents, prs: [] }
     const refs = start?.refsOf(known)

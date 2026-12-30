@@ -13,12 +13,14 @@ import {
   CUT_OFF,
   cutOffPlanner,
   cutOffState,
+  finalPr,
   handBackPr,
   handOver,
   isAtWork,
   isAutopilot,
   isBlockedSlice,
   isDrafting,
+  isFinishedPlan,
   isPlanAgent,
   isRunning,
   isSliceDone,
@@ -31,6 +33,7 @@ import {
   sliceAsks,
   spend,
   waveHandedPr,
+  waveMergedPrs,
   waveWaitingPr,
   type AgentRole,
   type PlanState,
@@ -191,6 +194,10 @@ const mergeCard = ({ state, detail, waitsOnPr }: Pick<Step, 'state' | 'detail' |
   ...(waitsOnPr ? { waitsOnPr } : {}),
 })
 
+/** gh has not answered yet about the PR on this branch, or it can't: the app doesn't know if there is one. */
+const isUnknownPr = (repo: BoardRepo, branch: string): boolean => (repo.ghReads ?? []).some((ask) => 'branch' in ask && ask.branch === branch && !ask.read)
+const notChecked = (card: FlowCard): FlowCard => (card.state === 'wait' ? { ...card, detail: 'PR not checked yet' } : card)
+
 /** The Merge card of any run. While a problem is left, that comes first: the PR isn't the next thing yet, though it can be open. */
 const mergeAfter = (isLeft: boolean, merge: () => FlowCard): FlowCard => (isLeft ? waits('merge', 'Merge', YOU) : merge())
 
@@ -299,15 +306,20 @@ function sliceState(ctx: PlanCtx, s: SprintModel, x: SliceModel, newest: Work | 
   return isPushed(x) || !newest ? 'done' : stateOf(ctx, newest)
 }
 
-/** The PR of each wave whose engineers are done: the user merges it, or autopilot does. */
+/**
+ * The PRs of each wave, one card each. The open one, once the engineers are done: the user merges it, or autopilot does. Each
+ * one that merged stays until pod wrote it down. A wave can have a PR for each slice, so one can be merged and the next open.
+ */
 function waveMerges({ repo, plan, now }: PlanCtx): FlowCard[] {
   return plan.sprints.flatMap((s) =>
     s.waves.flatMap((w): FlowCard[] => {
-      const base = { key: `merge:${s.slug}/${w.wave}`, label: 'Merge' }
+      const card = (n: number, rest: Pick<FlowCard, 'who' | 'state' | 'detail' | 'waitsOnPr' | 'endedAt'>): FlowCard => ({ key: `merge:${s.slug}/${w.wave}/${n}`, label: 'Merge', ...rest })
+      const merged = (s.slug === plan.currentSprint ? waveMergedPrs(repo, w) : []).map((pr) =>
+        card(pr.number, { who: isAutopilot(plan) ? CLAUDE : YOU, state: 'done', detail: `merged PR #${pr.number}`, ...(pr.mergedAt === undefined ? {} : { endedAt: pr.mergedAt }) }))
       const yours = waveWaitingPr(repo, plan, s, w, now)
-      if (yours !== undefined) return [{ ...base, who: YOU, state: 'you', detail: `PR #${yours} · you merge`, waitsOnPr: true }]
+      if (yours !== undefined) return [...merged, card(yours, { who: YOU, state: 'you', detail: `PR #${yours} · you merge`, waitsOnPr: true })]
       const auto = isAutopilot(plan) ? waveHandedPr(repo, plan, s, w, now) : undefined
-      return auto === undefined ? [] : [{ ...base, who: CLAUDE, state: 'live', detail: `PR #${auto} · Claude merges` }]
+      return auto === undefined ? merged : [...merged, card(auto, { who: CLAUDE, state: 'live', detail: `PR #${auto} · Claude merges` })]
     }),
   )
 }
@@ -325,7 +337,9 @@ function withNext({ plan }: PlanCtx, cards: FlowCard[], isHandedOver: boolean): 
 
 /** The final PR, with the report that Claude writes before it. */
 function finalMerge(ctx: PlanCtx, isChecking: boolean): FlowCard {
-  const merge = mergeCard(fromPipeline('ship', 'final-pr')(ctx) ?? { state: 'wait', detail: NOT_STARTED }, handBackPr(ctx.plan))
+  const known = mergeCard(fromPipeline('ship', 'final-pr')(ctx) ?? { state: 'wait', detail: NOT_STARTED }, handBackPr(ctx.plan))
+  // Before every sprint is done, there is no final PR to know of.
+  const merge = isFinishedPlan(ctx.plan) && finalPr(ctx.repo, ctx.plan) === undefined && isUnknownPr(ctx.repo, ctx.plan.slug) ? notChecked(known) : known
   const reporter = ctx.all.findLast((x) => isType(x.a, 'reporter'))
   if (reporter?.state !== 'running' || merge.state !== 'wait') return merge
   const log = logOf(ctx, [reporter])
@@ -346,7 +360,9 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
   const builds = agents.filter((x) => x.role === 'engineer')
   const reviews = agents.filter((x) => x.role === 'reviewer')
   const newest = builds.at(-1)
-  const merge = mergeCard(read('pr'), pr?.number)
+  // Before the engineer handed back, there is no PR to know of.
+  const known = mergeCard(read('pr'), pr?.number)
+  const merge = !pr && newest?.state === 'ended' && isUnknownPr(repo, name) ? notChecked(known) : known
   const reading = read((reviews.at(-1)?.round ?? 1) === 1 ? 'round-1' : 'round-2')
   const isMerged = pr?.state === 'merged'
   const turn = runTurn(repo, name, now)?.state

@@ -5,7 +5,8 @@ import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
 import { nextSteps } from './flow/next-step.ts'
 import { waitGroups } from './waiting/waiting-tab.ts'
-import { groupChip, nextStatus } from './runs-view.ts'
+import { repoGroups } from './list/sidebar-view.ts'
+import { groupChip, nextStatus, runChip, runStatus } from './runs-view.ts'
 
 // One plan, one fixture, five views. The run flow, the sidebar, the Log tab, the Next step card and the wave
 // board read one rule for "stopped" (`stopsRun`) and one for "running" (`isWaveRunning`), so they can't disagree.
@@ -700,3 +701,167 @@ describe('hosted sessions', () => {
   })
 })
 
+
+// What the sidebar, the flow, and the Next step card say of one run on one Board: a background command, a merged PR, and an
+// agent that was stopped.
+describe('the sidebar, the flow, and the Next step card say the same', () => {
+  const at = NOW - 5 * MIN
+  const TASK = 'task-x'
+  const ended = { state: 'ended' as const, why: 'done' as const, at }
+  const working = { state: 'working' as const, at }
+  const session = (over: Partial<HostedSession> = {}): HostedSession => ({
+    marker: 'm1', sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'], skill: 'task', startedAt: NOW - 90 * MIN, state: 'live', hooked: true, prompted: true, turn: ended, ...over,
+  })
+  const task = (branch: string, over: Partial<AgentRun> = {}): AgentRun => engineer({ id: branch, plan: undefined, sprint: undefined, slice: undefined, branch, ...over } as Partial<AgentRun>)
+  const reviewer = task(TASK, { id: 'rev', type: 'pod:reviewer', kind: 'task', startedAt: NOW - 20 * MIN, lastAt: NOW - 10 * MIN, ended: true, fixes: 0 })
+  const built = [task(TASK, { ended: true, lastAt: NOW - 30 * MIN }), reviewer]
+  const board = (over: Partial<BoardRepo>, queue: string[] = [], rows?: Row[], status?: string): BoardRepo => ({ ...repoOf(queue, {}, rows, status), refs: [TASK], ...over })
+  const pr = (state: PrStatus['state'], branch = TASK) => gh(7, state, { branch, ...(state === 'merged' ? { mergedAt: NOW - 3 * MIN } : {}) })
+
+  function say(repo: BoardRepo, ref = TASK) {
+    const rows = listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
+    const run = rows.find((r) => r.plan === ref)!
+    const side = repoGroups([repo], rows, NOW)[0]!.runs.find((r) => r.run.plan === ref)!
+    const flow = runCards(repo, run, NOW)
+    const cards = flow.slots.flatMap((s) => s.cards)
+    const { card } = nextSteps(run, repo, NOW)!
+    const corner = runChip(runStatus(run)).label
+    // One word everywhere, a turning ring on a card only while the run runs, and then on one at least.
+    expect(nextStatus(card.status).label.toLowerCase()).toBe(corner)
+    expect(side.word.split(',')[0]).toBe(corner)
+    expect(cards.some((c) => c.state === 'live')).toBe(run.state === 'running')
+    return { state: corner, sidebar: side.word, sign: side.sign, card, flow: (key: string) => cards.find((c) => c.key === key) }
+  }
+
+  it('a background command alone: the turn has ended, the PR is yours to merge, and the card names what still runs', () => {
+    const open = (turn: HostedSession['turn'], state: HostedSession['state'] = 'live') => say(board({ agents: built, prs: [pr('open')], hosted: [session({ turn, state })] }))
+    const one = open({ ...ended, shells: 1 })
+    expect(one).toMatchObject({ state: 'needs you', card: { title: 'Merge PR #7', still: 'Still running: 1 background command' } })
+    expect(one.flow('merge')).toMatchObject({ state: 'you' })
+    expect(open({ ...ended, shells: 3 }).card.still).toBe('Still running: 3 background commands')
+    // Nothing is left, a new turn runs, or the session closed and took its commands with it.
+    for (const s of [open(ended), open(working), open({ ...ended, shells: 1 }, 'stopped')]) expect(s.card.still).toBeUndefined()
+    // Before a PR: the terminal is what you can open. It is no limit of autopilot's either: a command may be what Claude waits for.
+    const plan = (autopilot: boolean, shells?: number) =>
+      say({ ...repoOf([], {}, undefined, undefined, autopilot), refs: [PLAN], hosted: [session({ plans: [{ slug: PLAN, at }], turn: { ...ended, ...(shells ? { shells } : {}) } })] }, PLAN).card
+    expect(plan(false, 1)).toMatchObject({ title: 'Claude waits for you in the terminal', action: { kind: 'open-terminal' }, still: expect.any(String) })
+    expect(plan(true, 1).title).toBe('Claude waits for you in the terminal')
+    expect(plan(true).title).toBe('Autopilot stopped at its limit')
+    // A talk with no plan yet has the line too.
+    const saved = { id: 's1', kind: 'talk' as const, startedAt: at, sessions: ['m1'] }
+    const talk = { ...board({ hosted: [session({ turn: { ...ended, shells: 1 } })], saved: [saved] }), refs: [] }
+    const row = listRows({ generatedAt: NOW, gh: 'ok', repos: [talk] }, NOW).find((r) => r.id === 's1')!
+    expect(nextSteps(row, talk, NOW)!.card).toMatchObject({ title: 'Claude answered in the terminal', still: expect.any(String) })
+  })
+
+  it('a merged PR says merged, whatever its session does', () => {
+    const plan = (agents: AgentRun[], hosted: HostedSession[], queue: string[] = []) =>
+      say({ ...repoOf(queue, { agents, prs: [pr('merged', PLAN)] }, [[1, 'P1', '#70', 'merged']], 'done'), refs: [PLAN], hosted }, PLAN)
+    const named = (over: Partial<HostedSession>) => session({ plans: [{ slug: PLAN, at }], ...over })
+    const sessions: [string, Partial<HostedSession>][] = [['stopped', { turn: ended }], ['a command left', { turn: { ...ended, shells: 1 } }], ['closed', { state: 'ended', resume: 'ok' }]]
+    for (const [name, over] of sessions) {
+      for (const s of [say(board({ agents: built, prs: [pr('merged')], hosted: [session(over)] })), plan([], [named(over)])]) {
+        expect(s, name).toMatchObject({ state: 'merged', sidebar: 'merged', sign: 'finished' })
+        expect(s.flow('merge'), name).toMatchObject({ state: 'done', detail: expect.stringMatching(/merged/) })
+        expect(`${s.card.title} ${s.card.detail}`, name).toMatch(/PR #7 merged/)
+      }
+    }
+    // Claude is at work after it: the run runs, and the merge still shows in all three.
+    for (const s of [say(board({ agents: built, prs: [pr('merged')], hosted: [session({ turn: working })] })), plan([], [named({ turn: working })])]) {
+      expect(s).toMatchObject({ state: 'running', sidebar: 'running, PR merged', card: { title: 'PR #7 merged' } })
+      expect(s.flow('merge')).toMatchObject({ detail: expect.stringMatching(/merged/) })
+    }
+    const atWork = say(board({ agents: [...built, task(TASK, { id: 'late', startedAt: NOW - 2 * MIN })], prs: [pr('merged')], hosted: [session({ turn: working })] }))
+    expect(atWork).toMatchObject({ state: 'running', card: { title: 'PR #7 merged' } })
+    expect(atWork.flow('merge')).toMatchObject({ state: 'done' })
+    // Closed with no merge is not merged.
+    const closed = say(board({ agents: built, prs: [pr('closed')], hosted: [session()] }))
+    expect([closed.state, closed.sidebar, closed.card.title]).not.toContain(expect.stringMatching(/merged/))
+    expect(closed.state).toBe('needs you')
+    // gh never answered about the branch: the app doesn't say that nothing began there.
+    const asked = (read: boolean) => say(board({ agents: built, hosted: [session({ turn: undefined })], ghReads: [{ branch: TASK, read }] })).flow('merge')?.detail
+    expect(asked(false)).not.toBe(asked(true))
+    // A plan the same, once its sprints are done. While its engineers build, there is no final PR to know of.
+    const final = (read: boolean, agents: AgentRun[], rows: Row[], status?: string) =>
+      say({ ...repoOf([], { agents, ghReads: [{ branch: PLAN, read }] }, rows, status), refs: [PLAN], hosted: [named({ turn: undefined })] }, PLAN).flow('merge')?.detail
+    const isDone: [AgentRun[], Row[], string] = [[], [[1, 'P1', '#70', 'merged']], 'done']
+    expect(final(false, ...isDone)).toBe(asked(false))
+    expect(final(true, ...isDone)).toBe(asked(true))
+    expect(final(false, [engineer()], WAVES)).toBe(asked(true))
+  })
+
+  it("a wave's merged PR stays in the flow until pod has written it down", () => {
+    const rows: Row[] = [[1, 'P1', '#9', 'pushed'], [2, 'Q1', '—', 'pending']]
+    const wave = (turn: HostedSession['turn']) =>
+      say({ ...repoOf([], { agents: [engineer({ ended: true })], prs: [gh(9, 'merged')] }, rows), refs: [PLAN], hosted: [session({ turn })] }, PLAN)
+    for (const turn of [ended, { ...ended, shells: 1 }]) expect(wave(turn)).toMatchObject({ state: 'needs you', card: { title: 'Send continue', detail: 'PR #9 merged.' } })
+    for (const turn of [ended, working]) expect(wave(turn).flow('merge:core/1/9')).toMatchObject({ state: 'done', detail: 'merged PR #9' })
+    expect(wave(working)).toMatchObject({ state: 'running', card: { title: 'PR #9 merged' } })
+    // A wave can have a PR for each slice. The one that is still open has its own card, by hand and under autopilot.
+    const both: Row[] = [[1, 'P1', '#9', 'pushed'], [1, 'P2', '#10', 'pushed'], [2, 'Q1', '—', 'pending']]
+    const half = (turn: HostedSession['turn'], autopilot: boolean) =>
+      say({ ...repoOf([], { agents: [engineer({ ended: true })], prs: [gh(9, 'merged'), gh(10, 'open')] }, both, undefined, autopilot), refs: [PLAN], hosted: [session({ turn })] }, PLAN)
+    const byHand = half(ended, false)
+    expect(byHand).toMatchObject({ state: 'needs you', card: { title: 'Merge PR #10' } })
+    expect(byHand.flow('merge:core/1/10')).toMatchObject({ state: 'you', detail: 'PR #10 · you merge' })
+    const auto = half(working, true)
+    expect(auto).toMatchObject({ state: 'running' })
+    expect(auto.flow('merge:core/1/10')).toMatchObject({ state: 'live', detail: 'PR #10 · Claude merges' })
+    for (const s of [byHand, auto]) expect(s.flow('merge:core/1/9')).toMatchObject({ state: 'done' })
+  })
+
+  describe('an agent that was stopped, and wrote no end', () => {
+    const other = 'task-y'
+    /** Two runs of one session: the session counts for the one that it touched last. */
+    const two = (turn: HostedSession['turn'], [x, y]: [Partial<AgentRun>, Partial<AgentRun>], over: Partial<HostedSession> = {}) =>
+      board({ refs: [TASK, other], agents: [task(TASK, { lastAt: NOW - 3 * MIN, ...x }), task(other, { lastAt: NOW - 2 * MIN, ...y })], hosted: [session({ turn, ...over })] })
+    const over = { work: 'over' as const }
+
+    it('both stopped: neither run says running, and each has the terminal to open', () => {
+      for (const [turn, more] of [[ended, {}], [{ ...ended, why: 'interrupted' as const }, {}], [ended, { state: 'stopped', stopReason: 'app closed', resume: 'ok' }]] as [HostedSession['turn'], Partial<HostedSession>][]) {
+        const repo = two(turn, [over, over], more)
+        for (const ref of [TASK, other]) {
+          const s = say(repo, ref)
+          expect(s, ref).toMatchObject({ state: 'needs you', sign: 'needs-you', card: { action: { kind: 'open-terminal', marker: 'm1' } } })
+          expect(s.flow('engineer'), ref).toMatchObject({ state: 'you' })
+        }
+      }
+    })
+
+    it('one stopped, and one at work: only that one runs, and the app is not sure of the other', () => {
+      const repo = two(working, [over, {}])
+      expect(say(repo, other)).toMatchObject({ state: 'running' })
+      const s = say(repo)
+      expect(s).toMatchObject({ state: 'idle', card: { title: 'Not sure if Claude still works on this', action: { kind: 'open-terminal', marker: 'm1' } } })
+      expect(s.flow('engineer')).toMatchObject({ state: 'unknown' })
+      // A question of the agent at work is that run's alone.
+      const asks = two({ state: 'asks', at, kind: 'permission', agents: [other] }, [over, {}])
+      expect([say(asks, other).state, say(asks).state]).toEqual(['needs you', 'idle'])
+    })
+
+    it('a plan whose session went on with another run and stopped there: not running, and not nothing to do', () => {
+      const rows: Row[] = [[1, 'P1', '—', 'pushed'], [2, 'Q1', '—', 'pending']]
+      const agents = [engineer({ ended: true, lastAt: NOW - 10 * MIN }), task(TASK, { ended: true, startedAt: NOW - 5 * MIN })]
+      const plan = (turn: HostedSession['turn']) => say({ ...repoOf([], { agents }, rows), refs: [PLAN, TASK], hosted: [session({ turn })] }, PLAN)
+      expect(plan(ended)).toMatchObject({ state: 'idle', card: { title: 'Not sure if Claude still works on this', action: { kind: 'open-terminal', marker: 'm1' } } })
+      expect(plan(working)).toMatchObject({ state: 'running' })
+    })
+
+    it('in one run, the card of the stopped one has no turning ring while the other works', () => {
+      const rows: Row[] = [[1, 'P1', '—', 'pending'], [1, 'P2', '—', 'pending']]
+      const agents = [engineer({ id: 'e1' }), engineer({ id: 'e2', slice: 'P2', ...over })]
+      const s = say({ ...repoOf([], { agents }, rows), refs: [PLAN], hosted: [session({ turn: working })] }, PLAN)
+      expect(s.flow('engineer:core/1/P1')).toMatchObject({ state: 'live' })
+      expect(s.flow('engineer:core/1/P2')).toMatchObject({ state: 'unknown' })
+    })
+
+    it('an agent that Claude Code lists stays at work, however long it is quiet', () => {
+      const quietFor = { lastAt: NOW - 3 * 60 * MIN, startedAt: NOW - 4 * 60 * MIN }
+      const repo = two(working, [{ ...quietFor, work: 'on' }, {}])
+      expect(say(repo)).toMatchObject({ state: 'running' })
+      expect(say(repo).flow('engineer')).toMatchObject({ state: 'live' })
+      // With no word about it, a quiet one is one that the app isn't sure of.
+      expect(say(two(working, [quietFor, {}])).card.title).toBe('Not sure if Claude still works on this')
+    })
+  })
+})

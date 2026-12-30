@@ -23,7 +23,7 @@ import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, terminalSession } from './hosted.ts'
-import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun } from './pipeline.ts'
+import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -31,11 +31,12 @@ import { runReplies, type ReplySignal } from './replies.ts'
 import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
-import { runTurn } from './run-turn.ts'
+import { begunIn, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { askWords } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
+import { FINISHES } from './steps.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
 /** An answered entry's note, until pod reads the answer. */
@@ -158,7 +159,7 @@ export function emptyMessage(r: RunSummary, repo?: BoardRepo): string {
   return `Can't find plan ${r.plan} in this repo's pod docs.`
 }
 
-export type NextStatus = 'blocked' | 'needs-you' | 'ready' | 'running' | 'idle' | 'finished'
+export type NextStatus = 'blocked' | 'needs-you' | 'ready' | 'running' | 'idle' | 'merged' | 'finished'
 export type NextAction =
   | { kind: 'answer'; repoId: string; line: string }
   | { kind: 'merge'; repoId: string; number: number }
@@ -183,6 +184,8 @@ export type NextStepItem = {
   detail?: string
   /** What to know before you merge this PR: plain sentences, one line each, under the detail. Never empty. */
   warnings?: string[]
+  /** On the card: the background commands that still ran when Claude's turn ended. Nobody can say if they are a server or a long test. */
+  still?: string
   /** The Finished card: what was left behind, in plain words. Never empty. */
   left?: string[]
   /** Merge is there, but it isn't the main button: the final review still fails. */
@@ -201,6 +204,12 @@ export type NextStepItem = {
 export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 
 export const NOTHING_TITLE = 'Nothing to do'
+/** An idle run that began and didn't merge, and nothing says how it goes on. */
+export const UNSURE_TITLE = 'Not sure if Claude still works on this'
+const UNSURE_DETAIL = "The app can't see a session that works on it."
+/** The run's PR merged, and nothing else is for you to do. */
+export const mergedTitle = (pr: number) => `PR #${pr} merged`
+const stillText = (n: number) => `Still running: ${n} background ${n === 1 ? 'command' : 'commands'}`
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
 /** The same for a stop on the repo's own page, where no run is meant. */
 export const REPO_BLOCKED_DETAIL = 'Work in this repo waits for your answer.'
@@ -372,18 +381,18 @@ const stepText = (step: RunStep, run: string): string => {
 
 /**
  * One item for the whole panel, worded by its step's word, else its first row. A hosted run's with no step says to type
- * it in the terminal. It needs you, unless the run reads running: you answered a BLOCKED, and an agent may be at work.
+ * it in the terminal. It wears the run's state. `isMerged`: it goes on after a merge, so it says that first.
  */
-function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: RunStep | undefined, runState: RunSummary['state']): NextStepItem | undefined {
+function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: RunStep | undefined, summary: RunSummary, isMerged: boolean): NextStepItem | undefined {
   const [first] = panel.rows
   if (!first) return undefined
   const { run } = panel.target
-  const item = (word: string, detail: string): NextStepItem => ({
+  const item = (word: string, says: string): NextStepItem => ({
     key: `reply:${run}`,
     tier: 'reply',
-    status: runState === 'running' ? 'running' : 'needs-you',
+    status: runStatus(summary),
     title: `Send ${word}`,
-    detail,
+    detail: isMerged && !says.startsWith(first.why) ? `${first.why} ${says}` : says,
     action: { kind: 'reply', panel },
     ...(step ? { step } : {}),
   })
@@ -411,7 +420,7 @@ const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
 
 /** What the run does, for a card that isn't asking you to stop anything. */
 const runStatus = (run: RunSummary): NextStatus =>
-  run.state === 'blocked' || run.state === 'needs-you' || run.state === 'running' ? run.state : 'idle'
+  run.state === 'blocked' || run.state === 'needs-you' || run.state === 'running' ? run.state : run.merged === undefined ? 'idle' : 'merged'
 
 /** What the waiting card says: the words of the orange step, when the Board knows what Claude asks for. */
 function waitingDetail(s: HostedSession): string {
@@ -442,7 +451,7 @@ const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-mer
  * (`step`, else what to type). None when something else says how to go on: `held` (a BLOCKED, the reply to an answered one, a
  * plan-complete entry, or a PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
  * normal end that none of these explains is its safety limit, because pod writes nothing at one; a session that only just
- * came back or was cleared had no turn that could reach it. With a step, the card speaks for the step's session: the run's
+ * came back or was cleared had no turn that could reach it, and one with a background command left may only wait for that. With a step, the card speaks for the step's session: the run's
  * open session can be an older one. The key names one stop, so it raises one toast.
  */
 function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, step: RunStep | undefined, now: number): NextStepItem | undefined {
@@ -473,6 +482,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   }
   if (why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
   if (why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
+  if (autopilot && last?.shells) return { ...card(WAITING_TITLE, READ_TERMINAL), detail: READ_TERMINAL }
   if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(planCommand(plan)))
   return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
 }
@@ -565,8 +575,22 @@ function turnItem(s: HostedSession, turn: Extract<SessionTurn, { state: 'ended' 
   }
 }
 
+/** The number of a PR of the run that merged: its own, else that of a wave that pod didn't write down yet. */
+function mergedOf(run: RunSummary, repo: BoardRepo): number | undefined {
+  const plan = repo.model.plans.find((p) => p.slug === run.plan)
+  const waves = plan?.sprints.find((s) => s.slug === plan.currentSprint)?.waves ?? []
+  return run.merged ?? waves.flatMap((w) => waveMergedPrs(repo, w))[0]?.number
+}
+
 function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
   const status = runStatus(run)
+  const merged = mergedOf(run, repo)
+  if (merged !== undefined) return { key: 'nothing', tier: 'nothing', status, title: mergedTitle(merged), ...(run.state === 'running' ? { detail: FINISHES } : {}), action: { kind: 'none' } }
+  const begun = run.plan !== undefined && run.state === 'idle' ? begunIn(repo, run.plan) : undefined
+  if (begun) {
+    const { marker } = begun
+    return { key: 'unsure', tier: 'nothing', status, title: UNSURE_TITLE, detail: marker === undefined ? UNSURE_DETAIL : READ_TERMINAL, action: marker === undefined ? { kind: 'none' } : { kind: 'open-terminal', marker } }
+  }
   const empty = run.state === 'error' || run.state === 'unsupported' || run.plan === undefined
   return { key: 'nothing', tier: 'nothing', status, title: NOTHING_TITLE, detail: empty ? emptyMessage(run, repo) : run.where, action: { kind: 'none' } }
 }
@@ -599,11 +623,24 @@ function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepI
   return { card, rest: rest.sort(byTier) }
 }
 
+/** What still ran when the turns of the run's open sessions ended. Any newer turn, or the end of a session, takes it away. */
+function stillRunning(run: RunSummary, repo: BoardRepo, now: number): string | undefined {
+  const own = runSessions(repo, run, now)
+  const n = own.reduce((sum, s) => sum + (endedTurn(repo, s, now)?.shells ?? 0), 0)
+  return n > 0 ? stillText(n) : undefined
+}
+
 /**
  * The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. `toggle`: the run's
  * Auto-continue, when it is on, so a stop that half-typed text holds says so.
  */
 export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
+  const items = itemsOf(run, repo, now, toggle)
+  const still = items && stillRunning(run!, repo!, now)
+  return items && still !== undefined ? { ...items, card: { ...items.card, still } } : items
+}
+
+function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   if (run.plan === undefined && !isRepoRow(run)) return { card: planlessCard(run, repo, now), rest: [] }
   if (run.finishedAt !== undefined) return finishedItems(run, repo, now)
@@ -635,7 +672,7 @@ export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | und
     const step = run.plan === undefined ? undefined : runStep(repo, run.plan, now)
     const stop = stopItem(repo, run, plan, held, step, now)
     const panel = stop ? undefined : replyPanel(run, repo, now)
-    const reply = stop ?? (panel && replyItem(panel, plan, step, run.state))
+    const reply = stop ?? (panel && replyItem(panel, plan, step, run, runReplies(repo, run.plan!, now).some((r) => MERGED_SIGNALS.has(r.signal))))
     if (reply) items.push(toggle?.blocked === 'draft' && autoWillSend(repo, toggle, now) ? { ...reply, detail: DRAFT_HOLDS } : reply)
   }
   const shown = shownSession(rowSessions(repo, run.plan, now))

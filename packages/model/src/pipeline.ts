@@ -8,7 +8,7 @@ import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
-import { isRunStopped, runTurn } from './run-turn.ts'
+import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
 import { agentState, IDLE_GAP_MS } from './transcript.ts'
 import { appSessionsOf, canStay } from './found-runs.ts'
@@ -177,7 +177,8 @@ export const isDrafting = (repo: BoardRepo, plan: PlanModel, now: number) =>
  */
 export const ENGINEER_QUIET_MS = 60 * 60 * 1000
 
-export const isAtWork = (a: AgentRun, now: number) => !a.ended && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS
+export const isAtWork = (a: AgentRun, now: number) => (a.ended || a.work !== undefined ? isRunning(a, now) : isQuietAtWork(a, now))
+const isQuietAtWork = (a: AgentRun, now: number) => a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS
 
 /** The slice's own engineer, or its wave's fix engineer, at work on it while it is unfinished. None is once the run's session stopped. */
 function sliceAtWork(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean {
@@ -202,7 +203,7 @@ export function engineerAtWork(repo: BoardRepo, plan: PlanModel, now: number): b
  * your `continue`. Once the run's session stopped, pod holds nothing.
  */
 function pushedHeld(repo: BoardRepo, plan: PlanModel, x: SliceModel, now: number): boolean {
-  if (x.status !== 'pushed' || isRunStopped(repo, plan.slug, now)) return false
+  if (x.status !== 'pushed' || isRunStopped(repo, plan.slug, now) || isHolderStopped(repo, plan.slug, now)) return false
   if (!repo.agents.some((a) => isPlanAgent(a, plan) && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS)) return false
   return isAutopilot(plan) || !repo.prs.some((p) => p.number === x.pr.number && p.state === 'merged')
 }
@@ -304,6 +305,12 @@ export function waveHandedPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w
     return state === 'merged' || state === 'closed'
   }
   return open.find((x) => x.pr.state === 'open' && x.pr.number !== undefined && !gone(x.pr.number))?.pr.number
+}
+
+/** The PRs of a wave that merged on GitHub, while pod's docs don't say so yet. */
+export function waveMergedPrs(repo: Pick<BoardRepo, 'prs'>, w: WaveModel): PrStatus[] {
+  const numbers = w.slices.filter((x) => !isSliceDone(x)).map((x) => x.pr.number)
+  return repo.prs.filter((p) => p.state === 'merged' && numbers.includes(p.number))
 }
 
 /** The plan's pending hand-back PR, while the plan is on the runs list. */
@@ -443,11 +450,11 @@ export const CUT_OFF: Partial<Record<StepState, string>> = { live: WORKS, you: '
 
 /**
  * A step whose newest agent, `last`, never handed back. While the run works and nothing began after it, the agent is only
- * quiet. When the run needs you, the step does, unless a later agent handed back: pod went on past it. `agents`: all of the run's.
+ * quiet, unless its session says that it is over. When the run needs you, the step does, unless a later agent handed back: pod went on past it. `agents`: all of the run's.
  */
-export function cutOffState(state: PlanState, last: Pick<AgentRun, 'startedAt'>, agents: readonly Pick<AgentRun, 'startedAt' | 'ended'>[]): StepState {
+export function cutOffState(state: PlanState, last: Pick<AgentRun, 'startedAt' | 'work'>, agents: readonly Pick<AgentRun, 'startedAt' | 'ended'>[]): StepState {
   const later = agents.filter((a) => startOf(a) > startOf(last))
-  if (state === 'running' && later.length === 0) return 'live'
+  if (state === 'running' && later.length === 0 && last.work !== 'over') return 'live'
   return state === 'needs-you' && !later.some((a) => a.ended) ? 'you' : 'unknown'
 }
 

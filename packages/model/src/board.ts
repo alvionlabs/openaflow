@@ -44,6 +44,11 @@ export type AgentRun = {
   tokens: number
   /** Its last turn handed back (or ended its turn) after its last prompt. */
   ended: boolean
+  /**
+   * What its session's hook lines say, for one that wrote no end: a stopped agent never does. `on`: Claude Code lists it as
+   * running, however long it is quiet. `over`: it runs no more. Missing: only its own writes say how it stands.
+   */
+  work?: 'on' | 'over'
   /** Set only on an agent resumed after a hand-back (SendMessage): when its last turn's prompt came. A time only. */
   resumedAt?: number
   /**
@@ -109,7 +114,8 @@ export type SessionTurn =
   | { state: 'working'; at: number }
   /** `agents`: the ids of the subagents with an open question, oldest first. The main Claude is not in it. Missing: none. */
   | { state: 'asks'; at: number; kind?: AskKind; agents?: string[] }
-  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
+  /** `shells`: how many background commands still ran at the end, by the newest list. Missing: none, or no list came. */
+  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart; shells?: number }
 
 /** What Claude asks for: a permission, an answer to its question, or a go for its plan. Missing: the hook line didn't say. */
 export type AskKind = 'permission' | 'question' | 'plan'

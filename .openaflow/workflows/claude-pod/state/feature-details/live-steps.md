@@ -54,3 +54,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-29 · task flow-words · changed: **Final review** in a plan, a problem left is orange, and the arrow back says what was fixed and counts from the second time on.
 - 2026-12-29 · task flow-words · added: a stack can have words of its own (`stackSays`). Pod's flow keeps the title of the last work.
 - 2026-12-29 · task flow-borders · changed: the flow box keeps the plain border in every state, and a working card has a softer blue one.
+- 2026-12-30 · task true-run-states · changed: the Merge card keeps "merged" while Claude works on, and a wave's merged PR stays until pod writes it down. The card of a stopped agent has no turning ring.

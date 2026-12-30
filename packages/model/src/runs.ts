@@ -6,7 +6,7 @@ import type { RunPr } from './archive.ts'
 import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { fixPr, fixRunAgents, fixRuns, goneRefs } from './fix-runs.ts'
 import { planlessState, rowSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
-import { handBackPr, isDrafting, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
+import { finalMerged, finalPr, handBackPr, isDrafting, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
 import { runAgents } from './replies.ts'
@@ -38,6 +38,8 @@ export type RunSummary = {
   pr?: RunPr
   where: string
   state: RunState
+  /** The run's own PR (a plan's final one) merged, as gh says it: its number. Whoever merged it, and whatever the session does. */
+  merged?: number
   portBase?: number
   /** Set on an unsupported repo's row: why its docs can't be read (`unsupportedCase`), so its chip names the fix. */
   unsupported?: Unsupported
@@ -102,7 +104,7 @@ function repoRuns(repo: BoardRepo, now: number): RunSummary[] {
   const base = { repoId: repo.id, repo: repo.name }
   const runs = repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => planRun(repo, p, now))
   runs.push(...fixRuns(repo, now).map((f) => ({ ...base, ...f })), ...goneRefs(repo).map((ref) => goneRun(repo, ref, now)))
-  const raised = [...runs.map((run) => withSaved(repo, raiseForWaiting(repo, run, now))), ...planless]
+  const raised = [...runs.map((run) => withSaved(repo, withMerged(repo, raiseForWaiting(repo, run, now)))), ...planless]
   if (isUnreadable || raised.length === 0 || rowSessions(repo, undefined, now).length > 0) raised.push(repoRow(repo, now))
   return raised
 }
@@ -150,6 +152,15 @@ function raiseForWaiting(repo: BoardRepo, run: RunSummary, now: number): RunSumm
   if (run.plan !== undefined && runTurn(repo, run.plan, now)?.state === 'working') return run
   const shown = shownSession(rowSessions(repo, run.plan, now))
   return shown && sessionView(shown, now) === 'waiting' ? { ...run, state: 'needs-you' } : run
+}
+
+/** The sidebar, the flow's status word, and the Next step card all read `merged` from here. */
+function withMerged(repo: BoardRepo, run: RunSummary): RunSummary {
+  const plan = repo.model.plans.find((p) => p.slug === run.plan)
+  const pr = run.plan === undefined ? undefined : plan ? finalPr(repo, plan) : prByBranch(repo, run.plan)
+  const isMerged = plan ? finalMerged(repo, plan) : pr?.state === 'merged'
+  const number = pr?.number ?? (plan && handBackPr(plan))
+  return isMerged && number !== undefined ? { ...run, merged: number } : run
 }
 
 function planRun(repo: BoardRepo, plan: PlanModel, now: number): RunSummary {
