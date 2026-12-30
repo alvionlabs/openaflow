@@ -52,13 +52,22 @@ typography:
     fontFamily: Geist
     fontSize: 20px
     fontWeight: 600
-    lineHeight: 1.2
+    lineHeight: 1.25
     letterSpacing: -0.02em
   page-heading:
     fontFamily: Geist
     fontSize: 18px
     fontWeight: 500
     lineHeight: 1.25
+  dialog-title:
+    fontFamily: Geist
+    fontSize: 16px
+    fontWeight: 500
+  button:
+    fontFamily: Geist
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 20px
   body:
     fontFamily: Geist
     fontSize: 14px
@@ -85,6 +94,7 @@ rounded:
   sm: 6px
   md: 8px
   lg: 10px
+  xl: 14px
   full: 9999px
 motion:
   surface-enter:
@@ -96,13 +106,13 @@ components:
   button-primary:
     backgroundColor: "{colors.dark.primary}"
     textColor: "{colors.dark.primary-foreground}"
-    typography: "{typography.body}"
+    typography: "{typography.button}"
     rounded: "{rounded.lg}"
     height: 32px
   button-outline:
     backgroundColor: "{colors.dark.background}"
     textColor: "{colors.dark.foreground}"
-    typography: "{typography.body}"
+    typography: "{typography.button}"
     rounded: "{rounded.lg}"
     height: 32px
   button-destructive-solid:
@@ -152,11 +162,11 @@ Geist for text, Geist Mono for paths, numbers in facts, and the small labels.
 
 - **`title`:** the name of a run, and the New session page. It is `heading` where the column is narrow.
 - **`heading`:** the title of a card, such as the Next step card.
-- **`page-heading`:** Settings and the Archive.
+- **`page-heading`:** Settings and the Archive. **`dialog-title`:** a dialog.
 - **`body`:** the usual text. **`detail`:** a second line under it, muted.
 - **`label`:** the small mono word in capitals over a part (`Eyebrow`).
 
-A name that the user wrote is never cut. It takes as many lines as it needs.
+In the sidebar and in a page's title, a run's name is never cut. It takes as many lines as it needs.
 
 ## Layout
 
@@ -175,18 +185,18 @@ Fills mark a group, not shadows. Each box on the page or on a fill has the fill 
 
 Only what floats over the page has a shadow (`shadow-lg`) and a border: a menu, a list, a dialog. Behind a dialog, the page has a solid 50% black dim, with no blur.
 
-**An edge has a color only on a card,** and it means a state: softer blue works (45%, mixed into `border`), full orange needs the user, full red is blocked. The box around the cards stays gray. An edge never pulses or glows.
+**A colored edge means a state,** and few parts have one. On an agent card, softer blue works (45%, mixed into `border`), full orange needs the user, and full red is blocked. The box around the cards stays gray. The alert box, the urgent banner, and the folded flow line have one too. An edge never pulses or glows.
 
 ## Shapes
 
-Buttons, fields, cards, and boxes have `lg` corners. Small buttons and rows have `md`. Dots, counts, and the round skill buttons are `full`.
+Buttons, fields, cards, and sidebar runs have `lg` corners. A box inside a card or a dialog, and a small button, has `md`. A dialog has `xl`. Dots, counts, and the round skill buttons are `full`.
 
 ## Motion & Micro-interaction
 
 - Menus and dialogs come in 100 ms. A panel that moves takes 200 ms, and a second press turns it around.
 - What moves never moves the things around it, and what the user looks at stays in view.
-- Only the ring of a running thing turns without end.
-- With reduced motion, everything changes at once, and the ring stands still.
+- Only the sign of something that works moves without end: its ring turns, or its dot breathes.
+- With reduced motion, everything changes at once, and those signs stand still.
 
 ## Voice & Content Strategy
 
@@ -208,7 +218,7 @@ Each control is the stock shadcn part from `packages/web/src/components/ui`. Loo
 |---|---|
 | The one main action, one at most in a screen part | default |
 | Other actions, and Cancel in a dialog | `outline` |
-| Icon only, and quiet actions such as Back, Copy, and Close | `ghost` |
+| Icon only, quiet actions such as Back, Copy, and Close, and Cancel in a panel in the page | `ghost` |
 | The action of a dialog that removes something, or ends work | `destructive-solid` |
 
 - 32 px high, or 28 px with `size="sm"` or `size="icon-sm"`. Buttons side by side have the same size. A bright button looks larger beside an outline one: never resize one to fix that.
@@ -219,12 +229,12 @@ Each control is the stock shadcn part from `packages/web/src/components/ui`. Loo
 ### Choices
 
 - On or off: `Switch` with a `Label`. A setting that changes a run is where you watch the run, never in a menu.
-- One from a list: `Select`. One or none of a few, all in view: `ToggleGroup`. A filter that stays pressed: `Toggle`.
+- One from a list: `Select`. One or none of a few, all in view: `ToggleGroup`, where the picked one looks like the primary button and a second press clears it. A filter that stays pressed: `Toggle`.
 - A part that opens in place: `Collapsible`.
 
 ### Status
 
-- A status is never color alone. In the main column it is a dot and a word. On a card and in the sidebar it is a sign with its own shape: a turning ring works, an alert or a solid orange dot needs you, a red sign is blocked, a check is done, an empty circle waits.
+- A status is never color alone. In the main column it is a dot and a word. On an agent card and in the sidebar it is a sign with its own shape: a turning ring works, an alert or a solid orange dot needs you, a red sign is blocked, a check is done, an empty circle waits.
 - A status shows once in each view. The sidebar, the flow, and the page always say the same.
 - The dot comes first. Where rows have a status column, it has a fixed width and holds the status only. Figures and tags come after the title.
 
@@ -236,7 +246,7 @@ Each control is the stock shadcn part from `packages/web/src/components/ui`. Loo
 
 ### Icons
 
-Every icon is from `lucide-react`, 16 px. No second set, and no text glyph as an icon. In a `Button`, mark it with `data-icon`.
+Every icon is from `lucide-react`, 16 px, or 14 px in a small button and in the sidebar. No second set, and no text glyph as an icon. In a `Button`, mark it with `data-icon`.
 
 ### Menus
 
@@ -248,8 +258,12 @@ Every icon is from `lucide-react`, 16 px. No second set, and no text glyph as an
 - Each dialog is `AppDialog`, at most `sm:max-w-lg` wide. It has no X: it has its own Cancel or Close.
 - The buttons are at the bottom right: Cancel, then the action. On a phone, the action is on top.
 - Escape or a press outside closes it, except while it is busy. An open list in it takes Escape first.
-- A dialog that removes something opens with the focus on Cancel.
+- A dialog with a form opens with the focus in its first field. One that removes something opens with it on Cancel.
 - Facts are a labelled list (`Facts`) in a box with the fill, under an open **Details**.
+
+### Short messages
+
+A message about something that just happened lies in the bottom right corner, over the page, so nothing moves. It is one line, `role="status"`, and never takes the focus. It leaves by itself after 8 s, but not while the pointer or the focus is on it. The next message replaces it. An action in it is `outline` with `size="sm"`, beside Close.
 
 ### Forms and errors
 
@@ -257,7 +271,7 @@ Every icon is from `lucide-react`, 16 px. No second set, and no text glyph as an
 - An error shows in one place. About one field: red text with an icon under that field (`FieldError`), and `aria-invalid` on it. About anything else: the alert box (`AlertMessage`).
 - The submit button is off only while the same input would fail again.
 - The user's text stays when a request fails or the page updates. Text that is too long is never cut: say by how much.
-- One line that can get long is a `Textarea`, and Enter submits it.
+- One line that can get long is a `Textarea`. Enter submits it, Shift+Enter does nothing, and pasted lines become one line.
 - 8 px from a field to its label or its error, 16 px between groups, and 24 px at least above the buttons.
 
 ## Do's and Don'ts

@@ -67,7 +67,8 @@ The rules are in `DESIGN.md`, **Components**. These details explain values that 
 - The stock `variant="destructive"` of `Button` stays in the kit, but nothing uses it.
 - A `ToggleGroupButton` is 44 px high on a touch screen.
 - **Boxes with an edge of their own:** the wave board's frame and its cards, with a border in the text color on the open one; an `InlinePanel`, because it can open inside a card; and the calm `Card`, which is transparent with a dashed outline.
-- **The selected sidebar run** has the hover fill, because the raised fill is too faint on the sidebar's own fill.
+- **A sidebar run** has the raised fill under the pointer, and the hover fill when it is open, because the raised fill is too faint there.
+- **An error with more than one message in it** is `AlertBox`: a 1 px `--blocked` border, a light red tint, and the alert icon. `AlertMessage` is the same box for one message.
 - **The focus ring** comes from the `:focus-visible` rule in `theme/index.css`. Add no ring class outside `components/ui`. There it is `focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring`. A field with `aria-invalid` keeps the stock red ring.
 - **The theme segment with keyboard focus** is the one menu item with a ring, drawn inside it (`-outline-offset-2`). Its hover fill and the fill of the pick look almost the same.
 - Light red text is `#c10007`, not the stock `#e7000b`, which is only about 4.38:1 on the fill. White on `#d0262f` is about 5.2:1 in both themes.

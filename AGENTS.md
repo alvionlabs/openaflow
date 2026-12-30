@@ -1,6 +1,6 @@
 # openaflow
 
-Read `DESIGN.md` before any UI change. It has the rules that all screens share. How one feature looks and behaves is in its file in `feature-details/`.
+Read `DESIGN.md` before any UI change. It has the rules that all screens share. How one feature looks and behaves is in its file in `feature-details/`, with pod's other docs (see below). `docs/design/names.md` says which file each part of the UI is in.
 
 ## Pod's files
 
