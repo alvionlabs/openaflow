@@ -12,7 +12,7 @@ import { ToggleGroup, ToggleGroupButton } from '../../../components/ui/ToggleGro
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { DESKTOP_START } from '../flow/next-step.ts'
 import { repoHints } from '../repo-hints.ts'
-import { EMPTY_DRAFT, type DraftStore } from './draft.ts'
+import { afterStart, type DraftStore } from './draft.ts'
 import {
   REPO_GONE,
   cannotStart,
@@ -32,10 +32,10 @@ import {
 } from './new-session-flow.ts'
 import { WrapperErrorBox } from './WrapperErrorBox.tsx'
 
-/** The flow, fed each Board's repos, and dropped when the page leaves. A start uses up its text, unless the user typed another one since. */
-export function useNewSession(repos: readonly BoardRepo[], draft: DraftStore): [NewSessionState, NewSessionFlow] {
+/** The flow, fed each Board's repos, and dropped when the page leaves. */
+export function useNewSession(repos: readonly BoardRepo[]): [NewSessionState, NewSessionFlow] {
   const [state, setState] = useState<NewSessionState>({ kind: 'idle' })
-  const [flow] = useState(() => createNewSessionFlow(setState, { started: ({ text }) => draft.get().text === text && draft.set(EMPTY_DRAFT) }))
+  const [flow] = useState(() => createNewSessionFlow(setState))
   useEffect(() => repos.forEach((repo) => flow.board(repo)), [repos, flow])
   useEffect(() => () => flow.dispose(), [flow])
   return [state, flow]
@@ -82,7 +82,7 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
   const skillsId = useId()
   const helpId = useId()
   const problemId = useId()
-  const [state, flow] = useNewSession(repos, draft)
+  const [state, flow] = useNewSession(repos)
   const { text, pick } = useSyncExternalStore(draft.subscribe, draft.get)
   const field = useRef<HTMLTextAreaElement>(null)
   const startButton = useRef<HTMLButtonElement>(null)
@@ -121,7 +121,8 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
   const start = () => {
     if (!canStart || !repo) return
     asked.current = repo
-    flow.start({ repoId: repo.id, skill: skill?.id ?? 'plain', text })
+    const used = draft.get()
+    flow.start({ repoId: repo.id, skill: skill?.id ?? 'plain', text }, () => draft.set(afterStart(draft.get(), used)))
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()

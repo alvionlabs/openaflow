@@ -293,6 +293,31 @@ describe('the New session page', () => {
     await dom.user.type(field(dom), ' picker')
     await sent[1]!.answer(200, STARTED)
     expect(field(dom).value).toBe('add a date picker')
+    // The pick, too: [picked at the start, pressed after it, text typed after it, what is left].
+    const cases: [string | undefined, string | undefined, string, [string, string[]]][] = [
+      ['Task', undefined, '', ['', []]],
+      ['Task', 'Plan', '', ['', ['Plan']]],
+      [undefined, 'Plan', '', ['', ['Plan']]],
+      // Cleared after the start.
+      ['Task', 'Task', '', ['', []]],
+      // A new text goes on with the skill that shows beside it.
+      ['Task', undefined, ' and a date', ['a clock and a date', ['Task']]],
+      ['Task', 'Plan', ' and a date', ['a clock and a date', ['Plan']]],
+    ]
+    for (const text of ['', 'a clock']) {
+      for (const [before, after, more, left] of text === '' ? cases.slice(0, 4) : cases) {
+        await dom.user.clear(field(dom))
+        for (const name of picked(dom)) await dom.user.click(skill(dom, name!))
+        if (text !== '') await dom.user.type(field(dom), text)
+        if (before !== undefined) await dom.user.click(skill(dom, before))
+        await dom.user.click(start(dom))
+        leaveAndBack()
+        if (after !== undefined) await dom.user.click(skill(dom, after))
+        if (more !== '') await dom.user.type(field(dom), more)
+        await sent.at(-1)!.answer(200, STARTED)
+        expect([field(dom).value, picked(dom)], JSON.stringify([text, before, after, more])).toEqual(left)
+      }
+    }
   })
 
   it('New session in the sidebar opens the repo of the last run, and brings the focus back to the text', async () => {

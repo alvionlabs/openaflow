@@ -112,8 +112,11 @@ export const isBusy = (s: NewSessionState) => s.kind !== 'idle'
 
 export type NewSessionFlow = {
   state(): NewSessionState
-  /** Posts once; ignored while busy. */
-  start(input: NewSessionInput): void
+  /**
+   * Posts once; ignored while busy. `started`: the session started, so its text is used. Called also after `dispose`: the
+   * user can leave while the request is out.
+   */
+  start(input: NewSessionInput, started?: () => void): void
   /** Each repo of each Board, as it arrives: the flow moves once one lists the marker. */
   board(repo: BoardRepo | undefined): void
   /** Open settings: moves the page to `#settings`. */
@@ -137,8 +140,6 @@ export type NewSessionDeps = {
   /** Asks the run screen for the Terminal tab. */
   openTab?: () => void
   typed?: TypedLines
-  /** The session started, so its text is used. Called also after `dispose`: the user can leave while the request is out. */
-  started?: (input: NewSessionInput) => void
 }
 
 const fieldError = (input: NewSessionInput) => (input.skill === 'plain' && input.text.trim().startsWith('-') ? PLAIN_DASH : BAD_TEXT)
@@ -228,13 +229,13 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
 
   return {
     state: () => state,
-    start(input) {
+    start(input, started) {
       if (isBusy(state)) return
       const mine = ++seq
       set({ kind: 'starting', input })
       // The server drops the spaces at the ends too. They don't count, so a long row of them must not fill the request.
       void post<NewSessionResult>('new-session', { repoId: input.repoId, skill: input.skill, text: input.text.trim() }).then((reply) => {
-        if (reply.ok) deps.started?.(input)
+        if (reply.ok) started?.()
         if (mine === seq && state.kind === 'starting') answered(input, reply)
       })
     },

@@ -12,6 +12,15 @@ export type Draft = { text: string; pick?: SkillId }
 export const DRAFT_KEY = 'openaflow-new-session'
 export const EMPTY_DRAFT: Draft = { text: '' }
 
+/**
+ * What is left of the draft `now` once a session started with the draft `used`. A text typed since stays, with the skill that
+ * shows beside it. So does a skill picked since.
+ */
+export function afterStart(now: Draft, used: Draft): Draft {
+  if (now.text !== used.text) return now
+  return now.pick === undefined || now.pick === used.pick ? EMPTY_DRAFT : { text: '', pick: now.pick }
+}
+
 /** The draft as the page shows it. A start that answers after the user left and came back changes it too. */
 export type DraftStore = { get(): Draft; set(next: Draft): void; subscribe(onChange: () => void): () => void }
 
