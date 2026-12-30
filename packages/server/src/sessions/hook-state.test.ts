@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
-import { readHookState } from './hook-state.ts'
+import * as hookState from './hook-state.ts'
+
+const { readHookState } = hookState
 
 const row = (at: number, payload: Record<string, unknown> | null) => JSON.stringify({ v: 1, at, payload })
 const text = (...rows: string[]) => rows.join('\n') + '\n'
@@ -157,6 +159,35 @@ test('the sessions whose background commands may still run', () => {
   expect(commands(listed, note('b2'))).toEqual(['A'])
   // An agent is none, nor is a command that Claude waited for.
   expect(commands(ev(1, 'PreToolUse', { tool_name: 'Agent', tool_input: { run_in_background: true } }), ev(1, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'x' } }), ev(2, 'Stop', lists(AGENT)))).toBeUndefined()
+})
+
+test('what the lines say of an agent, which may have written no end', () => {
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
+  const lists = (...tasks: unknown[]) => ({ background_tasks: tasks, session_crons: [] })
+  const two = { ...AGENT, id: 'a2' }
+  const LAST = 5000
+  const work = (rows: string[], over: { id?: string; session?: string; lastAt?: number } = {}) => hookState.agentWork(readHookState(text(start(0, 'A', 'startup'), ...rows)), { id: 'a1', session: 'A', lastAt: LAST, ...over })
+  const listed = ev(1000, 'Stop', lists(AGENT, two))
+  // Recorded on a real stop of two agents: no SubagentStop came, only a note that says killed, then a Stop that lists nothing.
+  const killed = (id: string, at: number) => ev(at, 'UserPromptSubmit', { prompt: `<task-notification>\n<task-id>${id}</task-id>\n<status>killed</status>\n<summary>secret</summary>` })
+  expect(work([listed])).toBe('on')
+  expect(work([listed, killed('a1', 5500)])).toBe('over')
+  expect(work([listed, killed('a1', 5500)], { id: 'a2' })).toBe('on')
+  // A list that leaves it out, also with another one at work.
+  expect(work([listed, ev(6000, 'Stop', lists())])).toBe('over')
+  expect(work([listed, ev(6000, 'Stop', lists(two, SHELL))])).toBe('over')
+  expect(work([listed, ev(6000, 'SubagentStop', { ...lists(two), agent_id: 'a2' })])).toBe('over')
+  // Never listed: only a turn's end with no agent left says it. One that is left can have agents of its own, which no list names.
+  expect(work([ev(6000, 'Stop', lists(SHELL))])).toBe('over')
+  for (const row of [ev(6000, 'Stop', lists(two)), ev(6000, 'SubagentStop', { ...lists(), agent_id: 'a2' }), ev(6000, 'Stop'), ev(6000, 'Interrupt'), ev(6000, 'Stop', lists(), 'B'), ev(6000, 'Stop', lists({ id: 'n', type: 'new' }))]) expect(work([row]), row).toBeUndefined()
+  // It wrote again after that, so it was sent on.
+  expect(work([listed, ev(6000, 'Stop', lists())], { lastAt: 60_000 })).toBeUndefined()
+  expect(work([listed, ev(6000, 'Stop', lists()), ev(9000, 'PreToolUse', { tool_name: 'Read', agent_id: 'a1' })])).toBeUndefined()
+  // At its own end, its line still lists it. Its transcript says how that stands.
+  expect(work([listed, ev(6000, 'SubagentStop', { ...lists(AGENT), agent_id: 'a1' })])).toBeUndefined()
+  // Esc, an error, and a cut line list nothing, so the last list counts.
+  for (const end of [ev(6000, 'Interrupt'), ev(6000, 'StopFailure'), JSON.stringify({ v: 1, at: 6000, cut: true, event: 'Stop', session: 'A' })]) expect(work([listed, end]), end).toBe('on')
+  expect(JSON.stringify(readHookState(text(listed, killed('a1', 5500))))).not.toContain('secret')
 })
 
 test('the newest continue whose turn ended by itself', () => {

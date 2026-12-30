@@ -731,7 +731,7 @@ describe('hosted sessions', () => {
     expect(nextSteps(runs(broken)[0]!, broken, NOW)?.card).toMatchObject({ key: 'nothing', detail: emptyMessage(runs(broken)[0]!, broken) })
     // A plan run with a live session it joins keeps its own card.
     const joined = chess([onlyQueue()], { agents: [engineer({ session: 'sess-x' })], hosted: [session()] })
-    expect(steps(joined).card).toMatchObject({ key: 'nothing', action: { kind: 'none' } })
+    expect(steps(joined).card).toMatchObject({ key: 'unsure', action: { kind: 'open-terminal' } })
   })
 
   // Wave PR #78 merged, the engineer's session sess-1: pod waits for a continue the board could send.

@@ -44,6 +44,11 @@ export type AgentRun = {
   tokens: number
   /** Its last turn handed back (or ended its turn) after its last prompt. */
   ended: boolean
+  /**
+   * What its session's hook lines say, for one that wrote no end: a stopped agent never does. `on`: Claude Code lists it as
+   * running, however long it is quiet. `over`: it runs no more. Missing: only its own writes say how it stands.
+   */
+  work?: 'on' | 'over'
   /** Set only on an agent resumed after a hand-back (SendMessage): when its last turn's prompt came. A time only. */
   resumedAt?: number
   /**

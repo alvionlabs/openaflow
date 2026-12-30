@@ -31,7 +31,7 @@ import { runReplies, type ReplySignal } from './replies.ts'
 import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
-import { runTurn } from './run-turn.ts'
+import { begunIn, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { askWords } from './session-turn.ts'
@@ -204,6 +204,9 @@ export type NextStepItem = {
 export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 
 export const NOTHING_TITLE = 'Nothing to do'
+/** An idle run that began and didn't merge, and nothing says how it goes on. */
+export const UNSURE_TITLE = 'Not sure if Claude still works on this'
+const UNSURE_DETAIL = "The app can't see a session that works on it."
 /** The run's PR merged, and nothing else is for you to do. */
 export const mergedTitle = (pr: number) => `PR #${pr} merged`
 const stillText = (n: number) => `Still running: ${n} background ${n === 1 ? 'command' : 'commands'}`
@@ -583,6 +586,11 @@ function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
   const status = runStatus(run)
   const merged = mergedOf(run, repo)
   if (merged !== undefined) return { key: 'nothing', tier: 'nothing', status, title: mergedTitle(merged), ...(run.state === 'running' ? { detail: FINISHES } : {}), action: { kind: 'none' } }
+  const begun = run.plan !== undefined && run.state === 'idle' ? begunIn(repo, run.plan) : undefined
+  if (begun) {
+    const { marker } = begun
+    return { key: 'unsure', tier: 'nothing', status, title: UNSURE_TITLE, detail: marker === undefined ? UNSURE_DETAIL : READ_TERMINAL, action: marker === undefined ? { kind: 'none' } : { kind: 'open-terminal', marker } }
+  }
   const empty = run.state === 'error' || run.state === 'unsupported' || run.plan === undefined
   return { key: 'nothing', tier: 'nothing', status, title: NOTHING_TITLE, detail: empty ? emptyMessage(run, repo) : run.where, action: { kind: 'none' } }
 }

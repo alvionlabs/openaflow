@@ -2,7 +2,7 @@
 // .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
 
 import { createHash } from 'node:crypto'
-import type { AskKind, SessionTurn, TurnStart } from '@openaflow/model'
+import type { AgentRun, AskKind, SessionTurn, TurnStart } from '@openaflow/model'
 
 export type HookEvent = {
   at: number
@@ -51,9 +51,17 @@ export type HookState = {
   rests?: Record<string, Rest>
   /** The sessions whose background commands may still run: a list named one, or one was started, and nothing says that it ended. Never empty. */
   commands?: string[]
+  /** What the lines say of the agents (`agentWork` reads it). Missing: nothing. */
+  agents?: AgentLines
   /** The newest `continue` whose turn then ended by itself with no work left, by the prompt's time. */
   continuedAt?: number
 }
+
+/**
+ * `listed`: the agents that the newest list still names. `over`: when a newer list left one out, or Claude Code's own note said
+ * that it ended. `noneAt`: by session, the newest end of its turn with no agent left at all. `seenAt`: each agent's own newest line.
+ */
+export type AgentLines = { listed: string[]; over: Record<string, number>; noneAt: Record<string, number>; seenAt: Record<string, number> }
 
 /**
  * A session whose turn ended. `shells`: as `listed`, but background commands still run. `listed`: its `Stop`, or the end of a subagent since, listed no background work and no
@@ -358,6 +366,52 @@ function readCommands(lines: readonly Line[]): string[] {
   return [...of].flatMap(([session, ids]) => (ids.size > 0 ? [session] : []))
 }
 
+function readAgents(lines: readonly Line[]): AgentLines | undefined {
+  /** Each listed agent, with the session of its list. */
+  const listed = new Map<string, string>()
+  const over = new Map<string, number>()
+  const noneAt = new Map<string, number>()
+  const seenAt = new Map<string, number>()
+  const isOver = (id: string, at: number) => {
+    listed.delete(id)
+    over.set(id, at)
+  }
+  for (const { event: e, agent, left, endedTask } of lines) {
+    if (endedTask !== undefined) isOver(endedTask, e.at)
+    if (agent !== undefined) seenAt.set(agent, e.at)
+    // Its own end still lists it.
+    if (e.event === 'SubagentStop' && agent !== undefined) listed.delete(agent)
+    if (!left) continue
+    for (const [id, session] of listed) if (session === e.session && !left.tasks.includes(id)) isOver(id, e.at)
+    for (const id of left.tasks) {
+      if (id === agent) continue
+      listed.set(id, e.session)
+      over.delete(id)
+    }
+    // An agent that is left can have agents of its own, which no list names. So can a task of a type that the app doesn't know.
+    if (e.event === 'Stop' && agent === undefined && left.tasks.length === 0) noneAt.set(e.session, e.at)
+  }
+  if (listed.size + over.size + noneAt.size === 0) return undefined
+  return { listed: [...listed.keys()], over: Object.fromEntries(over), noneAt: Object.fromEntries(noneAt), seenAt: Object.fromEntries(seenAt) }
+}
+
+/** An agent's last write can land this long after the line that says that it is over. */
+const LAST_WRITE_MS = 2_000
+
+/**
+ * What the lines say of an agent that wrote no end. A stopped one never does: Claude Code writes no `SubagentStop` for it, and
+ * its transcript ends in the middle. `on`: the newest list names it. `over`: it is known to run no more, and it wrote nothing
+ * since. `undefined`: the lines don't say, so only its transcript does.
+ */
+export function agentWork(hook: Pick<HookState, 'agents'>, { id, session, lastAt }: Pick<AgentRun, 'id' | 'session' | 'lastAt'>): AgentRun['work'] {
+  const { agents } = hook
+  if (!agents) return undefined
+  if (agents.listed.includes(id)) return 'on'
+  const at = Math.max(agents.over[id] ?? Number.NEGATIVE_INFINITY, agents.noneAt[session] ?? Number.NEGATIVE_INFINITY)
+  if (at === Number.NEGATIVE_INFINITY || (agents.seenAt[id] ?? at) > at) return undefined
+  return (lastAt ?? at) <= at + LAST_WRITE_MS ? 'over' : undefined
+}
+
 /**
  * The newest `continue` that a normal end with nothing left came after, in its own session, with no Esc or error between. A
  * background command counts too: it can be the cleanup itself, and a run that finished stays finished.
@@ -432,6 +486,7 @@ export const readHookState = (text: string): HookState => {
   const plans = readPlans(lines)
   const rests = readRests(lines)
   const commands = readCommands(lines)
+  const agents = readAgents(lines)
   const continuedAt = readContinued(lines)
   return {
     ...(live ? { live } : {}),
@@ -442,6 +497,7 @@ export const readHookState = (text: string): HookState => {
     questions: readQuestions(lines),
     ...(Object.keys(rests).length > 0 ? { rests } : {}),
     ...(commands.length > 0 ? { commands } : {}),
+    ...(agents ? { agents } : {}),
     ...(continuedAt === undefined ? {} : { continuedAt }),
   }
 }

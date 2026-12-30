@@ -702,7 +702,8 @@ describe('hosted sessions', () => {
 })
 
 
-// What the sidebar, the flow, and the Next step card say of one run on one Board: a background command, and a merged PR.
+// What the sidebar, the flow, and the Next step card say of one run on one Board: a background command, a merged PR, and an
+// agent that was stopped.
 describe('the sidebar, the flow, and the Next step card say the same', () => {
   const at = NOW - 5 * MIN
   const TASK = 'task-x'
@@ -789,5 +790,60 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     for (const turn of [ended, { ...ended, shells: 1 }]) expect(wave(turn)).toMatchObject({ state: 'needs you', card: { title: 'Send continue', detail: 'PR #9 merged.' } })
     for (const turn of [ended, working]) expect(wave(turn).flow('merge:core/1')).toMatchObject({ state: 'done', detail: 'merged PR #9' })
     expect(wave(working)).toMatchObject({ state: 'running', card: { title: 'PR #9 merged' } })
+  })
+
+  describe('an agent that was stopped, and wrote no end', () => {
+    const other = 'task-y'
+    /** Two runs of one session: the session counts for the one that it touched last. */
+    const two = (turn: HostedSession['turn'], [x, y]: [Partial<AgentRun>, Partial<AgentRun>], over: Partial<HostedSession> = {}) =>
+      board({ refs: [TASK, other], agents: [task(TASK, { lastAt: NOW - 3 * MIN, ...x }), task(other, { lastAt: NOW - 2 * MIN, ...y })], hosted: [session({ turn, ...over })] })
+    const over = { work: 'over' as const }
+
+    it('both stopped: neither run says running, and each has the terminal to open', () => {
+      for (const [turn, more] of [[ended, {}], [{ ...ended, why: 'interrupted' as const }, {}], [ended, { state: 'stopped', stopReason: 'app closed', resume: 'ok' }]] as [HostedSession['turn'], Partial<HostedSession>][]) {
+        const repo = two(turn, [over, over], more)
+        for (const ref of [TASK, other]) {
+          const s = say(repo, ref)
+          expect(s, ref).toMatchObject({ state: 'needs you', sign: 'needs-you', card: { action: { kind: 'open-terminal', marker: 'm1' } } })
+          expect(s.flow('engineer'), ref).toMatchObject({ state: 'you' })
+        }
+      }
+    })
+
+    it('one stopped, and one at work: only that one runs, and the app is not sure of the other', () => {
+      const repo = two(working, [over, {}])
+      expect(say(repo, other)).toMatchObject({ state: 'running' })
+      const s = say(repo)
+      expect(s).toMatchObject({ state: 'idle', card: { title: 'Not sure if Claude still works on this', action: { kind: 'open-terminal', marker: 'm1' } } })
+      expect(s.flow('engineer')).toMatchObject({ state: 'unknown' })
+      // A question of the agent at work is that run's alone.
+      const asks = two({ state: 'asks', at, kind: 'permission', agents: [other] }, [over, {}])
+      expect([say(asks, other).state, say(asks).state]).toEqual(['needs you', 'idle'])
+    })
+
+    it('a plan whose session went on with another run and stopped there: not running, and not nothing to do', () => {
+      const rows: Row[] = [[1, 'P1', '—', 'pushed'], [2, 'Q1', '—', 'pending']]
+      const agents = [engineer({ ended: true, lastAt: NOW - 10 * MIN }), task(TASK, { ended: true, startedAt: NOW - 5 * MIN })]
+      const plan = (turn: HostedSession['turn']) => say({ ...repoOf([], { agents }, rows), refs: [PLAN, TASK], hosted: [session({ turn })] }, PLAN)
+      expect(plan(ended)).toMatchObject({ state: 'idle', card: { title: 'Not sure if Claude still works on this', action: { kind: 'open-terminal', marker: 'm1' } } })
+      expect(plan(working)).toMatchObject({ state: 'running' })
+    })
+
+    it('in one run, the card of the stopped one has no turning ring while the other works', () => {
+      const rows: Row[] = [[1, 'P1', '—', 'pending'], [1, 'P2', '—', 'pending']]
+      const agents = [engineer({ id: 'e1' }), engineer({ id: 'e2', slice: 'P2', ...over })]
+      const s = say({ ...repoOf([], { agents }, rows), refs: [PLAN], hosted: [session({ turn: working })] }, PLAN)
+      expect(s.flow('engineer:core/1/P1')).toMatchObject({ state: 'live' })
+      expect(s.flow('engineer:core/1/P2')).toMatchObject({ state: 'unknown' })
+    })
+
+    it('an agent that Claude Code lists stays at work, however long it is quiet', () => {
+      const quietFor = { lastAt: NOW - 3 * 60 * MIN, startedAt: NOW - 4 * 60 * MIN }
+      const repo = two(working, [{ ...quietFor, work: 'on' }, {}])
+      expect(say(repo)).toMatchObject({ state: 'running' })
+      expect(say(repo).flow('engineer')).toMatchObject({ state: 'live' })
+      // With no word about it, a quiet one is one that the app isn't sure of.
+      expect(say(two(working, [quietFor, {}])).card.title).toBe('Not sure if Claude still works on this')
+    })
   })
 })

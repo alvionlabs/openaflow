@@ -185,9 +185,10 @@ function isPrompt(content: unknown): boolean {
   return Array.isArray(content) && content.some((b) => isObject(b) && b.type === 'text') && !content.some((b) => isObject(b) && b.type === 'tool_result')
 }
 
-/** `ended` → ended; written to within STALE_MS → running; else, or never written to, stale. */
+/** `ended` → ended; what its session says (`work`): listed → running, over → stale; written to within STALE_MS → running; else, or never written to, stale. */
 export function agentState(a: AgentRun, now: number): AgentState {
   if (a.ended) return 'ended'
+  if (a.work !== undefined) return a.work === 'on' ? 'running' : 'stale'
   return a.lastAt !== undefined && now - a.lastAt < STALE_MS ? 'running' : 'stale'
 }
 

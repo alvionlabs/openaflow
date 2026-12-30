@@ -1293,3 +1293,13 @@ Decision:
 - **gh is asked each 30 s, also in the first minute.** Before, the second question came after 60 s. While gh has not answered about a run's PR, the Merge card says "PR not checked yet". The banner about gh stays as it is.
 Options not chosen: to show a merged run as "needs you" until the cleanup (it hides the merge behind orange); as "finished" (pod didn't clean up yet).
 Consequences: the cleanup on the Merge card comes with part 2 of the issue.
+
+## 2026-12-30 — What a session says of its agents counts before their transcripts (human, with agent defaults)
+Context: issue [#289](https://github.com/alvionlabs/openaflow/issues/289). One session had an engineer in each of two runs. "stop" ended both, and one row kept the turning ring.
+The cause, from the real files: a stopped agent gets no `SubagentStop`, and its transcript ends with an interrupt and no end. Its note says `killed`, and the next `Stop` lists nothing. The session counts for one run only, so that run read "stopped". The other run had no session, read the transcript alone, and stayed "running" for up to 30 minutes, or an hour in a plan.
+Decision:
+- **`AgentRun.work`** is the one place that says it. `over`: the note, a newer list that leaves the agent out, a turn that ended with no agent left, or the end of its program. `on`: the newest list names it, however long it is quiet. With neither, the age of its last write decides, as before.
+- **An agent that writes again counts as at work again.**
+- **A run whose session counts for another run (agent default)** reads that session's turn, but only when its own newest agent wrote no end. A question counts for it only when one of its own agents asks.
+- **Not sure (agent default):** an idle run that began and didn't merge, with nothing that says how it goes on, says "Not sure if Claude still works on this", with **Open terminal**, in place of "Nothing to do".
+Options not chosen: a shorter wait for a quiet agent (an agent in a long test would read as stopped); to give the session to both runs always (a run that was done long ago would need you each time that the session stops).

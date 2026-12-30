@@ -131,7 +131,7 @@ function deps(gh: GhReader = fakeGh()): BoardServiceDeps {
 
 /** The deps with an app session in `repoPath` that named these plans and one-off runs. */
 function withRuns(repoPath: string, slugs: string[], gh?: GhReader): BoardServiceDeps {
-  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 1000, state: 'live', plans: slugs.map((slug) => ({ slug, at: 1 })) }
+  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'starting', plans: slugs.map((slug) => ({ slug, at: 1 })) }
   return { ...deps(gh), hosted: { list: () => [record], hooks: createHookReader(join(root, 'hooks')) } }
 }
 
@@ -500,6 +500,33 @@ describe('board service', () => {
     })
     // Only ended and stopped sessions carry the field.
     for (const h of board.repos.flatMap((r) => r.hosted ?? [])) expect('resume' in h).toBe(h.state === 'ended' || h.state === 'stopped')
+  })
+
+  test("an agent of an app session carries what the session's hook lines say of it", async () => {
+    const repo = smallRepo()
+    await register(repo)
+    for (const id of ['a1', 'a2', 'a3']) await transcript(repo, id, 'pod:engineer', 'Sprint slug: ladder')
+    const hooks = join(root, 'config', 'hooks')
+    await mkdir(hooks, { recursive: true })
+    const M1 = '11111111-1111-4111-8111-111111111111'
+    const agent = (id: string) => ({ id, type: 'subagent', status: 'running', description: 'd', agent_type: 'pod:engineer' })
+    const line = (at: number, payload: Record<string, unknown>) => JSON.stringify({ v: 1, at, payload: { session_id: 'session-1', ...payload } })
+    const wrote = Date.parse(ts(2))
+    const stop = (at: number, ...tasks: unknown[]) => line(at, { hook_event_name: 'Stop', background_tasks: tasks, session_crons: [] })
+    const lines = [line(1, { hook_event_name: 'SessionStart', source: 'startup' }), stop(wrote - 1000, agent('a1'), agent('a2')), stop(wrote + 5000, agent('a2'))]
+    await writeFile(join(hooks, `${M1}.jsonl`), lines.join('\n') + '\n')
+    const record: StoredSession = { marker: M1, repoPath: repo, sessionId: '22222222-2222-4222-8222-222222222222', skill: 'plain', startedAt: 1, state: 'live' }
+    const work = async (over: Partial<StoredSession> = {}) => {
+      const board = await createBoardService({ ...deps(), hosted: { list: () => [{ ...record, ...over }], hooks: createHookReader(hooks) } }).build()
+      return board.repos[0]!.agents.map((a) => [a.id, a.work])
+    }
+    expect(await work()).toEqual([['a1', 'over'], ['a2', 'on'], ['a3', undefined]])
+    // Its session closed, or a newer program has it: the program that ran the agent is gone. One that wrote since runs elsewhere.
+    const all = (w: string | undefined) => ['a1', 'a2', 'a3'].map((id) => [id, w])
+    expect(await work({ state: 'stopped', stopReason: 'app closed' })).toEqual(all('over'))
+    expect(await work({ state: 'ended', endedAt: wrote + 1 })).toEqual(all('over'))
+    expect(await work({ startedAt: wrote + 60_000 })).toEqual(all('over'))
+    expect(await work({ state: 'ended', endedAt: wrote - 60_000 })).toEqual(all(undefined))
   })
 
   test("without saved runs, a run shows while a session that named it is there", async () => {
@@ -1157,7 +1184,7 @@ describe('board service', () => {
     // An old one: its engineer ended, and pod deleted its branch.
     await appendFile(join(subagentsOf(repo), 'agent-old.jsonl'), JSON.stringify({ type: 'assistant', timestamp: ts(3), message: { id: 'm2', stop_reason: 'end_turn', content: [] } }) + '\n')
 
-    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 1000, state: 'live', plans: [{ slug: 'ui-polish', at: 1 }] }
+    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'starting', plans: [{ slug: 'ui-polish', at: 1 }] }
     const list = vi.fn(() => [record])
     const byBranch: Record<string, PrStatus> = {}
     const gh = fakeGh({}, 'ok', byBranch)
@@ -1194,7 +1221,7 @@ describe('board service', () => {
     const heads = join(repo, '.git', 'refs', 'heads')
     await mkdir(heads, { recursive: true })
     await writeFile(join(heads, 'ui-polish'), `${'a'.repeat(40)}\n`)
-    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 1000, state: 'live', plans: [{ slug: 'ui-polish', at: 1 }] }
+    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'starting', plans: [{ slug: 'ui-polish', at: 1 }] }
     // Only the ask by number has an answer yet.
     const gh = fakeGh()
     gh.get = (_repoPath, number) => (number === 91 ? { number, state: 'merged', checks: 'pass', checkedAt: NOW, mergedAt: NOW - 1000 } : undefined)

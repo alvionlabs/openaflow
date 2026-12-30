@@ -7,6 +7,7 @@
 
 import type { BoardRepo, HostedSession, SessionTurn } from './board.ts'
 import { joinedRun } from './hosted.ts'
+import { runAgents } from './replies.ts'
 import { turnNow } from './session-turn.ts'
 
 /** Why a run's session stands still. `session-ended`: no session of the run is open any more. */
@@ -15,11 +16,48 @@ export type StopWhy = Extract<SessionTurn, { state: 'ended' }>['why'] | 'session
 export type RunTurn = { state: 'working' } | { state: 'asks'; session: HostedSession } | { state: 'stopped'; why: StopWhy; session: HostedSession }
 
 const turnAt = (s: HostedSession) => s.turn?.at ?? Number.NEGATIVE_INFINITY
-const newest = (sessions: HostedSession[], at: (s: HostedSession) => number) =>
-  sessions.reduce<HostedSession | undefined>((best, s) => (!best || at(s) >= at(best) ? s : best), undefined)
+const newest = <T>(items: readonly T[], at: (s: T) => number) =>
+  items.reduce<T | undefined>((best, s) => (!best || at(s) >= at(best) ? s : best), undefined)
+
+/** The newest session of the app that has, or had, the conversation `id`. */
+const holderOf = (repo: BoardRepo, id: string) => (id === '' ? undefined : newest((repo.hosted ?? []).filter((s) => s.sessions.includes(id)), (s) => s.startedAt))
+
+/** The agent of the run that started last. */
+const lastAgent = (repo: BoardRepo, run: string) => newest(runAgents(repo, run), (a) => a.startedAt ?? 0)
+
+/**
+ * The turn of a run whose session counts for another run by now, because it touched that one last. Only for a run whose newest
+ * agent wrote no end: nothing else would say that it stands still. The session's work can be the other run's, and so can its question.
+ */
+function sharedTurn(repo: BoardRepo, run: string, now: number): RunTurn | undefined {
+  const last = lastAgent(repo, run)
+  const session = last && !last.ended ? holderOf(repo, last.session) : undefined
+  if (!session) return undefined
+  const isOpen = session.state === 'starting' || session.state === 'live'
+  const turn = turnNow(repo, session, now)
+  const asking = session.turn?.state === 'asks' ? session.turn.agents : undefined
+  if (turn === 'asks' && runAgents(repo, run).some((a) => asking?.includes(a.id))) return { state: 'asks', session }
+  if (turn !== 'stopped') return undefined
+  return { state: 'stopped', why: isOpen && session.turn?.state === 'ended' ? session.turn.why : 'session-ended', session }
+}
+
+/** The run began: the marker of its newest agent's session, when the app has it. `undefined`: it has no agent. */
+export function begunIn(repo: BoardRepo, run: string): { marker?: string } | undefined {
+  const last = lastAgent(repo, run)
+  if (!last) return undefined
+  const marker = holderOf(repo, last.session)?.marker
+  return marker === undefined ? {} : { marker }
+}
+
+/** The run's newest agent is of a session that stands still, also when that session counts for another run. */
+export function isHolderStopped(repo: BoardRepo, run: string, now: number): boolean {
+  const session = holderOf(repo, lastAgent(repo, run)?.session ?? '')
+  return session !== undefined && turnNow(repo, session, now) === 'stopped'
+}
 
 function read(repo: BoardRepo, run: string, now: number): RunTurn | undefined {
   const joined = (repo.hosted ?? []).filter((s) => joinedRun(repo, s, now) === run)
+  if (joined.length === 0) return sharedTurn(repo, run, now)
   const open = joined.filter((s) => s.state === 'starting' || s.state === 'live')
   if (open.length === 0) {
     const last = newest(joined, (s) => s.startedAt)
@@ -38,7 +76,7 @@ const CACHE = new WeakMap<BoardRepo, { now: number; hosted: BoardRepo['hosted'];
 
 /**
  * What the run (a plan slug, or a one-off run's claim name) does at `now`, by its open sessions: any that works, else any
- * that asks, else any that stopped. None open: stopped, `session-ended`. `undefined`: no session joined it, or none of the
+ * that asks, else any that stopped. None open: stopped, `session-ended`. `undefined`: no session joined it (but see `sharedTurn`), or none of the
  * open ones has a turn yet; the run then reads by its agents and docs alone.
  */
 export function runTurn(repo: BoardRepo, run: string, now: number): RunTurn | undefined {
