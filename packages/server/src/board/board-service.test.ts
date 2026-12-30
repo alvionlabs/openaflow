@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync } from 'node:fs'
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -131,7 +131,11 @@ function deps(gh: GhReader = fakeGh()): BoardServiceDeps {
 
 /** The deps with an app session in `repoPath` that named these plans and one-off runs. */
 function withRuns(repoPath: string, slugs: string[], gh?: GhReader): BoardServiceDeps {
-  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW, state: 'starting', plans: slugs.map((slug) => ({ slug, at: 1 })) }
+  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'live', plans: slugs.map((slug) => ({ slug, at: 1 })) }
+  // Claude took a prompt an hour ago, and works.
+  const hook = (event: string) => JSON.stringify({ v: 1, at: record.startedAt, payload: { hook_event_name: event, session_id: record.sessionId } }) + '\n'
+  mkdirSync(join(root, 'hooks'), { recursive: true })
+  writeFileSync(join(root, 'hooks', `${record.marker}.jsonl`), hook('SessionStart') + hook('UserPromptSubmit'))
   return { ...deps(gh), hosted: { list: () => [record], hooks: createHookReader(join(root, 'hooks')) } }
 }
 
