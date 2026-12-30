@@ -31,7 +31,7 @@ type Props = {
   /** Counts the asks, so a new one is taken also while `focus` is still true from the last (TerminalView.tsx). */
   asks?: number
   onFocusDone?: () => void
-  /** Beside the flow, not in the tab. The line that TerminalFoot draws is then over it, in the split's own row. */
+  /** Beside the flow, not in the tab. It then has no line of its own: the flow and the sidebar say how the session is. */
   beside?: boolean
   /** The box moves, so the terminal waits with its new size (TerminalView.tsx). */
   hold?: boolean
@@ -88,14 +88,11 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, work, arch
   )
 }
 
-/**
- * The line of a terminal: the live session's dot and word, then where `claude` runs. The stop bar has the word of an ended
- * one. `beside`: one line at every width, since a second one would resize the terminal under it.
- */
-export function TerminalFoot({ session, repoPath, now, beside = false }: { session: HostedSession; repoPath: string; now: number; beside?: boolean }) {
+/** The line under the Terminal tab's terminal: the live session's dot and word, then where `claude` runs. The stop bar has the word of an ended one. */
+function TerminalFoot({ session, repoPath, now }: { session: HostedSession; repoPath: string; now: number }) {
   const view = sessionView(session, now)
   return (
-    <p className={cn('flex min-w-0 items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground', !beside && 'flex-wrap')} data-slot="term-foot">
+    <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-muted-foreground" data-slot="term-foot">
       {view !== 'ended' && view !== 'stopped' && (
         <>
           <Status tone={view === 'waiting' ? 's-you' : 's-run'} className="shrink-0">
@@ -104,7 +101,7 @@ export function TerminalFoot({ session, repoPath, now, beside = false }: { sessi
           <span aria-hidden="true">·</span>
         </>
       )}
-      <span className={cn('min-w-0', beside ? 'truncate' : 'wrap-anywhere')} title={beside ? repoPath : undefined}>
+      <span className="min-w-0 wrap-anywhere">
         <code className="font-mono tabular-nums">claude</code> in <code className="font-mono tabular-nums">{repoPath}</code>
       </span>
     </p>
