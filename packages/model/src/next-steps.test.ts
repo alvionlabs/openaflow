@@ -200,7 +200,7 @@ describe('a session that stopped', () => {
     expect(cards(byHand, { ...closed, resume: 'no folder' }).card).toMatchObject({
       ...terminal,
       title: "This run's Claude session has ended",
-      detail: `Resume can't start it again: the Terminal tab says why. To go on, press New session, pick Just talk, and enter \`/pod:code ${PLAN}\`.`,
+      detail: `Resume can't start it again: the Terminal tab says why. To go on, press New session and enter \`/pod:code ${PLAN}\`.`,
     })
     expect(cards(byHand, { ...closed, resume: 'no folder' }).card).not.toHaveProperty('step')
     // An API error and an interrupt: on both kinds of run.

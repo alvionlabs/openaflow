@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, type Board, type BoardRepo, type HostedSession, type NewSessionResult } from '@openaflow/model'
+import { buildRepoModel, type Board, type BoardRepo, type HostedSession, type NewSessionResult, type SkillId } from '@openaflow/model'
 import { RELOAD, RESTARTED, NEED_RELOAD, UNREACHABLE, type ActionReply } from '../../../actions-client.ts'
 import {
   SETUP_ERRORS,
@@ -17,8 +17,8 @@ import {
   createNewSessionFlow,
   createTypedLines,
   cannotStart,
-  kindFor,
-  kindsFor,
+  pickedSkill,
+  skillsFor,
   oneLine,
   type NewSessionInput,
   type NewSessionState,
@@ -93,7 +93,7 @@ describe('new session flow', () => {
     // The marker on the Board: to its repo's page, then its Terminal tab; the form is free again.
     flow.board(repo([session()]))
     expect(moves).toEqual(['go #/notes', 'tab terminal'])
-    expect(flow.state()).toEqual({ kind: 'idle', done: true })
+    expect(flow.state()).toEqual({ kind: 'idle' })
     // The wait's timer is gone: nothing more happens.
     await vi.advanceTimersByTimeAsync(MARKER_WAIT_MS)
     expect(moves).toEqual(['go #/notes', 'tab terminal'])
@@ -140,21 +140,19 @@ describe('new session flow', () => {
     expect(moves).toEqual(['go #/notes~2', 'tab terminal'])
   })
 
-  it('offers Map only where the docs are missing or old, and picks it first there', () => {
-    const ids = (r: BoardRepo) => kindsFor(r).map((k) => k.id)
-    const KINDS = ['plain', 'plan', 'task', 'ship', 'research', 'idea']
+  it('offers Map only where the docs are missing or old, and picks nothing by itself', () => {
+    const ids = (r: BoardRepo) => skillsFor(r).map((k) => k.id)
+    const KINDS = ['plan', 'task', 'ship', 'research', 'idea']
     const unmapped = withFiles({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '' })
     const docs = (version: number) => withFiles({ '.openaflow/': '', '.openaflow/workflows/claude-pod/': '', '.openaflow/workflows/claude-pod/state/README.md': `# pod docs\n\npod docs: ${version}\n` })
     for (const r of [unmapped, docs(1)]) {
       expect(ids(r)).toEqual(['init', ...KINDS])
-      expect(kindFor(r, undefined).id).toBe('init')
-      expect(kindFor(r, 'task').id).toBe('task')
+      expect([undefined, 'init', 'task'].map((id) => pickedSkill(r, id as SkillId)?.id)).toEqual([undefined, 'init', 'task'])
     }
     for (const r of [docs(2), LEGACY(), NO_DOCS(), docs(3)]) {
       expect(ids(r)).toEqual(KINDS)
-      expect(kindFor(r, undefined).id).toBe('plan')
-      // Map was picked, and its docs came: the pick falls back.
-      expect(kindFor(r, 'init').id).toBe('plan')
+      // Map was picked, and its docs came: nothing is picked. A stored pick of an older version can be a talk.
+      expect([undefined, 'init', 'plain'].map((id) => pickedSkill(r, id as SkillId))).toEqual([undefined, undefined, undefined])
     }
     // No session starts in a repo that can't be read, or whose docs are newer than the app.
     expect([unmapped, docs(1), docs(2), LEGACY(), NO_DOCS()].map(cannotStart)).toEqual(Array(5).fill(undefined))
@@ -175,7 +173,7 @@ describe('new session flow', () => {
     expect(flow.state().kind).toBe('waiting')
     await vi.advanceTimersByTimeAsync(1)
     // Busy ends, with no move, and a note says the session started.
-    expect(flow.state()).toEqual({ kind: 'idle', done: true, note: NOT_SHOWN })
+    expect(flow.state()).toEqual({ kind: 'idle', note: NOT_SHOWN })
     expect(moves).toEqual([])
     // A late Board with the marker moves nothing.
     flow.board(repo([session()]))
@@ -207,8 +205,6 @@ describe('new session flow', () => {
     flow.start(input({ skill: 'plain', text: '  -p hi' }))
     await reply(fail(400, 'bad text'))
     expect(flow.state()).toEqual({ kind: 'idle', fieldError: PLAIN_DASH })
-    expect(BAD_TEXT).toBe('Use plain text on one line, up to 2,000 characters')
-    expect(PLAIN_DASH).toBe("With Just talk, the text can't start with a dash")
 
     // 409, 502, 504 and a network failure: the box, never the field. A retry is allowed each time.
     const box: [Reply, string][] = [

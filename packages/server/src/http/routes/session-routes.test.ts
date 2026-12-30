@@ -393,6 +393,17 @@ describe('new-session', () => {
 describe('saved runs', () => {
   const FIRST = '00000001-0000-4000-8000-000000000001'
 
+  test('a skill command typed as text is that kind of work, and claude gets the text as typed', async () => {
+    const s = await setup({ runs: true })
+    const text = '/pod:task  fix the clock'
+    expect((await s.post('new-session', { repoId: s.idOf(repoA), skill: 'plain', text })).status).toBe(200)
+    expect(s.sent[0]).toMatchObject({ op: 'start' })
+    expect((s.sent[0]!.spec as { args: string[] }).args.at(-1)).toBe(text)
+    expect(s.store.list().map((r) => r.skill)).toEqual(['task'])
+    expect(s.saved(repoA)).toMatchObject([{ kind: 'work', name: 'fix the clock' }])
+    expect(s.logged).toMatchObject([{ target: `/pod:task · ${FIRST.slice(0, 8)}` }])
+  })
+
   test('a start makes a run', async () => {
     const s = await setup({ runs: true })
     const A = s.idOf(repoA)

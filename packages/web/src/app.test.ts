@@ -74,7 +74,7 @@ describe('the page by its hash', () => {
     expect(repo()).toBe('ytb-feed')
     // `bare` sorts first on the Board.
     send(bare, repoOf('ytb-feed'))
-    expect([repo(), dom.getByRole('radio', { checked: true }).textContent]).toEqual(['ytb-feed', 'Plan'])
+    expect([repo(), dom.queryAllByRole('button', { pressed: true })]).toEqual(['ytb-feed', []])
     expect(window.location.hash).toBe('#new/ytb-feed')
     // One step in the history, whatever repo it took.
     expect(window.history.length).toBe(steps + 1)
@@ -87,8 +87,8 @@ describe('the page by its hash', () => {
     send(repoOf('notes'))
     await go(dom, '#new/notes')
     await dom.user.type(dom.getByRole('textbox'), 'add a clock')
-    await dom.user.click(dom.getByRole('radio', { name: 'Task' }))
-    const kept = () => [(dom.getByRole('textbox') as HTMLTextAreaElement).value, dom.getByRole('radio', { checked: true }).textContent]
+    await dom.user.click(dom.getByRole('button', { name: 'Task' }))
+    const kept = () => [(dom.getByRole('textbox') as HTMLTextAreaElement).value, dom.getByRole('button', { pressed: true }).textContent]
     await go(dom, '#/notes/side/file/plans%2Fside.md')
     // The viewer has the whole window.
     expect(dom.queryByRole('navigation', { name: 'Runs' })).toBeNull()

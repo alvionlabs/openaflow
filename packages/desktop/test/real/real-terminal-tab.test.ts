@@ -356,15 +356,21 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const form = sessionForm(page)
       const repo = form.getByRole('combobox', { name: 'Repo' })
       expect(await repo.innerText()).toContain('notes-app')
-      const picked = () => form.locator('[role="radio"][aria-checked="true"]').allInnerTexts()
-      expect(await picked()).toEqual(['Plan'])
+      const picked = () => form.locator('button[aria-pressed="true"]').allInnerTexts()
+      expect(await picked()).toEqual([])
 
-      // The kinds are one tab stop, and the arrow keys pick.
+      // The skills are one tab stop. The arrow keys move, and Space picks: nothing on the page moves then.
       await page.keyboard.type('add a clock')
       await page.keyboard.press('Tab')
       await until('focus on Plan', async () => (await focused()) === 'Plan', h)
       await page.keyboard.press('ArrowRight')
+      await until('focus on Task', async () => (await focused()) === 'Task', h)
+      const places = () => form.locator('textarea, button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+      const before = await places()
+      expect(await picked()).toEqual([])
+      await page.keyboard.press('Space')
       await until('Task picked', async () => (await picked()).join() === 'Task' && (await focused()) === 'Task', h)
+      expect(await places()).toEqual(before)
       await page.keyboard.press('Tab')
       await until('focus on Start', async () => (await focused()) === 'Start', h)
 
@@ -396,7 +402,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const { page } = h
       await startLink(page).click()
       const form = sessionForm(page)
-      await form.getByRole('radio', { name: 'Plan' }).click()
+      await form.getByRole('button', { name: 'Plan' }).click()
       await form.getByRole('textbox').fill('add a clock')
       await form.getByRole('button', { name: 'Start' }).click()
       // The started session opens beside the flow, with the focus in it: typed text goes to it with no click.
@@ -1117,7 +1123,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       writeFileSync(branch, `${'a'.repeat(40)}\n`)
       expect((await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: half }) })).status).toBe(201)
       await page.getByRole('link', { name: 'New session in half-app' }).click()
-      await sessionForm(page).getByRole('radio', { name: 'Task' }).click()
+      await sessionForm(page).getByRole('button', { name: 'Task' }).click()
       await sessionForm(page).getByRole('textbox').fill('fix the half')
       await sessionForm(page).getByRole('button', { name: 'Start' }).click()
       await until('focus in the terminal after the start', () => inTerminal(page), h)

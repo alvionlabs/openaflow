@@ -10,6 +10,9 @@ import {
   isRepoRow,
   listRows,
   SKILLS,
+  START_TEXT_MAX,
+  startTextLength,
+  typedCommand,
   unsupportedCase,
   type Board,
   type BoardRepo,
@@ -29,11 +32,10 @@ import { WORKFLOW_MISSING, WORKFLOW_MISSING_TEXT } from './workflow-missing.ts'
 
 /** How long a started session may take to show on the Board before the form stops waiting. */
 export const MARKER_WAIT_MS = 10_000
-/** The text field's limit, as the server's (it counts code points; the field counts UTF-16 units, so it is stricter). */
-export const TEXT_MAX = 2000
+const count = (n: number) => n.toLocaleString('en-US')
 
-export const BAD_TEXT = 'Use plain text on one line, up to 2,000 characters'
-export const PLAIN_DASH = "With Just talk, the text can't start with a dash"
+export const BAD_TEXT = `Use plain text on one line, up to ${count(START_TEXT_MAX)} characters`
+export const PLAIN_DASH = "Without a skill, the text can't start with a dash"
 /** The session started, but the Board didn't list it in time: the page stays where it is. */
 export const NOT_SHOWN = 'The session started. It shows here once the board catches up'
 
@@ -97,11 +99,11 @@ export type NewSessionInput = { repoId: string; skill: SkillId; text: string }
 /**
  * `idle`: the form is free; `fieldError` goes under the text field, `error` in the alert box (with `wrapper`'s line and code
  * and Open settings under it, for a run wrapper or stop command refusal), `note` is a quiet
- * status; `done` after a start, so the form clears its text. `starting`: the request is out. `waiting`: started, until
+ * status. `starting`: the request is out. `waiting`: started, until
  * the Board lists `marker`. The button is off while `starting` or `waiting`.
  */
 export type NewSessionState =
-  | { kind: 'idle'; fieldError?: string; error?: string; wrapper?: WrapperError; note?: string; done?: true; focusText?: true }
+  | { kind: 'idle'; fieldError?: string; error?: string; wrapper?: WrapperError; note?: string; focusText?: true }
   | { kind: 'starting'; input: NewSessionInput }
   | { kind: 'waiting'; marker: string; run?: string }
   /** Use or Set up is out. `focusText` on the idle state after it: its button leaves with the next Board, so focus goes to the text field. */
@@ -136,6 +138,8 @@ export type NewSessionDeps = {
   /** Asks the run screen for the Terminal tab. */
   openTab?: () => void
   typed?: TypedLines
+  /** The session started, so its text is used. Called also after `dispose`: the user can leave while the request is out. */
+  started?: (input: NewSessionInput) => void
 }
 
 const fieldError = (input: NewSessionInput) => (input.skill === 'plain' && input.text.trim().startsWith('-') ? PLAIN_DASH : BAD_TEXT)
@@ -187,7 +191,7 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     // The server saves the run before the session, so a Board with the session alone comes from a store that failed.
     const id = run !== undefined && at?.runs.has(run) ? { id: run } : {}
     stopWaiting()
-    set({ kind: 'idle', done: true })
+    set({ kind: 'idle' })
     go(hashFor({ repoId, ...id }))
     openTab()
   }
@@ -205,7 +209,7 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
     set({ kind: 'waiting', marker, ...(run === undefined ? {} : { run }) })
     timer = setTimeout(() => {
       timer = undefined
-      if (state.kind === 'waiting') set({ kind: 'idle', done: true, note: NOT_SHOWN })
+      if (state.kind === 'waiting') set({ kind: 'idle', note: NOT_SHOWN })
     }, MARKER_WAIT_MS)
     moveIfListed()
   }
@@ -230,6 +234,7 @@ export function createNewSessionFlow(onChange: (s: NewSessionState) => void, dep
       const mine = ++seq
       set({ kind: 'starting', input })
       void post<NewSessionResult>('new-session', { repoId: input.repoId, skill: input.skill, text: input.text }).then((reply) => {
+        if (reply.ok) deps.started?.(input)
         if (mine === seq && state.kind === 'starting') answered(input, reply)
       })
     },
@@ -298,14 +303,21 @@ export const TYPED: TypedLines = createTypedLines()
 const needsMap = (repo: BoardRepo | undefined): boolean =>
   repo !== undefined && repo.error === undefined && !repo.model.docs.supported && ['no-state', 'old-state'].includes(unsupportedCase(repo))
 
-/** The kinds of work the page offers for `repo`, in order. Map is there only for a repo that needs it. */
-export const kindsFor = (repo: BoardRepo | undefined): readonly Skill[] => (needsMap(repo) ? SKILLS : SKILLS.filter((s) => s.id !== 'init'))
+/** The skills the page offers for `repo`, in order. Map is there only for a repo that needs it. */
+export const skillsFor = (repo: BoardRepo | undefined): readonly Skill[] => SKILLS.filter((s) => s.id !== 'plain' && (s.id !== 'init' || needsMap(repo)))
 
-/** The kind that shows as picked: the user's own pick while the repo offers it, else Map where it is needed, else Plan. */
-export function kindFor(repo: BoardRepo | undefined, pick: SkillId | undefined): Skill {
-  const kinds = kindsFor(repo)
-  const at = (id: SkillId) => kinds.find((s) => s.id === id)
-  return (pick && at(pick)) ?? at('init') ?? at('plan')!
+/** The skill the user picked, while the repo offers it. None: the text starts a talk. */
+export const pickedSkill = (repo: BoardRepo | undefined, pick: SkillId | undefined): Skill | undefined => skillsFor(repo).find((s) => s.id === pick)
+
+/**
+ * Why `text` can't start with `skill`, for the line beside Start. A text that is a command itself never goes to a skill: Claude
+ * could run either one, and the page would promise the wrong one.
+ */
+export function textProblem(text: string, skill: Skill | undefined): string | undefined {
+  const over = startTextLength(text) - START_TEXT_MAX
+  if (over > 0) return `${count(over)} ${over === 1 ? 'character' : 'characters'} over the ${count(START_TEXT_MAX)} limit`
+  const command = skill && typedCommand(text)
+  return command === undefined ? undefined : `Clear ${skill!.label}, or don't start the text with ${command}`
 }
 
 /** Why no session can start in `repo` (it can't be read, or its docs are newer than the app), and undefined when one can. */

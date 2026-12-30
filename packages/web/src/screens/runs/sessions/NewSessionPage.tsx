@@ -1,29 +1,29 @@
-// The New session page (`#new/<repoId>`): what to do, in which repo, and which kind of work. The rules are in
+// The New session page (`#new/<repoId>`): what to do, in which repo, and with which skill, if any. The rules are in
 // new-session-flow.ts; this file only wires them. App keeps the draft, so a look at another page loses no text.
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
-import type { BoardRepo } from '@openaflow/model'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react'
+import type { BoardRepo, SkillId } from '@openaflow/model'
 import { AlertMessage } from '../../../components/AlertMessage.tsx'
 import { FieldError } from '../../../components/FieldError.tsx'
 import { InlinePanelActions } from '../../../components/InlinePanelActions.tsx'
 import { Button } from '../../../components/ui/Button.tsx'
-import { RadioGroup, RadioGroupButton } from '../../../components/ui/RadioGroup.tsx'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/Select.tsx'
 import { Textarea } from '../../../components/ui/Textarea.tsx'
+import { ToggleGroup, ToggleGroupButton } from '../../../components/ui/ToggleGroup.tsx'
 import { terminalBridge } from '../../../desktop-bridge.ts'
 import { DESKTOP_START } from '../flow/next-step.ts'
 import { repoHints } from '../repo-hints.ts'
-import { EMPTY_DRAFT, type Draft } from './draft.ts'
+import { EMPTY_DRAFT, type DraftStore } from './draft.ts'
 import {
   REPO_GONE,
-  TEXT_MAX,
   cannotStart,
   createNewSessionFlow,
   isBusy,
-  kindFor,
-  kindsFor,
   oneLine,
+  pickedSkill,
   setupOffer,
   setupWarning,
+  skillsFor,
+  textProblem,
   versionLine,
   workflowNotice,
   type BundledWorkflow,
@@ -32,10 +32,10 @@ import {
 } from './new-session-flow.ts'
 import { WrapperErrorBox } from './WrapperErrorBox.tsx'
 
-/** The flow, fed each Board's repos, and dropped when the page leaves. */
-export function useNewSession(repos: readonly BoardRepo[]): [NewSessionState, NewSessionFlow] {
+/** The flow, fed each Board's repos, and dropped when the page leaves. A start uses up its text, unless the user typed another one since. */
+export function useNewSession(repos: readonly BoardRepo[], draft: DraftStore): [NewSessionState, NewSessionFlow] {
   const [state, setState] = useState<NewSessionState>({ kind: 'idle' })
-  const [flow] = useState(() => createNewSessionFlow(setState))
+  const [flow] = useState(() => createNewSessionFlow(setState, { started: ({ text }) => draft.get().text === text && draft.set(EMPTY_DRAFT) }))
   useEffect(() => repos.forEach((repo) => flow.board(repo)), [repos, flow])
   useEffect(() => () => flow.dispose(), [flow])
   return [state, flow]
@@ -48,7 +48,7 @@ type Props = {
   /** Another repo picked in the list: it goes in the hash. */
   onPick: (repoId: string) => void
   workflow?: BundledWorkflow
-  draft: RefObject<Draft>
+  draft: DraftStore
   /** Counts the presses of New session and + in the sidebar: each one puts the focus in the text field. */
   focusAsk?: number
 }
@@ -79,34 +79,29 @@ export function NewSessionPage(props: Props) {
 
 function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, headingId }: Props & { headingId: string }) {
   const errorId = useId()
+  const skillsId = useId()
   const helpId = useId()
-  const [state, flow] = useNewSession(repos)
-  const [{ text, pick }, setLocal] = useState<Draft>(draft.current)
+  const problemId = useId()
+  const [state, flow] = useNewSession(repos, draft)
+  const { text, pick } = useSyncExternalStore(draft.subscribe, draft.get)
   const field = useRef<HTMLTextAreaElement>(null)
   const startButton = useRef<HTMLButtonElement>(null)
-  const setDraft = (next: Draft) => {
-    draft.current = next
-    setLocal(next)
-  }
 
   const repo = repos.find((r) => r.id === repoId)
   const hints = repoHints(repos)
-  const kind = kindFor(repo, pick)
+  const skill = pickedSkill(repo, pick)
   const busy = isBusy(state)
   const idle = state.kind === 'idle' ? state : undefined
   const posting = state.kind === 'posting' ? state.action : undefined
   const blocked = repo ? cannotStart(repo) : REPO_GONE
-  const canStart = !busy && blocked === undefined && idle?.fieldError === undefined
+  const problem = textProblem(text, skill)
+  const canStart = !busy && blocked === undefined && problem === undefined && idle?.fieldError === undefined
   const notice = workflowNotice(repo, workflow)
   const warning = setupWarning(repo)
   const version = versionLine(repo, workflow)
 
   // The text comes first: on open, and on each press of New session or + in the sidebar.
   useEffect(() => field.current?.focus(), [focusAsk])
-  // The session started: its text is used, also when the user leaves before the Board lists it.
-  useEffect(() => {
-    if (state.kind === 'waiting') setDraft(EMPTY_DRAFT)
-  }, [state.kind])
   useEffect(() => {
     // A refused text, or a Use or Set up whose button leaves with the next Board: on to the text field.
     if (idle?.fieldError !== undefined || idle?.focusText) field.current?.focus()
@@ -126,7 +121,7 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
   const start = () => {
     if (!canStart || !repo) return
     asked.current = repo
-    flow.start({ repoId: repo.id, skill: kind.id, text })
+    flow.start({ repoId: repo.id, skill: skill?.id ?? 'plain', text })
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -146,7 +141,7 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
       el.value = line
       el.setSelectionRange(at, at)
     }
-    setDraft({ ...draft.current, text: line })
+    draft.set({ ...draft.get(), text: line })
     flow.edit()
   }
 
@@ -181,34 +176,38 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
         aria-labelledby={headingId}
         autoComplete="off"
         enterKeyHint="go"
-        maxLength={TEXT_MAX}
         value={text}
         readOnly={busy}
-        aria-invalid={idle?.fieldError ? 'true' : undefined}
-        aria-describedby={idle?.fieldError || idle?.error ? errorId : undefined}
+        aria-invalid={idle?.fieldError || problem ? 'true' : undefined}
+        aria-describedby={[...(idle?.fieldError || idle?.error ? [errorId] : []), ...(problem ? [problemId] : [])].join(' ') || undefined}
         onChange={(e) => type(e.target)}
         onKeyDown={onKeyDown}
       />
       {idle?.fieldError && <FieldError id={errorId}>{idle.fieldError}</FieldError>}
-      <RadioGroup
-        aria-label="Kind of work"
+      {/* The skill's line shares the label's row, so nothing moves when it comes or goes. */}
+      <p className="text-[0.8125rem] text-muted-foreground">
+        <span id={skillsId}>Use a skill</span>
+        {skill && <span aria-hidden="true"> · </span>}
+        <span id={helpId} aria-live="polite">
+          {skill?.line}
+        </span>
+      </p>
+      <ToggleGroup
+        aria-labelledby={skillsId}
         aria-describedby={helpId}
-        value={kind.id}
+        value={skill ? [skill.id] : []}
         disabled={busy}
-        onValueChange={(id) => {
-          setDraft({ ...draft.current, pick: id })
+        onValueChange={([id]) => {
+          draft.set(id === undefined ? { text } : { text, pick: id as SkillId })
           flow.edit()
         }}
       >
-        {kindsFor(repo).map((k) => (
-          <RadioGroupButton key={k.id} value={k.id}>
-            {k.label}
-          </RadioGroupButton>
+        {skillsFor(repo).map((s) => (
+          <ToggleGroupButton key={s.id} value={s.id}>
+            {s.label}
+          </ToggleGroupButton>
         ))}
-      </RadioGroup>
-      <p id={helpId} className="text-[0.8125rem] text-muted-foreground" aria-live="polite">
-        {kind.line}
-      </p>
+      </ToggleGroup>
       {idle?.error &&
         (idle.wrapper ? (
           <WrapperErrorBox id={errorId} title={errorText!} wrapper={idle.wrapper} onOpenSettings={flow.openSettings} />
@@ -220,7 +219,16 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
         {idle?.note ?? ''}
       </p>
       <InlinePanelActions className="justify-end">
-        <Button ref={startButton} type="submit" disabled={!canStart}>
+        {/* Beside Start, so that nothing above it moves. The field points at it. It is no alert: its count changes with each key. */}
+        {problem && (
+          <FieldError id={problemId} role={undefined}>
+            {problem}
+          </FieldError>
+        )}
+        <span className="sr-only" role="status">
+          {problem ? "This text can't start a session yet" : ''}
+        </span>
+        <Button ref={startButton} type="submit" disabled={!canStart} aria-describedby={problem ? problemId : undefined}>
           {state.kind === 'starting' || state.kind === 'waiting' ? 'Starting…' : 'Start'}
         </Button>
       </InlinePanelActions>
