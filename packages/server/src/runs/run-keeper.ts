@@ -115,7 +115,7 @@ export function shortName(text: string): string | undefined {
   return `${cut}…`
 }
 
-/** The kind of work in a record. An older version saved a talk as `Just talk`. */
+/** The kind of work in a record, which is also the name of a run with none of its own. An older version saved a talk as `Just talk`. */
 const talkNow = (words: string | undefined) => (words === 'Just talk' ? sessionName({ skill: 'plain' }) : words)
 
 const isLive = (run: StoredRun) => run.archivedAt === undefined
@@ -450,7 +450,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       id: run.id,
       ...(run.was ? { was: run.was } : {}),
       repo: nameOf(run, repos),
-      name: (run.nameFrom === 'user' ? record?.name : talkNow(record?.name)) ?? run.name ?? 'Session',
+      name: (run.name === undefined ? talkNow(record?.name) : record?.name) ?? run.name ?? 'Session',
       about: talkNow(record?.about) ?? 'Session',
       endedAt: run.finishedAt ?? run.archivedAt!,
       by,
