@@ -6,8 +6,8 @@
 
 import type { AgentRun, AgentState, BoardRepo } from './board.ts'
 import { buildFixPipeline, fixAgents, fixPr, turnsOf, type FixAgent } from './fix-runs.ts'
-import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx } from './flow-steps.ts'
-import { runSessions, savedRun, shownSession } from './hosted.ts'
+import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx, type StartReading } from './flow-steps.ts'
+import { runSessions, savedRun, shownSession, stillRunning } from './hosted.ts'
 import {
   buildPipeline,
   CUT_OFF,
@@ -42,7 +42,7 @@ import {
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
-import { sentBack, settleCards, type CardFlow, type CardLog, type CardState, type FlowBack, type FlowCard, type FlowSlot, type SentBack, type Who } from './steps.ts'
+import { sentBack, settleCards, withStill, type CardFlow, type CardLog, type CardState, type FlowBack, type FlowCard, type FlowSlot, type SentBack, type Who } from './steps.ts'
 
 const CLAUDE: Who = { icon: 'claude', name: 'Claude' }
 const WITH_YOU: Who = { icon: 'claude', name: 'Claude, with you' }
@@ -397,7 +397,7 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
 
 // ---- A run with no plan yet ----
 
-const startSlot = ({ state, detail }: Pick<Step, 'state' | 'detail'>): FlowSlot => ({ key: 'start', cards: [{ key: 'start', label: 'Start', who: CLAUDE, state, detail }] })
+const startSlot = ({ state, detail }: StartReading): FlowSlot => ({ key: 'start', cards: [{ key: 'start', label: 'Start', who: CLAUDE, state, detail }] })
 
 /** Start, until a researcher of the run's sessions began. Work that leads to a plan then shows the plan's whole path. */
 function planlessFlow(repo: BoardRepo, run: RunSummary, now: number, state: PlanState): CardFlow {
@@ -425,13 +425,14 @@ function planlessFlow(repo: BoardRepo, run: RunSummary, now: number, state: Plan
 }
 
 /**
- * The agent cards of any run on the runs list, settled with its state (`settleCards`). No slots for a repo's own page, and
+ * The agent cards of any run on the runs list, settled with its state (`settleCards`), and with what still runs. No slots for a repo's own page, and
  * for a run that the repo doesn't have.
  */
 export function runCards(repo: BoardRepo, run: RunSummary, now: number): CardFlow {
   const { plan, state } = run
   if (!isStepsState(state) || (plan === undefined && run.id === undefined)) return { slots: [] }
-  if (plan === undefined) return planlessFlow(repo, run, now, state)
+  const still = stillRunning(repo, run, now)
+  if (plan === undefined) return withStill(planlessFlow(repo, run, now, state), still)
   const flow = run.fix === undefined ? planFlow(repo, plan, now, state) : taskFlow(repo, plan, now, state)
-  return flow ? settleCards(flow, state, waitingSession(repo, plan, now)) : { slots: [] }
+  return flow ? withStill(settleCards(flow, state, waitingSession(repo, plan, now)), still) : { slots: [] }
 }

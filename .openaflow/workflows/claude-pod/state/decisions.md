@@ -1313,3 +1313,25 @@ Decision:
 - **A live terminal beside the flow has no line over it.** The flow and the sidebar already say how the session is. Close is over the terminal's top right corner, where it can cover a few characters. The Terminal tab keeps its line.
 - **A terminal that ended** has the title "Terminal" beside Close (agent default), so Close doesn't cover the stop bar.
 Option not chosen: a row for Close alone. It takes a line from the terminal.
+
+## 2026-12-30 — The card of a running talk doesn't say how it started (human)
+Context: the Next step card of a running talk said "It started with no prompt.", also when the user typed a text on the New session page.
+Decision: only a session that a skill started says "It started with `/pod:…`.". A talk has the title alone.
+Option not chosen: to say "It started with your text" (the Board holds no text of a session, and the sentence helps with nothing).
+
+## 2026-12-30 — The Start card of an open talk is at rest, not done (human, with an agent default)
+Context: the human tested PR #343. The Start card had the green check as soon as Claude answered, and also in a new session with nothing typed. It looked finished while the talk was open.
+Decision:
+- **A quiet gray dot (human)** while the session is open and Claude rests, as for "idle" in the corner of the flow. The words stay. The green check comes only when the session has ended.
+- **A state of its own, `idle` (agent default).** A saved flow never has it, because the end of a run ends its sessions.
+Options not chosen: the half circle of `held` (it is blue and says that the card waits for something, and nothing is due here); the empty circle (it means that nothing began).
+Consequences: a screen reader says "idle" for the card, the same word as in the corner.
+
+## 2026-12-30 — A step card names a background command, and shows no ring for it (human, with agent defaults)
+Context: the human tested PR #343 and expected a sign on the step card: "because I might miss some background job running". Only the Next step card named the command.
+Decision:
+- **One more line on the card where the run is now (human):** "Still running: 1 background command". Its words and its source are those of the Next step card (`stillRunning`), so the line comes and goes in both at once. The sign of the card stays.
+- **On a stack (agent default),** the stack has the line, whichever of its cards is on top.
+- **The folded flow of a narrow page doesn't have it (agent default):** the Next step card right below says it.
+Option not chosen: the turning ring and the word "running" for a command alone. The server of a test page would keep the run on "running" for as long as it is open, which is the bug that PR #343 fixed.
+Consequences: a card with the line is two lines of text higher. An archived run never has it: the end of a session ends its commands.

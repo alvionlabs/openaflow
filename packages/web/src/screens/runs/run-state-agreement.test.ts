@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPipeline, buildRepoModel, currentCard, listRows, listRuns, runCards, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildPipeline, buildRepoModel, currentCard, listRows, listRuns, runCards, runReplies, ENGINEER_QUIET_MS, STALE_MS, type AgentRun, type BoardRepo, type CardFlow, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
@@ -718,6 +718,12 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
   const board = (over: Partial<BoardRepo>, queue: string[] = [], rows?: Row[], status?: string): BoardRepo => ({ ...repoOf(queue, {}, rows, status), refs: [TASK], ...over })
   const pr = (state: PrStatus['state'], branch = TASK) => gh(7, state, { branch, ...(state === 'merged' ? { mergedAt: NOW - 3 * MIN } : {}) })
 
+  /** What still runs is on the card where the run is, in the words of the Next step card, and on no other card. */
+  function stillAgrees(flow: CardFlow, still: string | undefined) {
+    const current = currentCard(flow)
+    for (const c of flow.slots.flatMap((s) => s.cards)) expect(c.still, c.key).toBe(c === current ? still : undefined)
+  }
+
   function say(repo: BoardRepo, ref = TASK) {
     const rows = listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
     const run = rows.find((r) => r.plan === ref)!
@@ -725,6 +731,7 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     const flow = runCards(repo, run, NOW)
     const cards = flow.slots.flatMap((s) => s.cards)
     const { card } = nextSteps(run, repo, NOW)!
+    stillAgrees(flow, card.still)
     const corner = runChip(runStatus(run)).label
     // One word everywhere, a turning ring on a card only while the run runs, and then on one at least.
     expect(nextStatus(card.status).label.toLowerCase()).toBe(corner)
@@ -737,7 +744,9 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     const open = (turn: HostedSession['turn'], state: HostedSession['state'] = 'live') => say(board({ agents: built, prs: [pr('open')], hosted: [session({ turn, state })] }))
     const one = open({ ...ended, shells: 1 })
     expect(one).toMatchObject({ state: 'needs you', card: { title: 'Merge PR #7', still: 'Still running: 1 background command' } })
-    expect(one.flow('merge')).toMatchObject({ state: 'you' })
+    expect(one.flow('merge')).toMatchObject({ state: 'you', still: 'Still running: 1 background command' })
+    // Merged with a command left: the Merge card has its check and the line.
+    expect(say(board({ agents: built, prs: [pr('merged')], hosted: [session({ turn: { ...ended, shells: 1 } })] })).flow('merge')).toMatchObject({ state: 'done', still: expect.any(String) })
     expect(open({ ...ended, shells: 3 }).card.still).toBe('Still running: 3 background commands')
     // Nothing is left, a new turn runs, or the session closed and took its commands with it.
     for (const s of [open(ended), open(working), open({ ...ended, shells: 1 }, 'stopped')]) expect(s.card.still).toBeUndefined()
@@ -751,7 +760,11 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     const saved = { id: 's1', kind: 'talk' as const, startedAt: at, sessions: ['m1'] }
     const talk = { ...board({ hosted: [session({ turn: { ...ended, shells: 1 } })], saved: [saved] }), refs: [] }
     const row = listRows({ generatedAt: NOW, gh: 'ok', repos: [talk] }, NOW).find((r) => r.id === 's1')!
-    expect(nextSteps(row, talk, NOW)!.card).toMatchObject({ title: 'Claude answered in the terminal', still: expect.any(String) })
+    const { card } = nextSteps(row, talk, NOW)!
+    expect(card).toMatchObject({ title: 'Claude answered in the terminal', still: expect.any(String) })
+    const start = runCards(talk, row, NOW)
+    expect(currentCard(start)).toMatchObject({ key: 'start', state: 'idle' })
+    stillAgrees(start, card.still)
   })
 
   it('a merged PR says merged, whatever its session does', () => {

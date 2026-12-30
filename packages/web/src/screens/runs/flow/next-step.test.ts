@@ -713,7 +713,8 @@ describe('hosted sessions', () => {
     expect(detail('task')).toBe('It started with `/pod:task`.')
     expect(detail('research')).toBe('It started with `/pod:research`.')
     expect(detail('idea')).toBe('It started with `/pod:idea`.')
-    expect(detail('plain')).toBe('It started with no prompt.')
+    // A talk can have a text of the user's, so the card doesn't say how it started.
+    expect(detail('plain')).toBeUndefined()
     // Open terminal in the desktop app; the desktop note and no button in the browser.
     const card = rowSteps(bare({ hosted: [session()] })).card
     expect(cardTerminal(card, true)).toEqual({ detail: 'It started with `/pod:plan`.', openTerminal: true })
