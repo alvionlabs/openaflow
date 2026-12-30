@@ -222,7 +222,7 @@ describe('run flow', () => {
     }
   })
 
-  it('the border of the flow box', async () => {
+  it('the color of the folded flow, which the flow box never has', async () => {
     const page = measuredPage(1000)
     const board = boardOf(chess([onlyQueue()]))
     const runs = listRuns(board, NOW)
@@ -235,11 +235,13 @@ describe('run flow', () => {
     const box = () => flow().querySelector<HTMLElement>('[data-slot="flow-canvas"]')
     const line = () => flow().querySelector<HTMLElement>('button[aria-expanded]:not([data-slot="canvas-card"])')
     const toned = [['blocked', 'blocked'], ['needs-you', 'needs-you'], ['running', undefined], ['idle', undefined]] as const
-    for (const [state, tone] of toned) {
+    const look = () => [box()!.className, box()!.dataset['tone']]
+    const plain = look()
+    for (const [state] of toned) {
       dom.rerender(screen(state))
-      expect(box()!.dataset['tone'], state).toBe(tone)
+      expect(look(), state).toEqual(plain)
     }
-    // Narrow and folded, the flow summary line has the tone. Opened, the box has it, and the line no more.
+    // Narrow and folded, no card shows, so the flow summary line has the tone. Opened, neither has it.
     page.to(383)
     for (const [state, tone] of toned) {
       dom.rerender(screen(state))
@@ -247,7 +249,7 @@ describe('run flow', () => {
     }
     dom.rerender(screen('needs-you'))
     await dom.user.click(line()!)
-    expect([line()!.dataset['tone'], box()!.dataset['tone']]).toEqual([undefined, 'needs-you'])
+    expect([line()!.dataset['tone'], box()!.dataset['tone']]).toEqual([undefined, undefined])
   })
 
   it('a width change and a run change', async () => {

@@ -27,7 +27,7 @@ const ALL: Press['kind'][] = ['terminal', 'log', 'list']
 
 type Given = { flow: CardFlow; opens?: Press['kind'][]; opened?: string | undefined; slide?: Slide | undefined; onPress?: (press: Press) => void }
 const Page = ({ flow, opens = ALL, opened, slide, onPress = () => {} }: Given) =>
-  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), tone: undefined, corner: undefined, slide, opens: new Set(opens), opened, onPress })
+  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), corner: undefined, slide, opens: new Set(opens), opened, onPress })
 
 /** The width of the canvas on a page that lays the list out as the browser does: 188 by 84 cards. */
 let width = 1000

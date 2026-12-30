@@ -3,8 +3,7 @@ import { Background, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlo
 import '@xyflow/react/base.css'
 import { headPath, stepPath, type Box } from '../../../board/geometry.ts'
 import { flushSync } from 'react-dom'
-import { cn } from '../../../../components/ui/cn.ts'
-import { inView, isClear, openingMode, slideView, underArrow, viewOf, wholeView, type CanvasNode, type FlowTone, type Size, type UnderArrow, type View } from './canvas-view.ts'
+import { inView, isClear, openingMode, slideView, underArrow, viewOf, wholeView, type CanvasNode, type Size, type UnderArrow, type View } from './canvas-view.ts'
 import { ZoomBar } from './ZoomBar.tsx'
 import '../../../../theme/plain/connectors.css'
 
@@ -13,12 +12,6 @@ import '../../../../theme/plain/connectors.css'
 
 export type { CanvasNode } from './canvas-view.ts'
 
-/** The border of each tone: 45% of the status color, mixed into the plain border. It never pulses. */
-export const toneBorderClass: Record<FlowTone, string> = {
-  blocked: 'border-[color-mix(in_srgb,var(--blocked)_45%,var(--border))]',
-  'needs-you': 'border-[color-mix(in_srgb,var(--needs-you)_45%,var(--border))]',
-  finished: 'border-[color-mix(in_srgb,var(--ready)_45%,var(--border))]',
-}
 /**
  * An edge between two nodes. `path`: a step of the path, `bright` where the run got to. `under`: back to an earlier node,
  * under the ones between, with its words; `active` while that happens.
@@ -42,8 +35,6 @@ type Props = {
   focusId: string | undefined
   /** The node that the canvas keeps in view in place of `focusId`, such as the one whose details show beside it. */
   keepId?: string | undefined
-  /** The color of the box's border; the plain one with none. */
-  tone?: FlowTone | undefined
   /** Shows in the top right corner, over the flow, and takes no pointer events. `STATUS_WORD` in canvas-view.ts is that corner. */
   corner?: ReactNode
   /** Set when the box gets another width by a move: the canvas chooses its view again for that width. */
@@ -68,7 +59,7 @@ const duration = () => (window.matchMedia('(prefers-reduced-motion: reduce)').ma
  * It draws nothing until it has a width and nodes.
  */
 export function FlowCanvas(props: Props) {
-  const { id, height, nodes, tone, corner } = props
+  const { id, height, nodes, corner } = props
   const boxRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -94,7 +85,7 @@ export function FlowCanvas(props: Props) {
 
   const ready = width > 0 && nodes.length > 0
   return (
-    <div id={id} className={cn('rounded-lg border bg-background', tone && toneBorderClass[tone])} data-slot="flow-canvas" data-tone={tone} style={{ height }}>
+    <div id={id} className="rounded-lg border bg-background" data-slot="flow-canvas" style={{ height }}>
       <div ref={boxRef} className="relative h-full rounded-[inherit]">
         {/* On the page's color, so an edge or a card under it doesn't cross the word. */}
         {corner && <div className="pointer-events-none absolute top-2 right-3 z-10 flex h-6 items-center rounded-sm bg-background px-2">{corner}</div>}

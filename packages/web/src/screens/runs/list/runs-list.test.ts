@@ -149,7 +149,6 @@ describe('a finished run', () => {
     expect(side(dom).getByTitle('Finished').parentElement!.querySelector('[data-sign] svg')).toBeTruthy()
     const flow = within(dom.getByRole('region', { name: 'Run flow' }))
     expect(flow.getByText('finished')).toBeTruthy()
-    expect(dom.container.querySelector('[data-slot="flow-canvas"]')!.getAttribute('data-tone')).toBe('finished')
   })
 })
 

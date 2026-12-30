@@ -8,7 +8,7 @@ import { StatusSign } from '../../../components/StatusSign.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
-import type { CanvasNode, FlowTone } from './canvas/canvas-view.ts'
+import type { CanvasNode } from './canvas/canvas-view.ts'
 import { FlowCanvas, type Slide } from './canvas/FlowCanvas.tsx'
 import { backgrounds, backOf, boxesOf, boxIdOf, cardEdges, detailOf, pressOf, slotsOf, WORDS, type Press, type SlotBox } from './card-view.ts'
 import { useFlowLayout } from './use-flow-layout.ts'
@@ -16,7 +16,6 @@ import { useFlowLayout } from './use-flow-layout.ts'
 type Props = {
   flow: CardFlow
   canvas: Omit<CanvasHeight, 'moving'>
-  tone: FlowTone | undefined
   /** The run's status word, in the corner of the box. */
   corner: ReactNode
   slide: Slide | undefined
@@ -58,7 +57,8 @@ export function Sign({ state }: { state: CardState }) {
 
 const WHO_ICONS: Record<Who['icon'], ComponentType<{ className?: string }>> = { claude: ClaudeIcon, person: UserRound }
 
-const borderClass: Partial<Record<CardState, string>> = { live: 'border-running', you: 'border-needs-you', blocked: 'border-blocked' }
+// A working card's blue is softer (45%), so what needs you stands out first.
+const borderClass: Partial<Record<CardState, string>> = { live: 'border-[color-mix(in_srgb,var(--running)_45%,var(--border))]', you: 'border-needs-you', blocked: 'border-blocked' }
 
 // A sign, the label, and the number of a stack. `relative` holds the screen-reader words.
 const cardClass = (state: CardState) =>
