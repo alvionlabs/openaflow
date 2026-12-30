@@ -32,7 +32,7 @@ import {
   sliceAsks,
   spend,
   waveHandedPr,
-  waveMergedPr,
+  waveMergedPrs,
   waveWaitingPr,
   type AgentRole,
   type PlanState,
@@ -305,17 +305,20 @@ function sliceState(ctx: PlanCtx, s: SprintModel, x: SliceModel, newest: Work | 
   return isPushed(x) || !newest ? 'done' : stateOf(ctx, newest)
 }
 
-/** The PR of each wave whose engineers are done: the user merges it, or autopilot does. One that merged stays until pod wrote it down. */
+/**
+ * The PRs of each wave, one card each. The open one, once the engineers are done: the user merges it, or autopilot does. Each
+ * one that merged stays until pod wrote it down. A wave can have a PR for each slice, so one can be merged and the next open.
+ */
 function waveMerges({ repo, plan, now }: PlanCtx): FlowCard[] {
   return plan.sprints.flatMap((s) =>
     s.waves.flatMap((w): FlowCard[] => {
-      const base = { key: `merge:${s.slug}/${w.wave}`, label: 'Merge' }
-      const merged = s.slug === plan.currentSprint ? waveMergedPr(repo, w) : undefined
-      if (merged) return [{ ...base, who: isAutopilot(plan) ? CLAUDE : YOU, state: 'done', detail: `merged PR #${merged.number}`, ...(merged.mergedAt === undefined ? {} : { endedAt: merged.mergedAt }) }]
+      const card = (n: number, rest: Pick<FlowCard, 'who' | 'state' | 'detail' | 'waitsOnPr' | 'endedAt'>): FlowCard => ({ key: `merge:${s.slug}/${w.wave}/${n}`, label: 'Merge', ...rest })
+      const merged = (s.slug === plan.currentSprint ? waveMergedPrs(repo, w) : []).map((pr) =>
+        card(pr.number, { who: isAutopilot(plan) ? CLAUDE : YOU, state: 'done', detail: `merged PR #${pr.number}`, ...(pr.mergedAt === undefined ? {} : { endedAt: pr.mergedAt }) }))
       const yours = waveWaitingPr(repo, plan, s, w, now)
-      if (yours !== undefined) return [{ ...base, who: YOU, state: 'you', detail: `PR #${yours} · you merge`, waitsOnPr: true }]
+      if (yours !== undefined) return [...merged, card(yours, { who: YOU, state: 'you', detail: `PR #${yours} · you merge`, waitsOnPr: true })]
       const auto = isAutopilot(plan) ? waveHandedPr(repo, plan, s, w, now) : undefined
-      return auto === undefined ? [] : [{ ...base, who: CLAUDE, state: 'live', detail: `PR #${auto} · Claude merges` }]
+      return auto === undefined ? merged : [...merged, card(auto, { who: CLAUDE, state: 'live', detail: `PR #${auto} · Claude merges` })]
     }),
   )
 }

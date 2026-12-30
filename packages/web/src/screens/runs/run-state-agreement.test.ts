@@ -788,8 +788,19 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     const wave = (turn: HostedSession['turn']) =>
       say({ ...repoOf([], { agents: [engineer({ ended: true })], prs: [gh(9, 'merged')] }, rows), refs: [PLAN], hosted: [session({ turn })] }, PLAN)
     for (const turn of [ended, { ...ended, shells: 1 }]) expect(wave(turn)).toMatchObject({ state: 'needs you', card: { title: 'Send continue', detail: 'PR #9 merged.' } })
-    for (const turn of [ended, working]) expect(wave(turn).flow('merge:core/1')).toMatchObject({ state: 'done', detail: 'merged PR #9' })
+    for (const turn of [ended, working]) expect(wave(turn).flow('merge:core/1/9')).toMatchObject({ state: 'done', detail: 'merged PR #9' })
     expect(wave(working)).toMatchObject({ state: 'running', card: { title: 'PR #9 merged' } })
+    // A wave can have a PR for each slice. The one that is still open has its own card, by hand and under autopilot.
+    const both: Row[] = [[1, 'P1', '#9', 'pushed'], [1, 'P2', '#10', 'pushed'], [2, 'Q1', '—', 'pending']]
+    const half = (turn: HostedSession['turn'], autopilot: boolean) =>
+      say({ ...repoOf([], { agents: [engineer({ ended: true })], prs: [gh(9, 'merged'), gh(10, 'open')] }, both, undefined, autopilot), refs: [PLAN], hosted: [session({ turn })] }, PLAN)
+    const byHand = half(ended, false)
+    expect(byHand).toMatchObject({ state: 'needs you', card: { title: 'Merge PR #10' } })
+    expect(byHand.flow('merge:core/1/10')).toMatchObject({ state: 'you', detail: 'PR #10 · you merge' })
+    const auto = half(working, true)
+    expect(auto).toMatchObject({ state: 'running' })
+    expect(auto.flow('merge:core/1/10')).toMatchObject({ state: 'live', detail: 'PR #10 · Claude merges' })
+    for (const s of [byHand, auto]) expect(s.flow('merge:core/1/9')).toMatchObject({ state: 'done' })
   })
 
   describe('an agent that was stopped, and wrote no end', () => {

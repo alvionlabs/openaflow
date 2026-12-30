@@ -307,10 +307,10 @@ export function waveHandedPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w
   return open.find((x) => x.pr.state === 'open' && x.pr.number !== undefined && !gone(x.pr.number))?.pr.number
 }
 
-/** The PR of a wave that merged on GitHub, while pod's docs don't say so yet. */
-export function waveMergedPr(repo: Pick<BoardRepo, 'prs'>, w: WaveModel): PrStatus | undefined {
+/** The PRs of a wave that merged on GitHub, while pod's docs don't say so yet. */
+export function waveMergedPrs(repo: Pick<BoardRepo, 'prs'>, w: WaveModel): PrStatus[] {
   const numbers = w.slices.filter((x) => !isSliceDone(x)).map((x) => x.pr.number)
-  return repo.prs.find((p) => p.state === 'merged' && numbers.includes(p.number))
+  return repo.prs.filter((p) => p.state === 'merged' && numbers.includes(p.number))
 }
 
 /** The plan's pending hand-back PR, while the plan is on the runs list. */

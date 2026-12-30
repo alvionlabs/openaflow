@@ -1288,7 +1288,7 @@ Decision:
 - **One field, `RunSummary.merged`,** says it for the sidebar, the status word of the flow, and the Next step card.
 - **At rest the run reads "merged",** with the green check. While Claude works on, it reads running, the card's title is "PR #7 merged", and the sidebar's word adds "PR merged".
 - **The Merge card keeps what the user did (agent default):** it can have the turning ring, but its words stay.
-- **A wave's merged PR (agent default)** stays in the flow, done, until pod writes it down.
+- **A wave's merged PR (agent default)** stays in the flow, done, until pod writes it down. Each PR of a wave has its own card, so one that is still open shows beside it.
 - **A reply card wears the state of its run (agent default).** Before, it said "Needs you" beside an idle run.
 - **gh is asked each 30 s, also in the first minute.** Before, the second question came after 60 s. While gh has not answered about a run's PR, the Merge card says "PR not checked yet". The banner about gh stays as it is.
 Options not chosen: to show a merged run as "needs you" until the cleanup (it hides the merge behind orange); as "finished" (pod didn't clean up yet).

@@ -23,7 +23,7 @@ import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, terminalSession } from './hosted.ts'
-import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPr } from './pipeline.ts'
+import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -579,7 +579,7 @@ function turnItem(s: HostedSession, turn: Extract<SessionTurn, { state: 'ended' 
 function mergedOf(run: RunSummary, repo: BoardRepo): number | undefined {
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
   const waves = plan?.sprints.find((s) => s.slug === plan.currentSprint)?.waves ?? []
-  return run.merged ?? waves.map((w) => waveMergedPr(repo, w)?.number).find((n) => n !== undefined)
+  return run.merged ?? waves.flatMap((w) => waveMergedPrs(repo, w))[0]?.number
 }
 
 function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
