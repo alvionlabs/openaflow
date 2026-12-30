@@ -127,7 +127,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 
 The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/design-drafts/agent-cards-choices.html), part **The design**.
 
-- **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. No captions, and no sprint or wave.
+- **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. The card where the run is now can have one more line (see **Still running**). No captions, and no sprint or wave.
 - **The path of a plan:** Researcher, Plan, Engineer, Final review, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
 - **Side by side:** each engineer that isn't finished has its own card, one above the other. Its detail is the title of its work.
 - **Stack:** two or more finished cards of a slot become one, above the others. It has their number. The edges of one more card, or of two from three on, show behind it, each 6 px down and to the right, as on the urgent banner. The top card gives up that room, so the stack is as wide as a card. It shows the detail of its top card, or words for all of them (`stackSays`) when data proves them. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
@@ -359,7 +359,7 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 
 ### Still running
 
-- While a background command is left after Claude's turn ended, the Next step card has one more muted line under its detail: **Still running: 1 background command**. It has the number and never the command's text, so it has one length. It is no status, so it has no dot.
+- While a background command is left after Claude's turn ended, the Next step card and the card where the run is now have one more muted line under their detail: **Still running: 1 background command**. Both show it and drop it together. On a stack, the stack has it. It has the number and never the command's text, so it has one length. It is no status, so it has no dot, and the sign of the card stays: a command alone never gives the turning ring.
 
 ### Finished card
 

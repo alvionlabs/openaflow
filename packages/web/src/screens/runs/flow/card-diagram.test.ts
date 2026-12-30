@@ -122,6 +122,19 @@ describe('the signs', () => {
   })
 })
 
+describe('work that still runs behind a card', () => {
+  it('is on its card, also on a stack where another card is on top', () => {
+    const [first, ...others] = done(3)
+    const dom = draw({ flow: flowOf([{ ...first!, still: 'Still running: 1 thing' }, ...others]) })
+    const says = () => inCanvas(dom, 'canvas-card').filter((e) => e.textContent!.includes('Still running: 1 thing')).map((e) => e.textContent)
+    expect(says()).toEqual([expect.stringContaining('Done 3')])
+    dom.rerender(createElement(Page, { flow: flowOf([{ ...first!, state: 'idle', still: 'Still running: 1 thing' }, ...others]) }))
+    expect(says()).toEqual([expect.stringMatching(/Done 1.*idle/)])
+    dom.rerender(createElement(Page, { flow: flowOf(done(3)) }))
+    expect(says()).toEqual([])
+  })
+})
+
 describe('the arrows', () => {
   it('are bright up to where the run is, and the one that goes back says why while work goes back', () => {
     const dom = draw({ flow: flowOf(TWO_LIVE) })

@@ -74,7 +74,8 @@ export const slotsOf = (flow: CardFlow): FlowSlot[] => flow.slots.filter((s) => 
 export function boxesOf(slot: FlowSlot): SlotBox[] {
   const { stack, cards } = slotParts(slot)
   const [top] = stack
-  const shown = top && { ...top, detail: slot.stackSays ?? top.detail }
+  const still = stack.find((c) => c.still !== undefined)?.still
+  const shown = top && { ...top, detail: slot.stackSays ?? top.detail, ...(still === undefined ? {} : { still }) }
   return [...(shown ? [{ id: stackId(slot.key), card: shown, stack: { slot: slot.key, count: stack.length } }] : []), ...cards.map((card) => ({ id: card.key, card }))]
 }
 

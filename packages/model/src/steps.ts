@@ -47,6 +47,8 @@ export type FlowCard = {
   state: CardState
   /** A few plain words for the user. For `skipped`: only the reason, or '' when it isn't known. */
   detail: string
+  /** What still runs in the background, in a few words. It is no state: the card can be done. */
+  still?: string
   log?: CardLog
   /** Orders the stack. */
   endedAt?: number
@@ -124,6 +126,13 @@ export function settleCards(flow: CardFlow, state: StepsState, session?: Waiting
   const settled: CardFlow = { ...flow, slots: flow.slots.map((slot) => ({ ...slot, cards: slot.cards.map((c) => change(c) ?? c) })) }
   if (state === 'idle' && flow.back) settled.back = { from: flow.back.from, to: flow.back.to, rest: flow.back.rest }
   return settled
+}
+
+/** Puts what still runs on the card where the run is. For cards that are settled, since that can move the run. */
+export function withStill(flow: CardFlow, still: string | undefined): CardFlow {
+  const current = still === undefined ? undefined : currentCard(flow)
+  if (still === undefined || !current) return flow
+  return { ...flow, slots: flow.slots.map((slot) => ({ ...slot, cards: slot.cards.map((c) => (c === current ? { ...c, still } : c)) })) }
 }
 
 /** The card in its new state. What a PR put on it goes. */

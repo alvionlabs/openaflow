@@ -22,7 +22,7 @@ import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, terminalSession } from './hosted.ts'
+import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
@@ -209,7 +209,6 @@ export const UNSURE_TITLE = 'Not sure if Claude still works on this'
 const UNSURE_DETAIL = "The app can't see a session that works on it."
 /** The run's PR merged, and nothing else is for you to do. */
 export const mergedTitle = (pr: number) => `PR #${pr} merged`
-const stillText = (n: number) => `Still running: ${n} background ${n === 1 ? 'command' : 'commands'}`
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
 /** The same for a stop on the repo's own page, where no run is meant. */
 export const REPO_BLOCKED_DETAIL = 'Work in this repo waits for your answer.'
@@ -624,20 +623,13 @@ function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepI
   return { card, rest: rest.sort(byTier) }
 }
 
-/** What still ran when the turns of the run's open sessions ended. Any newer turn, or the end of a session, takes it away. */
-function stillRunning(run: RunSummary, repo: BoardRepo, now: number): string | undefined {
-  const own = runSessions(repo, run, now)
-  const n = own.reduce((sum, s) => sum + (endedTurn(repo, s, now)?.shells ?? 0), 0)
-  return n > 0 ? stillText(n) : undefined
-}
-
 /**
  * The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. `toggle`: the run's
  * Auto-continue, when it is on, so a stop that half-typed text holds says so.
  */
 export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   const items = itemsOf(run, repo, now, toggle)
-  const still = items && stillRunning(run!, repo!, now)
+  const still = items && stillRunning(repo!, run!, now)
   return items && still !== undefined ? { ...items, card: { ...items.card, still } } : items
 }
 

@@ -187,6 +187,15 @@ export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'
 export const endedTurn = (repo: BoardRepo, s: HostedSession, now: number): Extract<SessionTurn, { state: 'ended' }> | undefined =>
   s.state === 'live' && s.turn?.state === 'ended' && turnNow(repo, s, now) === 'stopped' ? s.turn : undefined
 
+/**
+ * What still ran when the turns of the run's open sessions ended, in the words of the Next step card and of the flow's
+ * card. Any newer turn, or the end of a session, takes it away.
+ */
+export function stillRunning(repo: BoardRepo, run: Pick<RunSummary, 'plan' | 'id'>, now: number): string | undefined {
+  const n = runSessions(repo, run, now).reduce((sum, s) => sum + (endedTurn(repo, s, now)?.shells ?? 0), 0)
+  return n > 0 ? `Still running: ${n} background ${n === 1 ? 'command' : 'commands'}` : undefined
+}
+
 /** The session's name in the quit dialog: `<repo name> · <joined run>`, or `<repo name> · no plan yet` on the repo row. */
 export const sessionLabel = (repo: BoardRepo, session: HostedSession, now: number): string =>
   `${repo.name} · ${joinedRun(repo, session, now) ?? 'no plan yet'}`

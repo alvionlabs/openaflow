@@ -262,13 +262,16 @@ describe('the record of a run', () => {
   test('no card of it works, also when the user archives it while Claude does, and JSON keeps it the same', () => {
     const works = { hosted: [app({ turn: WORKING, plans: [{ slug: 'alpha', at: 1 }] })] }
     const live = (type: string, ref: string) => [agent('x', type, ref, 5, 1, { ended: false })]
-    const talk = (skill: HostedSession['skill'], kind: SavedRun['kind']) => repo({ hosted: [app({ skill, turn: WORKING })], saved: [saved({ kind })] })
+    const talk = (skill: HostedSession['skill'], kind: SavedRun['kind'], turn: HostedSession['turn'] = WORKING) => repo({ hosted: [app({ skill, turn })], saved: [saved({ kind })] })
+    const rests = { state: 'ended' as const, why: 'done' as const, at: NOW - MIN, shells: 1 }
     const cases: [BoardRepo, string, string][] = [
       [repo({ ...works, refs: [TASK], agents: live('engineer', TASK) }), TASK, 'Task'],
       [repo({ refs: [TASK], agents: live('reviewer', TASK), prs: [pr(36, 'open', TASK)] }), TASK, 'Task'],
       [repo({ ...works, refs: ['alpha'], agents: live('researcher', 'alpha') }, { status: 'active', sprint: 'active' }), 'alpha', 'Plan'],
       [talk('plain', 'talk'), 'id', 'Talk'],
       [talk('research', 'work'), 'id', 'Research'],
+      // The end of its session takes its background command with it.
+      [talk('plain', 'talk', rests), 'id', 'Talk'],
       [{ ...talk('research', 'work'), refs: ['gone'], saved: [saved({ ref: 'gone' })] }, 'gone', 'Plan'],
     ]
     for (const [r, name, about] of cases) {
@@ -277,7 +280,7 @@ describe('the record of a run', () => {
       expect(record.name).not.toBe('')
       const cards = record.flow?.slots.flatMap((s) => s.cards) ?? []
       if (name !== 'gone') expect(cards.length).toBeGreaterThan(0)
-      expect(cards.filter((c) => c.state === 'live' || /so far|works|prepares|is at work/.test(`${c.detail} ${c.log?.time}`))).toEqual([])
+      expect(cards.filter((c) => c.state === 'live' || c.state === 'idle' || c.still !== undefined || /so far|works|prepares|is at work/.test(`${c.detail} ${c.log?.time}`))).toEqual([])
       expect(JSON.parse(JSON.stringify(record))).toStrictEqual(record)
     }
   })

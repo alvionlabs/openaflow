@@ -96,6 +96,12 @@ function CardContent({ card, stack }: SlotBox) {
         <span className="min-w-0 wrap-anywhere">{card.who.name}</span>
       </span>
       <span className={cn('col-[2/-1] min-w-0 font-mono text-xs wrap-anywhere', dim || card.state === 'wait' ? 'text-muted-foreground' : 'text-foreground')}>{detailOf(card)}</span>
+      {card.still && (
+        <span className="col-[2/-1] min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">
+          <span className="sr-only">, </span>
+          {card.still}
+        </span>
+      )}
     </>
   )
 }
