@@ -677,7 +677,7 @@ describe('hosted sessions', () => {
   it('a starting or live session on the repo row reads running in the sidebar and the card, with the running card', () => {
     const idle = repoOf([DECISION], { agents: [quiet(ENGINEER_QUIET_MS)] })
     for (const state of ['starting', 'live'] as const) {
-      const outside = { ...idle, hosted: [...idle.hosted!, session({ state, hooked: true, sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
+      const outside = { ...idle, hosted: [...idle.hosted!, session({ state, startedAt: NOW, hooked: true, sessionId: 'sess-x', liveSession: 'sess-x', sessions: ['sess-x'] })] }
       // The plan keeps its own reading.
       expect(views(outside), state).toMatchObject(STILL)
       const row = repoRowOf(outside)!

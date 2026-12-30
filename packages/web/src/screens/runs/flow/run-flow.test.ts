@@ -452,7 +452,7 @@ describe('hosted cards', () => {
 
   it('the running card: Open terminal in the desktop app, the desktop note in the browser', () => {
     for (const state of ['starting', 'live'] as const) {
-      const repo = bare({ hosted: [session({ state, prompted: false })] })
+      const repo = bare({ hosted: [session({ state, startedAt: NOW, prompted: false })] })
       const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
       expect(desk.attrs, state).not.toHaveProperty('data-calm')
       expect(desk.text).toContain("A session runs in this repo's terminal")

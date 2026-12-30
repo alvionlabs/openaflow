@@ -73,10 +73,13 @@ const STOPPED: Record<StopWhy, string> = {
   interrupted: 'was interrupted',
   'session-ended': 'the session ended',
 }
+/** `NO_ANSWER` on the card. */
+const NO_ANSWER_SAYS = "the terminal didn't answer"
+/** A session that reads `waiting`. One that is still `starting` got no answer from the terminal. */
 const asking = (s: HostedSession): WaitingSession => ({
   marker: s.marker,
   is: 'asking',
-  says: askWords(s) ?? (s.hooked ? 'waits for your answer' : 'may ask before it starts'),
+  says: s.state === 'starting' ? NO_ANSWER_SAYS : (askWords(s) ?? (s.hooked ? 'waits for your answer' : 'may ask before it starts')),
   ...(s.turn?.state === 'asks' && s.turn.agents ? { agents: s.turn.agents } : {}),
 })
 const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({

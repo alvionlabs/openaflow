@@ -298,6 +298,34 @@ async function silentCheck(h: Harness, w: World): Promise<void> {
   await until('the orange gone', async () => (await shows()).every((orange) => !orange), 15_000, h, w)
 }
 
+/**
+ * The terminal host gives no answer to a start: running until the answer limit, then a card that says so. A press shows the
+ * terminal's place with the same words, and a late answer brings the terminal there.
+ */
+async function noAnswerCheck(h: Harness, w: World): Promise<void> {
+  await until('the repo on the Board', async () => (await repoOf(h, w)) !== undefined, 60_000, h, w)
+  await until('the test hook', () => hooks(h).ready(), 60_000, h, w)
+  const host = (await hooks(h).hostPid())!
+  const card = h.page.locator('[data-slot="flow-card"]')
+  killOurs(h, host, 'SIGSTOP')
+  try {
+    await h.page.evaluate((hash) => (location.hash = hash), `#new/${(await repoOf(h, w))!.id}`)
+    await h.page.locator('main form').getByRole('textbox').fill(TEXT)
+    await h.page.locator('main form').getByRole('button', { name: 'Start' }).click()
+    const run = h.page.getByRole('list', { name: 'Runs in alpha-repo' }).getByRole('link', { name: TEXT })
+    await until('the run in the sidebar', async () => (await run.count()) === 1, 15_000, h, w)
+    await run.click()
+    await until('the card that runs', async () => (await card.allInnerTexts()).join().includes('running'), 15_000, h, w)
+    await until('the card with no answer', async () => (await card.allInnerTexts()).join().includes("needs you)\nClaude\nthe terminal didn't answer"), 40_000, h, w)
+    await h.page.getByRole('button', { name: /opens its terminal$/ }).click()
+    await until('the line in the panel', async () => (await h.page.locator('[data-slot="terminal-panel"]').getByRole('status').innerText()).startsWith("The terminal didn't answer."), 15_000, h, w)
+  } finally {
+    killOurs(h, host, 'SIGCONT')
+  }
+  await until('the late terminal', async () => (await drawn(h)).includes('fake claude'), 30_000, h, w)
+  expect(await h.page.locator('[data-slot="terminal-panel"]').getByRole('status').count()).toBe(0)
+}
+
 /** A set-up repo's new session loads the hooks plugin, then the bundled workflow, then the prompt. */
 async function twoPluginDirsCheck(h: Harness, w: World): Promise<void> {
   const { answer } = await newSession(h, w)
@@ -532,6 +560,11 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
 
   test.runIf(!PACKAGED)('a silent session', async () => {
     await inWorld(silentCheck)
+  }, RUN_MS)
+
+  // Only Linux can hold a process still.
+  test.runIf(!PACKAGED && !WIN)('a start that the terminal does not answer', async () => {
+    await inWorld(noAnswerCheck)
   }, RUN_MS)
 
   test.runIf(!PACKAGED)('server crash', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { ArrowLeft, Plus, X } from 'lucide-react'
-import { sessionView, buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
+import { isUnanswered, sessionView, buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { AlertMessage } from '../../components/AlertMessage.tsx'
@@ -527,8 +527,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                     hasTerminal: bridge !== undefined,
                     ask: side.shown?.ask,
                     ...(lastSide.current ?? {
-                      // A live terminal needs no title. One that ended has the stop bar at its top, which Close must not cover.
-                      title: rowSession && ['ended', 'stopped'].includes(sessionView(rowSession, now)) && <PanelTitle takesFocus={false}>Terminal</PanelTitle>,
+                      // A live terminal needs no title. One that ended, or that gave no answer, has text at its top, which Close must not cover.
+                      title: rowSession && (['ended', 'stopped'].includes(sessionView(rowSession, now)) || isUnanswered(rowSession, now)) && <PanelTitle takesFocus={false}>Terminal</PanelTitle>,
                       closeLabel: 'Close the terminal',
                       // Never two terminals of one session, also while the panel closes.
                       panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,

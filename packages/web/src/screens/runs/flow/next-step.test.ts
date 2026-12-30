@@ -577,7 +577,7 @@ describe('hosted sessions', () => {
     }
     // Starting or live (hooked, so not waiting): no start card, the running card.
     for (const state of ['starting', 'live'] as const) {
-      const card = rowSteps(bare({ hosted: [session({ state })] })).card
+      const card = rowSteps(bare({ hosted: [session({ state, startedAt: NOW })] })).card
       expect(card.action.kind, state).toBe('open-terminal')
       expect(card.tier).toBe('nothing')
     }
@@ -692,7 +692,7 @@ describe('hosted sessions', () => {
   it('running card', () => {
     // A starting or live session on the repo row: it runs in the terminal, with the run's status (the sidebar's Running).
     for (const state of ['starting', 'live'] as const) {
-      const s = rowSteps(bare({ hosted: [session({ state, hooked: state === 'live', prompted: false })] }))
+      const s = rowSteps(bare({ hosted: [session({ state, startedAt: NOW, hooked: state === 'live', prompted: false })] }))
       expect(s.card, state).toEqual({
         key: 'running:mark-1',
         tier: 'nothing',
