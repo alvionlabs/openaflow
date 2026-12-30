@@ -58,7 +58,7 @@ export type HookState = {
 }
 
 /**
- * `listed`: the agents that the newest list still names. `over`: when a newer list left one out, or Claude Code's own note said
+ * `listed`: the agents that the newest list of the terminal still names. `over`: when a newer list left one out, or Claude Code's own note said
  * that it ended. `noneAt`: by session, the newest end of its turn with no agent left at all. `seenAt`: each agent's own newest line.
  */
 export type AgentLines = { listed: string[]; over: Record<string, number>; noneAt: Record<string, number>; seenAt: Record<string, number> }
@@ -382,7 +382,12 @@ function readAgents(lines: readonly Line[]): AgentLines | undefined {
     // Its own end still lists it.
     if (e.event === 'SubagentStop' && agent !== undefined) listed.delete(agent)
     if (!left) continue
-    for (const [id, session] of listed) if (session === e.session && !left.tasks.includes(id)) isOver(id, e.at)
+    for (const [id, session] of listed) {
+      if (left.tasks.includes(id)) continue
+      if (session === e.session) isOver(id, e.at)
+      // After a `/clear`: nobody recorded if the new conversation lists the old one's agents, so this list proves no end.
+      else if (left.isWhole) listed.delete(id)
+    }
     for (const id of left.tasks) {
       if (id === agent) continue
       listed.set(id, e.session)

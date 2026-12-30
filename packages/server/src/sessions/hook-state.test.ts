@@ -185,6 +185,12 @@ test('what the lines say of an agent, which may have written no end', () => {
   expect(work([listed, ev(6000, 'Stop', lists()), ev(9000, 'PreToolUse', { tool_name: 'Read', agent_id: 'a1' })])).toBeUndefined()
   // At its own end, its line still lists it. Its transcript says how that stands.
   expect(work([listed, ev(6000, 'SubagentStop', { ...lists(AGENT), agent_id: 'a1' })])).toBeUndefined()
+  // After a /clear, no list of its own conversation comes any more. A whole list of the new one that leaves it out proves nothing, so its last write counts.
+  const next = (more: Record<string, unknown>) => [listed, start(5500, 'B', 'clear'), ev(6000, 'Stop', more, 'B')]
+  expect(work(next(lists()))).toBeUndefined()
+  expect(work(next(lists(two, SHELL)))).toBeUndefined()
+  expect(work(next(lists(AGENT)))).toBe('on')
+  for (const more of [{}, { background_tasks: [] }]) expect(work(next(more)), JSON.stringify(more)).toBe('on')
   // Esc, an error, and a cut line list nothing, so the last list counts.
   for (const end of [ev(6000, 'Interrupt'), ev(6000, 'StopFailure'), JSON.stringify({ v: 1, at: 6000, cut: true, event: 'Stop', session: 'A' })]) expect(work([listed, end]), end).toBe('on')
   expect(JSON.stringify(readHookState(text(listed, killed('a1', 5500))))).not.toContain('secret')
