@@ -57,7 +57,7 @@ const SESSION_WORDS: Partial<Record<ActionEntry['action'], string>> = {
   'resume-session': 'Resumed session',
 }
 
-/** A skill's command (`/pod:plan`) or `plain` as its label (`Plan`, `Just talk`); any other word as it is. */
+/** A skill's command (`/pod:plan`) or `plain` as its label (`Plan`, `Talk`); any other word as it is. */
 function skillWords(word: string): string {
   const skill = SKILLS.find((s) => (s.command ?? 'plain') === word)
   return skill ? skill.label : word

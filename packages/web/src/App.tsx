@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildFixPipeline, listRows, type Board, type RunSummary } from '@openaflow/model'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { openBoardStream } from './board-client.ts'
@@ -6,7 +6,7 @@ import type { StreamState } from './board-stream.ts'
 import { boardSlices } from './screens/board/board-view.ts'
 import { RunsScreen } from './screens/runs/RunsScreen.tsx'
 import { useLeaveRun } from './screens/runs/repo-actions/use-leave-run.ts'
-import { useDraft, type Draft } from './screens/runs/sessions/draft.ts'
+import { useDraft, type DraftStore } from './screens/runs/sessions/draft.ts'
 import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
 import { linkDropper, viewLink } from './view-client.ts'
 import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
@@ -49,7 +49,7 @@ export function App() {
   )
 }
 
-type BoardViewProps = { board: Board | undefined; stream: StreamState; now: number; hash: string; setHash: (h: string) => void; linkEpoch: number; draft: RefObject<Draft> }
+type BoardViewProps = { board: Board | undefined; stream: StreamState; now: number; hash: string; setHash: (h: string) => void; linkEpoch: number; draft: DraftStore }
 
 /** Everything computed from the Board, inside the error boundary so a throw here can't unmount the stream. */
 function BoardView({ board, stream, now, hash, setHash, linkEpoch, draft }: BoardViewProps) {

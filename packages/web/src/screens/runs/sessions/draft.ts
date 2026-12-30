@@ -2,15 +2,42 @@
 // the user leaves the page and comes back, such as through Open settings or a look at a file. It goes to the tab's session storage
 // only as the window reloads, since a stale token asks for a reload, and it is deleted there once the page has it again.
 
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useState } from 'react'
 import { isSkillId, type SkillId } from '@openaflow/model'
 import type { TabStorage } from '../tab-memory.ts'
 
-/** `pick`: the kind of work the user chose; none while the page still picks it for them. */
+/** `pick`: the skill the user picked; none for a talk. */
 export type Draft = { text: string; pick?: SkillId }
 
 export const DRAFT_KEY = 'openaflow-new-session'
 export const EMPTY_DRAFT: Draft = { text: '' }
+
+/**
+ * What is left of the draft `now` once a session started with the draft `used`. A text typed since stays, with the skill that
+ * shows beside it. So does a skill picked since.
+ */
+export function afterStart(now: Draft, used: Draft): Draft {
+  if (now.text !== used.text) return now
+  return now.pick === undefined || now.pick === used.pick ? EMPTY_DRAFT : { text: '', pick: now.pick }
+}
+
+/** The draft as the page shows it. A start that answers after the user left and came back changes it too. */
+export type DraftStore = { get(): Draft; set(next: Draft): void; subscribe(onChange: () => void): () => void }
+
+export function createDraftStore(draft: Draft = EMPTY_DRAFT): DraftStore {
+  const listeners = new Set<() => void>()
+  return {
+    get: () => draft,
+    set(next) {
+      draft = next
+      listeners.forEach((l) => l())
+    },
+    subscribe(onChange) {
+      listeners.add(onChange)
+      return () => void listeners.delete(onChange)
+    },
+  }
+}
 
 /** The draft a reload left; an empty one for nothing stored, junk, or a storage that throws. */
 export function readDraft(storage: TabStorage | undefined): Draft {
@@ -42,14 +69,13 @@ function tabStorage(): TabStorage | undefined {
 }
 
 /** The page's draft, which outlives the New session page and a reload of the window. */
-export function useDraft(): RefObject<Draft> {
-  const draft = useRef<Draft>(null as unknown as Draft)
-  if (draft.current === null) draft.current = readDraft(tabStorage())
+export function useDraft(): DraftStore {
+  const [draft] = useState(() => createDraftStore(readDraft(tabStorage())))
   useEffect(() => {
     storeDraft(tabStorage(), undefined)
-    const keep = () => storeDraft(tabStorage(), draft.current)
+    const keep = () => storeDraft(tabStorage(), draft.get())
     window.addEventListener('pagehide', keep)
     return () => window.removeEventListener('pagehide', keep)
-  }, [])
+  }, [draft])
   return draft
 }

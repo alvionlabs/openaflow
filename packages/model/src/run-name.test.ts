@@ -43,7 +43,7 @@ describe('run name', () => {
     const started = (first: HostedSession['skill']) =>
       repoWith({ hosted: [session('m-2', 'task'), session('m-1', first)], saved: [{ id: 'a', kind: 'work', startedAt: NOW, sessions: ['m-1', 'm-2'] }] })
     expect(runName(row, started('plan'))).toBe('Plan session')
-    expect(runName(row, started('plain'))).toBe('Just talk')
+    expect(runName(row, started('plain'))).toBe('Talk')
     expect(runName({ ...row, name }, started('plan'))).toBe(name)
   })
 

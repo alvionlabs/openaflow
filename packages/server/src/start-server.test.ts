@@ -724,7 +724,7 @@ describe('hosted sessions', () => {
       ['1', 'shop · Alpha list', 'waits'],
       ['2', 'shop · Plan session', 'works'],
       ['3', 'shop · Plan session', 'asks'],
-      ['4', 'shop · Just talk', 'done'],
+      ['4', 'shop · Talk', 'done'],
       ['6', 'shop · Plan session', 'text'],
       ['7', 'gone · Plan session', 'done'],
     ])

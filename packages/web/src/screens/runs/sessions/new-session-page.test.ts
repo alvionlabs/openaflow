@@ -2,7 +2,7 @@
 import { act, within } from '@testing-library/react'
 import { createElement, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, listRows, type Board, type BoardRepo } from '@openaflow/model'
+import { buildRepoModel, listRows, START_TEXT_MAX, type Board, type BoardRepo } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { createReloadFlag } from '../../../reload-flag.ts'
 import { newSessionHash, parseNewSession } from '../../../selection.ts'
@@ -102,24 +102,29 @@ function open(board: Board, hash = '#new/notes') {
 }
 const field = (dom: Dom) => dom.getByRole('textbox') as HTMLTextAreaElement
 const start = (dom: Dom) => dom.getByRole('button', { name: /^Start/ }) as HTMLButtonElement
-const picked = (dom: Dom) => dom.getAllByRole('radio', { checked: true }).map((r) => r.textContent)
+const skills = (dom: Dom) => within(dom.getByRole('group', { name: 'Use a skill' }))
+const skill = (dom: Dom, name: string) => skills(dom).getByRole('button', { name })
+const picked = (dom: Dom) => skills(dom).queryAllByRole('button', { pressed: true }).map((r) => r.textContent)
+/** What a screen reader says after the name of `el`. */
+const describedBy = (el: HTMLElement) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+const LIVE = { marker: 'm1', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan' as const, startedAt: NOW, state: 'live' as const, hooked: false, prompted: false }
+const STARTED = { outcome: 'started', marker: 'm1', logged: true }
 /** The repo that the list shows as picked. */
 const repoName = (dom: Dom) => dom.getByRole('combobox', { name: 'Repo' }).querySelector('[data-slot="select-value"]')?.textContent
 const main = (dom: Dom) => within(dom.getByRole('main'))
 
 describe('the New session page', () => {
-  it('starts in the picked repo with the picked kind, by Enter, and never sends a line break', async () => {
+  it('starts in the picked repo with the picked skill, by Enter, and never sends a line break', async () => {
     const dom = open(boardOf(repoOf('notes')))
     expect(document.activeElement).toBe(field(dom))
     // No run is selected in the sidebar.
     expect(dom.queryByRole('link', { current: true })).toBeNull()
-    expect(dom.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Just talk', 'Plan', 'Task', 'Ship', 'Research', 'Idea'])
-    expect(picked(dom)).toEqual(['Plan'])
+    expect(skills(dom).getAllByRole('button').map((r) => r.textContent)).toEqual(['Plan', 'Task', 'Ship', 'Research', 'Idea'])
     await dom.user.type(field(dom), 'add a clock')
     await dom.user.paste('\nand\r\n  a date')
     await dom.user.keyboard('{Shift>}{Enter}{/Shift}')
     expect(sent).toEqual([])
-    await dom.user.click(dom.getByRole('radio', { name: 'Task' }))
+    await dom.user.click(skill(dom, 'Task'))
     expect(main(dom).getByText('One change, one PR.')).toBeTruthy()
     await dom.user.click(field(dom))
     await dom.user.keyboard('{Enter}')
@@ -130,17 +135,51 @@ describe('the New session page', () => {
     expect([start(dom).disabled, start(dom).textContent, field(dom).readOnly]).toEqual([true, 'Starting…', true])
   })
 
-  it('picks the kind by arrow keys, from one tab stop', async () => {
+  it('starts a talk with no skill: one can be picked and cleared by keys, and its line shows only while it is picked', async () => {
     const dom = open(boardOf(repoOf('notes')))
+    const line = () => main(dom).queryByText('One change, one PR.')
+    expect([picked(dom), line()]).toEqual([[], null])
+    await dom.user.type(field(dom), '/pod:autopilot tags')
+    // One tab stop for the skills. The arrow keys move the focus and pick nothing.
     await dom.user.tab()
-    expect(document.activeElement).toBe(dom.getByRole('radio', { name: 'Plan' }))
     await dom.user.keyboard('{ArrowRight}')
-    expect(picked(dom)).toEqual(['Task'])
-    await dom.user.keyboard('{ArrowLeft}{ArrowLeft}')
-    expect(picked(dom)).toEqual(['Just talk'])
-    expect(document.activeElement).toBe(dom.getByRole('radio', { name: 'Just talk' }))
+    expect([document.activeElement, picked(dom)]).toEqual([skill(dom, 'Task'), []])
+    await dom.user.keyboard('{Enter}')
+    expect([picked(dom), line() === null, sent]).toEqual([['Task'], false, []])
+    await dom.user.keyboard(' ')
+    expect([picked(dom), line()]).toEqual([[], null])
     await dom.user.tab()
     expect(document.activeElement).toBe(start(dom))
+    await dom.user.keyboard('{Enter}')
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'plain', text: '/pod:autopilot tags' }])
+  })
+
+  it('starts a skill also when its text begins with a slash, such as a route of the app', async () => {
+    const dom = open(boardOf(repoOf('notes')))
+    await dom.user.type(field(dom), '/login returns 500')
+    await dom.user.click(skill(dom, 'Task'))
+    expect(describedBy(field(dom))).toBe('')
+    await dom.user.click(start(dom))
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'task', text: '/login returns 500' }])
+  })
+
+  it('keeps a text that is too long whole, says by how much, and starts once it fits', async () => {
+    const dom = open(boardOf(repoOf('notes')))
+    // Counted as the server counts: an emoji and a line break are one character each, and the space at the ends is none.
+    const fits = `\u{1F642}\n${'x'.repeat(START_TEXT_MAX - 2)}`
+    await dom.user.click(field(dom))
+    await dom.user.paste(` ${fits}`)
+    expect([start(dom).disabled, describedBy(field(dom))]).toEqual([false, ''])
+    await dom.user.paste(`${'y'.repeat(1233)}z`)
+    expect(field(dom).value).toBe(` ${fits.replace('\n', ' ')}${'y'.repeat(1233)}z`)
+    expect([start(dom).disabled, field(dom).getAttribute('aria-invalid')]).toEqual([true, 'true'])
+    expect(describedBy(field(dom))).toContain('1,234 characters')
+    await dom.user.keyboard('{Enter}')
+    expect(sent).toEqual([])
+    field(dom).setSelectionRange(field(dom).value.length - 1234, field(dom).value.length)
+    // The spaces at the ends don't count, so they don't go out: with them, the request could be too large.
+    await dom.user.keyboard('{Backspace}{Enter}')
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'plain', text: fits.replace('\n', ' ') }])
   })
 
   it('keeps the text through a new Board, another repo and kind, a failed start, another page, and a reload', async () => {
@@ -150,7 +189,7 @@ describe('the New session page', () => {
     await dom.user.type(field(dom), 'add a clock')
     dom.newBoard(boardOf({ ...notes }, repoOf('web')))
     kept()
-    await dom.user.click(dom.getByRole('radio', { name: 'Ship' }))
+    await dom.user.click(skill(dom, 'Ship'))
     await dom.user.click(dom.getByRole('combobox', { name: 'Repo' }))
     await dom.user.click(await dom.findByRole('option', { name: 'web' }))
     expect(dom.at()).toBe(newSessionHash('web'))
@@ -227,16 +266,58 @@ describe('the New session page', () => {
     expect([start(dom).disabled, dom.queryByRole('alert')]).toEqual([false, null])
   })
 
-  it('a started session clears the text and opens its repo on the Terminal tab', async () => {
+  it.each(['before', 'after'])('a started session clears the text and opens its repo on the Terminal tab, on the Board %s the answer', async (when) => {
     const notes = repoOf('notes')
     const dom = open(boardOf(notes))
+    const onBoard = () => dom.newBoard(boardOf({ ...notes, hosted: [LIVE] }))
     await dom.user.type(field(dom), 'add a clock{Enter}')
-    await sent[0]!.answer(200, { outcome: 'started', marker: 'm1', logged: true })
-    expect(field(dom).value).toBe('')
-    const session = { marker: 'm1', sessionId: 's', liveSession: 's', sessions: ['s'], skill: 'plan' as const, startedAt: NOW, state: 'live' as const, hooked: false, prompted: false }
-    dom.newBoard(boardOf({ ...notes, hosted: [session] }))
+    if (when === 'before') onBoard()
+    await sent[0]!.answer(200, STARTED)
+    if (when === 'after') onBoard()
     await dom.waitFor(() => expect(window.location.hash).toBe('#/notes'))
     await dom.waitFor(() => expect(dom.getByRole('tab', { name: /Terminal/ }).getAttribute('aria-selected')).toBe('true'))
+    act(() => dom.go('#new/notes'))
+    expect(field(dom).value).toBe('')
+  })
+
+  it('a session that starts after the user left clears its text, and never a newer one', async () => {
+    const dom = open(boardOf(repoOf('notes')))
+    const leaveAndBack = () => (act(() => dom.go('#/notes')), act(() => dom.go('#new/notes')))
+    await dom.user.type(field(dom), 'add a clock{Enter}')
+    leaveAndBack()
+    expect(field(dom).value).toBe('add a clock')
+    await sent[0]!.answer(200, STARTED)
+    expect(field(dom).value).toBe('')
+    await dom.user.type(field(dom), 'add a date{Enter}')
+    leaveAndBack()
+    await dom.user.type(field(dom), ' picker')
+    await sent[1]!.answer(200, STARTED)
+    expect(field(dom).value).toBe('add a date picker')
+    // The pick, too: [picked at the start, pressed after it, text typed after it, what is left].
+    const cases: [string | undefined, string | undefined, string, [string, string[]]][] = [
+      ['Task', undefined, '', ['', []]],
+      ['Task', 'Plan', '', ['', ['Plan']]],
+      [undefined, 'Plan', '', ['', ['Plan']]],
+      // Cleared after the start.
+      ['Task', 'Task', '', ['', []]],
+      // A new text goes on with the skill that shows beside it.
+      ['Task', undefined, ' and a date', ['a clock and a date', ['Task']]],
+      ['Task', 'Plan', ' and a date', ['a clock and a date', ['Plan']]],
+    ]
+    for (const text of ['', 'a clock']) {
+      for (const [before, after, more, left] of text === '' ? cases.slice(0, 4) : cases) {
+        await dom.user.clear(field(dom))
+        for (const name of picked(dom)) await dom.user.click(skill(dom, name!))
+        if (text !== '') await dom.user.type(field(dom), text)
+        if (before !== undefined) await dom.user.click(skill(dom, before))
+        await dom.user.click(start(dom))
+        leaveAndBack()
+        if (after !== undefined) await dom.user.click(skill(dom, after))
+        if (more !== '') await dom.user.type(field(dom), more)
+        await sent.at(-1)!.answer(200, STARTED)
+        expect([field(dom).value, picked(dom)], JSON.stringify([text, before, after, more])).toEqual(left)
+      }
+    }
   })
 
   it('New session in the sidebar opens the repo of the last run, and brings the focus back to the text', async () => {
@@ -246,7 +327,7 @@ describe('the New session page', () => {
     expect(link.getAttribute('href')).toBe('#new/notes')
     await dom.user.click(link)
     await dom.waitFor(() => expect(document.activeElement).toBe(field(dom)))
-    dom.getByRole('radio', { name: 'Plan' }).focus()
+    skill(dom, 'Plan').focus()
     await dom.user.click(link)
     expect(document.activeElement).toBe(field(dom))
     // From the start, with no run seen: the first repo.

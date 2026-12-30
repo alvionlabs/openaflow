@@ -244,7 +244,7 @@ const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot'
 const RESUME_HERE = 'Resume it in the Terminal tab to go on.'
 /** Resume doesn't work: a plan goes on in a new session, because pod reads its place from the docs. */
 const cannotResume = (plan: PlanModel | undefined) =>
-  `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, press New session, pick Just talk, and enter \`${planCommand(plan)}\`.` : ''}`
+  `Resume can't start it again: the Terminal tab says why.${plan ? ` To go on, press New session and enter \`${planCommand(plan)}\`.` : ''}`
 
 /** A run's reply when its terminal has stopped and Resume doesn't work. */
 export const hostedStopped = (plan: PlanModel | undefined): string => `This run's terminal has stopped. ${cannotResume(plan)}`

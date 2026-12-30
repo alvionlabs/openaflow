@@ -769,7 +769,7 @@ describe('hosted sessions', () => {
   })
 
   it('stopped hosted reply', () => {
-    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, press New session, pick Just talk, and enter \`/pod:code ${PLAN}\`.`
+    const CANT_RESUME = `This run's terminal has stopped. Resume can't start it again: the Terminal tab says why. To go on, press New session and enter \`/pod:code ${PLAN}\`.`
     for (const over of [{ state: 'ended' as const, exitCode: 0 }, { state: 'stopped' as const, stopReason: 'app closed' as const }, { state: 'stopped' as const, stopReason: 'terminals restarted' as const }]) {
       const card = steps(merged([held(over)])).card
       expect(card.detail, JSON.stringify(over)).toBe(CANT_RESUME)

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { START_TEXT_MAX } from '@openaflow/model'
 import { writeAppSession } from '@openaflow/model/testing'
 import { projectDirName } from '@openaflow/server/testing'
 import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, pageRequest, removeWithRetry, type Harness } from '../electron-harness.ts'
@@ -356,17 +357,46 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const form = sessionForm(page)
       const repo = form.getByRole('combobox', { name: 'Repo' })
       expect(await repo.innerText()).toContain('notes-app')
-      const picked = () => form.locator('[role="radio"][aria-checked="true"]').allInnerTexts()
-      expect(await picked()).toEqual(['Plan'])
+      const picked = () => form.locator('button[aria-pressed="true"]').allInnerTexts()
+      expect(await picked()).toEqual([])
 
-      // The kinds are one tab stop, and the arrow keys pick.
+      // The skills are one tab stop. The arrow keys move, and Space picks.
       await page.keyboard.type('add a clock')
       await page.keyboard.press('Tab')
       await until('focus on Plan', async () => (await focused()) === 'Plan', h)
       await page.keyboard.press('ArrowRight')
+      await until('focus on Task', async () => (await focused()) === 'Task', h)
+      expect(await picked()).toEqual([])
+      await page.keyboard.press('Space')
       await until('Task picked', async () => (await picked()).join() === 'Task' && (await focused()) === 'Task', h)
       await page.keyboard.press('Tab')
       await until('focus on Start', async () => (await focused()) === 'Start', h)
+
+      // Nothing moves when a skill's line, or the line about a text that is too long, comes and goes. Both texts fill the field.
+      const places = () => form.locator('textarea, button').evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())))
+      const text = form.getByRole('textbox')
+      // Words, not one long word: Chromium takes seconds to break that into lines. No space at the end, which wouldn't count.
+      const words = (length: number) => `${'slow '.repeat(length / 5).slice(0, -1)}s`
+      const wide = page.viewportSize()!
+      for (const width of [320, 375, 640, 1280]) {
+        await page.setViewportSize({ width, height: 900 })
+        await form.getByRole('button', { name: 'Task' }).click()
+        await text.fill(words(START_TEXT_MAX))
+        expect(await picked()).toEqual([])
+        const before = await places()
+        for (const name of ['Plan', 'Task', 'Ship', 'Research', 'Idea']) {
+          await form.getByRole('button', { name }).click()
+          expect(await places(), `${name} at ${width} px`).toEqual(before)
+        }
+        await text.fill(words(START_TEXT_MAX + 40_000))
+        await until('Start off', () => form.getByRole('button', { name: 'Start' }).isDisabled(), h)
+        expect(await places(), `too long at ${width} px`).toEqual(before)
+        await form.getByRole('button', { name: 'Idea' }).click()
+        expect(await places(), `no skill at ${width} px`).toEqual(before)
+        await form.getByRole('button', { name: 'Task' }).click()
+      }
+      await page.setViewportSize(wide)
+      await text.fill('add a clock')
 
       // The repo list opens over the heading, never over the text.
       await repo.focus()
@@ -374,9 +404,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const list = page.locator('[data-slot="select-content"]')
       await until('the open list', () => list.isVisible(), h)
       await sleep(300)
-      const [menu, text] = [(await list.boundingBox())!, (await form.getByRole('textbox').boundingBox())!]
+      const [menu, field] = [(await list.boundingBox())!, (await form.getByRole('textbox').boundingBox())!]
       expect(menu.y).toBeGreaterThanOrEqual(0)
-      expect(menu.y + menu.height).toBeLessThanOrEqual(text.y)
+      expect(menu.y + menu.height).toBeLessThanOrEqual(field.y)
       await page.keyboard.press('Escape')
       await until('the list closed', async () => (await page.getByRole('listbox').count()) === 0, h)
 
@@ -396,7 +426,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const { page } = h
       await startLink(page).click()
       const form = sessionForm(page)
-      await form.getByRole('radio', { name: 'Plan' }).click()
+      await form.getByRole('button', { name: 'Plan' }).click()
       await form.getByRole('textbox').fill('add a clock')
       await form.getByRole('button', { name: 'Start' }).click()
       // The started session opens beside the flow, with the focus in it: typed text goes to it with no click.
@@ -1117,7 +1147,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       writeFileSync(branch, `${'a'.repeat(40)}\n`)
       expect((await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: half }) })).status).toBe(201)
       await page.getByRole('link', { name: 'New session in half-app' }).click()
-      await sessionForm(page).getByRole('radio', { name: 'Task' }).click()
+      await sessionForm(page).getByRole('button', { name: 'Task' }).click()
       await sessionForm(page).getByRole('textbox').fill('fix the half')
       await sessionForm(page).getByRole('button', { name: 'Start' }).click()
       await until('focus in the terminal after the start', () => inTerminal(page), h)

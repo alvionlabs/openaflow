@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { isSkillId, skillCommand, type SkillId } from '@openaflow/model'
+import { isSkillId, skillCommand, START_TEXT_MAX, startTextLength, type SkillId } from '@openaflow/model'
 import { isAbsoluteFor, isFile } from '../tools/bin-path.ts'
 import { childEnv, cmdPath, shimTarget } from './claude-runner.ts'
 import { editDenyRule, workflowFlags } from '../repos/workflow-flags.ts'
@@ -77,7 +77,6 @@ function writeSettingsFile(file: string, text: string): boolean {
 export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/
-const MAX_TEXT = 2000
 /**
  * Characters cmd.exe acts on even inside quotes, or that end the quoting (`call` expands `%` a second time), plus
  * `,;=`, where cmd.exe splits a path that node-pty left unquoted (it quotes only an arg with a space or a tab).
@@ -170,7 +169,7 @@ function badInput(o: CommandBase): 'bad id' | 'bad path' | undefined {
 /** `/pod:<skill> <text>`, the command alone, plain text alone, or nothing. */
 function startPrompt(skill: SkillId, raw: string): string | undefined | 'bad text' {
   const text = raw.trim()
-  if (CONTROL.test(text) || [...text].length > MAX_TEXT) return 'bad text'
+  if (CONTROL.test(text) || startTextLength(text) > START_TEXT_MAX) return 'bad text'
   const command = skillCommand(skill)
   if (command === undefined) {
     if (text.startsWith('-')) return 'bad text' // claude would read it as a flag

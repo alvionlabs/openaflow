@@ -378,6 +378,7 @@ describe('restores a run', () => {
 
     const store = await openRunStore({ configDir: w.root, writable: true, log: () => {} })
     const talk = { repoPath: PATH, kind: 'talk' as const, startedAt: 1 }
+    // As an older version saved it: a talk was "Just talk" there.
     const record = { name: 'x', about: 'Just talk', left: [] }
     await store.apply([
       { do: 'add', run: { ...talk, id: 'gone', sessions: [S2] } },
@@ -386,9 +387,16 @@ describe('restores a run', () => {
       { do: 'add', run: { ...talk, id: 'done', ref: 'task-x', sessions: [M] } },
       { do: 'finish', id: 'done', at: 2, record },
       { do: 'archive', id: 'done', at: 3, by: 'user' },
+      ...[{}, ...(['user', 'text', 'claude'] as const).map((nameFrom) => ({ name: 'Just talk', nameFrom }))].flatMap((own, i) => [
+        { do: 'add' as const, run: { ...talk, id: `unnamed ${i}`, sessions: [], ...own } },
+        { do: 'archive' as const, id: `unnamed ${i}`, at: 1, by: 'user' as const, record: { ...record, name: 'Just talk' } },
+      ]),
     ])
     await store.close()
     expect((await build()).archive.filter((r) => r.name === 'x').map(by)).toEqual([['user', undefined, undefined], ['user', undefined, undefined]])
+    // It has today's name for a talk, but a name of its own stays: the user's, the text's, or Claude's.
+    const old = (await build()).archive.filter((r) => ['gone', 'done'].includes(r.id) || r.id.startsWith('unnamed')).map((r) => [r.id, r.name, r.about])
+    expect(Object.fromEntries(old.map(([key, ...words]) => [key, words]))).toEqual({ gone: ['x', 'Talk'], done: ['x', 'Talk'], 'unnamed 0': ['Talk', 'Talk'], 'unnamed 1': ['Just talk', 'Talk'], 'unnamed 2': ['Just talk', 'Talk'], 'unnamed 3': ['Just talk', 'Talk'] })
     expect(await archive.restore('gone')).toEqual({ error: 'nothing to restore' })
     expect(await archive.restore('done')).toEqual({ error: 'finished' })
     expect(await archive.restore('nobody')).toEqual({ error: 'not a run' })

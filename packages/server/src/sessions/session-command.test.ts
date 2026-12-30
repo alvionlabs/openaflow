@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { START_TEXT_MAX } from '@openaflow/model'
 import { denySettingsFile, resumeCommand, sessionCommand, type SessionCommand, type SessionCommandInput, type ShimRead } from './session-command.ts'
 
 const WIN = process.platform === 'win32'
@@ -112,13 +113,30 @@ describe('text rules', () => {
     expect(ok(sessionCommand(linux({ text: 'a\u0080b' }))).args.at(-1)).toBe('/pod:plan a\u0080b')
   })
 
-  test('2,000 characters pass, 2,001 are refused, counted after the trim and by code point', () => {
-    const at = 'x'.repeat(2000)
+  test('a text of START_TEXT_MAX characters passes and one more is refused, counted after the trim and by code point', () => {
+    const at = 'x'.repeat(START_TEXT_MAX)
     expect(ok(sessionCommand(linux({ text: `  ${at}  ` }))).args.at(-1)).toBe(`/pod:plan ${at}`)
     expect(sessionCommand(linux({ text: `${at}y` }))).toBe('bad text')
-    const emoji = '🙂'.repeat(2000) // 4,000 UTF-16 units, 2,000 characters
+    const emoji = '🙂'.repeat(START_TEXT_MAX) // twice as many UTF-16 units
     expect(ok(sessionCommand(linux({ skill: 'plain', text: emoji }))).args.at(-1)).toBe(emoji)
     expect(sessionCommand(linux({ skill: 'plain', text: `${emoji}🙂` }))).toBe('bad text')
+  })
+
+  test('the longest text fits the command line of each system, with long paths', () => {
+    // Windows: CreateProcess takes 32,767 UTF-16 units with the closing zero. node-pty puts a backslash before each quote
+    // and doubles the backslashes before it, so one character is at most two units on the line. Its other args here are
+    // paths of 260 units, the most that most programs take, plus quotes and spaces.
+    const long = (name: string) => `C:\\${'a b\\'.repeat(62)}${name}`.padEnd(260, 'x')
+    const paths = { claude: long('claude.cmd'), pluginDir: long('hooks'), workflowDir: long('pod'), configDir: long('cfg') }
+    const fake = fakeWindows({ read: { file: long('node.exe'), pre: [long('cli.js')] } })
+    for (const text of ['🙂', '"', '\\"'].map((s) => s.repeat(START_TEXT_MAX / s.replace('🙂', '1').length))) {
+      const r = ok(sessionCommand(win({ ...paths, skill: 'research', text }, fake)))
+      const line = [r.program, ...r.args].map((a) => `"${a.replace(/(\\*)"/g, '$1$1\\"')}"`).join(' ')
+      expect(line.length).toBeLessThan(32_767)
+    }
+    // Linux: one arg is at most 128 KiB with its closing zero (MAX_ARG_STRLEN), and an emoji is 4 bytes.
+    const widest = ok(sessionCommand(linux({ skill: 'research', text: '🙂'.repeat(START_TEXT_MAX) }))).args.at(-1)!
+    expect(Buffer.byteLength(widest)).toBeLessThan(128 * 1024)
   })
 
   test('plain text starting with - is refused; after a skill it is only text', () => {

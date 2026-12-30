@@ -1257,3 +1257,14 @@ Consequences: this replaces the colored border of the flow box in the decision o
 Context: the Next step card was wrong too often, such as "Nothing to do" while a merge waited. The drawing is [flow-only-page.html](design-drafts/flow-only-page.html). Not built yet: issue #292.
 Decision: a click on a card opens its terminal, and the user answers there. A card with no terminal has its own button, such as **Merge**. After the merge, the Merge card shows the cleanup. The Next step card goes away once each of its actions has its new place, and the states come first.
 Options not chosen: to repair the Next step card (it repeats what the flow says); our own chat screen for now (it must rebuild questions, images, and commands, and it is not clear if it may use the user's subscription); a separate card for the cleanup.
+
+## 2026-12-29 — A new session is a talk, unless you pick a skill (human, with agent defaults)
+Context: issue [#290](https://github.com/alvionlabs/openaflow/issues/290), section "Found after the first version". **Just talk** promised something false when the text began with a command. A long text lost its end without a word.
+Decision:
+- **No Just talk button (human):** nothing is picked at first, and the text starts a talk. The skills are optional, under "Use a skill". A second click clears one.
+- **Name (agent default):** a talk with no other name is called **Talk**. The Archive shows older talks with this name too. A name that the user typed stays.
+- **Commands in the text (agent default):** a text that starts with a skill's command, such as `/pod:task`, is saved and logged as that skill. Claude gets the text as typed.
+- **Limit (agent default):** a text can have 10,000 characters, before 2,000. Page and server use one number and count the same way: an emoji is one character, and spaces at the ends don't count. A longer text stays whole, the page says by how much it is too long, and **Start** is off.
+- **Why 10,000:** the text is one argument of `claude`. Windows takes 32,767 units for the whole command line, and a character takes two at most, so about 12,000 stay for paths and flags. Linux takes 128 KiB for one argument, and the text has 40 KB at most. `cmd.exe` takes only 8,191, but the text never goes through it: the user then types it in the terminal.
+Options not chosen: 2,000 as before (too short for a pasted report); more than 10,000 (little room is left on Windows); a file or typed keys for a longer text (a second way to start, and it can fail in new ways); to refuse a skill when the text starts with a slash (it stops a text such as "/login returns 500").
+Consequences: this replaces **Just talk** and the picked kind in the decision of 2026-12-26.

@@ -1,7 +1,7 @@
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { HostedSession, SavedRun } from '@openaflow/model'
+import { START_TEXT_MAX, type HostedSession, type SavedRun } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
 import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
@@ -342,16 +342,18 @@ const inTerminal = (h: Harness) => h.page.evaluate(() => document.activeElement?
 const drawn = (h: Harness) => h.page.evaluate(() => [...document.querySelectorAll('[data-slot="term"] .xterm-rows > div')].map((r) => (r.textContent ?? '').trimEnd()).join(''))
 
 /** Start on the New session page, as a user does. Answers the run that the page opened. */
-async function startOnPage(h: Harness, w: World, kind: string, text: string): Promise<{ run: SavedRun; repoId: string }> {
+async function startOnPage(h: Harness, w: World, skill: string | undefined, text: string, name = text): Promise<{ run: SavedRun; repoId: string }> {
   await until('the repo on the Board', async () => (await repoOf(h, w)) !== undefined, 60_000, h, w)
   const repoId = (await repoOf(h, w))!.id
   await h.page.evaluate((hash) => (location.hash = hash), `#new/${repoId}`)
   const form = h.page.locator('main form')
-  await form.getByRole('radio', { name: kind }).click()
+  // The text of the last start is gone.
+  expect(await form.getByRole('textbox').inputValue()).toBe('')
+  if (skill !== undefined) await form.getByRole('button', { name: skill }).click()
   await form.getByRole('textbox').fill(text)
   await form.getByRole('button', { name: 'Start' }).click()
-  await until(`the page of the run "${text}"`, async () => (await heading(h)) === text, 30_000, h, w)
-  const run = (await repoOf(h, w))!.saved!.find((r) => r.name === text)!
+  await until(`the page of the run "${name}"`, async () => (await heading(h)) === name, 30_000, h, w)
+  const run = (await repoOf(h, w))!.saved!.find((r) => r.name === name)!
   expect(await h.page.evaluate(() => location.hash)).toBe(`#/${repoId}/run/${run.id}`)
   await until('focus in the terminal', () => inTerminal(h), 30_000, h, w)
   return { run, repoId }
@@ -359,7 +361,9 @@ async function startOnPage(h: Harness, w: World, kind: string, text: string): Pr
 
 /** A run opens at once by its name. It keeps its place when it gets a plan, and both runs are there after a restart. */
 async function restartCheck(w: World): Promise<void> {
-  const talk = 'why is the build slow'
+  // The longest text that the page takes. An emoji and a quote are the characters that take the most room on a command line.
+  const talk = 'why is the build slow…'
+  const longest = 'why is the build slow '.padEnd(START_TEXT_MAX / 2, '"') + '🙂'.repeat(START_TEXT_MAX / 2)
   let runs: string[][] = []
   await withApp(w, async (h) => {
     const { run, repoId } = await startOnPage(h, w, 'Task', TEXT)
@@ -384,7 +388,8 @@ async function restartCheck(w: World): Promise<void> {
     await h.page.keyboard.press('Enter')
     await until('the answer after the plan', async () => (await drawn(h)).includes('got:after'), 15_000, h, w)
 
-    const second = await startOnPage(h, w, 'Just talk', talk)
+    const second = await startOnPage(h, w, undefined, longest, talk)
+    expect(starts(w).at(-1)!.args.at(-1)).toBe(longest)
     runs = [[talk, `#/${repoId}/run/${second.run.id}`], [TEXT, `#/${repoId}/alpha`]]
     await until('both runs in the sidebar', async () => JSON.stringify(await sidebarRuns(h)) === JSON.stringify(runs), 15_000, h, w)
   })

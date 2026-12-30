@@ -9,6 +9,7 @@ import path from 'node:path'
 import {
   SETTINGS_SCROLLBACK,
   skillCommand,
+  startedWork,
   type Board,
   type BoardRepo,
   type NewActionEntry,
@@ -205,11 +206,10 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     if (records.filter(isOpen).length >= MAX_OPEN_SESSIONS) return c.json({ error: 'too many sessions' }, 409)
     const marker = newId()
     const sessionId = newId()
-    const skill = b.skill as SkillId
     const cmd = sessionCommand({
       claude,
       repo: repo.path,
-      skill,
+      skill: b.skill as SkillId,
       text: b.text,
       sessionId,
       runMarker: marker,
@@ -222,6 +222,8 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     })
     if (typeof cmd === 'string') return c.json({ error: cmd }, 400)
 
+    // claude gets the text as typed. The record, the run, and the log say what it does.
+    const { skill, text } = startedWork(b.skill as SkillId, b.text)
     const { typeYourself, ...run } = cmd
     const w = applyPlan(start.plan, run, marker)
     const record: StoredSession = {
@@ -235,7 +237,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       ...used(start.scrollback, w),
     }
     // Asked for before the record is there, so no Board shows the session without its run.
-    const saving = deps.runs?.started({ marker, repoPath: repo.path, skill, text: b.text, startedAt: record.startedAt })
+    const saving = deps.runs?.started({ marker, repoPath: repo.path, skill, text, startedAt: record.startedAt })
     await deps.store.add(record)
     const savedRun = await saving
     const base = { action: 'new-session', repoId: repo.id, repo: repo.name, target: targetOf(skill, marker) } as const

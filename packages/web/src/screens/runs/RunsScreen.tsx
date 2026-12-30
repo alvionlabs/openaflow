@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { ArrowLeft, Plus, X } from 'lucide-react'
 import { buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
@@ -27,7 +27,7 @@ import { elsewhere } from './header/elsewhere.ts'
 import { FilesTab } from './files/FilesTab.tsx'
 import { LogTab } from './log/LogTab.tsx'
 import { NextStepCard } from './flow/NextStepCard.tsx'
-import { EMPTY_DRAFT, type Draft } from './sessions/draft.ts'
+import { createDraftStore, type DraftStore } from './sessions/draft.ts'
 import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import type { ArchiveTarget } from './repo-actions/archive-flow.ts'
@@ -86,7 +86,7 @@ type Props = {
   /** On `#archive`: the Archive takes the main column. */
   archive?: { id?: string } | undefined
   /** The New session page's text and pick, which the page's caller keeps; this screen's own when not given. */
-  draft?: RefObject<Draft> | undefined
+  draft?: DraftStore | undefined
   /** The flag that shows the Reload banner; the page's when not given. */
   reloadFlag?: ReloadFlag | undefined
 }
@@ -228,7 +228,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   if (selected) lastRepo.current = selected.repoId
   const firstPick = (repos.find((r) => r.id === lastRepo.current) ?? repos[0])?.id
   const startIn = newSession?.repoId ?? firstPick
-  const ownDraft = useRef<Draft>(EMPTY_DRAFT)
+  const [ownDraft] = useState(createDraftStore)
   const [focusAsk, setFocusAsk] = useState(0)
   // A click in the sidebar that opens the New session page here, also when it is open already.
   const askFocus = (e: MouseEvent) => opensHere(e) && setFocusAsk((n) => n + 1)
