@@ -53,3 +53,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-29 · task flow-words · changed: a working card has the turning ring of the sidebar, in place of the blue dot.
 - 2026-12-29 · task flow-words · changed: **Final review** in a plan, a problem left is orange, and the arrow back says what was fixed and counts from the second time on.
 - 2026-12-29 · task flow-words · added: a stack can have words of its own (`stackSays`). Pod's flow keeps the title of the last work.
+- 2026-12-29 · task flow-borders · changed: the flow box keeps the plain border in every state, and a working card has a softer blue one.
