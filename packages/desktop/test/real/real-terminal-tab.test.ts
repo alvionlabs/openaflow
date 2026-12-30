@@ -375,18 +375,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // Nothing moves when a skill's line, or the line about a text that is too long, comes and goes. Both texts fill the field.
       const places = () => form.locator('textarea, button').evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())))
       const text = form.getByRole('textbox')
+      // Words, not one long word: Chromium takes seconds to break that into lines. No space at the end, which wouldn't count.
+      const words = (length: number) => `${'slow '.repeat(length / 5).slice(0, -1)}s`
       const wide = page.viewportSize()!
       for (const width of [320, 375, 640, 1280]) {
         await page.setViewportSize({ width, height: 900 })
         await form.getByRole('button', { name: 'Task' }).click()
-        await text.fill('x'.repeat(START_TEXT_MAX))
+        await text.fill(words(START_TEXT_MAX))
         expect(await picked()).toEqual([])
         const before = await places()
         for (const name of ['Plan', 'Task', 'Ship', 'Research', 'Idea']) {
           await form.getByRole('button', { name }).click()
           expect(await places(), `${name} at ${width} px`).toEqual(before)
         }
-        await text.fill('x'.repeat(START_TEXT_MAX + 40_000))
+        await text.fill(words(START_TEXT_MAX + 40_000))
         await until('Start off', () => form.getByRole('button', { name: 'Start' }).isDisabled(), h)
         expect(await places(), `too long at ${width} px`).toEqual(before)
         await form.getByRole('button', { name: 'Idea' }).click()
