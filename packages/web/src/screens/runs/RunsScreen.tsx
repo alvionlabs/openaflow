@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { ArrowLeft, Plus, X } from 'lucide-react'
-import { buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
+import { sessionView, buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
 import { AlertMessage } from '../../components/AlertMessage.tsx'
@@ -58,7 +58,7 @@ import { QuitOverlay } from './header/QuitOverlay.tsx'
 import { guardHeldKeys } from './terminal/held-keys.ts'
 import { hasTerminalTab, pageSessions, stopWork, tabDot } from './terminal/terminal-tab.ts'
 import { SessionPicker } from './terminal/SessionPicker.tsx'
-import { BAR_ARCHIVE_ID, TerminalFoot, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
+import { BAR_ARCHIVE_ID, TerminalNote, TerminalTab } from './terminal/TerminalTab.tsx'
 import { WaitingTab } from './waiting/WaitingTab.tsx'
 import { banners, connectionStatus, runChip, runStatus } from './runs-view.ts'
 import type { ReloadFlag } from '../../reload-flag.ts'
@@ -527,7 +527,8 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                     hasTerminal: bridge !== undefined,
                     ask: side.shown?.ask,
                     ...(lastSide.current ?? {
-                      title: rowSession && <TerminalFoot session={rowSession} repoPath={repo.path} now={now} beside />,
+                      // A live terminal needs no title. One that ended has the stop bar at its top, which Close must not cover.
+                      title: rowSession && ['ended', 'stopped'].includes(sessionView(rowSession, now)) && <PanelTitle takesFocus={false}>Terminal</PanelTitle>,
                       closeLabel: 'Close the terminal',
                       // Never two terminals of one session, also while the panel closes.
                       panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,

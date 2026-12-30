@@ -3,6 +3,8 @@ import { X } from 'lucide-react'
 import { Button } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import type { Slide } from './canvas/FlowCanvas.tsx'
+import { flowWidth, type FlowShare } from './flow-share.ts'
+import { SplitHandle } from './SplitHandle.tsx'
 
 type Props = {
   open: boolean
@@ -10,11 +12,13 @@ type Props = {
   height: number
   /** A drag changes that height. */
   resizing: boolean
+  /** How much of the width the flow takes beside the panel. */
+  share: FlowShare
   /** The flow. `slide`: the width that the split last gave it. */
   flow: (slide: Slide | undefined) => ReactNode
   /** A line over the title, such as the way back. */
   before?: ReactNode
-  /** The panel's title, beside Close. */
+  /** The panel's title, beside Close. None: a live terminal, which takes the whole height, with Close over its corner. */
   title: ReactNode
   closeLabel: string
   /**
@@ -35,12 +39,11 @@ type Props = {
 /** `@3xl/main`, from which the panel is beside the flow, since the split is as wide as the main column. Under it, the panel is under the flow. */
 const BESIDE_FROM = 768
 /**
- * The flow beside the panel: 40% of the split, and 320 px at least. The rest gives a terminal about 80 columns in the widest
- * page, which Claude's screens are made for. The two classes and the function say the same.
+ * The flow beside the panel: its share of the split, 320 px at least, and at most what leaves the panel 432 px and the gap.
+ * The two classes and `flowWidth` in flow-share.ts say the same.
  */
-const FLOW_CLASS = '@3xl/main:w-[max(20rem,40%)]'
-const PANEL_CLASS = '@3xl/main:w-[calc(100%-max(20rem,40%)-1rem)]'
-const flowWidth = (split: number) => Math.max(320, split * 0.4)
+const FLOW_CLASS = '@3xl/main:w-[clamp(20rem,var(--flow-share),calc(100%-28rem))]'
+const PANEL_CLASS = '@3xl/main:w-[calc(100%-clamp(20rem,var(--flow-share),calc(100%-28rem))-1rem)]'
 
 const moveClass = 'motion-safe:duration-200 motion-safe:ease-in-out'
 
@@ -64,7 +67,7 @@ const isStill = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
  * right as the flow gets narrow. In a narrow column it comes in under the flow. A press during the move turns it around:
  * CSS transitions go on from where they are. The first draw never moves.
  */
-export function FlowSplit({ open, height, resizing, flow, before, title, closeLabel, panel, ask, onClose, onLost }: Props) {
+export function FlowSplit({ open, height, resizing, share, flow, before, title, closeLabel, panel, ask, onClose, onLost }: Props) {
   const boxRef = useRef<HTMLDivElement>(null)
   const flowRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -84,6 +87,7 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
     else if (at && !ask && hadAsk.current && document.activeElement === document.body) panelRef.current?.focus({ preventScroll: true })
     hadAsk.current = ask !== undefined
   }, [at, isNew, ask])
+  const width = () => boxRef.current?.getBoundingClientRect().width ?? 0
   // The page scrolls only as far as the panel needs, once it has its size.
   const reveal = () => {
     if (isNew && !moving) panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: isStill() ? 'instant' : 'smooth' })
@@ -94,8 +98,8 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
     if (!moving) return
     // Close moves the focus first, so here the content went by itself.
     if (!at && panelRef.current?.contains(document.activeElement)) onLost()
-    const width = boxRef.current?.getBoundingClientRect().width ?? 0
-    setTo(width < BESIDE_FROM ? undefined : at ? flowWidth(width) : width)
+    const split = width()
+    setTo(split < BESIDE_FROM ? undefined : at ? flowWidth(split, share.share) : split)
     let live = true
     const rest = () => live && setMove({ at, moving: false })
     // Its own transitions, never an animation inside it. None with reduced motion: everything changes at once.
@@ -108,9 +112,15 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
     }
   }, [at, moving])
 
+  const close = (variant: 'ghost' | 'outline') => (
+    <Button variant={variant} size="icon-sm" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
+      <X />
+    </Button>
+  )
   return (
     <div
       ref={boxRef}
+      style={{ '--flow-share': `${share.share}%` } as CSSProperties}
       className={cn('min-w-0 @3xl/main:flex @3xl/main:items-start', moving && 'overflow-x-clip')}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && open && ask) onClose()
@@ -124,30 +134,34 @@ export function FlowSplit({ open, height, resizing, flow, before, title, closeLa
           ref={panelRef}
           // A press on its text keeps the focus inside.
           tabIndex={-1}
-          aria-labelledby={titleId}
+          {...(title ? { 'aria-labelledby': titleId } : { 'aria-label': 'Terminal' })}
           data-slot="flow-split"
           style={{ '--split-height': `${height}px` } as CSSProperties}
           className={cn(
-            'grid min-w-0 grid-cols-1 grid-rows-[1fr] transition-none outline-none @3xl/main:ml-4 @3xl/main:h-(--split-height) @3xl/main:shrink-0',
+            'relative grid min-w-0 grid-cols-1 grid-rows-[1fr] transition-none outline-none @3xl/main:ml-4 @3xl/main:h-(--split-height) @3xl/main:shrink-0',
             PANEL_CLASS,
             !at && '@max-3xl/main:grid-rows-[0fr]',
             moving && 'motion-safe:transition-[grid-template-rows] @max-3xl/main:starting:grid-rows-[0fr]',
             moving && moveClass,
           )}
         >
+          {at && !moving && <SplitHandle share={share.share} onResize={share.onResize} onCommit={share.onCommit} splitWidth={width} />}
           <div className={cn('flex min-h-0 min-w-0 flex-col gap-2 pt-4 @3xl/main:pt-0', moving && 'overflow-clip')}>
-            <div className={cn('flex min-w-0 justify-between gap-3', ask ? 'items-start' : 'items-center')}>
-              <div className="grid min-w-0 justify-items-start gap-1">
-                {before}
-                <div id={titleId} className="max-w-full min-w-0">
-                  {title}
+            {title ? (
+              <div className={cn('flex min-w-0 justify-between gap-3', ask ? 'items-start' : 'items-center')}>
+                <div className="grid min-w-0 justify-items-start gap-1">
+                  {before}
+                  <div id={titleId} className="max-w-full min-w-0">
+                    {title}
+                  </div>
                 </div>
+                {close('ghost')}
               </div>
-              <Button variant="ghost" size="icon-sm" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-                <X />
-              </Button>
-            </div>
-            {panel?.(moving || resizing, reveal)}
+            ) : (
+              // Left of the terminal's scroll bar.
+              <div className="absolute top-6 right-5 z-10 @3xl/main:top-2">{close('outline')}</div>
+            )}
+            {panel?.(moving || resizing || share.moving, reveal)}
           </div>
         </section>
       )}

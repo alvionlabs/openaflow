@@ -2,6 +2,7 @@
 // browser. It works as the sidebar's width does (list/sidebar-width.ts).
 
 import { useState } from 'react'
+import { useFlowShare, type FlowShare } from './flow-share.ts'
 
 export const HEIGHT_MIN = 300
 export const HEIGHT_MAX = 600
@@ -55,12 +56,15 @@ export type CanvasHeight = {
   onResize: (height: number) => void
   /** The height to remember: at the end of a drag, after a key press, or on a reset. */
   onCommit: (height: number) => void
+  /** How much of the width the canvas takes beside the side panel. */
+  beside: FlowShare
 }
 
 /** The height for this page view. The run screen holds it, so it stays when the run changes. */
 export function useCanvasHeight(storage: Storage): CanvasHeight {
   const [height, setHeight] = useState(() => readHeight(storage))
   const [moving, setMoving] = useState(false)
+  const beside = useFlowShare(storage)
   const onResize = (next: number) => {
     setHeight(next)
     setMoving(true)
@@ -70,5 +74,5 @@ export function useCanvasHeight(storage: Storage): CanvasHeight {
     setMoving(false)
     saveHeight(storage, next)
   }
-  return { height, moving, onResize, onCommit }
+  return { height, moving, onResize, onCommit, beside }
 }

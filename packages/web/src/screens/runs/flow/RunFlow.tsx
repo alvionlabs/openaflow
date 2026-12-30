@@ -20,7 +20,7 @@ const toneBorderClass: Record<FlowTone, string> = {
 type Props = { flow: CardFlow; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined; split?: Split | undefined }
 
 /** The side panel, beside the flow. It takes any content. None: no card is a button. */
-export type Split = Omit<ComponentProps<typeof FlowSplit>, 'height' | 'resizing' | 'flow' | 'onLost'> & {
+export type Split = Omit<ComponentProps<typeof FlowSplit>, 'height' | 'resizing' | 'share' | 'flow' | 'onLost'> & {
   /** The page has terminals, so a card can open one. */
   hasTerminal: boolean
   /** The card or the stack that the panel belongs to, while it is open. None: it opened with no card that needs the user. */
@@ -153,6 +153,7 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
         open={split?.open === true}
         height={canvas.height}
         resizing={canvas.moving}
+        share={canvas.beside}
         before={split?.before}
         title={split?.title}
         closeLabel={split?.closeLabel ?? ''}
@@ -164,7 +165,7 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
           <CollapsibleContent className={cn('min-w-0', !wide && 'mt-3')}>
             <CardDiagram
               flow={flow}
-              canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit) }}
+              canvas={{ height: canvas.height, onResize: keepOpen(canvas.onResize), onCommit: keepOpen(canvas.onCommit), beside: canvas.beside }}
               // A narrow column has the word in its flow summary line.
               corner={wide ? word : undefined}
               slide={slide}

@@ -102,7 +102,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
   - The card or the stack that the panel belongs to is marked: it has the hover fill. That is the pressed one, or the stack once the card is on it. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
   - Close, a second press on the marked card or stack, leaving the run, and a reload close the panel. A marked card that asks by now opens its terminal instead.
   - The focus then goes to the marked card, to its stack, or to the run's title when neither is a button. A panel that closes by itself moves the focus only if it had it.
-  - From 768 px of main column (`@3xl/main`), the flow takes 40% at the left, and 320 px at least, and the panel takes the rest, as high as the canvas. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
+  - From 768 px of main column (`@3xl/main`), the flow is at the left, and the panel takes the rest, as high as the canvas. The flow takes 40% at first. The handle in the gap between them changes that, and works as the sidebar's does: a drag, Left and Right, and Home or a double-click to reset. The browser remembers it as a share, one for all runs. The flow keeps 320 px and the panel 432 px, in every window. During a drag, the terminal waits and takes its new size once, at the end. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
   - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. A press during the move turns it around. With reduced motion, everything changes at once.
   - The page scrolls only as far as the panel needs to be in the window.
 - **A log or a list in the side panel:**
@@ -114,7 +114,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - **A terminal in the side panel** (desktop app only):
   - After **Start**, it is open from the first moment, though no card needs you.
   - In a narrow column, it is as high as in its tab.
-  - The row over the terminal has the session's status word, where `claude` runs, and Close. It stays one line, so it never resizes the terminal.
+  - It has no title and no status line: the flow and the sidebar say how the session is. Close is over its top right corner, left of the scroll bar. A terminal that ended has the title "Terminal" beside Close, so Close never covers the stop bar.
   - A session has one terminal on the page: the side panel's terminal and the Terminal tab never show together. The Terminal tab closes it, and so does a session that is gone. Escape belongs to Claude.
   - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, the link under a log, **Open terminal**, **Start**, and **Resume**.
   - It stays open when Claude goes on, when the run gets its plan, and when another session asks.

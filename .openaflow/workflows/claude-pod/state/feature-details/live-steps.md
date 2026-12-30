@@ -55,3 +55,4 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - 2026-12-29 · task flow-words · added: a stack can have words of its own (`stackSays`). Pod's flow keeps the title of the last work.
 - 2026-12-29 · task flow-borders · changed: the flow box keeps the plain border in every state, and a working card has a softer blue one.
 - 2026-12-30 · task true-run-states · changed: the Merge card keeps "merged" while Claude works on, and a wave's merged PR stays until pod writes it down. The card of a stopped agent has no turning ring.
+- 2026-12-30 · task terminal-split-width · added: a handle between the flow and the side panel, with a smallest width for both (`flow-share.ts`, `SplitHandle.tsx`). A live terminal there has no line over it, and Close is over its corner.
