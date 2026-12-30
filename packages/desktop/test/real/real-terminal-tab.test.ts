@@ -436,6 +436,30 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.keyboard.type('hello')
       await page.keyboard.press('Enter')
       await until('the echo', async () => (await screen(page)).includes('got:hello'), h)
+      // The handle gives the terminal more or less room, and stops while both sides are still readable.
+      const handle = page.getByRole('separator', { name: 'Resize the run flow and the panel beside it' })
+      const widths = async () => {
+        const [flow, panel] = [await page.locator('[data-slot="flow-canvas"]').boundingBox(), await split(page).boundingBox()]
+        return { flow: Math.round(flow!.width), panel: Math.round(panel!.width) }
+      }
+      const drag = async (by: number) => {
+        const at = (await handle.boundingBox())!
+        const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + by, y, { steps: 5 })
+        await page.mouse.up()
+        await sleep(400)
+      }
+      const usual = await widths()
+      await drag(-900)
+      expect((await widths()).flow, 'the narrowest flow').toBe(320)
+      expect((await fitGap(page))!.right, 'the terminal fits its new width').toBeGreaterThanOrEqual(-0.5)
+      await drag(900)
+      expect((await widths()).panel, 'the narrowest terminal').toBe(432)
+      expect((await fitGap(page))!.right, 'the terminal fits its new width').toBeGreaterThanOrEqual(-0.5)
+      await handle.dblclick()
+      expect(await widths()).toEqual(usual)
       // The rest is about the tab. On a slow page it is still empty when the user scrolls to it, and then it must draw.
       await slowTimers(page)
       await terminalTab(page).click()

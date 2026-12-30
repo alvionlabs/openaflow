@@ -1303,3 +1303,13 @@ Decision:
 - **A run whose session counts for another run (agent default)** reads that session's turn, but only when its own newest agent wrote no end. A question counts for it only when one of its own agents asks.
 - **Not sure (agent default):** an idle run that began and didn't merge, with nothing that says how it goes on, says "Not sure if Claude still works on this", with **Open terminal**, in place of "Nothing to do".
 Options not chosen: a shorter wait for a quiet agent (an agent in a long test would read as stopped); to give the session to both runs always (a run that was done long ago would need you each time that the session stops).
+
+## 2026-12-30 — a handle between the flow and the side panel, and no line over a live terminal (human)
+
+Context: the user wanted to change how wide the terminal is, and found the line "Live · claude in <folder>" over it unnecessary.
+Decision:
+- **A handle in the gap** changes the widths. The flow keeps 320 px and the panel 432 px, so both stay readable. Together with the gap, that is the 768 px from which the two are side by side.
+- **The browser remembers a share, not pixels** (agent default), one for all runs, so it fits every window.
+- **A live terminal beside the flow has no line over it.** The flow and the sidebar already say how the session is. Close is over the terminal's top right corner, where it can cover a few characters. The Terminal tab keeps its line.
+- **A terminal that ended** has the title "Terminal" beside Close (agent default), so Close doesn't cover the stop bar.
+Option not chosen: a row for Close alone. It takes a line from the terminal.
