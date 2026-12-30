@@ -16,8 +16,8 @@ describe('skills', () => {
   })
 
   test('the skill list', () => {
-    expect(SKILLS.map((s) => s.id)).toEqual(['init', 'plain', 'plan', 'task', 'ship', 'research', 'idea'])
-    expect(SKILLS.map((s) => s.command)).toEqual(['/pod:init', undefined, '/pod:plan', '/pod:task', '/pod:ship', '/pod:research', '/pod:idea'])
+    expect(SKILLS.map((s) => s.id)).toEqual(['init', 'plan', 'task', 'ship', 'research', 'idea', 'plain'])
+    expect(SKILLS.map((s) => s.command)).toEqual(['/pod:init', '/pod:plan', '/pod:task', '/pod:ship', '/pod:research', '/pod:idea', undefined])
     expect(skillCommand('research')).toBe('/pod:research')
     expect(skillCommand('plain')).toBeUndefined()
     // only the fixed ids count; nothing else reads as a skill
