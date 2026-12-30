@@ -21,6 +21,35 @@ Board actions change something outside the board: merge a PR that waits on you (
 - **Use** (`POST /api/actions/use-workflow-version { repoId, name }`): the repo must be on the Board and `name` one of its `model.workflows` whose `source` is `claude-pod` (a workflow with no `source` doesn't count) → else `404 not a workflow`. No bundle → `409 workflow missing`. The file is `<repo>/.openaflow/workflows/<name>/workflow.json`, read fresh: missing, not a plain file, a real path outside the repo, bad JSON, or JSON that isn't an object → `409 workflow.json unreadable`. Same version → `409 already current`. It sets `version`, keeps every other key in its place, and writes 2-space JSON through a temp file beside the real file and a rename. A failed write removes the temp file → `500 update failed: <code>`. Success → log, rebuild, then `200 { outcome: 'updated', logged }`.
 - **Action log:** one JSON line per logged request in `<config dir>/actions.jsonl`, never in a repo. Merge, answer, resolve, `send` (`<run> · <text>`, the word, the outcome, `auto`; never the text Claude got), remove-repo entries (`removed` or `failed`, the target is the repo's path), archive and restore entries, and the hosted-session entries ([hosted-sessions.md](hosted-sessions.md)): `new-session` and `resume-session` (`started` or `failed`), whose target is `<skill command or plain> · <marker first 8>` (a Resume's names the new marker), never the typed text; `setup-workflow` (`created` or `failed`, the target is `.openaflow/workflows/claude-pod · <bundled version>`) and `use-workflow-version` (`updated` or `failed`, the target is `.openaflow/workflows/<name> · <old version or no version> → <bundled version>`). Each pair is an `action` with its own results. Set up and Use log only an attempted write (`created`, `updated`, or a `500`'s `failed`), never a `4xx` refusal; a refused start (`409`, such as `run wrapper: …`) and a settings change write no entry; the reader drops lines that don't fit. Old `resume` lines still read. `Board.actions` is the newest 50; after each logged action the server rebuilds the Board and sends it before it answers. A failed append gives `logged: false`.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### Next step buttons
+
+- The Next step button is the main button of the Next step card, with **Open terminal** after it. A row in the Waiting tab has the same two buttons, both `variant="outline"` and `size="sm"`.
+- One press does one thing. **Resume** only starts the session again. The card then shows the button for the word.
+- While the request runs, the button reads `Sending…` or `Resuming…`. After a press that worked, it stays off until the run moves on, for 60 seconds at most.
+- A word that Claude received joins the card's list as `Sent <text> · HH:MM`.
+- When nothing was typed, one line under the buttons says why and what to do, with the needs-you dot. The button works again. A request that failed shows the alert box instead.
+- Never tell the user to delete text in the terminal as the way to go on. The app can't see that the text is gone.
+- The send trouble card comes before everything but a `BLOCKED`. It says what happened and that Auto-continue is off for the run. It has **Open terminal** only. While it shows, nothing else on the run offers to send.
+- The browser version has no Next step button and no **Open terminal**. It shows the line that names the desktop app.
+- A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
+- **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the side panel when an orange card has that session or the panel shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
+
+### Finished card
+
+- The Next step card of a finished run says **Finished**, that the run moves to the Archive when you leave the page, and what was left behind.
+- Its buttons are **Start another** (`Plus`), the main button, which opens the New session page for the repo, and **Open PR**, when the PR has a link. While Claude asks something in the run's session, the card says so, and **Open terminal** comes first as the main button.
+- The browser version has only **Open PR**.
+- The page, the flow, the tabs, and an open terminal don't move when a run finishes.
+
+### Remove repo
+
+- **Remove repo** lists each old port claim that goes, with its run's name, under Details. When a run may still hold one, a line names that run and says that the repo stays in the sidebar. When the app can't read the repo's docs, the line says that instead. When only such claims list the repo, there is nothing to confirm: the title says that the repo can't be removed yet, and the one button is **Close**.
+- After a failed delete, focus returns to Cancel.
+
 ## Why it's this way
 
 - **`merged` only from the re-read** ([plan](../plans/board-actions.md#key-decisions)): gh's exit code doesn't say what happened; a timeout can still merge and a success can mean queued. Turned down: trusting the exit code.

@@ -1,5 +1,5 @@
 // A yes-or-no question in the shared dialog: the heading, the detail, the facts an undo needs (a labelled list under
-// an open Details disclosure, DESIGN.md "Forms and errors"), muted notes, the status and the error (the shared alert box), then Cancel and the confirm (destructive). Busy turns both buttons off; after a refusal, Cancel takes focus.
+// an open Details disclosure, DESIGN.md "Dialogs"), muted notes, the status and the error (the shared alert box), then Cancel and the confirm (destructive). Busy turns both buttons off; after a refusal, Cancel takes focus.
 import { useEffect, useRef } from 'react'
 import { DialogAlert } from './DialogAlert.tsx'
 import { Facts, type Fact } from './Facts.tsx'

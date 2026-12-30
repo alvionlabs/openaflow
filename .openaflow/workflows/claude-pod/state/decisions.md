@@ -1335,3 +1335,10 @@ Decision:
 - **The folded flow of a narrow page doesn't have it (agent default):** the Next step card right below says it.
 Option not chosen: the turning ring and the word "running" for a command alone. The server of a test page would keep the run on "running" for as long as it is open, which is the bug that PR #343 fixed.
 Consequences: a card with the line is two lines of text higher. An archived run never has it: the end of a session ends its commands.
+
+## 2026-12-30 — DESIGN.md holds only the shared rules, in Google's format (human)
+
+Context: `DESIGN.md` grew from about 900 to 9,700 words in December. Each decision added lines about one feature, and each agent had to read all of them before a UI change.
+Decision: `DESIGN.md` follows Google's DESIGN.md format: tokens first, then the rules that every screen shares. How one feature looks and behaves moved word for word to its file in `feature-details/`, section **On screen**. The names of the parts are in `docs/design/names.md`, and the Tailwind and CSS rules in `docs/design/styling.md`.
+Consequences: a rule for one feature never goes in `DESIGN.md`. The tokens there repeat `tokens.css`, so `test/design-colors.test.ts` fails when the colors differ.
+Option not chosen: only shorten the old file. It would grow again, because nothing said what belongs there.
