@@ -505,17 +505,18 @@ function canStart(run: RunSummary, repo: BoardRepo, shown: HostedSession | undef
   return shown === undefined || (shown.state !== 'starting' && shown.state !== 'live')
 }
 
-/** A repo row whose shown session is starting or live (not yet waiting): the sidebar reads Running, and so does this card. */
-/** A start line still for you to type has no "It started with": the card's Type line says what to do. */
+/**
+ * A repo row whose shown session is starting or live (not yet waiting): the sidebar reads Running, and so does this card.
+ * Only a skill says how it started: a talk can have a text of the user's, and a start line still for you to type has its own line.
+ */
 const runningCard = (s: HostedSession, run: RunSummary): NextStepItem => {
   const command = skillCommand(s.skill)
-  const started = command === undefined ? 'It started with no prompt.' : `It started with \`${command}\`.`
   return {
     key: `running:${s.marker}`,
     tier: 'nothing',
     status: runStatus(run),
     title: RUNNING_TITLE,
-    ...(s.typeYourself && !s.prompted ? {} : { detail: started }),
+    ...(command === undefined || (s.typeYourself && !s.prompted) ? {} : { detail: `It started with \`${command}\`.` }),
     action: { kind: 'open-terminal', marker: s.marker },
   }
 }

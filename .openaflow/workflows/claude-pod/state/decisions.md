@@ -1303,3 +1303,8 @@ Decision:
 - **A run whose session counts for another run (agent default)** reads that session's turn, but only when its own newest agent wrote no end. A question counts for it only when one of its own agents asks.
 - **Not sure (agent default):** an idle run that began and didn't merge, with nothing that says how it goes on, says "Not sure if Claude still works on this", with **Open terminal**, in place of "Nothing to do".
 Options not chosen: a shorter wait for a quiet agent (an agent in a long test would read as stopped); to give the session to both runs always (a run that was done long ago would need you each time that the session stops).
+
+## 2026-12-30 — The card of a running talk doesn't say how it started (human)
+Context: the Next step card of a running talk said "It started with no prompt.", also when the user typed a text on the New session page.
+Decision: only a session that a skill started says "It started with `/pod:…`.". A talk has the title alone.
+Option not chosen: to say "It started with your text" (the Board holds no text of a session, and the sentence helps with nothing).
