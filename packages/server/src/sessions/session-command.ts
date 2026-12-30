@@ -167,6 +167,9 @@ function badInput(o: CommandBase): 'bad id' | 'bad path' | undefined {
   return undefined
 }
 
+/** Whether a start with this skill and text has a prompt for Claude. A good input only. */
+export const hasStartPrompt = (skill: SkillId, text: string): boolean => startPrompt(skill, text) !== undefined
+
 /** `/pod:<skill> <text>`, the command alone, plain text alone, or nothing. */
 function startPrompt(skill: SkillId, raw: string): string | undefined | 'bad text' {
   const text = raw.trim()

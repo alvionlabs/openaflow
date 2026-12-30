@@ -149,6 +149,8 @@ export type HostedSession = {
   prompted: boolean
   /** The start line went to the user to type; the text is never stored. */
   typeYourself?: true
+  /** The start itself carried a prompt, so its `UserPromptSubmit` line comes right after `SessionStart`. The text is never stored. */
+  startPrompt?: true
   /** Whether Resume can start this session again, and why not. Only with state `ended` or `stopped`. */
   resume?: SessionResume
   /** The scrollback its start used (100 to 100,000). Absent on a session started before the setting. */

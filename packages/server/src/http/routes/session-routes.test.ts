@@ -319,12 +319,12 @@ describe('new-session', () => {
     // Saved before the start went out; logged, then the Board rebuilt, before the answer.
     expect(s.events).toEqual(['send start', 'log', 'rebuild'])
     expect(s.board().repos.find((r) => r.id === A)!.hosted).toEqual([
-      { marker: M, sessionId: S, liveSession: S, sessions: [S], skill: 'plan', startedAt: NOW, state: 'live', hooked: false, prompted: false, scrollback: 5000 },
+      { marker: M, sessionId: S, liveSession: S, sessions: [S], skill: 'plan', startedAt: NOW, state: 'live', hooked: false, prompted: false, startPrompt: true, scrollback: 5000 },
     ])
     expect(s.logged).toEqual([{ action: 'new-session', repoId: A, repo: 'a', target: '/pod:plan · 00000001', result: 'started' }])
     await s.settle()
     const file = await readFile(join(cfg, 'sessions.json'), 'utf8')
-    expect(JSON.parse(file)).toEqual({ v: 1, sessions: [{ marker: M, repoPath: repoA, sessionId: S, skill: 'plan', startedAt: NOW, state: 'live', pid: 4321, scrollback: 5000 }] })
+    expect(JSON.parse(file)).toEqual({ v: 1, sessions: [{ marker: M, repoPath: repoA, sessionId: S, skill: 'plan', startedAt: NOW, state: 'live', startPrompt: true, pid: 4321, scrollback: 5000 }] })
     // No text anywhere but the start itself.
     expect(file).not.toContain(SECRET)
     expect(JSON.stringify(s.logged)).not.toContain(SECRET)
@@ -334,6 +334,8 @@ describe('new-session', () => {
     expect(plain.status).toBe(200)
     expect((s.sent[1]!.spec as { cols: number; rows: number; args: string[] })).toMatchObject({ cols: 120, rows: 30 })
     expect(s.logged[1]!.target).toBe('plain · 00000003')
+    // An empty start has no prompt on its way.
+    expect(s.store.list()[1]).not.toHaveProperty('startPrompt')
     await s.settle()
   })
 

@@ -290,12 +290,26 @@ async function silentCheck(h: Harness, w: World): Promise<void> {
   await h.page.getByRole('button', { name: /opens its terminal$/ }).click()
   await until('focus in the terminal', () => inTerminal(h), 15_000, h, w)
 
-  // Claude starts late, and takes the prompt that it started with.
+  // Claude starts late, and takes the prompt that it started with a moment later. Between the two it reads running.
+  await h.page.evaluate(() => {
+    const seen: string[] = []
+    const look = () => {
+      const text = (document.querySelector('[data-slot="flow-card"]') as HTMLElement | null)?.innerText.replaceAll('\n', ' ') ?? ''
+      if (seen.at(-1) !== text) seen.push(text)
+      requestAnimationFrame(look)
+    }
+    look()
+    Object.assign(window, { cardsSeen: seen })
+  })
   openGate(w)
-  await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
+  await until('the first signal', () => existsSync(join(w.cfg, 'hooks', `${marker}.jsonl`)), 15_000, h, w)
+  await sleep(1_000)
   const prompt = { hook_event_name: 'UserPromptSubmit', session_id: (await hosted(h, w, marker))!.sessionId, prompt: PROMPT }
   appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: prompt }) + '\n')
+  await until('the prompt on the Board', async () => (await hosted(h, w, marker))?.prompted === true, 15_000, h, w)
   await until('the orange gone', async () => (await shows()).every((orange) => !orange), 15_000, h, w)
+  const cards = await h.page.evaluate(() => (window as unknown as { cardsSeen: string[] }).cardsSeen)
+  expect(cards.map((text) => text.includes('needs you'))).toEqual([true, ...cards.slice(1).map(() => false)])
 }
 
 /**

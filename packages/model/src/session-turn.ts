@@ -2,6 +2,7 @@
 // Pure. The turn itself comes from the hook file (server's hook-state.ts).
 
 import type { AskKind, BoardRepo, HostedSession } from './board.ts'
+import { WAITING_AFTER_MS } from './intervals.ts'
 
 /**
  * A real session proved it on 2026-12-26, with Claude Code 2.1.358: a `Stop` line lists the background shells, the
@@ -24,11 +25,22 @@ export const askWords = ({ turn }: Pick<HostedSession, 'turn'>): string | undefi
 
 export type TurnNow = 'working' | 'asks' | 'stopped'
 
+/**
+ * Until when the prompt that the start carried can still come: Claude sends its first signal, and takes the prompt a moment
+ * later. `undefined`: no prompt is on its way, or it came. Counted from the signal, since a question can hold back the start.
+ */
+export function promptDueAt({ state, startPrompt, prompted, turn }: HostedSession): number | undefined {
+  const isAtStart = turn?.state === 'ended' && turn.why === 'done' && turn.atStart === 'startup'
+  return state === 'live' && startPrompt && !prompted && isAtStart ? turn.at + WAITING_AFTER_MS : undefined
+}
+
 /** What the session's turn reads at `now`. `undefined`: an open session with no hook line yet. */
 export function turnNow(repo: Pick<BoardRepo, 'agents'>, s: HostedSession, now: number): TurnNow | undefined {
   if (s.state === 'ended' || s.state === 'stopped') return 'stopped'
   if (!s.turn) return undefined
   if (s.turn.state !== 'ended') return s.turn.state
+  const due = promptDueAt(s)
+  if (due !== undefined && now < due) return 'working'
   if (s.turn.why !== 'done' || STOP_LISTS_PROVED) return 'stopped'
   // A program that got no prompt has nothing that could still run.
   if (s.turn.atStart && !s.prompted) return 'stopped'

@@ -271,6 +271,26 @@ describe('view', () => {
     expect(planless(s, NOW + START_ANSWER_MS)).toMatchObject({ state: 'needs-you', start: ['you', "the terminal didn't answer"], card: { title: "The terminal didn't answer", status: 'needs-you', action: { kind: 'open-terminal' } } })
   })
 
+  it('a start that carried a prompt runs on until its line comes, and needs you when none comes', () => {
+    const at = NOW + 4 * MIN
+    const turn = (atStart: 'startup' | 'resume' | 'clear') => ({ state: 'ended' as const, why: 'done' as const, at, atStart })
+    // The first signal can come long after the start: Claude had a question.
+    const s = hosted({ startPrompt: true, prompted: false, startedAt: NOW, turn: turn('startup') })
+    for (const kind of ['work', 'talk'] as const) {
+      expect(planless(s, at + WAITING_AFTER_MS - 1, kind)).toMatchObject({ state: 'running', start: ['live', 'Claude starts'] })
+      expect(planless(s, at + WAITING_AFTER_MS, kind)).toMatchObject({ state: 'needs-you', start: ['you', 'waits for your message'], card: { status: 'needs-you' } })
+    }
+    // Nothing is on its way: no prompt in the start, one for you to type, a Resume, or a `/clear`. It waits at once.
+    const { startPrompt: _, ...bare } = s
+    for (const waits of [bare, { ...bare, typeYourself: true as const }, { ...bare, turn: turn('resume') }, { ...s, turn: turn('clear') }]) {
+      expect(planless(waits, at).state, JSON.stringify(waits)).toBe('needs-you')
+      expect(planless(waits, at, 'talk').state, JSON.stringify(waits)).toBe('idle')
+    }
+    // A run with a plan reads the same turn.
+    const named = (over: Partial<HostedSession>, now: number) => runTurn(repoOf([], [{ ...s, plans: [{ slug: 'alpha', at }], ...over }]), 'alpha', now)?.state
+    expect([named({}, at), named({}, at + WAITING_AFTER_MS), named({ turn: turn('resume') }, at)]).toEqual(['working', 'stopped', 'stopped'])
+  })
+
   it('words', () => {
     const later = NOW + 60 * MIN
     const cases: [Partial<HostedSession>, string, string][] = [

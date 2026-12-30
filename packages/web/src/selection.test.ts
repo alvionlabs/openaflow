@@ -165,9 +165,10 @@ describe('live clock', () => {
     const session = (marker: string, startedAt: number, over: Partial<HostedSession> = {}): HostedSession =>
       ({ marker, sessionId: marker, liveSession: marker, sessions: [marker], skill: 'task', startedAt, state: 'live', hooked: false, prompted: false, ...over })
     const boardOf = (...hosted: HostedSession[]) => ({ repos: [{ hosted }, {}] }) as unknown as Board
-    // A start that got no answer.
+    // A start that got no answer, and one whose prompt didn't come after its first signal.
     const noAnswer = session('starting', at, { state: 'starting' })
-    const two = boardOf(noAnswer, session('a', at), session('b', at + 4_000), session('signal', at + 1_000, { hooked: true }), session('ended', at + 2_000, { state: 'ended' }))
+    const noPrompt = session('prompt', at, { hooked: true, startPrompt: true, turn: { state: 'ended', why: 'done', at: at + 2_000, atStart: 'startup' } })
+    const two = boardOf(noAnswer, noPrompt, session('a', at), session('b', at + 4_000), session('signal', at + 1_000, { hooked: true }), session('ended', at + 2_000, { state: 'ended' }))
     // As the page does it: each tick sets the time, and the time sets the next wake-up.
     const ticks: number[] = []
     let stop = () => {}
@@ -181,13 +182,13 @@ describe('live clock', () => {
     vi.advanceTimersByTime(9_999)
     expect(ticks).toEqual([])
     vi.advanceTimersByTime(60_000)
-    expect(ticks).toEqual([10_000, 14_000, 30_000])
+    expect(ticks).toEqual([10_000, 12_000, 14_000, 30_000])
     // Stopped, or with nobody silent: no tick.
     stop()
     wakeAtSilence(boardOf(session('c', Date.now())), Date.now(), () => ticks.push(-1))()
     for (const none of [undefined, boardOf(), boardOf(session('signal', Date.now(), { hooked: true }))]) wakeAtSilence(none, Date.now(), () => ticks.push(-1))
     vi.advanceTimersByTime(60_000)
-    expect(ticks).toHaveLength(3)
+    expect(ticks).toHaveLength(4)
   })
 })
 

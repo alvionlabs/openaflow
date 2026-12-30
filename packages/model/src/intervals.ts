@@ -4,8 +4,8 @@
 export const LIVE_TICK_MS = 30_000
 
 /**
- * How long a live session can go without a sign from Claude before it needs you: from its start to its `SessionStart` line.
- * Twice the slowest start in the app's own records (4.7 s, a Resume
+ * How long a live session can go without a sign from Claude before it needs you: from its start to its `SessionStart` line,
+ * and from there to the prompt that the start carried. Twice the slowest start in the app's own records (4.7 s, a Resume
  * that may have had a question). The slowest one measured without a question took 2.4 s (decisions.md, 2026-12-30).
  */
 export const WAITING_AFTER_MS = 10_000

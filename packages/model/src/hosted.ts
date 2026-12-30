@@ -9,7 +9,7 @@ import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import type { RunState, RunSummary } from './runs.ts'
-import { turnNow } from './session-turn.ts'
+import { promptDueAt, turnNow } from './session-turn.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
@@ -152,7 +152,7 @@ export function sessionView(s: HostedSession, now: number): SessionView {
 /** When a session that gave no sign yet needs you. */
 function silentAt(s: HostedSession): number | undefined {
   if (s.state === 'starting') return s.startedAt + START_ANSWER_MS
-  return s.state === 'live' && !s.hooked ? s.startedAt + WAITING_AFTER_MS : undefined
+  return s.state === 'live' && !s.hooked ? s.startedAt + WAITING_AFTER_MS : promptDueAt(s)
 }
 
 /**
@@ -192,7 +192,8 @@ export const sessionState = (s: HostedSession, now: number): RunState => STATES[
 
 /**
  * A run with no plan yet: its shown session, and the state that it gives the run. The list and the run keeper both read this.
- * An open session whose turn ended needs you, except in a talk, where only an API error does. No session of its own: idle.
+ * An open session whose turn ended needs you, except in a talk, where only an API error does, or a first text that never
+ * reached Claude. No session of its own: idle.
  */
 export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'>, now: number): { state: RunState; session?: HostedSession } {
   const session = shownSession(runSessions(repo, { id: run.id }, now))
@@ -201,7 +202,8 @@ export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'
   if (sessionView(session, now) === 'waiting') return { state: 'needs-you', session }
   const turn = endedTurn(repo, session, now)
   if (!turn) return { state: 'running', session }
-  return { state: run.kind === 'talk' && turn.why !== 'error' ? 'idle' : 'needs-you', session }
+  const isAtRest = run.kind === 'talk' && turn.why !== 'error' && promptDueAt(session) === undefined
+  return { state: isAtRest ? 'idle' : 'needs-you', session }
 }
 
 /** The turn of a live session that stands still: it ended, or no prompt came yet. */
