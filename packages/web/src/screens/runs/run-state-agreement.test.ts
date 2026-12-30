@@ -781,6 +781,13 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     // gh never answered about the branch: the app doesn't say that nothing began there.
     const asked = (read: boolean) => say(board({ agents: built, hosted: [session({ turn: undefined })], ghReads: [{ branch: TASK, read }] })).flow('merge')?.detail
     expect(asked(false)).not.toBe(asked(true))
+    // A plan the same, once its sprints are done. While its engineers build, there is no final PR to know of.
+    const final = (read: boolean, agents: AgentRun[], rows: Row[], status?: string) =>
+      say({ ...repoOf([], { agents, ghReads: [{ branch: PLAN, read }] }, rows, status), refs: [PLAN], hosted: [named({ turn: undefined })] }, PLAN).flow('merge')?.detail
+    const isDone: [AgentRun[], Row[], string] = [[], [[1, 'P1', '#70', 'merged']], 'done']
+    expect(final(false, ...isDone)).toBe(asked(false))
+    expect(final(true, ...isDone)).toBe(asked(true))
+    expect(final(false, [engineer()], WAVES)).toBe(asked(true))
   })
 
   it("a wave's merged PR stays in the flow until pod has written it down", () => {

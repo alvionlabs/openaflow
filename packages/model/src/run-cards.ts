@@ -20,6 +20,7 @@ import {
   isAutopilot,
   isBlockedSlice,
   isDrafting,
+  isFinishedPlan,
   isPlanAgent,
   isRunning,
   isSliceDone,
@@ -337,7 +338,8 @@ function withNext({ plan }: PlanCtx, cards: FlowCard[], isHandedOver: boolean): 
 /** The final PR, with the report that Claude writes before it. */
 function finalMerge(ctx: PlanCtx, isChecking: boolean): FlowCard {
   const known = mergeCard(fromPipeline('ship', 'final-pr')(ctx) ?? { state: 'wait', detail: NOT_STARTED }, handBackPr(ctx.plan))
-  const merge = finalPr(ctx.repo, ctx.plan) === undefined && isUnknownPr(ctx.repo, ctx.plan.slug) ? notChecked(known) : known
+  // Before every sprint is done, there is no final PR to know of.
+  const merge = isFinishedPlan(ctx.plan) && finalPr(ctx.repo, ctx.plan) === undefined && isUnknownPr(ctx.repo, ctx.plan.slug) ? notChecked(known) : known
   const reporter = ctx.all.findLast((x) => isType(x.a, 'reporter'))
   if (reporter?.state !== 'running' || merge.state !== 'wait') return merge
   const log = logOf(ctx, [reporter])
