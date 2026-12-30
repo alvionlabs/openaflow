@@ -16,7 +16,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Repo page | A repo's own page: the notes for the whole repo, and only a session that is in no run, or that got one while its terminal showed here | hash `#/<repoId>` |
 | Sidebar run | One run in the sidebar: a status sign and the full name | `SidebarRun` |
 | Temporary name | A run's name while it is still the first line of the user's text | `nameFrom: 'text'` |
-| Status sign | A run's status as a shape, in the sidebar only | `StatusSign` |
+| Status sign | A status as a shape: a run's in the sidebar, and the turning ring on a card that works | `StatusSign` |
 | Sidebar handle | Resizes the sidebar | `SidebarHandle` |
 | Archive | The page of the runs that ended, of all repos | hash `#archive`, one run at `#archive/<id>` |
 | Archive link | The way to the Archive, at the bottom of the sidebar | `ArchiveLink` |
@@ -39,7 +39,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Agent log | What an agent did, line by line, in the side panel | `AgentLog` |
 | Agent list | The finished agents of a stack, in the side panel | `AgentList` |
 | Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` |
-| Flow border | The color of the run flow's box, from the run's state | `flowTone`, `FlowTone` |
+| Flow border | The color of the folded flow's line, from the run's state | `flowTone`, `FlowTone` |
 | Edge | A connection between two nodes, in the run flow or on the wave board | `CanvasEdge`, `DrawnEdge` |
 | Back arrow | The arrow under the cards, for work that goes back | `FlowBack` |
 | Flow summary | The one line that replaces the run flow in a narrow main column | `FlowSummary`, `cardSummary` |
@@ -85,7 +85,7 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 - On the canvas, a card is 188 px wide, at every width of the page, and at least 84 px high. Slots sit 44 px apart, and the boxes in a slot 10 px apart. Every slot is centered on one line, where the arrows run. So five slots fit the 1120 px column at about 95%.
 - The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current card. The whole flow never sits under the zoom bar or the status word.
 - The status word sits in the top right corner of the run flow canvas, with its dot. It takes no pointer events. In a narrow main column, it sits in the flow summary line instead, also while the flow is open.
-- **Flow border:** the run flow canvas takes the color of the run's state: red when blocked, orange when it needs you, and green when finished. It keeps the plain border while the run works or is idle, so a colored border always means something. The color is 45% of the status color, mixed into `--border`: the card itself keeps the full color. While the flow is folded, the flow summary line has this border. A border never pulses.
+- **Flow border:** the run flow canvas always has the plain border, in every state. Only cards have a color: a softer blue on a card that works (45% of the status color, mixed into `--border`), the full orange on one that needs you, and the full red on a blocked one. So what needs you stands out first. While the flow is folded, no card shows, so the flow summary line has the color of the run's state: red, orange, or green when finished, at 45%. A border never pulses.
 - The canvas follows the current card until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current card moves the view only when a new card doesn't fit in it. The line of the arrows stays in place when a slot gets higher. While the canvas gets higher or lower, the view keeps what it shows: the current card in the middle, the whole flow, or the place the user moved it to.
 - The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
 - **Side panel:** it shows one thing at a time, beside the run flow: a terminal (desktop app only), a log, or a list. What opens last takes the place of what shows, and the panel doesn't close in between.
@@ -127,12 +127,13 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/design-drafts/agent-cards-choices.html), part **The design**.
 
 - **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. No captions, and no sprint or wave.
-- **The path of a plan:** Researcher, Plan, Engineer, Reviewer, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
+- **The path of a plan:** Researcher, Plan, Engineer, Final review, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
 - **Side by side:** each engineer that isn't finished has its own card, one above the other. Its detail is the title of its work.
-- **Stack:** two or more finished cards of a slot become one, above the others. It has their number. The edges of one more card, or of two from three on, show behind it, each 6 px down and to the right, as on the urgent banner. The top card gives up that room, so the stack is as wide as a card. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
+- **Stack:** two or more finished cards of a slot become one, above the others. It has their number. The edges of one more card, or of two from three on, show behind it, each 6 px down and to the right, as on the urgent banner. The top card gives up that room, so the stack is as wide as a card. It shows the detail of its top card, or words for all of them (`stackSays`) when data proves them. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
 - **Shared background:** the raised fill, 12 px around the boxes of a slot, only with two boxes or more. A stack counts as one box. It is never a button.
 - **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
-- **Back arrow:** under the cards, from the reviewer to the engineers, with its words below. At rest it is faint. While work goes back it is blue (`--running`), and it says how many fixes and which round.
+- **The review of a plan** says `the whole plan`, then `waits for the fixes`, `checks the fixes`, and `passed`. When it still finds a problem and pod hands over, it is orange: `1 problem left`. Merge then waits. The reviewer of a one-off run follows the same rules, but it shows its time in the first review.
+- **Back arrow:** under the cards, from the review to the engineers, with its words below. There is one arrow, however often work goes back. At rest it is faint: `fixes, if needed`, or `2 fixes made`. While work goes back it is blue (`--running`): `2 fixes needed`. It counts from the second time on: `1 fix needed · 2nd time`. When the review found nothing, the arrow is gone. The flow never says "round".
 - **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the side panel, and the open tab stay.
 - Cards, slots, stacks, and arrows are general: only pod's translator (`run-cards.ts`) knows pod's words. `general-steps.test.ts` checks this.
 
@@ -143,7 +144,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 | State | Sign | Meaning |
 |---|---|---|
 | Waiting | Empty circle | Nothing of it has begun. It means only that |
-| Running | Blue dot | Claude works on it, or prepares it |
+| Running | Turning blue ring, the one of the sidebar (`StatusSign`), as large as the other signs. With reduced motion it stands still | Claude works on it, or prepares it |
 | On hold (`held`) | Blue half circle (`Contrast`) | Its work is done for now, and it waits for something. The card says for what, and keeps the plain border |
 | Needs you | Alert | It needs you |
 | Blocked | Circle with a slash (`Ban`) | It is blocked |
@@ -161,7 +162,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 
 - **Archive link:** a plain link under the runs list, with the number of runs that finished since the user last saw them. With none, only the word shows. The link's name says the number. With no run store, there is no link.
 - **The list:** one list of all repos under `Today`, `Yesterday`, then the date, newest first. A row has a sign (a green check for a finished run, an empty circle for one that the user archived), the name, the repo and the kind of work, then the PR or `Archived by you`. A new run has a `new` tag until the user leaves the Archive. An empty Archive says so in one line.
-- **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, **Restore** for a run that can come back, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the green flow border and the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
+- **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, **Restore** for a run that can come back, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
 - **Restore:** an outline button. After a press it is off, and the run's page opens when the run is back in the sidebar, unless the user went to another page. A refusal or a failure says why under the button.
 - In the main column, the list has the width of the Settings page, and one run has the width of the run page.
 - **A finished run** stays while its page is open, in every view: the wave board, an engineer, and the file viewer too. It moves when the user goes to another page, with no message. A finished run whose page isn't open moves at once.

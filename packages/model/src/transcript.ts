@@ -159,7 +159,10 @@ const FIX_LINE = new RegExp(`${MARKS}\\[FIX\\]`)
 /** The `Findings` label, with what stands before the first finding of its own line. */
 const LABEL = /^.*?Findings[^[]*/
 
-/** How many `[FIX]` findings a reviewer's report holds. Undefined without a verdict: then nothing was reviewed. */
+/**
+ * How many `[FIX]` findings a reviewer's report holds. 0 only when the verdict is `pass`. Undefined without a verdict, since
+ * nothing was reviewed then, and for a `fix` whose findings can't be read.
+ */
 function countFixes(report: string): number | undefined {
   const verdict = VERDICT.exec(report)?.[1]?.toLowerCase()
   if (verdict === 'pass') return 0
@@ -173,7 +176,7 @@ function countFixes(report: string): number | undefined {
     } else if (AFTER_FINDINGS.test(line)) inFindings = false
     if (inFindings && FIX_LINE.test(line)) fixes += 1
   }
-  return fixes
+  return fixes > 0 ? fixes : undefined
 }
 
 /** A user record that brings a prompt: text, and no tool result (a tool's answer is no prompt). */

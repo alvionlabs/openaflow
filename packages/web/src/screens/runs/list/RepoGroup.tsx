@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
+import { StatusSign } from '../../../components/StatusSign.tsx'
 import { Button, buttonVariants } from '../../../components/ui/Button.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
@@ -9,7 +10,6 @@ import type { RunSummary } from '@openaflow/model'
 import { onRowClass, RepoMenu } from './RepoMenu.tsx'
 import { SidebarRun, WrappedName } from './SidebarRun.tsx'
 import type { RepoGroup as Group } from './sidebar-view.ts'
-import { StatusSign } from './StatusSign.tsx'
 
 type Props = {
   group: Group

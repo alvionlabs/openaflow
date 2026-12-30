@@ -5,8 +5,6 @@ export type CanvasNode = { id: string; x: number; y: number; width: number; heig
 export type Size = { width: number; height: number }
 /** The flow is drawn `zoom` times its size, with its origin at (`x`, `y`) in the box. */
 export type View = { x: number; y: number; zoom: number }
-/** The color of the box's border, from the run's state. `finished`: nothing gives it yet. */
-export type FlowTone = 'blocked' | 'needs-you' | 'finished'
 
 /** The space around the whole flow. */
 const PAD = 24

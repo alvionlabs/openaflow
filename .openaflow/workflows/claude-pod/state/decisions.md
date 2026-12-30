@@ -1215,3 +1215,45 @@ Decision, to build as one small task after the plan's merge:
 - **A repo that only an old port claim lists:** **Remove repo** also deletes the leftover claim files of that repo.
 Options not chosen: to keep each as it is (a terminal out of view, a session that no page shows once it closes, a repo that can't be removed).
 Consequences: until the task is built, the values under "Defaults of plan real-runs" stay in use.
+
+## 2026-12-28 — A card that works shows the sidebar's turning ring (human)
+Context: a working card had a blue dot that got brighter and dimmer. The sidebar had a turning ring for the same state. The human approved the drawing [final-review-words.html](design-drafts/final-review-words.html). Built on 2026-12-29.
+Decision: a card that works has the sidebar's ring, as large as the other signs of the cards (16 px). With reduced motion it stands still. Every flow gets it, not only pod's.
+Options not chosen: a larger ring (then all signs must grow); a glow (too fancy); a light that runs around the border (too restless for long work).
+Consequences: the status word in the corner of the flow box keeps its dot.
+
+## 2026-12-28 — The final review, and an arrow back that counts from the second time (human, with agent defaults)
+Context: beside 23 engineers, the arrow said "sends work back, 2 rounds at most". The human then expected a reviewer for each engineer. The drawing is [final-review-words.html](design-drafts/final-review-words.html), pictures 1 to 7. Built on 2026-12-29.
+Decision:
+- **Name:** in a plan, the card is **Final review**. It says "the whole plan", "waits for the fixes", "checks the fixes", "passed", or "1 problem left" in orange. In a one-off run it stays **Reviewer**.
+- **Arrow:** "fixes, if needed", then "2 fixes needed" in blue, then "2 fixes made". It counts only from the second time on: "1 fix needed · 2nd time". When the review found nothing, the arrow is gone at the end.
+- **A problem left in a one-off run (human, 2026-12-29):** the same as in a plan. Only **Reviewer** is orange, and Merge says "not started" until a review passes. The Next step card still offers **Merge**.
+- **No "round"** in the flow.
+- **Any flow** can use the arrow and its count. Only pod's translator knows pod's words.
+- **Agent defaults:** with no number, the words are "problems left" and "fixes needed". A fix that never handed back stays "needed". A fix that no review checked says "fixes not checked", in orange, once pod hands over. "In orange" means the sign and the border: status colors never color text.
+Options not chosen: a limit that shows from the start (it caused the wrong picture above); a new card or a new arrow for each time (the flow grows); Reviewer and Merge both orange in a one-off run (it doesn't show what comes first).
+Consequences: this replaces "the reason and the round" in the decision of 2026-12-27. **Try again** and **Skip and merge** come with issue #292.
+
+## 2026-12-28 — The stack says "all tests passed" only with proof (human)
+Context: the drawing [final-review-words.html](design-drafts/final-review-words.html) shows "all tests passed" on the stack of finished engineers. The human wants these words only with proof. Built on 2026-12-29.
+Decision:
+- **Any flow** can give a stack words of its own (`stackSays`). Without them, the stack keeps the title of the last work.
+- **Proof** is a record that the project's whole test command ran on the wave's merged code, after the last engineer of the wave ended, and that it passed. A failed run, or a new engineer after it, ends the proof.
+- **Pod's flow shows the title for now.** No data that the app can read is such a proof.
+What is not proof, checked on real runs:
+- An engineer's report, a merged wave PR, or a finished sprint row: each only says so.
+- The orchestrator's test command: in all 24 calls found, a pipe, a `;`, or a `&` hides the exit code, so a failed run also reads as a success.
+- Green checks on a wave PR: this repo's wave PRs run no CI. "Pass" also counts skipped jobs, and it doesn't say which checks ran.
+Options not chosen: to read the words from test output or a PR's text (a guess, and different in each project).
+Consequences: pod must record the result of the wave's tests before the words can show.
+
+## 2026-12-29 — Only cards have a colored border in the run flow (human)
+Context: when a run needed the user, orange showed on the flow box, on the card, and in the corner. The human found that too many colored borders. The drawing is [flow-border-choices.html](design-drafts/flow-border-choices.html), option b.
+Decision: the flow box always has the plain border, also for a finished or an archived run. A card that works has a softer blue border, one that needs you orange, and a blocked one red. The folded flow's line keeps its color, because no card shows there.
+Options not chosen: a glow around the box (too much color, and unclear in the light theme); no blue at all (the human wants the working card to stand out); the full blue (as strong as the orange).
+Consequences: this replaces the colored border of the flow box in the decision of 2026-12-27.
+
+## 2026-12-29 — The run flow is the page: no Next step card, no chat screen of our own (human)
+Context: the Next step card was wrong too often, such as "Nothing to do" while a merge waited. The drawing is [flow-only-page.html](design-drafts/flow-only-page.html). Not built yet: issue #292.
+Decision: a click on a card opens its terminal, and the user answers there. A card with no terminal has its own button, such as **Merge**. After the merge, the Merge card shows the cleanup. The Next step card goes away once each of its actions has its new place, and the states come first.
+Options not chosen: to repair the Next step card (it repeats what the flow says); our own chat screen for now (it must rebuild questions, images, and commands, and it is not clear if it may use the user's subscription); a separate card for the cleanup.

@@ -2,7 +2,7 @@
 // for a narrow main column, and the segments of the progress strip. Pure; CardDiagram and ProgressStrip only render these.
 
 import { currentCard, isReached, slotParts, type CardFlow, type CardState, type FlowCard, type FlowSlot, type RunState } from '@openaflow/model'
-import type { CanvasNode, FlowTone } from './canvas/canvas-view.ts'
+import type { CanvasNode } from './canvas/canvas-view.ts'
 import type { CanvasEdge } from './canvas/FlowCanvas.tsx'
 
 /** What a press opens: the terminal of a session, the log of a card's agent, or the list of a slot's stack. */
@@ -25,10 +25,9 @@ export const WORDS: Record<CardState, string> = {
   skipped: 'skipped',
 }
 
-/**
- * The border of the flow box for each state: none while the run runs or is idle, so a colored border always means
- * something. A run that the app can't show asks something of you, as its sign does.
- */
+/** The color of the folded flow's line, from the run's state. */
+export type FlowTone = 'blocked' | 'needs-you' | 'finished'
+/** None while the run runs or is idle. A run that the app can't show asks something of you, as its sign does. */
 const TONES: Record<RunState | 'finished', FlowTone | undefined> = {
   blocked: 'blocked',
   error: 'blocked',
@@ -72,7 +71,8 @@ export const slotsOf = (flow: CardFlow): FlowSlot[] => flow.slots.filter((s) => 
 export function boxesOf(slot: FlowSlot): SlotBox[] {
   const { stack, cards } = slotParts(slot)
   const [top] = stack
-  return [...(top ? [{ id: stackId(slot.key), card: top, stack: { slot: slot.key, count: stack.length } }] : []), ...cards.map((card) => ({ id: card.key, card }))]
+  const shown = top && { ...top, detail: slot.stackSays ?? top.detail }
+  return [...(shown ? [{ id: stackId(slot.key), card: shown, stack: { slot: slot.key, count: stack.length } }] : []), ...cards.map((card) => ({ id: card.key, card }))]
 }
 
 /** The box that shows `id`, a card or a stack: a card on a stack is where its stack is. Nothing when it is gone. */

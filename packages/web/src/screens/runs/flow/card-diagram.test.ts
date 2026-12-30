@@ -27,7 +27,7 @@ const ALL: Press['kind'][] = ['terminal', 'log', 'list']
 
 type Given = { flow: CardFlow; opens?: Press['kind'][]; opened?: string | undefined; slide?: Slide | undefined; onPress?: (press: Press) => void }
 const Page = ({ flow, opens = ALL, opened, slide, onPress = () => {} }: Given) =>
-  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), tone: undefined, corner: undefined, slide, opens: new Set(opens), opened, onPress })
+  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), corner: undefined, slide, opens: new Set(opens), opened, onPress })
 
 /** The width of the canvas on a page that lays the list out as the browser does: 188 by 84 cards. */
 let width = 1000
@@ -108,6 +108,17 @@ describe('the stack and its background', () => {
     dom.rerender(createElement(Page, { flow: flowOf(done(1), 'live') }))
     expect(dom.getByRole('button', { name: /Done 1/ })).toBeTruthy()
     expect(inCanvas(dom, 'slot-background')).toHaveLength(0)
+  })
+})
+
+describe('the signs', () => {
+  it('a card that works has the turning ring of the sidebar, and no other card has it', () => {
+    const dom = draw({ flow: flowOf(TWO_LIVE) })
+    const rings = inCanvas(dom, 'canvas-card').map((e) => e.querySelector('[data-slot="status-sign"]')?.getAttribute('data-sign'))
+    expect(rings).toEqual([undefined, undefined, 'running', 'running', undefined, undefined])
+    // Only with motion allowed does it turn.
+    const ring = inCanvas(dom, 'status-sign')[0]!.firstElementChild!
+    expect(ring.className.split(' ').filter((c) => c.includes('animate'))).toEqual([expect.stringMatching(/^motion-safe:animate-\[spin/)])
   })
 })
 

@@ -4,10 +4,11 @@ import { cva } from 'class-variance-authority'
 import { Ban, Check, Circle, CircleAlert, CircleMinus, CircleQuestionMark, Contrast, UserRound, type LucideIcon } from 'lucide-react'
 import { ClaudeIcon } from '../../../components/ClaudeIcon.tsx'
 import { StackLayers } from '../../../components/StackLayers.tsx'
+import { StatusSign } from '../../../components/StatusSign.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
-import type { CanvasNode, FlowTone } from './canvas/canvas-view.ts'
+import type { CanvasNode } from './canvas/canvas-view.ts'
 import { FlowCanvas, type Slide } from './canvas/FlowCanvas.tsx'
 import { backgrounds, backOf, boxesOf, boxIdOf, cardEdges, detailOf, pressOf, slotsOf, WORDS, type Press, type SlotBox } from './card-view.ts'
 import { useFlowLayout } from './use-flow-layout.ts'
@@ -15,7 +16,6 @@ import { useFlowLayout } from './use-flow-layout.ts'
 type Props = {
   flow: CardFlow
   canvas: Omit<CanvasHeight, 'moving'>
-  tone: FlowTone | undefined
   /** The run's status word, in the corner of the box. */
   corner: ReactNode
   slide: Slide | undefined
@@ -26,14 +26,15 @@ type Props = {
   onPress: (press: Press) => void
 }
 
-const SIGNS: Record<CardState, LucideIcon> = { done: Check, live: Circle, you: CircleAlert, blocked: Ban, wait: Circle, held: Contrast, unknown: CircleQuestionMark, skipped: CircleMinus }
+const SIGNS: Record<Exclude<CardState, 'live'>, LucideIcon> = { done: Check, you: CircleAlert, blocked: Ban, wait: Circle, held: Contrast, unknown: CircleQuestionMark, skipped: CircleMinus }
 
-// The sign takes its state's color, on a line as high as the card's label. The running dot breathes.
+// The sign takes its state's color, on a line as high as the card's label.
 const signVariants = cva('flex h-5 items-center', {
   variants: {
     state: {
       done: 'text-ready',
-      live: 'text-running motion-safe:animate-breathe [&_svg]:fill-current',
+      // The ring has its own color.
+      live: '',
       you: 'text-needs-you',
       blocked: 'text-blocked',
       wait: 'text-faint',
@@ -44,19 +45,20 @@ const signVariants = cva('flex h-5 items-center', {
   },
 })
 
-/** The sign of a card's state. */
+/** The sign of a card's state. One that works has the turning ring of the sidebar. */
 export function Sign({ state }: { state: CardState }) {
-  const Icon = SIGNS[state]
+  const Icon = state === 'live' ? undefined : SIGNS[state]
   return (
     <span className={signVariants({ state })} aria-hidden="true">
-      <Icon className="size-4" />
+      {Icon ? <Icon className="size-4" /> : <StatusSign sign="running" className="size-4" />}
     </span>
   )
 }
 
 const WHO_ICONS: Record<Who['icon'], ComponentType<{ className?: string }>> = { claude: ClaudeIcon, person: UserRound }
 
-const borderClass: Partial<Record<CardState, string>> = { live: 'border-running', you: 'border-needs-you', blocked: 'border-blocked' }
+// A working card's blue is softer (45%), so what needs you stands out first.
+const borderClass: Partial<Record<CardState, string>> = { live: 'border-[color-mix(in_srgb,var(--running)_45%,var(--border))]', you: 'border-needs-you', blocked: 'border-blocked' }
 
 // A sign, the label, and the number of a stack. `relative` holds the screen-reader words.
 const cardClass = (state: CardState) =>
