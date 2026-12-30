@@ -191,8 +191,8 @@ describe('a wave PR', () => {
     expect(auto.map((c) => c.state)).toEqual(['done', 'done', 'live'])
     expect(auto[2]).toMatchObject({ who: { icon: 'claude' }, detail: 'PR #78 · Claude merges' })
     expect(auto[2]).not.toHaveProperty('waitsOnPr')
-    // It leaves once the PR merged.
-    expect(wave(STOPPED, false, 'merged').map((c) => c.label)).toEqual(['Engineer', 'Engineer', 'Engineer'])
+    // Once the PR merged, it is done, and the next work follows. Pod's docs still say that the wave is open.
+    expect(wave(STOPPED, false, 'merged').map((c) => [c.label, c.state])).toEqual([['Engineer', 'done'], ['Engineer', 'done'], ['Merge', 'done'], ['Engineer', 'you']])
   })
 })
 

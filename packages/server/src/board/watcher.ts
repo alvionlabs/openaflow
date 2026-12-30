@@ -248,13 +248,13 @@ export function createBoardWatcher(o: BoardWatcherOptions): BoardWatcher {
     await rebuild()
   }
 
+  /** Ticks now, and then each `tickMs` after the last tick ended: sooner, the answers of gh are not old enough to ask again. */
   function loop(): void {
-    tickTimer = setTimeout(() => {
-      void tick().finally(() => {
-        if (!closed) loop()
-      })
-    }, tickMs)
-    tickTimer.unref()
+    void tick().finally(() => {
+      if (closed) return
+      tickTimer = setTimeout(loop, tickMs)
+      tickTimer.unref()
+    })
   }
 
   return {
@@ -265,7 +265,6 @@ export function createBoardWatcher(o: BoardWatcherOptions): BoardWatcher {
       await sync(board)
       // Catch anything that changed while the watchers were starting.
       schedule()
-      void tick()
       loop()
       return board
     },

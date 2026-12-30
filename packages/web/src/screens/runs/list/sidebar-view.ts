@@ -43,7 +43,10 @@ export type RepoGroup = {
   needsYou: boolean
 }
 
-const SIGNS: Record<ShownStatus, StatusShape> = { finished: 'finished', running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
+const SIGNS: Record<ShownStatus, StatusShape> = { finished: 'finished', merged: 'finished', running: 'running', 'needs-you': 'needs-you', blocked: 'blocked', idle: 'idle', error: 'blocked', unsupported: 'needs-you' }
+
+/** A run that works or needs you after its PR merged says both. */
+const wordOf = (run: RunSummary, state: ShownStatus) => `${runChip(state).label}${run.merged === undefined || state === 'merged' || state === 'finished' ? '' : ', PR merged'}`
 
 const TROUBLE: Record<Unsupported, string> = {
   'no-state': 'No docs yet: start with Map',
@@ -75,7 +78,7 @@ export function repoGroups(repos: readonly BoardRepo[], rows: readonly RunSummar
   return repos.map((repo) => {
     const mine = rows.filter(isOf(repo))
     const row = mine.find(isRepoRow) ?? { repoId: repo.id, repo: repo.name, where: '', state: 'idle' as const }
-    const entry = (run: RunSummary, name: string, state: ShownStatus): SidebarRun => ({ run, href: hashFor(run), name, isTemporary: run.name !== undefined && run.nameFrom === 'text', sign: SIGNS[state], word: runChip(state).label })
+    const entry = (run: RunSummary, name: string, state: ShownStatus): SidebarRun => ({ run, href: hashFor(run), name, isTemporary: run.name !== undefined && run.nameFrom === 'text', sign: SIGNS[state], word: wordOf(run, state) })
     const timed = mine.filter((r) => !isRepoRow(r)).map((r) => ({ at: Math.max(runActivity(repo, r) ?? 0, ...runSessions(repo, r, now).map(sessionAt)), item: entry(r, runName(r, repo), runStatus(r)) }))
     // The state is the session's own: the repo's row can say something else, that its docs can't be read. It shows also in a repo whose docs can't be read: you can talk in any repo.
     const session = shownSession(rowSessions(repo, undefined, now))

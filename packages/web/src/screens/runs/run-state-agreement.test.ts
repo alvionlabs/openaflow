@@ -702,7 +702,7 @@ describe('hosted sessions', () => {
 })
 
 
-// What the sidebar, the flow, and the Next step card say of one run on one Board: a background command.
+// What the sidebar, the flow, and the Next step card say of one run on one Board: a background command, and a merged PR.
 describe('the sidebar, the flow, and the Next step card say the same', () => {
   const at = NOW - 5 * MIN
   const TASK = 'task-x'
@@ -751,5 +751,43 @@ describe('the sidebar, the flow, and the Next step card say the same', () => {
     const talk = { ...board({ hosted: [session({ turn: { ...ended, shells: 1 } })], saved: [saved] }), refs: [] }
     const row = listRows({ generatedAt: NOW, gh: 'ok', repos: [talk] }, NOW).find((r) => r.id === 's1')!
     expect(nextSteps(row, talk, NOW)!.card).toMatchObject({ title: 'Claude answered in the terminal', still: expect.any(String) })
+  })
+
+  it('a merged PR says merged, whatever its session does', () => {
+    const plan = (agents: AgentRun[], hosted: HostedSession[], queue: string[] = []) =>
+      say({ ...repoOf(queue, { agents, prs: [pr('merged', PLAN)] }, [[1, 'P1', '#70', 'merged']], 'done'), refs: [PLAN], hosted }, PLAN)
+    const named = (over: Partial<HostedSession>) => session({ plans: [{ slug: PLAN, at }], ...over })
+    const sessions: [string, Partial<HostedSession>][] = [['stopped', { turn: ended }], ['a command left', { turn: { ...ended, shells: 1 } }], ['closed', { state: 'ended', resume: 'ok' }]]
+    for (const [name, over] of sessions) {
+      for (const s of [say(board({ agents: built, prs: [pr('merged')], hosted: [session(over)] })), plan([], [named(over)])]) {
+        expect(s, name).toMatchObject({ state: 'merged', sidebar: 'merged', sign: 'finished' })
+        expect(s.flow('merge'), name).toMatchObject({ state: 'done', detail: expect.stringMatching(/merged/) })
+        expect(`${s.card.title} ${s.card.detail}`, name).toMatch(/PR #7 merged/)
+      }
+    }
+    // Claude is at work after it: the run runs, and the merge still shows in all three.
+    for (const s of [say(board({ agents: built, prs: [pr('merged')], hosted: [session({ turn: working })] })), plan([], [named({ turn: working })])]) {
+      expect(s).toMatchObject({ state: 'running', sidebar: 'running, PR merged', card: { title: 'PR #7 merged' } })
+      expect(s.flow('merge')).toMatchObject({ detail: expect.stringMatching(/merged/) })
+    }
+    const atWork = say(board({ agents: [...built, task(TASK, { id: 'late', startedAt: NOW - 2 * MIN })], prs: [pr('merged')], hosted: [session({ turn: working })] }))
+    expect(atWork).toMatchObject({ state: 'running', card: { title: 'PR #7 merged' } })
+    expect(atWork.flow('merge')).toMatchObject({ state: 'done' })
+    // Closed with no merge is not merged.
+    const closed = say(board({ agents: built, prs: [pr('closed')], hosted: [session()] }))
+    expect([closed.state, closed.sidebar, closed.card.title]).not.toContain(expect.stringMatching(/merged/))
+    expect(closed.state).toBe('needs you')
+    // gh never answered about the branch: the app doesn't say that nothing began there.
+    const asked = (read: boolean) => say(board({ agents: built, hosted: [session({ turn: undefined })], ghReads: [{ branch: TASK, read }] })).flow('merge')?.detail
+    expect(asked(false)).not.toBe(asked(true))
+  })
+
+  it("a wave's merged PR stays in the flow until pod has written it down", () => {
+    const rows: Row[] = [[1, 'P1', '#9', 'pushed'], [2, 'Q1', '—', 'pending']]
+    const wave = (turn: HostedSession['turn']) =>
+      say({ ...repoOf([], { agents: [engineer({ ended: true })], prs: [gh(9, 'merged')] }, rows), refs: [PLAN], hosted: [session({ turn })] }, PLAN)
+    for (const turn of [ended, { ...ended, shells: 1 }]) expect(wave(turn)).toMatchObject({ state: 'needs you', card: { title: 'Send continue', detail: 'PR #9 merged.' } })
+    for (const turn of [ended, working]) expect(wave(turn).flow('merge:core/1')).toMatchObject({ state: 'done', detail: 'merged PR #9' })
+    expect(wave(working)).toMatchObject({ state: 'running', card: { title: 'PR #9 merged' } })
   })
 })

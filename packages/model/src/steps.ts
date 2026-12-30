@@ -20,7 +20,7 @@ export type WaitingSession = { marker: string; is: 'asking' | 'stopped'; says: s
 /** What a live card says when no more is known. */
 export const PREPARES = 'Claude prepares this step'
 export const WORKS = 'Claude works on it'
-const FINISHES = 'Claude finishes up'
+export const FINISHES = 'Claude finishes up'
 const HELD = "can't go on"
 const NEEDS_YOU = 'waits for you'
 
@@ -144,8 +144,9 @@ function cardChange(flow: CardFlow, state: StepsState, session: WaitingSession |
   const current = cardToSettle(flow)
   const onCurrent = (to: (c: FlowCard) => FlowCard): CardChange => (c) => (c.key === current?.key ? to(c) : undefined)
   if (state === 'running') {
+    // What the user did stays on its card, such as a merge: Claude's work after it doesn't take that back.
     if (cards.some((c) => c.state === 'live')) return () => undefined
-    return onCurrent((c) => cardAs(c, 'live', c.state === 'wait' || c.state === 'held' ? PREPARES : c.state === 'done' ? FINISHES : WORKS))
+    return onCurrent((c) => cardAs(c, 'live', c.state === 'wait' || c.state === 'held' ? PREPARES : c.state !== 'done' ? WORKS : c.who.icon === 'person' ? c.detail : FINISHES))
   }
   if (session?.is === 'asking') {
     const you = (c: FlowCard) => cardAs(c, 'you', session.says, session.marker)

@@ -23,9 +23,10 @@ import { toggleTab, type Tab } from './tab-memory.ts'
 export type ChipClass = 's-run' | 's-ok' | 's-you' | 's-bad' | 's-idle'
 export type Chip = { cls: ChipClass; label: string }
 
-/** The status of a run as the page shows it: its state, or `finished` once it has `finishedAt`. */
-export type ShownStatus = RunState | 'finished'
-export const runStatus = (run: Pick<RunSummary, 'state' | 'finishedAt'>): ShownStatus => (run.finishedAt === undefined ? run.state : 'finished')
+/** The status of a run as the page shows it: its state, `merged` once nothing works or waits after the merge, or `finished` once it has `finishedAt`. */
+export type ShownStatus = RunState | 'merged' | 'finished'
+export const runStatus = (run: Pick<RunSummary, 'state' | 'finishedAt' | 'merged'>): ShownStatus =>
+  run.finishedAt !== undefined ? 'finished' : run.state === 'idle' && run.merged !== undefined ? 'merged' : run.state
 
 const RUN_CHIPS: Record<Exclude<ShownStatus, 'unsupported'>, Chip> = {
   blocked: { cls: 's-bad', label: 'blocked' },
@@ -33,6 +34,7 @@ const RUN_CHIPS: Record<Exclude<ShownStatus, 'unsupported'>, Chip> = {
   running: { cls: 's-run', label: 'running' },
   idle: { cls: 's-idle', label: 'idle' },
   error: { cls: 's-bad', label: 'error' },
+  merged: { cls: 's-ok', label: 'merged' },
   finished: { cls: 's-ok', label: 'finished' },
 }
 
@@ -63,6 +65,7 @@ const NEXT_STATUS: Record<NextStatus, Chip> = {
   ready: { cls: 's-ok', label: 'Ready' },
   running: { cls: 's-run', label: 'Running' },
   idle: { cls: 's-idle', label: 'Idle' },
+  merged: { cls: 's-ok', label: 'Merged' },
   finished: { cls: 's-ok', label: 'Finished' },
 }
 
