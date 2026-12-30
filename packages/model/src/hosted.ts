@@ -3,7 +3,7 @@
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
+import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
 import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
@@ -16,7 +16,10 @@ export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
 /** The status dot of a view, as the runs list names them. */
 export type SessionDot = 'run' | 'you' | 'idle'
 
-/** How long a live session can go without a `SessionStart` line before it reads `waiting`. */
+/**
+ * How long a live session can go without a `SessionStart` line before it reads `waiting`. The slowest normal start of a real
+ * `claude` that was measured took 2.4 s, on a machine with four times more work than cores (decisions.md, 2026-12-30).
+ */
 export const WAITING_AFTER_MS = 10_000
 
 /** `id` is a session the app hosts: one any hosted session held, in any state. */
@@ -142,6 +145,16 @@ export function sessionView(s: HostedSession, now: number): SessionView {
   if (s.state === 'live' && s.turn?.state === 'asks') return 'waiting'
   if (s.state === 'live' && !s.hooked && now - s.startedAt >= WAITING_AFTER_MS) return 'waiting'
   return s.state
+}
+
+/**
+ * When the next live session with no signal reads `waiting` (`sessionView`), or `undefined` when none is on the way there.
+ * Only the clock tells, and no new Board comes, so a view wakes up at this time.
+ */
+export function nextSilentAt(board: Board, now: number): number | undefined {
+  const limits = board.repos.flatMap((repo) => (repo.hosted ?? []).filter((s) => s.state === 'live' && !s.hooked).map((s) => s.startedAt + WAITING_AFTER_MS))
+  const next = Math.min(...limits.filter((at) => at > now))
+  return Number.isFinite(next) ? next : undefined
 }
 
 /** The session's status words. */

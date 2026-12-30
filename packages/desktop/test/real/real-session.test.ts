@@ -270,6 +270,34 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   expect(readText(join(w.cfg, 'actions.jsonl'))).not.toMatch(/"action":"(?:resume|send)"/)
 }
 
+/**
+ * A claude that sends no signal reads running for 10 s, then orange, on the card and in the sidebar: not before, and not only
+ * at the page's next clock tick. A press on the card opens the terminal, and the first signal takes the orange away.
+ */
+async function silentCheck(h: Harness, w: World): Promise<void> {
+  const { run } = await startOnPage(h, w, 'Task', TEXT)
+  const marker = run.sessions[0]!
+  const shows = async () => [(await h.page.locator('[data-slot="flow-card"]').allInnerTexts()).join('|').includes('needs you'), ((await h.page.getByRole('list', { name: 'Runs in alpha-repo' }).getByRole('link').first().getAttribute('aria-label')) ?? '').endsWith(', needs you')]
+  const { startedAt } = (await hosted(h, w, marker))!
+  while (Date.now() < startedAt + 9_000) {
+    expect(await shows()).toEqual([false, false])
+    await sleep(500)
+  }
+  await until('the orange card and row', async () => (await shows()).every(Boolean), Math.max(0, startedAt + 13_000 - Date.now()), h, w)
+
+  await h.page.getByRole('button', { name: 'Close the terminal' }).click()
+  await until('the terminal closed', async () => !(await inTerminal(h)), 5_000, h, w)
+  await h.page.getByRole('button', { name: /opens its terminal$/ }).click()
+  await until('focus in the terminal', () => inTerminal(h), 15_000, h, w)
+
+  // Claude starts late, and takes the prompt that it started with.
+  openGate(w)
+  await until('the session hooked', async () => (await hosted(h, w, marker))?.hooked === true, 15_000, h, w)
+  const prompt = { hook_event_name: 'UserPromptSubmit', session_id: (await hosted(h, w, marker))!.sessionId, prompt: PROMPT }
+  appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: prompt }) + '\n')
+  await until('the orange gone', async () => (await shows()).every((orange) => !orange), 15_000, h, w)
+}
+
 /** A set-up repo's new session loads the hooks plugin, then the bundled workflow, then the prompt. */
 async function twoPluginDirsCheck(h: Harness, w: World): Promise<void> {
   const { answer } = await newSession(h, w)
@@ -500,6 +528,10 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
   // The test above runs in a repo with pod-docs/ and no .openaflow/: it starts with the hooks plugin only (§6).
   test('two plugin dirs', async () => {
     await inWorld(twoPluginDirsCheck, setUpRepo)
+  }, RUN_MS)
+
+  test.runIf(!PACKAGED)('a silent session', async () => {
+    await inWorld(silentCheck)
   }, RUN_MS)
 
   test.runIf(!PACKAGED)('server crash', async () => {

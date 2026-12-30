@@ -9,7 +9,7 @@ import { useLeaveRun } from './screens/runs/repo-actions/use-leave-run.ts'
 import { useDraft, type DraftStore } from './screens/runs/sessions/draft.ts'
 import { ViewerScreen } from './screens/viewer/ViewerScreen.tsx'
 import { linkDropper, viewLink } from './view-client.ts'
-import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock } from './selection.ts'
+import { backHash, followRepoId, nextBack, parseHash, rememberRepoPaths, resolveSelection, startClock, wakeAtSilence } from './selection.ts'
 
 export function App() {
   const [board, setBoard] = useState<Board>()
@@ -36,6 +36,7 @@ export function App() {
     return () => s.stop()
   }, [])
   useEffect(() => startClock(setNow), [])
+  useEffect(() => wakeAtSilence(board, now, setNow), [board, now])
   useEffect(() => {
     const onHash = () => setHash(window.location.hash)
     window.addEventListener('hashchange', onHash)

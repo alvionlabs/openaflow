@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { RunSummary } from '@openaflow/model'
-import { backHash, followRepoId, newSessionHash, moveAfterRemoval, hashFor, nextBack, parseHash, rememberRepoPaths, resolveSelection, SETTINGS_HASH, startClock, LIVE_TICK_MS } from './selection.ts'
+import type { Board, HostedSession, RunSummary } from '@openaflow/model'
+import { backHash, followRepoId, newSessionHash, moveAfterRemoval, hashFor, nextBack, parseHash, rememberRepoPaths, resolveSelection, SETTINGS_HASH, startClock, LIVE_TICK_MS, wakeAtSilence } from './selection.ts'
 
 const run = (repoId: string, plan?: string): RunSummary => ({
   repoId,
@@ -156,6 +156,35 @@ describe('live clock', () => {
     expect(ticks).toHaveLength(2)
     stop()
     vi.advanceTimersByTime(90_000)
+    expect(ticks).toHaveLength(2)
+  })
+
+  it('also ticks at the moment that a session with no signal reads waiting, one session after the other', () => {
+    vi.useFakeTimers()
+    const at = Date.now()
+    const session = (marker: string, startedAt: number, over: Partial<HostedSession> = {}): HostedSession =>
+      ({ marker, sessionId: marker, liveSession: marker, sessions: [marker], skill: 'task', startedAt, state: 'live', hooked: false, prompted: false, ...over })
+    const boardOf = (...hosted: HostedSession[]) => ({ repos: [{ hosted }, {}] }) as unknown as Board
+    const two = boardOf(session('a', at), session('b', at + 4_000), session('signal', at + 1_000, { hooked: true }), session('ended', at + 2_000, { state: 'ended' }))
+    // As the page does it: each tick sets the time, and the time sets the next wake-up.
+    const ticks: number[] = []
+    let stop = () => {}
+    const wake = (now: number) => {
+      stop = wakeAtSilence(two, now, (next) => {
+        ticks.push(next - at)
+        wake(next)
+      })
+    }
+    wake(at)
+    vi.advanceTimersByTime(9_999)
+    expect(ticks).toEqual([])
+    vi.advanceTimersByTime(60_000)
+    expect(ticks).toEqual([10_000, 14_000])
+    // Stopped, or with nobody silent: no tick.
+    stop()
+    wakeAtSilence(boardOf(session('c', Date.now())), Date.now(), () => ticks.push(-1))()
+    for (const none of [undefined, boardOf(), boardOf(session('signal', Date.now(), { hooked: true }))]) wakeAtSilence(none, Date.now(), () => ticks.push(-1))
+    vi.advanceTimersByTime(60_000)
     expect(ticks).toHaveLength(2)
   })
 })

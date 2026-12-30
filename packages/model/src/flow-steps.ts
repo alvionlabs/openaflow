@@ -76,7 +76,7 @@ const STOPPED: Record<StopWhy, string> = {
 const asking = (s: HostedSession): WaitingSession => ({
   marker: s.marker,
   is: 'asking',
-  says: askWords(s) ?? (s.hooked ? 'waits for your answer' : 'asks before it starts'),
+  says: askWords(s) ?? (s.hooked ? 'waits for your answer' : 'may ask before it starts'),
   ...(s.turn?.state === 'asks' && s.turn.agents ? { agents: s.turn.agents } : {}),
 })
 const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({

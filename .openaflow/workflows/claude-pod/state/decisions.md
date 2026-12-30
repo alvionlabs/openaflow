@@ -493,6 +493,7 @@ _Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. Se
 ## 2026-11-19 — Waiting card words for a new session (agent default — override anytime)
 
 - **Value in use:** the waiting card reads "Claude waits for you in the terminal" and "It may ask you to trust this folder or to sign in." The rule (live, no `SessionStart` hook line after 10 s) can't tell the trust prompt from a login screen. `/pod:ship` gets no warning in the Start with list. Resume came later, in session-life.
+- **Changed on 2026-12-30:** the title says "may wait", because a slow start gives the same signal. See [a session starts at once](#2026-12-30--a-session-starts-at-once-and-a-silent-one-is-orange-human-with-agent-defaults).
 - **Options:** keep these words; use the draft's "Claude asks to trust this folder"; add a warning for `/pod:ship`.
 - **From:** queue entry 2026-11-15 (Look), sprint terminal-tab.
 
@@ -1343,5 +1344,8 @@ Decision:
 - **It adds one permission and takes none away.** The [docs](https://code.claude.com/docs/en/permissions) say that Claude Code "combines the permission rules from every settings level and from command line arguments", and that deny and ask rules come before allow rules. A test with claude 2.1.358 agreed.
 - **Through cmd.exe the read rule goes in the settings file (agent default),** beside the edit rule. A command line of cmd.exe can't carry it.
 - **The app resolves links in the folder's path (agent default).** An allow rule doesn't hold through a link, and `--add-dir` did.
-Options not chosen: to copy the workflow to a permanent folder (Claude asks there too, and the copy needs updates); to write the trust into Claude Code's own settings (the app must not answer a safety question for the user); a wider permission for `cp` and `node` (they asked before too, and only the human widens it).
+- **The limit stays at 10 s (agent default).** Real starts of claude 2.1.358, from the start to its first signal: 0.1 s warm, 0.3 s from a cold disk, 1.6 s with 80 busy loops on 20 cores, and 2.4 s for a Resume of a 48 MB conversation on that busy machine. The app's own records on the user's machine: 0.3 to 4.7 s. The stuck ones: 518 and 611 s.
+- **The page shows the orange at 10 s (human).** The rule was there, but the page looked at the clock only each 30 s.
+- **The words claim no cause (agent default):** the step says "may ask before it starts", and the card says "Claude may wait for you in the terminal". The app can't tell a question from a slow start.
+Options not chosen: to copy the workflow to a permanent folder (Claude asks there too, and the copy needs updates); to write the trust into Claude Code's own settings (the app must not answer a safety question for the user); a wider permission for `cp` and `node` (they asked before too, and only the human widens it); a clock that ticks each second (the whole page draws again each time).
 Consequences: a user or an organization that turns on `blockReadsOutsideWorkingDirectories` or `allowManagedPermissionRulesOnly` gets refusals or prompts for the workflow's files, which `--add-dir` didn't give.

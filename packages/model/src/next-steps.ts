@@ -226,7 +226,9 @@ export const START_DETAIL = ONLY_APP_RUNS
 export const MORE_TITLE = 'Start more work in this repo'
 export const MORE_DETAIL = 'Its runs are in the sidebar.'
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
-export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
+/** The waiting card of a session with no signal yet: it may ask something, or only start slowly, so the card claims neither. */
+export const SILENT_TITLE = 'Claude may wait for you in the terminal'
+export const SILENT_DETAIL = "It hasn't started yet. It may ask you to trust this folder or to sign in. The app never answers for you."
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
 /** The waiting card while Claude asks for something, and no hook line said what. */
 export const ASKS_DETAIL = 'It has a question, a permission request, or a plan for you. The app never answers for you.'
@@ -421,9 +423,12 @@ const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
 const runStatus = (run: RunSummary): NextStatus =>
   run.state === 'blocked' || run.state === 'needs-you' || run.state === 'running' ? run.state : run.merged === undefined ? 'idle' : 'merged'
 
+/** Silent: no signal came yet, so nothing says that Claude asks. */
+const waitingTitle = (s: HostedSession) => (s.turn?.state === 'asks' ? WAITING_TITLE : SILENT_TITLE)
+
 /** What the waiting card says: the words of the orange step, when the Board knows what Claude asks for. */
 function waitingDetail(s: HostedSession): string {
-  if (s.turn?.state !== 'asks') return WAITING_DETAIL
+  if (s.turn?.state !== 'asks') return SILENT_DETAIL
   const words = askWords(s)
   return words ? `It ${words}. The app never answers for you.` : ASKS_DETAIL
 }
@@ -437,7 +442,7 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
   tier: 'pending',
   status: run.state === 'blocked' ? 'blocked' : 'needs-you',
   goesOn: true,
-  title: WAITING_TITLE,
+  title: waitingTitle(s),
   detail: waitingDetail(s),
   action: { kind: 'open-terminal', marker: s.marker },
 })
@@ -613,7 +618,7 @@ function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepI
     tier: 'nothing',
     status: 'finished',
     title: FINISHED_TITLE,
-    detail: asks ? `${WAITING_TITLE}. ${waitingDetail(asks)}` : FINISHED_DETAIL,
+    detail: asks ? `${waitingTitle(asks)}. ${waitingDetail(asks)}` : FINISHED_DETAIL,
     ...(run.left && run.left.length > 0 ? { left: run.left } : {}),
     action: { kind: 'finished', repoId: repo.id, ...(run.pr ? { pr: run.pr } : {}), ...(asks ? { terminal: asks.marker } : {}) },
   }

@@ -440,7 +440,7 @@ describe('hosted cards', () => {
   it('the waiting card: Open terminal in the desktop app, the desktop note in the browser', () => {
     const repo = bare({ hosted: [session({ hooked: false, prompted: false })] })
     const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
-    expect(desk.text).toMatch(/Claude waits for you in the terminal/)
+    expect(desk.text).toMatch(/Claude may wait for you in the terminal/)
     expect(desk.text).toMatch(/It may ask you to trust this folder or to sign in\. The app never answers for you\./)
     expect(desk.text).toMatch(/Needs you/)
     expect(primaryIn(desk.html)).toEqual(['Open terminal'])

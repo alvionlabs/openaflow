@@ -479,7 +479,8 @@ describe('an engineer that asks', () => {
   })
 
   it('or a session that stopped between two agents, turns the next card orange with its terminal', () => {
-    // At a trust or sign-in prompt there is no hook line yet.
+    // With no hook line yet, Claude may be at a trust or sign-in prompt, or only slow.
+    expect(slot(plan({ hooked: false }, {}, [builds('a', 'A1', 30, 5)]), 'build').at(-1)!.detail).toBe('may ask before it starts')
     for (const session of [asks(), STOPPED, ERROR, { state: 'ended' as const }, { hooked: false }]) {
       expect(only(plan(session, {}, [builds('a', 'A1', 30, 5)]), 'review').state, JSON.stringify(session)).toBe('wait')
       expect(slot(plan(session, {}, [builds('a', 'A1', 30, 5)]), 'build').at(-1), JSON.stringify(session)).toMatchObject({ state: 'you', terminal: 'mark-alpha' })
