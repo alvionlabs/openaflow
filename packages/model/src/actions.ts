@@ -86,10 +86,11 @@ export type RestoreRunOutcome = 'restored' | 'failed'
 export type RestoreRunResult = { outcome: 'restored'; logged: boolean }
 
 /**
- * Why a session can't end without asking the user: Claude works or asks, text may be in the input box and not sent, or
+ * Why a session can't end without asking the user: Claude works or asks, a
+ * background command still runs, text may be in the input box and not sent, or
  * the app can't tell.
  */
-export type SessionWhy = 'works' | 'asks' | 'text' | 'unknown'
+export type SessionWhy = 'works' | 'command' | 'asks' | 'text' | 'unknown'
 
 export type SetupWorkflowOutcome = 'created' | 'failed'
 

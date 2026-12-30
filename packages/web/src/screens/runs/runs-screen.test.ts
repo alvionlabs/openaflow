@@ -123,6 +123,9 @@ describe('runs screen', () => {
     expect(tabs.map((t) => t.label.replace(/ \d+$/, ''))).toEqual(['Waiting', 'Log', 'Files'])
     expect(tabs.every((t) => !t.open)).toBe(true)
     expect(html).not.toMatch(/role="tabpanel"/)
+    // What still runs in the background has a line of its own on the card.
+    const left = render({ repo: withAppSession(chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')], hosted: [] }), PLAN, { turn: { state: 'ended', why: 'done', at: 1, shells: 1 } }) })
+    expect(cardOf(left.html).text).toMatch(/Still running: 1 background command/)
     // No `live` chip anywhere.
     expect(text(html)).not.toMatch(/\blive\b/i)
     // The old views are gone.

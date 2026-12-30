@@ -24,6 +24,7 @@ export type UndoneSession = { label?: string | undefined; state: Exclude<QuitSta
 
 const WHY: Record<UndoneSession['state'], string> = {
   works: 'Claude works',
+  command: 'a background command still runs',
   asks: 'waits for you',
   waits: 'waits for you',
   text: 'text may not be sent yet',

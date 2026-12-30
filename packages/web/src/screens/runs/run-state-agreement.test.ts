@@ -5,7 +5,8 @@ import { buildWaveBoard } from '../board/board-view.ts'
 import { elsewhere } from './header/elsewhere.ts'
 import { nextSteps } from './flow/next-step.ts'
 import { waitGroups } from './waiting/waiting-tab.ts'
-import { groupChip, nextStatus } from './runs-view.ts'
+import { repoGroups } from './list/sidebar-view.ts'
+import { groupChip, nextStatus, runChip, runStatus } from './runs-view.ts'
 
 // One plan, one fixture, five views. The run flow, the sidebar, the Log tab, the Next step card and the wave
 // board read one rule for "stopped" (`stopsRun`) and one for "running" (`isWaveRunning`), so they can't disagree.
@@ -700,3 +701,55 @@ describe('hosted sessions', () => {
   })
 })
 
+
+// What the sidebar, the flow, and the Next step card say of one run on one Board: a background command.
+describe('the sidebar, the flow, and the Next step card say the same', () => {
+  const at = NOW - 5 * MIN
+  const TASK = 'task-x'
+  const ended = { state: 'ended' as const, why: 'done' as const, at }
+  const working = { state: 'working' as const, at }
+  const session = (over: Partial<HostedSession> = {}): HostedSession => ({
+    marker: 'm1', sessionId: 'sess-1', liveSession: 'sess-1', sessions: ['sess-1'], skill: 'task', startedAt: NOW - 90 * MIN, state: 'live', hooked: true, prompted: true, turn: ended, ...over,
+  })
+  const task = (branch: string, over: Partial<AgentRun> = {}): AgentRun => engineer({ id: branch, plan: undefined, sprint: undefined, slice: undefined, branch, ...over } as Partial<AgentRun>)
+  const reviewer = task(TASK, { id: 'rev', type: 'pod:reviewer', kind: 'task', startedAt: NOW - 20 * MIN, lastAt: NOW - 10 * MIN, ended: true, fixes: 0 })
+  const built = [task(TASK, { ended: true, lastAt: NOW - 30 * MIN }), reviewer]
+  const board = (over: Partial<BoardRepo>, queue: string[] = [], rows?: Row[], status?: string): BoardRepo => ({ ...repoOf(queue, {}, rows, status), refs: [TASK], ...over })
+  const pr = (state: PrStatus['state'], branch = TASK) => gh(7, state, { branch, ...(state === 'merged' ? { mergedAt: NOW - 3 * MIN } : {}) })
+
+  function say(repo: BoardRepo, ref = TASK) {
+    const rows = listRows({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
+    const run = rows.find((r) => r.plan === ref)!
+    const side = repoGroups([repo], rows, NOW)[0]!.runs.find((r) => r.run.plan === ref)!
+    const flow = runCards(repo, run, NOW)
+    const cards = flow.slots.flatMap((s) => s.cards)
+    const { card } = nextSteps(run, repo, NOW)!
+    const corner = runChip(runStatus(run)).label
+    // One word everywhere, a turning ring on a card only while the run runs, and then on one at least.
+    expect(nextStatus(card.status).label.toLowerCase()).toBe(corner)
+    expect(side.word.split(',')[0]).toBe(corner)
+    expect(cards.some((c) => c.state === 'live')).toBe(run.state === 'running')
+    return { state: corner, sidebar: side.word, sign: side.sign, card, flow: (key: string) => cards.find((c) => c.key === key) }
+  }
+
+  it('a background command alone: the turn has ended, the PR is yours to merge, and the card names what still runs', () => {
+    const open = (turn: HostedSession['turn'], state: HostedSession['state'] = 'live') => say(board({ agents: built, prs: [pr('open')], hosted: [session({ turn, state })] }))
+    const one = open({ ...ended, shells: 1 })
+    expect(one).toMatchObject({ state: 'needs you', card: { title: 'Merge PR #7', still: 'Still running: 1 background command' } })
+    expect(one.flow('merge')).toMatchObject({ state: 'you' })
+    expect(open({ ...ended, shells: 3 }).card.still).toBe('Still running: 3 background commands')
+    // Nothing is left, a new turn runs, or the session closed and took its commands with it.
+    for (const s of [open(ended), open(working), open({ ...ended, shells: 1 }, 'stopped')]) expect(s.card.still).toBeUndefined()
+    // Before a PR: the terminal is what you can open. It is no limit of autopilot's either: a command may be what Claude waits for.
+    const plan = (autopilot: boolean, shells?: number) =>
+      say({ ...repoOf([], {}, undefined, undefined, autopilot), refs: [PLAN], hosted: [session({ plans: [{ slug: PLAN, at }], turn: { ...ended, ...(shells ? { shells } : {}) } })] }, PLAN).card
+    expect(plan(false, 1)).toMatchObject({ title: 'Claude waits for you in the terminal', action: { kind: 'open-terminal' }, still: expect.any(String) })
+    expect(plan(true, 1).title).toBe('Claude waits for you in the terminal')
+    expect(plan(true).title).toBe('Autopilot stopped at its limit')
+    // A talk with no plan yet has the line too.
+    const saved = { id: 's1', kind: 'talk' as const, startedAt: at, sessions: ['m1'] }
+    const talk = { ...board({ hosted: [session({ turn: { ...ended, shells: 1 } })], saved: [saved] }), refs: [] }
+    const row = listRows({ generatedAt: NOW, gh: 'ok', repos: [talk] }, NOW).find((r) => r.id === 's1')!
+    expect(nextSteps(row, talk, NOW)!.card).toMatchObject({ title: 'Claude answered in the terminal', still: expect.any(String) })
+  })
+})

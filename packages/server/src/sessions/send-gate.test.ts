@@ -11,6 +11,8 @@ afterEach(() => {
 })
 
 const ASK: SendAsk = { repoId: 'id-r', run: 'alpha', word: 'continue', key: MERGED, marker: M, auto: false }
+/** A background command in a list of what is left, as Claude Code 2.1.358 sends it. */
+const SHELL = { id: 'b1', type: 'shell', status: 'running', description: 'serve the page', command: 'serve' }
 const S2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
 describe('what blocks a send', () => {
@@ -75,6 +77,9 @@ describe('what blocks a send', () => {
       ['a stop that lists nothing, then an agent end with no lists', 'busy', (w) => (w.hookLine(at, 'Stop', NOTHING_LEFT), agentEnd(w, {}))],
       ['Esc, then the end of the agent it stopped', undefined, (w) => (sub(w, 'a', 20_000, false), w.hookLine(at, 'Interrupt'), agentEnd(w, NOTHING_LEFT))],
       ['Esc, then an agent end with another one left', 'busy', (w) => (w.hookLine(at, 'Interrupt'), agentEnd(w, { ...NOTHING_LEFT, background_tasks: [{ id: 'x' }] }))],
+      // The turn has ended, so a press goes out. Auto-continue: see below.
+      ['a stop with only a background command left', undefined, (w) => w.hookLine(at, 'Stop', { ...NOTHING_LEFT, background_tasks: [SHELL] })],
+      ['a stop with a background command and a wake-up left', 'busy', (w) => w.hookLine(at, 'Stop', { background_tasks: [SHELL], session_crons: [{ id: 'c' }] })],
       ['Esc', undefined, (w) => w.hookLine(at, 'Interrupt')],
       ['an API error', undefined, (w) => w.hookLine(at, 'StopFailure')],
       ['Esc, with agents that ended', undefined, (w) => (sub(w, 'a', 20_000, true), sub(w, 'nested/b', 20_000, true), w.hookLine(at, 'Interrupt'))],
@@ -97,6 +102,40 @@ describe('what blocks a send', () => {
       for (const box of [{ keys: [], wordLeft: false }, undefined]) {
         expect((await gate(ASK, box)).reason, name).toBe(press)
         expect((await gate({ ...ASK, auto: true }, box)).reason, `auto: ${name}`).toBe('busy')
+      }
+      w.remove()
+    }
+  })
+
+  test('Auto-continue sends nothing while a background command may run, however long it is quiet', async () => {
+    const left = { ...NOTHING_LEFT, background_tasks: [SHELL] }
+    const at = NOW - 4 * MIN
+    type Case = [name: string, auto: SendBlock | undefined, lines: (w: SendWorld) => void]
+    const launch = (w: SendWorld) => w.hookLine(at, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'serve', run_in_background: true } })
+    const cleared = (w: SendWorld) => {
+      w.hookLine(at + 3_000, 'SessionStart', { source: 'clear', session_id: S2 })
+      w.hookLine(at + 4_000, 'UserPromptSubmit', { prompt: '/pod:code alpha', session_id: S2 })
+      w.hookLine(at + 5_000, 'Stop', { ...NOTHING_LEFT, session_id: S2 })
+      w.transcript(at + 5_000, S2)
+    }
+    const cases: Case[] = [
+      ['listed', 'busy', (w) => w.hookLine(at, 'Stop', left)],
+      ['listed, then a cut stop', 'busy', (w) => (w.hookLine(at, 'Stop', left), w.hookLine(at + 1_000, 'UserPromptSubmit', { prompt: 'x' }), w.hookLine(at + 2_000, 'Stop'))],
+      ['listed, then an Esc and a /clear', 'busy', (w) => (w.hookLine(at, 'Stop', left), w.hookLine(at + 1_000, 'Interrupt'), cleared(w))],
+      ['started, then an Esc and a /clear', 'busy', (w) => (launch(w), w.hookLine(at + 1_000, 'Interrupt'), cleared(w))],
+      ['started, then an API error and a /clear', 'busy', (w) => (launch(w), w.hookLine(at + 1_000, 'StopFailure'), cleared(w))],
+      ['ended', undefined, (w) => (w.hookLine(at, 'Stop', left), w.hookLine(at + 1_000, 'UserPromptSubmit', { prompt: '<task-notification>\n<task-id>b1</task-id>' }), w.hookLine(at + 2_000, 'Stop', NOTHING_LEFT))],
+    ]
+    for (const [name, auto, lines] of cases) {
+      w = sendWorld()
+      w.records[0]!.plans = [{ slug: 'alpha', at: 1 }]
+      lines(w)
+      w.transcript(at)
+      await w.rebuild()
+      const gate = createSendGate(w.deps())
+      for (const box of [{ keys: [], wordLeft: false }, undefined]) {
+        expect((await gate({ ...ASK, auto: true }, box)).reason, `auto: ${name}`).toBe(auto)
+        expect((await gate(ASK, box)).reason, name).toBeUndefined()
       }
       w.remove()
     }

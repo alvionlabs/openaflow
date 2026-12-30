@@ -26,7 +26,7 @@ export type TerminalRelay = {
 }
 
 /** The server's `QuitState` (terminal-channel.ts), its label cleaned. `waits`: Claude rests, but its run needs the user. */
-export type QuitState = { id: string; label: string; state: 'works' | 'asks' | 'text' | 'waits' | 'done' | 'unknown' }
+export type QuitState = { id: string; label: string; state: 'works' | 'command' | 'asks' | 'text' | 'waits' | 'done' | 'unknown' }
 
 /** From the server. `req` is a positive integer, unique per server process. */
 export type ServerToMain =
@@ -101,7 +101,7 @@ function readSweep(sessions: unknown): { id: string; stop?: string[] }[] | strin
 
 const cleanLabel = (label: string) => label.replace(CONTROL, '').slice(0, LABEL_MAX_CHARS)
 
-const QUIT_STATES: ReadonlySet<unknown> = new Set<QuitState['state']>(['works', 'asks', 'text', 'waits', 'done', 'unknown'])
+const QUIT_STATES: ReadonlySet<unknown> = new Set<QuitState['state']>(['works', 'command', 'asks', 'text', 'waits', 'done', 'unknown'])
 const isQuitState = (s: unknown): s is QuitState => isRecord(s) && typeof s.id === 'string' && typeof s.label === 'string' && QUIT_STATES.has(s.state)
 
 /** The newest labels, cleaned: at most 100, control characters dropped, each cut to 120 characters. */

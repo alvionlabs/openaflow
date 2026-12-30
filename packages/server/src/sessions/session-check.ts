@@ -23,16 +23,18 @@ export type SessionCheckDeps = Pick<SendGateDeps, 'sessions' | 'hooks' | 'idle' 
 export type SessionCheck = { check(marker: string): Promise<SessionAnswer> }
 
 export function createSessionCheck(d: SessionCheckDeps): SessionCheck {
-  /** What may still run of each conversation of the terminal. The turn's own end isn't enough: a shell can outlive it. */
-  function workLeft(record: StoredSession, hook: HookState): 'works' | 'unknown' | undefined {
+  /** What may still run of each conversation of the terminal. The turn's own end isn't enough: a background command can outlive it, and ends with the session. */
+  function workLeft(record: StoredSession, hook: HookState): 'works' | 'command' | 'unknown' | undefined {
     const repo = { path: record.repoPath }
     const left = [...promptedSessions({ liveSession: hook.live?.session ?? record.sessionId }, hook)].map((session) => {
       const rest = hook.rests?.[session]
-      if (rest) return d.rested(repo, session, rest) ? undefined : 'works'
+      if (rest?.why === 'shells') return 'command'
+      if (rest && !d.rested(repo, session, rest)) return 'works'
+      if (rest) return hook.commands?.includes(session) ? 'unknown' : undefined
       // Nothing says what the last turn left. Quiet transcripts end the send gate's wait, but they show no shell in the background.
       return d.idle(repo, session) ? 'unknown' : 'works'
     })
-    return left.find((x) => x === 'works') ?? left.find((x) => x !== undefined)
+    return (['works', 'command', 'unknown'] as const).find((x) => left.includes(x))
   }
 
   async function read(marker: string): Promise<SessionAnswer> {

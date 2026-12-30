@@ -356,6 +356,10 @@ Our theme is the Calm black palette (plan `shadcn-look`, pick 1 a) on shadcn's o
 - A run whose chat is in another terminal has **Copy** and **Run it yourself**, and nothing that sends.
 - **Open terminal** opens the session that the card or the row talks about, also when the run has a newer open one: in the side panel when an orange card has that session or the panel shows it already, else in the Terminal tab. The page keeps that session until the user leaves the run, or the session is gone. The page scrolls until the whole terminal, or the stop bar of an ended session, is in the window.
 
+### Still running
+
+- While a background command is left after Claude's turn ended, the Next step card has one more muted line under its detail: **Still running: 1 background command**. It has the number and never the command's text, so it has one length. It is no status, so it has no dot.
+
 ### Finished card
 
 - The Next step card of a finished run says **Finished**, that the run moves to the Archive when you leave the page, and what was left behind.

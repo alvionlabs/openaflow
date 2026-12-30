@@ -101,6 +101,7 @@ export const archiveFailure = (s: ArchiveState, from: ArchiveTarget['from']): st
 
 const WHY: Record<SessionWhy, string> = {
   works: 'Claude still works in this run.',
+  command: 'A background command still runs in this run.',
   asks: 'Claude asks you something in this run.',
   text: "The terminal may have text that you didn't send, and it goes away with the session.",
   unknown: "The app can't tell what Claude does in this run right now.",

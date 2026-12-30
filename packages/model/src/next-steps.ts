@@ -183,6 +183,8 @@ export type NextStepItem = {
   detail?: string
   /** What to know before you merge this PR: plain sentences, one line each, under the detail. Never empty. */
   warnings?: string[]
+  /** On the card: the background commands that still ran when Claude's turn ended. Nobody can say if they are a server or a long test. */
+  still?: string
   /** The Finished card: what was left behind, in plain words. Never empty. */
   left?: string[]
   /** Merge is there, but it isn't the main button: the final review still fails. */
@@ -201,6 +203,7 @@ export type NextStepItem = {
 export type NextStepItems = { card: NextStepItem; rest: NextStepItem[] }
 
 export const NOTHING_TITLE = 'Nothing to do'
+const stillText = (n: number) => `Still running: ${n} background ${n === 1 ? 'command' : 'commands'}`
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
 /** The same for a stop on the repo's own page, where no run is meant. */
 export const REPO_BLOCKED_DETAIL = 'Work in this repo waits for your answer.'
@@ -442,7 +445,7 @@ const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-mer
  * (`step`, else what to type). None when something else says how to go on: `held` (a BLOCKED, the reply to an answered one, a
  * plan-complete entry, or a PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
  * normal end that none of these explains is its safety limit, because pod writes nothing at one; a session that only just
- * came back or was cleared had no turn that could reach it. With a step, the card speaks for the step's session: the run's
+ * came back or was cleared had no turn that could reach it, and one with a background command left may only wait for that. With a step, the card speaks for the step's session: the run's
  * open session can be an older one. The key names one stop, so it raises one toast.
  */
 function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, step: RunStep | undefined, now: number): NextStepItem | undefined {
@@ -473,6 +476,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   }
   if (why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
   if (why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
+  if (autopilot && last?.shells) return { ...card(WAITING_TITLE, READ_TERMINAL), detail: READ_TERMINAL }
   if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(planCommand(plan)))
   return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
 }
@@ -599,11 +603,24 @@ function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepI
   return { card, rest: rest.sort(byTier) }
 }
 
+/** What still ran when the turns of the run's open sessions ended. Any newer turn, or the end of a session, takes it away. */
+function stillRunning(run: RunSummary, repo: BoardRepo, now: number): string | undefined {
+  const own = runSessions(repo, run, now)
+  const n = own.reduce((sum, s) => sum + (endedTurn(repo, s, now)?.shells ?? 0), 0)
+  return n > 0 ? stillText(n) : undefined
+}
+
 /**
  * The selected run's Next step and the rest; undefined with no run or repo, or a run of another repo. `toggle`: the run's
  * Auto-continue, when it is on, so a stop that half-typed text holds says so.
  */
 export function nextStepItems(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
+  const items = itemsOf(run, repo, now, toggle)
+  const still = items && stillRunning(run!, repo!, now)
+  return items && still !== undefined ? { ...items, card: { ...items.card, still } } : items
+}
+
+function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: number, toggle?: AutoToggleView): NextStepItems | undefined {
   if (!run || !repo || run.repoId !== repo.id) return undefined
   if (run.plan === undefined && !isRepoRow(run)) return { card: planlessCard(run, repo, now), rest: [] }
   if (run.finishedAt !== undefined) return finishedItems(run, repo, now)

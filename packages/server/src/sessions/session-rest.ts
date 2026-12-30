@@ -14,7 +14,8 @@ const LAUNCH_MS = 60_000
 const MAX_DEPTH = 3
 
 /**
- * `rested(repo, session, rest)`. A `Stop` that lists nothing says it. After an Esc or an API error, each of the session's
+ * `rested(repo, session, rest)`. A `Stop` that lists nothing says it, also with background commands left: they hold no
+ * word back, but they do hold the end of a session (session-check.ts) and Auto-continue (send-gate.ts). After an Esc or an API error, each of the session's
  * subagents, of any type, must have ended or have been quiet for ENGINEER_QUIET_MS. In doubt (no `rest`, a folder or a
  * file that can't be read, an agent that just started) the answer is no.
  */
@@ -37,7 +38,7 @@ export function createRestCheck(o: { claudeDir: string; now: () => number }): (r
 
   return (repo, session, rest) => {
     if (!rest) return false
-    if (rest.why === 'listed') return true
+    if (rest.why !== 'unlisted') return true
     const now = o.now()
     if (rest.launchedAt !== undefined && now - rest.launchedAt < LAUNCH_MS) return false
     if (rest.agentAt !== undefined && now - rest.agentAt < ENGINEER_QUIET_MS) return false

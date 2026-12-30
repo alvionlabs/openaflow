@@ -1268,3 +1268,16 @@ Decision:
 - **Why 10,000:** the text is one argument of `claude`. Windows takes 32,767 units for the whole command line, and a character takes two at most, so about 12,000 stay for paths and flags. Linux takes 128 KiB for one argument, and the text has 40 KB at most. `cmd.exe` takes only 8,191, but the text never goes through it: the user then types it in the terminal.
 Options not chosen: 2,000 as before (too short for a pasted report); more than 10,000 (little room is left on Windows); a file or typed keys for a longer text (a second way to start, and it can fail in new ways); to refuse a skill when the text starts with a slash (it stops a text such as "/login returns 500").
 Consequences: this replaces **Just talk** and the picked kind in the decision of 2026-12-26.
+
+## 2026-12-30 — A run's state says only what is known: background commands (human, with agent defaults)
+Context: issue [#292](https://github.com/alvionlabs/openaflow/issues/292), "The states must be true first". Claude's turn had ended, and only the server of a test page was open. The run stayed "running", and the card said "Nothing to do".
+What Claude Code 2.1.358 sends, recorded: a `Stop` lists a command as `type: "shell"`, an agent as `type: "subagent"` with the id of its transcript, and a wake-up in `session_crons` with `schedule` and `next_fire_at`. Not recorded: a wake-up from another tool than `CronCreate`, any other type, and what a new conversation lists after a `/clear`.
+Decision:
+- **Only a `shell` is no work (human).** An agent, a wake-up, or a type that the app doesn't know is work.
+- **The turn has ended (human).** The run offers what you can do now, and the card says "Still running: 1 background command". The line goes away with a new turn, a newer list, or the end of the session. After an Esc, an error, or a cut line nothing lists the commands, so the card names none.
+- **Your press goes out.** Auto-continue sends nothing while a command may run, also after a quiet minute, an Esc, an error, or a `/clear` (human). Only a newer list of the same conversation, or Claude Code's note about that command, ends the wait.
+- **The app never ends a command without asking (agent default).** **Archive** and quit say that a background command still runs, and a run that leaves by itself keeps its session.
+- **Autopilot with a command left (agent default)** doesn't say that it stopped at its limit: it may wait for that command.
+- **A `continue` whose turn left a command (agent default)** doesn't prove the cleanup: the command can be the cleanup, and a finished run stays finished.
+Options not chosen: to read from the command if it is a server or a test (a guess); to hold a press too (a server would block the user for hours); to show the command's text (the Board holds no text of a session).
+Consequences: a long test that Claude waits for also reads "needs you". The app can't tell the two apart. Auto-continue can wait for good on a command that ended without a word after a `/clear`.

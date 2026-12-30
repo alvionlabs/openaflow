@@ -6,6 +6,11 @@ const row = (at: number, payload: Record<string, unknown> | null) => JSON.string
 const text = (...rows: string[]) => rows.join('\n') + '\n'
 const start = (at: number, session: string, source: string) => row(at, { hook_event_name: 'SessionStart', session_id: session, source })
 
+// The shapes that Claude Code 2.1.358 sends in "what is left", recorded from real sessions. The values are made up.
+const SHELL = { id: 'b1', type: 'shell', status: 'running', description: 'serve the page', command: 'serve' }
+const AGENT = { id: 'a1', type: 'subagent', status: 'running', description: 'build it', agent_type: 'pod:engineer' }
+const WAKE_UP = { id: 'c1', schedule: '5 0 1 1 *', recurring: false, prompt: 'hello', next_fire_at: 2_000_000 }
+
 describe('readHookState', () => {
   test('the live session follows SessionStart', () => {
     // Spike check 9: start A, /clear gives B, /resume A gives A again with cause resume.
@@ -98,6 +103,11 @@ test('how a session rests once its turn ended', () => {
   // Work is left, or the line has no list: a cut one, or one of an older Claude Code.
   for (const more of [{ ...none, background_tasks: [{ id: 'x' }] }, { ...none, session_crons: [{ id: 'x' }] }, {}, { background_tasks: [] }]) expect(rests(ev(2, 'Stop', more)), JSON.stringify(more)).toBeUndefined()
   expect(rests(JSON.stringify({ v: 1, at: 2 * S, cut: true, event: 'Stop', session: 'A' }))).toBeUndefined()
+  // A background command alone: the turn rests, but not the terminal.
+  const shells = { A: { why: 'shells' } }
+  expect(rests(ev(2, 'Stop', { ...none, background_tasks: [SHELL] }))).toEqual(shells)
+  for (const more of [{ ...none, background_tasks: [SHELL, AGENT] }, { background_tasks: [SHELL], session_crons: [WAKE_UP] }, { background_tasks: [SHELL] }]) expect(rests(ev(2, 'Stop', more)), JSON.stringify(more)).toBeUndefined()
+  expect(rests(ev(2, 'Stop', none), ev(3, 'SubagentStop', { ...none, agent_id: 'y', background_tasks: [SHELL] }))).toEqual(shells)
   // Anything newer, of the main agent, of a subagent, or of a session that the line doesn't name.
   for (const later of [ev(3, 'UserPromptSubmit', { prompt: 'x' }), ev(3, 'PreToolUse', { tool_name: 'Read', agent_id: 'y' }), ev(3, 'SubagentStop', { agent_id: 'y' }), ev(3, 'SubagentStop', { ...none, agent_id: 'y', background_tasks: [{ id: 'x' }] }), ev(3, 'UserPromptSubmit', { prompt: 'x' }, '')]) expect(rests(ev(2, 'Stop', none), later)).toBeUndefined()
   // Claude Code runs short agents of its own after a turn. The lists on the line of one's end say that nothing else runs.
@@ -125,6 +135,30 @@ test('how a session rests once its turn ended', () => {
   expect(rests(ev(2, 'Stop', none), ev(3, 'SessionEnd'), start(4 * S, 'B', 'clear'), ev(5, 'UserPromptSubmit', { prompt: 'x' }, 'B'))).toEqual(listed)
 })
 
+test('the sessions whose background commands may still run', () => {
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
+  const lists = (...tasks: unknown[]) => ({ background_tasks: tasks, session_crons: [] })
+  const commands = (...rows: string[]) => readHookState(text(start(0, 'A', 'startup'), ...rows)).commands
+  const launch = ev(1, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'serve', run_in_background: true } })
+  const listed = ev(2, 'Stop', lists(SHELL))
+  const note = (id: string, session = 'A') => ev(5, 'UserPromptSubmit', { prompt: `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>` }, session)
+  expect(commands(launch)).toEqual(['A'])
+  expect(commands(listed)).toEqual(['A'])
+  // What lists nothing doesn't end it, and neither does a /clear. The new conversation's own list says nothing of the old one's.
+  const cut = JSON.stringify({ v: 1, at: 3, cut: true, event: 'Stop', session: 'A' })
+  for (const end of [ev(3, 'Interrupt'), ev(3, 'StopFailure'), ev(3, 'Stop'), cut, start(3, 'B', 'clear') + '\n' + ev(4, 'Stop', lists(), 'B')]) {
+    for (const from of [launch, listed]) expect(commands(from, end), end).toEqual(['A'])
+  }
+  // A newer list without it does, and so does Claude Code's own note about it, in either conversation.
+  expect(commands(launch, ev(3, 'Stop', lists()))).toBeUndefined()
+  expect(commands(listed, ev(3, 'SubagentStop', { ...lists(AGENT), agent_id: 'a1' }))).toBeUndefined()
+  expect(commands(listed, note('b1'))).toBeUndefined()
+  expect(commands(listed, start(3, 'B', 'clear'), note('b1', 'B'))).toBeUndefined()
+  expect(commands(listed, note('b2'))).toEqual(['A'])
+  // An agent is none, nor is a command that Claude waited for.
+  expect(commands(ev(1, 'PreToolUse', { tool_name: 'Agent', tool_input: { run_in_background: true } }), ev(1, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'x' } }), ev(2, 'Stop', lists(AGENT)))).toBeUndefined()
+})
+
 test('the newest continue whose turn ended by itself', () => {
   const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
   const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)
@@ -134,7 +168,7 @@ test('the newest continue whose turn ended by itself', () => {
   // Still at work, cut off, with work left, in another session, or another word.
   expect(at(says(1, 'continue'))).toBeUndefined()
   expect(at(says(1, 'continue'), ev(2, 'Interrupt'), says(3, 'x'), ev(4, 'Stop'))).toBeUndefined()
-  expect(at(says(1, 'continue'), ev(2, 'Stop', { background_tasks: [{ id: 'x' }] }))).toBeUndefined()
+  for (const task of [AGENT, SHELL]) expect(at(says(1, 'continue'), ev(2, 'Stop', { background_tasks: [task] })), task.type).toBeUndefined()
   expect(at(says(1, 'continue'), ev(2, 'Stop', {}, 'B'))).toBeUndefined()
   expect(at(says(1, 'do not continue'), ev(2, 'Stop'))).toBeUndefined()
 })
@@ -217,6 +251,23 @@ describe('the turn', () => {
     expect(turn(stop(2000, [{ id: 't' }]))).toEqual({ state: 'working', at: 2000 })
     expect(turn(stop(2000, [], [{ id: 'c' }]))).toEqual({ state: 'working', at: 2000 })
     expect(turn(stop(2000, [{ id: 't' }]), stop(9000))).toEqual({ state: 'ended', why: 'done', at: 9000 })
+    // A background command is no work: the turn ended, with their number. Beside an agent, a wake-up, or a type that the app doesn't know, the work decides.
+    const left = (shells: number, at = 2000) => ({ state: 'ended', why: 'done', at, shells })
+    expect(turn(stop(2000, [SHELL]))).toEqual(left(1))
+    expect(turn(stop(2000, [SHELL, { ...SHELL, id: 'b2' }]))).toEqual(left(2))
+    for (const [tasks, crons] of [[[AGENT], []], [[SHELL, AGENT], []], [[], [WAKE_UP]], [[SHELL], [WAKE_UP]], [[SHELL, { ...SHELL, type: 'new' }], []], [['x'], []]]) {
+      expect(turn(stop(2000, tasks, crons)), JSON.stringify([tasks, crons])).toEqual({ state: 'working', at: 2000 })
+    }
+    // A newer list has the newer number, and it is still the same stop. A line with no list says nothing of them.
+    const agentEnd = (tasks?: unknown[]) => ev(3000, 'SubagentStop', { agent_id: 'x', ...(tasks ? { background_tasks: tasks, session_crons: [] } : {}) })
+    expect(turn(stop(2000, [SHELL, { ...SHELL, id: 'b2' }]), agentEnd([SHELL]))).toEqual(left(1))
+    expect(turn(stop(2000, [SHELL]), agentEnd([]))).toEqual({ state: 'ended', why: 'done', at: 2000 })
+    expect(turn(stop(2000, [SHELL]), agentEnd())).toEqual(left(1))
+    // A new prompt, Esc, an error, a cut line, and a resume: nothing says that it still runs.
+    expect(turn(stop(2000, [SHELL]), ev(3000, 'UserPromptSubmit'))).toEqual({ state: 'working', at: 3000 })
+    for (const end of [ev(4000, 'Interrupt'), ev(4000, 'StopFailure'), ev(4000, 'Stop'), JSON.stringify({ v: 1, at: 4000, cut: true, event: 'Stop', session: 'A' }), start(4000, 'A', 'resume')]) {
+      expect(turn(stop(2000, [SHELL]), ev(3000, 'UserPromptSubmit'), end), end).not.toHaveProperty('shells')
+    }
     expect(turn(ev(2000, 'StopFailure', { error: 'rate_limit' }))).toEqual({ state: 'ended', why: 'error', at: 2000 })
     expect(turn(ev(2000, 'Interrupt', { source: 'user' }))).toEqual({ state: 'ended', why: 'interrupted', at: 2000 })
     // A cut stop, or one with neither list, is done.
@@ -271,6 +322,8 @@ describe('the turn', () => {
     const sub = ev(2000, 'PermissionRequest', { tool_name: 'Bash', agent_id: 'x' })
     expect(turn(sub, tool(3000, 'Read'))).toEqual({ state: 'asks', at: 3000, kind: 'permission', agents: ['x'] })
     expect(turn(sub, stop(3000, [{ id: 'x' }]))).toEqual({ state: 'asks', at: 3000, kind: 'permission', agents: ['x'] })
+    // With only a command left, no agent is there to get an answer.
+    expect(turn(sub, stop(3000, [SHELL]))).toEqual({ state: 'ended', why: 'done', at: 3000, shells: 1 })
     // A cut line says which agent it is from.
     expect(turn(sub, JSON.stringify({ v: 1, at: 3000, cut: true, event: 'PreToolUse', session: 'A', agent: 'x', tool: 'Write' }))).toEqual({ state: 'working', at: 3000 })
     expect(turn(sub, ev(3000, 'SubagentStop', { agent_id: 'x' }))).toEqual({ state: 'working', at: 3000 })

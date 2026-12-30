@@ -661,7 +661,7 @@ describe('the terminal relay', () => {
     const state = (over: Record<string, unknown> = {}) => ({ id: 'run-a', label: 'shop · Alpha', state: 'works', ...over })
 
     const first = await ask()
-    const all = ['works', 'asks', 'text', 'waits', 'done', 'unknown'].map((x) => state({ state: x }))
+    const all = ['works', 'command', 'asks', 'text', 'waits', 'done', 'unknown'].map((x) => state({ state: x }))
     s.ask({ op: 'quit-states', req: first.req, states: [...all, state({ label: `a\u0007b${'d'.repeat(200)}` })] })
     expect(await first.answer).toEqual([...all, state({ label: `ab${'d'.repeat(118)}` })])
 

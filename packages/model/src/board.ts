@@ -109,7 +109,8 @@ export type SessionTurn =
   | { state: 'working'; at: number }
   /** `agents`: the ids of the subagents with an open question, oldest first. The main Claude is not in it. Missing: none. */
   | { state: 'asks'; at: number; kind?: AskKind; agents?: string[] }
-  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart }
+  /** `shells`: how many background commands still ran at the end, by the newest list. Missing: none, or no list came. */
+  | { state: 'ended'; why: 'done' | 'error' | 'interrupted'; at: number; atStart?: TurnStart; shells?: number }
 
 /** What Claude asks for: a permission, an answer to its question, or a go for its plan. Missing: the hook line didn't say. */
 export type AskKind = 'permission' | 'question' | 'plan'
