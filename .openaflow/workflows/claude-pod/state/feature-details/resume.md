@@ -37,6 +37,22 @@ sequenceDiagram
 
 **Files:** `model/src/send.ts`; `server/src/sessions/send-path.ts` and `send-gate.ts`; `server/src/http/routes/send-routes.ts`; `server/src/auto-continue/`; `pty-host/src/session.ts` and `typing-log.ts`. Every input and its tests: [automatic-input.md](../research/automatic-input.md).
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### Stop bar
+
+- The stop bar takes the place of a terminal whose session ended, in the Terminal tab and in the side panel, over the faded last screen.
+- It says three plain facts, from top to bottom:
+  1. **Which work:** the run's name in bold, and its kind. Then why the Claude session stopped, with the session's dot, and when. A time on another day has its date.
+  2. **Is it finished:** `Finished.`, `Not finished yet` with what it still waits for, or, for work with no PR, that only the user can say so.
+  3. **What the buttons do:** Resume goes on with the same conversation. Archive moves the run out of the sidebar, and deletes nothing. When Resume can't start, the reason takes the place of its line.
+- The buttons are in one row under the text: **Resume** as the main button, then **Archive** as `variant="outline"`. While one of them runs, both are off.
+- On the page of a repo, a session that is in no run says so. It has no Archive.
+- **A session that gets a run while the repo page shows it** stays there until the user leaves the page: the same terminal, the same focus, and nothing over it moves. The new run is in the sidebar. The stop bar then names that run, with **Resume** only: **Archive** is on the run's page.
+- **Session list:** an archived run can leave its session open, and it then shows on the repo page. With more than one, a `Select` over the terminal lists each open session, newest first: the name of its run, and in muted text when it started. With one, there is no list. A pick leaves the focus on the list, so the next key never goes to Claude.
+
 ## Why it's this way
 
 - **Into the live session, not `claude -p --resume`** (plan run-from-board): the app hosts the session, and a second process on it splits the conversation. Turned down: keeping `-p` for runs outside the app, which no longer show.

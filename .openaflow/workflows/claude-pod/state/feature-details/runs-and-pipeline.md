@@ -37,6 +37,40 @@ flowchart TD
 - **New session page** (`#new/<repoId>`, `NewSessionPage`): the repo, the text, and a skill if the user wants one. With none, the text starts a talk (`plain`). A start clears the text when the server says that the session started, also after the user left the page, but never a newer text or a skill picked since (`afterStart` in `draft.ts`). The text can have `START_TEXT_MAX` characters (`skills.ts`), on the page and on the server. A longer one stays whole, with Start off. A talk whose text starts with a skill's command, such as `/pod:task`, is saved as that skill (`startedWork`). The text and the pick live in `App` (`draft.ts`), above the viewer too, so another page loses nothing; a reload carries them in `sessionStorage`, which holds them only for that moment. A plain `#new` takes the first repo it shows into its hash, so a new Board never changes the repo. A repo that left the board stays picked as gone, with Start off: the page never picks another repo by itself. **Map** (`init`) shows only for a set-up repo with no docs or old ones, and is not picked by itself (`skillsFor`, `pickedSkill`).
 - **Plan interview** reads done once the plan exists.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### Sidebar
+
+- The sidebar, from top to bottom: the logo, **New session** at full width, the runs list, then **Archive**, then **Add repo** and **Settings**. Only the runs list scrolls.
+- Runs are grouped by repo, on two levels only. The repos keep one order, by name: no activity, state, or pick moves one, so each + stays in its place. Inside a repo, the newest activity is first.
+- The ⋯ and the + on a repo row show on hover, on focus, and on a touch screen, the ⋯ left of the +. Their places are always kept, on one rail at the right.
+- A sidebar run is a plain row, not a card. Its sign starts under its repo's name (32 px), so the two levels are clear. Its fill for hover and for the open run covers the full width of the list. Its name takes as many lines as it needs, and is never cut.
+- A temporary name is in the muted text color (`text-muted-foreground`), in the sidebar and in the run header's title, also when the run is open or needs you. Claude's title or a rename brings the normal color. It says that the name can still change.
+- A muted line under a repo's name says `No runs yet`, or why the app can't show its runs.
+- The chevron folds a repo, and each browser keeps the fold. The name opens the repo page. A folded repo shows an orange dot when one of its runs needs you or is blocked. When it holds the open run, its row has the fill of a selected run.
+- Two repos with one name show, after the name, the folder that each is in.
+- The sidebar is resizable on wider screens (200–400 px, 260 by default, kept per browser); the main column stays centred in the space left, and the page never scrolls sideways. The handle is off where the sidebar stacks.
+
+### Tabs
+
+- The run screen's tabs are the stock `Tabs` with the `line` variant. All tabs can be closed (`value={null}`).
+- A press on a closed tab opens it. The press that opens the Terminal tab also scrolls the page until the terminal, or the stop bar of an ended session, is in the window. The focus stays on the tab. A tab that opens by itself, or after a reload, scrolls nothing. A press on the open tab closes it, also with Enter and Space. Arrow keys only move focus. With all tabs closed, the Tab key still reaches the tab bar.
+- A tab has `role="tab"` and `aria-selected`. Tests find tabs by role and name.
+
+### Status and title of a run
+
+- On the run flow, in the run header, and on every card in the main column, a status is a dot and a word, never color alone.
+- A run's status is on its page exactly once: on the run flow, or, on a page with no flow (a repo page, the wave board view), at the right end of the run header's title row.
+- A run whose Claude only talks with you reads idle when its turn ends by itself. After you answer a `BLOCKED`, the run is no longer red: it reads as its session does.
+- In the sidebar, a status is a sign with no word. Each has its own shape, so color is never the only sign: a turning blue ring is running, a solid orange dot needs you, a red dot with an exclamation mark is blocked, a hollow gray circle is idle, and a green check is merged or finished. Hover shows the word, and the link's name says it. A run that works or needs you after its PR merged keeps its own sign, and its word adds `PR merged`. With reduced motion the ring stands still.
+- The name of a run that needs you is bold.
+- The title is the run's name, and on a repo page the repo's name. The small line under it (the meta line) holds the repo, the kind (`Plan`, `Task`, or `Fix`), the plan's own title when the run has another name, and when the run started. A run with no plan has its kind of work there, when that isn't its name.
+- Rename a run in place: a double-click on the title, or the pencil button beside it, turns the title into a field with the name selected. Enter or leaving the field saves, and Escape cancels. The pencil shows on hover, on focus, and on a touch screen. A repo page has no rename.
+- When a run gets its plan, or joins another run, its page stays: the same terminal, the same focus, and the same open tab. The cards take the place of Start in the same box, and the hash changes.
+- The run header's title row holds the title and the meta line, then the status on a page with no flow, then ⋯. The status word, on the flow or in the header, is the one that the sidebar says for that run (`runChip`). A repo page shows the status of its session. With no session, it shows only why the app can't read the repo's docs.
+
 ## Why it's this way
 
 - **Only app runs** (human, 2026-12-26): a button on a run the app can't type into is no use, and a half-known session gives a wrong status. Turned down: watch-only rows, and a guess for a normal terminal ([plan](../plans/run-from-board.md#key-decisions)).

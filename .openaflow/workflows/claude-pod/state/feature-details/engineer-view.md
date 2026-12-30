@@ -13,6 +13,12 @@ Screen 3. With a slice open on the wave board (`#/<repoId>/<plan>/board/<code>`)
 - **Summaries** come only from the tool name, repo-relative paths, a known program and subcommand (`Bash: pnpm test`), a host for WebFetch, or a fixed word. Never prompts, assistant text, thinking, tool output, command arguments, patterns, or edit contents.
 - **Loader:** fetches only when the key `{ repoId, agentId, lastAt, ended }` changes; one request in flight; an older response is dropped.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+- Under 672 px of main column (`@2xl/main`), the engineer view's two columns stack.
+
 ## Why it's this way
 
 - **Names and short summaries only**, not raw output with masking: transcripts can hold secrets, and masking is never complete. Plan Key decision; checked with a planted fake secret in every field.

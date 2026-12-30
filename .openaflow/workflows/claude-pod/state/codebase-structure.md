@@ -199,7 +199,7 @@ Each action in `release.yml` is pinned to a full commit SHA. To update one, chan
 
 ## Key docs
 
-- `DESIGN.md` — all design rules (layout, the theme and its fills, the focus ring, buttons, the menu, dialogs, contrast, spacing, status column). Read it before any UI change.
+- `DESIGN.md` — the design rules that all screens share, in Google's DESIGN.md format. Read it before any UI change. How one feature looks is in `feature-details/`, section **On screen**. `docs/design/names.md` has the name of each part, and `docs/design/styling.md` says how to write the styles.
 - `.openaflow/workflows/claude-pod/state/plans/board-read.md` — phase 1 goal, scope, look, and key decisions.
 - `docs/master-plan.md` — the phases beyond this plan.
 - `docs/design/preview.html` — the first design, kept as history. `DESIGN.md` holds the current rules.

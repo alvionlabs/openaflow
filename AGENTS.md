@@ -1,16 +1,12 @@
 # openaflow
 
-Read `DESIGN.md` before any UI change. It holds all design rules.
+Read `DESIGN.md` before any UI change. It has the rules that all screens share. How one feature looks and behaves is in its file in `feature-details/`.
 
 ## Pod's files
 
 - Pod's docs for this repo (plans, queue, decisions, features) are in `.openaflow/workflows/claude-pod/state/`.
 - Start pod work in this repo from OpenAFlow. Never run `/pod:` in a normal terminal here: the installed pod knows only `pod-docs/`, and it would create that folder again.
 - In code, tests, and UI text, `pod-docs/` means a user's repo that is not set up. The app still supports it.
-
-## Private test setup
-
-- The mock repo, the real-run test repo, and the commands to run against them are in `CLAUDE.local.md`. That file is local to the maintainer's machine and is not committed.
 
 ## Desktop app and browser version
 

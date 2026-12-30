@@ -24,6 +24,30 @@ The frame around every screen: the web app at `http://127.0.0.1:<web>/`, the ful
 - **Reload banner** (`reload-flag.ts`, `components/ReloadBanner.tsx`; both builds). Every request that sends the page token (`postAction`, `savedScreen`, `postRepo`, `readTools`, `readSettings`) calls `staleToken` on its reply: a `403` with the word `bad token` sets one page-wide flag, and so does a page with no token. Any other status or word leaves it. The first set shows one banner at the top of the main column (the runs screen, Settings, and the setup check): "OpenAFlow restarted in the background.", "Reload to continue.", and a small **Reload** (`location.reload()`). Nothing clears the flag; the reload starts a new page. The failed action's own line says only "Reload, then try again" (the human's choice on 2026-11-20, [draft](../design-drafts/reload-banner-choices.html) option b; they rejected "Not saved" for that line, and the full sentence on both the line and the banner, which said it twice). It shares the host banner's look (`components/AlertBanner.tsx`) and sits above it when both show, since it holds the only action (`TopBanners`). It is sticky at the top of the window (`position: sticky; top: 0`), so Reload stays in view as the page scrolls; sticky keeps its place in the column, so it covers nothing when it first shows. The host banner under it scrolls with the page. While it shows, `html` keeps `scroll-padding-top` room for it (124 px at every width, in `theme/index.css`: the title wraps in a narrow main column), so a field that takes focus by Tab or Shift+Tab scrolls clear of it.
 - **Hosted rows in the Waiting tab.** A hosted reply or a waiting card in the rest list gets **Open terminal** (`requestTab('terminal')`), or the desktop note in the browser, never Copy or Run it yourself (`hostedRow` in `next-step.ts`). A stopped hosted run's reply card says `Resume it in the Terminal tab, then type <word>.` when the session's `resume` is `ok`, else it says why Resume can't start it, and how to go on. A tab request on an engineer view goes to that run's page first (`tabRequest` in `tab-memory.ts`). The action log reads a resume as `Resumed session · <skill> · <marker>`.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### Menus
+
+- Menus are the stock `DropdownMenu`. The panel is the fill (`bg-popover`) with a 1 px `border-border` border and `shadow-lg`. The header menu is `w-64`. The repo menu keeps the stock width. The file viewer's menu uses the same panel.
+- The header's ⋯ menu, from top to bottom. The rules for when each part shows do not change.
+  1. The theme switch: System (`Monitor`), Dark (`Moon`), and Light (`Sun`), as three segments in one row.
+  2. `Ports` at the left, with its number in mono at the right. It is a label, and it takes no focus.
+  3. A separator.
+  4. Archive this run (`Archive`), on each saved run. It isn't red, because it removes nothing. Then Remove repo (`Trash2`), as `variant="destructive"`.
+- The repo menu has New session (`Plus`), a separator, then Remove repo (`Trash2`), as `variant="destructive"`.
+- An item that removes something uses `variant="destructive"` and comes last, after a separator.
+- **The theme switch:**
+  - Each segment is a `DropdownMenuRadioItem` in a `DropdownMenuRadioGroup`. It keeps the role `menuitemradio`, its name (`System`, `Dark`, or `Light`), and its checked state. The group's name stays `Theme`, with its label `sr-only`.
+  - The row sits on a page-colored track with a border. The segment that is on has the raised fill, with no check mark. The others use muted text.
+- **Keys:**
+  - Up and Down move through every item in order, the three segments too, and skip `Ports`. They wrap.
+  - Left and Right never close the menu and never pick.
+  - Enter, Space, or a click on a segment applies and saves the theme at once, and the menu stays open. A pick of the segment that is already on changes nothing.
+  - Escape closes the menu and returns focus to ⋯.
+  - Every other item closes the menu when you pick it.
+
 ## Why it's this way
 
 - **Stock shadcn, Nova style** ([decision](../decisions.md#2026-12-19--the-web-ui-moves-to-stock-shadcn-nova-style-human)): the human wants shadcn components and stock Tailwind classes before our own tokens. The layouts moved to Tailwind classes in plan [shadcn-layouts](../plans/shadcn-layouts.md).

@@ -32,6 +32,22 @@ stateDiagram-v2
 
 **Logic:** `packages/server/src/runs/` (`run-keeper.ts`, `run-archive.ts`), `sessions/session-check.ts`, `http/routes/archive-routes.ts`; `packages/model/src/archive.ts`, `run-work.ts`; `packages/web/src/screens/archive/`.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### Archive
+
+- **Archive link:** a plain link under the runs list, with the number of runs that finished since the user last saw them. With none, only the word shows. The link's name says the number. With no run store, there is no link.
+- **The list:** one list of all repos under `Today`, `Yesterday`, then the date, newest first. A row has a sign (a green check for a finished run, an empty circle for one that the user archived), the name, the repo and the kind of work, then the PR or `Archived by you`. A new run has a `new` tag until the user leaves the Archive. An empty Archive says so in one line.
+- **One run:** read-only. **Back to the Archive**, then the name, the repo and the kind of work, when it started and ended, `Archived by you`, the PR, **Restore** for a run that can come back, and what was left behind. Then the saved steps in the run flow canvas, and the last terminal screen as text. A finished run has the word `finished`. Only a stack opens something: its list. The page says so when no steps or no screen were saved, or when the run isn't in the Archive.
+- **Restore:** an outline button. After a press it is off, and the run's page opens when the run is back in the sidebar, unless the user went to another page. A refusal or a failure says why under the button.
+- In the main column, the list has the width of the Settings page, and one run has the width of the run page.
+- **A finished run** stays while its page is open, in every view: the wave board, an engineer, and the file viewer too. It moves when the user goes to another page, with no message. A finished run whose page isn't open moves at once.
+- **Archive by hand:** **Archive this run** in the ⋯ menu, or **Archive** on the stop bar. One press archives. The page then goes to the next run in the sidebar, or to the page of the repo when there is none, with the focus on its title. If the user opened another page meanwhile, that one stays.
+- **It asks first** only when a session of the run is at work. The dialog says why: Claude works, Claude asks something, the terminal may have text that isn't sent, or the app can't tell. It says that the session ends and that nothing is deleted. The buttons are Cancel, with the focus, and **End the session and archive**.
+- **The message after it** (`archive-message`): one line in the bottom right corner, with the run's name in quotes, a link to it in the Archive, and Close. It lies over the page, so nothing moves. It is a `role="status"` and never takes the focus. It leaves after 8 s, and stays while the pointer or the focus is on it. The next Archive replaces it. A failed Archive shows the alert box there, or under the stop bar when it was pressed there.
+
 ## Why it's this way
 
 - **SQLite behind an interface**, so another database can replace it. Turned down: `better-sqlite3` first (native code for each system), and a JSON file ([decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human)).

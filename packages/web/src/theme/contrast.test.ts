@@ -71,6 +71,16 @@ describe('theme', () => {
     }
   })
 
+  it('DESIGN.md has the values of the theme', () => {
+    const text = readFileSync(new URL('../../../../DESIGN.md', import.meta.url), 'utf8')
+    for (const [theme, tokens] of THEMES) {
+      const group = new RegExp(`^  ${theme}:\\r?\\n((?:    .+\\r?\\n)+)`, 'm').exec(text)?.[1] ?? ''
+      const said = Object.fromEntries([...group.matchAll(/^ {4}([a-z-]+): "(#[0-9a-f]{6})"/gm)].map((m) => [`--${m[1]}`, m[2]]))
+      expect(Object.keys(said).length, theme).toBeGreaterThan(10)
+      expect(said, theme).toEqual(Object.fromEntries(Object.keys(said).map((name) => [name, valueOf(tokens, name)])))
+    }
+  })
+
   it('has a reader for each name', () => {
     // A name that nothing reads goes. index.css reads most of them for Tailwind; terminal-theme.ts reads by name.
     const readers = ['./index.css', './terminal-theme.ts'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join()
