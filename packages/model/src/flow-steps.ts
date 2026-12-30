@@ -11,7 +11,7 @@ import type { PlanModel } from './run-model.ts'
 import { runTurn, type StopWhy } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
 import { askWords } from './session-turn.ts'
-import type { StepState, WaitingSession } from './steps.ts'
+import type { FlowCard, WaitingSession } from './steps.ts'
 
 export type FlowReading = Pick<Step, 'state' | 'detail' | 'waitsOnPr'>
 export type FlowCtx = { repo: BoardRepo; plan: PlanModel; now: number; state: PlanState; pipeline: Pipeline }
@@ -63,7 +63,8 @@ export function readStaging(ctx: FlowCtx): FlowReading | undefined {
   return { state: 'wait', detail: 'not open yet' }
 }
 
-const start = (state: StepState, detail: string): Step => ({ key: 'start', label: 'Start', state, detail })
+export type StartReading = Pick<FlowCard, 'state' | 'detail'>
+const start = (state: StartReading['state'], detail: string): StartReading => ({ state, detail })
 
 /** Why a session that stopped waits for you. */
 const STOPPED: Record<StopWhy, string> = {
@@ -95,8 +96,11 @@ export function waitingSession(repo: BoardRepo, run: string, now: number): Waiti
   return turn && stopped(turn.session, turn.why)
 }
 
-/** The Start step of a run with no plan yet: it follows the state that its session gives it (`planlessState`). `waits`: that session, while it waits for you. */
-export function planlessStart(repo: BoardRepo, run: RunSummary, state: PlanState, now: number): { step: Step; waits?: WaitingSession } {
+/**
+ * The Start step of a run with no plan yet: it follows the state that its session gives it (`planlessState`). It is done only
+ * once the session ended: while it is open, you can go on. `waits`: that session, while it waits for you.
+ */
+export function planlessStart(repo: BoardRepo, run: RunSummary, state: PlanState, now: number): { step: StartReading; waits?: WaitingSession } {
   const saved = savedRun(repo, run)
   const session = saved && planlessState(repo, saved, now).session
   const turn = session && endedTurn(repo, session, now)
@@ -108,7 +112,7 @@ export function planlessStart(repo: BoardRepo, run: RunSummary, state: PlanState
       : state !== 'idle'
         ? start('wait', '')
         : isOpen
-          ? start('done', turn?.atStart ? 'ready for your message' : 'Claude answered')
+          ? start('idle', turn?.atStart ? 'ready for your message' : 'Claude answered')
           : isPrompted
             ? start('done', 'the session ended')
             : start('unknown', session ? 'ended with no message' : 'not recorded')

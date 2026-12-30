@@ -19,6 +19,7 @@ export const WORDS: Record<CardState, string> = {
   live: 'running',
   wait: 'waiting',
   held: 'on hold',
+  idle: 'idle',
   you: 'needs you',
   blocked: 'blocked',
   unknown: 'unknown',

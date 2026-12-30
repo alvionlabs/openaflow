@@ -135,7 +135,7 @@ The design is [agent-cards-choices.html](.openaflow/workflows/claude-pod/state/d
 - **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
 - **The review of a plan** says `the whole plan`, then `waits for the fixes`, `checks the fixes`, and `passed`. When it still finds a problem and pod hands over, it is orange: `1 problem left`. Merge then waits. The reviewer of a one-off run follows the same rules, but it shows its time in the first review.
 - **Back arrow:** under the cards, from the review to the engineers, with its words below. There is one arrow, however often work goes back. At rest it is faint: `fixes, if needed`, or `2 fixes made`. While work goes back it is blue (`--running`): `2 fixes needed`. It counts from the second time on: `1 fix needed · 2nd time`. When the review found nothing, the arrow is gone. The flow never says "round".
-- **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the side panel, and the open tab stay.
+- **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the side panel, and the open tab stay. In an open talk the card is at rest when Claude's turn ends, and before the first message. It is done only when the session has ended.
 - Cards, slots, stacks, and arrows are general: only pod's translator (`run-cards.ts`) knows pod's words. `general-steps.test.ts` checks this.
 
 ### Card signs
@@ -149,7 +149,8 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 | On hold (`held`) | Blue half circle (`Contrast`) | Its work is done for now, and it waits for something. The card says for what, and keeps the plain border |
 | Needs you | Alert | It needs you |
 | Blocked | Circle with a slash (`Ban`) | It is blocked |
-| Done | Check | It happened |
+| At rest (`idle`) | Solid gray dot, the one of "idle" in the corner of the flow | It is open, and nothing works on it now, such as a talk after Claude's answer. The card keeps the plain border |
+| Done | Check | It happened, and it is over |
 | Skipped | Circle with a line across (`CircleMinus`) | It will not run. The card says `Skipped · <reason>`, or only `Skipped` when the reason isn't known |
 | Unknown | Question mark | It began or should have ended, and the result can't be read |
 

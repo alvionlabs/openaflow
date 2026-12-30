@@ -24,8 +24,11 @@ export const FINISHES = 'Claude finishes up'
 const HELD = "can't go on"
 const NEEDS_YOU = 'waits for you'
 
-/** `held`: its work is done for now, and it waits for something. */
-export type CardState = StepState | 'held'
+/**
+ * `held`: its work is done for now, and it waits for something. `idle`: it is open and nothing works on it now, so it isn't
+ * done. Never in a saved flow: a run that ended has nothing open.
+ */
+export type CardState = StepState | 'held' | 'idle'
 export type Who = { icon: 'claude' | 'person'; name: string }
 export type CardLog = {
   /** The id of the agent whose log opens. */

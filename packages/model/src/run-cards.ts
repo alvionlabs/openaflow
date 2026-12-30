@@ -6,7 +6,7 @@
 
 import type { AgentRun, AgentState, BoardRepo } from './board.ts'
 import { buildFixPipeline, fixAgents, fixPr, turnsOf, type FixAgent } from './fix-runs.ts'
-import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx } from './flow-steps.ts'
+import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx, type StartReading } from './flow-steps.ts'
 import { runSessions, savedRun, shownSession } from './hosted.ts'
 import {
   buildPipeline,
@@ -397,7 +397,7 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
 
 // ---- A run with no plan yet ----
 
-const startSlot = ({ state, detail }: Pick<Step, 'state' | 'detail'>): FlowSlot => ({ key: 'start', cards: [{ key: 'start', label: 'Start', who: CLAUDE, state, detail }] })
+const startSlot = ({ state, detail }: StartReading): FlowSlot => ({ key: 'start', cards: [{ key: 'start', label: 'Start', who: CLAUDE, state, detail }] })
 
 /** Start, until a researcher of the run's sessions began. Work that leads to a plan then shows the plan's whole path. */
 function planlessFlow(repo: BoardRepo, run: RunSummary, now: number, state: PlanState): CardFlow {

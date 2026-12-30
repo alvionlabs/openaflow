@@ -19,6 +19,8 @@ describe('the strip and the summary', () => {
       [flowOf(['done', 'unknown'], ['live']), ['rest', 'current'], '1.0'],
       // A slot with no cards isn't on the page.
       [flowOf(['done'], [], ['live']), ['done', 'current'], '2.0'],
+      // At rest, but open: the run is still there.
+      [flowOf(['done'], ['idle']), ['done', 'current'], '1.0'],
       [flowOf(['live']), [], '0.0'],
       [flowOf(), [], undefined],
     ]

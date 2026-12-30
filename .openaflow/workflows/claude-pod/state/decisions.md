@@ -1308,3 +1308,11 @@ Options not chosen: a shorter wait for a quiet agent (an agent in a long test wo
 Context: the Next step card of a running talk said "It started with no prompt.", also when the user typed a text on the New session page.
 Decision: only a session that a skill started says "It started with `/pod:…`.". A talk has the title alone.
 Option not chosen: to say "It started with your text" (the Board holds no text of a session, and the sentence helps with nothing).
+
+## 2026-12-30 — The Start card of an open talk is at rest, not done (human, with an agent default)
+Context: the human tested PR #343. The Start card had the green check as soon as Claude answered, and also in a new session with nothing typed. It looked finished while the talk was open.
+Decision:
+- **A quiet gray dot (human)** while the session is open and Claude rests, as for "idle" in the corner of the flow. The words stay. The green check comes only when the session has ended.
+- **A state of its own, `idle` (agent default).** A saved flow never has it, because the end of a run ends its sessions.
+Options not chosen: the half circle of `held` (it is blue and says that the card waits for something, and nothing is due here); the empty circle (it means that nothing began).
+Consequences: a screen reader says "idle" for the card, the same word as in the corner.

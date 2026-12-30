@@ -26,7 +26,7 @@ type Props = {
   onPress: (press: Press) => void
 }
 
-const SIGNS: Record<Exclude<CardState, 'live'>, LucideIcon> = { done: Check, you: CircleAlert, blocked: Ban, wait: Circle, held: Contrast, unknown: CircleQuestionMark, skipped: CircleMinus }
+const SIGNS: Record<Exclude<CardState, 'live' | 'idle'>, LucideIcon> = { done: Check, you: CircleAlert, blocked: Ban, wait: Circle, held: Contrast, unknown: CircleQuestionMark, skipped: CircleMinus }
 
 // The sign takes its state's color, on a line as high as the card's label.
 const signVariants = cva('flex h-5 items-center', {
@@ -39,15 +39,19 @@ const signVariants = cva('flex h-5 items-center', {
       blocked: 'text-blocked',
       wait: 'text-faint',
       held: 'text-running [&_path]:fill-current',
+      idle: 'text-idle',
       unknown: 'text-faint',
       skipped: 'text-faint',
     } satisfies Record<CardState, string>,
   },
 })
 
+/** The dot of a card at rest, as large as the dot in the corner of the flow. */
+const RestDot = () => <span className="m-1 size-2 rounded-full bg-current" />
+
 /** The sign of a card's state. One that works has the turning ring of the sidebar. */
 export function Sign({ state }: { state: CardState }) {
-  const Icon = state === 'live' ? undefined : SIGNS[state]
+  const Icon = state === 'live' ? undefined : state === 'idle' ? RestDot : SIGNS[state]
   return (
     <span className={signVariants({ state })} aria-hidden="true">
       {Icon ? <Icon className="size-4" /> : <StatusSign sign="running" className="size-4" />}

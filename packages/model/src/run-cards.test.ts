@@ -359,7 +359,11 @@ describe('the Start card', () => {
   })
 
   it('stays for a talk, and follows its session', () => {
-    expect(only(planless(STOPPED, [], { kind: 'talk' }), 'start').state).toBe('done')
+    // Claude rests in an open talk, also one with nothing typed yet and after an Esc: not over, so not done.
+    for (const rests of [STOPPED, { turn: { state: 'ended' as const, why: 'done' as const, at, atStart: 'startup' as const }, prompted: false }, { turn: { state: 'ended' as const, why: 'interrupted' as const, at } }]) {
+      expect(only(planless(rests, [], { kind: 'talk' }), 'start').state, JSON.stringify(rests)).toBe('idle')
+      expect(only(planless({ ...rests, state: 'stopped', prompted: true }, [], { kind: 'talk' }), 'start').state, JSON.stringify(rests)).toBe('done')
+    }
     expect(only(planless(asks()), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
     expect(only(planless(STOPPED), 'start')).toMatchObject({ state: 'you', terminal: 'm' })
     expect(only(planless({ state: 'ended' }), 'start').state).toBe('done')
