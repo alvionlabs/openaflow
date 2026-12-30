@@ -61,7 +61,7 @@ export function createWorkflowResolver(o: { root: string | undefined }): Workflo
 function readBundle(root: string | undefined, source: WorkflowSource): WorkflowBundle | undefined {
   // A relative root would depend on the working folder, and the folder goes to `--plugin-dir`.
   if (root === undefined || root === '' || !path.isAbsolute(root)) return undefined
-    let dir: string
+  let dir: string
   let json: unknown
   try {
     // claude's allow rule for the folder holds only for a path with no link in it (workflow-flags.ts).
