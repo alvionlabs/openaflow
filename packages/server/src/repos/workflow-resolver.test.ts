@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -36,6 +36,10 @@ describe('workflow resolver', () => {
       dir,
       template: join(dir, ...TEMPLATE),
     })
+
+    // Through a link: the real folder, since claude's allow rule holds only for a path that names the file itself.
+    await symlink(root, join(base, 'link'), 'junction')
+    expect(createWorkflowResolver({ root: join(base, 'link') }).bundled()).toMatchObject({ dir, template: join(dir, ...TEMPLATE) })
 
     // An unset or empty root, or a relative one: no bundle.
     expect(createWorkflowResolver({ root: undefined }).bundled()).toBeUndefined()

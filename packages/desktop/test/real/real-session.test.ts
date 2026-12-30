@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { START_TEXT_MAX, type HostedSession, type SavedRun } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
-import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
+import { editDenyRule, readAllowRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { DESKTOP, endLifeProcesses, getBoard, harnessDir, hostedOf, killOurs, LAUNCH_MS, launchHarness, launchLife, lifeChildrenUp, lifeDetails, lifeRepo, lifeSession, lifeStarts, lifeUntil, makeLifeWorld, packagedApp, pageRequest, portOpen, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
 import { stillRuns, type KnownProcess } from '../known-process.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
@@ -277,7 +277,7 @@ async function twoPluginDirsCheck(h: Harness, w: World): Promise<void> {
   const marker = answer.body.marker as string
   const sessionId = (await hosted(h, w, marker))!.sessionId
   await until('the fake to start', () => starts(w).length > 0, 15_000, h, w)
-  expect(starts(w)[0]!.args).toEqual(['--session-id', sessionId, '--plugin-dir', await pluginDir(h), '--add-dir', await workflowDir(h), '--disallowedTools', editDenyRule(await workflowDir(h), process.platform), '--plugin-dir', await workflowDir(h), PROMPT])
+  expect(starts(w)[0]!.args).toEqual(['--session-id', sessionId, '--plugin-dir', await pluginDir(h), '--allowedTools', readAllowRule(await workflowDir(h), process.platform), '--disallowedTools', editDenyRule(await workflowDir(h), process.platform), '--plugin-dir', await workflowDir(h), PROMPT])
   // The Board names the bundle's version, read from its plugin.json.
   const version = (JSON.parse(readFileSync(join(await workflowDir(h), '.claude-plugin', 'plugin.json'), 'utf8')) as { version: string }).version
   expect((await board(h)).workflow).toEqual({ source: 'claude-pod', version })

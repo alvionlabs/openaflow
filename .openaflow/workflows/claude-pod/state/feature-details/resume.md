@@ -61,6 +61,7 @@ sequenceDiagram
 
 ## History
 
+- 2026-12-30 · task session-starts-at-once · changed: Resume starts with a read rule for the workflow folder in place of `--add-dir`, so it no longer asks to trust that folder.
 - 2026-10-22 · resume-runs S1: the resume and auto-continue routes, the toggle store, the idle check, and the automatic check.
 - 2026-10-22 · board-actions plan fix: the auto-continue toggle and `final-merged` now work on an archived plan after its final merge (the route answered `404 not a run`).
 - 2026-10-23 · fix-answered-continue: `answered` is a sendable signal, so the Continue button and auto-continue resume a run once you answered what it stopped on.

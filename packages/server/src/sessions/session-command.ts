@@ -4,7 +4,7 @@ import path from 'node:path'
 import { isSkillId, skillCommand, START_TEXT_MAX, startTextLength, type SkillId } from '@openaflow/model'
 import { isAbsoluteFor, isFile } from '../tools/bin-path.ts'
 import { childEnv, cmdPath, shimTarget } from './claude-runner.ts'
-import { editDenyRule, workflowFlags } from '../repos/workflow-flags.ts'
+import { editDenyRule, readAllowRule, workflowFlags } from '../repos/workflow-flags.ts'
 
 /** What a Windows `.cmd` shim runs: a file plus the args before claude's own; or why it can't be read that way. */
 export type ShimRead = { file: string; pre: string[] } | 'no node' | 'unreadable'
@@ -20,8 +20,8 @@ export type SessionCommandInput = {
   /** The hooks plugin folder, loaded with `--plugin-dir`. */
   pluginDir: string
   /**
-   * The bundled workflow plugin folder, loaded with a second `--plugin-dir` after the hooks plugin, and also passed as
-   * `--add-dir` with an Edit deny rule over it (workflow-flags.ts), so claude reads the workflow's own files with no
+   * The bundled workflow plugin folder, loaded with a second `--plugin-dir` after the hooks plugin, with a Read
+   * allow rule and an Edit deny rule over it (workflow-flags.ts), so claude reads the workflow's own files with no
    * prompt and edits none of them. Only a repo with `.openaflow/` gets one; left
    * out, the session starts with the hooks plugin only (sprint default-workflow §6).
    */
@@ -59,8 +59,9 @@ export function denySettingsFile(configDir: string, workflowDir: string): string
   return path.win32.join(configDir, 'workflow-deny', `${name}.json`)
 }
 
-/** The settings file's text: the workflow folder's Edit deny rule (workflow-flags.ts), and nothing else. */
-const denySettingsText = (workflowDir: string) => JSON.stringify({ permissions: { deny: [editDenyRule(workflowDir, 'win32')] } })
+/** The settings file's text: the workflow folder's Read allow rule and Edit deny rule (workflow-flags.ts), and nothing else. */
+const ruleSettingsText = (workflowDir: string) =>
+  JSON.stringify({ permissions: { allow: [readAllowRule(workflowDir, 'win32')], deny: [editDenyRule(workflowDir, 'win32')] } })
 
 /** Writes `text` to `file`, private to the user (0700 folder, 0600 file where the system has modes); false on a failure. */
 function writeSettingsFile(file: string, text: string): boolean {
@@ -85,8 +86,8 @@ const CMD_UNSAFE = /["%!^&|<>\r\n,;=]/
 
 /**
  * The program, args, folder, and env that start a hosted `claude` session, or the word for why not.
- * Args: `--session-id <id> --plugin-dir <hooks>`, then `--add-dir <workflow> --disallowedTools <rule> --plugin-dir <workflow>` when given, then at most one prompt, last. Never `-p`, `--bare`,
- * a permission flag, or a model flag: the session is the user's own interactive `claude`.
+ * Args: `--session-id <id> --plugin-dir <hooks>`, then `--allowedTools <rule> --disallowedTools <rule> --plugin-dir <workflow>` when given, then at most one prompt, last. Never `-p`, `--bare`,
+ * a permission mode, or a model flag: the session is the user's own interactive `claude`.
  */
 export function sessionCommand(o: SessionCommandInput): SessionCommand | SessionCommandError {
   if (!isSkillId(o.skill)) return 'bad skill'
@@ -114,11 +115,11 @@ export function resumeCommand(o: ResumeCommandInput): SessionCommand | ResumeCom
 }
 
 /**
- * `--plugin-dir <hooks>`, then the workflow's `--add-dir`, Edit deny rule, and `--plugin-dir` when there is one
- * (workflow-flags.ts: each variadic flag is followed by a flag, so a prompt is never read as a folder or a rule).
- * `deny: false` on the cmd.exe path, which carries the rule in a settings file instead (see `build`).
+ * `--plugin-dir <hooks>`, then the workflow's Read allow rule, Edit deny rule, and `--plugin-dir` when there is one
+ * (workflow-flags.ts: each variadic flag is followed by a flag, so a prompt is never read as a rule).
+ * `rules: false` on the cmd.exe path, which carries the rules in a settings file instead (see `build`).
  */
-const pluginFlags = (o: CommandBase, deny: boolean) => ['--plugin-dir', o.pluginDir, ...(o.workflowDir === undefined ? [] : workflowFlags(o.workflowDir, { platform: o.platform, deny }))]
+const pluginFlags = (o: CommandBase, rules: boolean) => ['--plugin-dir', o.pluginDir, ...(o.workflowDir === undefined ? [] : workflowFlags(o.workflowDir, { platform: o.platform, rules }))]
 
 /**
  * The command for `flags` and an optional prompt, last. A Windows shim only cmd.exe can read gets no prompt:
@@ -139,19 +140,19 @@ function build(o: CommandBase, flags: string[], prompt: string | undefined): Ses
 
   // A shim only cmd.exe can read. node-pty quotes an arg with a space and escapes any quote in it, so no free
   // text can pass through cmd.exe intact: the session starts with no prompt, and the user types it.
-  // The workflow's Edit deny rule can't go on this line: node-pty quotes only an arg with a space, and a shim that runs
-  // `%*` inside a ( ) block (pnpm's does) would end the block at the rule's `)`. So it goes in a settings file, a plain
+  // The workflow's two rules can't go on this line: node-pty quotes only an arg with a space, and a shim that runs
+  // `%*` inside a ( ) block (pnpm's does) would end the block at a rule's `)`. So they go in a settings file, a plain
   // path, passed with `--settings`. From https://code.claude.com/docs/en/cli-reference: `--settings` takes a "Path to a
   // settings JSON file or an inline JSON string. Values you set here override the same keys in your `settings.json`
   // files for this session, but most lists merge with theirs." From https://code.claude.com/docs/en/settings, on lists:
   // "Claude Code combines the lists instead of picking one, so each file can add entries without removing another
-  // file's." So the user's own deny rules stay.
+  // file's." So the user's own rules stay.
   const settings = o.workflowDir === undefined ? undefined : denySettingsFile(o.configDir, o.workflowDir)
   if ([o.claude, o.pluginDir, o.workflowDir ?? '', settings ?? ''].some((p) => CMD_UNSAFE.test(p))) return 'unsafe claude path'
   const cmd = windows.cmdPath(o.env)
   if (cmd === undefined) return 'cmd.exe not found'
   // No file, no start: the session would run with no deny rule.
-  if (settings !== undefined && !windows.writeFile(settings, denySettingsText(o.workflowDir!))) return 'settings not written'
+  if (settings !== undefined && !windows.writeFile(settings, ruleSettingsText(o.workflowDir!))) return 'settings not written'
   // `call` first: cmd.exe strips the quotes of the line after /c only when it starts with a quote.
   const args = ['/d', '/c', 'call', o.claude, ...flags, ...pluginFlags(o, false), ...(settings === undefined ? [] : ['--settings', settings])]
   return prompt === undefined ? { ...base, program: cmd, args } : { ...base, program: cmd, args, typeYourself: prompt }

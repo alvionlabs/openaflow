@@ -1335,3 +1335,13 @@ Decision:
 - **The folded flow of a narrow page doesn't have it (agent default):** the Next step card right below says it.
 Option not chosen: the turning ring and the word "running" for a command alone. The server of a test page would keep the run on "running" for as long as it is open, which is the bug that PR #343 fixed.
 Consequences: a card with the line is two lines of text higher. An archived run never has it: the end of a session ends its commands.
+
+## 2026-12-30 — A session starts at once, and a silent one is orange (human, with agent defaults)
+Context: issue [#342](https://github.com/alvionlabs/openaflow/issues/342). Each session of a set-up repo asked to trust the app's own workflow folder, and the answer held for that session only. The cause was `--add-dir`.
+Decision:
+- **A permission to only read replaces `--add-dir` (human):** `--allowedTools "Read(//<workflow>/**)"`. The rule that denies edits stays. New session, Resume, and the preview in Settings use the same flags.
+- **It adds one permission and takes none away.** The [docs](https://code.claude.com/docs/en/permissions) say that Claude Code "combines the permission rules from every settings level and from command line arguments", and that deny and ask rules come before allow rules. A test with claude 2.1.358 agreed.
+- **Through cmd.exe the read rule goes in the settings file (agent default),** beside the edit rule. A command line of cmd.exe can't carry it.
+- **The app resolves links in the folder's path (agent default).** An allow rule doesn't hold through a link, and `--add-dir` did.
+Options not chosen: to copy the workflow to a permanent folder (Claude asks there too, and the copy needs updates); to write the trust into Claude Code's own settings (the app must not answer a safety question for the user); a wider permission for `cp` and `node` (they asked before too, and only the human widens it).
+Consequences: a user or an organization that turns on `blockReadsOutsideWorkingDirectories` or `allowManagedPermissionRulesOnly` gets refusals or prompts for the workflow's files, which `--add-dir` didn't give.

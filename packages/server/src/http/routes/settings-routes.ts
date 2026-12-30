@@ -40,8 +40,8 @@ const wordsOf = (text: string) => {
 
 /**
  * The view of `settings`: the wrapper section on Linux and macOS only, with the preview of a new session's command.
- * With a workflow folder, the preview is a set-up repo's command: both `--plugin-dir` flags, and the workflow's `--add-dir`
- * and Edit deny rule.
+ * With a workflow folder, the preview is a set-up repo's command: both `--plugin-dir` flags, and the workflow's read
+ * and edit rules.
  */
 export function settingsView(
   settings: Settings,

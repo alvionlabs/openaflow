@@ -420,45 +420,47 @@ describe('the workflow plugin', () => {
   const HOOKS = '/opt/openaflow/resources/hooks-plugin'
   const WORKFLOW = '/opt/openaflow/resources/workflows/claude-pod'
   const WIN_WORKFLOW = 'C:\\Program Files\\OpenAFlow\\resources\\workflows\\claude-pod'
+  const ALLOW = 'Read(//opt/openaflow/resources/workflows/claude-pod/**)'
+  const WIN_ALLOW = 'Read(//c/Program Files/OpenAFlow/resources/workflows/claude-pod/**)'
   const DENY = 'Edit(//opt/openaflow/resources/workflows/claude-pod/**)'
   const WIN_DENY = 'Edit(//c/Program Files/OpenAFlow/resources/workflows/claude-pod/**)'
   const WIN_DENY_FILE = denySettingsFile('C:\\Users\\me\\AppData\\Roaming\\openaflow-server', WIN_WORKFLOW)
-  const WIN_DENY_JSON = JSON.stringify({ permissions: { deny: [WIN_DENY] } })
+  const WIN_DENY_JSON = JSON.stringify({ permissions: { allow: [WIN_ALLOW], deny: [WIN_DENY] } })
   const resume = (over: Partial<SessionCommandInput> = {}) => {
     const { skill: _skill, text: _text, ...rest } = linux(over)
     return resumeCommand(rest)
   }
 
-  test('two plugin dirs and the workflow add-dir', () => {
+  test('two plugin dirs and the workflow rules', () => {
     const r = ok(sessionCommand(linux({ workflowDir: WORKFLOW })))
-    expect(r.args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW, '/pod:plan add tags'])
+    expect(r.args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--allowedTools', ALLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW, '/pod:plan add tags'])
     // No prompt: the workflow folder is last.
-    expect(ok(sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: '' }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW])
-    // Plain text: a flag still sits between each value list and the prompt, or `--add-dir` and `--disallowedTools` would take it.
-    expect(ok(sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: 'hello there' }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW, 'hello there'])
+    expect(ok(sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: '' }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--allowedTools', ALLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW])
+    // Plain text: a flag still sits between each value list and the prompt, or `--allowedTools` and `--disallowedTools` would take it.
+    expect(ok(sessionCommand(linux({ workflowDir: WORKFLOW, skill: 'plain', text: 'hello there' }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '--allowedTools', ALLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW, 'hello there'])
     // Through an npm shim: node plus its script first.
     const shim = ok(sessionCommand(win({ workflowDir: WIN_WORKFLOW })))
-    expect(shim.args).toEqual([CLI, '--session-id', SESSION, '--plugin-dir', WIN_PLUGIN, '--add-dir', WIN_WORKFLOW, '--disallowedTools', WIN_DENY, '--plugin-dir', WIN_WORKFLOW, '/pod:plan add tags'])
+    expect(shim.args).toEqual([CLI, '--session-id', SESSION, '--plugin-dir', WIN_PLUGIN, '--allowedTools', WIN_ALLOW, '--disallowedTools', WIN_DENY, '--plugin-dir', WIN_WORKFLOW, '/pod:plan add tags'])
     // Through cmd.exe: a folder with a space stays one arg, quoted by node-pty, and the prompt waits for the user. The
-    // deny rule goes in a settings file, a plain path: node-pty quotes only an arg with a space, and a shim that expands
+    // read and edit rules go in a settings file, a plain path: node-pty quotes only an arg with a space, and a shim that expands
     // %* inside a ( ) block would end early at the rule's unquoted `)`.
     const fw = fakeWindows({ read: 'unreadable' })
     const cmd = ok(sessionCommand(win({ workflowDir: WIN_WORKFLOW }, fw)))
-    expect(cmd.args.slice(4)).toEqual(['--session-id', SESSION, '--plugin-dir', WIN_PLUGIN, '--add-dir', WIN_WORKFLOW, '--plugin-dir', WIN_WORKFLOW, '--settings', WIN_DENY_FILE])
+    expect(cmd.args.slice(4)).toEqual(['--session-id', SESSION, '--plugin-dir', WIN_PLUGIN, '--plugin-dir', WIN_WORKFLOW, '--settings', WIN_DENY_FILE])
     expect(fw.writes).toEqual([[WIN_DENY_FILE, WIN_DENY_JSON]])
     expect(cmd.typeYourself).toBe('/pod:plan add tags')
     // Left out, or undefined: the hooks plugin only, as before.
     expect(ok(sessionCommand(linux({ workflowDir: undefined }))).args).toEqual(['--session-id', SESSION, '--plugin-dir', HOOKS, '/pod:plan add tags'])
   })
 
-  test('resume two plugin dirs and the workflow add-dir', () => {
+  test('resume two plugin dirs and the workflow rules', () => {
     const r = ok(resume({ workflowDir: WORKFLOW }))
-    expect(r.args).toEqual(['--resume', SESSION, '--plugin-dir', HOOKS, '--add-dir', WORKFLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW])
+    expect(r.args).toEqual(['--resume', SESSION, '--plugin-dir', HOOKS, '--allowedTools', ALLOW, '--disallowedTools', DENY, '--plugin-dir', WORKFLOW])
     expect(r.typeYourself).toBeUndefined()
-    // Through cmd.exe: both folders and the add-dir, still no prompt.
+    // Through cmd.exe: both folders and the settings file with the rules, still no prompt.
     const fw = fakeWindows({ read: 'unreadable' })
     const { skill: _skill, text: _text, ...rest } = win({ claude: 'C:\\pnpm\\claude.bat', workflowDir: WIN_WORKFLOW }, fw)
-    expect(ok(resumeCommand(rest)).args).toEqual(['/d', '/c', 'call', 'C:\\pnpm\\claude.bat', '--resume', SESSION, '--plugin-dir', WIN_PLUGIN, '--add-dir', WIN_WORKFLOW, '--plugin-dir', WIN_WORKFLOW, '--settings', WIN_DENY_FILE])
+    expect(ok(resumeCommand(rest)).args).toEqual(['/d', '/c', 'call', 'C:\\pnpm\\claude.bat', '--resume', SESSION, '--plugin-dir', WIN_PLUGIN, '--plugin-dir', WIN_WORKFLOW, '--settings', WIN_DENY_FILE])
     expect(fw.writes).toEqual([[WIN_DENY_FILE, WIN_DENY_JSON]])
     expect(ok(resume({ workflowDir: undefined })).args).toEqual(['--resume', SESSION, '--plugin-dir', HOOKS])
   })

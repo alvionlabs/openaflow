@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { editDenyRule, workflowFlags } from './workflow-flags.ts'
+import { editDenyRule, readAllowRule, workflowFlags } from './workflow-flags.ts'
 
 const LINUX_WF = '/opt/openaflow/resources/workflows/claude-pod'
 const WIN_WF = 'C:\\Users\\Me\\AppData\\Local\\Programs\\OpenAFlow\\resources\\workflows\\claude-pod'
@@ -26,16 +26,16 @@ describe('editDenyRule', () => {
   })
 
   test('parentheses in a folder name stay as they are', () => {
-    // Not glob characters; whether claude's rule parser reads an inner `)` right is not proved (no real run).
+    // Not glob characters. A real claude 2.1.358 reads this one right on Linux. A flag's rule breaks at a space after an inner `)`.
     expect(editDenyRule('C:\\Program Files (x86)\\OpenAFlow\\wf', 'win32')).toBe('Edit(//c/Program Files (x86)/OpenAFlow/wf/**)')
   })
 })
 
 describe('workflowFlags', () => {
-  test('add-dir, the deny rule, then the plugin dir: each variadic flag is followed by a flag', () => {
+  test('the read rule, the edit rule, then the plugin dir: each variadic flag is followed by a flag, and no folder is added', () => {
     expect(workflowFlags(LINUX_WF, { platform: 'linux' })).toEqual([
-      '--add-dir',
-      LINUX_WF,
+      '--allowedTools',
+      'Read(//opt/openaflow/resources/workflows/claude-pod/**)',
       '--disallowedTools',
       'Edit(//opt/openaflow/resources/workflows/claude-pod/**)',
       '--plugin-dir',
@@ -43,7 +43,12 @@ describe('workflowFlags', () => {
     ])
   })
 
-  test('deny: false leaves the rule out', () => {
-    expect(workflowFlags(WIN_WF, { platform: 'win32', deny: false })).toEqual(['--add-dir', WIN_WF, '--plugin-dir', WIN_WF])
+  test('rules: false leaves both rules out', () => {
+    expect(workflowFlags(WIN_WF, { platform: 'win32', rules: false })).toEqual(['--plugin-dir', WIN_WF])
+  })
+
+  test('the read rule takes the path as the edit rule does, on each system', () => {
+    for (const [dir, platform] of [[LINUX_WF, 'linux'], [WIN_WF, 'win32'], ['D:/Program Files (x86)/a[b]\\wf\\', 'win32'], ['\\\\server\\share\\wf', 'win32'], ['/opt/a [1]*?/wf/', 'linux']] as const)
+      expect(readAllowRule(dir, platform)).toBe(editDenyRule(dir, platform).replace(/^Edit/, 'Read'))
   })
 })

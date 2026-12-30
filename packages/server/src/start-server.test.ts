@@ -13,7 +13,7 @@ import { readSessionToken } from './http/session-token.ts'
 import { openRunStore } from './runs/run-store.ts'
 import { startServer, type Production, type Started } from './start-server.ts'
 import { projectDirName } from './sessions/session-paths.ts'
-import { editDenyRule } from './repos/workflow-flags.ts'
+import { editDenyRule, readAllowRule } from './repos/workflow-flags.ts'
 
 // Pass-through spies: the real watcher and check run, and the tests see whether they started.
 const spies = vi.hoisted(() => ({
@@ -867,13 +867,13 @@ describe('hosted sessions', () => {
     expect(board.repos[0]!.hosted).toEqual([expect.objectContaining({ marker: M, blocked: 'sideload' })])
     // The settings preview: both folders.
     const settings = JSON.parse((await send(started.port, '/api/settings', { headers: { 'X-OpenAFlow-Token': token } })).text) as { wrapper?: { preview: string } }
-    if (process.platform !== 'win32') expect(settings.wrapper!.preview).toContain(`--plugin-dir ${hooksPlugin} --add-dir ${join(workflows, 'claude-pod')} --disallowedTools "${editDenyRule(join(workflows, 'claude-pod'), process.platform)}" --plugin-dir ${join(workflows, 'claude-pod')} `)
+    if (process.platform !== 'win32') expect(settings.wrapper!.preview).toContain(`--plugin-dir ${hooksPlugin} --allowedTools "${readAllowRule(join(workflows, 'claude-pod'), process.platform)}" --disallowedTools "${editDenyRule(join(workflows, 'claude-pod'), process.platform)}" --plugin-dir ${join(workflows, 'claude-pod')} `)
     // New session: the start main gets loads both plugins.
     const res = send(started.port, '/api/actions/new-session', { method: 'POST', headers, body: JSON.stringify({ repoId: board.repos[0]!.id, skill: 'plan', text: '' }) })
     await until(() => main.sent.some((m) => m.op === 'start'))
     const startMsg = main.sent.find((m) => m.op === 'start')!
     const args = (startMsg.spec as { args: string[] }).args
-    expect(args.slice(-9)).toEqual(['--plugin-dir', hooksPlugin, '--add-dir', join(workflows, 'claude-pod'), '--disallowedTools', editDenyRule(join(workflows, 'claude-pod'), process.platform), '--plugin-dir', join(workflows, 'claude-pod'), '/pod:plan'])
+    expect(args.slice(-9)).toEqual(['--plugin-dir', hooksPlugin, '--allowedTools', readAllowRule(join(workflows, 'claude-pod'), process.platform), '--disallowedTools', editDenyRule(join(workflows, 'claude-pod'), process.platform), '--plugin-dir', join(workflows, 'claude-pod'), '/pod:plan'])
     const id = (startMsg.spec as { id: string }).id
     main.answer({ op: 'started', req: startMsg.req, id, pid: 4321 })
     const answer = await res

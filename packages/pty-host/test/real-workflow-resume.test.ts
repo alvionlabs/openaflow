@@ -4,12 +4,12 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { editDenyRule, readHookState, resolveBin, resumeCommand, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
+import { editDenyRule, readAllowRule, readHookState, resolveBin, resumeCommand, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
 import { drivePty, gateFor, hookLines, projectRecords, recText, removeTranscripts, type PtyRun, type Rec } from './real-claude-helpers.ts'
 
 // Resume with real `claude` in a set-up repo with the bundled workflow (`packages/workflow/dist/claude-pod`, made by
 // `pnpm build`): one hosted start, then the hosted Resume's
-// `--resume <id> --plugin-dir <hooks> --add-dir <wf> --disallowedTools <rule> --plugin-dir <wf>` (`resumeCommand`) in a
+// `--resume <id> --plugin-dir <hooks> --allowedTools <rule> --disallowedTools <rule> --plugin-dir <wf>` (`resumeCommand`) in a
 // pty, as the pty host runs it. It must resume the same session with no argument error. Never in `pnpm verify` or CI:
 // it runs only with OPENAFLOW_REAL_CLAUDE=1 and OPENAFLOW_REAL_CLAUDE_CONFIG_DIR (see real-claude-start.test.ts). The
 // model is haiku, set in the temp repo's settings; the repo path holds a space.
@@ -30,7 +30,7 @@ const FIRST = `Reply with the token ${TOKEN} only. Use no tools.`
 /** The question the hosted Resume asks: only the first turn's reply holds the answer. */
 const RECALL = 'What exact token did you reply with earlier in this conversation? Answer with that token only.'
 /** The hosted Resume's flags with the workflow, in order: what `resumeCommand` must end with. */
-const resumeFlags = (sessionId: string) => ['--resume', sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW]
+const resumeFlags = (sessionId: string) => ['--resume', sessionId, '--plugin-dir', HOOKS_PLUGIN, '--allowedTools', readAllowRule(WORKFLOW, process.platform), '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW]
 /** The end of a Resume command's args, as long as `resumeFlags`. */
 const resumeTail = (args: readonly string[]) => args.slice(-10)
 

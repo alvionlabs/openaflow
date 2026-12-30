@@ -1,7 +1,7 @@
 // Finds the bundled workflow plugin and picks the one a repo's workflows ask for.
 // The rules are in .openaflow/workflows/claude-pod/state/feature-details/server.md (Workflow resolver).
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
 /** The sources the app ships. A `source` maps to a folder only through this list; a source string is never joined into a path. */
@@ -13,7 +13,7 @@ export const DEFAULT_SOURCE: WorkflowSource = 'claude-pod'
 /** `x.y.z`, digits only, no leading zero. */
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
-/** A bundled workflow plugin. `dir` is absolute and goes to `claude --plugin-dir`; `template` is the state folder setup copies. */
+/** A bundled workflow plugin. `dir` is absolute, with no link in it, and goes to `claude --plugin-dir`; `template` is the state folder setup copies. */
 export type WorkflowBundle = { source: WorkflowSource; version: string; dir: string; template: string }
 
 export type WorkflowResolver = {
@@ -61,9 +61,11 @@ export function createWorkflowResolver(o: { root: string | undefined }): Workflo
 function readBundle(root: string | undefined, source: WorkflowSource): WorkflowBundle | undefined {
   // A relative root would depend on the working folder, and the folder goes to `--plugin-dir`.
   if (root === undefined || root === '' || !path.isAbsolute(root)) return undefined
-  const dir = path.join(root, source)
+    let dir: string
   let json: unknown
   try {
+    // claude's allow rule for the folder holds only for a path with no link in it (workflow-flags.ts).
+    dir = realpathSync(path.join(root, source))
     json = JSON.parse(readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8'))
   } catch {
     return undefined

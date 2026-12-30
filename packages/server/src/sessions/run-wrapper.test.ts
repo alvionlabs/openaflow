@@ -13,8 +13,8 @@ afterEach(() => vi.useRealTimers())
 const WIN = process.platform === 'win32'
 const MARKER = '0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d'
 const ON: ScopeProbe = { on: true, systemdRun: '/usr/bin/systemd-run', systemctl: '/usr/bin/systemctl' }
-// A set-up repo's resume: both plugin folders and the workflow's add-dir and its Edit deny rule (`(`, `)`, `*`), one folder with a space, pass through the wrapper whole.
-const CMD = { program: '/home/me/.local/bin/claude', args: ['--resume', 'x y', '--plugin-dir', '/opt/hooks plugin', '--add-dir', '/opt/workflows/claude-pod', '--disallowedTools', 'Edit(//opt/workflows/claude-pod/**)', '--plugin-dir', '/opt/workflows/claude-pod'] }
+// A set-up repo's resume: both plugin folders and the workflow's read and edit rules (`(`, `)`, `*`), one folder with a space, pass through the wrapper whole.
+const CMD = { program: '/home/me/.local/bin/claude', args: ['--resume', 'x y', '--plugin-dir', '/opt/hooks plugin', '--allowedTools', 'Read(//opt/workflows/claude-pod/**)', '--disallowedTools', 'Edit(//opt/workflows/claude-pod/**)', '--plugin-dir', '/opt/workflows/claude-pod'] }
 
 const alive = (pid: number): boolean => {
   try {

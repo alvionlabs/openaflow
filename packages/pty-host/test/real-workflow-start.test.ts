@@ -6,11 +6,12 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Terminal } from '@xterm/headless'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { editDenyRule, envKey, resolveBin, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
+import { editDenyRule, envKey, readAllowRule, resolveBin, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
 
 // A set-up repo's session with real `claude` (sprint default-workflow §6): the hooks plugin and the bundled
 // claude-pod (`packages/workflow/dist/claude-pod`, made by `pnpm build`), with the server's exact args from `sessionCommand`,
-// `--add-dir <workflow>` included, so claude reads the workflow's own files with no read prompt. Never in
+// the read rule for the workflow included, so claude reads the workflow's own files with no prompt, and asks nothing
+// about the workflow folder at the start. Never in
 // `pnpm verify` or CI. It runs only with OPENAFLOW_REAL_CLAUDE=1 and OPENAFLOW_REAL_CLAUDE_CONFIG_DIR, a separate
 // Claude Code config folder the human signed in to once (see real-claude-start.test.ts). The launch gets it as
 // CLAUDE_CONFIG_DIR; the test never reads, copies, or links a login file. The model is haiku, set in the temp
@@ -150,6 +151,8 @@ describe.runIf('dir' in GATE)('real workflow start', () => {
       while (!has('Stop') && !exited && Date.now() < end) {
         const text = screen()
         if (/select login method|please run \/login|invalid api key|choose the text style/i.test(text)) throw new Error(`${claudeDir} is not signed in; ${SIGN_IN}. Screen:\n${text}`)
+        // The folder of the app itself: the session must start with no question about it.
+        if (/adding a new directory/i.test(text)) throw new Error(`claude asked about the workflow folder. Screen:\n${text}`)
         // A read prompt for the workflow's own files: the session stalls there, so fail now with the screen.
         if (/do you want to proceed|allow reading from/i.test(text)) throw new Error(`claude asked to read a file. Screen:\n${text}`)
         // A new temp folder: claude asks to trust it once. Move to "Yes", then Enter.
@@ -190,9 +193,9 @@ describe.runIf('dir' in GATE)('real workflow start', () => {
   })
 
   test('bundled workflow writes the state folder', () => {
-    // The server's args: the hooks plugin, the workflow as --add-dir, its Edit deny rule, and --plugin-dir, then the
-    // prompt. The run above got past the workflow's own file reads with no prompt, so --add-dir took only the folder.
-    expect(seen.cmd!.args.slice(-9)).toEqual(['--plugin-dir', HOOKS_PLUGIN, '--add-dir', WORKFLOW, '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW, `/pod:idea ${IDEA}`])
+    // The server's args: the hooks plugin, the workflow's read and edit rules and its --plugin-dir, then the
+    // prompt. The run above got past the workflow's own file reads with no prompt, so the flag took only the rule.
+    expect(seen.cmd!.args.slice(-9)).toEqual(['--plugin-dir', HOOKS_PLUGIN, '--allowedTools', readAllowRule(WORKFLOW, process.platform), '--disallowedTools', editDenyRule(WORKFLOW, process.platform), '--plugin-dir', WORKFLOW, `/pod:idea ${IDEA}`])
     // The hook file got a SessionStart line, so the hooks plugin loaded beside the workflow.
     expect(hookLines(seen.hookText).some((h) => h.payload?.hook_event_name === 'SessionStart'), `hooks: ${seen.hookText}\nscreen:\n${seen.screen}`).toBe(true)
     // Every new or changed file is under the state folder (claude's own .claude/ aside), and an idea file is one of them.

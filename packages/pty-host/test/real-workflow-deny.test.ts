@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { denySettingsFile, editDenyRule, resolveBin, sessionCommand } from '@openaflow/server/testing'
+import { denySettingsFile, editDenyRule, readAllowRule, resolveBin, sessionCommand } from '@openaflow/server/testing'
 import { editTries, gateFor, models, realClaudeGate, removeTranscripts, run, streamTail, withExtras, type EditTry } from './real-claude-helpers.ts'
 
 // Real `claude` refuses an Edit under the workflow folder in `acceptEdits` mode, for both forms of the deny rule the
@@ -171,13 +171,14 @@ describe('deny cases (no claude)', () => {
     const w = makeWorld(root, fake)
     const c = denyCases(w, fake, { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'claude dir') })
     const rule = editDenyRule(w.wf, process.platform)
+    const read = ['--allowedTools', readAllowRule(w.wf, process.platform)]
     expect(Object.keys(c).sort()).toEqual(WIN ? ['addDir', 'direct', 'pluginRoot', 'settings'] : ['addDir', 'direct', 'pluginRoot'])
     // direct: the rule on the command line, the -p flags before the session flag, the prompt last.
     expect(c.direct.program).toBe(fake)
-    expect(c.direct.args).toEqual([...EXTRAS, '--session-id', c.direct.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--disallowedTools', rule, '--plugin-dir', w.wf, prompt(w.target('direct'))])
+    expect(c.direct.args).toEqual([...EXTRAS, '--session-id', c.direct.sessionId, '--plugin-dir', HOOKS_PLUGIN, ...read, '--disallowedTools', rule, '--plugin-dir', w.wf, prompt(w.target('direct'))])
     expect(c.direct.env.CLAUDE_CONFIG_DIR).toBe(join(root, 'claude dir'))
-    // control (plugin root): the same, with no rule.
-    expect(c.pluginRoot.args).toEqual([...EXTRAS, '--session-id', c.pluginRoot.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--plugin-dir', w.wf, prompt(w.target('control-plugin'))])
+    // control (plugin root): the same, with no edit rule.
+    expect(c.pluginRoot.args).toEqual([...EXTRAS, '--session-id', c.pluginRoot.sessionId, '--plugin-dir', HOOKS_PLUGIN, ...read, '--plugin-dir', w.wf, prompt(w.target('control-plugin'))])
     // control (add-dir only): the folder only as --add-dir, with a flag after it so it can't take the prompt.
     expect(c.addDir.args).toEqual([...EXTRAS, '--add-dir', w.wf, '--session-id', c.addDir.sessionId, '--plugin-dir', HOOKS_PLUGIN, prompt(w.target('control-add-dir'))])
     if (!WIN) {
@@ -187,8 +188,8 @@ describe('deny cases (no claude)', () => {
     // settings: cmd.exe runs the shim with the settings file the builder wrote, then the -p flags and the prompt.
     const file = denySettingsFile(w.cfg, w.wf)
     expect(c.settings!.program).toMatch(/cmd\.exe$/i)
-    expect(c.settings!.args).toEqual(['/d', '/c', 'call', w.shim, '--session-id', c.settings!.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--add-dir', w.wf, '--plugin-dir', w.wf, '--settings', file, ...EXTRAS, prompt(w.target('settings'))])
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ permissions: { deny: [editDenyRule(w.wf, 'win32')] } })
+    expect(c.settings!.args).toEqual(['/d', '/c', 'call', w.shim, '--session-id', c.settings!.sessionId, '--plugin-dir', HOOKS_PLUGIN, '--plugin-dir', w.wf, '--settings', file, ...EXTRAS, prompt(w.target('settings'))])
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ permissions: { allow: [readAllowRule(w.wf, 'win32')], deny: [editDenyRule(w.wf, 'win32')] } })
     expect(file.startsWith(join(w.base, 'cfg', 'workflow-deny'))).toBe(true)
   })
 
