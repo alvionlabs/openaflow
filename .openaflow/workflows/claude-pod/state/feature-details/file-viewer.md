@@ -24,6 +24,12 @@ A plan run's documents open inside the app. The Files tab lists the run's report
 - **Desktop.** `newWindowAction` sends a frame's `_blank` link to a same-origin `/view/` URL to the system browser. `frameNavigateAction` rules every navigation of a frame that is not the main frame ([desktop.md](desktop.md)). A framed file opens the system browser only after the user's own click or Enter in the frame, once per press (the click rule there). In a plain browser, the browser's own pop-up blocker decides.
 - **Dev.** `pnpm dev` proxies `/view` to the API and keeps `frame-ancestors 'none'` on the page. `pnpm preview` has no proxy.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+- When the file viewer's page is under 768 px wide (`@3xl/app`), a dropdown above the frame takes the place of the file list.
+
 ## Why it's this way
 
 - **A view id, not the token** (plan Q5 a). A frame cannot send the token header, and a token in the URL would leak to the framed page. The id gives read access to one state folder and to nothing else.

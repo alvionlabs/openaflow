@@ -1352,3 +1352,10 @@ Decision:
 - **A start that the terminal doesn't answer in 30 s is orange (agent default):** "The terminal didn't answer", then "Claude may still start. If it doesn't, quit OpenAFlow and start it again." The next start of the app settles the session. The route and the views read one limit, `START_ANSWER_MS`.
 Options not chosen: a longer wait before the server sends a Board (every change would show later); to drop the record of a start with no answer (a late answer would be a session that no view shows); to copy the workflow to a permanent folder (Claude asks there too, and the copy needs updates); to write the trust into Claude Code's own settings (the app must not answer a safety question for the user); a wider permission for `cp` and `node` (they asked before too, and only the human widens it); a clock that ticks each second (the whole page draws again each time).
 Consequences: a user or an organization that turns on `blockReadsOutsideWorkingDirectories` or `allowManagedPermissionRulesOnly` gets refusals or prompts for the workflow's files, which `--add-dir` didn't give.
+
+## 2026-12-30 — DESIGN.md holds only the shared rules, in Google's format (human)
+
+Context: `DESIGN.md` grew from about 900 to 9,700 words in December. Each decision added lines about one feature, and each agent had to read all of them before a UI change.
+Decision: `DESIGN.md` follows Google's DESIGN.md format: tokens first, then the rules that every screen shares. How one feature looks and behaves moved word for word to its file in `feature-details/`, section **On screen**. The names of the parts are in `docs/design/names.md`, and the Tailwind and CSS rules in `docs/design/styling.md`.
+Consequences: a rule for one feature never goes in `DESIGN.md`. The tokens there repeat `tokens.css`, so `test/design-colors.test.ts` fails when the colors differ.
+Option not chosen: only shorten the old file. It would grow again, because nothing said what belongs there.

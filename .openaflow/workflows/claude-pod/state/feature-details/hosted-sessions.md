@@ -31,6 +31,16 @@ stateDiagram-v2
 
 **Worked example.** New session with Plan and "add tags" saves `starting`. `started` makes it `live`. You kill the app. At the next start the reconcile finds it unlisted and writes `stopped · app closed`. The tab shows the faded saved screen with Resume. Resume starts `claude --resume <id>` as a new record; once it has started, the old record, hook file, and screen are deleted.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### New session page
+
+- The New session page, from top to bottom: the heading, the repo list, the text field, the label "Use a skill" with the line of the picked skill beside it, the skill buttons, any error, then **Start** at the right. What concerns the repo's workflow comes last, under a line: the version, **Use**, and the setup offer with its warning before **Set up**.
+- Nothing on the New session page ever covers the text field. The skills are all in view, and the repo list opens upward, over the heading.
+- Nothing on the New session page moves when a skill's line, or the line about a text that is too long, comes or goes. The first shares the label's row, so it must fit there at 320 px. The second is beside **Start**. In a narrow column it is above **Start**, and its room is always kept.
+
 ## Why it's this way
 
 - **A real `parentPort` turns the channel on:** the env alone would turn it on in a process that main never answers.

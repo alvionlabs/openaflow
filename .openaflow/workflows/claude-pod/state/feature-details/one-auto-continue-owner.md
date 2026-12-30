@@ -34,6 +34,23 @@ flowchart TD
 
 **Logic lives in:** `packages/server/src/auto-continue/owner-file.ts`, with the alive check in `lifecycle/parent-link.ts`.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### The switch
+
+- Auto-continue is a small `Switch` with its `Label`, `Auto-continue`. It sits in the run header's progress row (`role="group"`, named "Run progress"), just before the wave board link, or at the row's right end when there is no link.
+- It has the role `switch` and the name `Auto-continue`, and it is checked while Auto-continue is on. A click, Space, Enter, or a press on the label each toggle it once.
+- Where it shows:
+  - A plan run: the progress row holds the strip, the wave, the switch, and the wave board link.
+  - A fix run or a task run: the progress row holds the strip and the switch.
+  - The wave board view: the switch shows, with no wave board link.
+  - A run with no plan, and a repo page: no switch, and no progress row when the row has nothing else.
+- While it saves, the switch is `aria-disabled`, not `disabled`, so it keeps keyboard focus. It looks faded and ignores presses.
+- A failed save shows one message (`role="alert"`), and the switch goes back to its value before. The next press clears the message.
+- While it is on, the sidebar run shows a small blue fast-forward icon after its name.
+
 ## Why it's this way
 
 - **A file with a process ID, not a lock service or a port.** It needs no other process, and a crash leaves a file that the next start can read as stale. Trade-off: process IDs repeat, so the file needs a start-time check.

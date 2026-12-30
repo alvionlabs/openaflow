@@ -25,6 +25,96 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - **A run with no plan yet** follows its session's turn (`planlessState`). A talk whose turn ended is idle; other work needs you. The Start card of an idle talk is `idle` while its session is open, and `done` once it ended.
 - **A held key never answers Claude** (`terminal/held-keys.ts`): a press that began outside a terminal sends nothing to it until the key is up.
 
+## On screen
+
+How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
+
+### Run flow canvas
+
+- Under 384 px of main column (`@sm/main`), the run flow folds to the flow summary: one line that names the current card.
+- The run flow sits in the run flow canvas: a box as wide as the shared column, with the page color, a thin border, and a dot grid.
+- The run flow canvas is 500 px high by default for every run, so the Next step card stays in the same place. The canvas handle on its bottom edge resizes it from 300 to 600 px. The height is one for all runs, and each browser keeps it. The handle lies on the border and below it, never over the canvas.
+- On the canvas, a card is 188 px wide, at every width of the page, and at least 84 px high. Slots sit 44 px apart, and the boxes in a slot 10 px apart. Every slot is centered on one line, where the arrows run. So five slots fit the 1120 px column at about 95%.
+- The canvas opens on the whole flow when it fits at 75% zoom or more. Below that, it opens at 100%, centered on the current card. The whole flow never sits under the zoom bar or the status word.
+- The status word sits in the top right corner of the run flow canvas, with its dot. It takes no pointer events. In a narrow main column, it sits in the flow summary line instead, also while the flow is open.
+- **Flow border:** the run flow canvas always has the plain border, in every state. Only cards have a color: a softer blue on a card that works (45% of the status color, mixed into `--border`), the full orange on one that needs you, and the full red on a blocked one. So what needs you stands out first. While the flow is folded, no card shows, so the flow summary line has the color of the run's state: red, orange, or green when finished, at 45%. A border never pulses.
+- The canvas follows the current card until the user pans or zooms. **Go to the current step** turns that on again. A Board refresh with the same current card moves the view only when a new card doesn't fit in it. The line of the arrows stays in place when a slot gets higher. While the canvas gets higher or lower, the view keeps what it shows: the current card in the middle, the whole flow, or the place the user moved it to.
+- The plain wheel scrolls the page. Ctrl and the wheel zooms the canvas.
+
+### Side panel
+
+- **Side panel:** it shows one thing at a time, beside the run flow: a terminal (desktop app only), a log, or a list. What opens last takes the place of what shows, and the panel doesn't close in between.
+  - **What a press opens.** A card is a real button only when it has one of these. The first match counts:
+
+    | Card | Desktop app | Browser version |
+    |---|---|---|
+    | Needs you in a terminal | That terminal, ready to type | Its agent's log |
+    | Has an agent's log | The log | The log |
+    | Any other, such as Merge, a blocked card with no agent, or a card that is not started | No button | No button |
+
+  - A stack is always a button, and it opens its list. A drag from a card pans the canvas.
+  - The card or the stack that the panel belongs to is marked: it has the hover fill. That is the pressed one, or the stack once the card is on it. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
+  - Close, a second press on the marked card or stack, leaving the run, and a reload close the panel. A marked card that asks by now opens its terminal instead.
+  - The focus then goes to the marked card, to its stack, or to the run's title when neither is a button. A panel that closes by itself moves the focus only if it had it.
+  - From 768 px of main column (`@3xl/main`), the flow is at the left, and the panel takes the rest, as high as the canvas. The flow takes 40% at first. The handle in the gap between them changes that, and works as the sidebar's does: a drag, Left and Right, and Home or a double-click to reset. The browser remembers it as a share, one for all runs. The flow keeps 320 px and the panel 432 px, in every window. During a drag, the terminal waits and takes its new size once, at the end. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
+  - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. A press during the move turns it around. With reduced motion, everything changes at once.
+  - The page scrolls only as far as the panel needs to be in the window.
+- **A log or a list in the side panel:**
+  - It takes the focus on its title, and Escape closes it. It can show beside an open tab, also the Terminal tab.
+  - **Log:** the title is the card's name, with its work and its time below. Under the log, a link opens Claude's terminal in the same place, when the desktop app has that session on this run. The log shows only tool names and short safe summaries.
+  - A log stays when its agent finishes, joins the stack, asks, or is dispatched again. It never turns into a terminal by itself. It closes when its card or its log is gone.
+  - **List:** the title has the number, and the rows are the stack, newest first. A row opens that agent's log, with **Back to the list** above it, which gives the focus back to the row. A row with no log is plain text. The list follows its stack, down to the last card.
+  - A long log or list scrolls inside the panel.
+- **A terminal in the side panel** (desktop app only):
+  - After **Start**, it is open from the first moment, though no card needs you.
+  - In a narrow column, it is as high as in its tab.
+  - It has no title and no status line: the flow and the sidebar say how the session is. Close is over its top right corner, left of the scroll bar. A terminal that ended has the title "Terminal" beside Close, so Close never covers the stop bar.
+  - A session has one terminal on the page: the side panel's terminal and the Terminal tab never show together. The Terminal tab closes it, and so does a session that is gone. Escape belongs to Claude.
+  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, the link under a log, **Open terminal**, **Start**, and **Resume**.
+  - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
+  - The session gets its size once: after the move, or when the terminal takes the place of a log.
+
+### Agent cards
+
+The design is [agent-cards-choices.html](../design-drafts/agent-cards-choices.html), part **The design**.
+
+- **A card**, from top to bottom: its sign and its name, an icon with who does it (`Claude`, `Claude, with you`, or `you`), and one line of detail. The card where the run is now can have one more line (see **Still running**). No captions, and no sprint or wave.
+- **The path of a plan:** Researcher, Plan, Engineer, Final review, and Merge, then Merge to main in a repo with a staging branch. **A one-off run:** Engineer, Reviewer, and Merge.
+- **Side by side:** each engineer that isn't finished has its own card, one above the other. Its detail is the title of its work.
+- **Stack:** two or more finished cards of a slot become one, above the others. It has their number. The edges of one more card, or of two from three on, show behind it, each 6 px down and to the right, as on the urgent banner. The top card gives up that room, so the stack is as wide as a card. It shows the detail of its top card, or words for all of them (`stackSays`) when data proves them. One finished card is a normal card. A card that waits, needs you, or failed never goes on the stack.
+- **Shared background:** the raised fill, 12 px around the boxes of a slot, only with two boxes or more. A stack counts as one box. It is never a button.
+- **Arrows:** one from each slot to the next, from and to the shared background when there is one. An arrow is bright (`--muted-foreground`) up to where the run got to, and faint (`--line`) ahead.
+- **The review of a plan** says `the whole plan`, then `waits for the fixes`, `checks the fixes`, and `passed`. When it still finds a problem and pod hands over, it is orange: `1 problem left`. Merge then waits. The reviewer of a one-off run follows the same rules, but it shows its time in the first review.
+- **Back arrow:** under the cards, from the review to the engineers, with its words below. There is one arrow, however often work goes back. At rest it is faint: `fixes, if needed`, or `2 fixes made`. While work goes back it is blue (`--running`): `2 fixes needed`. It counts from the second time on: `1 fix needed · 2nd time`. When the review found nothing, the arrow is gone. The flow never says "round".
+- **Start:** a run whose work has not begun shows only the Start card. The cards take its place when the plan is written, or when the first agent starts. The box, its height, the side panel, and the open tab stay. In an open talk the card is at rest when Claude's turn ends, and before the first message. It is done only when the session has ended.
+- Cards, slots, stacks, and arrows are general: only pod's translator (`run-cards.ts`) knows pod's words. `general-steps.test.ts` checks this.
+
+### Card signs
+
+Each state of a card has its own sign, so color is never the only sign. The flow summary uses the same signs and words.
+
+| State | Sign | Meaning |
+|---|---|---|
+| Waiting | Empty circle | Nothing of it has begun. It means only that |
+| Running | Turning blue ring, the one of the sidebar (`StatusSign`), as large as the other signs. With reduced motion it stands still | Claude works on it, or prepares it |
+| On hold (`held`) | Blue half circle (`Contrast`) | Its work is done for now, and it waits for something. The card says for what, and keeps the plain border |
+| Needs you | Alert | It needs you |
+| Blocked | Circle with a slash (`Ban`) | It is blocked |
+| At rest (`idle`) | Solid gray dot, the one of "idle" in the corner of the flow | It is open, and nothing works on it now, such as a talk after Claude's answer. The card keeps the plain border |
+| Done | Check | It happened, and it is over |
+| Skipped | Circle with a line across (`CircleMinus`) | It will not run. The card says `Skipped · <reason>`, or only `Skipped` when the reason isn't known |
+| Unknown | Question mark | It began or should have ended, and the result can't be read |
+
+- **One card is always live** while Claude works, also between two agents: the current card then says that Claude prepares it. When every card is done, the last one says that Claude finishes up. An idle run has no live card.
+- When a run needs you, a card is orange, and it says why in a few plain words, such as `asks for permission`, `has a question`, or `has a plan for you to approve`. The Next step card says the same. When the app can't tell which engineer asks, all working engineers are orange. A card with a PR to merge names the PR.
+- The flow and the strip show the run's settled cards, so they always agree with the status word.
+- Text on a card is for the user: plain words, with no option names or code words.
+- Dim a card by color, never by opacity. A skipped card is dimmed as a whole: the page color as its fill, and muted text. A waiting card keeps the fill and the normal text color on its label, so the two differ clearly. An unknown card's label is muted.
+
+### Still running
+
+- While a background command is left after Claude's turn ended, the Next step card and the card where the run is now have one more muted line under their detail: **Still running: 1 background command**. Both show it and drop it together. On a stack, the stack has it. It has the number and never the command's text, so it has one length. It is no status, so it has no dot, and the sign of the card stays: a command alone never gives the turning ring.
+
 ## Why it's this way
 
 - **Agents, not sprints and waves:** the user wants to see who works. How pod groups the work is on the wave board ([decision](../decisions.md#2026-12-27--the-run-flow-shows-agents-with-a-stack-and-a-side-panel-human)).

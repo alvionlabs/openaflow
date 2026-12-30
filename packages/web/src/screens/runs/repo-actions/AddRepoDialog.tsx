@@ -106,7 +106,7 @@ type ConfirmProps = { state: Extract<AddRepoState, { kind: 'confirm' }>; flow: A
 
 /**
  * The setup question after a repo with no `.openaflow/` and with `pod-docs/` was added: the heading, the facts (a
- * labelled list under an open Details, DESIGN.md "Forms and errors"), the muted pod-docs warning, a system error in the shared alert box, then Not now and
+ * labelled list under an open Details, DESIGN.md "Dialogs"), the muted pod-docs warning, a system error in the shared alert box, then Not now and
  * Create (primary). Create takes focus, and takes it back after a refusal. Both buttons are off while busy.
  */
 export function AddRepoConfirm({ state, flow }: ConfirmProps) {
