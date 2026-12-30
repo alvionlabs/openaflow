@@ -104,7 +104,7 @@ async function startInRounds(folders: string[], added: StoredRun): Promise<boole
     }
     console.log(JSON.stringify(saved))`
   const arg = JSON.stringify({ store: new URL('./run-store.ts', import.meta.url).href, folders, added })
-  const { stdout } = await promisify(execFile)(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', code, arg], { windowsHide: true, timeout: 25_000 })
+  const { stdout } = await promisify(execFile)(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', code, arg], { windowsHide: true, timeout: 60_000 })
   return JSON.parse(stdout) as boolean[]
 }
 
@@ -117,6 +117,8 @@ describe("a file it can't use", () => {
     return readFileSync(file())
   }
 
+  // The limits are high because each round writes to the disk many times: on a slow Windows CI machine the whole test
+  // took over 25 s, where 9 s is usual. They only catch a hang.
   test('a damaged file is kept aside, and a new store works', async () => {
     const good = await made()
     const noise = Buffer.from(good)
@@ -171,7 +173,7 @@ describe("a file it can't use", () => {
     }
     // Not hollow: the servers did save.
     expect(saved.flat().filter(Boolean).length).toBeGreaterThan(rounds.length)
-  })
+  }, 90_000)
 
   test('a file of a newer version is not touched, and the store says unavailable', async () => {
     const newer = await made()
