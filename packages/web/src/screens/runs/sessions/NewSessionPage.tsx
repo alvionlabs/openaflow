@@ -23,7 +23,7 @@ import {
   setupOffer,
   setupWarning,
   skillsFor,
-  textProblem,
+  tooLong,
   versionLine,
   workflowNotice,
   type BundledWorkflow,
@@ -94,7 +94,7 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
   const idle = state.kind === 'idle' ? state : undefined
   const posting = state.kind === 'posting' ? state.action : undefined
   const blocked = repo ? cannotStart(repo) : REPO_GONE
-  const problem = textProblem(text, skill)
+  const problem = tooLong(text)
   const canStart = !busy && blocked === undefined && problem === undefined && idle?.fieldError === undefined
   const notice = workflowNotice(repo, workflow)
   const warning = setupWarning(repo)
@@ -226,7 +226,7 @@ function NewSessionForm({ repos, repoId, onPick, workflow, draft, focusAsk, head
           </FieldError>
         )}
         <span className="sr-only" role="status">
-          {problem ? "This text can't start a session yet" : ''}
+          {problem ? 'The text is too long' : ''}
         </span>
         <Button ref={startButton} type="submit" disabled={!canStart} aria-describedby={problem ? problemId : undefined}>
           {state.kind === 'starting' || state.kind === 'waiting' ? 'Starting…' : 'Start'}

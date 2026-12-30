@@ -154,20 +154,13 @@ describe('the New session page', () => {
     expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'plain', text: '/pod:autopilot tags' }])
   })
 
-  it('never starts a skill with a command in the text, and says which one to clear', async () => {
+  it('starts a skill also when its text begins with a slash, such as a route of the app', async () => {
     const dom = open(boardOf(repoOf('notes')))
-    await dom.user.type(field(dom), '/pod:autopilot tags')
+    await dom.user.type(field(dom), '/login returns 500')
     await dom.user.click(skill(dom, 'Task'))
-    await dom.user.type(field(dom), '{Enter}')
-    expect([start(dom).disabled, sent]).toEqual([true, []])
-    expect(describedBy(field(dom))).toMatch(/Task.*\/pod:autopilot/)
-    await dom.user.click(skill(dom, 'Task'))
-    expect([start(dom).disabled, describedBy(field(dom))]).toEqual([false, ''])
-    // A path is no command.
-    await dom.user.clear(field(dom))
-    await dom.user.type(field(dom), '/home/me is full')
-    await dom.user.click(skill(dom, 'Task'))
-    expect(start(dom).disabled).toBe(false)
+    expect(describedBy(field(dom))).toBe('')
+    await dom.user.click(start(dom))
+    expect(sent.map((s) => s.body)).toEqual([{ repoId: 'notes', skill: 'task', text: '/login returns 500' }])
   })
 
   it('keeps a text that is too long whole, says by how much, and starts once it fits', async () => {

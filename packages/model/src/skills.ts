@@ -26,14 +26,11 @@ export const isSkillId = (x: unknown): x is SkillId => typeof x === 'string' && 
 /** The slash command of `id`, or `undefined` for `plain`. */
 export const skillCommand = (id: SkillId): string | undefined => SKILLS.find((s) => s.id === id)?.command
 
-/** The slash command that `text` starts with, such as `/pod:task`. A path, such as `/home/me`, is none. */
-export const typedCommand = (text: string): string | undefined => /^\/[\w-]+(?::[\w-]+)*(?=\s|$)/.exec(text.trim())?.[0]
-
-/** What a session works on: a talk whose text starts with a skill's command is that skill, with the rest as its text. */
+/** What a session works on: a talk whose text starts with a skill's command (`/pod:task`) is that skill, with the rest as its text. */
 export function startedWork(skill: SkillId, text: string): { skill: SkillId; text: string } {
-  const command = skill === 'plain' ? typedCommand(text) : undefined
-  const typed = command === undefined ? undefined : SKILLS.find((s) => s.command === command)
-  return typed ? { skill: typed.id, text: text.trim().slice(command!.length).trim() } : { skill, text }
+  const [command = ''] = text.trim().split(/\s/, 1)
+  const typed = skill === 'plain' ? SKILLS.find((s) => s.command === command) : undefined
+  return typed ? { skill: typed.id, text: text.trim().slice(command.length).trim() } : { skill, text }
 }
 
 /**

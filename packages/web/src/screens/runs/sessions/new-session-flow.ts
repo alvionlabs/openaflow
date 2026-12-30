@@ -12,7 +12,6 @@ import {
   SKILLS,
   START_TEXT_MAX,
   startTextLength,
-  typedCommand,
   unsupportedCase,
   type Board,
   type BoardRepo,
@@ -309,15 +308,10 @@ export const skillsFor = (repo: BoardRepo | undefined): readonly Skill[] => SKIL
 /** The skill the user picked, while the repo offers it. None: the text starts a talk. */
 export const pickedSkill = (repo: BoardRepo | undefined, pick: SkillId | undefined): Skill | undefined => skillsFor(repo).find((s) => s.id === pick)
 
-/**
- * Why `text` can't start with `skill`, for the line beside Start. A text that is a command itself never goes to a skill: Claude
- * could run either one, and the page would promise the wrong one.
- */
-export function textProblem(text: string, skill: Skill | undefined): string | undefined {
+/** By how much `text` is too long to start, for the line beside Start; undefined when it fits. */
+export function tooLong(text: string): string | undefined {
   const over = startTextLength(text) - START_TEXT_MAX
-  if (over > 0) return `${count(over)} ${over === 1 ? 'character' : 'characters'} over the ${count(START_TEXT_MAX)} limit`
-  const command = skill && typedCommand(text)
-  return command === undefined ? undefined : `Clear ${skill!.label}, or don't start the text with ${command}`
+  return over > 0 ? `${count(over)} ${over === 1 ? 'character' : 'characters'} over the ${count(START_TEXT_MAX)} limit` : undefined
 }
 
 /** Why no session can start in `repo` (it can't be read, or its docs are newer than the app), and undefined when one can. */
