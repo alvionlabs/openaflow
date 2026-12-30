@@ -17,7 +17,7 @@ export const SKILLS: readonly Skill[] = [
   skill('ship', 'Ship', 'Research, plan, and build.'),
   skill('research', 'Research', 'Look into a question.'),
   skill('idea', 'Idea', 'Save an idea for later.'),
-  { id: 'plain', label: 'Just talk' },
+  { id: 'plain', label: 'Talk' },
 ]
 
 /** Only the ids of the fixed list, compared exactly. */

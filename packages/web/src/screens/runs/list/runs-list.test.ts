@@ -78,10 +78,10 @@ describe('runs grouped by repo', () => {
       repoOf('unread', {}, { ...bare, hosted: [talk()] }),
     )
     // It sits among the runs by its own newest activity.
-    expect(notes!.runs.map((r) => r.name)).toEqual(['x', 'Just talk', 'old'])
+    expect(notes!.runs.map((r) => r.name)).toEqual(['x', 'Talk', 'old'])
     expect(planning!.runs).toMatchObject([{ name: 'Plan session', sign: 'running', href: '#/planning' }])
-    expect(waits).toMatchObject({ needsYou: true, runs: [{ name: 'Just talk', sign: 'needs-you', word: 'needs you' }] })
-    expect(unread).toMatchObject({ trouble: 'Not set up yet', runs: [{ name: 'Just talk', sign: 'running' }] })
+    expect(waits).toMatchObject({ needsYou: true, runs: [{ name: 'Talk', sign: 'needs-you', word: 'needs you' }] })
+    expect(unread).toMatchObject({ trouble: 'Not set up yet', runs: [{ name: 'Talk', sign: 'running' }] })
   })
 
   it('counts the notes for the whole repo on its row, and says why a repo shows no runs', () => {
@@ -122,7 +122,7 @@ describe('saved runs in the sidebar', () => {
     // The page of the repo: its own row is the marked one, and it shows no session.
     const page = show(board(), (r) => r.plan === undefined && r.id === undefined)
     expect(side(page).getAllByRole('link', { current: true }).map((l) => l.getAttribute('href'))).toEqual(['#/notes'])
-    expect(within(page.getByRole('main')).queryByText('Just talk')).toBeNull()
+    expect(within(page.getByRole('main')).queryByText('Talk')).toBeNull()
   })
 
   it("marks a name from the user's text as temporary, until Claude's title or a rename replaces it", () => {
@@ -206,8 +206,8 @@ describe('the sidebar on the page', () => {
 
   it('a session that joins no run is the marked one on the page of its repo, whose header names it too', () => {
     const dom = show(boardOf([repoOf('notes', {}, { hosted: [talk()] })]), (r) => r.plan === undefined)
-    expect(side(dom).getAllByRole('link', { current: true }).map((l) => l.getAttribute('aria-label'))).toEqual(['Just talk, running'])
-    expect(within(dom.getByRole('heading', { level: 1, name: 'notes' }).closest('header')!).getByText('Just talk')).toBeTruthy()
+    expect(side(dom).getAllByRole('link', { current: true }).map((l) => l.getAttribute('aria-label'))).toEqual(['Talk, running'])
+    expect(within(dom.getByRole('heading', { level: 1, name: 'notes' }).closest('header')!).getByText('Talk')).toBeTruthy()
   })
 })
 

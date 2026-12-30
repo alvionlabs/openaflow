@@ -132,7 +132,7 @@ test('archives a run', async () => {
   await server.settled()
   expect(ends).toEqual([M])
   const { archive, repos } = server.board()
-  expect([repos[0]!.saved, archive]).toEqual([undefined, [{ id, repo: 'repo', name: 'Just talk', about: 'Just talk', endedAt: expect.any(Number), by: 'user', canRestore: true }]])
+  expect([repos[0]!.saved, archive]).toEqual([undefined, [{ id, repo: 'repo', name: 'Talk', about: 'Talk', endedAt: expect.any(Number), by: 'user', canRestore: true }]])
   // A repeat, in any form, changes nothing.
   expect(await server.post('archive-run', { repoId, id, by })).toEqual(done)
   expect(await server.post('archive-run', { repoId, id, by: 'leave' })).toEqual(done)

@@ -14,7 +14,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** `sprint-column` → `Sprint column`. */
 const readable = (slug: string) => capital(slug.replace(/[-_]+/g, ' ').trim())
 
-/** The name of a session by the kind of work it started with: `Just talk`, or `Plan session`. */
+/** The name of a session by the kind of work it started with: `Talk`, or `Plan session`. */
 export function sessionName(session: Pick<HostedSession, 'skill'>): string {
   const label = SKILLS.find((s) => s.id === session.skill)?.label
   return session.skill === 'plain' || label === undefined ? (label ?? 'Session') : `${label} session`

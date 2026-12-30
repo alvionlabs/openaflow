@@ -267,7 +267,7 @@ describe('the record of a run', () => {
       [repo({ ...works, refs: [TASK], agents: live('engineer', TASK) }), TASK, 'Task'],
       [repo({ refs: [TASK], agents: live('reviewer', TASK), prs: [pr(36, 'open', TASK)] }), TASK, 'Task'],
       [repo({ ...works, refs: ['alpha'], agents: live('researcher', 'alpha') }, { status: 'active', sprint: 'active' }), 'alpha', 'Plan'],
-      [talk('plain', 'talk'), 'id', 'Just talk'],
+      [talk('plain', 'talk'), 'id', 'Talk'],
       [talk('research', 'work'), 'id', 'Research'],
       [{ ...talk('research', 'work'), refs: ['gone'], saved: [saved({ ref: 'gone' })] }, 'gone', 'Plan'],
     ]

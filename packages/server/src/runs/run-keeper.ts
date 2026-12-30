@@ -10,6 +10,7 @@ import {
   joinedRun,
   listRuns,
   rowSessions,
+  sessionName,
   shownSession,
   type ArchivedPage,
   type ArchivedRun,
@@ -113,6 +114,9 @@ export function shortName(text: string): string | undefined {
   const cut = space > 0 ? head.slice(0, space) : head.slice(0, -1).replace(/[\uD800-\uDBFF]$/, '')
   return `${cut}…`
 }
+
+/** The kind of work in a record. An older version saved a talk as `Just talk`. */
+const talkNow = (words: string | undefined) => (words === 'Just talk' ? sessionName({ skill: 'plain' }) : words)
 
 const isLive = (run: StoredRun) => run.archivedAt === undefined
 const has = (run: StoredRun, id: string) => run.id === id || run.was?.includes(id) === true
@@ -446,8 +450,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       id: run.id,
       ...(run.was ? { was: run.was } : {}),
       repo: nameOf(run, repos),
-      name: record?.name ?? run.name ?? 'Session',
-      about: record?.about ?? 'Session',
+      name: (run.nameFrom === 'user' ? record?.name : talkNow(record?.name)) ?? run.name ?? 'Session',
+      about: talkNow(record?.about) ?? 'Session',
       endedAt: run.finishedAt ?? run.archivedAt!,
       by,
       ...(record?.pr ? { pr: record.pr } : {}),

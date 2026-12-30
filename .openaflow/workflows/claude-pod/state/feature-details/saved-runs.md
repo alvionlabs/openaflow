@@ -58,3 +58,4 @@ stateDiagram-v2
 - 2026-12-28 · real-runs, review fixes · fixed: a reused name, **Restore** under another path spelling, two servers, an unreadable session list, a typed name, and open sessions out of reach. · [report](../reports/real-runs.html), [PR #332](https://github.com/alvionlabs/openaflow/pull/332)
 - 2026-12-28 · real-runs, last review fix · fixed: a finished plan that a new session closes out keeps its merged PR, and finishes · [PR #333](https://github.com/alvionlabs/openaflow/pull/333)
 - 2026-12-29 · task archive-followups · added: a session that goes on after its run was archived gets a run of its own. Before, no page showed it once it closed. · [decision](../decisions.md#2026-12-28--three-choices-after-plan-real-runs-human)
+- 2026-12-29 · task new-session-page · changed: a talk with no name is called **Talk**. The Archive also shows an older record of a talk with that name; the file keeps the old words.

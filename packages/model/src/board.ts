@@ -170,7 +170,7 @@ export type SessionResume = 'ok' | 'no folder' | 'no conversation' | 'in use'
 export type SavedRun = {
   /** A UUID v4. */
   id: string
-  /** `talk`: Just talk, until it gets a `ref`. */
+  /** `talk`: a session with no skill, until it gets a `ref`. */
   kind: 'talk' | 'work'
   /** Missing: the page shows the name it makes itself (`runName`). */
   name?: string
