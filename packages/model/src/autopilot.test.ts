@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withAppRuns, withAppSession } from '../test/load-fixture.ts'
-import type { BoardRepo, PrStatus, SessionTurn } from './board.ts'
+import type { BoardRepo, HostedSession, PrStatus, SessionTurn } from './board.ts'
 import { nextStepItems } from './next-steps.ts'
 import { buildPipeline, type Pipeline } from './pipeline.ts'
 import { runReplies } from './replies.ts'
@@ -186,6 +186,73 @@ describe('autopilot run, its session stopped', () => {
     expect(card(r)).toMatchObject({ key: 'reply:alpha', title: 'Send continue', detail: 'PR #9 merged.', step: { kind: 'send', send: { word: 'continue' } } })
     // Pod went on: nothing to say.
     expect(runReplies(live({ state: 'working', at }, 'merged'), 'alpha', NOW)).toEqual([])
+  })
+})
+
+// A stop that is no BLOCKED: a limit of the user's, or a wave PR that pod won't merge (skills/autopilot/policy.md, pod 0.26.24).
+describe("autopilot run, pod's own note of a stop", () => {
+  const at = NOW - 5 * 60_000
+  const entry = (reason: string, over: { header?: string; resolution?: string; slug?: string } = {}) =>
+    `- \`[2026-10-25 · PENDING · orchestrator → human${over.header ?? ' · plan: alpha'}]\` autopilot stopped: ${reason}. Resume: \`/pod:autopilot ${over.slug ?? 'alpha'}\` **Resolution:** ${over.resolution ?? 'pending'}`
+  const LIMIT = entry('it reached `--max-waves=1`')
+  const CHECK = entry(`a check failed on ${pr(9)}`)
+  const DONE: SessionTurn = { state: 'ended', why: 'done', at }
+  const pending: Row[] = [[1, 'F1', '—', 'pending']]
+  const live = (queue: string[], over: Partial<HostedSession>, rows: Row[] = pending, prs: PrStatus['state'][] = []) =>
+    withAppSession({ ...repo({ sprintMarker: MARKER, queue, rows }, prs.map((state) => ({ number: 9, state, checks: 'pass', checkedAt: NOW }))), hosted: undefined }, 'alpha', { sessionId: 's', ...over })
+  const read = (r: BoardRepo) => {
+    const run = listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.plan === 'alpha')!
+    const { card, rest } = nextStepItems(run, r, NOW)!
+    return { state: run.state, card, rest }
+  }
+  const SEND = { kind: 'send', send: { word: 'autopilot' } }
+
+  it('is one card, with the reason and the command that resumes the run', () => {
+    // The turn can end in any way after the note, and the note can name its plan only in its words.
+    for (const [queue, turn] of [[LIMIT, DONE], [LIMIT, { ...DONE, why: 'interrupted' }], [LIMIT, { ...DONE, shells: 1 }], [entry('it reached `--max-waves=1`', { header: '' }), DONE]] as const) {
+      const { state, card, rest } = read(live([queue], { turn }))
+      expect(state).toBe('needs-you')
+      expect(card).toMatchObject({ key: `stop:mark-alpha:${at}`, tier: 'reply', title: 'Autopilot stopped', detail: 'It reached --max-waves=1. Send `/pod:autopilot alpha` to go on.', step: SEND })
+      expect(rest).toEqual([])
+    }
+    // The session closed: what to do first, then the same command.
+    const closed = (resume: HostedSession['resume']) => read(live([LIMIT], { state: 'ended', turn: DONE, resume })).card
+    expect(closed('ok')).toMatchObject({ title: 'Autopilot stopped', detail: 'It reached --max-waves=1. Resume it, then send `/pod:autopilot alpha`.', step: { kind: 'resume', word: 'autopilot' } })
+    expect(closed('no folder').detail).toMatch(/^It reached --max-waves=1\. .*`\/pod:autopilot alpha`/)
+    // No session says what it does: the note alone stops the run.
+    const alone = read(live([LIMIT], {}))
+    expect(alone).toMatchObject({ state: 'needs-you', card: { title: 'Autopilot stopped', detail: expect.stringContaining('/pod:autopilot alpha') }, rest: [] })
+  })
+
+  it('with a wave PR handed back, the merge card says why', () => {
+    const r = live([CHECK], { turn: DONE }, [[1, 'F1', pr(9), 'pushed']], ['open'])
+    const { state, card, rest } = read(r)
+    expect(state).toBe('needs-you')
+    expect(card).toMatchObject({ key: 'pr:9', action: { kind: 'merge' }, warnings: [expect.stringMatching(/^Autopilot stopped: a check failed on #9\. .*\/pod:autopilot alpha/)] })
+    expect(rest).toEqual([])
+    // Also before the session says that it stopped.
+    expect(read(live([CHECK], {}, [[1, 'F1', pr(9), 'pushed']], ['open'])).card.key).toBe('pr:9')
+    // Merged: pod goes on with your word.
+    expect(read(live([CHECK], { turn: DONE }, [[1, 'F1', pr(9), 'pushed']], ['merged']))).toMatchObject({ card: { key: 'reply:alpha', title: 'Send continue' }, rest: [] })
+  })
+
+  it('stops nothing once resolved, while the session works, or after the plan was handed back', () => {
+    const resolved = read(live([entry('it reached a limit', { resolution: '2026-10-26 — resumed' })], { turn: DONE }))
+    expect(resolved.card.title).toBe('Autopilot stopped at its limit')
+    const working = live([LIMIT], { turn: { state: 'working', at } })
+    expect(read(working)).toMatchObject({ state: 'running', card: { tier: 'nothing' }, rest: [] })
+    expect(step(build(working), 'one/wave-1')?.state).toBe('live')
+    const complete = `- \`[2026-10-26 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR ${pr(80)}, review pass, 0 open entries **Resolution:** pending`
+    expect(read(live([LIMIT, complete], { turn: DONE }, [[1, 'F1', 'merged', 'done']]))).toMatchObject({ card: { key: 'pr:80' } })
+    // The user went on with /pod:code, which never resolves the note: its next sprint has no marker.
+    const byHand = (turn: SessionTurn, rows: Row[] = pending, prs: PrStatus[] = []) =>
+      read(withAppSession({ ...repo({ sprints: [['zero', 'done'], ['one', 'active']], queue: [LIMIT], rows, planMarker: MARKER }, prs), hosted: undefined }, 'alpha', { sessionId: 's', turn }))
+    expect(byHand(DONE).card).toMatchObject({ title: 'Claude waits for you in the terminal' })
+    expect(byHand({ ...DONE, why: 'interrupted' }).card).toMatchObject({ title: 'Claude was interrupted', step: { send: { word: 'continue' } } })
+    expect(byHand(DONE, [[1, 'F1', pr(9), 'pushed']], [{ number: 9, state: 'open', checks: 'pass', checkedAt: NOW }]).card).not.toHaveProperty('warnings')
+    // The user merged the plan's PR, and nobody resolved the note.
+    const merged = live([LIMIT], { turn: DONE })
+    expect(read({ ...merged, prs: [{ number: 80, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'alpha' }] }).state).toBe('idle')
   })
 })
 

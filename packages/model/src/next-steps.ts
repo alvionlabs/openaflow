@@ -20,10 +20,10 @@
 import type { RunPr } from './archive.ts'
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
-import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
+import { fixPr, listedFixRuns, oneOffOf, reviewDoubt, type ReviewDoubt } from './fix-runs.ts'
+import { autopilotStop, doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
-import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
+import { finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -242,6 +242,8 @@ export const SESSION_ENDED_TITLE = "This run's Claude session has ended"
 export const ERROR_TITLE = 'Claude stopped on an API error'
 export const INTERRUPTED_TITLE = 'Claude was interrupted'
 export const LIMIT_TITLE = 'Autopilot stopped at its limit'
+/** The same, when pod's own note says why. */
+export const AUTOPILOT_STOP_TITLE = 'Autopilot stopped'
 export const READ_TERMINAL = 'Open the terminal and read its last message.'
 /** A talk whose turn ended: nothing waits for you there. */
 export const TALK_TITLE = 'Claude answered in the terminal'
@@ -334,18 +336,22 @@ function entryItem(e: QueueItem, row: EntryRow, key: string, repoId: string, sto
   return { key, tier: 'info', status: blocked && !isAnsweredBlocked(e) ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
 }
 
-function prDetail(pr: WaitingPr): string {
+function prDetail(pr: WaitingPr, doubt: ReviewDoubt | undefined): string {
   if (pr.kind === 'wave') return `Wave ${pr.wave} of ${pr.sprint} is handed back to you.`
   if (pr.kind === 'final') return "The plan's final PR is reviewed and waits for you."
   if (pr.kind === 'staging') return 'The staging → main PR waits for you.'
   if (pr.reviewSkipped) return `The ${pr.kind} PR skipped review (--no-review) and waits for you.`
-  return `The ${pr.kind} PR is reviewed and waits for you.`
+  return `The ${pr.kind} PR ${doubt ? '' : 'is reviewed and '}waits for you.`
 }
 
 export const CHECK_FAILED = 'A check failed.'
+/** What a one-off run's review leaves open (`reviewDoubt`). */
+const doubtSays = (d: ReviewDoubt): string =>
+  d.is === 'failing' ? `The review still fails: ${d.found} ${d.found === 1 ? 'problem' : 'problems'} left.` : d.is === 'unchecked' ? 'Fixes not checked.' : "The app can't read what the review found."
 export const REVIEW_FAILS = 'The final review still fails.'
 
 const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** What to know before you merge PR `n`: its pending door entries, wherever they are in the queue, and a check gh says failed. */
 function prWarnings(repo: BoardRepo, n: number): string[] {
@@ -358,17 +364,21 @@ function prWarnings(repo: BoardRepo, n: number): string[] {
 }
 
 /** While pod works on past the hand-back, the final PR can still be merged, and the item says what the run says: running. */
-function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run: RunSummary): NextStepItem {
+function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run: RunSummary, now: number): NextStepItem {
   const fails = pr.kind === 'final' && plan !== undefined && reviewStillFails(repo, plan)
-  const warnings = [...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
+  // One stop gives one card, so the PR's card says why autopilot didn't merge it, and what goes on without the merge.
+  const noted = pr.kind === 'wave' && plan ? heldAutopilotStop(repo, plan, now) : undefined
+  const why = noted && plan ? [`${AUTOPILOT_STOP_TITLE}: ${asSentence(noted.reason)} To resume it, send ${planCommand(plan)} in the terminal.`] : []
+  const doubt = pr.kind === 'task' || pr.kind === 'fix' ? reviewDoubt(repo, pr.run, now) : undefined
+  const warnings = [...why, ...(doubt ? [doubtSays(doubt)] : []), ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
     key: `pr:${pr.number}`,
     tier: 'merge',
     status: run.state === 'running' ? 'running' : 'needs-you',
     title: `Merge PR #${pr.number}`,
-    detail: prDetail(pr),
+    detail: prDetail(pr, doubt),
     ...(warnings.length > 0 ? { warnings } : {}),
-    ...(fails ? { mergeSecondary: true as const } : {}),
+    ...(fails || doubt?.is === 'failing' ? { mergeSecondary: true as const } : {}),
     action: { kind: 'merge', repoId: repo.id, number: pr.number },
   }
 }
@@ -465,7 +475,8 @@ const MERGED_SIGNALS: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-mer
  * plan-complete entry, or a PR handed back), a PR that merged (its reply), or, on a turn that ended normally, today's reply. Under autopilot, a
  * normal end that none of these explains is its safety limit, because pod writes nothing at one; a session that only just
  * came back or was cleared had no turn that could reach it, and one with a background command left may only wait for that. With a step, the card speaks for the step's session: the run's
- * open session can be an older one. The key names one stop, so it raises one toast.
+ * open session can be an older one. The key names one stop, so it raises one toast. When pod noted the stop
+ * (`heldAutopilotStop`), the card gives its reason, whatever the turn's own end was.
  */
 function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined, held: boolean, step: RunStep | undefined, now: number): NextStepItem | undefined {
   if (run.plan === undefined || held) return undefined
@@ -474,6 +485,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   if (plan ? finalMerged(repo, plan) : fixPr(repo, run.plan)?.state === 'merged') return undefined
   const replies = runReplies(repo, run.plan, now)
   if (replies.some((r) => MERGED_SIGNALS.has(r.signal))) return undefined
+  const noted = plan && heldAutopilotStop(repo, plan, now)
   const autopilot = plan !== undefined && isAutopilot(plan)
   const marker = step?.kind === 'send' ? step.send.marker : step?.marker
   const session = repo.hosted?.find((s) => s.marker === marker) ?? turn.session
@@ -483,8 +495,8 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
     key: `stop:${session.marker}:${session.turn?.at ?? 0}`,
     tier: 'reply',
     status: runStatus(run),
-    title,
-    detail: step?.kind === 'send' ? sendToGoOn(stepText(step, run.plan!)) : detail,
+    title: noted ? AUTOPILOT_STOP_TITLE : title,
+    detail: `${noted ? `${capital(asSentence(noted.reason))} ` : ''}${step?.kind === 'send' ? sendToGoOn(stepText(step, run.plan!)) : detail}`,
     action: { kind: 'open-terminal', marker: session.marker },
     ...(step ? { step } : {}),
   })
@@ -493,11 +505,20 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
     const word = autopilot ? planCommand(plan) : (replies[0]?.reply ?? 'continue')
     return card(SESSION_ENDED_TITLE, session.resume === 'ok' ? resumeThenType(word) : cannotResume(plan))
   }
+  if (noted) return card(AUTOPILOT_STOP_TITLE, typeInTerminal(planCommand(plan!)))
   if (why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
   if (why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
   if (autopilot && last?.shells) return { ...card(WAITING_TITLE, READ_TERMINAL), detail: READ_TERMINAL }
   if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(planCommand(plan)))
   return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
+}
+
+/** The card of an autopilot stop that pod noted, when no session says that it stopped. */
+function notedItem(repo: BoardRepo, plan: PlanModel, run: RunSummary, now: number): NextStepItem | undefined {
+  const noted = heldAutopilotStop(repo, plan, now)
+  if (!noted) return undefined
+  const detail = `${capital(asSentence(noted.reason))} ${typeInTerminal(planCommand(plan))}`
+  return { key: `noted:${plan.slug}:${noted.reason}`, tier: 'reply', status: runStatus(run), title: AUTOPILOT_STOP_TITLE, detail, action: { kind: 'none' } }
 }
 
 /**
@@ -663,15 +684,19 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
     const p = own(e)
     return p ? holdsRun(repo, p, e, now) : stopsRun(e)
   })
-  const items: NextStepItem[] = entries.map((e, i) => entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run))
+  // Pod's note of an autopilot stop is no question, and pod resolves it when it resumes: the stop's own card says it.
+  const isNoted = (e: QueueItem) => own(e) !== undefined && autopilotStop(e) !== undefined
+  const items: NextStepItem[] = entries.flatMap((e, i) =>
+    isNoted(e) ? [] : [entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run)],
+  )
   // On a repo row or a one-off run, whose entries join no plan, only a real stop heads the card.
-  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) ? [] : [items[i]!.key])))
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) ? [] : [keys[i]!])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
   const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
-  items.push(...prs.map((pr) => prItem(pr, repo, plan, run)))
+  items.push(...prs.map((pr) => prItem(pr, repo, plan, run, now)))
   // An answered BLOCKED holds nothing, but pod reads the answer on its reply, so that reply says how to go on.
   const replied = entries.some((e) => joined.has(e.line) && isAnsweredBlocked(e)) && replyPanel(run, repo, now) !== undefined
-  const held = prs.length > 0 || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line))
+  const held = prs.length > 0 || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line) && !isNoted(e))
   const trouble = run.plan === undefined ? [] : troubleItems(repo, run)
   if (trouble.length > 0) {
     // Nothing else offers a word then: a second one could follow the first into the terminal.
@@ -680,7 +705,10 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
     const step = run.plan === undefined ? undefined : runStep(repo, run.plan, now)
     const stop = stopItem(repo, run, plan, held, step, now)
     const panel = stop ? undefined : replyPanel(run, repo, now)
-    const reply = stop ?? (panel && replyItem(panel, plan, step, run, runReplies(repo, run.plan!, now).some((r) => MERGED_SIGNALS.has(r.signal))))
+    const reply =
+      stop ??
+      (panel && replyItem(panel, plan, step, run, runReplies(repo, run.plan!, now).some((r) => MERGED_SIGNALS.has(r.signal)))) ??
+      (plan && !held && runTurn(repo, plan.slug, now) === undefined ? notedItem(repo, plan, run, now) : undefined)
     if (reply) items.push(toggle?.blocked === 'draft' && autoWillSend(repo, toggle, now) ? { ...reply, detail: DRAFT_HOLDS } : reply)
   }
   const shown = shownSession(rowSessions(repo, run.plan, now))

@@ -7,9 +7,16 @@ import { envValue, type Env } from '../settings/config.ts'
 /** A port claim pod writes while a run is live: `<ports dir>/<port base>` holding `<repo path> <plan>`. */
 export type { Claim }
 
-/** `OPENAFLOW_PORTS_DIR`, else this version's folder in the OS temp folder: `pod-ports`, which pod writes, but for Dev. */
-export function portsDir(env: Env, tmp: string, channel: Channel): string {
-  return envValue(env, 'OPENAFLOW_PORTS_DIR') ?? path.join(tmp, CHANNELS[channel].portsDirName)
+/**
+ * `OPENAFLOW_PORTS_DIR`, else the folder that pod's `ports.js` writes: `POD_PORTS_DIR`, else `pod-ports` in the temp folder
+ * on Windows and in `/tmp` on any other system, whatever `TMPDIR` says. Dev has its own folder in the temp folder (`tmp`).
+ */
+export function portsDir(env: Env, platform: NodeJS.Platform, tmp: string, channel: Channel): string {
+  const own = envValue(env, 'OPENAFLOW_PORTS_DIR')
+  if (own !== undefined) return own
+  const { portsDirName } = CHANNELS[channel]
+  if (channel === 'dev') return path.join(tmp, portsDirName)
+  return envValue(env, 'POD_PORTS_DIR') ?? path.join(platform === 'win32' ? tmp : '/tmp', portsDirName)
 }
 
 /** Absolute in either OS's style, whatever OS reads it: a claim may name a Windows path. */

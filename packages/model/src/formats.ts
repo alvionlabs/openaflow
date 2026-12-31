@@ -82,11 +82,11 @@ export function needsYou(entry: { type: string; route: string; isPending: boolea
   return arrow?.[1]?.trim().toLowerCase() === 'human'
 }
 
-// ---- Pod's queue sentences: the only two notes the board reads for their words ----
+// ---- Pod's queue sentences: the only three notes the board reads for their words ----
 
 type Note = { type: string; route: string; body: string; isPending: boolean }
 
-/** A pending PENDING from the orchestrator to you: the only entry that can hold one of pod's two sentences. */
+/** A pending PENDING from the orchestrator to you: the only entry that can hold one of pod's sentences. */
 const isPodNote = (e: Note) => e.isPending && e.type.trim().toUpperCase() === 'PENDING' && /^orchestrator\b.*(?:→|->)\s*human\s*$/i.test(e.route.trim())
 
 /** The body with no backticks and no bold; a link gives its text or its URL. */
@@ -113,6 +113,18 @@ export function doorNote(e: Note): DoorNote | undefined {
   if (!isPodNote(e)) return undefined
   const m = /^one-way door in PR #(\d+)\s*[—–-]+\s*(\S.*)$/i.exec(unmarked(e.body, 'text'))
   return m ? { pr: Number(m[1]), text: m[2]! } : undefined
+}
+
+/** Pod's note of a stop that no BLOCKED tells: `autopilot stopped: <reason>. Resume: /pod:autopilot <slug>`. `reason` has no full stop. */
+export type AutopilotStop = { reason: string; slug?: string }
+
+export function autopilotStop(e: Note): AutopilotStop | undefined {
+  if (!isPodNote(e)) return undefined
+  const said = /^autopilot stopped:\s*(\S.*)$/i.exec(unmarked(e.body, 'text'))?.[1]
+  if (said === undefined) return undefined
+  const resume = /\s*\bResume:\s*\/pod:autopilot\s+([\w-]+)\W*$/i.exec(said)
+  const reason = (resume ? said.slice(0, resume.index) : said).replace(/https:\/\/github\.com\/[^\s,]*\/pull\/(\d+)/g, '#$1').replace(/\.$/, '')
+  return { reason, ...(resume ? { slug: resume[1]! } : {}) }
 }
 
 /** The plan doc lines the board reads beyond `parsePlan`. */

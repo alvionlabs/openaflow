@@ -13,7 +13,7 @@ export type ChannelFacts = {
    * `--delete-app-data` removes `%APPDATA%\<each of them>`. build-config.test.ts checks it.
    */
   configDirName: string
-  /** The port claims folder's name, in the temp folder. pod itself always writes to `pod-ports`. */
+  /** The port claims folder's name (`portsDir` says where it is). pod itself always writes to `pod-ports`. */
   portsDirName: string
   /** The production server's default port. One for each version, because the page keeps its theme, tab, and sidebar by origin. */
   port: number

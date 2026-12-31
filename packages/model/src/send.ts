@@ -5,7 +5,7 @@ import { autoMaySend, sendableFrom } from './auto-continue.ts'
 import type { AutoToggleView, Board, BoardRepo, HostedSession, SessionTurn } from './board.ts'
 import { fixPr } from './fix-runs.ts'
 import { rowSessions, touchedAt } from './hosted.ts'
-import { finalMerged, isAutopilot, isFinishedRun, isHalted, stopsRun } from './pipeline.ts'
+import { finalMerged, heldAutopilotStop, isAutopilot, isFinishedRun, isHalted, stopsRun } from './pipeline.ts'
 import { runReplies, type ReplySignal, type RunReply } from './replies.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
@@ -63,6 +63,8 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
   // The plan-complete entry counts through its PR, which waits on you until gh says it merged.
   const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run)
   const isFinished = plan ? finalMerged(repo, plan) : fixPr(repo, run)?.state === 'merged'
+  // Pod's own note of the stop names the command, whatever ended the turn after it.
+  const isNoted = plan !== undefined && heldAutopilotStop(repo, plan, now) !== undefined
   const autopilot = plan !== undefined && isAutopilot(plan)
   const limit: Choice = { word: 'autopilot', key: `limit:${marker}:${turn.at}` }
   const stop: Choice = { word: 'continue', key: `stop:${marker}:${turn.at}` }
@@ -79,7 +81,7 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
   if (isHeld) return undefined
   if (blocked.length > 0) return reply('continue')
   if (isFinished) return undefined
-  if (turn.why !== 'done') return stop
+  if (turn.why !== 'done' && !isNoted) return stop
   if (autopilot) return limit
   return reply('continue') ?? reply('go') ?? (turn.atStart === 'resume' ? stop : undefined)
 }

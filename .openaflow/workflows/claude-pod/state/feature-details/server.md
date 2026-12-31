@@ -50,7 +50,7 @@ The API server (`packages/server`) finds the repos to show, reads their pod docs
   | | `dev` | `nightly` | `release` |
   |---|---|---|---|
   | Config folder | `openaflow-server-dev` | `openaflow-server-nightly` | `openaflow-server` |
-  | Port claims it reads | `<temp>/pod-ports-dev` | `<temp>/pod-ports` | `<temp>/pod-ports` |
+  | Port claims it reads | `<temp>/pod-ports-dev` | pod's own folder | pod's own folder |
   | Default production port | 47802 | 47801 | 47800 |
   | The old folder from before the rename | never | never | copied once |
 
@@ -106,7 +106,7 @@ All optional, set as environment variables:
 | `OPENAFLOW_API_PORT` | Port of the API server. In production, the one port, with no fallback | `3000`. In production, `47800` (Nightly `47801`, Dev `47802`), or a free port if it's busy |
 | `OPENAFLOW_WEB_PORT` | Port of the web app. Only `pnpm dev` reads it | `3001` |
 | `OPENAFLOW_CONFIG_DIR` | Folder for `config.json` | `%APPDATA%\openaflow-server` on Windows, `~/Library/Application Support/openaflow-server` on macOS, `$XDG_CONFIG_HOME/openaflow-server` (or `~/.config/openaflow-server`) elsewhere. Nightly's folder ends in `-nightly`, and Dev's in `-dev` |
-| `OPENAFLOW_PORTS_DIR` | Where the server reads pod's run claims | `<temp>/pod-ports`, which pod writes. Dev: `<temp>/pod-ports-dev` |
+| `OPENAFLOW_PORTS_DIR` | Where the server reads pod's run claims | The folder that pod's `ports.js` writes: `POD_PORTS_DIR`, else `/tmp/pod-ports` on Linux and macOS, whatever `TMPDIR` says, and `<temp>/pod-ports` on Windows. Dev: `<temp>/pod-ports-dev` |
 | `OPENAFLOW_CLAUDE_DIR` | Claude's folder, for agent transcripts (read only) | `CLAUDE_CONFIG_DIR`, else `~/.claude` |
 | `OPENAFLOW_CLAUDE_BIN` | The `claude` program that Continue, Go, and auto-continue start | `claude` on `PATH` |
 | `OPENAFLOW_TRANSCRIPT_DAYS` | How many days of sessions to read | `30` |
@@ -141,7 +141,7 @@ All optional, set as environment variables:
 - Point `OPENAFLOW_CONFIG_DIR` and `OPENAFLOW_PORTS_DIR` at temp folders in tests and smoke runs. From Git Bash, send a UNC test path URL-encoded.
 - The rebuild chain must never stay rejected; keep the cap timer apart from the quiet timer.
 - Ctrl+C waits up to 70 s for running actions; don't wait for `server.close()` (open SSE streams keep it from finishing).
-- Dev reads its own claims folder, but pod always writes to `<temp>/pod-ports`. So a run that starts inside Dev shows without its claim, until pod deletes its branch ([decision](../decisions.md#2026-12-26--each-version-has-its-own-port-and-dev-has-its-own-port-claims-human)).
+- Dev reads its own claims folder, but pod always writes to its shared folder (`OPENAFLOW_PORTS_DIR` above). So a run that starts inside Dev shows without its claim, until pod deletes its branch ([decision](../decisions.md#2026-12-26--each-version-has-its-own-port-and-dev-has-its-own-port-claims-human)).
 - Auto-continue has one owner per config folder. Two versions have two folders, so a repo with Auto-continue on in both can get `continue` from both. Turn it on in one version only.
 - Tests never bind a default port (47800 to 47802): set `OPENAFLOW_API_PORT` or pass `preferredPort`.
 - `/sw.js` differs by mode: production answers 404 JSON, and dev's web port still answers it with HTML from Vite. Only production's rules live in `web-app.ts`.
@@ -221,3 +221,4 @@ All optional, set as environment variables:
 - 2026-12-27 · real-runs, sprint saved-runs · added: the run store and the run keeper (`runs/`), `POST /api/actions/rename-run`, and `saved` and `runStore` on the Board · [saved-runs.md](saved-runs.md)
 - 2026-12-28 · real-runs · removed: the forget-run and dismiss-session routes. added: the archive routes, and the Board's `refs` and `archive`. · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
 - 2026-12-29 · task archive-followups · changed: **Remove repo** also deletes the port claims that are proved to be left over, so a repo that only they list can be removed. · [decision](../decisions.md#2026-12-28--three-choices-after-plan-real-runs-human)
+- 2026-12-30 · task pod-0-29-0 · fixed: with a `TMPDIR` of its own, the app read another claims folder than pod 0.27.0 writes. `portsDir` now follows pod's `ports.js`.

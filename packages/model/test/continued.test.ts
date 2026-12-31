@@ -55,6 +55,7 @@ describe('continued agents in a real fix run', () => {
       ['Fix pass', 'live'],
       ['Round 1', 'done'],
       ['Round 2', 'wait'],
+      ['Round 3', 'wait'],
       ['PR', 'wait'],
     ])
     expect(pipeAt('2026-10-20T18:30:00Z').log.map((x) => [x.agentId, x.role, x.round, x.state])).toEqual([
@@ -76,6 +77,7 @@ describe('continued agents in a real fix run', () => {
       ['Fix pass', 'done'],
       ['Round 1', 'done'],
       ['Round 2', 'live'],
+      ['Round 3', 'wait'],
       ['PR', 'wait'],
     ])
     expect(shipAt('2026-10-20T18:58:00Z')).toBe('PR #23 · after review')

@@ -359,7 +359,7 @@ describe('next step', () => {
     const name = 'fix-scroll'
     const claim: Claim = { portBase: 3100, repoPath: '/c', plan: name }
     const eng = engineer({ id: 'f1', plan: undefined, sprint: undefined, slice: undefined, branch: name, startedAt: NOW - 90 * MIN, lastAt: NOW - 60 * MIN })
-    const rev = engineer({ id: 'f2', plan: undefined, sprint: undefined, slice: undefined, type: 'pod:reviewer', kind: 'fix', branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
+    const rev = engineer({ id: 'f2', plan: undefined, sprint: undefined, slice: undefined, type: 'pod:reviewer', kind: 'fix', fixes: 0, branch: name, startedAt: NOW - 50 * MIN, lastAt: NOW - 5 * MIN })
     const repo = chess([addQueue(UNJOINED)], { claims: [claim], agents: [eng, rev], prs: [gh(36, 'open', { branch: name })] })
 
     // The fix run: its own PR and reply, and nothing for the whole repo.

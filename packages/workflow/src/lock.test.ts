@@ -87,8 +87,8 @@ describe('lock', () => {
     expect(formatLock(parseLock(lockFile))).toBe(lockFile)
     expect(parseLock(lockFile)).toEqual({
       repo: 'https://github.com/iamphduc/claude-pod.git',
-      tag: 'v0.26.22',
-      commit: '09bc5fb9fb22ba04ad3661d9f203a462d7fb8d30',
+      tag: 'v0.29.0',
+      commit: 'e39a72d318681cad44d5d88b9bd7b10b6f54975a',
     })
   })
 
