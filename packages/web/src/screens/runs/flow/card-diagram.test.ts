@@ -151,6 +151,22 @@ describe('the arrows', () => {
   })
 })
 
+/** A press on `el` that goes 60 px. Answers whether the browser may do its own part of the press, and what has the focus then. */
+function drag(el: Element, button: number) {
+  const page = document.defaultView!
+  const send = (to: Element | Window, type: string, clientX: number) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button, clientX, clientY: 100 })
+    // The canvas's own drag needs the window of a real mouse event, and jsdom takes none here.
+    Object.defineProperty(event, 'view', { value: page })
+    return fireEvent(to, event)
+  }
+  const press = [send(el, 'mousedown', 100), document.activeElement]
+  send(page, 'mousemove', 110)
+  send(page, 'mousemove', 160)
+  send(page, 'mouseup', 160)
+  return press
+}
+
 describe('a press on a card', () => {
   const asks = card('Asks', 'you', { ...log('asks'), terminal: 'm' })
   const flow = flowOf([...done(2), asks, card('One', 'live', log('one')), card('Later', 'wait')])
@@ -197,17 +213,7 @@ describe('a press on a card', () => {
     /** Whether the view moved by a press on `el` that goes 60 px. */
     const pans = (el: Element, button = 0) => {
       const before = view()
-      const page = document.defaultView!
-      const send = (to: Element | Window, type: string, clientX: number) => {
-        const event = new MouseEvent(type, { bubbles: true, cancelable: true, button, clientX, clientY: 100 })
-        // The canvas's own drag needs the window of a real mouse event, and jsdom takes none here.
-        Object.defineProperty(event, 'view', { value: page })
-        fireEvent(to, event)
-      }
-      send(el, 'mousedown', 100)
-      send(page, 'mousemove', 110)
-      send(page, 'mousemove', 160)
-      send(page, 'mouseup', 160)
+      drag(el, button)
       return view() !== before
     }
     const cards = () => inCanvas(dom, 'canvas-card').map((e) => [pans(e), pans(e, 1)])
@@ -221,6 +227,26 @@ describe('a press on a card', () => {
     // A press on a node that takes none goes through it to the pane.
     const through = (slot: string) => new Set(inCanvas(dom, slot).map((e) => e.closest<HTMLElement>('.react-flow__node')!.style.pointerEvents === 'none'))
     expect([[...through('canvas-card')], [...through('slot-background')]]).toEqual([[false], [true]])
+  })
+
+  // The browser's own scroll by the middle button moves the page, so also the card. jsdom has none: this pins what stops it.
+  it('with the middle button never scrolls the page, and takes the focus out of the terminal, where the button pastes on Linux', () => {
+    const dom = draw({ flow })
+    const terminal = document.body.appendChild(document.createElement('textarea'))
+    const press = (el: Element, button: number) => {
+      terminal.focus()
+      return drag(el, button)
+    }
+    const canvas = dom.getByRole('group', { name: 'Run flow canvas' })
+    const asks = dom.getByRole('button', { name: /Asks/ })
+    const pane = dom.container.querySelector('.react-flow__pane')!
+    try {
+      expect([press(asks.querySelector('span')!, 1), press(inCanvas(dom, 'slot-background')[0]!, 1), press(pane, 1)]).toEqual([[false, asks], [false, canvas], [false, canvas]])
+      // The left button keeps all that the browser does.
+      expect([press(asks, 0)[0], press(pane, 0)[0]]).toEqual([true, true])
+    } finally {
+      terminal.remove()
+    }
   })
 
   it('marks what is open and keeps it in view in the narrow box, in place of the current card', async () => {

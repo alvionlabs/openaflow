@@ -992,6 +992,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // Between two cards, and on the empty background, a drag pans. The view is then the user's own.
       expect(await drag(at.x - 22, middle, [30, 20])).toEqual([30, 20])
       expect(await drag(at.x + 90, at.y - 120, [60, 20])).toEqual([60, 20])
+      // Also with the middle button, which would scroll the page too on Windows.
+      expect([await drag(at.x + 90, at.y - 120, [40, 30], 'middle'), await page.evaluate(() => scrollY)]).toEqual([[40, 30], 0])
       // Ctrl and the wheel over the card still zooms.
       const wide = (await cardButton(page).boundingBox())!
       await page.mouse.move(wide.x + 90, wide.y + 40)
