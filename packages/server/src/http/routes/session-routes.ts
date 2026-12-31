@@ -22,7 +22,7 @@ import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
 import { launchGpgAgent } from '../../sessions/gpg-agent.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand, startTextOf, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
-import { hostedSession, PAST_SESSIONS_MAX, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
+import { hostedSession, PAST_SESSIONS_MAX, JOBS_MAX, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
 import type { RunKeeper } from '../../runs/run-keeper.ts'
 import type { SettingsStore } from '../../settings/settings-store.ts'
 import { NoAnswer, type TerminalChannel } from '../../sessions/terminal-channel.ts'
@@ -273,7 +273,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     const start = await startSettings(scope)
     if ('error' in start) return c.json({ error: start.error }, 409)
     const held = new Map(await Promise.all(deps.store.list().map(async (r) => [r.marker, hostedSession(r, await deps.hooks.read(r.marker)).sessions] as const)))
-    const { liveSession, plans, sessions } = hostedSession(first, await deps.hooks.read(first.marker))
+    const { liveSession, plans, jobs, sessions } = hostedSession(first, await deps.hooks.read(first.marker))
     const facts = await resumeFacts(repo.path, liveSession, deps.claudeDir)
 
     // From here to the store's add, nothing waits: a second press sees this one's record.
@@ -317,6 +317,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       resumedFrom: old.marker,
       // The old hook file is deleted below, and a run with no agent yet is on the board only by its name.
       ...(plans ? { plans: plans.slice(-PLANS_MAX) } : {}),
+      ...(jobs ? { jobs: jobs.slice(-JOBS_MAX) } : {}),
       ...(past.length > 0 ? { pastSessions: past.slice(-PAST_SESSIONS_MAX) } : {}),
       ...used(start.scrollback, w),
     })
