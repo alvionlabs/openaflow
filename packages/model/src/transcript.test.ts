@@ -114,7 +114,8 @@ describe('parseAgentTranscript', () => {
     const run = (blocks: Block[], { cwd = '/r/web', prompt = DISPATCH, type = 'pod:engineer' } = {}) =>
       parse(meta(type), jsonl({ ...user(0, prompt), cwd }, ...blocks.map((b, i) => ({ ...assistant(i + 1, `m${i}`, { content: [b] }), cwd }))))
     const add = 'git worktree add -b task-slug .claude/worktrees/task-slug origin/main'
-    const cases: [string, Block[], string | undefined, string?][] = [
+    type Case = [string, Block[], string | undefined, string?]
+    const cases: Case[] = [
       ['it made the worktree', [bash(`cat README.md; git branch -a; ${add}`)], 'task-slug'],
       ['by its full path, with no -b', [bash('git -C /r/web worktree add "/r/web/.claude/worktrees/task-slug" task-slug')], 'task-slug'],
       ['after a cd', [bash('cd /r/web && git worktree add .claude/worktrees/fix-slug -b fix-slug')], 'fix-slug'],
@@ -137,6 +138,21 @@ describe('parseAgentTranscript', () => {
       ['a text that names one', [bash(`cat > notes.sh <<'EOF'\n${add}\nEOF`), bash(`echo "${add}"`)], undefined],
       ['a folder that the app can not read', [bash('git worktree add "$W/task-slug" -b task-slug')], undefined],
       ['its own can not be read, and it looked at another', [bash('git worktree add "$W/task-slug" -b task-slug'), bash('cd /r/web/.claude/worktrees/task-old && git log')], undefined],
+      // A second worktree to compare with is no run, before or after its own.
+      ...['--detach .claude/worktrees/task-slug-base origin/main', '.claude/worktrees/task-slug-base origin/main', '-d .claude/worktrees/task-slug-base'].flatMap((args): Case[] => {
+        const scratch = bash(`git worktree add ${args}`)
+        const tries = write('/r/web/.claude/worktrees/task-slug-base/x')
+        return [
+          [`${args}, after its own`, [bash(add), scratch, tries], 'task-slug'],
+          [`${args}, before its own`, [scratch, tries, bash(add)], 'task-slug'],
+          [`${args}, beside one that it works in`, [write('/r/web/.claude/worktrees/task-slug/a.ts'), scratch, tries], 'task-slug'],
+          [`${args}, alone`, [scratch, tries], undefined],
+        ]
+      }),
+      ['a second one with a branch of its own', [write('/r/web/.claude/worktrees/task-slug/a.ts'), bash('git worktree add -b task-slug-base .claude/worktrees/task-slug-base origin/main')], undefined],
+      ['with a new branch by its folder', [bash('git worktree add .claude/worktrees/task-slug')], 'task-slug'],
+      ['with its output sent on', [bash('git worktree add .claude/worktrees/task-slug 2>&1 | tail -1')], 'task-slug'],
+      ['with a reason', [bash('git worktree add --lock --reason "at work" .claude/worktrees/task-slug task-slug')], 'task-slug'],
       ['over two lines', [bash(add.replace(' .claude', ' \\\n  .claude'))], 'task-slug'],
       ['no name of a one-off run', [bash('git worktree add .claude/worktrees/one-A1 -b one-A1')], undefined],
     ]

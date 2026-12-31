@@ -6,6 +6,8 @@
 export type ToolCall = { name: string; input: Record<string, unknown>; cwd: string }
 
 const WORKTREES = '/.claude/worktrees/'
+/** The options of `git worktree add` whose next word is their value. */
+const TAKES_VALUE = new Set(['-b', '-B', '--reason'])
 const ONE_OFF = /^(?:task|fix)-[\w-]+$/
 
 /** Forward slashes, no slash at the end, and one form for a drive: `E:\r`, `e:/r`, and Git Bash's `/e/r`. */
@@ -37,16 +39,16 @@ export function ownWorktree(calls: readonly ToolCall[]): string | undefined {
   // A session can stand in the worktree of an earlier task, so where the engineer began proves nothing.
   const root = normal(first.cwd).split(WORKTREES)[0]! + WORKTREES
   const folderOf = (path: string | undefined) => (path?.startsWith(root) ? path.slice(root.length).split('/')[0]! : undefined)
-  const made = new Set<string>()
-  const used = new Set<string>()
-  // It made one that this can't name, so one that it only worked in can be another run's.
-  let isUnread = false
-  const note = (names: Set<string>, name: string | undefined) => {
+  /** Of each worktree that it made or worked in. */
+  const names = new Set<string>()
+  /** The folders with no branch of a one-off run, such as one to compare with. Their names can look like one. */
+  const scratch = new Set<string>()
+  const note = (name: string | undefined) => {
     if (name !== undefined && ONE_OFF.test(name)) names.add(name)
   }
 
   for (const { name, input, cwd } of calls) {
-    if ((name === 'Write' || name === 'Edit') && typeof input.file_path === 'string') note(used, folderOf(resolve(undefined, input.file_path)))
+    if ((name === 'Write' || name === 'Edit') && typeof input.file_path === 'string') note(folderOf(resolve(undefined, input.file_path)))
     if (name !== 'Bash' || typeof input.command !== 'string') continue
     let dir: string | undefined = normal(cwd)
     for (const command of commandsOf(input.command)) {
@@ -57,16 +59,18 @@ export function ownWorktree(calls: readonly ToolCall[]): string | undefined {
       let at = 1
       for (; words[at] === '-C' || words[at] === '-c'; at += 2) if (words[at] === '-C') from = resolve(from, words[at + 1] ?? '')
       const rest = words.slice(at)
-      if (rest[0] === 'commit' || rest[0] === 'push') note(used, folderOf(from))
+      if (rest[0] === 'commit' || rest[0] === 'push') note(folderOf(from))
       if (rest[0] !== 'worktree' || rest[1] !== 'add') continue
+      const [path = '', commit] = rest.filter((w, i) => i > 1 && !/^(?:-|\d?[<>])/.test(w) && !TAKES_VALUE.has(rest[i - 1]!))
+      const folder = folderOf(resolve(from, path))
+      if (folder === undefined) continue
       const flag = rest.findIndex((w) => w === '-b' || w === '-B')
-      const path = rest.find((w, i) => i > 1 && !w.startsWith('-') && (flag < 0 || i !== flag + 1))
-      const target = resolve(from, path ?? '')
-      if (target === undefined) isUnread = true
-      const folder = folderOf(target)
-      if (folder !== undefined) note(made, flag < 0 ? folder : rest[flag + 1])
+      // With no commit, git makes a branch with the folder's name.
+      const branch = flag >= 0 ? rest[flag + 1] : rest.includes('--detach') || rest.includes('-d') ? undefined : (commit ?? folder)
+      if (branch !== undefined && ONE_OFF.test(branch)) names.add(branch)
+      else scratch.add(folder)
     }
   }
-  const names = made.size > 0 || isUnread ? made : used
-  return names.size === 1 ? [...names][0] : undefined
+  const own = [...names].filter((name) => !scratch.has(name))
+  return own.length === 1 ? own[0] : undefined
 }
