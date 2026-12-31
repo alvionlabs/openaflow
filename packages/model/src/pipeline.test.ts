@@ -265,8 +265,14 @@ describe('buildPipeline', () => {
     expect(check([ended(reviewer({ round: 1 })), running(reviewer({ round: 3 }))])[0]).toEqual(['Final review', 'live', 'round 3'])
     expect(check([ended(reviewer({ round: 1 })), ended(reviewer({ round: 2 }))])[0]).toEqual(['Final review', 'done', '2 rounds'])
     expect(check([ended(reviewer({ round: 1 }))])[0]).toEqual(['Final review', 'done', '1 round'])
-    // A round with no number is counted.
-    expect(check([ended(reviewer({})), running(reviewer({}))])[0]).toEqual(['Final review', 'live', 'round 2'])
+    // A round with no number is counted, once the one before it asked for fixes.
+    expect(check([ended(reviewer({ fixes: 1 })), running(reviewer({}))])[0]).toEqual(['Final review', 'live', 'round 2'])
+    // Three rounds and two fix passes, also when the same two agents were continued. A review that died is no round.
+    const span = (from: number, to: number) => ({ startedAt: NOW - from * MIN, lastAt: NOW - to * MIN })
+    const turns = (...from: number[]) => from.map((m) => ({ startedAt: NOW - m * MIN, endedAt: NOW - (m - 5) * MIN, lastAt: NOW - (m - 5) * MIN, tokens: 1, fixes: 1 }))
+    const continued = [running(reviewer({ round: 1, ...span(60, 1), turns: turns(60, 40, 20) })), ended({ branch: 'alpha-fix', ...span(50, 25), turns: turns(50, 30) })]
+    expect(check(continued)).toEqual([['Final review', 'live', 'round 3'], ['Fix pass', 'done', '2 passes']])
+    expect(check([agent(reviewer({ ...span(90, 80) })), ended(reviewer({ ...span(60, 50), fixes: 1 })), ended(reviewer({ ...span(40, 30) }))])[0]).toEqual(['Final review', 'done', '2 rounds'])
     // Another plan's reviewer isn't this plan's review.
     expect(check([running(reviewer({ plan: 'beta' }))])[0]).toEqual(['Final review', 'wait', 'not started'])
 

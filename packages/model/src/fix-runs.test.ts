@@ -101,7 +101,7 @@ describe('fix runs on the runs list', () => {
     expect(rows(repo({ claims: [claim('fix-scroll', 3100), claim('fix-scroll', 3200)] }))).toEqual([['fix-scroll', 'scroll', 'build', 'idle']])
   })
 
-  it('where follows the newest running agent: build → review → fix pass → review round 2', () => {
+  it('where follows the newest running agent: build → review → fix pass → review round 2 → review round 3', () => {
     const build = engineer('fix-scroll', 60, 1)
     expect(rows(repo({ claims: [claim('fix-scroll')], agents: [build] }))[0]?.[2]).toBe('build')
     const ended = { ...build, ...span(60, 40), ended: true }
@@ -116,6 +116,9 @@ describe('fix runs on the runs list', () => {
     expect(rows(repo({ claims: [claim('fix-scroll')], agents: [ended, r1done, passDone, r2] }))[0]?.[2]).toBe('review round 2')
     const r2NoField = reviewer(19, 1)
     expect(rows(repo({ claims: [claim('fix-scroll')], agents: [ended, r1done, passDone, r2NoField] }))[0]?.[2]).toBe('review round 2')
+    // The second fix pass, and the review after it.
+    const again = [ended, r1done, passDone, { ...r2, ...span(19, 15), ended: true }, engineer('fix-scroll', 14, 8, { ended: true })]
+    for (const over of [{ round: 3 }, {}]) expect(rows(repo({ claims: [claim('fix-scroll')], agents: [...again, reviewer(7, 1, over)] }))[0]?.[2]).toBe('review round 3')
   })
 
   it('a PR open with nothing running needs you; a running reviewer keeps it running', () => {
@@ -163,7 +166,7 @@ describe('fix runs on the runs list', () => {
       expect(steps.find((s) => s.key === 'engineer')).toMatchObject({ state: 'done', detail: 'no transcript' })
       expect(steps.find((s) => s.key === 'round-1')).toMatchObject({ state: 'done', detail: 'no transcript' })
       // Nothing says whether the review sent the run there.
-      for (const key of ['fix-pass', 'round-2']) expect(steps.find((s) => s.key === key)).toMatchObject({ state: 'unknown', detail: 'no transcript' })
+      for (const key of ['fix-pass', 'round-2', 'round-3']) expect(steps.find((s) => s.key === key)).toMatchObject({ state: 'unknown', detail: 'no transcript' })
       expect(steps.map((s) => s.detail)).not.toContain('not started')
       expect(steps.find((s) => s.key === 'pr')).toMatchObject({ state: 'done', detail: 'PR #36 · merged' })
       // Pod still waits for the word, so the card offers it to copy. With no session, nothing can send it.
@@ -253,11 +256,15 @@ describe('a review that found problems', () => {
   const HOLDS = { state: 'running', waits: [], ship: 'wait', offers: false }
   const WAITS = { state: 'needs-you', waits: [36], ship: 'you', offers: true }
 
-  it('holds the PR in round 1 while the session works, and never after that', () => {
-    const agents = [built, review(40, 30)]
-    expect(read(agents, WORKING)).toEqual(HOLDS)
-    // The session stopped, asks, is gone, or says nothing yet: the user can always merge what pod left.
+  const fixed = engineer(T, 28, 20, { ended: true })
+  const second = [built, review(40, 30), fixed, review(18, 12, { round: 2 })]
+  const third = [...second, engineer(T, 11, 8, { ended: true }), review(7, 5, { round: 3 })]
+  const { round: _, ...noRound } = review(18, 12)
+  const { round: _round, ...last } = review(7, 5)
+
+  it('holds the PR after rounds 1 and 2 while the session works, and never after that', () => {
     const at = NOW - MIN
+    // The session stopped, asks, is gone, or says nothing yet: the user can always merge what pod left. An older pod stops after round 2.
     const others: Partial<HostedSession>[] = [
       { turn: { state: 'ended', why: 'done', at } },
       { turn: { state: 'ended', why: 'interrupted', at } },
@@ -265,27 +272,40 @@ describe('a review that found problems', () => {
       { state: 'ended' },
       {},
     ]
-    for (const over of others) expect(read(agents, over), JSON.stringify(over)).toEqual(WAITS)
+    const cases: [string, AgentRun[]][] = [
+      ['round 1', [built, review(40, 30)]],
+      ['round 2', second],
+      ['round 2 with no field', [built, review(40, 30), fixed, noRound]],
+      ['round 2 with no fix pass of an engineer', [built, review(40, 30), noRound]],
+      ['the first review of new work, after round 2 passed', [...second.slice(0, 3), review(18, 12, { round: 2, fixes: 0 }), engineer(T, 11, 8, { ended: true }), last]],
+    ]
+    for (const [why, agents] of cases) {
+      expect(read(agents, WORKING), why).toEqual(HOLDS)
+      for (const over of others) expect(read(agents, over), `${why} ${JSON.stringify(over)}`).toEqual(WAITS)
+    }
   })
 
-  it('no number, a pass, and round 2 leave the PR to you while the session works', () => {
-    const fixed = engineer(T, 28, 20, { ended: true })
-    const { round: _, ...again } = review(15, 5)
+  it('no number, a pass, and round 3 leave the PR to you while the session works', () => {
     const cases: [string, AgentRun[]][] = [
       ['no number', [built, review(40, 30, { fixes: undefined })]],
       ['a pass', [built, review(40, 30, { fixes: 0 })]],
-      ['round 2', [built, review(40, 30), fixed, review(15, 5, { round: 2 })]],
-      ['round 2 with no fix pass of an engineer', [built, review(40, 30), again]],
+      ['round 2 passed', [...second.slice(0, 3), review(18, 12, { round: 2, fixes: 0 })]],
+      ['round 3', third],
+      ['round 3 passed', [...third.slice(0, -1), review(7, 5, { round: 3, fixes: 0 })]],
+      ['round 3 with no field', [...third.slice(0, -1), last]],
+      ['round 3 with no fix pass of an engineer', [built, review(40, 30), noRound, last]],
     ]
     for (const [why, agents] of cases) expect(read(agents, WORKING), why).toEqual(WAITS)
   })
 
   it('a continued reviewer reads by its last turn', () => {
-    const turns = (first: number, second: number) => [
-      { startedAt: NOW - 40 * MIN, endedAt: NOW - 30 * MIN, lastAt: NOW - 30 * MIN, tokens: 1, fixes: first },
-      { startedAt: NOW - 15 * MIN, endedAt: NOW - 5 * MIN, lastAt: NOW - 5 * MIN, tokens: 1, fixes: second },
-    ]
-    for (const second of [0, 1]) expect(read([built, review(40, 5, { fixes: second, turns: turns(2, second) })], WORKING), `${second}`).toEqual(WAITS)
+    const turns = (...fixes: number[]) =>
+      fixes.map((n, i) => ({ startedAt: NOW - (40 - i * 12) * MIN, endedAt: NOW - (32 - i * 12) * MIN, lastAt: NOW - (32 - i * 12) * MIN, tokens: 1, fixes: n }))
+    const cases: [number[], typeof HOLDS | typeof WAITS][] = [[[2, 0], WAITS], [[2, 1], HOLDS], [[2, 1, 1], WAITS]]
+    for (const [found, says] of cases) {
+      const all = turns(...found)
+      expect(read([built, review(40, 32 - (found.length - 1) * 12, { fixes: found.at(-1)!, turns: all })], WORKING), `${found}`).toEqual(says)
+    }
   })
 })
 
@@ -349,7 +369,7 @@ describe('buildFixPipeline', () => {
     const r = repo({ claims: [claim('fix-scroll')], agents: [engineer('fix-scroll', 10, 1)] })
     expect(stages(r)).toEqual([
       ['Build', [['Engineer', 'live', '10 min so far'], ['Fix pass', 'wait', 'only if review fails']]],
-      ['Review', [['Round 1', 'wait', 'not started'], ['Round 2', 'wait', 'only after a fix pass']]],
+      ['Review', [['Round 1', 'wait', 'not started'], ['Round 2', 'wait', 'only after a fix pass'], ['Round 3', 'wait', 'only after a second fix pass']]],
       ['Ship', [['PR', 'wait', 'not open yet']]],
     ])
   })
@@ -363,14 +383,22 @@ describe('buildFixPipeline', () => {
     ]
     expect(stages(repo({ claims: [claim('fix-scroll')], agents, prs: [pr(36, 'open')] }))).toEqual([
       ['Build', [['Engineer', 'done', '20 min · 1.5k tok'], ['Fix pass', 'done', '9 min']]],
-      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'done', '9 min']]],
+      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'done', '9 min'], ['Round 3', 'skipped', '']]],
       ['Ship', [['PR', 'you', 'PR #36 · you merge']]],
     ])
+    // Round 3 has its own step, and says that it isn't needed once a review passed.
+    const third = [...agents, engineer('fix-scroll', 49, 40, { ended: true }), reviewer(39, 1, { round: 3 })]
+    expect(stages(repo({ claims: [claim('fix-scroll')], agents: third, prs: [pr(36, 'open')] }))?.slice(0, 2)).toEqual([
+      ['Build', [['Engineer', 'done', '20 min · 1.5k tok'], ['Fix pass', 'done', '2 passes · 29 min']]],
+      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'done', '9 min'], ['Round 3', 'live', '39 min so far']]],
+    ])
+    const passed = agents.map((a) => (a.round === 2 ? { ...a, fixes: 0 } : a))
+    expect(stages(repo({ claims: [claim('fix-scroll')], agents: passed, prs: [pr(36, 'open')] }))?.[1]?.[1]).toContainEqual(['Round 3', 'skipped', 'the review passed'])
   })
 
   it('a review running, then a merged PR, then a closed one', () => {
     const agents = [engineer('fix-scroll', 60, 40, { ended: true }), reviewer(39, 1)]
-    expect(stages(repo({ claims: [claim('fix-scroll')], agents }))?.[1]).toEqual(['Review', [['Round 1', 'live', '39 min so far'], ['Round 2', 'wait', 'only after a fix pass']]])
+    expect(stages(repo({ claims: [claim('fix-scroll')], agents }))?.[1]).toEqual(['Review', [['Round 1', 'live', '39 min so far'], ['Round 2', 'wait', 'only after a fix pass'], ['Round 3', 'wait', 'only after a second fix pass']]])
     const ended = [agents[0]!, { ...agents[1]!, ...span(39, 10), ended: true }]
     expect(stages(repo({ claims: [claim('fix-scroll')], agents: ended, prs: [pr(36, 'merged')] }))?.[2]).toEqual(['Ship', [['PR', 'done', 'PR #36 · merged']]])
     expect(stages(repo({ claims: [claim('fix-scroll')], agents: ended, prs: [pr(36, 'closed')] }))?.[2]).toEqual(['Ship', [['PR', 'blocked', 'PR #36 · closed']]])
@@ -550,7 +578,7 @@ describe('task runs (/pod:task)', () => {
     ])
     expect(p.stages.map((s) => [s.caption, s.steps.map((x) => [x.label, x.state, x.detail])])).toEqual([
       ['Build', [['Engineer', 'done', '20 min'], ['Fix pass', 'skipped', 'the review passed']]],
-      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'skipped', 'the review passed']]],
+      ['Review', [['Round 1', 'done', '9 min'], ['Round 2', 'skipped', 'the review passed'], ['Round 3', 'skipped', 'the review passed']]],
       ['Ship', [['PR', 'you', 'PR #36 · you merge']]],
     ])
     expect(p.stages[2]!.steps[0]!.merge).toEqual({ number: 36 })
@@ -668,7 +696,7 @@ describe('no-review task PRs', () => {
     expect(step(r, 'round-1')).toEqual({ key: 'round-1', label: 'Round 1', state: 'skipped', detail: 'no review asked' })
     // The rest of the flow reads as before.
     expect(step(r, 'engineer')).toMatchObject({ state: 'done' })
-    for (const key of ['fix-pass', 'round-2']) expect(step(r, key)).toMatchObject({ state: 'skipped', detail: 'no review' })
+    for (const key of ['fix-pass', 'round-2', 'round-3']) expect(step(r, key)).toMatchObject({ state: 'skipped', detail: 'no review' })
     expect(runReplies(r, T, NOW).map((x) => x.signal)).toEqual(['fix-waiting'])
   })
 

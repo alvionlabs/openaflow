@@ -5,7 +5,7 @@
 // Rule: a card is `done` only on data that proves it. Pure. The design is `Agent cards` in the plan real-runs.
 
 import type { AgentRun, AgentState, BoardRepo } from './board.ts'
-import { buildFixPipeline, fixAgents, fixPr, turnsOf, type FixAgent } from './fix-runs.ts'
+import { buildFixPipeline, fixAgents, fixPr, type FixAgent } from './fix-runs.ts'
 import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx, type StartReading } from './flow-steps.ts'
 import { runSessions, savedRun, shownSession, stillRunning } from './hosted.ts'
 import {
@@ -39,6 +39,7 @@ import {
   type PlanState,
   type Step,
 } from './pipeline.ts'
+import { foundBy, MAX_ROUNDS, roundsOf, turnsOf } from './review-rounds.ts'
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -51,8 +52,6 @@ const YOU: Who = { icon: 'person', name: 'you' }
 const NOT_STARTED = 'not started'
 const WAITS_FOR_FIXES = 'waits for the fixes'
 const CHECKS_FIXES = 'checks the fixes'
-/** By itself, pod reviews at most this many times, so after the last one only the user sends work back. */
-const MAX_ROUNDS = 2
 
 /** One turn of an agent. A continued agent has several. */
 type Work = Pick<FixAgent, 'a' | 'state' | 'turn'>
@@ -114,21 +113,7 @@ const researcherCards = (ctx: Ctx, works: readonly Work[]): FlowCard[] =>
 
 // ---- A review, and the work that it sends back ----
 
-/** How many problems this turn of a reviewer found. 0 only when it passed. Missing: no number that the app can say. */
-const foundBy = (x: Work | undefined): number | undefined => (x?.turn === undefined ? x?.a.fixes : x.a.turns?.[x.turn]?.fixes)
 const fixesOf = (x: Work | undefined): number => foundBy(x) ?? 0
-
-/** The round of each review: the reviewer's own field, else one more than the last review that ended or got a fix. */
-function roundsOf(reviews: readonly Work[], fixes: readonly Work[]): number[] {
-  const rounds: number[] = []
-  reviews.forEach((x, i) => {
-    const last = reviews[i - 1]
-    const field = x.turn === undefined || x.turn === 0 ? x.a.round : undefined
-    const isNext = last !== undefined && (last.state === 'ended' || fixes.some((f) => startOf(f) > startOf(last) && startOf(f) < startOf(x)))
-    rounds.push(field ?? (rounds.at(-1) ?? 1) + (isNext ? 1 : 0))
-  })
-  return rounds
-}
 
 /** The card of the review. `starts`: its words before it runs, and during the first review. A one-off run shows the time. */
 type ReviewCard = { label: string; starts?: string }
@@ -168,7 +153,7 @@ function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, i
     if (last?.state === 'running') return card('live', sent.length > 0 ? CHECKS_FIXES : (names.starts ?? timeOf([last], ctx.now) ?? 'checks the change'))
     // A fix at work always holds the review. Else only until pod hands the PR over.
     if (fix ? fix.state === 'running' || (fix.state !== 'ended' && !isHandedOver) : last?.state === 'ended' && found > 0 && round < MAX_ROUNDS && !isHandedOver) return card('held', WAITS_FOR_FIXES)
-    if (fix && ((round < MAX_ROUNDS && !isHandedOver) || (isFailing && ctx.state === 'running'))) return card('held', `${CHECKS_FIXES} next`)
+    if (fix && (isFailing ? ctx.state === 'running' : round < MAX_ROUNDS && !isHandedOver)) return card('held', `${CHECKS_FIXES} next`)
     if (isFailing) return card(ctx.state === 'running' ? 'held' : 'you', fix ? 'fixes not checked' : `${problems(found)} left`, { ownReason: true })
     if (reading.state === 'done' && last) return card('done', isPassed || foundBy(last) === 0 ? 'passed' : found > 0 ? `found ${problems(found)}` : 'finished')
     return card(reading.state, reading.state === 'wait' ? (names.starts ?? reading.detail) : reading.detail)
@@ -363,7 +348,7 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
   // Before the engineer handed back, there is no PR to know of.
   const known = mergeCard(read('pr'), pr?.number)
   const merge = !pr && newest?.state === 'ended' && isUnknownPr(repo, name) ? notChecked(known) : known
-  const reading = read((reviews.at(-1)?.round ?? 1) === 1 ? 'round-1' : 'round-2')
+  const reading = read(`round-${Math.min(reviews.at(-1)?.round ?? 1, MAX_ROUNDS)}`)
   const isMerged = pr?.state === 'merged'
   const turn = runTurn(repo, name, now)?.state
   const newestReview = reviews.at(-1)

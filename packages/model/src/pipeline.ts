@@ -7,6 +7,7 @@
 import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { planComplete, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
+import { roundsOf, turnsOf } from './review-rounds.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
@@ -618,8 +619,10 @@ function checkSteps(ctx: Ctx): Step[] {
     ctx.agents.filter((x) => x.role.kind === kind).sort((x, y) => (x.a.startedAt ?? 0) - (y.a.startedAt ?? 0))
   const reviews = of('review')
   const passes = of('fix-pass')
-  const liveReview = reviews.findLast((x) => x.live)
-  const livePass = passes.findIndex((x) => x.live)
+  const isLive = (xs: Ctx['agents']) => xs.some((x) => x.live)
+  const turnsIn = (xs: Ctx['agents']) => xs.flatMap((x) => turnsOf(x.a, ctx.now)).sort((x, y) => startOf(x.a) - startOf(y.a))
+  const passTurns = turnsIn(passes)
+  const round = roundsOf(turnsIn(reviews), passTurns).at(-1) ?? 1
   const own = ctx.repo.agents.filter((a) => isPlanAgent(a, ctx.plan))
   // The newest agent never handed back: the step isn't done.
   const cutOff = (xs: Ctx['agents']): Pick<Step, 'state' | 'detail'> | undefined => {
@@ -632,8 +635,8 @@ function checkSteps(ctx: Ctx): Step[] {
   const { isMerged, isHandedOver, note, isPassed } = handOver(ctx.repo, ctx.plan)
   const isUnreviewed = isHandedOver && reviews.length === 0 && finalPr(ctx.repo, ctx.plan)?.reviewSkipped === true
 
-  const review: Step = liveReview
-    ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${liveReview.a.round ?? reviews.indexOf(liveReview) + 1}` }
+  const review: Step = isLive(reviews)
+    ? { key: 'review', label: 'Final review', state: 'live', detail: `round ${round}` }
     : reviewStillFails(ctx.repo, ctx.plan)
       ? { key: 'review', label: 'Final review', state: 'blocked', detail: 'still failing' }
       : {
@@ -641,7 +644,7 @@ function checkSteps(ctx: Ctx): Step[] {
           label: 'Final review',
           ...((isPassed ? undefined : cutOff(reviews)) ??
             (reviews.length > 0
-              ? { state: 'done', detail: count(reviews.length, 'round') }
+              ? { state: 'done', detail: count(round, 'round') }
               : isUnreviewed
                 ? { state: 'skipped', detail: NO_REVIEW }
                 : isPassed
@@ -654,14 +657,14 @@ function checkSteps(ctx: Ctx): Step[] {
   const isReviewed = isPassed || (note === undefined && reviews.at(-1)?.a.ended === true)
   const whySkipped = isUnreviewed ? 'no review' : isReviewed ? REVIEW_PASSED : ''
   const fix: Step =
-    livePass >= 0
-      ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${livePass + 1}` }
+    isLive(passes)
+      ? { key: 'fix', label: 'Fix pass', state: 'live', detail: `pass ${passTurns.length}` }
       : {
           key: 'fix',
           label: 'Fix pass',
           ...(cutOff(passes) ??
             (passes.length > 0
-              ? { state: 'done', detail: count(passes.length, 'pass') }
+              ? { state: 'done', detail: count(passTurns.length, 'pass') }
               : isMerged || (isHandedOver && note?.stillFailing !== true)
                 ? { state: 'skipped', detail: whySkipped }
                 : { state: 'wait', detail: 'only if review fails' })),

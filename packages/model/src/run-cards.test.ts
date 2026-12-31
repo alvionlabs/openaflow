@@ -217,6 +217,18 @@ describe('work that goes back', () => {
     expect(read(asked, fix(10, true))).toMatchObject({ fix: [['done', 'fixes 2 problems']], review: ['live', expect.any(String)], rest: '2 fixes made', active: undefined })
     expect(read(asked, fix(10, true), a('r2', 'reviewer', 5, 0, { round: 2, ...LIVE }))).toEqual({ fix: [['done', 'fixes 2 problems']], review: ['live', 'checks the fixes'], rest: '2 fixes made', active: undefined })
     expect(read(asked, fix(10, true), a('r2', 'reviewer', 8, 3, { round: 2, fixes: 0 }))).toMatchObject({ review: ['done', 'passed'], rest: '2 fixes made' })
+    // The second review can find problems too, and the work goes back once more. After the third, nothing goes back.
+    const twice = [asked, fix(20, true), a('r2', 'reviewer', 18, 12, { round: 2, fixes: 1 })]
+    const second = (to: number, isEnded: boolean) => a('f2', 'engineer', 10, to, { ended: isEnded })
+    const TWO = [['done', 'fixes 2 problems'], ['done', 'fixes 1 problem']]
+    // No engineer began yet, so the held review is the live card.
+    expect(read(...twice)).toMatchObject({ fix: [TWO[0]], review: ['live', expect.any(String)], active: '1 fix needed · 2nd time' })
+    expect(read(...twice, second(1, false))).toMatchObject({ fix: [TWO[0], ['live', 'fixes 1 problem']], review: ['held', 'waits for the fixes'], active: '1 fix needed · 2nd time' })
+    expect(read(...twice, second(4, true))).toMatchObject({ fix: TWO, review: ['live', expect.any(String)], rest: '1 fix made · 2nd time', active: undefined })
+    const third = (over: Partial<AgentRun>) => read(...twice, second(4, true), a('r3', 'reviewer', 3, 1, { round: 3, ...over }))
+    expect(third(LIVE)).toMatchObject({ fix: TWO, review: ['live', 'checks the fixes'], active: undefined })
+    expect(third({ fixes: 0 })).toMatchObject({ fix: TWO, review: ['done', 'passed'], active: undefined })
+    expect(third({ fixes: 1 })).toMatchObject({ fix: TWO, review: ['done', 'found 1 problem'], active: undefined })
     // One that never handed back made no fixes that the app knows of.
     expect(read(asked, a('f1', 'engineer', 28, 20, LIVE), a('r2', 'reviewer', 8, 3, { round: 2, fixes: 0 })).rest).toBe('2 fixes needed')
     // A second dispatch for the same problems is the same time. One problem, and a report with no number.
@@ -254,8 +266,6 @@ describe('work that goes back', () => {
     const twice = [builds('a', 'A1', 90, 80), builds('b', 'B1', 80, 50), reviewer('r1', 40, 30, { fixes: 2 }), fixer('f1', 28, 20), reviewer('r2', 18, 12, { fixes: 1 })]
     const over = (session: Partial<HostedSession>, review: string, agents = twice) => plan(session, { sprints: BUILT, queue: [handBack(review)], decisions: STAGING }, agents, prs)
     const read = (flow: CardFlow) => [only(flow, 'review').state, only(flow, 'review').detail, flow.back?.active ?? flow.back?.rest]
-    // Before pod hands over, Claude still works on it, so nothing needs the user.
-    expect(read(plan(WORKING, { sprints: BUILT }, twice, prs))).toEqual(['done', 'found 1 problem', '2 fixes made'])
     const left = over(STOPPED, 'still failing')
     expect(read(left)).toEqual(['you', '1 problem left', '2 fixes made'])
     // The problem is where the run is, and not the PR.
@@ -287,12 +297,13 @@ describe('work that goes back', () => {
     const merged = task(STOPPED, [asked], [gh(36, 'merged', TASK)])
     expect([only(merged, 'review').state, only(merged, 'review').detail, merged.back]).toEqual(['done', 'found 2 problems', undefined])
     const last = [asked, taskAgent('f1', 'engineer', 28, 20), taskAgent('r2', 'reviewer', 18, 12, { round: 2, fixes: 1 }), taskAgent('f2', 'engineer', 10, 4)]
-    for (const agents of [last.slice(0, 3), last]) expect(only(task(WORKING, agents), 'review')).toMatchObject({ state: 'done', detail: 'found 1 problem' })
+    const third = (over: Partial<AgentRun>) => [...last, taskAgent('r3', 'reviewer', 3, 1, { round: 3, ...over })]
     // The PR is the user's now, and the problem is still there: only the review is orange, as in a plan.
     const open = [gh(36, 'open', TASK)]
     const read = (flow: CardFlow) => ['review', 'merge'].map((key) => [only(flow, key).state, only(flow, key).detail])
     const NOT_YET = ['wait', 'not started']
-    for (const [agents, words] of [[last.slice(0, 3), '1 problem left'], [last, 'fixes not checked'], [[builder, asked], '2 problems left']] as const) {
+    // An older pod stopped after round 2, so its problems can be left too.
+    for (const [agents, words] of [[last.slice(0, 3), '1 problem left'], [last, 'fixes not checked'], [[builder, asked], '2 problems left'], [third({ fixes: 1 }), '1 problem left']] as const) {
       const left = task(STOPPED, [...agents], open)
       expect(read(left)).toEqual([['you', words], NOT_YET])
       expect(currentCard(left)).toMatchObject({ key: 'reviewer', terminal: expect.any(String) })
@@ -304,11 +315,10 @@ describe('work that goes back', () => {
     // Work goes back again, and a review checks it: Merge still waits, until the review passes.
     const f2 = taskAgent('f2', 'engineer', 10, 4)
     expect(read(task(WORKING, [...last.slice(0, 3), { ...f2, ...LIVE }], open))).toEqual([['held', 'waits for the fixes'], NOT_YET])
-    const checks = (over: Partial<AgentRun>) => [...last, taskAgent('r3', 'reviewer', 3, 1, { round: 3, ...over })]
-    expect(read(task(WORKING, checks(LIVE), open))).toEqual([['live', 'checks the fixes'], NOT_YET])
+    expect(read(task(WORKING, third(LIVE), open))).toEqual([['live', 'checks the fixes'], NOT_YET])
     const READY = ['you', 'PR #36 is ready']
-    expect(read(task(STOPPED, checks({ fixes: 0 }), open))).toEqual([['done', 'passed'], READY])
-    expect(read(task(STOPPED, checks({}), open))).toEqual([['done', 'finished'], READY])
+    expect(read(task(STOPPED, third({ fixes: 0 }), open))).toEqual([['done', 'passed'], READY])
+    expect(read(task(STOPPED, third({}), open))).toEqual([['done', 'finished'], READY])
     expect(only(task(STOPPED, last, [gh(36, 'closed', TASK)]), 'merge')).toMatchObject({ detail: 'PR #36 · closed' })
   })
 
