@@ -14,7 +14,7 @@ const ONE_OFF = /^(?:task|fix)-[\w-]+$/
 const normal = (p: string): string =>
   p
     .replaceAll('\\', '/')
-    .replace(/^\/?([A-Za-z]):?(?=\/)/, (m, drive: string) => (/^(?:\/[A-Za-z]|[A-Za-z]:)$/.test(m) ? `${drive.toLowerCase()}:` : m))
+    .replace(/^\/?([A-Za-z]):?(?=\/|$)/, (m, drive: string) => (/^(?:\/[A-Za-z]|[A-Za-z]:)$/.test(m) ? `${drive.toLowerCase()}:` : m))
     .replace(/\/+$/, '')
 
 /** `path` from `dir`. Undefined when a text can't say where it is: a variable, `~`, or `..`. */

@@ -120,6 +120,8 @@ describe('parseAgentTranscript', () => {
       ['by its full path, with no -b', [bash('git -C /r/web worktree add "/r/web/.claude/worktrees/task-slug" task-slug')], 'task-slug'],
       ['after a cd', [bash('cd /r/web && git worktree add .claude/worktrees/fix-slug -b fix-slug')], 'fix-slug'],
       ['Windows', [bash('git worktree add "E:/r/web/.claude/worktrees/task-slug" -b task-slug')], 'task-slug', 'E:\\r\\web'],
+      ['Git Bash', [bash('git worktree add /e/r/web/.claude/worktrees/task-slug -b task-slug')], 'task-slug', 'E:\\r\\web'],
+      ['a repo with a name of one letter', [bash('git worktree add /w/.claude/worktrees/task-slug -b task-slug')], 'task-slug', '/w'],
       ['a new engineer goes on in it', [bash('cd /r/web/.claude/worktrees/task-slug && git log'), write('/r/web/.claude/worktrees/task-slug/a.ts')], 'task-slug'],
       ['it commits there', [bash('cd /r/web/.claude/worktrees/task-slug && git add -A && git commit -m "$(cat <<\'EOF\'\nfix(slug): trim (both ends)\nEOF\n)"')], 'task-slug'],
       ['it writes a file by a text, then pushes', [bash("cd /r/web/.claude/worktrees/task-slug\ncat > a.ts <<'EOF'\ngit worktree add -b task-x .claude/worktrees/task-x\nEOF\ngit -c a.b=c push -q")], 'task-slug'],
