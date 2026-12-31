@@ -1,7 +1,7 @@
 import { Terminal } from '@xterm/headless'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { conptyOf } from './conpty.ts'
-import { DEAD_PORT_MS, HIDDEN_BEAT_GAP_MS, PAGE_BEAT_MS, type HostToWindow } from './protocol.ts'
+import { DEAD_PORT_MS, FLOW, HIDDEN_BEAT_GAP_MS, PAGE_BEAT_MS, type HostToWindow } from './protocol.ts'
 import { createSession, linkPort, plainText, type SessionPty, type WindowPort } from './session.ts'
 
 // A session with a fake pty and the real headless terminal: the parser's order is what these tests are about.
@@ -326,6 +326,30 @@ describe('session', () => {
       gone.session.dispose()
       await gone.pass(2_000)
       expect(outputOf(gone.w)).toBe('before')
+    })
+
+    test('no wait runs out while the pty is paused', async () => {
+      const { session, pty, w, pass, text } = await live()
+      session.output(`${'\x07'.repeat(FLOW.pauseAbove)}\x07`)
+      await pass(10)
+      session.resize(113, 34)
+      session.resize(110, 30)
+      // What the pty had already sent: the start of the screen.
+      session.output(whole(LINES, 34).slice(0, 60))
+      await pass(5_000)
+      expect(pty.calls).toEqual(['pause', 'resize 113x34'])
+      session.ack(w.link, unacked(w.got))
+      session.output(whole(LINES, 34).slice(60))
+      session.output(whole(LINES, 30))
+      expect(await text()).toBe(LINES.join('\n'))
+      // After the pause, a size with no screen still gets taken.
+      session.resize(110, 25)
+      session.output('\x07'.repeat(FLOW.pauseAbove + 1))
+      await pass(5_000)
+      expect(w.got.at(-1)).toMatchObject({ type: 'data' })
+      session.ack(w.link, unacked(w.got))
+      await pass(1_100)
+      expect(w.got.at(-1)).toMatchObject({ type: 'size', rows: 25 })
     })
 
     test('a new size never cuts an escape sequence that two reads share', async () => {

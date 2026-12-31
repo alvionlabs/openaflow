@@ -226,10 +226,12 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     const counts = counted.map(([, a]) => a.unacked)
     if (!paused && counts.some((n) => n > FLOW.pauseAbove)) {
       paused = true
+      stopWaits()
       quietly(() => pty.pause())
     } else if (paused && counts.every((n) => n < FLOW.resumeBelow)) {
       paused = false
       quietly(() => pty.resume())
+      startWaits()
     }
     if (!paused) return
     const next = Math.min(...counted.filter(([, a]) => a.unacked >= FLOW.resumeBelow).map(([link]) => deadAt(link)))
@@ -260,13 +262,14 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     })
   }
 
+  /** Both waits are for output, so they stop while the pty is paused, and start again after it. */
   const stopWaits = () => {
     clearTimeout(sizeTimer)
     clearTimeout(heldTimer)
     sizeTimer = heldTimer = undefined
   }
   const startWaits = () => {
-    if (ended || disposed) return
+    if (paused || ended || disposed) return
     if (waiting) sizeTimer ??= setTimeout(takeSize, REPAINT_MS)
     if (reader?.holds()) heldTimer ??= setTimeout(showHeld, HELD_MS)
   }
