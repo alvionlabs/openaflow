@@ -383,6 +383,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.keyboard.press('Tab')
       await until('focus on Start', async () => (await focused()) === 'Start', h)
 
+      // The text gets another width when the page's font comes, so that must come first.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
       // Nothing moves when a skill's line, or the line about a text that is too long, comes and goes. Both texts fill the field.
       const places = () => form.locator('textarea, button').evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())))
       const text = form.getByRole('textbox')
