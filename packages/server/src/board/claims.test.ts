@@ -40,11 +40,15 @@ describe('parseClaim', () => {
 })
 
 describe('portsDir', () => {
-  test('OPENAFLOW_PORTS_DIR, else <temp>/pod-ports; Dev has its own folder, so it never lists or forgets a real run', () => {
-    for (const channel of ['release', 'nightly', 'dev'] as const) expect(portsDir({ OPENAFLOW_PORTS_DIR: '/p' }, '/tmp', channel)).toBe('/p')
-    expect(portsDir({}, join('T', 'emp'), 'release')).toBe(join('T', 'emp', 'pod-ports'))
-    expect(portsDir({ OPENAFLOW_PORTS_DIR: '' }, 'T', 'nightly')).toBe(join('T', 'pod-ports'))
-    expect(portsDir({}, 'T', 'dev')).toBe(join('T', 'pod-ports-dev'))
+  test('OPENAFLOW_PORTS_DIR, else the folder that pod writes; Dev has its own folder, so it never lists or forgets a real run', () => {
+    for (const channel of ['release', 'nightly', 'dev'] as const) expect(portsDir({ OPENAFLOW_PORTS_DIR: '/p', POD_PORTS_DIR: '/q' }, 'linux', 'T', channel)).toBe('/p')
+    for (const channel of ['release', 'nightly'] as const) {
+      // pod reads the temp folder only on Windows: a session can have its own TMPDIR.
+      for (const platform of ['linux', 'darwin'] as const) expect(portsDir({ OPENAFLOW_PORTS_DIR: '' }, platform, 'T', channel)).toBe(join('/tmp', 'pod-ports'))
+      expect(portsDir({}, 'win32', 'T', channel)).toBe(join('T', 'pod-ports'))
+      expect(portsDir({ POD_PORTS_DIR: '/q' }, 'linux', 'T', channel)).toBe('/q')
+    }
+    expect(portsDir({ POD_PORTS_DIR: '/q' }, 'linux', 'T', 'dev')).toBe(join('T', 'pod-ports-dev'))
   })
 })
 

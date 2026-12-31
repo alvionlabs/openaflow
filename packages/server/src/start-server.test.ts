@@ -1212,7 +1212,7 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     await mkdir(newDir(), { recursive: true })
     await writeFile(join(newDir(), 'config.json'), JSON.stringify({ version: 1, repos: [{ path: repo }] }))
     await writeFile(join(newDir(), 'session-token'), 'the release token')
-    // The default claims folder, in a temp folder of the test: a real run holds a claim there.
+    // The claims folder that pod writes, in a folder of the test: a real run holds a claim there. Dev never reads it.
     const temp = join(tmp, 'os-temp')
     const claimed = join(tmp, 'claimed')
     await mkdir(join(claimed, 'pod-docs'), { recursive: true })
@@ -1220,7 +1220,8 @@ describe.runIf(process.platform === 'win32' || process.platform === 'linux')('th
     await mkdir(join(temp, 'pod-ports'), { recursive: true })
     await writeFile(join(temp, 'pod-ports', '3100'), `${claimed} task-x\n`)
     const before = [contentOf(oldDir()), contentOf(newDir())]
-    const { OPENAFLOW_PORTS_DIR: _ports, ...env } = ownEnv()
+    const { OPENAFLOW_PORTS_DIR: _ports, ...own } = ownEnv()
+    const env = { ...own, POD_PORTS_DIR: join(temp, 'pod-ports') }
     for (const name of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(name, temp)
     try {
       const dev = await startOwn(env, 'dev')

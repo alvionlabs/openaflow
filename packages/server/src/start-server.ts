@@ -104,7 +104,7 @@ export async function startServer(
   const { channel, production } = o
   const { want, extraPorts } = portPlan(env, channel, production)
   const others = {
-    portsDir: portsDir(env, tmpdir(), channel),
+    portsDir: portsDir(env, platform, tmpdir(), channel),
     claudeDir: claudeDir(env, homedir()),
     transcriptDays: transcriptDays(env),
     claudeBin: claudeBin(env),
