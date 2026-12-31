@@ -1364,12 +1364,14 @@ Consequences: a rule for one feature never goes in `DESIGN.md`. The tokens there
 Option not chosen: only shorten the old file. It would grow again, because nothing said what belongs there.
 
 ## 2026-12-30 — A card opens the terminal in every state, and its log is gone (human, with agent defaults)
-Context: issue [#292](https://github.com/alvionlabs/openaflow/issues/292). Only a card that asked something opened the terminal. Any other card opened a log such as "Bash: command · command → ok", which told the user nothing.
+Context: issue [#292](https://github.com/alvionlabs/openaflow/issues/292). Only a card that asked something opened the terminal. Any other card opened a log such as "Bash: command · command → ok", which told the user nothing. A press that moved a little dragged the flow, so the click was lost.
 Decision:
 - **A click on any card opens Claude's terminal beside the flow (human),** in every state, while the run has a session. A session that ended shows its last screen with **Resume**. Several cards can open the same terminal for now.
 - **The log is gone from the side panel (human).** This replaces that part of the [decision of 2026-12-27](#2026-12-27--the-run-flow-shows-agents-with-a-stack-and-a-side-panel-human). The list of a stack stays, and its rows open nothing. The engineer view on the wave board keeps its log.
+- **A press that starts on a card never drags the flow (human).** A drag on the empty background does.
 - **Which terminal (agent default):** the session that the card waits in, else the one that started its agent, else the run's own: the newest open one, else the newest.
 - **The same card closes it (agent default),** as before. Another card of the same session keeps the terminal and takes the mark.
+- **A stack counts as a card for the drag (agent default),** and so do a card that is no button and a press with the middle button. The shared background of a slot counts as empty background.
 - **With no session, and in the browser version, a card is no button (agent default).**
-Options not chosen: the log below the terminal, or behind a link (it says nothing that the user needs); rows of the list that open the terminal (all rows would open the same one); the terminal that showed last for a card with no agent (the same card would open another terminal each time).
+Options not chosen: the log below the terminal, or behind a link (it says nothing that the user needs); rows of the list that open the terminal (all rows would open the same one); a longer distance before a drag starts (a card could still move away under a click); the terminal that showed last for a card with no agent (the same card would open another terminal each time).
 Consequences: the browser version no longer shows what an agent of a card did. The engineer view on the wave board still does. The Merge card gets its own button in a later task.

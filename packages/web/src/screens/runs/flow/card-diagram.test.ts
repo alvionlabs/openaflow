@@ -191,6 +191,38 @@ describe('a press on a card', () => {
     expect(buttons().map((b) => b.textContent)).toEqual([expect.stringMatching(/opens the list$/)])
   })
 
+  it('never drags the flow, on a button or not, and a press on the empty background does', () => {
+    const dom = draw({ flow })
+    const view = () => dom.container.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform
+    /** Whether the view moved by a press on `el` that goes 60 px. */
+    const pans = (el: Element, button = 0) => {
+      const before = view()
+      const page = document.defaultView!
+      const send = (to: Element | Window, type: string, clientX: number) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, button, clientX, clientY: 100 })
+        // The canvas's own drag needs the window of a real mouse event, and jsdom takes none here.
+        Object.defineProperty(event, 'view', { value: page })
+        fireEvent(to, event)
+      }
+      send(el, 'mousedown', 100)
+      send(page, 'mousemove', 110)
+      send(page, 'mousemove', 160)
+      send(page, 'mouseup', 160)
+      return view() !== before
+    }
+    const cards = () => inCanvas(dom, 'canvas-card').map((e) => [pans(e), pans(e, 1)])
+    const none = inCanvas(dom, 'canvas-card').map(() => [false, false])
+    expect(cards()).toEqual(none)
+    // The shared background of a slot is part of the empty one.
+    expect([pans(inCanvas(dom, 'slot-background')[0]!), pans(dom.container.querySelector('.react-flow__pane')!)]).toEqual([true, true])
+    dom.rerender(createElement(Page, { flow, sessions: new Map() }))
+    expect(inCanvas(dom, 'canvas-card').filter((e) => e.tagName === 'DIV')).toHaveLength(6)
+    expect(cards()).toEqual(none)
+    // A press on a node that takes none goes through it to the pane.
+    const through = (slot: string) => new Set(inCanvas(dom, slot).map((e) => e.closest<HTMLElement>('.react-flow__node')!.style.pointerEvents === 'none'))
+    expect([[...through('canvas-card')], [...through('slot-background')]]).toEqual([[false], [true]])
+  })
+
   it('marks what is open and keeps it in view in the narrow box, in place of the current card', async () => {
     const dom = draw({ flow })
     const open = (opened: string | undefined, to: number) => {

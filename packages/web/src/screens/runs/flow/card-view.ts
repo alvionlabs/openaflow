@@ -137,7 +137,7 @@ export function backgrounds(flow: CardFlow, nodes: readonly CanvasNode[]): Canva
     const y = Math.min(...own.map((n) => n.y)) - BACKGROUND_PAD
     const right = Math.max(...own.map((n) => n.x + n.width)) + BACKGROUND_PAD
     const bottom = Math.max(...own.map((n) => n.y + n.height)) + BACKGROUND_PAD
-    return [{ id: backgroundId(slot.key), x, y, width: right - x, height: bottom - y }]
+    return [{ id: backgroundId(slot.key), x, y, width: right - x, height: bottom - y, isBackground: true }]
   })
 }
 

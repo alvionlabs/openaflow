@@ -55,7 +55,7 @@ const CLICK_PX = 4
 const duration = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MOVE_MS)
 
 /**
- * A view-only canvas with a dot grid: drag to pan, and Ctrl and the wheel to zoom. The box takes the width it gets.
+ * A view-only canvas with a dot grid: drag its background to pan, and Ctrl and the wheel to zoom. The box takes the width it gets.
  * It draws nothing until it has a width and nodes.
  */
 export function FlowCanvas(props: Props) {
@@ -77,7 +77,13 @@ export function FlowCanvas(props: Props) {
       if (e.ctrlKey) e.preventDefault()
     }
     el.addEventListener('wheel', keepPageZoom, { passive: false })
+    // React Flow's `nopan` covers every press but this one: it pans with the middle button, also from a node.
+    const keepMiddlePress = (e: MouseEvent) => {
+      if (e.button === 1 && e.target instanceof Element && e.target.closest(`.${NO_PAN}`)) e.stopPropagation()
+    }
+    el.addEventListener('mousedown', keepMiddlePress, { capture: true })
     return () => {
+      el.removeEventListener('mousedown', keepMiddlePress, { capture: true })
       observer.disconnect()
       el.removeEventListener('wheel', keepPageZoom)
     }
@@ -252,8 +258,10 @@ function CanvasNodeContent({ id }: NodeProps) {
 }
 
 const HIDDEN = { 'aria-hidden': true } as const
-/** React Flow lets no press through to a node that has nothing to select or drag. */
-const PRESSABLE = { pointerEvents: 'all' } as const
+/** React Flow's class for a node whose press never pans. Ctrl and the wheel still zoom there. */
+const NO_PAN = 'nopan'
+/** React Flow lets the press on a node that has nothing to select or drag go through to the background, where it would pan. */
+const TAKES_PRESS = { style: { pointerEvents: 'all' }, className: NO_PAN } as const
 
 /**
  * React Flow draws an edge only between nodes with handles: these at first, then the ones it finds in the node's content.
@@ -263,7 +271,17 @@ const handles = [
   { type: 'source' as const, position: Position.Right, x: 0, y: 0 },
   { type: 'target' as const, position: Position.Left, x: 0, y: 0 },
 ]
-const toFlowNode = ({ id, x, y, width, height }: CanvasNode, isButton: boolean): Node => ({ id, type: 'ours', position: { x, y }, width, height, handles, data: {}, ...(isButton ? { style: PRESSABLE } : { domAttributes: HIDDEN }) })
+const toFlowNode = ({ id, x, y, width, height, isBackground }: CanvasNode, isButton: boolean): Node => ({
+  id,
+  type: 'ours',
+  position: { x, y },
+  width,
+  height,
+  handles,
+  data: {},
+  ...(isBackground ? {} : TAKES_PRESS),
+  ...(isButton ? {} : { domAttributes: HIDDEN }),
+})
 
 type OurEdge = Edge<{ edge: CanvasEdge; from: Box; to: Box; under?: UnderArrow | undefined }, 'ours'>
 

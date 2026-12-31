@@ -955,17 +955,38 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       expect([await split(page).count(), await resizes(page)]).toEqual([0, []])
       expect(await cardButton(page).evaluate((el) => el === document.activeElement)).toBe(true)
 
-      // A drag from the card pans, and opens nothing. The view is then the user's own.
+      /** Presses at a place, goes `by` px, and lets go. Answers how far the flow moved. */
       const at = (await cardButton(page).boundingBox())!
-      const center = [at.x + at.width / 2, at.y + at.height / 2] as const
-      await page.mouse.move(...center)
-      await page.mouse.down()
-      await page.mouse.move(center[0] + 90, center[1] + 40, { steps: 5 })
-      await page.mouse.up()
-      const moved = (await cardButton(page).boundingBox())!
-      expect([Math.round(moved.x - at.x), Math.round(moved.y - at.y), await split(page).count()]).toEqual([90, 40, 0])
-      // The canvas drops a click that comes with the end of a drag, for one timer.
-      await sleep(100)
+      const middle = at.y + at.height / 2
+      const drag = async (x: number, y: number, by: readonly [number, number], button: 'left' | 'middle' = 'left') => {
+        const from = (await cardButton(page).boundingBox())!
+        await page.mouse.move(x, y)
+        await page.mouse.down({ button })
+        await page.mouse.move(x + by[0], y + by[1], { steps: 5 })
+        const to = (await cardButton(page).boundingBox())!
+        await page.mouse.up({ button })
+        // The canvas drops a click that comes with the end of a drag, for one timer.
+        await sleep(100)
+        return [Math.round(to.x - from.x), Math.round(to.y - from.y)]
+      }
+      // A press on the card never drags the flow: one that moves a little and ends on the card is a click, and one that
+      // ends elsewhere is nothing.
+      expect([await drag(at.x + 90, middle, [0, 110]), await drag(at.x + 90, middle, [90, 40], 'middle'), await split(page).count()]).toEqual([[0, 0], [0, 0], 0])
+      expect(await drag(at.x + 90, middle, [15, 8])).toEqual([0, 0])
+      await until('focus in the terminal after a press that moved', () => inTerminal(page), h)
+      await split(page).getByRole('button', { name: 'Close the terminal' }).click()
+      await until('the flow at rest', async () => (await split(page).count()) === 0 && Math.abs((await cardButton(page).boundingBox())!.x - at.x) < 1, h)
+      // Between two cards, and on the empty background, a drag pans. The view is then the user's own.
+      expect(await drag(at.x - 22, middle, [30, 20])).toEqual([30, 20])
+      expect(await drag(at.x + 90, at.y - 120, [60, 20])).toEqual([60, 20])
+      // Ctrl and the wheel over the card still zooms.
+      const wide = (await cardButton(page).boundingBox())!
+      await page.mouse.move(wide.x + 90, wide.y + 40)
+      await page.keyboard.down('Control')
+      await page.mouse.wheel(0, 100)
+      await page.keyboard.up('Control')
+      await until('a smaller card', async () => (await cardButton(page).boundingBox())!.width < wide.width - 5, h)
+      await resizes(page)
       // Moved out of view, the card comes back when the Tab key reaches it.
       const box = (await flow.boundingBox())!
       const canvas = page.getByRole('group', { name: 'Run flow canvas' })

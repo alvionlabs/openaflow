@@ -1,7 +1,8 @@
 // Where the canvas looks: the view of the whole flow, the view of one node, and which one it opens on. Pure, so
 // FlowCanvas is only glue. A node's numbers are in the flow's own px, and a size is the box's, inside its border.
 
-export type CanvasNode = { id: string; x: number; y: number; width: number; height: number }
+/** `isBackground`: it is part of the empty background, so a press on it goes through to the canvas. */
+export type CanvasNode = { id: string; x: number; y: number; width: number; height: number; isBackground?: true }
 export type Size = { width: number; height: number }
 /** The flow is drawn `zoom` times its size, with its origin at (`x`, `y`) in the box. */
 export type View = { x: number; y: number; zoom: number }
