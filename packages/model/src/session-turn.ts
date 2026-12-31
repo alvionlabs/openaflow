@@ -29,10 +29,14 @@ export type TurnNow = 'working' | 'asks' | 'stopped'
  * Until when the prompt that the start carried can still come: Claude sends its first signal, and takes the prompt a moment
  * later. `undefined`: no prompt is on its way, or it came. Counted from the signal, since a question can hold back the start.
  */
-export function promptDueAt({ state, startPrompt, prompted, turn }: HostedSession): number | undefined {
+export function promptDueAt({ state, startText, prompted, turn }: HostedSession): number | undefined {
   const isAtStart = turn?.state === 'ended' && turn.why === 'done' && turn.atStart === 'startup'
-  return state === 'live' && startPrompt && !prompted && isAtStart ? turn.at + WAITING_AFTER_MS : undefined
+  return state === 'live' && startText === 'prompt' && !prompted && isAtStart ? turn.at + WAITING_AFTER_MS : undefined
 }
+
+/** Claude has the text of its start, and gave no sign yet of what it does with it. Nothing may ask for a first message then. */
+export const hasStartText = ({ startText, prompted, turn }: HostedSession): boolean =>
+  startText !== undefined && !prompted && turn?.state === 'ended' && turn.atStart === 'startup'
 
 /**
  * The start's prompt is late: hooks of the user's own can hold it back, before Claude takes it. The app can't tell why, so

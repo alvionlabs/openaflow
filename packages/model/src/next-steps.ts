@@ -34,7 +34,7 @@ import type { PlanModel, QueueItem } from './run-model.ts'
 import { begunIn, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
-import { askWords, promptDueAt } from './session-turn.ts'
+import { askWords, hasStartText, promptDueAt } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { FINISHES } from './steps.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -247,6 +247,9 @@ export const READ_TERMINAL = 'Open the terminal and read its last message.'
 export const TALK_TITLE = 'Claude answered in the terminal'
 export const FIRST_TITLE = 'Claude waits for your first message'
 export const FIRST_DETAIL = 'Open the terminal and type it.'
+/** The card of a start with a slash text (`startText`): Claude answers some commands with no signal, so the card claims only this. */
+export const HAS_TEXT_TITLE = 'Claude has your text'
+export const HAS_TEXT_DETAIL = 'Open the terminal to see what it does.'
 /** What to type in a terminal that is still open. */
 export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
 /** The same, when the app can send the word itself. It names no button: the browser build has none. */
@@ -573,9 +576,10 @@ function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepIt
 /** The turn of an open session ended, or no prompt came yet: why, and that Claude's last message says what is next. */
 function turnItem(s: HostedSession, turn: Extract<SessionTurn, { state: 'ended' }>, run: RunSummary): NextStepItem {
   const isEmpty = turn.atStart === 'startup' || turn.atStart === 'clear'
-  const calm = isEmpty ? FIRST_TITLE : run.state === 'idle' ? TALK_TITLE : WAITING_TITLE
+  const hasText = hasStartText(s)
+  const calm = hasText ? HAS_TEXT_TITLE : isEmpty ? FIRST_TITLE : run.state === 'idle' ? TALK_TITLE : WAITING_TITLE
   // A start line still for you to type: the card's Type line says what to do.
-  const detail = !isEmpty ? { detail: READ_TERMINAL } : s.typeYourself && !s.prompted ? {} : { detail: FIRST_DETAIL }
+  const detail = hasText ? { detail: HAS_TEXT_DETAIL } : !isEmpty ? { detail: READ_TERMINAL } : s.typeYourself && !s.prompted ? {} : { detail: FIRST_DETAIL }
   return {
     key: `turn:${s.marker}:${turn.at}`,
     ...(run.state === 'needs-you' ? { tier: 'pending' as const, goesOn: true as const } : { tier: 'nothing' as const }),

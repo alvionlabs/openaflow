@@ -239,15 +239,15 @@ describe('session store', () => {
     expect(await reconcileSessions(writable(), { list: () => Promise.reject(new Error('terminals unavailable')) })).toEqual([])
   })
 
-  test('keeps scrollback, stop, and that the start had a prompt', async () => {
+  test('keeps scrollback, stop, and what text the start had', async () => {
     const STOP = ['/usr/bin/systemctl', '--user', 'stop', `openaflow-run-${M1}.scope`]
     // Saved and read back as they were.
     const store = writable()
-    await store.add(record(M1, { scrollback: 200, stop: STOP, startPrompt: true }))
+    await store.add(record(M1, { scrollback: 200, stop: STOP, startText: 'slash' }))
     await store.started(M1, 7)
     await store.exited(M1, 0)
-    expect((await saved()).sessions[0]).toEqual(record(M1, { state: 'ended', pid: 7, exitCode: 0, endedAt: 5000, scrollback: 200, stop: STOP, startPrompt: true }))
-    expect(writable().list()[0]).toMatchObject({ scrollback: 200, stop: STOP, startPrompt: true })
+    expect((await saved()).sessions[0]).toEqual(record(M1, { state: 'ended', pid: 7, exitCode: 0, endedAt: 5000, scrollback: 200, stop: STOP, startText: 'slash' }))
+    expect(writable().list()[0]).toMatchObject({ scrollback: 200, stop: STOP, startText: 'slash' })
     // The edges of each rule pass.
     const edges = [record(M1, { scrollback: 100, stop: ['/x'] }), record(M2, { scrollback: 100_000, stop: Array.from({ length: 32 }, (_, i) => (i === 0 ? '/' + 'a'.repeat(1023) : '')) })]
     await writeFile(file, JSON.stringify({ v: 1, sessions: edges }))

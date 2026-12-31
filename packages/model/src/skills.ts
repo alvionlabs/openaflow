@@ -34,9 +34,10 @@ export function startedWork(skill: SkillId, text: string): { skill: SkillId; tex
 }
 
 /**
- * Whether Claude sends a prompt line for a start with this text. For a command of its own, such as `/help`, and for one it
- * doesn't know, it sends none. So a slash text counts only when it is a pod command, or its first word is a path. A command
- * that the user made does send one: it reads as if no prompt is on its way until the line comes.
+ * Whether Claude is sure to send a prompt line for a start with this text. It sends none for a command of its own such as
+ * `/help`, and none for one it doesn't know. It does send one for a command that the user made, for some of its own, such as
+ * `/init`, and for a text such as `/tmp is full`. Only Claude can tell those apart, so of the slash texts, only a pod command
+ * and one whose first word is a path count here.
  */
 export const sendsPrompt = (text: string): boolean => !text.startsWith('/') || text.startsWith(PREFIX) || /^\/\S*\//.test(text)
 

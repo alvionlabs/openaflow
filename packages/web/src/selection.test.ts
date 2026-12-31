@@ -167,7 +167,7 @@ describe('live clock', () => {
     const boardOf = (...hosted: HostedSession[]) => ({ repos: [{ hosted }, {}] }) as unknown as Board
     // A start that got no answer, and one whose prompt didn't come after its first signal.
     const noAnswer = session('starting', at, { state: 'starting' })
-    const noPrompt = session('prompt', at, { hooked: true, startPrompt: true, turn: { state: 'ended', why: 'done', at: at + 2_000, atStart: 'startup' } })
+    const noPrompt = session('prompt', at, { hooked: true, startText: 'prompt', turn: { state: 'ended', why: 'done', at: at + 2_000, atStart: 'startup' } })
     const two = boardOf(noAnswer, noPrompt, session('a', at), session('b', at + 4_000), session('signal', at + 1_000, { hooked: true }), session('ended', at + 2_000, { state: 'ended' }))
     // As the page does it: each tick sets the time, and the time sets the next wake-up.
     const ticks: number[] = []

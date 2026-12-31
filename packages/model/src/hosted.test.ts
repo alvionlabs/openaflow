@@ -275,7 +275,7 @@ describe('view', () => {
     const at = NOW + 4 * MIN
     const turn = (atStart: 'startup' | 'resume' | 'clear') => ({ state: 'ended' as const, why: 'done' as const, at, atStart })
     // The first signal can come long after the start: Claude had a question.
-    const s = hosted({ startPrompt: true, prompted: false, startedAt: NOW, turn: turn('startup') })
+    const s = hosted({ startText: 'prompt', prompted: false, startedAt: NOW, turn: turn('startup') })
     for (const kind of ['work', 'talk'] as const) {
       expect(planless(s, at + WAITING_AFTER_MS - 1, kind)).toMatchObject({ state: 'running', start: ['live', 'Claude starts'] })
       expect(planless(s, at + WAITING_AFTER_MS, kind)).toMatchObject({ state: 'needs-you', start: ['you', "hasn't taken your message yet"], card: { status: 'needs-you', title: "Claude hasn't taken your message yet", action: { kind: 'open-terminal' } } })
@@ -286,11 +286,21 @@ describe('view', () => {
     }
     expect([WAITING_AFTER_MS - 1, WAITING_AFTER_MS].map((ms) => sessionWord(s, at + ms))).toEqual(['Live', "Claude hasn't taken your message yet"])
     // Nothing is on its way: no prompt in the start, one for you to type, a Resume, or a `/clear`. It waits at once.
-    const { startPrompt: _, ...bare } = s
+    const { startText: _, ...bare } = s
     for (const waits of [bare, { ...bare, typeYourself: true as const }, { ...bare, turn: turn('resume') }, { ...s, turn: turn('clear') }]) {
       expect(planless(waits, at).state, JSON.stringify(waits)).toBe('needs-you')
       expect(planless(waits, at, 'talk').state, JSON.stringify(waits)).toBe('idle')
     }
+    // A slash text can be a command that Claude never reports, or one that a hook holds back. The talk rests at once, and no
+    // words ask for a message.
+    const slash = { ...s, startText: 'slash' as const }
+    const rests = planless(slash, at, 'talk')
+    expect(rests).toMatchObject({ state: 'idle', start: ['idle', 'has your text'], card: { title: 'Claude has your text', detail: 'Open the terminal to see what it does.', action: { kind: 'open-terminal' } } })
+    expect(planless(slash, at + 60 * MIN, 'talk')).toEqual(rests)
+    expect(planless({ ...slash, state: 'ended' }, at, 'talk').start).toEqual(['unknown', 'the session ended'])
+    // The user really does type in these: no text in the start (or a record from before the field), one to type, and a `/clear`.
+    for (const asks of [bare, { ...bare, typeYourself: true as const }, { ...slash, turn: turn('clear') }])
+      expect(planless(asks, at, 'talk'), JSON.stringify(asks)).toMatchObject({ start: ['idle', 'ready for your message'], card: { title: 'Claude waits for your first message' } })
     // A run with a plan reads the same turn.
     const named = (over: Partial<HostedSession>, now: number) => runTurn(repoOf([], [{ ...s, plans: [{ slug: 'alpha', at }], ...over }]), 'alpha', now)?.state
     expect([named({}, at), named({}, at + WAITING_AFTER_MS), named({ turn: turn('resume') }, at)]).toEqual(['working', undefined, 'stopped'])
