@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { isSkillId, skillCommand, START_TEXT_MAX, startTextLength, type SkillId } from '@openaflow/model'
+import { isSkillId, sendsPrompt, skillCommand, START_TEXT_MAX, startTextLength, type SkillId } from '@openaflow/model'
 import { isAbsoluteFor, isFile } from '../tools/bin-path.ts'
 import { childEnv, cmdPath, shimTarget } from './claude-runner.ts'
 import { editDenyRule, readAllowRule, workflowFlags } from '../repos/workflow-flags.ts'
@@ -167,8 +167,11 @@ function badInput(o: CommandBase): 'bad id' | 'bad path' | undefined {
   return undefined
 }
 
-/** Whether a start with this skill and text has a prompt for Claude. A good input only. */
-export const hasStartPrompt = (skill: SkillId, text: string): boolean => startPrompt(skill, text) !== undefined
+/** Whether Claude will say that it took the prompt of a start with this skill and text (`sendsPrompt`). A good input only. */
+export function hasStartPrompt(skill: SkillId, text: string): boolean {
+  const prompt = startPrompt(skill, text)
+  return prompt !== undefined && sendsPrompt(prompt)
+}
 
 /** `/pod:<skill> <text>`, the command alone, plain text alone, or nothing. */
 function startPrompt(skill: SkillId, raw: string): string | undefined | 'bad text' {

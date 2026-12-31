@@ -34,6 +34,13 @@ export function startedWork(skill: SkillId, text: string): { skill: SkillId; tex
 }
 
 /**
+ * Whether Claude sends a prompt line for a start with this text. For a command of its own, such as `/help`, and for one it
+ * doesn't know, it sends none. So a slash text counts only when it is a pod command, or its first word is a path. A command
+ * that the user made does send one: it reads as if no prompt is on its way until the line comes.
+ */
+export const sendsPrompt = (text: string): boolean => !text.startsWith('/') || text.startsWith(PREFIX) || /^\/\S*\//.test(text)
+
+/**
  * The most characters a new session's text can have. The text is one argument on `claude`'s command line, and Windows
  * sets the limit: 32,767 UTF-16 units for the whole line. A character takes at most two of them (an emoji, or a quote with
  * its backslash), so this leaves about 12,000 for the paths and flags. cmd.exe takes only 8,191, but the text never goes

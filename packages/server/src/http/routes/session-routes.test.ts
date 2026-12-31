@@ -337,6 +337,14 @@ describe('new-session', () => {
     // An empty start has no prompt on its way.
     expect(s.store.list()[1]).not.toHaveProperty('startPrompt')
     await s.settle()
+    // Claude sends no prompt line for a command of its own, and one for a pod command, a text, or a path (a real 2.1.358).
+    const talks: [string, true | undefined][] = [['why is it slow', true], ['/help', undefined], ['  /cost', undefined], ['\n/nope with words', undefined], ['/pod:task x', true], [' /pod:autopilot alpha', true], ['/home/x is broken', true], ['!ls', true]]
+    for (const [text, expected] of talks) {
+      await s.store.exited(s.store.list().at(-1)!.marker, 0)
+      expect((await s.post('new-session', { repoId: s.idOf(repoB), skill: 'plain', text })).status, text).toBe(200)
+      expect(s.store.list().at(-1)!.startPrompt, text).toBe(expected)
+      await s.settle()
+    }
   })
 
   test('new-session runs in the scope when the probe is on', async () => {
