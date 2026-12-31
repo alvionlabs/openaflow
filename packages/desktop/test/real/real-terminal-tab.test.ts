@@ -1063,6 +1063,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         expect([...widths(await framesOf(page, card))]).toEqual([beside])
         await until('focus in the terminal with reduced motion', () => inTerminal(page), h)
         expect(await resizes(page)).toHaveLength(1)
+
+        // After keys in the terminal, a middle press on a card that is partly out of view: the card stays under the pointer,
+        // and the focus leaves the terminal, where the button would paste on Linux.
+        await canvas.focus()
+        for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+        const cardX = async () => Math.round((await cardButton(page).boundingBox())!.x - left.x)
+        await until('the card partly out of view', async () => (await cardX()) < -50, h)
+        const cut = await cardX()
+        await split(page).locator('[data-slot="term"]').click()
+        await page.keyboard.type('x')
+        await page.keyboard.press('Backspace')
+        const y = (await cardButton(page).boundingBox())!.y
+        await drag(left.x + 60, y + 42, [5, 5], 'middle')
+        expect([await cardX(), await inTerminal(page)]).toEqual([cut, false])
       } finally {
         await page.emulateMedia({ reducedMotion: 'no-preference' })
       }
