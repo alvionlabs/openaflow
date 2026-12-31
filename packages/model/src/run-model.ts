@@ -3,7 +3,7 @@
 // and the format readers. Pure: it takes the files' text, never reads them.
 // The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
-import { docsVersion, needsYou, planComplete, planExtras, planFacts, prRef, sliceDeps, stagingBranch, type DocsVersion, type PlanFacts, type PrRef } from './formats.ts'
+import { autopilotStop, docsVersion, needsYou, planComplete, planExtras, planFacts, prRef, sliceDeps, stagingBranch, type DocsVersion, type PlanFacts, type PrRef } from './formats.ts'
 import { QUEUE_LINE, queueLines, splitAnswer } from './queue-answer.ts'
 import { isDone, parsePlan, parseQueue, parseSprint, readTable, type PlanDoc, type QueueEntry, type Row, type SprintDoc } from './pod-flow/model.ts'
 import { repoWorkflows, type RepoWorkflow } from './repo-workflows.ts'
@@ -275,8 +275,8 @@ function buildPlan(doc: PlanDoc, md: string, files: SprintFile[], queue: QueueIt
     ...planExtras(md),
     ...planFacts(md),
     sprints,
-    // With no `plan:` or `sprint:`, only pod's plan-complete entry names its plan, in its words.
-    queue: queue.filter((e) => (e.plan ? e.plan === doc.slug : e.sprint !== undefined ? slugs.has(e.sprint) : planComplete(e)?.slug === doc.slug)),
+    // With no `plan:` or `sprint:`, only pod's plan-complete entry and its note of an autopilot stop name their plan, in their words.
+    queue: queue.filter((e) => (e.plan ? e.plan === doc.slug : e.sprint !== undefined ? slugs.has(e.sprint) : (planComplete(e) ?? autopilotStop(e))?.slug === doc.slug)),
   }
   const current = doc.status === 'archived' ? undefined : sprints.find((s) => s.status !== 'done')
   if (current) plan.currentSprint = current.slug

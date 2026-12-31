@@ -5,7 +5,7 @@
 // and halt. Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
-import { planComplete, type PlanComplete } from './formats.ts'
+import { autopilotStop, planComplete, type AutopilotStop, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import { roundsOf, turnsOf } from './review-rounds.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
@@ -85,23 +85,33 @@ const namesOpenSlice = (e: Pick<QueueItem, 'slice' | 'sprint'>, plan: Pick<PlanM
   plan.sprints.some((s) => (e.sprint === undefined || e.sprint === s.slug) && s.waves.some((w) => w.slices.some((x) => x.code === e.slice && !isSliceDone(x))))
 
 /**
- * The one rule for what stops a run: a BLOCKED to you, or the plan's own plan-complete entry (`planComplete`). Any
+ * The one rule for what stops a run: a BLOCKED to you, the plan's own plan-complete entry (`planComplete`), or pod's note
+ * that autopilot stopped on the plan (`autopilotStop`). Any
  * other PENDING stays listed and answerable, whatever its words are, and pod goes on with it.
  * An answer doesn't clear a stop for the replies and the sends: pod reads it when it resumes. What the run looks like
  * leaves an answered BLOCKED out (`holdsRun`). With no `plan` (an entry that joins none), only a BLOCKED stops.
  */
 export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean {
   if (!e.isPending || !TO_HUMAN.test(e.route.trim())) return false
-  return e.type.trim().toUpperCase() === 'BLOCKED' || (plan !== undefined && planComplete(e)?.slug === plan.slug)
+  return e.type.trim().toUpperCase() === 'BLOCKED' || (plan !== undefined && (planComplete(e)?.slug === plan.slug || autopilotStop(e) !== undefined))
 }
 
 /**
- * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry while the run's
- * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. It stays listed and
- * answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
+ * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry or an autopilot stop while the run's
+ * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. An autopilot stop is over too once the plan is
+ * handed back or merged. A plan-complete entry stays listed and answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
  */
 export const holdsRun = (repo: BoardRepo, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(planComplete(e) !== undefined && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now)))
+  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(isPodSentence(e) && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now))) && !(autopilotStop(e) !== undefined && isPastWaves(repo, plan))
+
+const isPodSentence = (e: QueueItem) => planComplete(e) !== undefined || autopilotStop(e) !== undefined
+const isPastWaves = (repo: BoardRepo, plan: PlanModel) => handBackPr(plan) !== undefined || finalMerged(repo, plan)
+
+/** What pod's note says of the autopilot stop that holds the plan now. */
+export function heldAutopilotStop(repo: BoardRepo, plan: PlanModel, now: number): AutopilotStop | undefined {
+  const e = plan.queue.findLast((x) => autopilotStop(x) !== undefined && holdsRun(repo, plan, x, now))
+  return e && autopilotStop(e)
+}
 
 /**
  * A stop on the plan as a whole: halted with no answer (`isHaltedNow`), its session asks you, or an entry that holds the run and names no open slice.
@@ -277,10 +287,10 @@ export const closedFinalPrs = (repo: BoardRepo, now: number): number[] =>
 
 /**
  * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is halted
- * with no answer (`isHaltedNow`: the merge is then yours to override with) or its session stopped (`runTurn`); else `waveHandedPr`.
+ * with no answer (`isHaltedNow`: the merge is then yours to override with) or its session stopped (`runTurn`) or pod noted the stop; else `waveHandedPr`.
  */
 export function waveWaitingPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
-  if (isAutopilot(plan) && !isHaltedNow(plan) && !isRunStopped(repo, plan.slug, now)) return undefined
+  if (isAutopilot(plan) && !isHaltedNow(plan) && !isRunStopped(repo, plan.slug, now) && !heldAutopilotStop(repo, plan, now)) return undefined
   return waveHandedPr(repo, plan, s, w, now)
 }
 
