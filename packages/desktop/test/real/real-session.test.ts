@@ -459,7 +459,8 @@ async function restartCheck(w: World): Promise<void> {
     await until('the answer after the plan', async () => (await drawn(h)).includes('got:after'), 15_000, h, w)
 
     const second = await startOnPage(h, w, undefined, longest, talk)
-    expect(starts(w).at(-1)!.args.at(-1)).toBe(longest)
+    // The page's terminal has the focus before the fake's Node has written its line.
+    await until('the fake to start with the whole text', () => starts(w).at(-1)!.args.at(-1) === longest, 15_000, h, w)
     runs = [[talk, `#/${repoId}/run/${second.run.id}`], [TEXT, `#/${repoId}/alpha`]]
     await until('both runs in the sidebar', async () => JSON.stringify(await sidebarRuns(h)) === JSON.stringify(runs), 15_000, h, w)
   })
