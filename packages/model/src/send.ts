@@ -65,7 +65,7 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
   const isFinished = plan ? finalMerged(repo, plan) : fixPr(repo, run)?.state === 'merged'
   // Pod's own note of the stop names the command, whatever ended the turn after it.
   const isNoted = plan !== undefined && heldAutopilotStop(repo, plan, now) !== undefined
-  const autopilot = isNoted || (plan !== undefined && isAutopilot(plan))
+  const autopilot = plan !== undefined && isAutopilot(plan)
   const limit: Choice = { word: 'autopilot', key: `limit:${marker}:${turn.at}` }
   const stop: Choice = { word: 'continue', key: `stop:${marker}:${turn.at}` }
 

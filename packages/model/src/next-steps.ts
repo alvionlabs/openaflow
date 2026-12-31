@@ -258,9 +258,8 @@ export const typeInTerminal = (word: string): string => `Open the terminal and t
 const sendToGoOn = (word: string) => `Send \`${word}\` to go on.`
 const resumeThenSend = (word: string) => `Resume it, then send \`${word}\`.`
 const resumeThenType = (word: string) => `Resume it in the Terminal tab, then type \`${word}\`.`
-const resumeCommand = (plan: PlanModel) => `/pod:autopilot ${plan.slug}`
 /** The pod command that goes on with a plan, in its open session or a new one. */
-const planCommand = (plan: PlanModel) => (isAutopilot(plan) ? resumeCommand(plan) : `/pod:code ${plan.slug}`)
+const planCommand = (plan: PlanModel) => `/pod:${isAutopilot(plan) ? 'autopilot' : 'code'} ${plan.slug}`
 const RESUME_HERE = 'Resume it in the Terminal tab to go on.'
 /** Resume doesn't work: a plan goes on in a new session, because pod reads its place from the docs. */
 const cannotResume = (plan: PlanModel | undefined) =>
@@ -366,7 +365,7 @@ function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run
   const fails = pr.kind === 'final' && plan !== undefined && reviewStillFails(repo, plan)
   // One stop gives one card, so the PR's card says why autopilot didn't merge it, and what goes on without the merge.
   const noted = pr.kind === 'wave' && plan ? heldAutopilotStop(repo, plan, now) : undefined
-  const why = noted && plan ? [`${AUTOPILOT_STOP_TITLE}: ${asSentence(noted.reason)} To resume it, send ${resumeCommand(plan)} in the terminal.`] : []
+  const why = noted && plan ? [`${AUTOPILOT_STOP_TITLE}: ${asSentence(noted.reason)} To resume it, send ${planCommand(plan)} in the terminal.`] : []
   const warnings = [...why, ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
     key: `pr:${pr.number}`,
@@ -483,7 +482,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   const replies = runReplies(repo, run.plan, now)
   if (replies.some((r) => MERGED_SIGNALS.has(r.signal))) return undefined
   const noted = plan && heldAutopilotStop(repo, plan, now)
-  const autopilot = plan !== undefined && (noted !== undefined || isAutopilot(plan))
+  const autopilot = plan !== undefined && isAutopilot(plan)
   const marker = step?.kind === 'send' ? step.send.marker : step?.marker
   const session = repo.hosted?.find((s) => s.marker === marker) ?? turn.session
   const last = session.turn?.state === 'ended' ? session.turn : undefined
@@ -499,14 +498,14 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   })
   if (why === 'session-ended') {
     if (step) return card(SESSION_ENDED_TITLE, resumeThenSend(stepText(step, run.plan)))
-    const word = autopilot ? resumeCommand(plan) : (replies[0]?.reply ?? 'continue')
+    const word = autopilot ? planCommand(plan) : (replies[0]?.reply ?? 'continue')
     return card(SESSION_ENDED_TITLE, session.resume === 'ok' ? resumeThenType(word) : cannotResume(plan))
   }
-  if (noted) return card(AUTOPILOT_STOP_TITLE, typeInTerminal(resumeCommand(plan!)))
+  if (noted) return card(AUTOPILOT_STOP_TITLE, typeInTerminal(planCommand(plan!)))
   if (why === 'error') return card(ERROR_TITLE, typeInTerminal('continue'))
   if (why === 'interrupted') return card(INTERRUPTED_TITLE, typeInTerminal('continue'))
   if (autopilot && last?.shells) return { ...card(WAITING_TITLE, READ_TERMINAL), detail: READ_TERMINAL }
-  if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(resumeCommand(plan)))
+  if (autopilot) return card(last?.atStart ? WAITING_TITLE : LIMIT_TITLE, typeInTerminal(planCommand(plan)))
   return replies.length > 0 ? undefined : card(WAITING_TITLE, READ_TERMINAL)
 }
 
@@ -514,7 +513,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
 function notedItem(repo: BoardRepo, plan: PlanModel, run: RunSummary, now: number): NextStepItem | undefined {
   const noted = heldAutopilotStop(repo, plan, now)
   if (!noted) return undefined
-  const detail = `${capital(asSentence(noted.reason))} ${typeInTerminal(resumeCommand(plan))}`
+  const detail = `${capital(asSentence(noted.reason))} ${typeInTerminal(planCommand(plan))}`
   return { key: `noted:${plan.slug}:${noted.reason}`, tier: 'reply', status: runStatus(run), title: AUTOPILOT_STOP_TITLE, detail, action: { kind: 'none' } }
 }
 

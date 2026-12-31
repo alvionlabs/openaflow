@@ -244,6 +244,12 @@ describe("autopilot run, pod's own note of a stop", () => {
     expect(step(build(working), 'one/wave-1')?.state).toBe('live')
     const complete = `- \`[2026-10-26 · PENDING · orchestrator → human · plan: alpha]\` plan alpha complete — final PR ${pr(80)}, review pass, 0 open entries **Resolution:** pending`
     expect(read(live([LIMIT, complete], { turn: DONE }, [[1, 'F1', 'merged', 'done']]))).toMatchObject({ card: { key: 'pr:80' } })
+    // The user went on with /pod:code, which never resolves the note: its next sprint has no marker.
+    const byHand = (turn: SessionTurn, rows: Row[] = pending, prs: PrStatus[] = []) =>
+      read(withAppSession({ ...repo({ sprints: [['zero', 'done'], ['one', 'active']], queue: [LIMIT], rows, planMarker: MARKER }, prs), hosted: undefined }, 'alpha', { sessionId: 's', turn }))
+    expect(byHand(DONE).card).toMatchObject({ title: 'Claude waits for you in the terminal' })
+    expect(byHand({ ...DONE, why: 'interrupted' }).card).toMatchObject({ title: 'Claude was interrupted', step: { send: { word: 'continue' } } })
+    expect(byHand(DONE, [[1, 'F1', pr(9), 'pushed']], [{ number: 9, state: 'open', checks: 'pass', checkedAt: NOW }]).card).not.toHaveProperty('warnings')
     // The user merged the plan's PR, and nobody resolved the note.
     const merged = live([LIMIT], { turn: DONE })
     expect(read({ ...merged, prs: [{ number: 80, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'alpha' }] }).state).toBe('idle')

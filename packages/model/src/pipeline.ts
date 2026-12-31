@@ -99,13 +99,14 @@ export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean 
 /**
  * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry or an autopilot stop while the run's
  * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. An autopilot stop is over too once the plan is
- * handed back or merged. A plan-complete entry stays listed and answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
+ * no autopilot run any more, handed back, or merged. A plan-complete entry stays listed and answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
  */
 export const holdsRun = (repo: BoardRepo, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(isPodSentence(e) && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now))) && !(autopilotStop(e) !== undefined && isPastWaves(repo, plan))
+  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(isPodSentence(e) && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now))) && !(autopilotStop(e) !== undefined && isOldStop(repo, plan))
 
 const isPodSentence = (e: QueueItem) => planComplete(e) !== undefined || autopilotStop(e) !== undefined
-const isPastWaves = (repo: BoardRepo, plan: PlanModel) => handBackPr(plan) !== undefined || finalMerged(repo, plan)
+/** Only `/pod:autopilot` resolves its note. One stays when the user goes on with `/pod:code`, or when the plan is past its waves. */
+const isOldStop = (repo: BoardRepo, plan: PlanModel) => !isAutopilot(plan) || handBackPr(plan) !== undefined || finalMerged(repo, plan)
 
 /** What pod's note says of the autopilot stop that holds the plan now. */
 export function heldAutopilotStop(repo: BoardRepo, plan: PlanModel, now: number): AutopilotStop | undefined {
