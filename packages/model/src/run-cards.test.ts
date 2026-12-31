@@ -444,6 +444,16 @@ describe('an agent that only its session ties to the run', () => {
         expect(slot(flow, words[0]).find((c) => c.label === 'Merge'), branch).toMatchObject({ state: words[1], detail: `PR #${number} · another session works on it` })
       }
     }
+    // gh knows the PR by its number alone, or not at all. Only an agent that names the plan's branch holds it then.
+    for (const prs of [[gh(80, 'open', 'alpha', { branch: undefined })], []]) {
+      const at = (over: Partial<AgentRun>) => own(withAppSession(base({ sprints: BUILT, queue: [handBack('pass')] }, { agents: [review, agent('x', 'engineer', 5, 1, { session: 's2', runs: ['other-id'], ...LIVE, ...over })], prs }), 'alpha', { sessionId: 's', ...STOPPED }), 'alpha')
+      const numbers = (over: Partial<AgentRun>) => waitingPrs(at(over), NOW).map((x) => x.number)
+      for (const over of [{ type: 'pod:scout' }, {}]) {
+        expect(numbers(over)).toEqual([80])
+        expect([runOf(at(over), 'alpha').state, nextStepItems(runOf(at(over), 'alpha'), at(over), NOW)!.card.title]).toEqual(['needs-you', 'Merge PR #80'])
+      }
+      for (const branch of ['alpha', 'alpha-fix']) expect(numbers({ branch }), branch).toEqual([])
+    }
   })
 
   it('a run with no name yet: its engineer and its review show, and no PR is ready', () => {

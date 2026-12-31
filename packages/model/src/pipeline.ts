@@ -305,9 +305,12 @@ const isWaveElsewhere = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: Wa
   })
 
 /** The plan's final PR waits on you, but for an agent of another run on its branch, or on the fix or the review of the plan. */
-const isFinalElsewhere = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
-  pendingHandBack(repo, plan) !== undefined &&
-  worksElsewhere(repo, plan.slug, now, (a) => a.branch === plan.slug || a.branch === finalPr(repo, plan)?.branch || ['fix-pass', 'review'].includes(roleOf(a, plan).kind))
+function isFinalElsewhere(repo: BoardRepo, plan: PlanModel, now: number): boolean {
+  if (pendingHandBack(repo, plan) === undefined) return false
+  // gh can know the PR by its number alone. The plan's own branch still counts then, and an agent with no branch names none.
+  const branches = [plan.slug, finalPr(repo, plan)?.branch]
+  return worksElsewhere(repo, plan.slug, now, (a) => (a.branch !== undefined && branches.includes(a.branch)) || ['fix-pass', 'review'].includes(roleOf(a, plan).kind))
+}
 
 /** The PR of a wave that would wait on you, but for an agent of another run. */
 export const wavePrElsewhere = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined =>
