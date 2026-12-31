@@ -81,7 +81,7 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 ## Watch out
 
 - **Two jobs in one session with no signal:** when plain words begin the second job, its engineer with no name counts for the first task until a review names the second one. Seen on real data.
-- **An agent with no run** (`runs: []`) shows under Other activity in the Log tab.
+- **Other activity** in the Log tab has each agent with no run (`runs: []`), and each one that no view of its run lists: a scout, or a task's researcher (`isListed`).
 
 - **When an old merge counts** (`isBeforeRun` in `run-work.ts`): a PR that merged before the run began is not its PR, with one exception. A finished plan with all sprints done keeps it while only a reviewer or a reporter started since the merge: its new session is there to clean up. So a finished plan that you extend can say **Finished** too early, when you type `continue` before pod adds the sprint ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141)).
 - A plan that gets another sprint after its merge has a Merge card that waits again. Runs saved twice before the fix stay double.

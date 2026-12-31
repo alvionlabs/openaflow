@@ -354,15 +354,29 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
   return { slug: slugOf(name), stages, log }
 }
 
+/** A view of one of the agent's runs lists it: its cards, or its log. Only for an agent with `runs`. */
+function isListed(repo: BoardRepo, a: AgentRun): boolean {
+  return (a.runs ?? []).some((id) => {
+    const run = repo.saved?.find((r) => r.id === id)
+    // An archived run isn't on the Board. Its cards have what they had.
+    if (!run) return isType(a, 'engineer') || isType(a, 'reviewer')
+    if (run.ref === undefined) return isType(a, 'engineer') || isOneOffReviewer(a) || isType(a, 'researcher')
+    const plan = repo.model.plans.find((p) => p.slug === run.ref)
+    if (plan) return isType(a, 'engineer') || (isType(a, 'reviewer') && !isOneOffReviewer(a)) || isType(a, 'researcher') || (!isType(a, 'scout') && isPlanAgent(a, plan))
+    // A plan whose file is gone has no cards.
+    return oneOffKind(run.ref) !== undefined && (isType(a, 'engineer') || (isType(a, 'reviewer') && a.kind !== 'plan'))
+  })
+}
+
 /**
- * The repo's agents tied to no run, newest first: not an agent of any plan in the repo, and not
- * one of a fix run's (a finished one too, so its agents don't come back here when it leaves the list), and from a session started in OpenAFlow. Only those that wrote in the last OTHER_WINDOW_MS, OTHER_CAP at most.
+ * The repo's agents that no run lists, newest first: not an agent of any plan in the repo, and not
+ * one of a fix run's (a finished one too, so its agents don't come back here when it leaves the list), but one that no view of its run shows, such as a scout. And from a session started in OpenAFlow. Only those that wrote in the last OTHER_WINDOW_MS, OTHER_CAP at most.
  * Each has its role (the type without `pod:`) and one dispatch field (branch, else plan, else sprint), never text.
  */
 export function otherActivity(repo: BoardRepo, now: number): OtherAgent[] {
   const app = appSessionIds(repo)
   const names = fixRunNames(repo)
-  const isOfRun = (a: AgentRun) => (a.runs ? a.runs.length > 0 : names.some((n) => namesRun(repo, a, n)) || repo.model.plans.some((p) => isPlanAgent(a, p)))
+  const isOfRun = (a: AgentRun) => (a.runs ? isListed(repo, a) : names.some((n) => namesRun(repo, a, n)) || repo.model.plans.some((p) => isPlanAgent(a, p)))
   return repo.agents
     .filter((a) => a.lastAt !== undefined && now - a.lastAt < OTHER_WINDOW_MS)
     .filter((a) => app.has(a.session))

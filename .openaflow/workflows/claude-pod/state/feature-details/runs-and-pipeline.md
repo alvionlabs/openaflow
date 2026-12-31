@@ -85,7 +85,7 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 
 - **gh is asked only about runs that can still show** (`repo.refs` and what is found). When a plan's hand-back entry is closed, gh is still asked about its PR by number (`closedFinalPrs`). Change the rule in the model, never in the server.
 - A Resume starts a new hook file, so an old `continue` is forgotten. A run whose cleanup failed then stays until you archive it.
-- An agent of a one-off run never shows under Other activity, also after its run left the list.
+- An engineer or a reviewer of a one-off run never shows under Other activity, also after its run left the list.
 - **The join must never read a run's turn** (`joinedRun`, `isRun`): `runTurn` calls the join, so the two would call each other for ever.
 - A test or a fixture copy shows no run without a session record. Use `withAppSession` or `writeAppSession` (`packages/model/test/load-fixture.ts`).
 - The app learns that a background command ended only from a new hook line. Claude Code writes one when the command ends by itself. Until then the card says that it still runs.
