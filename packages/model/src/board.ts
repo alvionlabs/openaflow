@@ -42,6 +42,12 @@ export type AgentRun = {
    */
   active?: [number, number][]
   tokens: number
+  /**
+   * The ids of the saved runs that it belongs to, by the session that started it (`ownAgents`). The first is the one that its
+   * session worked on. A second one is the task whose work moved to another branch. Empty: no run has it, and its names don't
+   * count. Missing: its names in the dispatch say whose it is. An id can be of an archived run, which isn't on the Board.
+   */
+  runs?: string[]
   /** Its last turn handed back (or ended its turn) after its last prompt. */
   ended: boolean
   /**

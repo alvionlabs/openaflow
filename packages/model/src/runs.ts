@@ -6,10 +6,10 @@ import type { RunPr } from './archive.ts'
 import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { fixPr, fixRunAgents, fixRuns, goneRefs } from './fix-runs.ts'
 import { planlessState, rowSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
-import { finalMerged, finalPr, handBackPr, isDrafting, isRun, isRunning, pendingHandBack, planState, prByBranch, roleOf } from './pipeline.ts'
+import { finalMerged, finalPr, handBackPr, isDrafting, isRun, isRunning, pendingHandBack, planState, prByBranch } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
-import { runAgents } from './replies.ts'
+import { planAgents, runAgents } from './run-agents.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 
 export type RunState = 'blocked' | 'needs-you' | 'running' | 'idle' | 'unsupported' | 'error'
@@ -186,7 +186,7 @@ function where(repo: BoardRepo, plan: PlanModel, now: number): string {
     if (current.hasDoc && last) return `${current.slug} · wave ${current.currentWave ?? last.wave}/${last.wave}`
     return `${current.slug} · ${isDrafting(repo, plan, now) ? 'drafting' : 'not drafted'}`
   }
-  if (!isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => roleOf(a, plan).kind === 'review' && isRunning(a, now))) return 'final review'
+  if (!isRunStopped(repo, plan.slug, now) && planAgents(repo, plan).some((x) => x.role.kind === 'review' && isRunning(x.a, now))) return 'final review'
   if (pendingHandBack(repo, plan) !== undefined) return 'final PR'
   // A listed archived plan is closing out: the report comes before the final merge.
   if (plan.status === 'archived') return 'closing out'

@@ -30,6 +30,27 @@ stateDiagram-v2
 
 **Worked example.** A `task-clock` run's PR #41 merges. You press **Continue**, and pod deletes the branch. The page says **Finished**. You open another run: the page posts `archive-run` with `by: 'leave'`. The sidebar link shows `Archive 1`. Claude's session ends if nothing works, asks, or is typed.
 
+### Whose agent
+
+One file answers which run an agent belongs to: `packages/model/src/run-agents.ts`. The keeper calls `ownAgents` with every saved run, also the archived ones. It writes `AgentRun.runs`, the ids of the agent's runs. Every view then asks `runAgents`.
+
+1. **The session decides.** An agent that a run's session started belongs to that run: with no branch, with another branch, and with any other name in its dispatch. After `/clear` and Resume it's the same session.
+2. **An agent of another run's session is never shown,** also when it names this run's branch, sprint, or PR.
+3. **A name tells two runs of one session apart.** An agent that names one of the session's runs belongs to that one.
+4. **An agent with no name** belongs to the run that the session worked on then:
+   - The app knows when a job began (`HostedSession.jobs`): you typed a pod command, or Claude loaded a pod skill.
+   - After you typed `/pod:task`, an agent with no name is never work of the job before.
+   - After Claude loaded the skill itself, it's work of the run before, until the new job has a name. It can be one more change to that run.
+   - When the first word of a task is its review, the last engineer with no name before it built that task. Plain words can begin a job, and then nothing else says so.
+5. **An ended run takes no more,** and neither does a run whose PR merged, unless the agent names it.
+6. **Work that moved to another branch** in the middle of a job counts for the first task too. Not when that task has its own PR, or was being built when the other branch began: then those are two tasks. The new branch still makes a second row (step 2 of [#357](https://github.com/alvionlabs/openaflow/issues/357)).
+7. **A session of a normal terminal** belongs to no run of the app. Its agents count by name, and only those that started before the app went on with the run.
+8. **An agent whose session can't be read** is in no saved run.
+
+A session with a run of its own joins another run only when you name that plan in a command, or Claude writes the plan's file. An agent's dispatch moves it only to a plan, and only when the session did nothing else in that job. So a second session whose engineer names your task's branch stays a run of its own.
+
+A run with no plan and no branch yet shows its engineer and its review. It can't know its PR.
+
 **Logic:** `packages/server/src/runs/` (`run-keeper.ts`, `run-archive.ts`), `sessions/session-check.ts`, `http/routes/archive-routes.ts`; `packages/model/src/archive.ts`, `run-work.ts`; `packages/web/src/screens/archive/`.
 
 ## On screen
@@ -57,6 +78,9 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 
 ## Watch out
 
+- **Two jobs in one session with no signal:** when plain words begin the second job, its engineer with no name counts for the first task until a review names the second one. Seen on real data.
+- **An agent with no run** (`runs: []`) shows under Other activity in the Log tab.
+
 - **When an old merge counts** (`isBeforeRun` in `run-work.ts`): a PR that merged before the run began is not its PR, with one exception. A finished plan with all sprints done keeps it while only a reviewer or a reporter started since the merge: its new session is there to clean up. So a finished plan that you extend can say **Finished** too early, when you type `continue` before pod adds the sprint ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141)).
 - A plan that gets another sprint after its merge has a Merge card that waits again. Runs saved twice before the fix stay double.
 - **In doubt, keep:** a broken or locked store never hides a run, and a session that the app can't read is never ended without a question.
@@ -75,3 +99,4 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 - 2026-12-28 · real-runs, last review fix · fixed: a finished plan that a new session closes out keeps its merged PR, and finishes · [PR #333](https://github.com/alvionlabs/openaflow/pull/333)
 - 2026-12-29 · task archive-followups · added: a session that goes on after its run was archived gets a run of its own. Before, no page showed it once it closed. · [decision](../decisions.md#2026-12-28--three-choices-after-plan-real-runs-human)
 - 2026-12-29 · task new-session-page · changed: a talk with no name is called **Talk**. The Archive also shows an older record of a talk with that name; the file keeps the old words.
+- 2026-12-31 · task agents-from-sessions · changed: a run's agents come from its own sessions, not from branches and names. Before, the fix passes of a task didn't show, and the app could offer the merge while an engineer worked · [issue #357](https://github.com/alvionlabs/openaflow/issues/357), step 1

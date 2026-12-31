@@ -19,8 +19,10 @@ import {
   type EndedRef,
   type FoundRun,
   type HostedSession,
+  type OwnedRun,
   type RunRecord,
   type RunSummary,
+  type RunTouch,
   type RunWork,
   type SavedRun,
   type SkillId,
@@ -134,6 +136,16 @@ function endOf({ ref, sessions, finishedAt, archivedAt, record }: StoredRun): En
   return [{ ref, at, sessions, ...(record?.pr ? { pr: record.pr.number } : {}) }]
 }
 
+/** What says whose an agent is: which sessions a run has, and from when to when it took work. */
+const toOwned = ({ id, ref, sessions, startedAt, fromStart, finishedAt, archivedAt }: StoredRun): OwnedRun => ({
+  id,
+  sessions,
+  startedAt,
+  ...(ref === undefined ? {} : { ref }),
+  ...(fromStart ? { fromStart } : {}),
+  ...((finishedAt ?? archivedAt) === undefined ? {} : { endedAt: finishedAt ?? archivedAt }),
+})
+
 const byTime = (a: { at: number }, b: { at: number }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)
 const isOpen = (h: { state: HostedSession['state'] }) => h.state === 'starting' || h.state === 'live'
 const unique = <T>(xs: readonly T[]) => [...new Set(xs)]
@@ -220,7 +232,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   const markersOf = (records: readonly SessionState[]) => new Set(records.flatMap((r) => markerNow(r.marker) ?? []))
 
   /** The repo with each session's marker as it is now, and without what an earlier Board saved on it. */
-  function asNow({ refs: _refs, saved: _saved, ...repo }: BoardRepo): BoardRepo {
+  function asNow({ refs: _refs, saved: _saved, ...board }: BoardRepo): BoardRepo {
+    const repo = { ...board, agents: board.agents.map(({ runs: _, ...a }) => a) }
     if (!repo.hosted) return repo
     const hosted = repo.hosted.flatMap((s) => {
       const marker = markerNow(s.marker)
@@ -258,7 +271,18 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     const live = runs.filter(isLive)
     const refs = unique([...live.flatMap((r) => r.ref ?? []), ...more])
     const again = runs.filter((r) => !isLive(r)).flatMap(endOf).filter((e) => refs.includes(e.ref))
-    return work.withoutOldPrs({ ...(again.length > 0 ? work.without(repo, again) : repo), refs, saved: live.map(toSaved) })
+    const clean = again.length > 0 ? work.without(repo, again) : repo
+    return work.withoutOldPrs({ ...work.own(clean, runs.map(toOwned)), refs, saved: live.map(toSaved) })
+  }
+
+  /**
+   * Whether the session of a touch goes on with that run. A command or a plan file says so. When only an agent named it, the
+   * session can be another run's that looks at this one: a branch in a dispatch never moves a session that has a run, and a
+   * plan does only when the session did nothing else in that job. `touches`: all of the repo's, oldest first.
+   */
+  function goesOn(t: RunTouch & { ref: string }, runs: readonly StoredRun[], touches: readonly (RunTouch & { ref: string })[]): boolean {
+    if (t.by === undefined || !runs.some((r) => r.sessions.includes(t.marker))) return true
+    return t.by === 'plan' && !touches.some((u) => u.marker === t.marker && u.ref !== t.ref && u.job === t.job && u.at < t.at)
   }
 
   /** What the app keeps of a run. `repo`: the repo as the page has it. */
@@ -324,13 +348,16 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     }
     // 2. Any other found run is a new one.
     for (const { ref, startedAt } of found) {
-      if (!holder(ref)) add({ ref, kind: 'work', startedAt: startedAt ?? now, sessions: unique(touches.filter((t) => t.ref === ref).map((t) => t.marker)) })
+      if (holder(ref)) continue
+      const mine = touches.filter((t) => t.ref === ref)
+      add({ ref, kind: 'work', startedAt: startedAt ?? now, sessions: unique(mine.filter((t, i) => i === 0 || goesOn(t, saved, touches)).map((t) => t.marker)) })
     }
     // Every found run is saved now. A later session joins the one it touched, and its own run with no `ref` is folded into it.
-    for (const { ref, marker } of touches) {
+    for (const touch of touches) {
+      const { ref, marker } = touch
       const into = holder(ref)!
       // It joined before: a run with no `ref` that has it too came back from the Archive, and stays a run of its own.
-      if (into.sessions.includes(marker)) continue
+      if (into.sessions.includes(marker) || !goesOn(touch, saved, touches)) continue
       const own = planless(marker)
       if (own) {
         changes.push({ do: 'fold', id: own.id, into: into.id })

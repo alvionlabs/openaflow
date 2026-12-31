@@ -38,7 +38,7 @@ const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live
 
 /** The run's session that touched it last (`touchedAt`), so a word never goes to its planning session. A tie: the open one, then the newest. */
 function targetOf(repo: BoardRepo, run: string, now: number): HostedSession | undefined {
-  const at = (s: HostedSession) => touchedAt(repo, s, run, now) ?? Number.NEGATIVE_INFINITY
+  const at = (s: HostedSession) => touchedAt(repo, s, run) ?? Number.NEGATIVE_INFINITY
   const rank = (s: HostedSession) => [at(s), isOpen(s) ? 1 : 0, s.startedAt]
   const isBefore = (a: number[], b: number[]) => {
     const i = a.findIndex((n, j) => n !== b[j])

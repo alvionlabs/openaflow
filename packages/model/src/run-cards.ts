@@ -5,7 +5,7 @@
 // Rule: a card is `done` only on data that proves it. Pure. The design is `Agent cards` in the plan real-runs.
 
 import type { AgentRun, AgentState, BoardRepo } from './board.ts'
-import { buildFixPipeline, fixAgents, fixPr, type FixAgent } from './fix-runs.ts'
+import { agentStep, buildFixPipeline, fixAgents, fixPr, fixTurns, isOneOffReviewer, type FixAgent } from './fix-runs.ts'
 import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx, type StartReading } from './flow-steps.ts'
 import { runSessions, savedRun, shownSession, stillRunning } from './hosted.ts'
 import {
@@ -29,7 +29,6 @@ import {
   NOT_OPEN,
   plannersOf,
   reviewStillFails,
-  roleOf,
   sliceAsks,
   spend,
   waveHandedPr,
@@ -40,6 +39,7 @@ import {
   type Step,
 } from './pipeline.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf } from './review-rounds.ts'
+import { planAgents, runAgents } from './run-agents.ts'
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -200,8 +200,9 @@ function planFlow(repo: BoardRepo, slug: string, now: number, state: PlanState):
   const pipeline = plan && buildPipeline(repo, slug, now, state)
   if (!plan || !pipeline) return undefined
   const stopped = isRunStopped(repo, slug, now)
-  const roles = new Map(repo.agents.map((a) => [a.id, roleOf(a, plan)]))
-  const own = repo.agents.filter((a) => isPlanAgent(a, plan))
+  const agents = planAgents(repo, plan)
+  const roles = new Map(agents.map((x) => [x.a.id, x.role]))
+  const own = agents.map((x) => x.a)
   const ctx: PlanCtx = { repo, plan, now, state, pipeline, stopped, roles, all: worksOf(own, now, (a) => !stopped && isRunning(a, now)) }
   const worksIn = (kind: AgentRole['kind']) => ctx.all.filter((x) => roles.get(x.a.id)?.kind === kind)
 
@@ -258,7 +259,7 @@ function engineerCards(ctx: PlanCtx, firstReview: Work | undefined): { engineers
   const { repo, plan, now, stopped, roles } = ctx
   const continued: Work[] = []
   const worksIn = (isOne: (role: AgentRole) => boolean) =>
-    worksOf(repo.agents.filter((a) => isType(a, 'engineer') && isOne(roles.get(a.id)!)), now, (a) => !stopped && isAtWork(a, now))
+    worksOf(runAgents(repo, plan.slug).filter((a) => isType(a, 'engineer') && isOne(roles.get(a.id)!)), now, (a) => !stopped && isAtWork(a, now))
   const engineers = plan.sprints.flatMap((s): FlowCard[] => {
     const cards = s.waves.flatMap((w) => {
       const slices = w.slices.flatMap((x) => {
@@ -275,7 +276,13 @@ function engineerCards(ctx: PlanCtx, firstReview: Work | undefined): { engineers
     // A done sprint that says nothing of its slices.
     return cards.length === 0 && s.status === 'done' ? [agentCard(ctx, `sprint:${s.slug}`, 'Engineer', 'done', s.slug, [])] : cards
   })
-  return { engineers, continued }
+  // Its session says that they are the plan's, and nothing says which part they build.
+  const others = worksIn((r) => r.kind === 'other')
+  const extra = [...new Set(others.map((x) => x.a.id))].map((id) => {
+    const works = others.filter((x) => x.a.id === id)
+    return agentCard(ctx, `engineer:${id}`, 'Engineer', stateOf(ctx, works.at(-1)!), BUILDS, works)
+  })
+  return { engineers: [...engineers, ...extra], continued }
 }
 
 const isPushed = (x: SliceModel) => x.status.trim().toLowerCase() === 'pushed'
@@ -389,18 +396,47 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
 
 const startSlot = ({ state, detail }: StartReading): FlowSlot => ({ key: 'start', cards: [{ key: 'start', label: 'Start', who: CLAUDE, state, detail }] })
 
-/** Start, until a researcher of the run's sessions began. Work that leads to a plan then shows the plan's whole path. */
+/** The agents that the run's sessions started, while the run has no plan and no branch yet. */
+function planlessAgents(repo: BoardRepo, run: RunSummary, now: number): AgentRun[] {
+  const held = new Set(runSessions(repo, run, now).flatMap((s) => s.sessions))
+  // With no word from the saved runs, one that names a plan of the repo did its work for that plan's own run.
+  const isOwn = (a: AgentRun) => (a.runs ? run.id !== undefined && a.runs.includes(run.id) : a.session !== '' && held.has(a.session) && !repo.model.plans.some((p) => isPlanAgent(a, p)))
+  return repo.agents.filter(isOwn)
+}
+
+/** The path of a task whose branch no agent named yet, so the app can't know its PR. */
+function unnamedTask(ctx: Omit<Ctx, 'all'>, agents: readonly AgentRun[], isStill: boolean): CardFlow | undefined {
+  const all = fixTurns(agents.filter((a) => isType(a, 'engineer') || isOneOffReviewer(a)), ctx.now, isStill)
+  if (all.length === 0) return undefined
+  const own: Ctx = { ...ctx, all }
+  const of = (role: FixAgent['role']) => all.filter((x) => x.role === role)
+  const [builds, reviews, fixes] = [of('engineer'), of('reviewer'), of('fix pass')]
+  const reading = agentStep('review', REVIEWER.label, reviews, NOT_STARTED, ctx.now, { agents: all, state: ctx.state })
+  const { review, fixCards, back } = reviewCards(own, { names: REVIEWER, reviews, fixes, reading, isHandedOver: false, isPassed: false, isFailing: false })
+  const newest = builds.at(-1)
+  return {
+    slots: [
+      { key: 'build', cards: [agentCard(own, 'engineer', 'Engineer', newest ? stateOf(own, newest) : 'done', BUILDS, builds), ...fixCards] },
+      { key: 'review', cards: [review] },
+      { key: 'merge', cards: [waits('merge', 'Merge', YOU)] },
+    ],
+    ...(back ? { back } : {}),
+  }
+}
+
+/** Start, until an agent of the run's sessions began. Work that leads to a plan then shows the plan's whole path. */
 function planlessFlow(repo: BoardRepo, run: RunSummary, now: number, state: PlanState): CardFlow {
   const { step, waits: session } = planlessStart(repo, run, state, now)
   const sessions = runSessions(repo, run, now)
-  const held = new Set(sessions.flatMap((s) => s.sessions))
-  // One that names a plan of the repo did its work for that plan's own run.
-  const researchers = repo.agents.filter((a) => isType(a, 'researcher') && a.session !== '' && held.has(a.session) && !repo.model.plans.some((p) => isPlanAgent(a, p)))
-  if (researchers.length === 0) return settleCards({ slots: [startSlot(step)] }, state, session)
-
+  const agents = planlessAgents(repo, run, now)
+  const researchers = agents.filter((a) => isType(a, 'researcher'))
   const isStill = state === 'idle' || session?.is === 'stopped'
+  const task = unnamedTask({ repo, now, state }, agents, isStill)
+  if (researchers.length === 0) return settleCards(task ?? { slots: [startSlot(step)] }, state, session)
+
   const works = worksOf(researchers, now, (a) => !isStill && isRunning(a, now))
   const research: FlowSlot = { key: 'research', cards: researcherCards({ repo, now, state, all: works }, works) }
+  if (task) return settleCards({ ...task, slots: [research, ...task.slots] }, state, session)
   const first = repo.hosted?.find((s) => s.marker === savedRun(repo, run)?.sessions[0]) ?? sessions[0]
   if (first?.skill !== 'plan' && first?.skill !== 'ship') return settleCards({ slots: [research] }, state, session)
   const slots: FlowSlot[] = [

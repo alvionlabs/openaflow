@@ -382,6 +382,49 @@ describe('work that goes back', () => {
   })
 })
 
+describe('an agent that only its session ties to the run', () => {
+  const RUN = 'run-id'
+  const own = (repo: BoardRepo, ref: string): BoardRepo => ({ ...repo, saved: [{ id: RUN, kind: 'work', startedAt: NOW - 100 * MIN, sessions: repo.hosted!.map((s) => s.marker), ref }] })
+  /** Its dispatch names nothing. */
+  const mine = (id: string, type: string, from: number, to: number, over: Partial<AgentRun> = {}) => agent(id, type, from, to, { runs: [RUN], ...over })
+  const open = [gh(36, 'open', TASK)]
+  const passed = [mine('b', 'engineer', 90, 50), mine('r1', 'reviewer', 40, 30, { kind: 'task', fixes: 2 }), mine('f', 'engineer', 28, 20), mine('r2', 'reviewer', 18, 12, { kind: 'task', fixes: 0 })]
+
+  it('a task: its fix passes are cards, and the PR is not offered while one works', () => {
+    const at = (session: Partial<HostedSession>, agents: AgentRun[]) => own(taskRepo(session, agents, open), TASK)
+    const done = cardsOf(at(STOPPED, passed), TASK)
+    expect(short(slot(done, 'build'))).toEqual([['done', 'builds the change'], ['done', 'fixes 2 problems']])
+    expect(only(done, 'merge')).toMatchObject({ state: 'you', detail: 'PR #36 is ready' })
+    // After the pass the user asks for one more change.
+    const more = at(WORKING, [...passed, mine('more', 'engineer', 5, 1, LIVE)])
+    expect(live(cardsOf(more, TASK))).toEqual(['build: Engineer'])
+    expect(only(cardsOf(more, TASK), 'merge')).not.toHaveProperty('waitsOnPr')
+    expect(nextStepItems(runOf(more, TASK), more, NOW)?.card.action.kind).not.toBe('merge')
+    // One of another run, whatever branch it names, is not there.
+    const other = at(STOPPED, [...passed, taskAgent('x', 'engineer', 5, 1, { runs: ['other-id'], ...LIVE })])
+    expect(cardsOf(other, TASK)).toEqual(done)
+  })
+
+  it('a plan: a fix of the final review, a reviewer, and an engineer of no known part', () => {
+    const repo = (agents: AgentRun[]) => own(withAppSession(base({ sprints: BUILT }, { agents }), 'alpha', { sessionId: 's', ...WORKING }), 'alpha')
+    const flow = cardsOf(repo([mine('e', 'engineer', 60, 50), mine('r', 'reviewer', 40, 30, { fixes: 2 }), mine('f', 'engineer', 20, 1, LIVE)]), 'alpha')
+    expect(short(slot(flow, 'build')).slice(-2)).toEqual([['done', 'builds the change'], ['live', 'fixes 2 problems']])
+    expect(only(flow, 'review')).toMatchObject({ state: 'held', log: { agent: 'r' } })
+  })
+
+  it('a run with no name yet: its engineer and its review show, and no PR is ready', () => {
+    const none = { ...own(withAppSession(base({}, { agents: passed }), 'none', { marker: 'm', sessionId: 's', plans: [], ...WORKING }), 'x') }
+    const at = (agents: AgentRun[]) => cardsOf({ ...none, agents, saved: [{ ...none.saved![0]!, ref: undefined }] }, RUN)
+    const building = at([mine('b', 'engineer', 9, 1, LIVE)])
+    expect(building.slots.map((s) => [s.key, ...s.cards.map((c) => c.state)])).toEqual([['build', 'live'], ['review', 'wait'], ['merge', 'wait']])
+    const after = at(passed)
+    expect(short(slot(after, 'build'))).toEqual([['done', 'builds the change'], ['done', 'fixes 2 problems']])
+    expect(only(after, 'review')).toMatchObject({ state: 'done', detail: 'passed' })
+    expect(only(after, 'merge')).not.toHaveProperty('waitsOnPr')
+    expect(at([mine('x', 'engineer', 9, 1, { runs: ['other-id'] })]).slots.map((s) => s.key)).toEqual(['start'])
+  })
+})
+
 const ID = '3c1f0e52-8f1d-4a55-9b0e-1d2c3b4a5f60'
 /** The cards of a run with no plan yet. */
 const planless = (session: Partial<HostedSession>, agents: AgentRun[] = [], { kind = 'work', docs = {}, branches }: { kind?: SavedRun['kind']; docs?: Docs | null; branches?: string[] } = {}): CardFlow => {

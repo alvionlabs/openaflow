@@ -8,6 +8,7 @@ import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { autopilotStop, planComplete, type AutopilotStop, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import { roundsOf, turnsOf } from './review-rounds.ts'
+import { planAgents, runAgents } from './run-agents.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
@@ -145,7 +146,7 @@ export type AgentRole =
 const hasCode = (s: SprintModel, code: string) => s.waves.some((w) => w.slices.some((x) => x.code === code))
 
 /**
- * What an agent does for a plan: a review round, the fix pass, a wave's fix, a slice, or nothing of it.
+ * What an agent does for a plan by the names in its dispatch (`planAgents` also reads its session): a review round, the fix pass, a wave's fix, a slice, or nothing of it.
  * A reviewer dispatched with `kind: task` (or the older `kind: fix`) reviews a one-off PR, never a plan's round.
  */
 export function roleOf(a: AgentRun, plan: PlanModel): AgentRole {
@@ -179,7 +180,7 @@ export const isRunning = (a: AgentRun, now: number) => agentState(a, now) === 'r
 
 /** A running sprint planner that names the plan, and the run's session didn't stop. */
 export const isDrafting = (repo: BoardRepo, plan: PlanModel, now: number) =>
-  !isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => isType(a, 'sprint-planner') && a.plan === plan.slug && isRunning(a, now))
+  !isRunStopped(repo, plan.slug, now) && plannersOf(repo, plan).some((a) => isRunning(a, now))
 
 /**
  * How long an engineer that hasn't ended can stay quiet and still count as at work on its wave. Longer than
@@ -195,7 +196,7 @@ const isQuietAtWork = (a: AgentRun, now: number) => a.lastAt !== undefined && no
 /** The slice's own engineer, or its wave's fix engineer, at work on it while it is unfinished. None is once the run's session stopped. */
 function sliceAtWork(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, x: SliceModel, now: number): boolean {
   if (isSliceDone(x) || isBlockedSlice(x) || isRunStopped(repo, plan.slug, now)) return false
-  return repo.agents.some((a) => {
+  return runAgents(repo, plan.slug).some((a) => {
     if (!isAtWork(a, now)) return false
     const role = roleOf(a, plan)
     return (role.kind === 'slice' && role.sprint === s.slug && role.code === x.code) || (role.kind === 'wave-fix' && role.sprint === s.slug && role.wave === w.wave)
@@ -216,7 +217,7 @@ export function engineerAtWork(repo: BoardRepo, plan: PlanModel, now: number): b
  */
 function pushedHeld(repo: BoardRepo, plan: PlanModel, x: SliceModel, now: number): boolean {
   if (x.status !== 'pushed' || isRunStopped(repo, plan.slug, now) || isHolderStopped(repo, plan.slug, now)) return false
-  if (!repo.agents.some((a) => isPlanAgent(a, plan) && a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS)) return false
+  if (!runAgents(repo, plan.slug).some((a) => a.lastAt !== undefined && now - a.lastAt < ENGINEER_QUIET_MS)) return false
   return isAutopilot(plan) || !repo.prs.some((p) => p.number === x.pr.number && p.state === 'merged')
 }
 
@@ -245,7 +246,7 @@ export const isWaveRunning = (repo: BoardRepo, plan: PlanModel, s: SprintModel, 
 // ---- Which plans are runs (the runs list's rule, shared with waitingPrs) ----
 
 export const planAgentRunning = (repo: BoardRepo, plan: PlanModel, now: number) =>
-  repo.agents.some((a) => isPlanAgent(a, plan) && isRunning(a, now))
+  runAgents(repo, plan.slug).some((a) => isRunning(a, now))
 
 /** Every session id the app's sessions held, in any state. An agent of any other session came from another terminal. */
 export const appSessionIds = (repo: Pick<BoardRepo, 'hosted'>): Set<string> =>
@@ -306,7 +307,7 @@ export function waveHandedPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w
   const open = w.slices.filter((x) => !isSliceDone(x))
   if (!open.every((x) => x.status.trim().toLowerCase() === 'pushed')) return undefined
   const codes = new Set(w.slices.map((x) => x.code))
-  const agentRunning = !isRunStopped(repo, plan.slug, now) && repo.agents.some((a) => {
+  const agentRunning = !isRunStopped(repo, plan.slug, now) && runAgents(repo, plan.slug).some((a) => {
     if (!isRunning(a, now)) return false
     const role = roleOf(a, plan)
     return (role.kind === 'slice' && role.sprint === s.slug && codes.has(role.code)) || (role.kind === 'wave-fix' && role.sprint === s.slug && role.wave === w.wave)
@@ -423,7 +424,7 @@ export function buildPipeline(repo: BoardRepo, planSlug: string, now: number, st
   const plan = repo.model.plans.find((p) => p.slug === planSlug)
   if (!plan) return undefined
   const stopped = isRunStopped(repo, planSlug, now)
-  const agents = repo.agents.map((a) => ({ a, role: roleOf(a, plan), live: !stopped && isRunning(a, now) }))
+  const agents = planAgents(repo, plan).map((x) => ({ ...x, live: !stopped && isRunning(x.a, now) }))
   const ctx: Ctx = { repo, plan, now, stopped, agents, state: state ?? planState(repo, plan, now) }
   const n = plan.sprints.length
   const stages: Stage[] = [
@@ -453,7 +454,7 @@ function goStep({ repo, plan }: Ctx): Step {
   return { key: 'go', label: 'Go', state: isProved ? 'done' : 'wait', detail: isProved ? 'work started' : 'starts the first sprint' }
 }
 
-export const plannersOf = (repo: BoardRepo, plan: PlanModel) => repo.agents.filter((a) => isType(a, 'sprint-planner') && a.plan === plan.slug)
+export const plannersOf = (repo: BoardRepo, plan: PlanModel) => runAgents(repo, plan.slug).filter((a) => isType(a, 'sprint-planner') && (a.runs !== undefined || a.plan === plan.slug))
 
 const startOf = (a: Pick<AgentRun, 'startedAt'>) => a.startedAt ?? 0
 
@@ -473,7 +474,7 @@ export function cutOffState(state: PlanState, last: Pick<AgentRun, 'startedAt' |
 /** The planner of the next sprint stopped before it wrote the sprint: nothing of the plan began after it. */
 export function cutOffPlanner({ repo, plan, state }: Pick<Ctx, 'repo' | 'plan' | 'state'>): StepState | undefined {
   const last = plannersOf(repo, plan).sort((x, y) => startOf(x) - startOf(y)).at(-1)
-  const agents = repo.agents.filter((a) => isPlanAgent(a, plan))
+  const agents = runAgents(repo, plan.slug)
   if (!last || last.ended || agents.some((a) => startOf(a) > startOf(last))) return undefined
   return cutOffState(state, last, agents)
 }
@@ -634,7 +635,7 @@ function checkSteps(ctx: Ctx): Step[] {
   const turnsIn = (xs: Ctx['agents']) => xs.flatMap((x) => turnsOf(x.a, ctx.now)).sort((x, y) => startOf(x.a) - startOf(y.a))
   const passTurns = turnsIn(passes)
   const round = roundsOf(turnsIn(reviews), passTurns).at(-1) ?? 1
-  const own = ctx.repo.agents.filter((a) => isPlanAgent(a, ctx.plan))
+  const own = runAgents(ctx.repo, ctx.plan.slug)
   // The newest agent never handed back: the step isn't done.
   const cutOff = (xs: Ctx['agents']): Pick<Step, 'state' | 'detail'> | undefined => {
     const last = xs.at(-1)?.a

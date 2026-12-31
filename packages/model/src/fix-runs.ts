@@ -8,6 +8,7 @@
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
 import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
+import { namesRun, runAgents } from './run-agents.ts'
 import type { QueueItem } from './run-model.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf, type Turn } from './review-rounds.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
@@ -52,7 +53,7 @@ export type FixAgent = { a: AgentRun; turn?: number; role: FixRole; round?: numb
 
 const byStart = (x: { a: AgentRun }, y: { a: AgentRun }) => (x.a.startedAt ?? 0) - (y.a.startedAt ?? 0)
 
-const isOneOffReviewer = (a: AgentRun) => isType(a, 'reviewer') && isOneOffReviewKind(a.kind)
+export const isOneOffReviewer = (a: AgentRun) => isType(a, 'reviewer') && isOneOffReviewKind(a.kind)
 
 /** The branch of a one-off run's own agent. A slice's engineer has none: a sprint's name can start with `task-` too. */
 function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | undefined {
@@ -74,11 +75,7 @@ export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' 
 }
 
 /** The one-off run is a run of a session started in OpenAFlow. A finished one too, so its queue entries keep their answer. */
-export function isAppFixRun(repo: BoardRepo, name: string): boolean {
-  const { engineers, reviewers } = matchFixAgents(repo, name)
-  const own = new Set([...engineers, ...reviewers])
-  return appSessionsOf(repo, name, (a) => own.has(a)).length > 0
-}
+export const isAppFixRun = (repo: BoardRepo, name: string): boolean => appSessionsOf(repo, name, (a) => namesRun(repo, a, name)).length > 0
 
 /** An agent of the run runs, by its transcript alone: the join must never read the run's turn (run-turn.ts). */
 const isFixRunWorking = (repo: BoardRepo, name: string, now: number) => fixRunAgents(repo, name).some((a) => agentState(a, now) === 'running')
@@ -96,17 +93,18 @@ export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
   repo.refs ? fixRunNames(repo).filter((name) => repo.refs!.includes(name)) : foundFixRuns(repo, now)
 
 /** The PR gh found by the run's head branch. */
-export const fixPr = (repo: BoardRepo, name: string): PrStatus | undefined => prByBranch(repo, name)
+export const fixPr = (repo: Pick<BoardRepo, 'prs'>, name: string): PrStatus | undefined => prByBranch(repo, name)
+
+/** The run's agents (`fixTurns`). Once the run's session stopped (`runTurn`), none is running: one with no end record is stale. */
+export const fixAgents = (repo: BoardRepo, name: string, now: number): FixAgent[] => fixTurns(runAgents(repo, name), now, isRunStopped(repo, name, now))
 
 /**
- * The run's agents, one entry per turn, oldest first. Engineers by their dispatch branch;
- * reviewers by `kind: task` or `kind: fix` plus the branch or the PR number. An engineer turn that started after
+ * What the agents of a one-off run do, one entry per turn, oldest first. An engineer turn that started after
  * the first review is a fix pass, whether a new agent or the same one resumed. `roundsOf` gives a reviewer's round.
- * Once the run's session stopped (`runTurn`), none is running: one with no end record is stale.
+ * `stopped`: none is running, so one with no end record is stale.
  */
-export function fixAgents(repo: BoardRepo, name: string, now: number): FixAgent[] {
-  const { engineers: eng, reviewers: rev } = matchFixAgents(repo, name)
-  const stopped = isRunStopped(repo, name, now)
+export function fixTurns(agents: readonly AgentRun[], now: number, stopped: boolean): FixAgent[] {
+  const { engineers: eng, reviewers: rev } = fixParts(agents)
   const turns = (a: AgentRun) => turnsOf(a, now).map((x): Turn => (stopped && x.state === 'running' ? { ...x, state: 'stale' } : x))
   const reviewers = rev.flatMap(turns).sort(byStart)
   const engineers = eng.flatMap(turns)
@@ -120,22 +118,15 @@ export function fixAgents(repo: BoardRepo, name: string, now: number): FixAgent[
 /** The run's agents, once each, oldest first: the engineers and reviewers its pipeline is built from. */
 export function fixRunAgents(repo: BoardRepo, name: string): AgentRun[] {
   if (!fixRunNames(repo).includes(name)) return []
-  const { engineers, reviewers } = matchFixAgents(repo, name)
+  const { engineers, reviewers } = fixParts(runAgents(repo, name))
   return [...engineers, ...reviewers].sort((x, y) => (x.startedAt ?? 0) - (y.startedAt ?? 0))
 }
 
-/**
- * Engineers by their dispatch branch; reviewers by a one-off kind (`task` or `fix`, either one on either
- * run, as the branch or PR already names the run) plus the branch or the PR number.
- */
-function matchFixAgents(repo: BoardRepo, name: string): { engineers: AgentRun[]; reviewers: AgentRun[] } {
-  const pr = fixPr(repo, name)?.number
-  const isReviewer = (a: AgentRun) => isOneOffReviewer(a) && (a.branch === name || (a.pr !== undefined && a.pr === pr))
-  return {
-    engineers: repo.agents.filter((a) => isType(a, 'engineer') && a.branch === name),
-    reviewers: repo.agents.filter(isReviewer),
-  }
-}
+/** The engineers and reviewers. A reviewer of a plan's final PR is none of a one-off run. */
+const fixParts = (agents: readonly AgentRun[]) => ({
+  engineers: agents.filter((a) => isType(a, 'engineer')),
+  reviewers: agents.filter((a) => isType(a, 'reviewer') && a.kind !== 'plan'),
+})
 
 /**
  * The run's PR while it waits on you: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). The
@@ -260,7 +251,7 @@ const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWi
 const COUNT_WORD: Record<string, string> = { Engineer: 'engineer', 'Fix pass': 'pass' }
 
 /** One step from the agents that did it: live while one runs, done once the newest handed back, else waiting. `run`: all the run's agents, and its state. */
-function agentStep(key: string, label: string, xs: FixAgent[], waiting: string, now: number, run: { agents: FixAgent[]; state: PlanState }): Step {
+export function agentStep(key: string, label: string, xs: FixAgent[], waiting: string, now: number, run: { agents: FixAgent[]; state: PlanState }): Step {
   if (xs.length === 0) return { key, label, state: 'wait', detail: waiting }
   const live = xs.some((x) => x.state === 'running')
   const last = xs.at(-1)!
@@ -356,11 +347,12 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
  */
 export function otherActivity(repo: BoardRepo, now: number): OtherAgent[] {
   const app = appSessionIds(repo)
-  const fixIds = new Set(fixRunNames(repo).flatMap((n) => fixAgents(repo, n, now).map((x) => x.a.id)))
+  const names = fixRunNames(repo)
+  const isOfRun = (a: AgentRun) => (a.runs ? a.runs.length > 0 : names.some((n) => namesRun(repo, a, n)) || repo.model.plans.some((p) => isPlanAgent(a, p)))
   return repo.agents
     .filter((a) => a.lastAt !== undefined && now - a.lastAt < OTHER_WINDOW_MS)
     .filter((a) => app.has(a.session))
-    .filter((a) => !fixIds.has(a.id) && !repo.model.plans.some((p) => isPlanAgent(a, p)))
+    .filter((a) => !isOfRun(a))
     .sort((x, y) => (y.lastAt ?? 0) - (x.lastAt ?? 0))
     .slice(0, OTHER_CAP)
     .map((a) => {
