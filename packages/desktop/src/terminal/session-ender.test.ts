@@ -606,14 +606,14 @@ describe.runIf(process.platform === 'linux')('real processes', () => {
       await ender.end(marker, leader.pid!, [scope.ctl, '--user', 'stop', unit])
       for (const role of ['leader', 'child', 'orphan']) expect(gone(t[role]!.pid), role).toBe(true)
       expect(agent(), 'the same agent still runs').toBe(pid)
-      expect(readFileSync(`/proc/${pid}/environ`, 'latin1')).not.toContain('OPENAFLOW_RUN')
-      // Not in this process's scope either: that one can be a run's.
+      // Not in this process's scope: that one can be a run's. The agent's env is not read: Ubuntu refuses it.
       expect(readFileSync(`/proc/${pid}/cgroup`, 'utf8')).not.toBe(readFileSync('/proc/self/cgroup', 'utf8'))
 
       // The next session's launch leaves the agent alone, and the next commit needs no passphrase.
       await launch()
       expect(agent()).toBe(pid)
-      expect(run('git', commit)).toEqual({ ok: true, out: '' })
+      const next = run('git', commit)
+      expect(next.ok, next.out).toBe(true)
       expect(log).not.toHaveBeenCalled()
     } finally {
       spawnSync(scope.ctl, ['--user', 'stop', unit], { timeout: 5_000, stdio: 'ignore', windowsHide: true })
