@@ -146,12 +146,23 @@ export function fixWaitingPr(repo: BoardRepo, name: string, now: number): PrStat
   return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) ? pr : undefined
 }
 
+/** The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. */
+const changesAfterPass = (agents: FixAgent[]): FixAgent[] => {
+  const last = agents.findLastIndex((x) => x.role === 'reviewer')
+  return agents[last]?.state === 'ended' && foundBy(agents[last]) === 0 ? agents.slice(last + 1) : []
+}
+const isChanged = (agents: FixAgent[]): boolean => changesAfterPass(agents).at(-1)?.state === 'ended'
+
+/** The one-off run's last change came after the review that passed, so nobody checked it. */
+export const hasUncheckedChange = (repo: BoardRepo, name: string, now: number): boolean => changesAfterPass(fixAgents(repo, name, now)).length > 0
+
 /**
  * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,
  * a review that asked for fixes (`needsFixes`) holds it. Once the session stops, asks, or is gone, it is yours again.
+ * A change after a review that passed gives it back to you once the session stopped.
  */
 const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[], turn: RunTurn | undefined): boolean =>
-  pr?.state === 'open' && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents))
+  pr?.state === 'open' && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
 
 /**
  * A `/pod:task --no-review` PR (`reviewSkipped`, from its body) that no reviewer joined, and whose

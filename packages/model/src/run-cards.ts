@@ -52,6 +52,8 @@ const YOU: Who = { icon: 'person', name: 'you' }
 const NOT_STARTED = 'not started'
 const WAITS_FOR_FIXES = 'waits for the fixes'
 const CHECKS_FIXES = 'checks the fixes'
+const NOT_CHECKED = 'fixes not checked'
+const BUILDS = 'builds the change'
 
 /** One turn of an agent. A continued agent has several. */
 type Work = Pick<FixAgent, 'a' | 'state' | 'turn'>
@@ -140,9 +142,11 @@ function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, i
   /** The review that asked for a fix: the last one that began before it. */
   const askedBy = (f: Work) => reviews.findLastIndex((r) => startOf(r) < startOf(f))
   /** Each time that work went back: the review that asked, and the turns that fix what it found. */
-  const sent = [...new Set(fixes.map(askedBy))].map((asked) => ({ found: fixesOf(reviews[asked]), works: fixes.filter((f) => askedBy(f) === asked) }))
-  const fixCards = sent.map(({ found, works }, i) =>
-    agentCard(ctx, `fix:${i + 1}`, 'Engineer', stateOf(ctx, works.at(-1)!), found > 0 ? `fixes ${problems(found)}` : 'fixes the problems', works))
+  const groups = [...new Set(fixes.map(askedBy))].map((asked) => ({ found: foundBy(reviews[asked]), works: fixes.filter((f) => askedBy(f) === asked) }))
+  // A review that passed sends nothing back: what follows it is a change that the user asked for.
+  const sent = groups.filter((g) => g.found !== 0)
+  const fixCards = groups.map(({ found, works }, i) =>
+    agentCard(ctx, `fix:${i + 1}`, 'Engineer', stateOf(ctx, works.at(-1)!), found === 0 ? BUILDS : found ? `fixes ${problems(found)}` : 'fixes the problems', works))
 
   const last = reviews.at(-1)
   const found = fixesOf(last)
@@ -151,10 +155,11 @@ function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, i
   const card = (state: CardState, detail: string, over: Partial<FlowCard> = {}): FlowCard => ({ ...agentCard(ctx, 'reviewer', names.label, state, detail, reviews), ...over })
   const cardNow = (): FlowCard => {
     if (last?.state === 'running') return card('live', sent.length > 0 ? CHECKS_FIXES : (names.starts ?? timeOf([last], ctx.now) ?? 'checks the change'))
+    if (fix && foundBy(last) === 0) return card('done', NOT_CHECKED)
     // A fix at work always holds the review. Else only until pod hands the PR over.
     if (fix ? fix.state === 'running' || (fix.state !== 'ended' && !isHandedOver) : last?.state === 'ended' && found > 0 && round < MAX_ROUNDS && !isHandedOver) return card('held', WAITS_FOR_FIXES)
     if (fix && (isFailing ? ctx.state === 'running' : round < MAX_ROUNDS && !isHandedOver)) return card('held', `${CHECKS_FIXES} next`)
-    if (isFailing) return card(ctx.state === 'running' ? 'held' : 'you', fix ? 'fixes not checked' : `${problems(found)} left`, { ownReason: true })
+    if (isFailing) return card(ctx.state === 'running' ? 'held' : 'you', fix ? NOT_CHECKED : `${problems(found)} left`, { ownReason: true })
     if (reading.state === 'done' && last) return card('done', isPassed || foundBy(last) === 0 ? 'passed' : found > 0 ? `found ${problems(found)}` : 'finished')
     return card(reading.state, reading.state === 'wait' ? (names.starts ?? reading.detail) : reading.detail)
   }
@@ -372,7 +377,7 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
   return {
     slots: [
       // With no engineer left to read, the PR or the review proves that the change was built.
-      { key: 'build', cards: [agentCard(ctx, 'engineer', 'Engineer', newest ? stateOf(ctx, newest) : 'done', 'builds the change', builds), ...fixCards] },
+      { key: 'build', cards: [agentCard(ctx, 'engineer', 'Engineer', newest ? stateOf(ctx, newest) : 'done', BUILDS, builds), ...fixCards] },
       { key: 'review', cards: [review] },
       { key: 'merge', cards: [mergeAfter(isLeft, () => merge)] },
     ],

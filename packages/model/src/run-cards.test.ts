@@ -319,6 +319,26 @@ describe('work that goes back', () => {
     const READY = ['you', 'PR #36 is ready']
     expect(read(task(STOPPED, third({ fixes: 0 }), open))).toEqual([['done', 'passed'], READY])
     expect(read(task(STOPPED, third({}), open))).toEqual([['done', 'finished'], READY])
+    // The user asked for one more change after a review that passed, and pod made it with no review: the PR is the user's.
+    const pass = { fixes: 0 }
+    const passedAt: [string, AgentRun[], string | undefined][] = [
+      ['round 1', [builder, { ...asked, ...pass }], undefined],
+      ['round 2', [...last.slice(0, 2), taskAgent('r2', 'reviewer', 18, 12, { round: 2, ...pass })], '2 fixes made'],
+      ['round 3', [...last.slice(0, 3), taskAgent('f2', 'engineer', 11.5, 11), taskAgent('r3', 'reviewer', 10.5, 10, { round: 3, ...pass })], '1 fix made · 2nd time'],
+    ]
+    for (const [why, agents, rest] of passedAt) {
+      const change = (over: Partial<AgentRun> = {}) => [...agents, taskAgent('more', 'engineer', 9, 4, over)]
+      const more = task(STOPPED, change(), open)
+      expect(read(more), why).toEqual([['done', 'fixes not checked'], READY])
+      expect(currentCard(more), why).toMatchObject({ key: 'merge', state: 'you' })
+      // Nothing went back for it.
+      expect([slot(more, 'build').at(-1)!.detail, more.back?.rest], why).toEqual(['builds the change', rest])
+      const changed = taskRepo(STOPPED, change(), open)
+      expect(nextStepItems(runOf(changed, TASK), changed, NOW)?.card, why).toMatchObject({ action: { kind: 'merge', number: 36 }, warnings: ['Fixes not checked.'] })
+      // While pod works on it, or when it was cut off, it isn't.
+      for (const busy of [task(WORKING, change(LIVE), open), task(WORKING, change(), open), task(STOPPED, change(LIVE), open)]) expect(only(busy, 'merge'), why).not.toHaveProperty('waitsOnPr')
+      expect(live(task(WORKING, change(LIVE), open)), why).toEqual(['build: Engineer'])
+    }
     expect(only(task(STOPPED, last, [gh(36, 'closed', TASK)]), 'merge')).toMatchObject({ detail: 'PR #36 · closed' })
   })
 

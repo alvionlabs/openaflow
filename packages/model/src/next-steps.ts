@@ -20,7 +20,7 @@
 import type { RunPr } from './archive.ts'
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
+import { fixPr, hasUncheckedChange, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { autopilotStop, doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
@@ -345,6 +345,8 @@ function prDetail(pr: WaitingPr): string {
 }
 
 export const CHECK_FAILED = 'A check failed.'
+/** A one-off run's last change came after its review. */
+export const NOT_CHECKED = 'Fixes not checked.'
 export const REVIEW_FAILS = 'The final review still fails.'
 
 const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
@@ -366,7 +368,8 @@ function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run
   // One stop gives one card, so the PR's card says why autopilot didn't merge it, and what goes on without the merge.
   const noted = pr.kind === 'wave' && plan ? heldAutopilotStop(repo, plan, now) : undefined
   const why = noted && plan ? [`${AUTOPILOT_STOP_TITLE}: ${asSentence(noted.reason)} To resume it, send ${planCommand(plan)} in the terminal.`] : []
-  const warnings = [...why, ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
+  const isUnchecked = (pr.kind === 'task' || pr.kind === 'fix') && hasUncheckedChange(repo, pr.run, now)
+  const warnings = [...why, ...(isUnchecked ? [NOT_CHECKED] : []), ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
     key: `pr:${pr.number}`,
     tier: 'merge',
