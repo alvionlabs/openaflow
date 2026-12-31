@@ -70,6 +70,7 @@ type Props = {
 export function TerminalView({ id, bridge, attach, ended, scrollback, focus = false, asks = 0, onFocusDone, beside = false, hold = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<import('@xterm/xterm').Terminal | undefined>(undefined)
+  const handlers = useRef<ReturnType<typeof screenHandlers> | undefined>(undefined)
   const [ready, setReady] = useState(false)
   // `gone`: the host has no such session; `unavailable`: the host can't be used (a later replay brings it back).
   const [lost, setLost] = useState<Lost>(undefined)
@@ -119,12 +120,18 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
       t.onData((data) => {
         if (!endedNow.current) link.input(id, data)
       })
-      t.onResize(({ cols, rows }) => link.resize(id, cols, rows))
+      handlers.current = screenHandlers(t, setLost, refit)
+      const hostSizes = () => handlers.current?.hostSizes() === true
+      t.onResize(({ cols, rows }) => {
+        if (!hostSizes()) link.resize(id, cols, rows)
+      })
       // A box with no size (closed, or not laid out yet) keeps the last size, and so does one that moves.
       function refit() {
         if (holds.current || el!.clientWidth === 0 || el!.clientHeight === 0) return
         try {
-          fit.fit()
+          const size = hostSizes() ? fit.proposeDimensions() : undefined
+          if (size === undefined) fit.fit()
+          else if (Number.isFinite(size.cols) && Number.isFinite(size.rows)) link.resize(id, size.cols, size.rows)
         } catch {
           // Not laid out yet: the observer fits it once it is.
         }
@@ -148,6 +155,7 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
       link.close(id)
       made?.dispose()
       term.current = undefined
+      handlers.current = undefined
       settle.current = undefined
     }
   }, [id, bridge, rested])
@@ -159,11 +167,12 @@ export function TerminalView({ id, bridge, attach, ended, scrollback, focus = fa
   // Attach once the terminal has its size: `open` sends `resize`, then `attach`, so the replay comes at this size.
   useEffect(() => {
     const t = term.current
-    if (!bridge || !ready || !attach || !t) return
+    const on = handlers.current
+    if (!bridge || !ready || !attach || !t || !on) return
     const link = linkFor(bridge)
     let stopped = false
     void link
-      .open(id, sizeOf(t.cols, t.rows), screenHandlers(t, setLost))
+      .open(id, sizeOf(t.cols, t.rows), on)
       .then(() => {
         if (!stopped) setAttached(true)
       })

@@ -9,8 +9,11 @@
 
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/headless'
-import { DEAD_PORT_MS, ENTER_GAP_MS, FLOW, HOLD_MS, SEND_TEXT, sizeOk, type HostToWindow, type InputError, type Key } from './protocol.ts'
+import { DEAD_PORT_MS, ENTER_GAP_MS, FLOW, HOLD_MS, ROWS, SEND_TEXT, sizeOk, type HostToWindow, type InputError, type Key } from './protocol.ts'
+import { wholeScreenAt, type Conpty } from './conpty.ts'
 import { createTypingLog } from './typing-log.ts'
+
+type Size = { cols: number; rows: number }
 
 /** The parts of a node-pty process that a session uses. Each may throw once the process has ended. */
 export type SessionPty = { write(data: string): void; resize(cols: number, rows: number): void; pause(): void; resume(): void }
@@ -119,6 +122,9 @@ export function plainText(term: Terminal): string {
   return lines.map((l) => l.trimEnd()).join('\n')
 }
 
+/** How long a new size waits for ConPTY's screen. It came within 0.2 s in 870 of 870 sizes. */
+const REPAINT_MS = 1_000
+
 const quietly = (fn: () => void) => {
   try {
     fn()
@@ -127,9 +133,11 @@ const quietly = (fn: () => void) => {
   }
 }
 
-export function createSession(o: { id: string; pty: SessionPty; cols: number; rows: number; scrollback: number }): Session {
-  const { id, pty } = o
-  const term = new Terminal({ cols: o.cols, rows: o.rows, scrollback: o.scrollback, allowProposedApi: true })
+/** `conpty`: the pty is Windows' console. Its terminals take a new size only when its screen for that size comes (conpty.ts). */
+export function createSession(o: { id: string; pty: SessionPty; cols: number; rows: number; scrollback: number; conpty?: Conpty | undefined }): Session {
+  const { id, pty, conpty } = o
+  const windowsPty = conpty && ({ backend: 'conpty', ...conpty } as const)
+  const term = new Terminal({ cols: o.cols, rows: o.rows, scrollback: o.scrollback, allowProposedApi: true, ...(windowsPty && { windowsPty }) })
   const serializer = new SerializeAddon()
   term.loadAddon(serializer)
 
@@ -149,6 +157,20 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   let paused = false
   /** While paused: the moment the next port that holds the resume goes dead. */
   let deadTimer: ReturnType<typeof setTimeout> | undefined
+
+  // ConPTY only. It takes one size at a time, and `waiting` runs until its screen for that size comes. So a screen for
+  // one size never meets a terminal that already has the next one.
+  let size: Size = { cols: o.cols, rows: o.rows }
+  let wanted = size
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  /**
+   * With a hidden cursor, ConPTY leaves it at the end of its last row, also when that row is empty. A terminal that gets
+   * fewer rows keeps its cursor in view, so it would scroll the text away, and ConPTY shows that text again. So
+   * `takeSize` first moves such a cursor up to the text, and nowhere else: these moves run only while `lift` is set.
+   */
+  let lift: 'to text' | 'no' | undefined
+  const isEmptyRow = () => term.buffer.active.getLine(term.buffer.active.baseY + term.buffer.active.cursorY)?.translateToString(true) === ''
+  if (conpty !== undefined) term.parser.registerCsiHandler({ final: 'A' }, () => lift === 'no' || (lift === 'to text' && !isEmptyRow()))
 
   const typing = createTypingLog()
   /**
@@ -223,23 +245,56 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     balance()
   }
 
+  const show = (data: string) => {
+    if (data === '') return
+    term.write(data, () => {
+      if (disposed) return
+      for (const [link, a] of live) {
+        link.post({ type: 'data', id, data })
+        a.unacked += data.length
+      }
+      balance()
+    })
+  }
+
+  /** Gives ConPTY a size. The terminals keep theirs until its screen for the new one comes (`takeSize`). */
+  const giveSize = (to: Size) => {
+    size = to
+    quietly(() => pty.resize(to.cols, to.rows))
+    waiting = setTimeout(takeSize, REPAINT_MS)
+  }
+
+  /** The terminals take ConPTY's new size, after the output before it and before the output after it. */
+  const takeSize = () => {
+    clearTimeout(waiting)
+    waiting = undefined
+    const { cols, rows } = size
+    term.write('', () => (lift = term.buffer.active.cursorX === term.cols - 1 ? 'to text' : 'no'))
+    term.write('\x1b[A'.repeat(ROWS.max), () => {
+      lift = undefined
+      if (disposed) return
+      const row = term.buffer.active.cursorY + 1
+      term.resize(cols, rows)
+      for (const link of live.keys()) link.post({ type: 'size', id, cols, rows, row })
+    })
+    if (wanted.cols !== cols || wanted.rows !== rows) giveSize(wanted)
+  }
+
   return {
     output(data) {
       if (ended || disposed) return
-      term.write(data, () => {
-        if (disposed) return
-        for (const [link, a] of live) {
-          link.post({ type: 'data', id, data })
-          a.unacked += data.length
-        }
-        balance()
-      })
+      const at = waiting === undefined ? -1 : wholeScreenAt(data, size)
+      if (at < 0) return show(data)
+      show(data.slice(0, at))
+      takeSize()
+      show(data.slice(at))
     },
 
     ended(code) {
       if (ended || disposed) return
       ended = true
       dropHold()
+      clearTimeout(waiting)
       clearTimeout(deadTimer)
       term.write('', () => {
         if (disposed) return
@@ -259,7 +314,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
       term.write('', () => {
         if (disposed || pending.get(link) !== token) return
         pending.delete(link)
-        link.post({ type: 'replay', id, data: serializer.serialize() })
+        link.post({ type: 'replay', id, data: serializer.serialize(), ...(windowsPty && { cols: term.cols, rows: term.rows, windowsPty }) })
         if (exitCode !== undefined) {
           token.off()
           link.post({ type: 'exit', id, exitCode })
@@ -333,8 +388,13 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     resize(cols, rows) {
       if (!sizeOk(cols, rows)) return 'bad resize'
       if (ended || disposed) return undefined
-      quietly(() => pty.resize(cols, rows))
-      term.resize(cols, rows)
+      if (conpty === undefined) {
+        quietly(() => pty.resize(cols, rows))
+        term.resize(cols, rows)
+        return undefined
+      }
+      wanted = { cols, rows }
+      if (waiting === undefined && (cols !== size.cols || rows !== size.rows)) giveSize(wanted)
       return undefined
     },
 
@@ -347,6 +407,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
       if (disposed) return
       disposed = true
       dropHold()
+      clearTimeout(waiting)
       clearTimeout(deadTimer)
       for (const link of [...pending.keys(), ...live.keys()]) drop(link)
       term.dispose()

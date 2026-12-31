@@ -1,5 +1,6 @@
 import { Terminal } from '@xterm/headless'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { conptyOf, wholeScreenAt } from './conpty.ts'
 import { DEAD_PORT_MS, HIDDEN_BEAT_GAP_MS, PAGE_BEAT_MS, type HostToWindow } from './protocol.ts'
 import { createSession, linkPort, plainText, type SessionPty, type WindowPort } from './session.ts'
 
@@ -34,9 +35,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup(o: { scrollback?: number; cols?: number; rows?: number } = {}) {
+function setup(o: { scrollback?: number; cols?: number; rows?: number; conpty?: { buildNumber: number } } = {}) {
   const pty = fakePty()
-  const session = createSession({ id: 'run-1', pty, cols: o.cols ?? 80, rows: o.rows ?? 24, scrollback: o.scrollback ?? 1_000 })
+  const session = createSession({ id: 'run-1', pty, cols: o.cols ?? 80, rows: o.rows ?? 24, scrollback: o.scrollback ?? 1_000, conpty: o.conpty })
   const window = () => {
     const p = fakePort()
     const link = linkPort(p.port, () => {})
@@ -53,7 +54,14 @@ const unacked = (got: HostToWindow[]) => dataOf(got).length
 /** What a window shows after it writes the replay and data it got into its own terminal. */
 async function render(got: HostToWindow[], o: { cols: number; rows: number }) {
   const view = new Terminal({ cols: o.cols, rows: o.rows, scrollback: 10_000, allowProposedApi: true })
-  for (const m of got) if (m.type === 'replay' || m.type === 'data') view.write(m.data)
+  for (const m of got) {
+    if (m.type === 'replay' && m.windowsPty !== undefined) {
+      view.options.windowsPty = m.windowsPty
+      view.resize(m.cols!, m.rows!)
+    }
+    if (m.type === 'replay' || m.type === 'data') view.write(m.data)
+    if (m.type === 'size') view.write(`\x1b[${m.row}d`, () => view.resize(m.cols, m.rows))
+  }
   await new Promise<void>((r) => view.write('', r))
   const text = plainText(view)
   view.dispose()
@@ -168,6 +176,57 @@ describe('session', () => {
     // The buffer resizes too: a line as wide as the new screen stays one line.
     session.output(`${'a'.repeat(500)}\r\n`)
     expect(await settled()).toBe('a'.repeat(500))
+  })
+
+  // What Windows' ConPTY sent in the real app (build 26100, issue #349): after each new size, its whole screen for that
+  // size, from the top. A screen for 34 rows on a terminal of 30 scrolls four rows away, and the next screen shows them again.
+  describe('conpty', () => {
+    const conpty = { buildNumber: 26_100 }
+    const LINES = ['tab-claude args: ["--session-id"]', 'ready> hello', 'got:hello', 'ready>']
+    const MANY = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`)
+    const rowsOf = (lines: string[], rows: number) => Array.from({ length: rows }, (_, i) => `${lines[i] ?? ''}\x1b[K`).join('\r\n')
+    const whole = (lines: string[], rows: number) => `\x1b[?25l\x1b[H${rowsOf(lines, rows)}\x1b[${lines.length};8H\x1b[?25h`
+    // A hidden cursor stays at the end of the last row.
+    const hidden = (lines: string[], rows: number, cols: number) => `\x1b[H${rowsOf(lines, rows)}\x1b[${cols}C`
+
+    test.each<[string, string[], string[]]>([
+      ['the screen for each size', LINES, [whole(LINES, 34), whole(LINES, 30)]],
+      ['a hidden cursor', LINES, [`\x1b[?25l${hidden(LINES, 34, 113)}`, hidden(LINES, 30, 110)]],
+      ["a program's own frame, from before the size", LINES, [`\x1b[?25l\x1b[H${LINES.join('\r\n')}\x1b[?25h`, whole(LINES, 34), whole(LINES, 30)]],
+      ['lines above the screen', MANY, [whole(MANY.slice(30), 34), whole(MANY.slice(30), 30)]],
+    ])('two sizes in a row show each line once: %s', async (_, lines, sent) => {
+      const { session, pty, window, settled } = setup({ cols: 110, rows: 30, conpty })
+      session.output(lines.join('\r\n'))
+      const open = window()
+      session.attach(open.link)
+      await settled()
+      session.resize(113, 34)
+      session.resize(110, 30)
+      for (const data of sent) session.output(data)
+      expect(await settled()).toBe(lines.join('\n'))
+      expect(pty.calls).toEqual(['resize 113x34', 'resize 110x30'])
+      const reloaded = window()
+      session.attach(reloaded.link)
+      await settled()
+      // The page comes back with another size.
+      for (const w of [open, reloaded]) expect(await render(w.got, { cols: 113, rows: 34 })).toBe(lines.join('\n'))
+    })
+
+    test('a size whose screen never comes is taken after a while, and then the last one asked for', async () => {
+      vi.useFakeTimers()
+      const { session, pty, window } = setup({ cols: 110, rows: 30, conpty })
+      const w = window()
+      session.attach(w.link)
+      for (const rows of [30, 34, 28, 25]) session.resize(110, rows)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(pty.calls).toEqual(['resize 110x34', 'resize 110x25'])
+      expect(w.got.flatMap((m) => (m.type === 'size' ? [m.rows] : []))).toEqual([34, 25])
+    })
+
+    test('a screen too long for one read counts, and only Windows has this console', () => {
+      expect(wholeScreenAt(`\x1b[H${'\x1b[31mx'.repeat(10_000)}`, { cols: 500, rows: 200 })).toBe(0)
+      expect([conptyOf('win32', '10.0.26100'), conptyOf('linux', '7.3.8'), conptyOf('darwin', '25.0.0')]).toEqual([conpty, undefined, undefined])
+    })
   })
 
   test('a pty that throws on write or resize never throws out of the session', () => {

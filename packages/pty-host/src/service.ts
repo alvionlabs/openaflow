@@ -5,6 +5,7 @@
 import { isAbsolute } from 'node:path'
 import { BEAT_MS, FLUSH_WAIT_MS, MAIN_ONLY, PROTOCOL_VERSION, specError, type HostToMain, type SessionInfo, type StartSpec } from './protocol.ts'
 import { createScreenSaver, nodeScreenFs, type ScreenFs, type ScreenSaver } from './screen-file.ts'
+import type { Conpty } from './conpty.ts'
 import { createSession, linkPort, type Session as View, type SessionPty, type WindowLink, type WindowPort } from './session.ts'
 
 export { plainText } from './session.ts'
@@ -26,6 +27,8 @@ export type HostDeps = {
   isDir(path: string): boolean
   /** Lines kept above the screen. */
   scrollback: number
+  /** Set on Windows (conpty.ts). */
+  conpty?: Conpty | undefined
   /** How long shutdown waits for the ptys' exits. Default 3 s. */
   shutdownWaitMs?: number
   /** Where screen files are written. Default: the real file system. */
@@ -94,7 +97,7 @@ export function startPtyHost(deps: HostDeps): PtyHost {
     } catch (err) {
       return refuse(`spawn failed: ${message(err)}`)
     }
-    const view = createSession({ id, pty: proc, cols: s.cols, rows: s.rows, scrollback: s.scrollback ?? deps.scrollback })
+    const view = createSession({ id, pty: proc, cols: s.cols, rows: s.rows, scrollback: s.scrollback ?? deps.scrollback, conpty: deps.conpty })
     const session: Session = { id, pty: proc, view, startedAt: Date.now(), exited: false, announced: false }
     sessions.set(id, session)
 

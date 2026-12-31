@@ -1,6 +1,8 @@
 // Glue: the pty host's entry, run by Electron as a utilityProcess (dist/pty-host.cjs). The logic is in service.ts.
 
 import { statSync } from 'node:fs'
+import { release } from 'node:os'
+import { conptyOf } from './conpty.ts'
 import { scrollbackFrom } from './host-config.ts'
 import { startPtyHost, type PtyModule } from './service.ts'
 
@@ -22,6 +24,7 @@ const host = startPtyHost({
   exit: (code) => process.exit(code),
   isDir: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true,
   scrollback,
+  conpty: conptyOf(process.platform, release()),
 })
 // `connect` carries a window's MessagePort in the event's ports.
 parentPort.on('message', (e) => host.handle(e.data, e.ports))

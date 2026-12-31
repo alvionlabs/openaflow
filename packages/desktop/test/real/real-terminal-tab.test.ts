@@ -1107,8 +1107,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('the orange card again', async () => (await cardButton(page).count()) === 1, h)
       try {
         await page.setViewportSize({ width: 800, height: 700 })
-        // The terminal in the tab takes the new size first.
-        await until('a fit in the tab at 800 px', async () => (await resizes(page)).length > 0 && fits((await boxFit(page))!), h)
+        // The terminal in the tab takes the new size first. On Windows it asks the host, and gets the size a moment later.
+        await until('a new size in the tab at 800 px', async () => (await resizes(page)).length > 0, h)
+        await until('a fit in the tab at 800 px', async () => fits((await boxFit(page))!), h)
         await sleep(200)
         await page.evaluate(() => scrollTo(0, 0))
         await resizes(page)
