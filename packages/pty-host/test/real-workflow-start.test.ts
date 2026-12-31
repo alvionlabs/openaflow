@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { Terminal } from '@xterm/headless'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { editDenyRule, envKey, readAllowRule, resolveBin, sessionCommand, type SessionCommand } from '@openaflow/server/testing'
+import { questionOn } from './real-claude-helpers.ts'
 
 // A set-up repo's session with real `claude` (sprint default-workflow §6): the hooks plugin and the bundled
 // claude-pod (`packages/workflow/dist/claude-pod`, made by `pnpm build`), with the server's exact args from `sessionCommand`,
@@ -148,13 +149,24 @@ describe.runIf('dir' in GATE)('real workflow start', () => {
     })
     try {
       const end = Date.now() + 240_000
+      // The dialog on the screen at the last look, and the one already answered.
+      let shown = ''
+      let answered = ''
       while (!has('Stop') && !exited && Date.now() < end) {
         const text = screen()
         if (/select login method|please run \/login|invalid api key|choose the text style/i.test(text)) throw new Error(`${claudeDir} is not signed in; ${SIGN_IN}. Screen:\n${text}`)
-        // The folder of the app itself: the session must start with no question about it.
-        if (/adding a new directory/i.test(text)) throw new Error(`claude asked about the workflow folder. Screen:\n${text}`)
-        // A read prompt for the workflow's own files: the session stalls there, so fail now with the screen.
-        if (/do you want to proceed|allow reading from/i.test(text)) throw new Error(`claude asked to read a file. Screen:\n${text}`)
+        // A question about the folder of the app itself, at the start or at a read: the session must ask none.
+        const q = questionOn(text, WORKFLOW)
+        if (q?.namesFolder) throw new Error(`claude asked about the workflow folder. Screen:\n${text}`)
+        // Any other question is Claude Code's own, and it stalls the session: answer it once, with the one-time Yes. Wait
+        // for two equal looks, so the dialog is drawn whole.
+        if (q?.onYes && q.dialog === shown && q.dialog !== answered) {
+          process.stderr.write(`real-workflow-start: answered an unrelated question:\n${q.dialog}\n`)
+          answered = q.dialog
+          pty.write('\r')
+        }
+        shown = q?.dialog ?? ''
+        if (!q) answered = ''
         // A new temp folder: claude asks to trust it once. Move to "Yes", then Enter.
         if (!seen.trust && /trust/i.test(text) && /folder|files/i.test(text)) {
           seen.trust = true
