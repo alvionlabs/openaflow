@@ -33,13 +33,14 @@ import {
   spend,
   waveHandedPr,
   waveMergedPrs,
+  wavePrElsewhere,
   waveWaitingPr,
   type AgentRole,
   type PlanState,
   type Step,
 } from './pipeline.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf } from './review-rounds.ts'
-import { planAgents, runAgents } from './run-agents.ts'
+import { ELSEWHERE, planAgents, runAgents } from './run-agents.ts'
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -159,7 +160,7 @@ function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, i
     // A fix at work always holds the review. Else only until pod hands the PR over.
     if (fix ? fix.state === 'running' || (fix.state !== 'ended' && !isHandedOver) : last?.state === 'ended' && found > 0 && round < MAX_ROUNDS && !isHandedOver) return card('held', WAITS_FOR_FIXES)
     if (fix && (isFailing ? ctx.state === 'running' : round < MAX_ROUNDS && !isHandedOver)) return card('held', `${CHECKS_FIXES} next`)
-    if (isFailing) return card(ctx.state === 'running' ? 'held' : 'you', fix ? NOT_CHECKED : `${problems(found)} left`, { ownReason: true })
+    if (isFailing) return card(ctx.state === 'running' || ctx.state === 'idle' ? 'held' : 'you', fix ? NOT_CHECKED : `${problems(found)} left`, { ownReason: true })
     if (reading.state === 'done' && last) return card('done', isPassed || foundBy(last) === 0 ? 'passed' : found > 0 ? `found ${problems(found)}` : 'finished')
     return card(reading.state, reading.state === 'wait' ? (names.starts ?? reading.detail) : reading.detail)
   }
@@ -315,6 +316,8 @@ function waveMerges({ repo, plan, now }: PlanCtx): FlowCard[] {
         card(pr.number, { who: isAutopilot(plan) ? CLAUDE : YOU, state: 'done', detail: `merged PR #${pr.number}`, ...(pr.mergedAt === undefined ? {} : { endedAt: pr.mergedAt }) }))
       const yours = waveWaitingPr(repo, plan, s, w, now)
       if (yours !== undefined) return [...merged, card(yours, { who: YOU, state: 'you', detail: `PR #${yours} · you merge`, waitsOnPr: true })]
+      const elsewhere = wavePrElsewhere(repo, plan, s, w, now)
+      if (elsewhere !== undefined) return [...merged, card(elsewhere, { who: YOU, state: 'held', detail: `PR #${elsewhere} · ${ELSEWHERE}` })]
       const auto = isAutopilot(plan) ? waveHandedPr(repo, plan, s, w, now) : undefined
       return auto === undefined ? merged : [...merged, card(auto, { who: CLAUDE, state: 'live', detail: `PR #${auto} · Claude merges` })]
     }),

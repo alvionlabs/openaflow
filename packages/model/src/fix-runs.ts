@@ -8,7 +8,7 @@
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
 import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
-import { namesRun, runAgents } from './run-agents.ts'
+import { ELSEWHERE, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
 import type { QueueItem } from './run-model.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf, type Turn } from './review-rounds.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
@@ -134,7 +134,19 @@ const fixParts = (agents: readonly AgentRun[]) => ({
  */
 export function fixWaitingPr(repo: BoardRepo, name: string, now: number): PrStatus | undefined {
   const pr = fixPr(repo, name)
-  return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) ? pr : undefined
+  return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) && !isHeldElsewhere(repo, name, now) ? pr : undefined
+}
+
+/** An agent of another run works on the branch of the run's PR. */
+const isHeldElsewhere = (repo: BoardRepo, name: string, now: number): boolean => {
+  const number = fixPr(repo, name)?.number
+  return worksElsewhere(repo, name, now, (a) => a.branch === name || (a.pr !== undefined && a.pr === number))
+}
+
+/** The run's PR that would wait on you, but for an agent of another run on its branch. */
+export function fixPrElsewhere(repo: BoardRepo, name: string, now: number): number | undefined {
+  const pr = fixPr(repo, name)
+  return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) && isHeldElsewhere(repo, name, now) ? pr?.number : undefined
 }
 
 /** The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. */
@@ -214,12 +226,13 @@ const needsFixes = (agents: FixAgent[]): boolean => {
  * there is one; else the newest agent's step; else `build` (pod claims the ports before it
  * dispatches the engineer).
  * State, first match: a stop with no answer that names the run (`stopsRun`) → `blocked`, as its card says; the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
- * (`isWaiting`) → `needs-you`; the session works → `running`; it stopped before the PR merged → `needs-you`; else `idle`.
+ * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it → `idle`; it stopped before the PR merged → `needs-you`; else `idle`.
  */
-function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTurn | undefined): FixRunSummary {
+function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTurn | undefined, now: number): FixRunSummary {
   const pr = fixPr(repo, name)
   const running = agents.filter((x) => x.state === 'running')
-  const waiting = isWaiting(pr, agents, turn)
+  const isReady = isWaiting(pr, agents, turn)
+  const waiting = isReady && !isHeldElsewhere(repo, name, now)
   const where =
     running.length > 0
       ? phase(running.at(-1)!)
@@ -232,7 +245,7 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTur
             : 'build'
   const stopped = turn?.state === 'stopped' && pr?.state !== 'merged'
   const state =
-    turn?.state === 'asks' ? 'needs-you' : running.length > 0 ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : stopped ? 'needs-you' : 'idle'
+    turn?.state === 'asks' ? 'needs-you' : running.length > 0 ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
   const blocked = repo.model.queue.some((e) => oneOffOf(e) === name && stopsRun(e) && !isAnsweredBlocked(e))
   const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state: blocked ? 'blocked' : state }
   const portBase = repo.claims.find((c) => c.plan === name)?.portBase
@@ -242,7 +255,7 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTur
 
 /** The repo's listed fix runs, in `fixRunNames` order. */
 export function fixRuns(repo: BoardRepo, now: number): FixRunSummary[] {
-  return listedFixRuns(repo, now).map((name) => summary(repo, name, fixAgents(repo, name, now), runTurn(repo, name, now)))
+  return listedFixRuns(repo, now).map((name) => summary(repo, name, fixAgents(repo, name, now), runTurn(repo, name, now), now))
 }
 
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`}`
@@ -281,12 +294,13 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
   const of = (pred: (x: FixAgent) => boolean) => agents.filter(pred)
   const pr = fixPr(repo, name)
   const turn = runTurn(repo, name, now)
-  const waiting = isWaiting(pr, agents, turn)
-  const run = { agents, state: state ?? summary(repo, name, agents, turn).state }
+  const isReady = isWaiting(pr, agents, turn)
+  const waiting = isReady && !isHeldElsewhere(repo, name, now)
+  const run = { agents, state: state ?? summary(repo, name, agents, turn, now).state }
   const ship: Step = !pr
     ? { key: 'pr', label: 'PR', state: 'wait', detail: NOT_OPEN }
     : pr.state === 'open' && !waiting
-      ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · after review` }
+      ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · ${isReady ? ELSEWHERE : 'after review'}` }
       : { key: 'pr', label: 'PR', state: PR_STEP[pr.state].state, detail: `PR #${pr.number} · ${PR_STEP[pr.state].text}` }
   if (waiting && pr) Object.assign(ship, { waitsOnPr: true, merge: { number: pr.number } })
   /** A merged PR was built and reviewed. With no agent at all, its session is past the transcript window, so no figures. */
@@ -298,7 +312,7 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
     : ran(agentStep('round-1', 'Round 1', of((x) => x.role === 'reviewer' && x.round === 1), 'not started', now, run))
   const passes = of((x) => x.role === 'fix pass')
   // pod handed the PR over, or it merged. A session that is still at work can send the run to a fix pass.
-  const isHandedOver = pr?.state === 'merged' || (waiting && turn?.state !== 'working' && turn?.state !== 'asks')
+  const isHandedOver = pr?.state === 'merged' || (isReady && turn?.state !== 'working' && turn?.state !== 'asks')
   const lastReview = agents.findLast((x) => x.role === 'reviewer' && x.state === 'ended')
   // With no number, a review that nothing followed passed.
   const isPassed = lastReview !== undefined && (foundBy(lastReview) ?? passes.length) === 0

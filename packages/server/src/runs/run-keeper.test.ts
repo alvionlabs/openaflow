@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { buildRepoModel, joinedRun, listRuns, otherActivity, podWork, runAgents, runCards, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
+import { autoWillSend, buildRepoModel, joinedRun, listRuns, nextStepItems, otherActivity, podWork, runAgents, runCards, runStep, waitingPrs, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
@@ -409,6 +409,38 @@ describe('the agents of a run are those that its sessions started', () => {
       const row = listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.id === two)!
       expect(runCards(r, row, NOW).slots.flatMap((s) => s.cards.flatMap((c) => c.log?.agent ?? []))).toEqual(theirs ?? ['early'])
     }
+  })
+
+  test("two runs: a PR is not offered while another run's agent works on its branch", async () => {
+    await start(1, 'one')
+    await start(2, 'two')
+    const pr: PrStatus = { number: 7, state: 'open', checks: 'pass', checkedAt: NOW, branch: A }
+    const mine = [agent('build', 1, 10), review('review', 1, 20, A)]
+    const busy = (over: Partial<AgentRun> = {}) => agent('theirs', 2, NOW - 100, { branch: A, ended: false, ...over })
+    const read = async (other: AgentRun, two: Partial<HostedSession> = {}, prs = [pr], one: HostedSession['turn'] = { state: 'ended', why: 'done', at: 25 }) => {
+      const r = at([hosted(1, {}, { ...typed(5), turn: one! }), hosted(2, {}, { ...typed(5), turn: { state: 'working', at: NOW - 50 }, ...two })], [...mine, other], { prs })
+      await board(r)
+      const run = listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.plan === A)!
+      const { card } = nextStepItems(run, r, NOW)!
+      const merge = runCards(r, run, NOW).slots.find((s) => s.key === 'merge')!.cards[0]!
+      return { state: run.state, title: card.title, action: card.action.kind, merge: [merge.state, merge.detail], prs: waitingPrs(r, NOW).map((x) => x.number), send: autoWillSend(r, { repoId: r.id, run: A }, NOW)?.word, step: runStep(r, A, NOW) }
+    }
+    const held = { state: 'idle', title: 'Another session works on PR #7', action: 'none', merge: ['wait', 'PR #7 · another session works on it'], prs: [], send: undefined, step: undefined }
+    const offered = { state: 'needs-you', title: 'Merge PR #7', action: 'merge', merge: ['you', 'PR #7 is ready'], prs: [7], send: undefined, step: undefined }
+    expect(await read(busy())).toEqual(held)
+    // Also when the run's own session came back, or closed, so nothing says to go on there.
+    expect(await read(busy(), {}, [pr], { state: 'ended', why: 'error', at: 25 })).toEqual(held)
+    // A reviewer that names only the PR, and an engineer in a normal terminal.
+    expect(await read(busy({ type: 'pod:reviewer', kind: 'task', branch: undefined, pr: 7 }))).toEqual(held)
+    expect(await read(busy({ session: session(9) }))).toEqual(held)
+    // It ended, went quiet, or its session stopped. Or it works on another branch, or can be of another repo.
+    for (const [other, two] of [
+      [busy({ ended: true }), {}],
+      [busy({ startedAt: NOW - 9e6, lastAt: NOW - 8e6 }), {}],
+      [busy(), { state: 'ended' as const }],
+      [busy({ branch: B }), {}],
+      [busy({ session: session(9), sessionUnproven: true as const }), {}],
+    ] as const) expect(await read(other, two), JSON.stringify(other)).toEqual(offered)
   })
 
   test('the branch that the work moved to still has its own agents, and its session', async () => {

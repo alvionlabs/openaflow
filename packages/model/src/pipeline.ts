@@ -8,7 +8,7 @@ import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { autopilotStop, planComplete, type AutopilotStop, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import { roundsOf, turnsOf } from './review-rounds.ts'
-import { planAgents, runAgents } from './run-agents.ts'
+import { ELSEWHERE, planAgents, runAgents, worksElsewhere } from './run-agents.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
@@ -100,10 +100,10 @@ export function stopsRun(e: QueueItem, plan?: Pick<PlanModel, 'slug'>): boolean 
 /**
  * Whether the entry holds the run right now. Any stop (`stopsRun`) does, except a plan-complete entry or an autopilot stop while the run's
  * session works (`runTurn`) or an engineer is at work (`engineerAtWork`): pod went on past it. An autopilot stop is over too once the plan is
- * no autopilot run any more, handed back, or merged. A plan-complete entry stays listed and answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
+ * no autopilot run any more, handed back, or merged. A plan-complete entry holds nothing either while another run's agent works on its PR. A plan-complete entry stays listed and answerable. A BLOCKED holds until you answer it. Run state, the flow, the Log, the wave board, and Next step read this.
  */
 export const holdsRun = (repo: BoardRepo, plan: PlanModel, e: QueueItem, now: number) =>
-  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(isPodSentence(e) && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now))) && !(autopilotStop(e) !== undefined && isOldStop(repo, plan))
+  stopsRun(e, plan) && !isAnsweredBlocked(e) && !(isPodSentence(e) && (runTurn(repo, plan.slug, now)?.state === 'working' || engineerAtWork(repo, plan, now))) && !(planComplete(e) !== undefined && isFinalElsewhere(repo, plan, now)) && !(autopilotStop(e) !== undefined && isOldStop(repo, plan))
 
 const isPodSentence = (e: QueueItem) => planComplete(e) !== undefined || autopilotStop(e) !== undefined
 /** Only `/pod:autopilot` resolves its note. One stays when the user goes on with `/pod:code`, or when the plan is past its waves. */
@@ -291,18 +291,45 @@ export const closedFinalPrs = (repo: BoardRepo, now: number): number[] =>
  * The PR of a wave handed back to you. Under autopilot, pod merges it itself, so only while it is halted
  * with no answer (`isHaltedNow`: the merge is then yours to override with) or its session stopped (`runTurn`) or pod noted the stop; else `waveHandedPr`.
  */
-export function waveWaitingPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
-  if (isAutopilot(plan) && !isHaltedNow(plan) && !isRunStopped(repo, plan.slug, now) && !heldAutopilotStop(repo, plan, now)) return undefined
-  return waveHandedPr(repo, plan, s, w, now)
+export const waveWaitingPr = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined =>
+  isWaveYours(repo, plan, now) ? waveHandedPr(repo, plan, s, w, now) : undefined
+
+const isWaveYours = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
+  !isAutopilot(plan) || isHaltedNow(plan) || isRunStopped(repo, plan.slug, now) || heldAutopilotStop(repo, plan, now) !== undefined
+
+/** An agent of another run works on a branch of the wave. */
+const isWaveElsewhere = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): boolean =>
+  worksElsewhere(repo, plan.slug, now, (a) => {
+    const role = roleOf(a, plan)
+    return w.slices.some((x) => a.branch === x.branch || (role.kind === 'slice' && role.sprint === s.slug && role.code === x.code)) || (role.kind === 'wave-fix' && role.sprint === s.slug && role.wave === w.wave)
+  })
+
+/** The plan's final PR waits on you, but for an agent of another run on its branch, or on the fix or the review of the plan. */
+const isFinalElsewhere = (repo: BoardRepo, plan: PlanModel, now: number): boolean =>
+  pendingHandBack(repo, plan) !== undefined &&
+  worksElsewhere(repo, plan.slug, now, (a) => a.branch === plan.slug || a.branch === finalPr(repo, plan)?.branch || ['fix-pass', 'review'].includes(roleOf(a, plan).kind))
+
+/** The PR of a wave that would wait on you, but for an agent of another run. */
+export const wavePrElsewhere = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined =>
+  isWaveYours(repo, plan, now) && isWaveElsewhere(repo, plan, s, w, now) ? waveReadyPr(repo, plan, s, w, now) : undefined
+
+/** The PR of the plan that would wait on you, but for an agent of another run: a wave's, or the final one. */
+export function planPrElsewhere(repo: BoardRepo, plan: PlanModel, now: number): number | undefined {
+  const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
+  const wave = current?.waves.map((w) => wavePrElsewhere(repo, plan, current, w, now)).find((n) => n !== undefined)
+  return wave ?? (isRun(repo, plan, now) && isFinalElsewhere(repo, plan, now) ? pendingHandBack(repo, plan) : undefined)
 }
 
 /**
  * The PR of a wave whose engineers are done: the plan is listed, the sprint is current, the wave isn't
  * blocked or done, every unfinished slice is `pushed`, and none of the wave's engineers (slice or
- * `<sprint>-w<N>-fix`) runs. The first unfinished slice's open PR number that gh doesn't report
+ * `<sprint>-w<N>-fix`) runs, nor another run's agent on its branches. The first unfinished slice's open PR number that gh doesn't report
  * merged or closed (unknown counts as open). Undefined otherwise.
  */
-export function waveHandedPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
+export const waveHandedPr = (repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined =>
+  isWaveElsewhere(repo, plan, s, w, now) ? undefined : waveReadyPr(repo, plan, s, w, now)
+
+function waveReadyPr(repo: BoardRepo, plan: PlanModel, s: SprintModel, w: WaveModel, now: number): number | undefined {
   if (s.slug !== plan.currentSprint || w.slices.some(isBlockedSlice) || w.slices.every(isSliceDone)) return undefined
   const open = w.slices.filter((x) => !isSliceDone(x))
   if (!open.every((x) => x.status.trim().toLowerCase() === 'pushed')) return undefined
@@ -328,7 +355,7 @@ export function waveMergedPrs(repo: Pick<BoardRepo, 'prs'>, w: WaveModel): PrSta
 
 /** The plan's pending hand-back PR, while the plan is on the runs list. */
 export const finalWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined =>
-  isRun(repo, plan, now) ? pendingHandBack(repo, plan) : undefined
+  isRun(repo, plan, now) && !isFinalElsewhere(repo, plan, now) ? pendingHandBack(repo, plan) : undefined
 
 const STAGING = /staging/i
 
@@ -379,7 +406,7 @@ export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
 
 /**
  * First match wins: blocked (`isHaltedNow`, or a slice that the docs call blocked) → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
- * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged → with no
+ * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged or while another run's agent works on its PR → with no
  * turn data, running or idle by its agents.
  */
 export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanState {
@@ -395,7 +422,7 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
   const turn = runTurn(repo, plan.slug, now)
   if (turn?.state === 'asks') return 'needs-you'
   if (turn?.state === 'working') return 'running'
-  if (turn?.state === 'stopped') return finalMerged(repo, plan) ? 'idle' : 'needs-you'
+  if (turn?.state === 'stopped') return finalMerged(repo, plan) || planPrElsewhere(repo, plan, now) !== undefined ? 'idle' : 'needs-you'
   if (planAgentRunning(repo, plan, now) || current?.waves.some((w) => isWaveRunning(repo, plan, current, w, now))) return 'running'
   return 'idle'
 }
@@ -704,6 +731,7 @@ function shipStep(ctx: Ctx): Step {
     return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${pr.number} · after review` }
   }
   if (pendingHandBack(ctx.repo, ctx.plan) === undefined) return { key: 'final-pr', label: 'Final PR', state: 'done', detail: `merged PR #${n}` }
+  if (isFinalElsewhere(ctx.repo, ctx.plan, ctx.now)) return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${n} · ${ELSEWHERE}` }
   // The run works past its hand-back, so nothing waits on you now.
   if (ctx.state === 'running') return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${n} · open` }
   const step: Step = { key: 'final-pr', label: 'Final PR', state: 'you', detail: `PR #${n} · you merge`, waitsOnPr: true }

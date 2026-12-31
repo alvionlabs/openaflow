@@ -5,7 +5,10 @@ import { nextStepItems } from './next-steps.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { listRows, type RunSummary } from './runs.ts'
+import { runReplies } from './replies.ts'
+import { runStep } from './send.ts'
 import { currentCard, slotParts, type CardFlow, type FlowCard } from './steps.ts'
+import { waitingPrs } from './waiting-prs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -400,6 +403,9 @@ describe('an agent that only its session ties to the run', () => {
     expect(live(cardsOf(more, TASK))).toEqual(['build: Engineer'])
     expect(only(cardsOf(more, TASK), 'merge')).not.toHaveProperty('waitsOnPr')
     expect(nextStepItems(runOf(more, TASK), more, NOW)?.card.action.kind).not.toBe('merge')
+    // Its own engineer that is quiet since before the review is no other session.
+    const quiet = at(WORKING, [...passed, taskAgent('q', 'engineer', 45, 20, { runs: [RUN], ...LIVE })])
+    expect(only(cardsOf(quiet, TASK), 'merge').detail).not.toContain('another session')
     // One of another run, whatever branch it names, is not there.
     const other = at(STOPPED, [...passed, taskAgent('x', 'engineer', 5, 1, { runs: ['other-id'], ...LIVE })])
     expect(cardsOf(other, TASK)).toEqual(done)
@@ -410,6 +416,34 @@ describe('an agent that only its session ties to the run', () => {
     const flow = cardsOf(repo([mine('e', 'engineer', 60, 50), mine('r', 'reviewer', 40, 30, { fixes: 2 }), mine('f', 'engineer', 20, 1, LIVE)]), 'alpha')
     expect(short(slot(flow, 'build')).slice(-2)).toEqual([['done', 'builds the change'], ['live', 'fixes 2 problems']])
     expect(only(flow, 'review')).toMatchObject({ state: 'held', log: { agent: 'r' } })
+  })
+
+  it("a plan: its PRs are not offered while another run's agent works on their branch", () => {
+    const review = mine('r', 'reviewer', 40, 30, { kind: 'plan', fixes: 0 })
+    const handed: Docs = { sprints: { one: { status: 'active', rows: [['A1', 1, 'pushed', '#79']] } } }
+    for (const [docs, prs, branches, number, words] of [
+      [{ sprints: BUILT, queue: [handBack('pass')] }, [gh(80, 'open', 'alpha')], ['alpha', 'alpha-fix'], 80, ['merge', 'wait']],
+      // The last review still fails: that is no word for the user while somebody works on it.
+      [{ sprints: BUILT, queue: [handBack('still failing')] }, [gh(80, 'open', 'alpha')], ['alpha-fix'], 80, ['merge', 'wait']],
+      [handed, [gh(79, 'open', 'one-A1')], ['one-A1', 'one-w1-fix'], 79, ['build', 'held']],
+    ] as const) {
+      const at = (...others: AgentRun[]) => own(withAppSession(base(docs as Docs, { agents: [review, ...others], prs: [...prs] }), 'alpha', { sessionId: 's', ...STOPPED }), 'alpha')
+      expect(nextStepItems(runOf(at(), 'alpha'), at(), NOW)!.card.action).toMatchObject({ kind: 'merge', number })
+      for (const branch of branches) {
+        const repo = at(agent('x', 'engineer', 5, 1, { session: 's2', runs: ['other-id'], branch, ...LIVE }))
+        expect(waitingPrs(repo, NOW), branch).toEqual([])
+        expect(runReplies(repo, 'alpha', NOW), branch).toEqual([])
+        expect(runStep(repo, 'alpha', NOW), branch).toBeUndefined()
+        const run = runOf(repo, 'alpha')
+        expect([run.state, nextStepItems(run, repo, NOW)!.card.title], branch).toEqual(['idle', `Another session works on PR #${number}`])
+        // Nor does the hand-back say that this run's pod works.
+        for (const item of nextStepItems(run, repo, NOW)!.rest) expect(item.detail, branch).toBe('You can merge it once that work is done.')
+        const flow = cardsOf(repo, 'alpha')
+        expect(flow.slots.flatMap((s) => s.cards).filter((c) => c.state === 'you'), branch).toEqual([])
+        if (docs !== handed && branch === 'alpha-fix' && docs.queue?.[0]?.includes('failing')) continue
+        expect(slot(flow, words[0]).find((c) => c.label === 'Merge'), branch).toMatchObject({ state: words[1], detail: `PR #${number} · another session works on it` })
+      }
+    }
   })
 
   it('a run with no name yet: its engineer and its review show, and no PR is ready', () => {

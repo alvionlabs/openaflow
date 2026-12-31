@@ -4,7 +4,7 @@
 import type { BoardRepo } from './board.ts'
 import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
 import { isCleanedUp } from './hosted.ts'
-import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, planPrElsewhere, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import { runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
@@ -98,6 +98,8 @@ function fnv1a(text: string): string {
 }
 
 function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] {
+  // Another run's agent works on the PR that you would merge next.
+  if (planPrElsewhere(repo, plan, now) !== undefined) return []
   const waiting = pendingHandBack(repo, plan)
   if (waiting !== undefined) return [mergeFirst('final-waiting', waiting), { reply: 'try', signal: 'final-waiting', why: 'Starts the app so you can try it.', key: `try:${plan.slug}` }]
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.

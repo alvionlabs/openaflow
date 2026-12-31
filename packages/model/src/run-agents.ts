@@ -8,6 +8,8 @@ import type { AgentRun, BoardRepo, HostedSession, SavedRun, SessionJob } from '.
 import { fixPr, isOneOffReviewer, oneOffKind } from './fix-runs.ts'
 import { finalPr, isPlanAgent, isType, prByBranch, roleOf, type AgentRole } from './pipeline.ts'
 import type { PlanModel } from './run-model.ts'
+import { turnNow } from './session-turn.ts'
+import { agentState } from './transcript.ts'
 
 const planOf = (repo: Pick<BoardRepo, 'model'>, ref: string) => repo.model.plans.find((p) => p.slug === ref)
 const startOf = (a: Pick<AgentRun, 'startedAt' | 'lastAt'>) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY
@@ -43,6 +45,26 @@ export function planAgents(repo: BoardRepo, plan: PlanModel): { a: AgentRun; rol
   const all = runAgents(repo, plan.slug).map((a) => ({ a, role: roleIn(a) }))
   const reviewed = Math.min(...all.filter((x) => x.role.kind === 'review').map((x) => x.a.startedAt ?? Number.POSITIVE_INFINITY))
   return all.map((x) => (x.role.kind === 'other' && isType(x.a, 'engineer') && startOf(x.a) > reviewed ? { a: x.a, role: { kind: 'fix-pass' } } : x))
+}
+
+/** What a card says of a PR that is ready, but whose branch an agent of another run works on. */
+export const ELSEWHERE = 'another session works on it'
+
+/**
+ * An agent that isn't the run's works now on what `isOn` says, such as the branch of the run's PR: the PR isn't ready then.
+ * Any session of this repo counts, also one of a normal terminal. One that ended, went quiet, or whose session stands still
+ * doesn't, as with the run's own agents.
+ */
+export function worksElsewhere(repo: BoardRepo, ref: string, now: number, isOn: (a: AgentRun) => boolean): boolean {
+  const busy = repo.agents.filter((a) => agentState(a, now) === 'running' && isOn(a))
+  if (busy.length === 0) return false
+  const own = new Set(runAgents(repo, ref))
+  return busy.some((a) => {
+    if (own.has(a)) return false
+    const holder = (repo.hosted ?? []).filter((s) => a.session !== '' && s.sessions.includes(a.session)).sort((x, y) => x.startedAt - y.startedAt).at(-1)
+    // Its folder isn't known, so it can work in another repo.
+    return holder ? turnNow(repo, holder, now) !== 'stopped' : a.session !== '' && !a.sessionUnproven
+  })
 }
 
 // ---- The jobs of a session ----

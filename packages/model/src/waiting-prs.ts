@@ -5,8 +5,8 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { BoardRepo } from './board.ts'
-import { fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
-import { finalWaitingPr, isRun, stagingWaitingPr, waveWaitingPr } from './pipeline.ts'
+import { fixPrElsewhere, fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
+import { finalWaitingPr, isRun, planPrElsewhere, stagingWaitingPr, waveWaitingPr } from './pipeline.ts'
 
 /**
  * `run` is the plan slug, or a one-off run's claim name (`task-<slug>` or `fix-<slug>`); `kind` is then that run's kind.
@@ -46,4 +46,11 @@ export function waitingPrs(repo: BoardRepo, now: number): WaitingPr[] {
     add({ kind: oneOffKind(name) ?? 'fix', number: pr.number, run: name, ...(skipped ? { reviewSkipped: true as const } : {}) })
   }
   return out
+}
+
+/** The PR of the run that would wait on you, but an agent of another run works on its branch. Nothing offers it meanwhile. */
+export function prElsewhere(repo: BoardRepo, run: string, now: number): number | undefined {
+  const plan = repo.model.plans.find((p) => p.slug === run)
+  if (plan) return planPrElsewhere(repo, plan, now)
+  return oneOffKind(run) === undefined ? undefined : fixPrElsewhere(repo, run, now)
 }
