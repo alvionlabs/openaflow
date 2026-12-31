@@ -120,6 +120,13 @@ describe('parseAgentTranscript', () => {
       ['after a cd', [bash('cd /r/web && git worktree add .claude/worktrees/fix-slug -b fix-slug')], 'fix-slug'],
       ['Windows', [bash('git worktree add "E:/r/web/.claude/worktrees/task-slug" -b task-slug')], 'task-slug', 'E:\\r\\web'],
       ['a new engineer goes on in it', [bash('cd /r/web/.claude/worktrees/task-slug && git log'), write('/r/web/.claude/worktrees/task-slug/a.ts')], 'task-slug'],
+      ['it commits there', [bash('cd /r/web/.claude/worktrees/task-slug && git add -A && git commit -m "$(cat <<\'EOF\'\nfix(slug): trim (both ends)\nEOF\n)"')], 'task-slug'],
+      ['it writes a file by a text, then pushes', [bash("cd /r/web/.claude/worktrees/task-slug\ncat > a.ts <<'EOF'\ngit worktree add -b task-x .claude/worktrees/task-x\nEOF\ngit -c a.b=c push -q")], 'task-slug'],
+      ['it commits from another folder', [bash('git -C .claude/worktrees/task-slug commit -qm x')], 'task-slug'],
+      ['it commits where it goes on', [bash('git commit -qm x')], 'task-slug', '/r/web/.claude/worktrees/task-slug'],
+      // Another run's: it must not read as at work.
+      ['it only looks at one', [bash('cd /r/web/.claude/worktrees/task-old && git log && cat a.ts'), bash('git -C /r/web/.claude/worktrees/task-old diff')], undefined],
+      ['it works in one, and only looks at another', [bash('cd /r/web/.claude/worktrees/task-old && git log'), write('/r/web/.claude/worktrees/task-slug/a.ts')], 'task-slug'],
       ['the one that it made wins over one that it looked at', [bash('cd /r/web/.claude/worktrees/task-old && git log'), bash(add)], 'task-slug'],
       // Its session can stand in the worktree of the task before this one.
       ['started in another worktree', [bash('cd /r/web && git fetch'), bash(`cd /r/web && ${add}`)], 'task-slug', '/r/web/.claude/worktrees/task-old'],

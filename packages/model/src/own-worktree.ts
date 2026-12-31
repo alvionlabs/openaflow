@@ -1,4 +1,4 @@
-// The one-off run that an engineer works on, by the worktree that it made or works in. pod's `/pod:task` doesn't tell its
+// The one-off run that an engineer works on, by the worktree that it made or works in: a look at one says nothing. pod's `/pod:task` doesn't tell its
 // engineer a branch: the engineer picks the name, and makes `<parent repo>/.claude/worktrees/<branch>`. Pure. Only the name
 // leaves this file, never a command or a path.
 
@@ -25,8 +25,10 @@ function resolve(dir: string | undefined, path: string): string | undefined {
 
 /** The words of one command, with their quotes off. */
 const wordsOf = (command: string): string[] => [...command.matchAll(/"([^"]*)"|'([^']*)'|[^\s"']+/g)].map((m) => m[1] ?? m[2] ?? m[0])
-/** The commands of a text, one after the other. What follows a `<<` is a file's text. */
-const commandsOf = (text: string): string[] => text.split('<<')[0]!.replace(/\\\r?\n/g, ' ').match(/(?:"[^"]*"|'[^']*'|[^"';&|\n])+/g) ?? []
+/** A `<<` text up to its last line. What stands after the `<<` on its own line stays. */
+const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[^\n]*\n)*?[ \t]*\2(?=\r?\n|$)/g
+/** The commands of a text, one after the other. What follows a `<<` that this can't read is a file's text too. */
+const commandsOf = (text: string): string[] => text.replace(HEREDOC, '$3').split('<<')[0]!.replace(/\\\r?\n/g, ' ').match(/(?:"[^"]*"|'[^']*'|[^"';&|\n])+/g) ?? []
 
 /** The `task-…` or `fix-…` branch of the engineer that made these calls. Undefined when they name none, or more than one. */
 export function ownWorktree(calls: readonly ToolCall[]): string | undefined {
@@ -49,19 +51,19 @@ export function ownWorktree(calls: readonly ToolCall[]): string | undefined {
     let dir: string | undefined = normal(cwd)
     for (const command of commandsOf(input.command)) {
       const words = wordsOf(command)
-      if (words[0] === 'cd') {
-        dir = words[1] === undefined ? undefined : resolve(dir, words[1])
-        note(used, folderOf(dir))
-      }
+      if (words[0] === 'cd') dir = words[1] === undefined ? undefined : resolve(dir, words[1])
       if (words[0] !== 'git') continue
-      const from = words[1] === '-C' ? resolve(dir, words[2] ?? '') : dir
-      const rest = words.slice(words[1] === '-C' ? 3 : 1)
+      let from = dir
+      let at = 1
+      for (; words[at] === '-C' || words[at] === '-c'; at += 2) if (words[at] === '-C') from = resolve(from, words[at + 1] ?? '')
+      const rest = words.slice(at)
+      if (rest[0] === 'commit' || rest[0] === 'push') note(used, folderOf(from))
       if (rest[0] !== 'worktree' || rest[1] !== 'add') continue
       const flag = rest.findIndex((w) => w === '-b' || w === '-B')
       const path = rest.find((w, i) => i > 1 && !w.startsWith('-') && (flag < 0 || i !== flag + 1))
-      const at = resolve(from, path ?? '')
-      if (at === undefined) isUnread = true
-      const folder = folderOf(at)
+      const target = resolve(from, path ?? '')
+      if (target === undefined) isUnread = true
+      const folder = folderOf(target)
       if (folder !== undefined) note(made, flag < 0 ? folder : rest[flag + 1])
     }
   }
