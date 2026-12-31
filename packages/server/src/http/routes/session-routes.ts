@@ -19,6 +19,7 @@ import {
 } from '@openaflow/model'
 import { Hono, type Context } from 'hono'
 import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
+import { launchGpgAgent } from '../../sessions/gpg-agent.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand, startTextOf, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
 import { hostedSession, PAST_SESSIONS_MAX, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
@@ -138,13 +139,14 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       logLine(`openaflow: session start refused: ${plan.error}`)
       return { error: plan.error }
     }
-    return { scrollback: settings.scrollback, plan }
+    return { scrollback: settings.scrollback, plan, scope }
   }
   /** What the record keeps of its start: the scrollback, and the stop when there is one. */
   const used = (scrollback: number, w: WrappedStart) => ({ scrollback, ...(w.stop ? { stop: w.stop } : {}) })
 
   /**
-   * Starts `cmd` as session `marker`, wrapped as `w` says, with its screen file and scrollback. `failure` is the
+   * Starts `cmd` as session `marker`, wrapped as `w` says, with its screen file and scrollback. New session and Resume
+   * both start here, so both launch `gpg-agent` outside the session first (gpg-agent.ts). `failure` is the
    * answer and log message for a refused start (the record goes) or no answer (the record stays `starting`).
    */
   const startSession = async (
@@ -153,8 +155,9 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     cmd: Omit<SessionCommand, 'typeYourself'>,
     size: { cols: number; rows: number },
     w: WrappedStart,
-    scrollback: number,
+    { scrollback, scope }: { scrollback: number; scope: ScopeProbe },
   ): Promise<{ status: 502 | 504; error: string; message: string } | undefined> => {
+    await launchGpgAgent({ repo: cmd.cwd, env: deps.env(), platform: deps.platform, scope, log: logLine })
     try {
       const { pid } = await terminals.start(
         { id: marker, program: w.program, args: w.args, cwd: cmd.cwd, env: cmd.env, ...size, screenFile: screenFileOf(deps.configDir, marker), scrollback },
@@ -242,7 +245,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     await deps.store.add(record)
     const savedRun = await saving
     const base = { action: 'new-session', repoId: repo.id, repo: repo.name, target: targetOf(skill, marker) } as const
-    const failure = await startSession(terminals, marker, run, { cols, rows }, w, start.scrollback)
+    const failure = await startSession(terminals, marker, run, { cols, rows }, w, start)
     const logged = await settle(() => deps.log.append(failure ? { ...base, result: 'failed', message: failure.message } : { ...base, result: 'started' }))
     await settle(deps.rebuild)
     if (failure) return c.json({ error: failure.error }, failure.status)
@@ -318,7 +321,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       ...used(start.scrollback, w),
     })
     const base = { action: 'resume-session', repoId: repo.id, repo: repo.name, target: targetOf(old.skill, marker) } as const
-    const failure = await startSession(terminals, marker, run, { cols, rows }, w, start.scrollback)
+    const failure = await startSession(terminals, marker, run, { cols, rows }, w, start)
     let kept: { message?: string } = {}
     if (!failure) {
       // The new session holds the conversation now: the old record, its files, and the host's copy go.

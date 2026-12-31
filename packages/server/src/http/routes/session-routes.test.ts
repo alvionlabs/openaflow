@@ -72,7 +72,7 @@ type Main = 'started' | 'start-failed' | 'silent'
  * desktop's main process on the channel's other end.
  */
 async function setup(
-  o: { terminals?: boolean; claude?: string | undefined; main?: Main; seed?: StoredSession[]; answerMs?: number; probe?: ScopeProbe; settings?: Record<string, unknown>; bundle?: boolean; runs?: boolean } = {},
+  o: { terminals?: boolean; claude?: string | undefined; main?: Main; seed?: StoredSession[]; answerMs?: number; probe?: ScopeProbe; settings?: Record<string, unknown>; bundle?: boolean; runs?: boolean; path?: string } = {},
 ) {
   if (o.settings) await writeFile(join(cfg, 'settings.json'), JSON.stringify({ v: 1, ...o.settings }))
   else await rm(join(cfg, 'settings.json'), { force: true })
@@ -129,7 +129,7 @@ async function setup(
   }
   const claude = 'claude' in o ? o.claude : join(root, 'bin', 'claude')
   const pluginDir = join(root, 'plugin')
-  const env = { PATH: '/usr/bin:/bin', HOME: root }
+  const env = { PATH: o.path ?? '/usr/bin:/bin', HOME: root }
   const newId = ids()
   // A real resolver over a temp bundle at <root>/workflows/claude-pod; `bundle: false` gives none.
   const workflowsRoot = join(root, 'workflows')
@@ -797,6 +797,36 @@ describe('settings at a start', () => {
     expect((await fixed.post('new-session', { repoId: fixed.idOf(repoA), skill: 'plan', text: '' })).status).toBe(200)
     expect(runs('wrap')).toHaveLength(3)
     await fixed.settle()
+  })
+
+  test.skipIf(WIN)('a repo with signed commits: both starts go out after gpg-agent runs', async () => {
+    await writeFile(join(root, '.gitconfig'), '[commit]\n\tgpgsign = true\n')
+    /** What had happened when each start went out. */
+    const atStart: string[][] = []
+    // Slow on purpose: a start that didn't wait would go out first.
+    tool('gpgconf', `sleep 0.2\necho done >> '${join(root, 'tools', 'launched')}'`)
+    const path = `${join(root, 'tools')}:/usr/bin:/bin`
+    const old = rec(OLD, repoA, 'ended', { exitCode: 0, endedAt: 5 })
+    await conversation(repoA, old.sessionId)
+    for (const [route, body, seed] of [
+      ['new-session', { skill: 'plan', text: '' }, []],
+      ['resume-session', { marker: OLD }, [old]],
+    ] as const) {
+      const s = await setup({ path, seed: [...seed] })
+      const push = s.sent.push.bind(s.sent)
+      s.sent.push = (m) => {
+        if (m.op === 'start') atStart.push([route, ...runs('gpgconf'), existsSync(join(root, 'tools', 'launched')) ? 'launched' : 'not launched'])
+        return push(m)
+      }
+      expect((await s.post(route, { repoId: s.idOf(repoA), ...body })).status).toBe(200)
+      await s.settle()
+      await rm(join(root, 'tools', 'launched'), { force: true })
+      await rm(join(root, 'tools', 'gpgconf.runs'), { force: true })
+    }
+    expect(atStart).toEqual([
+      ['new-session', '--launch gpg-agent', 'launched'],
+      ['resume-session', '--launch gpg-agent', 'launched'],
+    ])
   })
 
   test('a start uses the settings in force', async () => {
