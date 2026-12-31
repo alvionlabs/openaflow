@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { run } from './real-claude-helpers.ts'
+import { questionOn, run } from './real-claude-helpers.ts'
 
 // `run`'s time limit ends the child's tree only while the child runs. A grandchild that holds the pipes keeps `run`
 // waiting after the child exits, as a shim's `claude` can; a limit that fired then would signal an ID that may name
@@ -31,6 +31,22 @@ function leavesPipes(ms: number): { program: string; args: string[] } {
   const spawnHold = `require('node:child_process').spawn(process.execPath, [${JSON.stringify(hold)}], { stdio: 'inherit' }).unref()`
   return { program: process.execPath, args: ['-e', spawnHold] }
 }
+
+// The screens have the shape that Claude Code 2.1.358 drew: a tool call, a full rule, then the dialog.
+const FOLDER = '/home/u/openaflow/packages/workflow/dist/claude-pod'
+const rule = '─'.repeat(120)
+const asks = (body: string) => `${rule}\n Read file\n${'╌'.repeat(120)}\n${body}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`
+
+test.each([
+  ['names the folder', asks(` Read(${FOLDER}/workflow.json)`), { namesFolder: true, onYes: true }],
+  ['names the folder wrapped over two rows', asks(' │ cat ~/openaflow/packages/workflow/dist/claude-\n │  pod/workflow.json'), { namesFolder: true, onYes: true }],
+  ['names only the repo workflow folder', asks(' │ cd /tmp/x/repo/.openaflow && cat workflows/claude-pod/workflow.json\n │  /tmp/x/repo/.openaflow/workflows/claude-pod'), { namesFolder: false, onYes: true }],
+  ['names the folder only above the dialog', `● Read(${FOLDER}/workflow.json)\n${asks(' Read(/etc/hostname)')}`, { namesFolder: false, onYes: true }],
+  ['asks nothing', `● Do you want to proceed? ${FOLDER}\n${rule}\n❯ \n${rule}\n  ? for shortcuts`, undefined],
+])('a permission dialog that %s', (_name, screen, expected) => {
+  const q = questionOn(screen, FOLDER)
+  expect(q && { namesFolder: q.namesFolder, onYes: q.onYes }).toEqual(expected)
+})
 
 describe('run', () => {
   test('a time limit after the child exited signals nothing', async () => {

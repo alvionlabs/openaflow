@@ -5,8 +5,8 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Terminal } from '@xterm/headless'
 import { envKey, type SessionCommand } from '@openaflow/server/testing'
 
-// Shared parts of the real-`claude` tests that came after real-workflow-start: real-workflow-deny and
-// real-workflow-resume. Not a test file, so importing it runs no suite. The gate is a copy of
+// Shared parts of the real-`claude` tests: real-workflow-deny and real-workflow-resume, and `questionOn` for
+// real-workflow-start. Not a test file, so importing it runs no suite. The gate is a copy of
 // real-claude-start.test.ts's (decisions.md, 2026-11-19): it refuses the real `~/.claude`, the home folder, and the
 // caller's own CLAUDE_CONFIG_DIR, and it only looks at paths.
 
@@ -58,6 +58,32 @@ export function gateFor(name: string, env: NodeJS.ProcessEnv, home: string, say 
   const asked = ['OPENAFLOW_REAL_CLAUDE', 'OPENAFLOW_REAL_CLAUDE_CONFIG_DIR'].some((k) => envKey(env, k))
   if ('skip' in gate && asked) say(`${name}: skipped, ${gate.skip}\n`)
   return { gate, title: 'skip' in gate ? `${name} (skipped: ${gate.skip})` : name }
+}
+
+/** A permission question on a terminal screen. */
+export type Question = {
+  /** The dialog's own text: from its top rule to the end of the screen. */
+  dialog: string
+  /** Whether the dialog names `folder`. */
+  namesFolder: boolean
+  /** Whether its marked option is the plain one-time Yes, so Enter answers it. */
+  onYes: boolean
+}
+
+/**
+ * The permission question that claude shows now, if any. A dialog begins at a full `─` rule and nothing but its own
+ * text follows, so tool calls above it don't count. Claude wraps a long path anywhere, also inside a box, and may write
+ * it from `~` or from the repo, so only the folder's last four parts must be there, with spaces and box sides left out.
+ */
+export function questionOn(screen: string, folder: string): Question | undefined {
+  const lines = screen.split('\n')
+  const top = lines.findLastIndex((l) => /^\s*─{20,}\s*$/.test(l))
+  if (top < 0) return undefined
+  const dialog = lines.slice(top + 1).join('\n').trimEnd()
+  if (!/do you want to|allow reading from|adding a new directory/i.test(dialog)) return undefined
+  const squash = (s: string) => s.replace(/[\s│┃]/g, '').replaceAll('\\', '/').toLowerCase()
+  const tail = folder.split(/[\\/]/).slice(-4).join('/')
+  return { dialog, namesFolder: squash(dialog).includes(squash(tail)), onYes: /^\s*❯\s*1\.\s*Yes\s*$/m.test(dialog) }
 }
 
 /** `args` with `extra` put in before the session flag (`--session-id` or `--resume`), so a shim's script stays first and the prompt last. */
