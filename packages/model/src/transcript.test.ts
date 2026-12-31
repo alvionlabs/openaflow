@@ -107,6 +107,39 @@ describe('parseAgentTranscript', () => {
     expect(run).not.toHaveProperty('slice')
   })
 
+  it("reads the branch of a task's engineer from its own worktree, when the dispatch names none", () => {
+    const DISPATCH = 'Standalone task (from /pod:task).\n\n- **task:** Add slug.mjs\n- **merge-target branch:** main\n- **parent-repo path:** /r/web'
+    const bash = (command: string): Block => ({ type: 'tool_use', name: 'Bash', input: { command } })
+    const write = (file_path: string): Block => ({ type: 'tool_use', name: 'Write', input: { file_path } })
+    const run = (blocks: Block[], { cwd = '/r/web', prompt = DISPATCH, type = 'pod:engineer' } = {}) =>
+      parse(meta(type), jsonl({ ...user(0, prompt), cwd }, ...blocks.map((b, i) => ({ ...assistant(i + 1, `m${i}`, { content: [b] }), cwd }))))
+    const add = 'git worktree add -b task-slug .claude/worktrees/task-slug origin/main'
+    const cases: [string, Block[], string | undefined, string?][] = [
+      ['it made the worktree', [bash(`cat README.md; git branch -a; ${add}`)], 'task-slug'],
+      ['by its full path, with no -b', [bash('git -C /r/web worktree add "/r/web/.claude/worktrees/task-slug" task-slug')], 'task-slug'],
+      ['after a cd', [bash('cd /r/web && git worktree add .claude/worktrees/fix-slug -b fix-slug')], 'fix-slug'],
+      ['Windows', [bash('git worktree add "E:/r/web/.claude/worktrees/task-slug" -b task-slug')], 'task-slug', 'E:\\r\\web'],
+      ['a new engineer goes on in it', [bash('cd /r/web/.claude/worktrees/task-slug && git log'), write('/r/web/.claude/worktrees/task-slug/a.ts')], 'task-slug'],
+      ['the one that it made wins over one that it looked at', [bash('cd /r/web/.claude/worktrees/task-old && git log'), bash(add)], 'task-slug'],
+      // Its session can stand in the worktree of the task before this one.
+      ['started in another worktree', [bash('cd /r/web && git fetch'), bash(`cd /r/web && ${add}`)], 'task-slug', '/r/web/.claude/worktrees/task-old'],
+      ['only started in one', [bash('git status')], undefined, '/r/web/.claude/worktrees/task-old'],
+      ['two that it made', [bash(add), bash(add.replaceAll('slug', 'other'))], undefined],
+      ['two that it only worked in', [write('/r/web/.claude/worktrees/task-a/x'), write('/r/web/.claude/worktrees/task-b/x')], undefined],
+      ['another repo', [bash(`cd /tmp/demo && ${add}`), write('/tmp/demo/.claude/worktrees/task-b/x')], undefined],
+      ['a text that names one', [bash(`cat > notes.sh <<'EOF'\n${add}\nEOF`), bash(`echo "${add}"`)], undefined],
+      ['a folder that the app can not read', [bash('git worktree add "$W/task-slug" -b task-slug')], undefined],
+      ['its own can not be read, and it looked at another', [bash('git worktree add "$W/task-slug" -b task-slug'), bash('cd /r/web/.claude/worktrees/task-old && git log')], undefined],
+      ['over two lines', [bash(add.replace(' .claude', ' \\\n  .claude'))], 'task-slug'],
+      ['no name of a one-off run', [bash('git worktree add .claude/worktrees/one-A1 -b one-A1')], undefined],
+    ]
+    for (const [why, blocks, branch, cwd] of cases) expect(run(blocks, cwd === undefined ? {} : { cwd })?.branch, why).toBe(branch)
+    // A dispatch that names the branch, a slice, and any other agent read as before.
+    expect(run([bash(add)], { prompt: `${DISPATCH}\n- **branch name:** task-named` })?.branch).toBe('task-named')
+    expect(run([bash(add)], { prompt: '- **slice code:** A1' })).not.toHaveProperty('branch')
+    expect(run([bash(add)], { type: 'pod:reviewer' })).not.toHaveProperty('branch')
+  })
+
   it('never carries the meta file description', () => {
     const secret = `desc-${Math.random().toString(36).slice(2)}`
     const run = parse(meta('pod:engineer', secret), jsonl(user(0, PROMPT)))

@@ -1,10 +1,11 @@
 // One pod agent's transcript read into an AgentRun: who it is, where it works,
 // when it ran, what it cost, and whether it ended. Pure: the server reads the
 // files and hands their text in. No transcript text, tool input, tool output,
-// or the meta file's description is ever kept. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
+// or the meta file's description is ever kept, but for the name of an engineer's own worktree (own-worktree.ts). The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/run-model.md.
 
 import type { AgentRun, AgentState, AgentTurn } from './board.ts'
 import { readDispatch } from './dispatch.ts'
+import { ownWorktree, type ToolCall } from './own-worktree.ts'
 import { turnTokens } from './pod-flow/model.ts'
 import type { Usage } from './pod-flow/types.ts'
 
@@ -42,6 +43,9 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
   const active: [number, number][] = []
   // Tool calls the agent waits on: their ids, from tool_use blocks, until a tool_result answers them.
   const calls = new Set<string>()
+  // An engineer's own calls, only to read which worktree is its own.
+  const isEngineer = info.agentType === 'pod:engineer'
+  const made: ToolCall[] = []
   // A turn runs from a prompt to its hand-back (or end_turn); a prompt after that starts the next turn.
   let turn: Turn = { ended: false }
   const turns: Turn[] = [turn]
@@ -67,7 +71,11 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
     const time = !queued && typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : Number.NaN
     const answers = record.type === 'user' && message !== undefined && answersCall(message.content, calls)
     if (record.type === 'assistant' && message && Array.isArray(message.content)) {
-      for (const b of message.content) if (isObject(b) && b.type === 'tool_use' && typeof b.id === 'string') calls.add(b.id)
+      for (const b of message.content) {
+        if (!isObject(b) || b.type !== 'tool_use') continue
+        if (typeof b.id === 'string') calls.add(b.id)
+        if (isEngineer && typeof b.name === 'string' && isObject(b.input) && typeof record.cwd === 'string') made.push({ name: b.name, input: b.input, cwd: record.cwd })
+      }
     }
     if (Number.isFinite(time)) {
       startedAt ??= time
@@ -110,6 +118,11 @@ export function parseAgentTranscript({ id, session, meta, jsonl }: AgentFile): A
     for (const [key, value] of Object.entries(readDispatch(prompt, info.agentType))) {
       if (value !== undefined) Object.assign(run, { [key]: value })
     }
+  }
+  // pod's `/pod:task` dispatch can name no branch.
+  if (isEngineer && run.branch === undefined && run.sprint === undefined && run.slice === undefined) {
+    const branch = ownWorktree(made)
+    if (branch !== undefined) run.branch = branch
   }
   if (model !== undefined) run.model = model
   const fixes = fixesOf(turn)
