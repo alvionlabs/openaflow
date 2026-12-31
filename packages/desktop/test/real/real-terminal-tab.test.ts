@@ -992,6 +992,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       // Between two cards, and on the empty background, a drag pans. The view is then the user's own.
       expect(await drag(at.x - 22, middle, [30, 20])).toEqual([30, 20])
       expect(await drag(at.x + 90, at.y - 120, [60, 20])).toEqual([60, 20])
+      // Also with the middle button, which would scroll the page too on Windows.
+      expect([await drag(at.x + 90, at.y - 120, [40, 30], 'middle'), await page.evaluate(() => scrollY)]).toEqual([[40, 30], 0])
       // Ctrl and the wheel over the card still zooms.
       const wide = (await cardButton(page).boundingBox())!
       await page.mouse.move(wide.x + 90, wide.y + 40)
@@ -1061,6 +1063,20 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         expect([...widths(await framesOf(page, card))]).toEqual([beside])
         await until('focus in the terminal with reduced motion', () => inTerminal(page), h)
         expect(await resizes(page)).toHaveLength(1)
+
+        // After keys in the terminal, a middle press on a card that is partly out of view: the card stays under the pointer,
+        // and the focus leaves the terminal, where the button would paste on Linux.
+        await canvas.focus()
+        for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+        const cardX = async () => Math.round((await cardButton(page).boundingBox())!.x - left.x)
+        await until('the card partly out of view', async () => (await cardX()) < -50, h)
+        const cut = await cardX()
+        await split(page).locator('[data-slot="term"]').click()
+        await page.keyboard.type('x')
+        await page.keyboard.press('Backspace')
+        const y = (await cardButton(page).boundingBox())!.y
+        await drag(left.x + 60, y + 42, [5, 5], 'middle')
+        expect([await cardX(), await inTerminal(page)]).toEqual([cut, false])
       } finally {
         await page.emulateMedia({ reducedMotion: 'no-preference' })
       }

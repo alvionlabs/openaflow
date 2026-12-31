@@ -77,13 +77,19 @@ export function FlowCanvas(props: Props) {
       if (e.ctrlKey) e.preventDefault()
     }
     el.addEventListener('wheel', keepPageZoom, { passive: false })
-    // React Flow's `nopan` covers every press but this one: it pans with the middle button, also from a node.
-    const keepMiddlePress = (e: MouseEvent) => {
-      if (e.button === 1 && e.target instanceof Element && e.target.closest(`.${NO_PAN}`)) e.stopPropagation()
+    const onMiddlePress = (e: MouseEvent) => {
+      if (e.button !== 1 || !(e.target instanceof Element)) return
+      // On Windows, the browser would scroll the page while the pointer moves, so the whole flow with it.
+      e.preventDefault()
+      // That also keeps the focus where it was. On Linux, the button pastes into what has the focus, such as Claude's
+      // terminal, so the focus moves as by any press. Not `focusVisible`: `onFocus` would move the view.
+      e.target.closest<HTMLElement>('button, a, [tabindex]')?.focus({ preventScroll: true, focusVisible: false })
+      // React Flow's `nopan` covers every press but this one: it pans with the middle button, also from a node.
+      if (e.target.closest(`.${NO_PAN}`)) e.stopPropagation()
     }
-    el.addEventListener('mousedown', keepMiddlePress, { capture: true })
+    el.addEventListener('mousedown', onMiddlePress, { capture: true })
     return () => {
-      el.removeEventListener('mousedown', keepMiddlePress, { capture: true })
+      el.removeEventListener('mousedown', onMiddlePress, { capture: true })
       observer.disconnect()
       el.removeEventListener('wheel', keepPageZoom)
     }

@@ -21,7 +21,7 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - **Fixes:** the transcript parser counts the `[FIX]` findings in a reviewer's report (`AgentRun.fixes`). Only the number leaves the transcript. 0 means only that the review passed: a `fix` whose findings can't be read has no number. Without one, the arrow says `fixes needed`.
 - **Signs:** a card that works has the turning ring of the sidebar (`StatusSign`). An empty circle only means "not started yet". A circle with a line is skipped. A half circle is done for now, and it says what it waits for. A gray dot is open and at rest (`idle`). A question mark is a result that the app can't read. The app never shows a card as done without proof.
 - **The side panel** (`FlowSplit.tsx`, `use-side-panel.ts`): one thing at a time, beside the flow, and under it in a narrow column. `pressOf` in `card-view.ts` decides what a press opens: a terminal, or the list of a stack. `cardSessions` gives each card its session. The browser version has lists, but no terminal.
-- **A press on a card never pans:** each card and stack takes the press itself, also one that is no button, and has React Flow's `nopan` class. Its shared background (`isBackground`) lets the press through to the canvas. `nopan` doesn't cover the middle button, so `FlowCanvas` stops that press.
+- **A press on a card never pans:** each card and stack takes the press itself, also one that is no button, and has React Flow's `nopan` class. Its shared background (`isBackground`) lets the press through to the canvas. `nopan` doesn't cover the middle button, so `FlowCanvas` stops that press. It also stops the browser's own scroll by that button, everywhere in the canvas.
 - **A terminal** gets one resize per opening, after the 200 ms move or when it takes the place of a list. The side panel's terminal and the Terminal tab never show together.
 - **What Claude wants:** the hook reader gives the open question a kind: a permission, a question, or a plan. The card and the Next step card take their words from one function (`askWords`). With an unknown kind, the words are "waits for your answer".
 - **The run's state** after you answer a `BLOCKED` follows its session, so it is no longer red. The listing, the replies, the send keys, and Auto-continue still count the entry until pod resolves it: `isHalted` and `stopsRun` for those, `isHaltedNow` and `isAnsweredBlocked` for the look.
@@ -125,6 +125,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 
 ## Gotchas
 
+- **The middle button does more than press.** On Windows, a press and a move scrolls the page, and the flow moves with it. `preventDefault()` on the press stops that, but it also keeps the focus where it was. On Linux, the button pastes into what has the focus, so a press on a card would paste into Claude's terminal. So `FlowCanvas` moves the focus itself. To get the Windows scroll on Linux, start Electron with `--enable-blink-features=MiddleClickAutoscroll`.
 - Claude Code sends no event when you approve a permission, so the words can stay until its next event.
 - A real question from the main Claude turned the Start card orange with "has a question" (2026-12-28, in OpenAFlow Dev).
 - A finished run's cards are saved settled as `idle` for the Archive, with no agent logs there.
@@ -154,3 +155,4 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 - 2026-12-30 · task pod-0-29-0 · changed: a review can send the work back twice, as pod 0.28.0 does. A stop after any fix that no review checked now says `fixes not checked`, also after the first one.
 - 2026-12-30 · task pod-0-29-0 · fixed: after a change that the user asked for once the review passed, Merge is the user's, and the Reviewer card says `fixes not checked`.
 - 2026-12-30 · task pod-0-29-0 · fixed: the Next step card of a one-off run whose last review still finds problems no longer says only that the PR is reviewed.
+- 2026-12-31 · task middle-press-moves-card · fixed: on Windows, a middle press in the flow and a move scrolled the page, so the cards moved.
