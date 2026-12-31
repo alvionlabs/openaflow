@@ -25,12 +25,15 @@ function resolve(dir: string | undefined, path: string): string | undefined {
   return dir === undefined ? undefined : `${dir}/${p.replace(/^\.\//, '')}`
 }
 
+/** A subshell, or a move that isn't the command's first word. */
+const MOVES = /[(`]|(?:^|\s)(?:cd|pushd|popd)(?=\s|$)/
+
 /** The words of one command, with their quotes off. */
 const wordsOf = (command: string): string[] => [...command.matchAll(/"([^"]*)"|'([^']*)'|[^\s"']+/g)].map((m) => m[1] ?? m[2] ?? m[0])
 /** A `<<` text up to its last line. What stands after the `<<` on its own line stays. */
 const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[^\n]*\n)*?[ \t]*\2(?=\r?\n|$)/g
 /** The commands of a text, one after the other. What follows a `<<` that this can't read is a file's text too. */
-const commandsOf = (text: string): string[] => text.replace(HEREDOC, '$3').split('<<')[0]!.replace(/\\\r?\n/g, ' ').match(/(?:"[^"]*"|'[^']*'|[^"';&|\n])+/g) ?? []
+const commandsOf = (text: string): string[] => text.replace(HEREDOC, '$3').split('<<')[0]!.replace(/^[ \t]*#.*$/gm, '').replace(/\\\r?\n/g, ' ').match(/(?:"[^"]*"|'[^']*'|[^"';&|\n])+/g) ?? []
 
 /** The `task-…` or `fix-…` branch of the engineer that made these calls. Undefined when they name none, or more than one. */
 export function ownWorktree(calls: readonly ToolCall[]): string | undefined {
@@ -53,7 +56,9 @@ export function ownWorktree(calls: readonly ToolCall[]): string | undefined {
     let dir: string | undefined = normal(cwd)
     for (const command of commandsOf(input.command)) {
       const words = wordsOf(command)
-      if (words[0] === 'cd') dir = words[1] === undefined ? undefined : resolve(dir, words[1])
+      if (words[0] === 'cd') dir = words[1] === undefined || words[1].startsWith('-') ? undefined : resolve(dir, words[1])
+      // A subshell, or a move that this doesn't read: from here on, only a full path says where a command runs.
+      else if (words[0] !== 'git' && MOVES.test(command.replace(/"[^"]*"|'[^']*'/g, ''))) dir = undefined
       if (words[0] !== 'git') continue
       let from = dir
       let at = 1
