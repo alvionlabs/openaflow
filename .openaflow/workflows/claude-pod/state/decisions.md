@@ -974,6 +974,9 @@ Decision: the run flow becomes a view-only canvas that you pan and zoom.
 Consequences: only `FlowCanvas` knows React Flow, and Oxlint bans the import elsewhere, so a switch to another library changes one folder. We build no general adapter. React Flow's small credit label stays.
 
 ## 2026-12-25 — Workflows are copied into `.openaflow/`, and users can read and edit them (human)
+
+_The copy of pod becomes OpenAFlow's own fork once the app starts the steps itself. See the 2026-12-31 entry._
+
 Context: the human wants to click a step in the run flow, read its instructions (such as the engineer's), and change them in a separate edit mode. Discussed in [PR #260](https://github.com/alvionlabs/openaflow/pull/260). Research: [workflow-edit-mode.md](research/workflow-edit-mode.md).
 Decision: `.openaflow/` is the home of every workflow, and pod is one of them. The app copies a workflow's instructions into the repo, shows the flow from that copy, and saves edits to it.
 - **Order:** (1) the board reads the latest pod, and the app ships it; (2) click a step to read its instructions, from the shipped files; (3) copy pod into `.openaflow/`, with the on/off switch; (4) edit mode; (5) status events, except the session-stopped signal, which is in step 1 because current pod often writes nothing when autopilot stops. The details, and who does what in step 1, are in [workflows-in-openaflow](ideas/workflows-in-openaflow.md). Reading comes before the copy because it needs no copy, and it shows the user something useful sooner.
@@ -1375,3 +1378,14 @@ Decision:
 - **With no session, and in the browser version, a card is no button (agent default).**
 Options not chosen: the log below the terminal, or behind a link (it says nothing that the user needs); rows of the list that open the terminal (all rows would open the same one); a longer distance before a drag starts (a card could still move away under a click); the terminal that showed last for a card with no agent (the same card would open another terminal each time).
 Consequences: the browser version no longer shows what an agent of a card did. The engineer view on the wave board still does. The Merge card gets its own button in a later task.
+
+## 2026-12-31 — A run has its own ID, a step ends with a form, and pod becomes a flow from our own fork (human)
+
+Context: the app knew a run by its branch or plan name. When an agent used a new branch, one job showed as two rows. PR #356 tried to tie agents to runs by their commands, and its reviews kept finding wrong cases.
+Decision:
+- **A run is known by its own ID,** from Start. Its sessions, agents, branches, and PRs belong to it. A run can have several sessions, and a session can belong to a step, so that each step can have its own terminal and AI later (issue #357).
+- **A step ends with a form,** such as `result: pass, problems: 0`, and the app reads no result from an agent's text. The app decides what comes next, the rounds, the merge, and the cleanup (issue #297).
+- **OpenAFlow gets its own fork of claude-pod, as one of its flows.** Pod's rules for a job stay, as the text of each step. The rules for what comes next move to the app (issue #299). claude-pod goes on as a plugin for Claude in a normal terminal.
+- **Order:** the run's ID, then the form, then the app starts the steps, then the fork. Until then the app bundles claude-pod, pinned, as today.
+Consequences: this replaces "claude-pod's own repo stays the one source" (2026-11-22), and its rejection of a fork, from the moment of the fork. A fork was rejected because each fix is made twice. That cost is now accepted: claude-pod serves one AI and leads the flow itself, while in OpenAFlow the app leads and several AIs work together. The app still says "not sure" where no signal exists: a background command that could be a server or a test, a silent start, an agent that was stopped with no end, and a run started outside the app.
+Options not chosen: go on with guesses that are more careful (each repair of #356 brought a new wrong case); fork now (two copies that do the same).
