@@ -299,13 +299,16 @@ describe('a review that found problems', () => {
   })
 
   it('a continued reviewer reads by its last turn', () => {
-    const turns = (...fixes: number[]) =>
-      fixes.map((n, i) => ({ startedAt: NOW - (40 - i * 12) * MIN, endedAt: NOW - (32 - i * 12) * MIN, lastAt: NOW - (32 - i * 12) * MIN, tokens: 1, fixes: n }))
+    const turns = (...fixes: (number | undefined)[]) =>
+      fixes.map((n, i) => ({ startedAt: NOW - (40 - i * 12) * MIN, endedAt: NOW - (32 - i * 12) * MIN, lastAt: NOW - (32 - i * 12) * MIN, tokens: 1, ...(n === undefined ? {} : { fixes: n }) }))
     const cases: [number[], typeof HOLDS | typeof WAITS][] = [[[2, 0], WAITS], [[2, 1], HOLDS], [[2, 1, 1], WAITS]]
     for (const [found, says] of cases) {
       const all = turns(...found)
       expect(read([built, review(40, 32 - (found.length - 1) * 12, { fixes: found.at(-1)!, turns: all })], WORKING), `${found}`).toEqual(says)
     }
+    // The re-check gave no verdict, so the same agent goes on with the same round.
+    const again = review(20, 8, { round: 2, fixes: 1, turns: turns(undefined, 1).map((t) => ({ ...t, startedAt: t.startedAt + 12 * MIN, endedAt: t.endedAt + 12 * MIN, lastAt: t.lastAt + 12 * MIN })) })
+    expect(read([built, review(55, 45), engineer(T, 44, 30, { ended: true }), again], WORKING)).toEqual(HOLDS)
   })
 })
 

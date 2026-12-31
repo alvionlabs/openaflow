@@ -42,8 +42,8 @@ export const foundBy = (x: Review | undefined): number | undefined => (x?.turn =
 
 /**
  * The round of each review, oldest first: the reviewer's own field, which only its first turn has. Else one more than the
- * review before it when that one asked for fixes, got a fix pass (`fixes`), or was the same agent's earlier turn. One that
- * replaces a review that died, or that said nothing, is the same round. After a pass, a new review starts at 1 again.
+ * review before it when that one asked for fixes or got a fix pass (`fixes`). One after a review that died, or that gave no
+ * verdict, is the same round, also when the same agent goes on. After a pass, a new review starts at 1 again.
  */
 export function roundsOf(reviews: readonly Review[], fixes: readonly Review[]): number[] {
   const rounds: number[] = []
@@ -52,7 +52,7 @@ export function roundsOf(reviews: readonly Review[], fixes: readonly Review[]): 
     const field = x.turn === undefined || x.turn === 0 ? x.a.round : undefined
     const next = () => {
       if (!last || foundBy(last) === 0) return 1
-      const isNext = (foundBy(last) ?? 0) > 0 || (x.turn ?? 0) > 0 || fixes.some((f) => startOf(f) > startOf(last) && startOf(f) < startOf(x))
+      const isNext = (foundBy(last) ?? 0) > 0 || fixes.some((f) => startOf(f) > startOf(last) && startOf(f) < startOf(x))
       return rounds.at(-1)! + (isNext ? 1 : 0)
     }
     rounds.push(field ?? next())
