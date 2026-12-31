@@ -14,6 +14,7 @@ import {
   isWaveRunning,
   planState,
   roleOf,
+  runAgents,
   runTurn,
   waitingPrs,
   waitingWords,
@@ -219,7 +220,7 @@ export function engineerFor(repo: BoardRepo, planSlug: string, sprint: string, c
   const plan = repo.model.plans.find((p) => p.slug === planSlug)
   if (!plan) return undefined
   let best: AgentRun | undefined
-  for (const a of repo.agents) {
+  for (const a of runAgents(repo, planSlug)) {
     if (!a.type.endsWith('engineer')) continue
     const role = roleOf(a, plan)
     if (role.kind !== 'slice' || role.sprint !== sprint || role.code !== code) continue

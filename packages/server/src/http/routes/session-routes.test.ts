@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectDirName } from '../../sessions/session-paths.ts'
@@ -524,6 +524,7 @@ describe('resume-session', () => {
     const A = s.idOf(repoA)
     // Its live session is the hook file's newest SessionStart, and that conversation is there.
     await hookStart(OLD, LIVE)
+    await appendFile(hookOf(OLD), JSON.stringify({ v: 1, at: 7, payload: { hook_event_name: 'UserPromptSubmit', session_id: LIVE, prompt: '/pod:task x' } }) + '\n')
     await conversation(repoA, LIVE)
     await mkdir(join(cfg, 'screens'))
     await writeFile(screenOf(OLD), 'old screen')
@@ -545,9 +546,9 @@ describe('resume-session', () => {
     ])
     expect(cmd.args).toEqual(['--resume', LIVE, '--plugin-dir', s.pluginDir])
     // The old record, its hook file, and its screen file are gone; the new one is live, with the old skill and the
-    // session from before the /clear.
+    // session from before the /clear, and it knows when that one's job began.
     await s.settle()
-    expect(s.store.list()).toEqual([{ marker: M, repoPath: repoA, sessionId: LIVE, skill: 'task', startedAt: NOW, state: 'live', pid: 4321, scrollback: 5000, pastSessions: [rec(OLD, repoA, 'ended').sessionId], ...scoped(cmd, unit).stop }])
+    expect(s.store.list()).toEqual([{ marker: M, repoPath: repoA, sessionId: LIVE, skill: 'task', startedAt: NOW, state: 'live', pid: 4321, scrollback: 5000, jobs: [{ at: 7 }], pastSessions: [rec(OLD, repoA, 'ended').sessionId], ...scoped(cmd, unit).stop }])
     expect(existsSync(hookOf(OLD))).toBe(false)
     expect(existsSync(screenOf(OLD))).toBe(false)
     expect(s.logged).toEqual([{ action: 'resume-session', repoId: A, repo: 'a', target: '/pod:task · 00000001', result: 'started' }])

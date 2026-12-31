@@ -1,11 +1,12 @@
 // Replies: which reply pod waits for on a run, and the chat to paste it in.
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/queue-and-replies.md.
 
-import type { AgentRun, BoardRepo } from './board.ts'
-import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
+import type { BoardRepo } from './board.ts'
+import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
 import { isCleanedUp } from './hosted.ts'
-import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isPlanAgent, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, planPrElsewhere, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
+import { runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 
@@ -97,6 +98,8 @@ function fnv1a(text: string): string {
 }
 
 function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] {
+  // Another run's agent works on the PR that you would merge next.
+  if (planPrElsewhere(repo, plan, now) !== undefined) return []
   const waiting = pendingHandBack(repo, plan)
   if (waiting !== undefined) return [mergeFirst('final-waiting', waiting), { reply: 'try', signal: 'final-waiting', why: 'Starts the app so you can try it.', key: `try:${plan.slug}` }]
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.
@@ -144,22 +147,13 @@ function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
   return pr?.state === 'merged' && !isCleanedUp(repo, name, pr, now) ? [merged('fix-merged', pr.number)] : []
 }
 
-/** The run's agents a session can come from: a plan's agents, or a fix run's engineers and reviewers. */
-export function runAgents(repo: BoardRepo, run: string, _now?: number): AgentRun[] {
-  const plan = repo.model.plans.find((p) => p.slug === run)
-  if (plan) return repo.agents.filter((a) => isPlanAgent(a, plan))
-  // The plan's file is gone, and its agents still name it.
-  if (oneOffKind(run) === undefined) return repo.agents.filter((a) => a.plan === run)
-  return fixRunAgents(repo, run)
-}
-
 /**
  * The chat to paste a reply in: the session of the run's agent that wrote last (ties: the newer
  * start, then the smaller agent id). Its start is the earliest of any repo agent in that session;
  * the main chat is never read. `resume` only for an id safe in a shell command and a session that is provably this repo's.
  */
-export function replySession(repo: BoardRepo, run: string, now: number): ReplySession | undefined {
-  const newest = runAgents(repo, run, now)
+export function replySession(repo: BoardRepo, run: string, _now?: number): ReplySession | undefined {
+  const newest = runAgents(repo, run)
     .filter((a) => a.lastAt !== undefined && a.session !== '')
     .sort((x, y) => (y.lastAt ?? 0) - (x.lastAt ?? 0) || (y.startedAt ?? -Infinity) - (x.startedAt ?? -Infinity) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))[0]
   if (!newest) return undefined

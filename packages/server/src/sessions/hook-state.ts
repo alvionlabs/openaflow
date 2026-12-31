@@ -2,7 +2,7 @@
 // .openaflow/workflows/claude-pod/state/sprints/archive/host-core.md, shared contract 8). Pure: the caller reads the file and passes the text.
 
 import { createHash } from 'node:crypto'
-import type { AgentRun, AskKind, SessionTurn, TurnStart } from '@openaflow/model'
+import type { AgentRun, AskKind, SessionJob, SessionTurn, TurnStart } from '@openaflow/model'
 
 export type HookEvent = {
   at: number
@@ -43,6 +43,8 @@ export type HookState = {
   turn?: SessionTurn
   /** Every plan a line named, in time order: the slug, and which session said it. Missing when none did. */
   plans?: { slug: string; session: string; at: number }[]
+  /** When each job began, by a pod command, in time order. Missing when none did. */
+  jobs?: SessionJob[]
   /** Every prompt of the file, in time order, with no duplicate rule. */
   prompts: Prompt[]
   /** Each question Claude asked, in time order: until its agent's next line, or the end of the turn or session. No `to`: still open. */
@@ -86,6 +88,8 @@ type Line = {
   goesOn?: true
   /** The working folder of a `SessionStart`. */
   cwd?: string
+  /** Starts a job of pod's. */
+  job?: 'new' | 'maybe'
   /** The plan of a pod command. */
   command?: string
   /** The plan file of a `Write` or `Edit`, and the folder its state folder is in. */
@@ -113,6 +117,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** `/pod:code`, `/pod:autopilot`, or `/pod:sprint`, and the plan's slug. A first word that starts with `--` is none. */
 const PLAN_COMMAND = /^\/pod:(?:code|autopilot|sprint)[ \t]+(?!--)([\w-]+)(?=\s|$)/
+/** The commands of the user that begin new work, and those that can go on with a plan. */
+const NEW_JOB = /^\/pod:(?:task|fix|plan|ship|research)(?=\s|$)/
+const GOES_ON_JOB = /^\/pod:(?:code|autopilot|sprint)(?=\s|$)/
+/** The same as skills. Claude loads one for new work, and also for one more change to the work it has. */
+const JOB_SKILL = /^pod:(?:task|fix|plan|ship|research|code|autopilot|sprint)$/
 const PLAN_FILE = /^(.*)\/(?:pod-docs|\.openaflow\/workflows\/[^/]+\/state)\/plans\/([\w-]+)\.md$/
 
 /** A folder as one key: forward slashes, no slash at the end, and no case on a path with a drive letter. */
@@ -178,6 +187,9 @@ const parseLine = (line: string): Line | undefined => {
   if (event === 'UserPromptSubmit' && prompt !== undefined && BY_CLAUDE.test(prompt)) out.byClaude = true
   const input = isRecord(payload.tool_input) ? payload.tool_input : {}
   const file = event === 'PreToolUse' && (tool === 'Write' || tool === 'Edit') ? str(input.file_path) : undefined
+  const said = event === 'UserPromptSubmit' ? (prompt ?? '') : ''
+  const isSkill = event === 'PreToolUse' && tool === 'Skill' && payload.agent_id === undefined && JOB_SKILL.test(str(input.skill) ?? '')
+  const job = NEW_JOB.test(said) ? 'new' : isSkill || GOES_ON_JOB.test(said) ? 'maybe' : undefined
   const left = event === 'Stop' || event === 'SubagentStop' ? leftOf(payload) : undefined
   const endedTask = event === 'UserPromptSubmit' && prompt !== undefined ? TASK_NOTE.exec(prompt)?.[1]?.trim() : undefined
   return {
@@ -187,6 +199,7 @@ const parseLine = (line: string): Line | undefined => {
     ...(event === 'PreToolUse' && input.run_in_background === true && !AGENT_TOOLS.has(tool ?? '') ? { launches: true as const } : {}),
     ...(endedTask === undefined ? {} : { endedTask }),
     ...(event === 'UserPromptSubmit' && prompt !== undefined && GO_ON.test(prompt) ? { goesOn: true as const } : {}),
+    ...(job ? { job } : {}),
     cwd: event === 'SessionStart' ? str(payload.cwd) : undefined,
     command: event === 'UserPromptSubmit' && prompt !== undefined ? PLAN_COMMAND.exec(prompt)?.[1] : undefined,
     file: file === undefined ? undefined : planFile(file),
@@ -462,6 +475,8 @@ function readPlans(lines: readonly Line[]): NonNullable<HookState['plans']> {
   })
 }
 
+const readJobs = (lines: readonly Line[]): SessionJob[] => lines.flatMap(({ event: { at }, job }) => (job ? [{ at, ...(job === 'maybe' ? { maybe: true as const } : {}) }] : []))
+
 const keyOf = (e: HookEvent): string => JSON.stringify([e.event, e.session, e.source, e.kind, e.tool])
 
 export const readHookState = (text: string): HookState => {
@@ -489,6 +504,7 @@ export const readHookState = (text: string): HookState => {
   const session = live?.session
   const turn = session === undefined ? undefined : readTurn(lines.filter((l) => l.event.session === session))
   const plans = readPlans(lines)
+  const jobs = readJobs(lines)
   const rests = readRests(lines)
   const commands = readCommands(lines)
   const agents = readAgents(lines)
@@ -498,6 +514,7 @@ export const readHookState = (text: string): HookState => {
     events,
     ...(turn ? { turn } : {}),
     ...(plans.length > 0 ? { plans } : {}),
+    ...(jobs.length > 0 ? { jobs } : {}),
     prompts: readPrompts(lines),
     questions: readQuestions(lines),
     ...(Object.keys(rests).length > 0 ? { rests } : {}),

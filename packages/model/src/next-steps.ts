@@ -37,7 +37,7 @@ import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { askWords, hasStartText, promptDueAt } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { FINISHES } from './steps.ts'
-import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
+import { prElsewhere, waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
 /** An answered entry's note, until pod reads the answer. */
 export const ANSWER_WAITING = 'Waiting for pod to read it.'
@@ -207,6 +207,9 @@ export const NOTHING_TITLE = 'Nothing to do'
 /** An idle run that began and didn't merge, and nothing says how it goes on. */
 export const UNSURE_TITLE = 'Not sure if Claude still works on this'
 const UNSURE_DETAIL = "The app can't see a session that works on it."
+/** The run's PR is ready, but another run's agent works on its branch. */
+export const elsewhereTitle = (pr: number) => `Another session works on PR #${pr}`
+export const ELSEWHERE_DETAIL = 'You can merge it once that work is done.'
 /** The run's PR merged, and nothing else is for you to do. */
 export const mergedTitle = (pr: number) => `PR #${pr} merged`
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
@@ -618,8 +621,9 @@ function mergedOf(run: RunSummary, repo: BoardRepo): number | undefined {
   return run.merged ?? waves.flatMap((w) => waveMergedPrs(repo, w))[0]?.number
 }
 
-function nothingCard(run: RunSummary, repo: BoardRepo): NextStepItem {
+function nothingCard(run: RunSummary, repo: BoardRepo, elsewhere: number | undefined): NextStepItem {
   const status = runStatus(run)
+  if (elsewhere !== undefined) return { key: 'nothing', tier: 'nothing', status, title: elsewhereTitle(elsewhere), detail: ELSEWHERE_DETAIL, action: { kind: 'none' } }
   const merged = mergedOf(run, repo)
   if (merged !== undefined) return { key: 'nothing', tier: 'nothing', status, title: mergedTitle(merged), ...(run.state === 'running' ? { detail: FINISHES } : {}), action: { kind: 'none' } }
   const begun = run.plan !== undefined && run.state === 'idle' ? begunIn(repo, run.plan) : undefined
@@ -689,14 +693,20 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
   const items: NextStepItem[] = entries.flatMap((e, i) =>
     isNoted(e) ? [] : [entryItem(e, rows[i]!, keys[i]!, repo.id, stops[i]!, !stops[i] && own(e) !== undefined && stopsRun(e, own(e)), joined.has(e.line), run)],
   )
+  const elsewhere = run.plan === undefined ? undefined : prElsewhere(repo, run.plan, now)
+  const isHandBack = (e: QueueItem) => plan !== undefined && planComplete(e)?.slug === plan.slug
+  if (elsewhere !== undefined) {
+    const late = new Set(entries.flatMap((e, i) => (isHandBack(e) ? [keys[i]!] : [])))
+    for (const item of items) if (late.has(item.key)) item.detail = ELSEWHERE_DETAIL
+  }
   // On a repo row or a one-off run, whose entries join no plan, only a real stop heads the card.
-  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) ? [] : [keys[i]!])))
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) && !(elsewhere !== undefined && isHandBack(e)) ? [] : [keys[i]!])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
   const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
   items.push(...prs.map((pr) => prItem(pr, repo, plan, run, now)))
   // An answered BLOCKED holds nothing, but pod reads the answer on its reply, so that reply says how to go on.
   const replied = entries.some((e) => joined.has(e.line) && isAnsweredBlocked(e)) && replyPanel(run, repo, now) !== undefined
-  const held = prs.length > 0 || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line) && !isNoted(e))
+  const held = prs.length > 0 || elsewhere !== undefined || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line) && !isNoted(e))
   const trouble = run.plan === undefined ? [] : troubleItems(repo, run)
   if (trouble.length > 0) {
     // Nothing else offers a word then: a second one could follow the first into the terminal.
@@ -728,7 +738,7 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
   // A repo New session can open in: its live session gets the running card, as a start would.
   const readable = run.state !== 'error' && canOpenNewSession(repo)
   if (shown && readable && run.plan === undefined && (view === 'starting' || view === 'live')) return { card: runningCard(shown, run), rest: sorted }
-  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo)), rest: sorted }
+  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo, elsewhere)), rest: sorted }
 }
 
 /** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */

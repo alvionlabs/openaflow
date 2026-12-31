@@ -1,7 +1,7 @@
 // The run header: the title, the meta line, the progress strip's segments, and `Wave N of M`. Pure; RunHeader only renders
 // them. The run flow is in card-view.ts.
 
-import { fixRunAgents, isPlanAgent, isRepoRow, oneOffKind, rowSessions, runCards, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary } from '@openaflow/model'
+import { fixRunAgents, isRepoRow, oneOffKind, rowSessions, runAgents, runCards, runName, savedRun, sessionName, shownSession, type BoardRepo, type OneOffKind, type RunSummary } from '@openaflow/model'
 import { cardSegments, type Segment } from './card-view.ts'
 
 // The name lives in the model, so the desktop shell's toasts name a run as the page does.
@@ -97,7 +97,7 @@ function startedText(run: RunSummary, repo: BoardRepo, now: number, transcriptDa
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
   if (!plan) return undefined
   const inside = (at: number) => now - at < transcriptDays * DAY - EDGE
-  const agent = earliest(repo.agents.filter((a) => isPlanAgent(a, plan)))
+  const agent = earliest(runAgents(repo, plan.slug))
   const times = [plan.autopilotStartedAt, agent, savedAt].filter((x) => x !== undefined)
   const time = times.length > 0 ? Math.min(...times) : undefined
   const generated = plan.autopilotStartedAt === undefined && (agent === undefined || !inside(agent)) ? plan.generated : undefined

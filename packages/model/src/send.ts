@@ -9,7 +9,7 @@ import { finalMerged, heldAutopilotStop, isAutopilot, isFinishedRun, isHalted, s
 import { runReplies, type ReplySignal, type RunReply } from './replies.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
-import { waitingPrs } from './waiting-prs.ts'
+import { prElsewhere, waitingPrs } from './waiting-prs.ts'
 
 /** What the app may type: a reply to pod, or the run's `/pod:autopilot` command. */
 export type SendWord = 'continue' | 'go' | 'autopilot'
@@ -38,7 +38,7 @@ const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live
 
 /** The run's session that touched it last (`touchedAt`), so a word never goes to its planning session. A tie: the open one, then the newest. */
 function targetOf(repo: BoardRepo, run: string, now: number): HostedSession | undefined {
-  const at = (s: HostedSession) => touchedAt(repo, s, run, now) ?? Number.NEGATIVE_INFINITY
+  const at = (s: HostedSession) => touchedAt(repo, s, run) ?? Number.NEGATIVE_INFINITY
   const rank = (s: HostedSession) => [at(s), isOpen(s) ? 1 : 0, s.startedAt]
   const isBefore = (a: number[], b: number[]) => {
     const i = a.findIndex((n, j) => n !== b[j])
@@ -61,7 +61,7 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
   const plan = repo.model.plans.find((p) => p.slug === run)
   const blocked = entriesOf(repo, run, plan).filter(isBlocked)
   // The plan-complete entry counts through its PR, which waits on you until gh says it merged.
-  const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run)
+  const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run) || prElsewhere(repo, run, now) !== undefined
   const isFinished = plan ? finalMerged(repo, plan) : fixPr(repo, run)?.state === 'merged'
   // Pod's own note of the stop names the command, whatever ended the turn after it.
   const isNoted = plan !== undefined && heldAutopilotStop(repo, plan, now) !== undefined

@@ -5,7 +5,10 @@ import { nextStepItems } from './next-steps.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { listRows, type RunSummary } from './runs.ts'
+import { runReplies } from './replies.ts'
+import { runStep } from './send.ts'
 import { currentCard, slotParts, type CardFlow, type FlowCard } from './steps.ts'
+import { waitingPrs } from './waiting-prs.ts'
 
 // Every snapshot is built inline: test/no-io.test.ts scans this folder, so no file reads here.
 
@@ -379,6 +382,90 @@ describe('work that goes back', () => {
     expect(task(WORKING, [taskAgent('b', 'engineer', 90, 50)], [gh(36, 'open', TASK, { reviewSkipped: true })]).back).toBeUndefined()
     // It merged, and nobody can say whether a review ran.
     expect(only(task(STOPPED, [taskAgent('b', 'engineer', 90, 50)], [gh(36, 'merged', TASK)]), 'review').state).toBe('unknown')
+  })
+})
+
+describe('an agent that only its session ties to the run', () => {
+  const RUN = 'run-id'
+  const own = (repo: BoardRepo, ref: string): BoardRepo => ({ ...repo, saved: [{ id: RUN, kind: 'work', startedAt: NOW - 100 * MIN, sessions: repo.hosted!.map((s) => s.marker), ref }] })
+  /** Its dispatch names nothing. */
+  const mine = (id: string, type: string, from: number, to: number, over: Partial<AgentRun> = {}) => agent(id, type, from, to, { runs: [RUN], ...over })
+  const open = [gh(36, 'open', TASK)]
+  const passed = [mine('b', 'engineer', 90, 50), mine('r1', 'reviewer', 40, 30, { kind: 'task', fixes: 2 }), mine('f', 'engineer', 28, 20), mine('r2', 'reviewer', 18, 12, { kind: 'task', fixes: 0 })]
+
+  it('a task: its fix passes are cards, and the PR is not offered while one works', () => {
+    const at = (session: Partial<HostedSession>, agents: AgentRun[]) => own(taskRepo(session, agents, open), TASK)
+    const done = cardsOf(at(STOPPED, passed), TASK)
+    expect(short(slot(done, 'build'))).toEqual([['done', 'builds the change'], ['done', 'fixes 2 problems']])
+    expect(only(done, 'merge')).toMatchObject({ state: 'you', detail: 'PR #36 is ready' })
+    // After the pass the user asks for one more change.
+    const more = at(WORKING, [...passed, mine('more', 'engineer', 5, 1, LIVE)])
+    expect(live(cardsOf(more, TASK))).toEqual(['build: Engineer'])
+    expect(only(cardsOf(more, TASK), 'merge')).not.toHaveProperty('waitsOnPr')
+    expect(nextStepItems(runOf(more, TASK), more, NOW)?.card.action.kind).not.toBe('merge')
+    // Its own engineer that is quiet since before the review is no other session.
+    const quiet = at(WORKING, [...passed, taskAgent('q', 'engineer', 45, 20, { runs: [RUN], ...LIVE })])
+    expect(only(cardsOf(quiet, TASK), 'merge').detail).not.toContain('another session')
+    // One of another run, whatever branch it names, is not there.
+    const other = at(STOPPED, [...passed, taskAgent('x', 'engineer', 5, 1, { runs: ['other-id'], ...LIVE })])
+    expect(cardsOf(other, TASK)).toEqual(done)
+  })
+
+  it('a plan: a fix of the final review, a reviewer, and an engineer of no known part', () => {
+    const repo = (agents: AgentRun[]) => own(withAppSession(base({ sprints: BUILT }, { agents }), 'alpha', { sessionId: 's', ...WORKING }), 'alpha')
+    const flow = cardsOf(repo([mine('e', 'engineer', 60, 50), mine('r', 'reviewer', 40, 30, { fixes: 2 }), mine('f', 'engineer', 20, 1, LIVE)]), 'alpha')
+    expect(short(slot(flow, 'build')).slice(-2)).toEqual([['done', 'builds the change'], ['live', 'fixes 2 problems']])
+    expect(only(flow, 'review')).toMatchObject({ state: 'held', log: { agent: 'r' } })
+  })
+
+  it("a plan: its PRs are not offered while another run's agent works on their branch", () => {
+    const review = mine('r', 'reviewer', 40, 30, { kind: 'plan', fixes: 0 })
+    const handed: Docs = { sprints: { one: { status: 'active', rows: [['A1', 1, 'pushed', '#79']] } } }
+    for (const [docs, prs, branches, number, words] of [
+      [{ sprints: BUILT, queue: [handBack('pass')] }, [gh(80, 'open', 'alpha')], ['alpha', 'alpha-fix'], 80, ['merge', 'wait']],
+      // The last review still fails: that is no word for the user while somebody works on it.
+      [{ sprints: BUILT, queue: [handBack('still failing')] }, [gh(80, 'open', 'alpha')], ['alpha-fix'], 80, ['merge', 'wait']],
+      [handed, [gh(79, 'open', 'one-A1')], ['one-A1', 'one-w1-fix'], 79, ['build', 'held']],
+    ] as const) {
+      const at = (...others: AgentRun[]) => own(withAppSession(base(docs as Docs, { agents: [review, ...others], prs: [...prs] }), 'alpha', { sessionId: 's', ...STOPPED }), 'alpha')
+      expect(nextStepItems(runOf(at(), 'alpha'), at(), NOW)!.card.action).toMatchObject({ kind: 'merge', number })
+      for (const branch of branches) {
+        const repo = at(agent('x', 'engineer', 5, 1, { session: 's2', runs: ['other-id'], branch, ...LIVE }))
+        expect(waitingPrs(repo, NOW), branch).toEqual([])
+        expect(runReplies(repo, 'alpha', NOW), branch).toEqual([])
+        expect(runStep(repo, 'alpha', NOW), branch).toBeUndefined()
+        const run = runOf(repo, 'alpha')
+        expect([run.state, nextStepItems(run, repo, NOW)!.card.title], branch).toEqual(['idle', `Another session works on PR #${number}`])
+        // Nor does the hand-back say that this run's pod works.
+        for (const item of nextStepItems(run, repo, NOW)!.rest) expect(item.detail, branch).toBe('You can merge it once that work is done.')
+        const flow = cardsOf(repo, 'alpha')
+        expect(flow.slots.flatMap((s) => s.cards).filter((c) => c.state === 'you'), branch).toEqual([])
+        if (docs !== handed && branch === 'alpha-fix' && docs.queue?.[0]?.includes('failing')) continue
+        expect(slot(flow, words[0]).find((c) => c.label === 'Merge'), branch).toMatchObject({ state: words[1], detail: `PR #${number} · another session works on it` })
+      }
+    }
+    // gh knows the PR by its number alone, or not at all. Only an agent that names the plan's branch holds it then.
+    for (const prs of [[gh(80, 'open', 'alpha', { branch: undefined })], []]) {
+      const at = (over: Partial<AgentRun>) => own(withAppSession(base({ sprints: BUILT, queue: [handBack('pass')] }, { agents: [review, agent('x', 'engineer', 5, 1, { session: 's2', runs: ['other-id'], ...LIVE, ...over })], prs }), 'alpha', { sessionId: 's', ...STOPPED }), 'alpha')
+      const numbers = (over: Partial<AgentRun>) => waitingPrs(at(over), NOW).map((x) => x.number)
+      for (const over of [{ type: 'pod:scout' }, {}]) {
+        expect(numbers(over)).toEqual([80])
+        expect([runOf(at(over), 'alpha').state, nextStepItems(runOf(at(over), 'alpha'), at(over), NOW)!.card.title]).toEqual(['needs-you', 'Merge PR #80'])
+      }
+      for (const branch of ['alpha', 'alpha-fix']) expect(numbers({ branch }), branch).toEqual([])
+    }
+  })
+
+  it('a run with no name yet: its engineer and its review show, and no PR is ready', () => {
+    const none = { ...own(withAppSession(base({}, { agents: passed }), 'none', { marker: 'm', sessionId: 's', plans: [], ...WORKING }), 'x') }
+    const at = (agents: AgentRun[]) => cardsOf({ ...none, agents, saved: [{ ...none.saved![0]!, ref: undefined }] }, RUN)
+    const building = at([mine('b', 'engineer', 9, 1, LIVE)])
+    expect(building.slots.map((s) => [s.key, ...s.cards.map((c) => c.state)])).toEqual([['build', 'live'], ['review', 'wait'], ['merge', 'wait']])
+    const after = at(passed)
+    expect(short(slot(after, 'build'))).toEqual([['done', 'builds the change'], ['done', 'fixes 2 problems']])
+    expect(only(after, 'review')).toMatchObject({ state: 'done', detail: 'passed' })
+    expect(only(after, 'merge')).not.toHaveProperty('waitsOnPr')
+    expect(at([mine('x', 'engineer', 9, 1, { runs: ['other-id'] })]).slots.map((s) => s.key)).toEqual(['start'])
   })
 })
 

@@ -6,7 +6,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { isSkillId, type HostedSession, type SessionResume, type SkillId, type StartText, type StopReason, type StoredSessionState } from '@openaflow/model'
+import { isSkillId, type HostedSession, type SessionJob, type SessionResume, type SkillId, type StartText, type StopReason, type StoredSessionState } from '@openaflow/model'
 import { promptText, readHookState, type HookState } from './hook-state.ts'
 import { isScrollback } from '../settings/settings-store.ts'
 import type { SessionInfo, TerminalEvent } from './terminal-channel.ts'
@@ -36,6 +36,8 @@ export type StoredSession = {
   stop?: string[]
   /** The plans that the sessions this one resumes named, oldest first: their hook file is gone. At most `PLANS_MAX`. */
   plans?: StoredPlan[]
+  /** When the jobs of the sessions this one resumes began, oldest first: their hook file is gone. At most `JOBS_MAX`. */
+  jobs?: SessionJob[]
   /**
    * The Claude sessions that the ones this resumes held before a `/clear`, oldest first: their hook file is gone, and a
    * one-off run ties to the app only by its agents' session. At most `PAST_SESSIONS_MAX`.
@@ -46,6 +48,8 @@ export type StoredSession = {
 export type StoredPlan = { slug: string; at: number }
 /** How many plans a resumed record keeps, the newest ones. */
 export const PLANS_MAX = 20
+/** How many jobs a resumed record keeps, the newest ones. */
+export const JOBS_MAX = 20
 /** How many past sessions a resumed record keeps, the newest ones. */
 export const PAST_SESSIONS_MAX = 20
 
@@ -100,7 +104,7 @@ const isPlan = (v: unknown): v is StoredPlan => isRecord(v) && typeof v.slug ===
 /** One stored record, or `undefined` for one that breaks a rule. Unknown keys are dropped. */
 function readRecord(v: unknown): StoredSession | undefined {
   if (!isRecord(v)) return undefined
-  const { marker, repoPath, sessionId, skill, startedAt, state, pid, endedAt, exitCode, stopReason, typeYourself, startText, resumedFrom, scrollback, stop, plans, pastSessions } = v
+  const { marker, repoPath, sessionId, skill, startedAt, state, pid, endedAt, exitCode, stopReason, typeYourself, startText, resumedFrom, scrollback, stop, plans, jobs, pastSessions } = v
   if (typeof marker !== 'string' || !UUID_V4.test(marker) || typeof sessionId !== 'string' || !UUID_V4.test(sessionId)) return undefined
   if (typeof repoPath !== 'string' || repoPath === '' || !isSkillId(skill) || !isTime(startedAt) || !STATES.has(state)) return undefined
   if (pid !== undefined && !(Number.isSafeInteger(pid) && (pid as number) > 0)) return undefined
@@ -121,6 +125,8 @@ function readRecord(v: unknown): StoredSession | undefined {
   if (isStop(stop)) out.stop = [...stop]
   const named = Array.isArray(plans) ? plans.filter(isPlan).map(({ slug, at }) => ({ slug, at })) : []
   if (named.length > 0) out.plans = named.slice(-PLANS_MAX)
+  const began = Array.isArray(jobs) ? jobs.flatMap((j: unknown) => (isRecord(j) && isTime(j.at) ? [{ at: j.at, ...(j.maybe === true ? { maybe: true as const } : {}) }] : [])) : []
+  if (began.length > 0) out.jobs = began.slice(-JOBS_MAX)
   const past = Array.isArray(pastSessions) ? pastSessions.filter((s) => typeof s === 'string' && UUID_V4.test(s)) : []
   if (past.length > 0) out.pastSessions = past.slice(-PAST_SESSIONS_MAX)
   return out
@@ -402,6 +408,8 @@ export function hostedSession(r: StoredSession, hook: HookState | undefined): Ho
   if (hook?.continuedAt !== undefined) out.continuedAt = hook.continuedAt
   const plans = plansOf(r, sessions, hook)
   if (plans.length > 0) out.plans = plans
+  const jobs = [...(r.jobs ?? []), ...(hook?.jobs ?? [])]
+  if (jobs.length > 0) out.jobs = jobs
   return out
 }
 

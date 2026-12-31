@@ -178,7 +178,7 @@ describe('found runs', () => {
     const agents = [agent('a', 'scout', 'alpha', 60, 55), agent('b', 'reporter', 'alpha', 20, 10, { session: 's2' })]
     const hosted = [...named, app({ marker: 'm2', sessionId: 's2', sessions: ['s2'] }), app({ marker: 'm3', sessionId: 's3', sessions: ['s3'] })]
     expect(podWork.found(repo({ hosted, agents, branches: ['alpha'] }), NOW)).toEqual([
-      { ref: 'alpha', startedAt: NOW - 60 * MIN, touches: [{ marker: 'm', at: NOW - 60 * MIN }, { marker: 'm2', at: NOW - 20 * MIN }] },
+      { ref: 'alpha', startedAt: NOW - 60 * MIN, touches: [{ marker: 'm', at: NOW - 60 * MIN }, { marker: 'm2', at: NOW - 20 * MIN, by: 'plan' }] },
     ])
   })
 })
