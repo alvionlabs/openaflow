@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { release, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { signalOwned, tempToken } from '@openaflow/server/testing'
@@ -187,10 +187,11 @@ function expectEveryLineOnce(nums: number[]): void {
   expect(wrong, `line numbers out of order at ${wrong}: ${nums.slice(Math.max(0, wrong - 3), wrong + 3).join(', ')}`).toBe(-1)
 }
 
-/** Exactly one `replay`, and it came first. */
+/** Exactly one `replay`, and it came first. On Windows, and only there, it has the build that the host read from the system. */
 function expectOneReplayFirst(got: Got[]): void {
   expect(got.filter((m) => m.type === 'replay').length, JSON.stringify(got.map((m) => m.type))).toBe(1)
-  expect(got[0]?.type).toBe('replay')
+  expect(got[0]).toMatchObject({ type: 'replay' })
+  expect((got[0] as { windowsPty?: unknown }).windowsPty).toEqual(WIN ? { backend: 'conpty', buildNumber: Number(release().split('.')[2]) } : undefined)
 }
 
 // --- The checks ---
