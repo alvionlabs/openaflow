@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { START_TEXT_MAX } from '@openaflow/model'
+import { START_TEXT_MAX, type GhStatus } from '@openaflow/model'
 import { writeAppSession } from '@openaflow/model/testing'
 import { projectDirName } from '@openaflow/server/testing'
 import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, pageRequest, removeWithRetry, type Harness } from '../electron-harness.ts'
@@ -16,6 +16,8 @@ import { DESKTOP, getBoard, harnessDir, launchHarness, packagedApp, pageRequest,
 const WIN = process.platform === 'win32'
 const PACKAGED = packagedApp() !== undefined
 const RUN_MS = 180_000
+/** The server first asks `gh` at its second look, 30 s after the first repo. */
+const GH_MS = 45_000
 const FIXTURE = join(DESKTOP, 'test', 'fixtures', 'tab-claude.mjs')
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -37,7 +39,9 @@ function fakeClaude(dir: string): string {
 
 /**
  * The app's PATH, with a `gh` that is logged in and answers nothing, or the PRs of `prs.json` once a test writes it there. The machine's own asks GitHub, and its notice comes over
- * the page whenever that answers, also in the middle of a measured move. Windows takes only a `gh.exe`, so it keeps its own.
+ * the page whenever that answers, also in the middle of a measured move. Windows takes only a `gh.exe`, so there the app asks the machine's own.
+ * The CI runner's is not logged in, so its notice comes about 30 s after the first repo: a test that measures moves waits
+ * for `ghAnswered` first.
  */
 function fakeGh(dir: string): Record<string, string> {
   if (WIN) return {}
@@ -86,6 +90,13 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, h: Harn
     }
     await sleep(100)
   }
+}
+
+/** Waits until `gh` has answered and the page shows it: a `gh` that is not ready puts a notice above the page. */
+async function ghAnswered(h: Harness): Promise<void> {
+  let gh = 'unknown' as GhStatus
+  await until('the answer of gh on the Board', async () => (gh = (await getBoard(h)).gh) !== 'unknown', h, GH_MS)
+  if (gh !== 'ok') await until('the gh notice', () => h.page.getByText(/gh isn't (installed|logged in)/).isVisible(), h)
 }
 
 /** How far xterm's screen stays inside the terminal box's content area (inside its padding), right and bottom. */
@@ -901,6 +912,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       const clock = join(dir, 'clock-app')
       cpSync(join(DESKTOP, '..', 'model', 'fixtures', 'chess-web'), clock, { recursive: true })
       expect((await pageRequest(page, { method: 'POST', path: '/api/repos', body: JSON.stringify({ path: clock }) })).status).toBe(201)
+      // Its notice moves the whole page, so it must not come in the middle of a measured move.
+      await ghAnswered(h)
       await page.setViewportSize({ width: 1280, height: 900 })
       await page.getByRole('link', { name: 'New session in clock-app' }).click()
       const form = sessionForm(page)
@@ -1097,7 +1110,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
         await page.setViewportSize({ width: 1280, height: 900 })
       }
     },
-    RUN_MS,
+    RUN_MS + GH_MS,
   )
   test(
     'the side panel',
