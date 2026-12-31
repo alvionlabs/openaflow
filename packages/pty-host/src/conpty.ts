@@ -49,9 +49,13 @@ function judge(frame: string, size: Size): 'screen' | 'other' | 'open' {
     if (token === '\r\n' || token === '\n') for (const at of [least, most]) at.row++
     if (token === '\r\n' || token === '\r') for (const at of [least, most]) at.col = 0
     if (final !== undefined) {
-      // The screen ends where the cursor goes back to its place, shows again, or, while hidden, goes to the right edge.
-      if (final === 'H' || (final === 'h' && params === '?25') || (final === 'C' && Number(params) >= size.cols)) return fits() ? 'screen' : 'other'
-      if (final === 'C') for (const at of [least, most]) at.col = Math.min(size.cols, at.col + Number(params || 1))
+      // The screen ends where the cursor goes back to its place or shows again.
+      if (final === 'H' || (final === 'h' && params === '?25')) return fits() ? 'screen' : 'other'
+      if (final === 'C') {
+        for (const at of [least, most]) at.col = Math.min(size.cols, at.col + Number(params || 1))
+        // A hidden cursor goes to the right edge instead, and the program's next output can follow in the same frame.
+        if (most.col === size.cols && fits()) return 'screen'
+      }
     } else if (token >= ' ') {
       for (const char of token) {
         const narrow = isNarrow(char.codePointAt(0)!)

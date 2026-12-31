@@ -270,6 +270,16 @@ describe('session', () => {
       expect(await text()).toBe(lines.join('\n'))
     })
 
+    test('with a hidden cursor, the next output can follow the screen in one read', async () => {
+      const lines = Array.from({ length: 35 }, (_, i) => `row ${i + 1}`)
+      const { session, text } = await live(34)
+      session.output(whole(lines.slice(0, 34), 34))
+      session.resize(110, 30)
+      // The program scrolls one row on. ConPTY puts the hidden cursor at the right edge after each row that it draws last.
+      session.output(`\x1b[H${lines.slice(4, 34).join('\x1b[K\r\n')}\x1b[K\x1b[104C\r\nrow 35\x1b[104C`)
+      expect(await text()).toBe(lines.join('\n'))
+    })
+
     test('a cursor move past any width throws nothing', async () => {
       const { session, text } = await live()
       session.resize(110, 34)
