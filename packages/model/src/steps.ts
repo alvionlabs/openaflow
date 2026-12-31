@@ -31,7 +31,7 @@ const NEEDS_YOU = 'waits for you'
 export type CardState = StepState | 'held' | 'idle'
 export type Who = { icon: 'claude' | 'person'; name: string }
 export type CardLog = {
-  /** The id of the agent whose log opens. */
+  /** The id of the card's agent. */
   agent: string
   /** `1 min so far`, or `6 min` once it ended. */
   time?: string

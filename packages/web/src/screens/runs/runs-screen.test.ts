@@ -481,7 +481,7 @@ describe('the terminal beside the flow', () => {
   const works = { state: 'working' as const, at }
   const split = (dom: Dom) => dom.container.querySelector<HTMLElement>('[data-slot="flow-split"]')
   const terms = (dom: Dom) => dom.container.querySelectorAll('[data-slot="term"]')
-  const orange = (dom: Dom) => dom.queryAllByRole('button', { name: /opens its terminal$/ })
+  const orange = (dom: Dom) => dom.queryAllByRole('button', { name: /needs you.*opens its terminal$/s })
   /** Which orange cards are marked as open. */
   const marks = (dom: Dom) => orange(dom).map((s) => s.getAttribute('aria-expanded'))
   /** A click alone: the canvas reads the window of a mouse press, which the test's events leave out. The real app has the whole press. */
@@ -644,10 +644,12 @@ describe('the terminal beside the flow', () => {
     expect(fireEvent.keyDown(terminal, { key: 'Process', code: 'KeyA', keyCode: 229, isComposing: true, repeat: true })).toBe(true)
   })
 
-  it('a PR to merge opens no terminal, and in the browser no card does', () => {
+  it('a PR to merge opens the terminal of its run, and in the browser no card does', () => {
     const waits = openRun(withAppSession({ ...chess([onlyQueue(), manual, t1Pushed], { prs: [gh(78, 'open')] }), hosted: undefined }, PLAN, { state: 'ended' }), 1000).dom
     const card = [...waits.container.querySelectorAll<HTMLElement>('[data-slot="canvas-card"]')].find((e) => e.textContent!.includes('you merge'))!
-    expect([card.dataset['state'], card.tagName, orange(waits).length]).toEqual(['you', 'DIV', 0])
+    expect(card.dataset['state']).toBe('you')
+    fireEvent.click(card)
+    expect([place(waits), split(waits)!.querySelector('[data-slot="stop-bar"]') !== null]).toEqual(['beside', true])
     waits.unmount()
     const { dom, props } = openRun(twoSessions([], { turn: asks }), 1000)
     expect(orange(dom)).toHaveLength(1)
@@ -682,13 +684,15 @@ describe('the terminal beside the flow', () => {
       dom.rerender(next)
       expect([split(dom)!.contains(term!), terms(dom)[0] === term], what).toEqual([true, true])
     }
-    // A press on the card of the other session shows that one. Once no card is orange, Close gives the focus to the title.
+    // A press on the card of the other session shows that one. Close gives the focus to that card, also once it isn't orange.
     pressCard(dom)
     await dom.waitFor(() => expect(attached.at(-1)).toBe('s2'))
     expect(place(dom)).toBe('beside')
     dom.rerender(pageOf([session('s1', { turn: works }), { ...other, turn: works }], PLAN))
+    const marked = dom.container.querySelector('button[data-slot="canvas-card"][aria-expanded="true"]')
+    expect(marked).not.toBeNull()
     await dom.user.click(dom.getByRole('button', { name: 'Close the terminal' }))
-    expect([place(dom), focused()]).toEqual(['none', dom.getByRole('heading', { level: 1 })])
+    expect([place(dom), focused()]).toEqual(['none', marked])
   })
 
   it('goes on with the resumed session, and closes with one that is gone, also beside a newer one', async () => {
@@ -749,7 +753,7 @@ describe('the terminal beside the flow', () => {
   })
 })
 
-/** Three finished engineers with a log and two with none, and one at work, `t1`, all of the session OLD. */
+/** Three finished engineers with a transcript and two with none, and one at work, `t1`, all of the session OLD. */
 function teamRepo({ t1 = {}, turn = { state: 'working', at: STOPPED_AT }, agents = (all: AgentRun[]) => all, edits = [] }: { t1?: Partial<AgentRun>; turn?: HostedSession['turn']; agents?: (all: AgentRun[]) => AgentRun[]; edits?: Edit[] } = {}): BoardRepo {
   const engineer = (slice: string, ago: number, over: Partial<AgentRun> = {}): AgentRun => ({ id: slice.toLowerCase(), session: OLD, type: 'pod:engineer', tokens: 0, ended: true, plan: PLAN, sprint: 'ladder', slice, startedAt: NOW - (ago + 6) * 60_000, lastAt: NOW - ago * 60_000, ...over })
   const all = agents([engineer('L1', 90), engineer('H1', 70), engineer('C1', 80), engineer('T1', 1, { ended: false, ...t1 })])
@@ -769,111 +773,103 @@ function sidePanel(dom: Dom) {
     },
     marked: () => cards().filter((c) => c.getAttribute('aria-expanded') === 'true'),
     title: () => within(box()!).getByRole('heading', { level: 2 }),
-    /** The rows of the open list, or the lines of the open log. */
+    /** The rows of the open list. */
     rows: () => within(box()!).queryAllByRole('listitem').map((li) => li.textContent!),
     terminal: () => box()?.querySelector('[data-slot="term"]') ?? null,
     button: (name: string | RegExp) => within(box()!).queryByRole('button', { name }),
-    logOf: (id: string) => dom.waitFor(() => expect(within(box()!).getByText(`Read ${id}.ts`)).toBeTruthy()),
   }
 }
 const T1 = /Tune the step table/
 const STACK = /opens the list$/
-const TO_TERMINAL = "open Claude's terminal"
-const BACK = 'Back to the list'
 
 describe('the side panel', () => {
   afterEach(leaveDesktopApp)
+  /** The cards of the run that are no stack. */
+  const single = (dom: Dom) => [...dom.container.querySelectorAll<HTMLElement>('[data-slot="canvas-card"]')].filter((c) => !c.textContent!.match(STACK))
 
-  it('shows the log of a working agent, then its terminal in the same place, and the terminal at once for one that asks', async () => {
-    const { dom, props, shows, press } = openRun(teamRepo(), 1000)
+  it.each(['live', 'ended'] as const)('each card opens the terminal, in every state, and the terminal stays while the mark moves: a session that is %s', async (state) => {
+    const base = teamRepo()
+    const { dom, shows } = openRun({ ...base, hosted: base.hosted!.map((s) => ({ ...s, state, ...(state === 'ended' ? { endedAt: NOW, resume: 'ok' as const } : {}) })) }, 1000)
     const panel = sidePanel(dom)
-    fireEvent.click(panel.card(T1))
-    expect(panel.box()).not.toBeNull()
-    await panel.logOf('t1')
-    expect([panel.terminal(), panel.marked(), focused()]).toEqual([null, [panel.card(T1)], panel.title()])
-    expect(panel.box()!.textContent).toContain('7 min so far')
-    expect(scrolled).toContain('flow-split')
-    // It leaves the open tab alone, the Terminal tab too.
-    await dom.user.click(tabNamed(dom, 'Terminal'))
-    await shows(OLD)
-    expect([openTab(dom), panel.terminal()]).toEqual(['Terminal', null])
+    expect(single(dom).length).toBeGreaterThan(3)
+    expect(new Set(single(dom).map((c) => c.dataset['state'])).size).toBeGreaterThan(2)
+    let term: Element | null = null
+    for (const [i, card] of single(dom).entries()) {
+      fireEvent.click(card)
+      expect([panel.marked(), panel.rows()], card.textContent!).toEqual([[card], []])
+      if (i === 0) await shows(OLD)
+      term ??= panel.terminal()
+      expect([panel.terminal() === term, attached]).toEqual([true, [OLD]])
+      expect(panel.button('Resume') !== null).toBe(state === 'ended')
+    }
+    // A second press closes it, and gives the focus back.
+    const last = single(dom).at(-1)!
+    fireEvent.click(last)
+    expect([panel.box(), focused()]).toEqual([null, last])
+  })
 
-    // The link: the same panel, with the terminal ready to type.
-    const box = panel.box()
-    attached.length = 0
-    await dom.user.click(panel.button(TO_TERMINAL)!)
-    await shows(OLD)
-    expect([panel.box() === box, openTab(dom), panel.rows(), panel.marked()]).toEqual([true, undefined, [], [panel.card(T1)]])
-    await dom.waitFor(() => expect(panel.terminal()!.contains(focused())).toBe(true))
-    // What opens last takes the place, and a second press on it closes.
-    fireEvent.click(panel.card(STACK))
-    expect([panel.box() === box, panel.terminal(), panel.rows().length]).toEqual([true, null, 5])
-    fireEvent.click(panel.card(STACK))
-    expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
-    fireEvent.click(panel.card(STACK))
-
-    // The agent asks: the open list stays, and a press on the orange card opens the terminal at once. So does Open terminal.
-    dom.rerender(screenOf({ ...props, ...pick(propsOf([teamRepo({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })])) }))
-    expect(panel.terminal()).toBeNull()
-    for (const open of [async () => void fireEvent.click(panel.card(/opens its terminal$/)), () => press('Open terminal')]) {
-      await open()
-      expect([panel.terminal() !== null, panel.rows()]).toEqual([true, []])
-      fireEvent.click(panel.card(STACK))
+  it('an old card opens the earlier session, and a card with no agent the own one of the run', async () => {
+    const repo = teamRepo()
+    const [first] = repo.hosted!
+    // The run went on in a new session, which started no agent yet.
+    const later = { ...first!, marker: NEWER, sessionId: NEWER, liveSession: NEWER, sessions: [NEWER], startedAt: NOW - 1000 }
+    const { dom, shows } = openRun({ ...repo, hosted: [{ ...first!, state: 'ended', endedAt: NOW - 2000, resume: 'ok' }, later] }, 1000)
+    const panel = sidePanel(dom)
+    for (const [name, marker] of [[/^Merge/, NEWER], [T1, OLD], [/^Merge/, NEWER]] as const) {
+      fireEvent.click(panel.card(name))
+      await shows(marker)
+      expect(panel.marked()).toEqual([panel.card(name)])
     }
   })
 
-  it('links only to a terminal that this page can show, and to the stop bar of one that ended', async () => {
-    const live = teamRepo()
-    const { dom: ended } = openRun({ ...live, hosted: live.hosted!.map((s) => ({ ...s, state: 'ended' as const, endedAt: NOW, resume: 'ok' as const })) }, 1000)
-    const stopped = sidePanel(ended)
-    fireEvent.click(stopped.card(STACK))
-    await ended.user.click(stopped.button(/^Chooser/)!)
-    await ended.waitFor(() => expect(stopped.button(TO_TERMINAL)).not.toBeNull())
-    await ended.user.click(stopped.button(TO_TERMINAL)!)
-    expect([stopped.button('Resume') !== null, stopped.box()!.contains(focused())]).toEqual([true, true])
-    ended.unmount()
-    // The session took another plan since, so it is on the page of that run.
+  it('no card is a button when the session is on the page of another run', () => {
     const repo = teamRepo()
-    const moved = { ...repo, hosted: repo.hosted!.map((s) => ({ ...s, plans: [...(s.plans ?? []), { slug: 'task-scroll', at: NOW }] })) }
-    const { dom } = openRun(moved, 1000)
-    const panel = sidePanel(dom)
-    fireEvent.click(panel.card(T1))
-    await panel.logOf('t1')
-    expect(panel.button(TO_TERMINAL)).toBeNull()
+    const { dom } = openRun({ ...repo, hosted: repo.hosted!.map((s) => ({ ...s, plans: [...(s.plans ?? []), { slug: 'task-scroll', at: NOW }] })) }, 1000)
+    expect(single(dom).map((c) => c.tagName)).toEqual(single(dom).map(() => 'DIV'))
+    expect(sidePanel(dom).card(STACK)).toBeTruthy()
   })
 
-  it.each(['desktop app', 'browser'])('lists the finished agents, opens one, and goes back to its row, in the %s', async (where) => {
+  it.each(['desktop app', 'browser'])('lists the finished agents as plain text, in the %s', async (where) => {
     const { dom: app, props } = openRun(teamRepo(), 1000)
     let dom = app
     if (where === 'browser') {
       app.unmount()
       delete (window as { openaflow?: unknown }).openaflow
-      vi.stubGlobal('fetch', async (url: string) => new Response(timelineOf(url)))
       dom = renderDom(screenOf(props))
     }
     const panel = sidePanel(dom)
     fireEvent.click(panel.card(STACK))
     expect(panel.title().textContent).toMatch(/Engineer.*5/)
-    expect(focused()).toBe(panel.title())
-    // Newest first. The ones with no transcript come last, and open nothing.
-    const list = panel.rows()
-    expect(list.slice(0, 3)).toEqual([expect.stringMatching(/^Human baselines.*6 min$/), expect.stringMatching(/^Chooser.*6 min$/), expect.stringMatching(/^Look.*6 min$/)])
-    expect(within(panel.box()!).getAllByRole('button')).toHaveLength(3 + 1)
-    await dom.user.click(panel.button(/^Chooser/)!)
-    await panel.logOf('c1')
-    expect([panel.marked(), focused()]).toEqual([[panel.card(STACK)], panel.title()])
-    expect(panel.button(TO_TERMINAL) !== null).toBe(where === 'desktop app')
-    await dom.user.click(panel.button(BACK)!)
-    expect([panel.rows(), focused()]).toEqual([list, panel.button(/^Chooser/)])
-    // Enter, still down from Back, must not open the row again.
-    expect(fireEvent.keyDown(focused()!, { key: 'Enter', repeat: true })).toBe(false)
-    if (where === 'desktop app') return
-    // A card that asks has no terminal here, so it opens its log.
+    expect([focused(), panel.marked()]).toEqual([panel.title(), [panel.card(STACK)]])
+    // Newest first. The ones with no transcript come last.
+    expect(panel.rows().slice(0, 3)).toEqual([expect.stringMatching(/^Human baselines.*6 min$/), expect.stringMatching(/^Chooser.*6 min$/), expect.stringMatching(/^Look.*6 min$/)])
+    // Only Close is a button.
+    expect(within(panel.box()!).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Close the list'])
+    fireEvent.click(panel.card(STACK))
+    expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
+  })
+
+  it('what opens last takes the place, and a list stays when an agent asks', async () => {
+    const { dom, props, shows, press } = openRun(teamRepo(), 1000)
+    const panel = sidePanel(dom)
+    // A list leaves the open tab alone, the Terminal tab too. A card takes the terminal out of it.
+    await dom.user.click(tabNamed(dom, 'Terminal'))
+    fireEvent.click(panel.card(STACK))
+    expect([openTab(dom), panel.rows().length]).toEqual(['Terminal', 5])
+    const box = panel.box()
+    fireEvent.click(panel.card(T1))
+    await shows(OLD)
+    expect([panel.box() === box, openTab(dom), panel.rows()]).toEqual([true, undefined, []])
+    await dom.waitFor(() => expect(panel.terminal()!.contains(focused())).toBe(true))
+    fireEvent.click(panel.card(STACK))
+    expect([panel.box() === box, panel.terminal(), panel.rows().length]).toEqual([true, null, 5])
     dom.rerender(screenOf({ ...props, ...pick(propsOf([teamRepo({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })])) }))
-    const asks = panel.card(/needs you/)
-    fireEvent.click(asks)
-    await panel.logOf('t1')
-    expect([asks.textContent, panel.button(BACK)]).toEqual([expect.stringMatching(/opens its log$/), null])
+    expect([panel.terminal(), panel.rows().length]).toEqual([null, 5])
+    for (const open of [async () => void fireEvent.click(panel.card(/needs you/)), () => press('Open terminal')]) {
+      await open()
+      expect([panel.terminal() !== null, panel.rows()]).toEqual([true, []])
+      fireEvent.click(panel.card(STACK))
+    }
   })
 })
 
@@ -882,90 +878,69 @@ describe('the side panel stays with its agent', () => {
   const open = () => {
     const { dom, props } = openRun(teamRepo(), 1000)
     const to = (of: Parameters<typeof teamRepo>[0]) => dom.rerender(screenOf({ ...props, ...pick(propsOf([teamRepo(of)])) }))
-    return { dom, to, panel: sidePanel(dom), h1: () => dom.getByRole('heading', { level: 1 }) }
+    return { dom, to, panel: sidePanel(dom) }
   }
 
-  it('keeps the log while its agent asks, starts again, and joins the stack, and closes it when the agent is gone', async () => {
-    const { dom, panel, to, h1 } = open()
+  it('keeps the terminal while its card asks, starts again, joins the stack, and goes', async () => {
+    const { dom, panel, to } = open()
     fireEvent.click(panel.card(T1))
-    await panel.logOf('t1')
-    // It asks: the log never turns into a terminal by itself. A press on the marked card does it.
+    const term = panel.terminal()
+    expect(term).not.toBeNull()
     to({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })
-    expect([panel.terminal(), panel.rows().length]).toEqual([null, 1])
-    fireEvent.click(panel.card(/needs you/))
-    expect(panel.terminal()).not.toBeNull()
-    fireEvent.click(panel.card(STACK))
-    to({})
-    fireEvent.click(panel.card(T1))
-    // Dispatched again: the log of the newest agent.
+    expect([panel.terminal(), panel.marked()]).toEqual([term, [panel.card(/needs you/)]])
+    // Dispatched again.
     to({ agents: (all) => [...all.map((a) => ({ ...a, ended: true })), { ...all[3]!, id: 't1b', startedAt: NOW - 30_000, lastAt: NOW }] })
-    await panel.logOf('t1b')
-    // Done, so on the stack: Close gives the focus to the stack.
+    expect([panel.terminal(), panel.marked()]).toEqual([term, [panel.card(T1)]])
+    // Done, so on the stack, which has the mark. A press on it still opens its list, and Close gives it the focus.
     to({ t1: { ended: true } })
-    await panel.logOf('t1')
-    expect(panel.marked()).toEqual([panel.card(STACK)])
-    expect(panel.button(BACK)).toBeNull()
+    expect([panel.terminal(), panel.marked()]).toEqual([term, [panel.card(STACK)]])
     await dom.user.click(panel.button(/^Close/)!)
     expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
-
-    // The stack that it joined by itself still opens its list.
     to({})
     fireEvent.click(panel.card(T1))
     to({ t1: { ended: true } })
     fireEvent.click(panel.card(STACK))
-    expect(panel.rows()).toHaveLength(6)
-
-    // Its transcript is gone, so it closes for good, and no terminal from before comes back. The focus was in it, so it
-    // goes to the title of the run.
-    to({ turn: { state: 'asks', at: STOPPED_AT, agents: ['t1'] } })
-    fireEvent.click(panel.card(/needs you/))
-    to({})
-    fireEvent.click(panel.card(STACK))
-    fireEvent.click(panel.card(T1))
-    to({ agents: (all) => all.slice(0, 3) })
-    expect([panel.box(), focused()]).toEqual([null, h1()])
-    to({})
-    expect(panel.box()).toBeNull()
-    // A focus elsewhere stays there.
-    fireEvent.click(panel.card(T1))
-    tabNamed(dom, 'Log').focus()
-    to({ agents: (all) => all.slice(0, 3) })
-    expect([panel.box(), focused()]).toEqual([null, tabNamed(dom, 'Log')])
+    expect([panel.terminal(), panel.rows().length]).toEqual([null, 6])
   })
 
-  it('follows the stack while the list is open', () => {
-    const { panel, to } = open()
+  it('follows the stack while the list is open, and closes for good when it is gone', () => {
+    const { dom, panel, to } = open()
+    const h1 = () => dom.getByRole('heading', { level: 1 })
     fireEvent.click(panel.card(STACK))
     to({ t1: { ended: true } })
     expect(panel.rows()[0]).toMatch(T1)
     expect(panel.rows()).toHaveLength(6)
+    expect(focused()).toBe(panel.title())
+    // The files say that no slice is merged, and no transcript is left. The focus was in the list, so it goes to the run's title.
+    const none: Edit = (f) => { for (const [path, text] of Object.entries(f)) f[path] = text.replace(/\| #\d+ \| merged \|/g, '| — | planned |') }
+    to({ edits: [none], agents: () => [] })
+    expect([panel.box(), focused()]).toEqual([null, h1()])
+    to({})
+    expect(panel.box()).toBeNull()
   })
 
-  it('closes with Escape and Close, never a terminal with Escape, and when you leave the run', async () => {
+  it('a list closes with Escape and Close, a terminal never with Escape, and both when you leave the run', async () => {
     // The other run has a finished engineer in the same place.
     const agents = (all: AgentRun[]) => [...all, { id: 'x', session: 'sx', type: 'pod:engineer', tokens: 0, ended: true, branch: 'task-scroll', startedAt: NOW - 60_000, lastAt: NOW - 30_000 }]
     const { dom, props, other } = openRun(teamRepo({ agents }), 1000)
     const panel = sidePanel(dom)
-    for (const [name, inside] of [[T1, TO_TERMINAL], [STACK, /^Chooser/]] as const) {
-      fireEvent.click(panel.card(name))
-      await dom.waitFor(() => expect(panel.button(inside)).not.toBeNull())
-      panel.button(inside)!.focus()
-      await dom.user.keyboard('{Escape}')
-      expect([panel.box(), focused()], String(name)).toEqual([null, panel.card(name)])
-    }
-    // From a row, the log goes back to the stack.
     fireEvent.click(panel.card(STACK))
-    await dom.user.click(panel.button(/^Chooser/)!)
     await dom.user.keyboard('{Escape}')
     expect([panel.box(), focused()]).toEqual([null, panel.card(STACK)])
-
-    fireEvent.click(panel.card(STACK))
-    dom.rerender(screenOf(other))
-    expect(panel.box()).toBeNull()
-    dom.rerender(screenOf(props))
-    expect(panel.box()).toBeNull()
-    // A started session takes its place.
     fireEvent.click(panel.card(T1))
+    await dom.waitFor(() => expect(panel.terminal()!.contains(focused())).toBe(true))
+    await dom.user.keyboard('{Escape}')
+    expect(panel.terminal()).not.toBeNull()
+
+    for (const name of [T1, STACK]) {
+      if (panel.marked().length === 0) fireEvent.click(panel.card(name))
+      dom.rerender(screenOf(other))
+      expect(panel.box()).toBeNull()
+      dom.rerender(screenOf(props))
+      expect(panel.box()).toBeNull()
+    }
+    // A started session takes the place of a list.
+    fireEvent.click(panel.card(STACK))
     act(() => {
       window.location.hash = hashFor(props.selected!)
       requestTab('terminal')

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
+import { createElement, Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildRepoModel, type AgentRun, type AgentTimeline, type BoardRepo } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../test/dom.ts'
@@ -87,6 +87,25 @@ describe('timeline', () => {
     answers[2]!(ok(timeline()))
     await d.waitFor(() => expect(rows(d)).toHaveLength(3))
     expect(d.queryByRole('status')).toBeNull()
+  })
+
+  it('drops a late answer for another engineer, and never shows the rows of the first, not for one frame', async () => {
+    // What each commit put on the page.
+    let commits: number[] = []
+    const seen = (a: AgentRun) => createElement(Profiler, { id: 'view', onRender: () => void commits.push(document.querySelectorAll('li').length) }, view(a))
+    const d = renderDom(seen(agent(1)))
+    answers[0]!(ok(timeline()))
+    await d.waitFor(() => expect(rows(d)).toHaveLength(3))
+    d.rerender(seen(agent(2)))
+    // The slice is dispatched again while a load of the first one is on its way.
+    commits = []
+    d.rerender(seen({ ...agent(1), id: 'a2' }))
+    expect([commits.length > 0, commits.some((n) => n > 0), shown(d)]).toEqual([true, false, [LOADING]])
+    answers[2]!(ok(timeline({ agentId: 'a2', events: EVENTS.slice(0, 1), total: 1 })))
+    await d.waitFor(() => expect(rows(d)).toHaveLength(1))
+    answers[1]!(ok(timeline()))
+    await new Promise((r) => setTimeout(r))
+    expect(rows(d)).toHaveLength(1)
   })
 
   it('timeline results', async () => {

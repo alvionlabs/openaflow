@@ -5,8 +5,8 @@ import { currentCard, isReached, slotParts, type CardFlow, type CardState, type 
 import type { CanvasNode } from './canvas/canvas-view.ts'
 import type { CanvasEdge } from './canvas/FlowCanvas.tsx'
 
-/** What a press opens: the terminal of a session, the log of a card's agent, or the list of a slot's stack. */
-export type Press = { kind: 'terminal'; card: string; session: string } | { kind: 'log'; card: string } | { kind: 'list'; slot: string }
+/** What a press opens: the terminal of a session, or the list of a slot's stack. */
+export type Press = { kind: 'terminal'; card: string; session: string } | { kind: 'list'; slot: string }
 /** The flow summary. `key`: the card it names. */
 export type FlowSummary = Pick<FlowCard, 'key' | 'label' | 'detail' | 'state'> & { word: string }
 export type Segment = 'done' | 'current' | 'rest'
@@ -49,10 +49,29 @@ const backgroundId = (slot: string) => `background ${slot}`
 /** The detail line. The model gives a skipped card its reason alone, or nothing when it isn't known. */
 export const detailOf = ({ state, detail }: FlowCard): string => (state !== 'skipped' ? detail : detail ? `Skipped · ${detail}` : 'Skipped')
 
-/** What a press on a card opens, of what the page can open. A card with none of it is no button. */
-export function pressOf(card: FlowCard, opens: ReadonlySet<Press['kind']>): Press | undefined {
-  if (card.terminal !== undefined && opens.has('terminal')) return { kind: 'terminal', card: card.key, session: card.terminal }
-  return card.log && opens.has('log') ? { kind: 'log', card: card.key } : undefined
+/** The session whose terminal each card opens, by the card's key. */
+export type CardSessions = ReadonlyMap<string, string>
+
+/**
+ * The session of each card, in any state: the one that it waits in, else the one that started its agent, else the run's own.
+ * `shows`: the session that the page shows when it is asked for this one, or its own when it is asked for none.
+ */
+export function cardSessions(flow: CardFlow, shows: (asked?: string) => string | undefined): CardSessions {
+  const own = shows()
+  const shown = (asked: string | undefined) => (asked !== undefined && shows(asked) === asked ? asked : undefined)
+  return new Map(
+    flow.slots.flatMap((s) => s.cards).flatMap((c) => {
+      const session = shown(c.terminal) ?? shown(c.log?.terminal) ?? own
+      return session === undefined ? [] : [[c.key, session] as const]
+    }),
+  )
+}
+
+/** What a press on a box opens: a stack its list, and a card its terminal. A card with no session is no button. */
+export function pressOf({ card, stack }: SlotBox, sessions: CardSessions): Press | undefined {
+  if (stack) return { kind: 'list', slot: stack.slot }
+  const session = sessions.get(card.key)
+  return session === undefined ? undefined : { kind: 'terminal', card: card.key, session }
 }
 
 /** The first card that needs the user in the terminal of `session`. */
@@ -90,9 +109,6 @@ export function boxIdOf(flow: CardFlow, id: string | undefined): string | undefi
   return undefined
 }
 
-/** Whether a card is on the stack of its slot. */
-export const isOnStack = (flow: CardFlow, card: string): boolean => boxIdOf(flow, card) !== card
-
 /** The finished cards of a slot, as on its stack, also when only one is left. */
 export function listOf(flow: CardFlow, slot: string): FlowCard[] {
   const found = flow.slots.find((s) => s.key === slot)
@@ -121,7 +137,7 @@ export function backgrounds(flow: CardFlow, nodes: readonly CanvasNode[]): Canva
     const y = Math.min(...own.map((n) => n.y)) - BACKGROUND_PAD
     const right = Math.max(...own.map((n) => n.x + n.width)) + BACKGROUND_PAD
     const bottom = Math.max(...own.map((n) => n.y + n.height)) + BACKGROUND_PAD
-    return [{ id: backgroundId(slot.key), x, y, width: right - x, height: bottom - y }]
+    return [{ id: backgroundId(slot.key), x, y, width: right - x, height: bottom - y, isBackground: true }]
   })
 }
 
