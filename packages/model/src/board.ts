@@ -42,6 +42,12 @@ export type AgentRun = {
    */
   active?: [number, number][]
   tokens: number
+  /**
+   * The ids of the saved runs that it belongs to, by the session that started it (`ownAgents`). The first is the one that its
+   * session worked on. A second one is the task whose work moved to another branch. Empty: no run has it, and its names don't
+   * count. Missing: its names in the dispatch say whose it is. An id can be of an archived run, which isn't on the Board.
+   */
+  runs?: string[]
   /** Its last turn handed back (or ended its turn) after its last prompt. */
   ended: boolean
   /**
@@ -168,9 +174,14 @@ export type HostedSession = {
   turn?: SessionTurn
   /** The plans this session named, by a pod command or a plan file, each once with its newest time, oldest first. */
   plans?: { slug: string; at: number }[]
+  /** When each job began in it, by a pod command, oldest first. Missing: none that the app knows of. */
+  jobs?: SessionJob[]
   /** When you, or the app, last told pod `continue` in a turn that then ended by itself with nothing left to do. */
   continuedAt?: number
 }
+
+/** `maybe`: it can also go on with the job before it: Claude itself loaded the skill, or you typed a command that goes on with a plan. */
+export type SessionJob = { at: number; maybe?: true }
 
 /**
  * Whether a hosted session can resume. First match: the repo path isn't a folder (`no folder`); its transcript

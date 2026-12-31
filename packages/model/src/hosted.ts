@@ -7,7 +7,7 @@ import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn }
 import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
-import { runAgents } from './replies.ts'
+import { mainAgents } from './run-agents.ts'
 import type { RunState, RunSummary } from './runs.ts'
 import { isPromptLate, promptDueAt, turnNow } from './session-turn.ts'
 
@@ -46,8 +46,8 @@ function listedRuns(repo: BoardRepo, now: number): string[] {
  * When the session last touched the run: the newest `lastAt` (none is oldest) of the run's agents that hold one of its
  * `sessions`, or the time it named the run (`plans`). `undefined`: it never did.
  */
-export function touchedAt(repo: BoardRepo, session: HostedSession, run: string, now: number): number | undefined {
-  const held = runAgents(repo, run, now).filter((a) => a.session !== '' && session.sessions.includes(a.session))
+export function touchedAt(repo: BoardRepo, session: HostedSession, run: string): number | undefined {
+  const held = mainAgents(repo, run).filter((a) => a.session !== '' && session.sessions.includes(a.session))
   const named = (session.plans ?? []).filter((p) => p.slug === run)
   if (held.length === 0 && named.length === 0) return undefined
   return Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY), ...named.map((p) => p.at))
@@ -60,7 +60,7 @@ export function touchedAt(repo: BoardRepo, session: HostedSession, run: string, 
 export function joinedRun(repo: BoardRepo, session: HostedSession, now: number): string | undefined {
   let best: { run: string; at: number } | undefined
   for (const run of listedRuns(repo, now)) {
-    const at = touchedAt(repo, session, run, now)
+    const at = touchedAt(repo, session, run)
     if (at === undefined) continue
     if (!best || at > best.at) best = { run, at }
   }

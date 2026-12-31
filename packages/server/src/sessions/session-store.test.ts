@@ -414,6 +414,27 @@ describe('hosted sessions from hook files', () => {
     expect(await read(from(1, S1, '/r'), says(2, 'hello'))).not.toHaveProperty('plans')
   })
 
+  test('when each job of a session began', async () => {
+    const hooks = join(root, 'hooks')
+    await mkdir(hooks)
+    const says = (at: number, prompt: string) => row(at, { hook_event_name: 'UserPromptSubmit', session_id: S1, prompt })
+    const loads = (at: number, skill: string, over = {}) => row(at, { hook_event_name: 'PreToolUse', session_id: S1, tool_name: 'Skill', tool_input: { skill }, ...over })
+    const read = async (over: Partial<StoredSession>, ...rows: string[]) => {
+      await writeFile(join(hooks, `${M1}.jsonl`), rows.join('\n') + '\n')
+      return hostedSession(record(M1, over), await createHookReader(hooks).read(M1)).jobs
+    }
+    // A subagent's skill, a skill that is no work of pod's, and a command in the middle of a text begin none.
+    const rows = [says(10, '/pod:task fix the list'), says(20, 'now run /pod:task'), loads(30, 'pod:task', { agent_id: 'a1' }), loads(40, 'pod:idea'), loads(50, 'pod:task'), says(60, '/pod:code'), says(70, '/pod:tasks')]
+    const jobs = [{ at: 10 }, { at: 50, maybe: true }, { at: 60, maybe: true }]
+    expect(await read({}, ...rows)).toEqual(jobs)
+    expect(await read({}, says(10, 'hello'))).toBeUndefined()
+    // A resumed record keeps those of the sessions before it, whose hook file is gone.
+    await writeFile(file, JSON.stringify({ v: 1, sessions: [{ ...record(M1), jobs: [{ at: 1 }, { at: 'x' }, 'x', { at: 2, maybe: true }] }, { ...record(M2), jobs: 'x' }] }))
+    const kept = [{ at: 1 }, { at: 2, maybe: true as const }]
+    expect(writable().list()).toEqual([record(M1, { jobs: kept }), record(M2)])
+    expect(await read({ jobs: kept }, says(10, '/pod:plan x'))).toEqual([...kept, { at: 10 }])
+  })
+
   test('the reader reads a file again only when its size or time changed', async () => {
     const hooks = join(root, 'hooks')
     await mkdir(hooks)

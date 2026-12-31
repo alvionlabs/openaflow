@@ -8,7 +8,7 @@ import { fixPr, foundFixRuns, oneOffKind, oneOffOf } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
 import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isType, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
-import { runAgents } from './replies.ts'
+import { ownAgents, runAgents, sessionJob, type OwnedRun } from './run-agents.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runName } from './run-name.ts'
@@ -22,10 +22,13 @@ import { agentState } from './transcript.ts'
 export type EndedRef = { ref: string; at: number; sessions: string[]; pr?: number }
 
 /**
- * A run that an app session named or worked on. `startedAt`: when its first agent or session began on it, when known.
- * `touches`: each app session that did, with the time it first did.
+ * An app session named the run or worked on it, first at `at`. `by`: only an agent of the session named it, a plan in its
+ * dispatch or a branch. Missing: the session itself did, by a command or a plan file. `job`: the session's job then, when known.
  */
-export type FoundRun = { ref: string; startedAt?: number; touches: { marker: string; at: number }[] }
+export type RunTouch = { marker: string; at: number; by?: 'plan' | 'branch'; job?: number }
+
+/** A run that an app session named or worked on. `startedAt`: when its first agent or session began on it, when known. */
+export type FoundRun = { ref: string; startedAt?: number; touches: RunTouch[] }
 
 export type RunWork = {
   /** The runs that there are now. A run that was cleaned up isn't there any more. */
@@ -39,6 +42,8 @@ export type RunWork = {
    * it the ended runs' sessions too (`hosted`): they say which later agents are still the old run's.
    */
   without(repo: BoardRepo, ended: readonly EndedRef[]): BoardRepo
+  /** The repo with each agent put on its run, by the session that started it. `runs`: every saved run of the repo, also the archived ones. */
+  own(repo: BoardRepo, runs: readonly OwnedRun[]): BoardRepo
   /** The repo, whose runs are named (`refs`, `saved`), without each PR that merged before the run with its name began. */
   withoutOldPrs(repo: BoardRepo): BoardRepo
 }
@@ -56,12 +61,18 @@ function found(repo: BoardRepo, now: number): FoundRun[] {
 
 function foundRun(repo: BoardRepo, ref: string, now: number): FoundRun {
   const agents = runAgents(repo, ref)
-  const touches = (repo.hosted ?? []).flatMap((s) => {
-    const times = [
-      ...agents.filter((a) => a.session !== '' && s.sessions.includes(a.session)).map((a) => a.startedAt ?? a.lastAt ?? now),
-      ...(s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
-    ]
-    return times.length > 0 ? [{ marker: s.marker, at: Math.min(...times) }] : []
+  const touches = (repo.hosted ?? []).flatMap((s): RunTouch[] => {
+    const worked = agents.filter((a) => a.session !== '' && s.sessions.includes(a.session)).map((a) => a.startedAt ?? a.lastAt ?? now)
+    const named = (s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at)
+    if (named.length > 0) return [{ marker: s.marker, at: Math.min(...worked, ...named) }]
+    // Once for each job: a session can go on with the plan in a later one.
+    const by = oneOffKind(ref) === undefined || planOf(repo, ref) ? 'plan' : 'branch'
+    const first = new Map<number | undefined, number>()
+    for (const at of worked) {
+      const job = sessionJob(repo, s, at)
+      first.set(job, Math.min(at, first.get(job) ?? at))
+    }
+    return [...first].map(([job, at]) => ({ marker: s.marker, at, by, ...(job === undefined ? {} : { job }) }))
   })
   const startedAt = Math.min(...agents.flatMap((a) => a.startedAt ?? []), ...touches.map((t) => t.at))
   return { ref, ...(Number.isFinite(startedAt) ? { startedAt } : {}), touches }
@@ -225,4 +236,4 @@ function withoutOldPr(repo: BoardRepo, ref: string): BoardRepo {
 }
 
 /** pod's way of working: a plan with sprints, or a one-off run on a branch of its own. */
-export const podWork: RunWork = { found, isFinished, record, without: (repo, ended) => ended.reduce(withoutRun, repo), withoutOldPrs: (repo) => (repo.refs ?? []).reduce(withoutOldPr, repo) }
+export const podWork: RunWork = { found, isFinished, record, own: ownAgents, without: (repo, ended) => ended.reduce(withoutRun, repo), withoutOldPrs: (repo) => (repo.refs ?? []).reduce(withoutOldPr, repo) }

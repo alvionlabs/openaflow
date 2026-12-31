@@ -498,6 +498,22 @@ describe('otherActivity', () => {
     expect(of(repo({ agents, claims: [claim('fix-scroll')] }, withPlan('alpha')))).toEqual([['researcher', undefined, 'running']])
   })
 
+  it('has those of a run that no view of the run lists', () => {
+    const saved = [{ id: 't', ref: 'fix-scroll' }, { id: 'p', ref: 'alpha' }, { id: 'n' }].map((r) => ({ ...r, kind: 'work' as const, startedAt: 1, sessions: [] }))
+    const roles = (id: string, over: Partial<AgentRun> = {}) => {
+      const types = ['engineer', 'reviewer', 'researcher', 'scout', 'sprint-planner']
+      const agents = types.map((type) => agent({ type: `pod:${type}`, ...(type === 'reviewer' ? { kind: id === 'p' ? 'plan' : 'task' } : {}), ...span(5, 1), runs: [id], ...over }))
+      return others(repo({ agents, saved, refs: ['fix-scroll', 'alpha'] }, withPlan('alpha'))).map((x) => x.role)
+    }
+    expect(roles('t')).toEqual(['researcher', 'scout', 'sprint-planner'])
+    // The path of a plan has its researchers, and so has a run with no name.
+    expect(roles('p')).toEqual(['scout', 'sprint-planner'])
+    expect(roles('p', { plan: 'alpha' })).toEqual(['scout'])
+    expect(roles('n')).toEqual(['scout', 'sprint-planner'])
+    // An archived run isn't on the Board.
+    expect(roles('gone')).toEqual(['researcher', 'scout', 'sprint-planner'])
+  })
+
   it(`only the last ${OTHER_WINDOW_MS / 3_600_000} hours, newest ${OTHER_CAP} at most`, () => {
     const old = agent({ type: 'pod:researcher', startedAt: NOW - OTHER_WINDOW_MS - 10 * MIN, lastAt: NOW - OTHER_WINDOW_MS - MIN, ended: true })
     const edge = agent({ type: 'pod:scout', startedAt: NOW - OTHER_WINDOW_MS - 10 * MIN, lastAt: NOW - OTHER_WINDOW_MS + MIN, ended: true })

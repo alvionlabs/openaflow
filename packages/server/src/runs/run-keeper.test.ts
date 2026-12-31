@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { buildRepoModel, listRuns, podWork, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
+import { autoWillSend, buildRepoModel, joinedRun, listRuns, nextStepItems, otherActivity, podWork, runAgents, runCards, runStep, waitingPrs, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
@@ -378,6 +378,164 @@ describe('an ended run takes no new work', () => {
   })
 })
 
+describe('the agents of a run are those that its sessions started', () => {
+  const A = 'task-a'
+  const B = 'task-b'
+  /** An agent of session `n`, by its id. With no `branch`, its dispatch names no run. */
+  const agent = (id: string, n: number, startedAt: number, over: Partial<AgentRun> = {}): AgentRun => ({ id, session: session(n), type: 'pod:engineer', startedAt, lastAt: startedAt + 5, tokens: 1, ended: true, ...over })
+  const review = (id: string, n: number, startedAt: number, branch: string) => agent(id, n, startedAt, { type: 'pod:reviewer', kind: 'task', branch, fixes: 0 })
+  const at = (sessions: HostedSession[], agents: AgentRun[], over: Partial<BoardRepo> = {}): BoardRepo => ({ ...repo(sessions, agents), claims: [], ...over })
+  const ids = (r: BoardRepo, ref: string) => runAgents(r, ref).map((a) => a.id).sort()
+  const typed = (...times: number[]) => ({ jobs: times.map((time) => ({ at: time })) })
+  beforeEach(async () => void (await board(repo([]))))
+
+  test('with no branch, another branch, or another name in the dispatch, and none of another run', async () => {
+    const [one, two] = [await start(1, 'one'), await start(2, 'two')]
+    const mine = [agent('build', 1, 10), review('review', 1, 20, A), agent('fix', 1, 30), agent('moved', 1, 40, { branch: 'task-a-2' }), agent('named', 1, 50, { branch: 'main' })]
+    // The other run's engineers name this run's branch, before and after that run has a name of its own.
+    const others = [agent('early', 2, 21, { branch: A }), review('theirs', 2, 60, B), agent('late', 2, 70, { branch: A })]
+    const sessions = [hosted(1, {}, typed(5)), hosted(2, {}, typed(5))]
+    for (const [agents, own, theirs] of [
+      [[...mine, others[0]!], ['build', 'fix', 'moved', 'named', 'review'], undefined],
+      [[...mine, ...others], ['build', 'fix', 'moved', 'named', 'review'], ['early', 'late', 'theirs']],
+    ] as const) {
+      const r = at(sessions, [...agents])
+      const saved = (await board(r))!
+      expect(saved.find((x) => x.ref === A)).toMatchObject({ id: one, sessions: [marker(1)] })
+      expect(ids(r, A)).toEqual(own)
+      expect(saved.find((x) => x.id === two)).toMatchObject({ sessions: [marker(2)], ...(theirs ? { ref: B } : {}) })
+      if (theirs) expect(ids(r, B)).toEqual(theirs)
+      // The other run has no name yet, and its engineer shows all the same.
+      const row = listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.id === two)!
+      expect(runCards(r, row, NOW).slots.flatMap((s) => s.cards.flatMap((c) => c.log?.agent ?? []))).toEqual(theirs ?? ['early'])
+    }
+  })
+
+  test("two runs: a PR is not offered while another run's agent works on its branch", async () => {
+    await start(1, 'one')
+    await start(2, 'two')
+    const pr: PrStatus = { number: 7, state: 'open', checks: 'pass', checkedAt: NOW, branch: A }
+    const mine = [agent('build', 1, 10), review('review', 1, 20, A)]
+    const busy = (over: Partial<AgentRun> = {}) => agent('theirs', 2, NOW - 100, { branch: A, ended: false, ...over })
+    const read = async (other: AgentRun, two: Partial<HostedSession> = {}, prs = [pr], one: HostedSession['turn'] = { state: 'ended', why: 'done', at: 25 }) => {
+      const r = at([hosted(1, {}, { ...typed(5), turn: one! }), hosted(2, {}, { ...typed(5), turn: { state: 'working', at: NOW - 50 }, ...two })], [...mine, other], { prs })
+      await board(r)
+      const run = listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.plan === A)!
+      const { card } = nextStepItems(run, r, NOW)!
+      const merge = runCards(r, run, NOW).slots.find((s) => s.key === 'merge')!.cards[0]!
+      return { state: run.state, title: card.title, action: card.action.kind, merge: [merge.state, merge.detail], prs: waitingPrs(r, NOW).map((x) => x.number), send: autoWillSend(r, { repoId: r.id, run: A }, NOW)?.word, step: runStep(r, A, NOW) }
+    }
+    const held = { state: 'idle', title: 'Another session works on PR #7', action: 'none', merge: ['wait', 'PR #7 · another session works on it'], prs: [], send: undefined, step: undefined }
+    const offered = { state: 'needs-you', title: 'Merge PR #7', action: 'merge', merge: ['you', 'PR #7 is ready'], prs: [7], send: undefined, step: undefined }
+    expect(await read(busy())).toEqual(held)
+    // Also when the run's own session came back, or closed, so nothing says to go on there.
+    expect(await read(busy(), {}, [pr], { state: 'ended', why: 'error', at: 25 })).toEqual(held)
+    // A reviewer that names only the PR, and an engineer in a normal terminal.
+    expect(await read(busy({ type: 'pod:reviewer', kind: 'task', branch: undefined, pr: 7 }))).toEqual(held)
+    expect(await read(busy({ session: session(9) }))).toEqual(held)
+    // It ended, went quiet, or its session stopped. Or it works on another branch, or can be of another repo.
+    for (const [other, two] of [
+      [busy({ ended: true }), {}],
+      [busy({ startedAt: NOW - 9e6, lastAt: NOW - 8e6 }), {}],
+      [busy(), { state: 'ended' as const }],
+      [busy({ branch: B }), {}],
+      [busy({ session: session(9), sessionUnproven: true as const }), {}],
+    ] as const) expect(await read(other, two), JSON.stringify(other)).toEqual(offered)
+  })
+
+  test('the branch that the work moved to still has its own agents, and its session', async () => {
+    await start(1)
+    const r = at([hosted(1, {}, typed(5))], [agent('build', 1, 10, { branch: A }), review('review', 1, 20, 'task-a-2')])
+    await board(r)
+    expect([ids(r, A), ids(r, 'task-a-2')]).toEqual([['build', 'review'], ['review']])
+    expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).filter((x) => x.plan !== undefined).map((x) => x.plan)).toEqual([A, 'task-a-2'])
+    expect(joinedRun(r, r.hosted![0]!, NOW)).toBe('task-a-2')
+  })
+
+  test('two jobs in one session', async () => {
+    await start(1)
+    const first = [agent('a1', 1, 10), review('a2', 1, 20, A), agent('a3', 1, 30)]
+    const second = [agent('b1', 1, 110), review('b2', 1, 120, B), agent('b3', 1, 130)]
+    // The second job has no name yet: its engineer is no work of the first.
+    let r = at([hosted(1, {}, typed(5, 100))], [...first, second[0]!])
+    await board(r)
+    expect(ids(r, A)).toEqual(['a1', 'a2', 'a3'])
+    r = at([hosted(1, {}, typed(5, 100))], [...first, ...second])
+    await board(r)
+    expect([ids(r, A), ids(r, B)]).toEqual([['a1', 'a2', 'a3'], ['b1', 'b2', 'b3']])
+    // Claude itself loaded the skill again: that can be for one more change to the first job, until the work has a name.
+    const again = { jobs: [{ at: 5 }, { at: 100, maybe: true as const }] }
+    r = at([hosted(1, {}, again)], [...first, second[0]!])
+    await board(r)
+    expect(ids(r, A)).toEqual(['a1', 'a2', 'a3', 'b1'])
+    r = at([hosted(1, {}, again)], [...first, ...second])
+    await board(r)
+    expect([ids(r, A), ids(r, B)]).toEqual([['a1', 'a2', 'a3'], ['b1', 'b2', 'b3']])
+    // Plain words began the second job, so nothing says when. The first has its own PR, and the second's review had a builder.
+    const pr: PrStatus = { number: 7, state: 'open', checks: 'pass', checkedAt: NOW, branch: A }
+    r = at([hosted(1, {}, typed(5))], [...first, ...second], { prs: [pr] })
+    await board(r)
+    expect([ids(r, A), ids(r, B)]).toEqual([['a1', 'a2', 'a3'], ['b1', 'b2', 'b3']])
+  })
+
+  test('two tasks side by side in one session', async () => {
+    await start(1)
+    const r = at([hosted(1, {}, typed(5))], [agent('a1', 1, 10, { branch: A, lastAt: 60 }), agent('b1', 1, 11, { branch: B, lastAt: 40 }), review('b2', 1, 70, B)])
+    await board(r)
+    expect([ids(r, A), ids(r, B)]).toEqual([['a1'], ['b1', 'b2']])
+  })
+
+  test('a merged or an ended run takes no more', async () => {
+    const id = await start(1)
+    const merged: PrStatus = { number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: A, mergedAt: 50 }
+    const own = [agent('a1', 1, 10), review('a2', 1, 20, A)]
+    let r = at([hosted(1, {}, typed(5))], [...own, agent('next', 1, 60)], { prs: [merged], branches: [A] })
+    await board(r)
+    expect([ids(r, A), r.prs.map((p) => p.number)]).toEqual([['a1', 'a2'], [7]])
+    // Nor does one in the Archive, and its agents are no work of the next one.
+    expect(await keeper.archive(r, id!, 'user', 100)).toBe('archived')
+    r = at([hosted(1, {}, typed(5))], [...own, agent('next', 1, 160)])
+    await board(r)
+    expect(otherActivity(r, 200).map((a) => a.id)).toEqual(['next'])
+    r = at([hosted(1, {}, typed(5))], [...own, agent('next', 1, 160), review('b2', 1, 170, B)])
+    await board(r)
+    expect([ids(r, A), ids(r, B)]).toEqual([[], ['b2', 'next']])
+  })
+
+  test('a run from a terminal that goes on in the app, and an agent whose session nobody knows', async () => {
+    const id = await start(100)
+    const older = agent('older', 7, 10, { branch: A })
+    const agents = [older, agent('mine', 100, 120, { branch: A }), agent('beside', 7, 130, { branch: A }), agent('blank', 8, 11, { branch: A, session: '' }), agent('unread', 9, 12, { branch: A, sessionUnproven: true })]
+    const r = at([hosted(100)], agents)
+    expect((await board(r))!.map((x) => [x.id, x.ref])).toEqual([[id, A]])
+    expect(ids(r, A)).toEqual(['mine', 'older'])
+    // Work from a terminal alone is no run of the app.
+    const alone = at([], [older])
+    expect((await board(alone))!.map((x) => x.ref)).toEqual([A])
+    expect(otherActivity(at([], [older]), NOW)).toEqual([])
+  })
+
+  test('after /clear and a Resume, and with several sessions on one plan', async () => {
+    await start(1)
+    const held = { sessions: [session(1), session(11), session(12)], liveSession: session(12), startedAt: 90 }
+    const agents = [agent('start', 1, 10), review('review', 11, 20, A), agent('last', 12, 100)]
+    await board(at([hosted(1, {}, { sessions: [session(1), session(11)] })], agents.slice(0, 2)))
+    keeper.resumed(marker(1), marker(2))
+    const r = at([{ ...hosted(2, {}, held), sessionId: session(11) }], agents)
+    await board(r)
+    expect(ids(r, A)).toEqual(['last', 'review', 'start'])
+
+    await start(3)
+    await start(4)
+    const planner = (id: string, n: number, startedAt: number) => agent(id, n, startedAt, { type: 'pod:sprint-planner', plan: 'alpha' })
+    // The task's own session only looks at the plan: it stays with its task.
+    const plan = at([hosted(3, { alpha: 10 }), hosted(4), ...r.hosted!], [planner('p1', 3, 20), planner('p2', 4, 30), agent('extra', 4, 40), ...agents, planner('peek', 12, 110)])
+    const saved = (await board(plan))!.filter((x) => x.ref === 'alpha')
+    expect(saved.map((x) => x.sessions)).toEqual([[marker(3), marker(4)]])
+    expect([ids(plan, 'alpha'), ids(plan, A)]).toEqual([['extra', 'p1', 'p2'], ['last', 'peek', 'review', 'start']])
+  })
+})
+
 test("a run that is not pod's", async () => {
   // One agent on a branch, and one PR. Nothing here reads a plan or a file.
   const refOf = (r: BoardRepo) => unique(r.agents.filter((a) => r.hosted?.some((s) => s.sessions.includes(a.session))).flatMap((a) => a.branch ?? []))
@@ -388,6 +546,7 @@ test("a run that is not pod's", async () => {
     record: (_r, run) => ({ name: `job ${run.plan}`, about: 'Job', flow: { slots: [], links: [] } as never, pr: { number: 3 }, left: [] }),
     without: (r, ended) => ({ ...r, agents: r.agents.filter((a) => !ended.some((e) => e.ref === a.branch)) }),
     withoutOldPrs: (r) => r,
+    own: (r) => r,
   }
   await keeper.close()
   ;({ store, keeper } = await open(true, tiny))

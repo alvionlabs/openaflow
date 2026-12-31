@@ -7,7 +7,7 @@
 
 import type { BoardRepo, HostedSession, SessionTurn } from './board.ts'
 import { joinedRun } from './hosted.ts'
-import { runAgents } from './replies.ts'
+import { runAgents } from './run-agents.ts'
 import { turnNow } from './session-turn.ts'
 
 /** Why a run's session stands still. `session-ended`: no session of the run is open any more. */

@@ -7,6 +7,7 @@
 import type { AgentRun, BoardRepo, HostedSession } from './board.ts'
 import { endedTurn, planlessState, rowSessions, runSessions, savedRun, sessionView, shownSession } from './hosted.ts'
 import { finalPr, handBackPr, prByBranch, stagingOf, type Pipeline, type PlanState, type Step } from './pipeline.ts'
+import { runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
 import { runTurn, type StopWhy } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -28,8 +29,8 @@ export const fromPipeline =
     return step && { state: step.state, detail: step.detail, ...(step.waitsOnPr ? { waitsOnPr: true } : {}) }
   }
 
-/** The plan's researchers: `pod:researcher` agents dispatched with this plan. */
-export const researchersOf = (ctx: FlowCtx): AgentRun[] => ctx.repo.agents.filter((a) => a.type === 'pod:researcher' && a.plan === ctx.plan.slug)
+/** The plan's researchers: those of its sessions, and those that were dispatched with this plan. */
+export const researchersOf = (ctx: FlowCtx): AgentRun[] => runAgents(ctx.repo, ctx.plan.slug).filter((a) => a.type === 'pod:researcher' && (a.runs !== undefined || a.plan === ctx.plan.slug))
 
 /**
  * The research of a plan with no researcher to read. Done with a report: `pod-docs/research/<plan>.md`, or one the plan doc
