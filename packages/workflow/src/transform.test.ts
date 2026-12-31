@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
@@ -77,6 +78,7 @@ describe('transform', () => {
       `skills/init/scaffold/${STATE}/README.md`,
       `skills/init/scaffold/${STATE}/plans/.gitkeep`,
       `skills/init/scaffold/${STATE}/sprints/archive/.gitkeep`,
+      'skills/package.json',
     ])
     expect(await readFile(join(dist, STAMP_NAME), 'utf8')).toBe(LOCK_TEXT)
     expect(await readFile(join(dist, 'claude-pod', 'LICENSE'), 'utf8')).toBe('MIT License\n')
@@ -99,6 +101,15 @@ describe('transform', () => {
     expect(renameText(Buffer.from('é pod-docs ✓')).toString('utf8')).toBe(`é ${STATE} ✓`)
     const binary = Buffer.from([0xff, 0xfe, ...Buffer.from('pod-docs')])
     expect(renameText(binary).equals(binary)).toBe(true)
+  })
+
+  test("pod's scripts run, whatever package.json is above the output", async () => {
+    await goodSource()
+    await put('skills/code/ports.js', "const { basename } = require('node:path')\nconsole.log(basename(__filename))\n")
+    await writeFile(join(root, 'package.json'), '{ "type": "module" }')
+    await build()
+    const run = spawnSync(process.execPath, [join(dist, 'claude-pod/skills/code/ports.js')], { encoding: 'utf8' })
+    expect(run).toMatchObject({ status: 0, stdout: 'ports.js\n' })
   })
 
   test('leftover fails the build', async () => {

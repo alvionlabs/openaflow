@@ -21,6 +21,12 @@ export const TEMPLATE = `skills/init/scaffold/${STATE_PATH}`
 export const OUT_NAME = 'claude-pod'
 export const STAMP_NAME = 'claude-pod.stamp.json'
 
+/**
+ * pod's scripts are CommonJS `.js` files, which Node reads by the nearest package.json above them. Inside this repo that
+ * one says `module`, and then no script runs. So the output has its own.
+ */
+const SCRIPTS_PACKAGE = 'skills/package.json'
+
 const OLD_BYTES = Buffer.from(OLD_STATE)
 
 /** Each `pod-docs` in UTF-8 text becomes the state path. Other bytes are copied as they are. */
@@ -123,6 +129,7 @@ export async function transformPlugin(o: { srcDir: string; distDir: string; lock
   const temp = await mkdtemp(join(o.distDir, `.${OUT_NAME}.tmp-`))
   try {
     for (const part of PARTS) await copyPart(o.srcDir, temp, part, o.tag)
+    await writeFile(join(temp, SCRIPTS_PACKAGE), '{ "type": "commonjs" }\n')
     await checkOutput(temp, o.tag)
     await rename(temp, out)
   } catch (err) {
