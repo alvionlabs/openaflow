@@ -153,8 +153,21 @@ const changesAfterPass = (agents: FixAgent[]): FixAgent[] => {
 }
 const isChanged = (agents: FixAgent[]): boolean => changesAfterPass(agents).at(-1)?.state === 'ended'
 
-/** The one-off run's last change came after the review that passed, so nobody checked it. */
-export const hasUncheckedChange = (repo: BoardRepo, name: string, now: number): boolean => changesAfterPass(fixAgents(repo, name, now)).length > 0
+/**
+ * What the last review leaves open on a PR that waits on you. `unchecked`: a change came after the review that passed.
+ * `failing`: it found `found` problems. `unread`: it ended, and its report gives no number, so the app can't say that it passed.
+ */
+export type ReviewDoubt = { is: 'unchecked' } | { is: 'unread' } | { is: 'failing'; found: number }
+
+export function reviewDoubt(repo: BoardRepo, name: string, now: number): ReviewDoubt | undefined {
+  const agents = fixAgents(repo, name, now)
+  if (changesAfterPass(agents).length > 0) return { is: 'unchecked' }
+  const last = agents.findLast((x) => x.role === 'reviewer')
+  if (!last) return undefined
+  const found = foundBy(last)
+  if (found === undefined) return { is: 'unread' }
+  return found > 0 ? { is: 'failing', found } : undefined
+}
 
 /**
  * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,

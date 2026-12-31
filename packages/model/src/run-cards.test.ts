@@ -308,9 +308,26 @@ describe('work that goes back', () => {
       expect(read(left)).toEqual([['you', words], NOT_YET])
       expect(currentCard(left)).toMatchObject({ key: 'reviewer', terminal: expect.any(String) })
     }
-    // The user can merge it all the same.
-    const repo = taskRepo(STOPPED, last.slice(0, 3), open)
-    expect(nextStepItems(runOf(repo, TASK), repo, NOW)?.card.action).toEqual({ kind: 'merge', repoId: 'r', number: 36 })
+    // The user can merge it all the same, and the card says what is left. An older pod ends after round 2.
+    const cardOf = (session: Partial<HostedSession>, agents: AgentRun[]) => {
+      const repo = taskRepo(session, agents, open)
+      return nextStepItems(runOf(repo, TASK), repo, NOW)!.card
+    }
+    const merges = { action: { kind: 'merge', repoId: 'r', number: 36 } }
+    for (const [session, agents, says] of [
+      [STOPPED, last.slice(0, 3), 'The review still fails: 1 problem left.'],
+      [STOPPED, third({ fixes: 2 }), 'The review still fails: 2 problems left.'],
+      [WORKING, third({ fixes: 2 }), 'The review still fails: 2 problems left.'],
+      [STOPPED, third({}), "The app can't read what the review found."],
+    ] as const) {
+      const card = cardOf(session, [...agents])
+      expect(card, says).toMatchObject({ ...merges, warnings: [says] })
+      expect(card.detail, says).not.toContain('reviewed')
+      expect(card.mergeSecondary, says).toBe(says.includes('left') ? true : undefined)
+    }
+    const good = cardOf(STOPPED, third({ fixes: 0 }))
+    expect(good).toMatchObject({ ...merges, detail: expect.stringContaining('is reviewed') })
+    expect(good).not.toHaveProperty('warnings')
     expect(read(task(STOPPED, last.slice(0, 3), [gh(36, 'merged', TASK)]))).toEqual([['done', 'found 1 problem'], ['done', expect.any(String)]])
     // Work goes back again, and a review checks it: Merge still waits, until the review passes.
     const f2 = taskAgent('f2', 'engineer', 10, 4)
@@ -334,7 +351,7 @@ describe('work that goes back', () => {
       // Nothing went back for it.
       expect([slot(more, 'build').at(-1)!.detail, more.back?.rest], why).toEqual(['builds the change', rest])
       const changed = taskRepo(STOPPED, change(), open)
-      expect(nextStepItems(runOf(changed, TASK), changed, NOW)?.card, why).toMatchObject({ action: { kind: 'merge', number: 36 }, warnings: ['Fixes not checked.'] })
+      expect(nextStepItems(runOf(changed, TASK), changed, NOW)?.card, why).toMatchObject({ action: { kind: 'merge', number: 36 }, warnings: ['Fixes not checked.'], detail: expect.not.stringContaining('is reviewed') })
       // While pod works on it, or when it was cut off, it isn't.
       for (const busy of [task(WORKING, change(LIVE), open), task(WORKING, change(), open), task(STOPPED, change(LIVE), open)]) expect(only(busy, 'merge'), why).not.toHaveProperty('waitsOnPr')
       expect(live(task(WORKING, change(LIVE), open)), why).toEqual(['build: Engineer'])

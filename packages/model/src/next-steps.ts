@@ -20,7 +20,7 @@
 import type { RunPr } from './archive.ts'
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { fixPr, hasUncheckedChange, listedFixRuns, oneOffOf } from './fix-runs.ts'
+import { fixPr, listedFixRuns, oneOffOf, reviewDoubt, type ReviewDoubt } from './fix-runs.ts'
 import { autopilotStop, doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
@@ -336,17 +336,18 @@ function entryItem(e: QueueItem, row: EntryRow, key: string, repoId: string, sto
   return { key, tier: 'info', status: blocked && !isAnsweredBlocked(e) ? 'blocked' : 'idle', title, detail: row.yourAnswer ?? row.route, entry: row, action: { kind: 'none' } }
 }
 
-function prDetail(pr: WaitingPr): string {
+function prDetail(pr: WaitingPr, doubt: ReviewDoubt | undefined): string {
   if (pr.kind === 'wave') return `Wave ${pr.wave} of ${pr.sprint} is handed back to you.`
   if (pr.kind === 'final') return "The plan's final PR is reviewed and waits for you."
   if (pr.kind === 'staging') return 'The staging → main PR waits for you.'
   if (pr.reviewSkipped) return `The ${pr.kind} PR skipped review (--no-review) and waits for you.`
-  return `The ${pr.kind} PR is reviewed and waits for you.`
+  return `The ${pr.kind} PR ${doubt ? '' : 'is reviewed and '}waits for you.`
 }
 
 export const CHECK_FAILED = 'A check failed.'
-/** A one-off run's last change came after its review. */
-export const NOT_CHECKED = 'Fixes not checked.'
+/** What a one-off run's review leaves open (`reviewDoubt`). */
+const doubtSays = (d: ReviewDoubt): string =>
+  d.is === 'failing' ? `The review still fails: ${d.found} ${d.found === 1 ? 'problem' : 'problems'} left.` : d.is === 'unchecked' ? 'Fixes not checked.' : "The app can't read what the review found."
 export const REVIEW_FAILS = 'The final review still fails.'
 
 const asSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
@@ -368,16 +369,16 @@ function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run
   // One stop gives one card, so the PR's card says why autopilot didn't merge it, and what goes on without the merge.
   const noted = pr.kind === 'wave' && plan ? heldAutopilotStop(repo, plan, now) : undefined
   const why = noted && plan ? [`${AUTOPILOT_STOP_TITLE}: ${asSentence(noted.reason)} To resume it, send ${planCommand(plan)} in the terminal.`] : []
-  const isUnchecked = (pr.kind === 'task' || pr.kind === 'fix') && hasUncheckedChange(repo, pr.run, now)
-  const warnings = [...why, ...(isUnchecked ? [NOT_CHECKED] : []), ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
+  const doubt = pr.kind === 'task' || pr.kind === 'fix' ? reviewDoubt(repo, pr.run, now) : undefined
+  const warnings = [...why, ...(doubt ? [doubtSays(doubt)] : []), ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
     key: `pr:${pr.number}`,
     tier: 'merge',
     status: run.state === 'running' ? 'running' : 'needs-you',
     title: `Merge PR #${pr.number}`,
-    detail: prDetail(pr),
+    detail: prDetail(pr, doubt),
     ...(warnings.length > 0 ? { warnings } : {}),
-    ...(fails ? { mergeSecondary: true as const } : {}),
+    ...(fails || doubt?.is === 'failing' ? { mergeSecondary: true as const } : {}),
     action: { kind: 'merge', repoId: repo.id, number: pr.number },
   }
 }
