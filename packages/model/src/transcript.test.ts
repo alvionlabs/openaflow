@@ -350,12 +350,14 @@ describe('the fixes of a review', () => {
     '  - [FIX] task: a.ts:2 — SECRET-TWO',
     '- **[FIX]** task: a.ts:3 — SECRET-THREE',
     '  - [PENDING · no repro · now] task: SECRET-FOUR, not a [FIX]',
+    '  - `[BODY] SECRET-FIVE, wrong text of the PR, and no [FIX]`',
   )
   const review = (...records: unknown[]) => parse(meta('pod:reviewer'), jsonl(user(0, PROMPT), ...records))
 
   it('counts the FIX lines of the findings, for each turn, and keeps no text', () => {
     expect(review(call(5, 'm1', three))?.fixes).toBe(3)
-    const twice = review(call(5, 'm1', three), resume(10), call(15, 'm2', report('pass')))
+    // Wrong text of the PR never blocks: a review that finds only that passes.
+    const twice = review(call(5, 'm1', three), resume(10), call(15, 'm2', report('pass', '  - [BODY] SECRET-BODY')))
     expect(twice?.fixes).toBe(0)
     expect(twice?.turns?.map((t) => t.fixes)).toEqual([3, 0])
     expect(JSON.stringify(twice)).not.toContain('SECRET')
