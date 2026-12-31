@@ -16,16 +16,14 @@ type Props = {
   share: FlowShare
   /** The flow. `slide`: the width that the split last gave it. */
   flow: (slide: Slide | undefined) => ReactNode
-  /** A line over the title, such as the way back. */
-  before?: ReactNode
   /** The panel's title, beside Close. None: a live terminal, which takes the whole height, with Close over its corner. */
   title: ReactNode
   closeLabel: string
   /**
-   * The content, also while the panel closes. `hold`: its box moves, so a terminal must wait with its new size. `reveal`: the
-   * content has its size now, so the page scrolls to it. None: it shows elsewhere, or it is gone.
+   * The content, also while the panel closes. `hold`: its box moves, so a terminal must wait with its new size. None: it
+   * shows elsewhere, or it is gone.
    */
-  panel: ((hold: boolean, reveal: () => void) => ReactNode) | undefined
+  panel: ((hold: boolean) => ReactNode) | undefined
   /**
    * What opened the content: each new one takes the focus at `[data-takes-focus]` and is scrolled to, and Escape closes it.
    * None: a terminal, which does this itself, and Escape is its own.
@@ -47,16 +45,13 @@ const PANEL_CLASS = '@3xl/main:w-[calc(100%-clamp(20rem,var(--flow-share),calc(1
 
 const moveClass = 'motion-safe:duration-200 motion-safe:ease-in-out'
 
-/** The title of a log or a list. */
-export function PanelTitle({ takesFocus, count, children, line }: { takesFocus: boolean; count?: number; children: ReactNode; line?: string }) {
+/** The title of a list, or of a terminal that ended. */
+export function PanelTitle({ takesFocus, count, children }: { takesFocus: boolean; count?: number; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-0.5">
-      <h2 tabIndex={-1} data-takes-focus={takesFocus ? '' : undefined} className="flex items-center gap-2 text-sm font-medium outline-none">
-        {children}
-        {count !== undefined && <span className="min-w-5.5 rounded-full bg-border px-1.5 text-center font-mono text-xs/5">{count}</span>}
-      </h2>
-      {line && <p className="text-[0.8125rem] wrap-anywhere text-muted-foreground">{line}</p>}
-    </div>
+    <h2 tabIndex={-1} data-takes-focus={takesFocus ? '' : undefined} className="flex items-center gap-2 text-sm font-medium outline-none">
+      {children}
+      {count !== undefined && <span className="min-w-5.5 rounded-full bg-border px-1.5 text-center font-mono text-xs/5">{count}</span>}
+    </h2>
   )
 }
 
@@ -67,7 +62,7 @@ const isStill = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
  * right as the flow gets narrow. In a narrow column it comes in under the flow. A press during the move turns it around:
  * CSS transitions go on from where they are. The first draw never moves.
  */
-export function FlowSplit({ open, height, resizing, share, flow, before, title, closeLabel, panel, ask, onClose, onLost }: Props) {
+export function FlowSplit({ open, height, resizing, share, flow, title, closeLabel, panel, ask, onClose, onLost }: Props) {
   const boxRef = useRef<HTMLDivElement>(null)
   const flowRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -80,19 +75,14 @@ export function FlowSplit({ open, height, resizing, share, flow, before, title, 
   // What the first draw has is open since before, such as on the way back from another screen: it takes no focus.
   const [first] = useState(() => ask)
   const isNew = at && ask !== undefined && ask !== first
-  const hadAsk = useRef(false)
   useLayoutEffect(() => {
     if (isNew) panelRef.current?.querySelector<HTMLElement>('[data-takes-focus]')?.focus({ preventScroll: true })
-    // The link to the terminal left with its log. A terminal takes the focus later, and one that ended never does.
-    else if (at && !ask && hadAsk.current && document.activeElement === document.body) panelRef.current?.focus({ preventScroll: true })
-    hadAsk.current = ask !== undefined
-  }, [at, isNew, ask])
+  }, [isNew, ask])
   const width = () => boxRef.current?.getBoundingClientRect().width ?? 0
   // The page scrolls only as far as the panel needs, once it has its size.
-  const reveal = () => {
+  useEffect(() => {
     if (isNew && !moving) panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: isStill() ? 'instant' : 'smooth' })
-  }
-  useEffect(reveal, [isNew, ask, moving])
+  }, [isNew, ask, moving])
 
   useLayoutEffect(() => {
     if (!moving) return
@@ -149,11 +139,8 @@ export function FlowSplit({ open, height, resizing, share, flow, before, title, 
           <div className={cn('flex min-h-0 min-w-0 flex-col gap-2 pt-4 @3xl/main:pt-0', moving && 'overflow-clip')}>
             {title ? (
               <div className={cn('flex min-w-0 justify-between gap-3', ask ? 'items-start' : 'items-center')}>
-                <div className="grid min-w-0 justify-items-start gap-1">
-                  {before}
-                  <div id={titleId} className="max-w-full min-w-0">
-                    {title}
-                  </div>
+                <div id={titleId} className="min-w-0">
+                  {title}
                 </div>
                 {close('ghost')}
               </div>
@@ -161,7 +148,7 @@ export function FlowSplit({ open, height, resizing, share, flow, before, title, 
               // Left of the terminal's scroll bar.
               <div className="absolute top-6 right-5 z-10 @3xl/main:top-2">{close('outline')}</div>
             )}
-            {panel?.(moving || resizing || share.moving, reveal)}
+            {panel?.(moving || resizing || share.moving)}
           </div>
         </section>
       )}

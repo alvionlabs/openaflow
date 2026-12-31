@@ -2,12 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { fireEvent } from '@testing-library/dom'
-import type { CardFlow, FlowCard } from '@openaflow/model'
+import type { CardFlow, CardState, FlowCard } from '@openaflow/model'
 import { renderDom, type Dom } from '../../../../test/dom.ts'
 import { useCanvasHeight } from './canvas-height.ts'
 import type { Slide } from './canvas/FlowCanvas.tsx'
 import { CardDiagram } from './CardDiagram.tsx'
-import { stackId, type Press } from './card-view.ts'
+import { stackId, type CardSessions, type Press } from './card-view.ts'
 
 const card = (key: string, state: FlowCard['state'], over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: `${key} detail`, ...over })
 const log = (agent: string) => ({ log: { agent } })
@@ -23,11 +23,11 @@ const flowOf = (build: FlowCard[], check: FlowCard['state'] = 'wait', active?: s
   back: { from: 'check', to: 'build', rest: 'sends work back', ...(active === undefined ? {} : { active }) },
 })
 const TWO_LIVE = [...done(5), card('One', 'live', log('one')), card('Two', 'live', log('two'))]
-const ALL: Press['kind'][] = ['terminal', 'log', 'list']
+const sessionsOf = (flow: CardFlow): CardSessions => new Map(flow.slots.flatMap((s) => s.cards.map((c) => [c.key, c.terminal ?? 'own'])))
 
-type Given = { flow: CardFlow; opens?: Press['kind'][]; opened?: string | undefined; slide?: Slide | undefined; onPress?: (press: Press) => void }
-const Page = ({ flow, opens = ALL, opened, slide, onPress = () => {} }: Given) =>
-  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), corner: undefined, slide, opens: new Set(opens), opened, onPress })
+type Given = { flow: CardFlow; sessions?: CardSessions; opened?: string | undefined; slide?: Slide | undefined; onPress?: (press: Press) => void }
+const Page = ({ flow, sessions = sessionsOf(flow), opened, slide, onPress = () => {} }: Given) =>
+  createElement(CardDiagram, { flow, canvas: useCanvasHeight(window.localStorage), corner: undefined, slide, sessions, opened, onPress })
 
 /** The width of the canvas on a page that lays the list out as the browser does: 188 by 84 cards. */
 let width = 1000
@@ -159,13 +159,16 @@ describe('a press on a card', () => {
     const onPress = vi.fn()
     const dom = draw({ flow, onPress })
     const rows: [RegExp, Press][] = [
+      [/Draft/, { kind: 'terminal', card: 'Draft', session: 'own' }],
       [/2/, { kind: 'list', slot: 'build' }],
       [/Asks/, { kind: 'terminal', card: 'Asks', session: 'm' }],
-      [/One/, { kind: 'log', card: 'One' }],
-      [/Check/, { kind: 'log', card: 'Check' }],
+      [/One/, { kind: 'terminal', card: 'One', session: 'own' }],
+      [/Later/, { kind: 'terminal', card: 'Later', session: 'own' }],
+      [/Check/, { kind: 'terminal', card: 'Check', session: 'own' }],
+      [/Ship/, { kind: 'terminal', card: 'Ship', session: 'own' }],
     ]
     const buttons = () => inCanvas(dom, 'canvas-card').filter((e) => e.tagName === 'BUTTON')
-    // In reading order, so the Tab key goes from one to the next. Draft, Later, and Ship open nothing.
+    // In reading order, so the Tab key goes from one to the next.
     expect(buttons()).toEqual(rows.map(([name]) => dom.getByRole('button', { name })))
     for (const [name, press] of rows) {
       const button = dom.getByRole('button', { name })
@@ -179,15 +182,13 @@ describe('a press on a card', () => {
       expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false)
     }
 
-    // The browser version has no terminal, so the card that asks opens its log.
-    dom.rerender(createElement(Page, { flow, onPress, opens: ['log', 'list'] }))
-    onPress.mockClear()
-    fireEvent.click(dom.getByRole('button', { name: /Asks/ }))
-    expect(onPress.mock.calls).toEqual([[{ kind: 'log', card: 'Asks' }]])
-    dom.rerender(createElement(Page, { flow, opens: ['terminal'] }))
-    expect(buttons().map((b) => b.textContent)).toEqual([expect.stringContaining('Asks')])
-    dom.rerender(createElement(Page, { flow, opens: [] }))
-    expect(buttons()).toEqual([])
+    // In every state, also one that never had an agent.
+    const states: CardState[] = ['wait', 'live', 'held', 'idle', 'you', 'blocked', 'done', 'skipped', 'unknown']
+    dom.rerender(createElement(Page, { flow: flowOf(states.map((s) => card(`Card ${s}`, s))) }))
+    expect(buttons().slice(1, -2).map((b) => b.dataset['state'])).toEqual(states)
+    // The browser version has no terminal: only the stack opens.
+    dom.rerender(createElement(Page, { flow, sessions: new Map() }))
+    expect(buttons().map((b) => b.textContent)).toEqual([expect.stringMatching(/opens the list$/)])
   })
 
   it('marks what is open and keeps it in view in the narrow box, in place of the current card', async () => {

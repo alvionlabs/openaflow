@@ -31,9 +31,8 @@ Use these names in the UI, the docs, the code, and your replies. One word has on
 | Shared background | The quiet fill behind the boxes of one slot | `backgrounds` | `live-steps.md` |
 | Start card | The only card of a run whose work has not begun | key `start` | `live-steps.md` |
 | Current card | The card where the run is: one that needs you or is blocked, else the first live one, else the next one | `currentCard` | `live-steps.md` |
-| Side panel | The place beside the run flow for one thing at a time: a terminal, an agent's log, or the list of a stack | `FlowSplit`, `useSidePanel` | `live-steps.md` |
-| Agent log | What an agent did, line by line, in the side panel | `AgentLog` | `live-steps.md` |
-| Agent list | The finished agents of a stack, in the side panel | `AgentList` | `live-steps.md` |
+| Side panel | The place beside the run flow for one thing at a time: a terminal, or the list of a stack | `FlowSplit`, `useSidePanel` | `live-steps.md` |
+| Agent list | The finished agents of a stack, as plain text, in the side panel | `AgentList` | `live-steps.md` |
 | Status word | The run's dot and word, on the run flow | `Status` in `FlowCanvas` and `RunFlow` | `live-steps.md` |
 | Flow border | The color of the folded flow's line, from the run's state | `flowTone`, `FlowTone` | `live-steps.md` |
 | Edge | A connection between two nodes, in the run flow or on the wave board | `CanvasEdge`, `DrawnEdge` | `live-steps.md` |

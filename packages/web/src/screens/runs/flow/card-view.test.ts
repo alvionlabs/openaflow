@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardFlow, CardState, FlowCard } from '@openaflow/model'
-import { cardFor, cardSegments, cardSummary, listOf, workOf } from './card-view.ts'
+import { cardFor, cardSegments, cardSessions, cardSummary, listOf, workOf } from './card-view.ts'
 
 const card = (key: string, state: CardState, over: Partial<FlowCard> = {}): FlowCard => ({ key, label: key, who: { icon: 'claude', name: 'Claude' }, state, detail: `${key} detail`, ...over })
 /** One slot for each list of states. A card's key is its place: `1.0` is the first card of the second slot. */
@@ -34,6 +34,17 @@ describe('the strip and the summary', () => {
   it('finds the first orange card of a session', () => {
     const flow: CardFlow = { slots: [{ key: 's', cards: [card('a', 'live'), card('b', 'you', { terminal: 'one' }), card('c', 'you', { terminal: 'two' }), card('d', 'you', { terminal: 'two' })] }] }
     expect(['one', 'two', 'three'].map((session) => cardFor(flow, session)?.key)).toEqual(['b', 'c', undefined])
+  })
+
+  it('gives each card the session that it waits in, else that of its agent, else the own one of the run', () => {
+    const agent = (terminal?: string) => ({ log: { agent: 'x', ...(terminal === undefined ? {} : { terminal }) } })
+    const cards = [card('asks', 'you', { ...agent('one'), terminal: 'two' }), card('old', 'done', agent('one')), card('elsewhere', 'live', agent('gone')), card('lost', 'unknown', agent()), card('merge', 'wait')]
+    const flow: CardFlow = { slots: [{ key: 's', cards }] }
+    // As the page does: a session that it doesn't have gives its own one.
+    const shows = (asked?: string) => (asked === 'one' ? 'one' : 'two')
+    expect([...cardSessions(flow, shows)]).toEqual([['asks', 'two'], ['old', 'one'], ['elsewhere', 'two'], ['lost', 'two'], ['merge', 'two']])
+    // A run with no session, and the browser version.
+    expect([...cardSessions(flow, () => undefined)]).toEqual([])
   })
 
   it('lists the finished cards of a slot, newest first, also the last one that is left', () => {

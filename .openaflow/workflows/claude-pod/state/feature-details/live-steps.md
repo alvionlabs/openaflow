@@ -2,11 +2,11 @@
 
 ## What it is
 
-Each run has a flow from its first moment. It shows who works: a card for each agent, a stack for the finished ones, and an arrow back when a review sends work back. A click on an agent opens its log or its terminal beside the flow. The design is [agent-cards-choices.html](../design-drafts/agent-cards-choices.html), part "The design".
+Each run has a flow from its first moment. It shows who works: a card for each agent, a stack for the finished ones, and an arrow back when a review sends work back. A click on a card opens Claude's terminal beside the flow. The design is [agent-cards-choices.html](../design-drafts/agent-cards-choices.html), part "The design".
 
 ## How it works
 
-- **General cards** (`packages/model/src/steps.ts`): a flow is a list of slots, from left to right, and each slot has cards. A card has a name, who does it, a state, one line of detail, and maybe a log. This file, everything in `screens/runs/flow/` that draws the flow, and `ProgressStrip.tsx` know nothing of pod. `test/general-steps.test.ts` fails on a pod word or a pod import there, and `flow/tiny-flow.test.ts` runs a flow with one agent and one PR.
+- **General cards** (`packages/model/src/steps.ts`): a flow is a list of slots, from left to right, and each slot has cards. A card has a name, who does it, a state, one line of detail, and maybe its agent. This file, everything in `screens/runs/flow/` that draws the flow, and `ProgressStrip.tsx` know nothing of pod. `test/general-steps.test.ts` fails on a pod word or a pod import there, and `flow/tiny-flow.test.ts` runs a flow with one agent and one PR.
 - **Pod's translator** (`run-cards.ts`): `runCards(repo, run, now)` gives the cards of any run. It takes what a review, a PR, the go, and the research say from `pipeline.ts`, `fix-runs.ts`, and `flow-steps.ts`. The wave board and the Log tab still use `buildPipeline`.
 - **Slots:** a plan has Researcher, Plan, Engineer, Final review, and Merge, then Merge to main in a repo with a staging branch. A one-off run has Engineer, Reviewer, and Merge. The Plan card also holds the picked look, the wait for the go, and the sprint-planner. The Merge card holds the reporter.
 - **Start** is alone until the first agent starts, the plan is written, or a task has a PR. A Talk, Research, or Idea run then shows only its Researcher cards.
@@ -18,8 +18,8 @@ Each run has a flow from its first moment. It shows who works: a card for each a
 - **Who asks:** the hook lines carry the agent's id, and the Board sends the ids of the agents that ask (`turn.agents`). Only their cards turn orange. With no id, all working engineers of that session do.
 - **Fixes:** the transcript parser counts the `[FIX]` findings in a reviewer's report (`AgentRun.fixes`). Only the number leaves the transcript. 0 means only that the review passed: a `fix` whose findings can't be read has no number. Without one, the arrow says `fixes needed`.
 - **Signs:** a card that works has the turning ring of the sidebar (`StatusSign`). An empty circle only means "not started yet". A circle with a line is skipped. A half circle is done for now, and it says what it waits for. A gray dot is open and at rest (`idle`). A question mark is a result that the app can't read. The app never shows a card as done without proof.
-- **The side panel** (`FlowSplit.tsx`, `use-side-panel.ts`): one thing at a time, beside the flow, and under it in a narrow column. `pressOf` in `card-view.ts` decides what a press opens: a terminal, a log, or the list of a stack. `agents/AgentLog.tsx` shows the same tool log as the engineer view (`engineer/ToolLog.tsx`), so no prompt or output shows. The browser version has logs and lists, but no terminal.
-- **A terminal** gets one resize per opening, after the 200 ms move or when it takes the place of a log. The side panel's terminal and the Terminal tab never show together.
+- **The side panel** (`FlowSplit.tsx`, `use-side-panel.ts`): one thing at a time, beside the flow, and under it in a narrow column. `pressOf` in `card-view.ts` decides what a press opens: a terminal, or the list of a stack. `cardSessions` gives each card its session. The browser version has lists, but no terminal.
+- **A terminal** gets one resize per opening, after the 200 ms move or when it takes the place of a list. The side panel's terminal and the Terminal tab never show together.
 - **What Claude wants:** the hook reader gives the open question a kind: a permission, a question, or a plan. The card and the Next step card take their words from one function (`askWords`). With an unknown kind, the words are "waits for your answer".
 - **The run's state** after you answer a `BLOCKED` follows its session, so it is no longer red. The listing, the replies, the send keys, and Auto-continue still count the entry until pod resolves it: `isHalted` and `stopsRun` for those, `isHaltedNow` and `isAnsweredBlocked` for the look.
 - **A run with no plan yet** follows its session's turn (`planlessState`). A talk whose turn ended is idle; other work needs you. The Start card of an idle talk is `idle` while its session is open, and `done` once it ended.
@@ -43,36 +43,32 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 
 ### Side panel
 
-- **Side panel:** it shows one thing at a time, beside the run flow: a terminal (desktop app only), a log, or a list. What opens last takes the place of what shows, and the panel doesn't close in between.
-  - **What a press opens.** A card is a real button only when it has one of these. The first match counts:
-
-    | Card | Desktop app | Browser version |
-    |---|---|---|
-    | Needs you in a terminal | That terminal, ready to type | Its agent's log |
-    | Has an agent's log | The log | The log |
-    | Any other, such as Merge, a blocked card with no agent, or a card that is not started | No button | No button |
-
-  - A stack is always a button, and it opens its list. A drag from a card pans the canvas.
-  - The card or the stack that the panel belongs to is marked: it has the hover fill. That is the pressed one, or the stack once the card is on it. After **Start** or **Open terminal**, it is the first orange card with that session. When two orange cards share a session, a press on the other one moves the mark and gives the focus to the terminal.
-  - Close, a second press on the marked card or stack, leaving the run, and a reload close the panel. A marked card that asks by now opens its terminal instead.
+- **Side panel:** it shows one thing at a time, beside the run flow: a terminal (desktop app only) or the list of a stack. What opens last takes the place of what shows, and the panel doesn't close in between.
+  - **What a press opens.** In the desktop app, each card opens a terminal while the run has a session, in every state of the card. The first match counts:
+    1. The session that the card waits in.
+    2. The session that started its agent, if this page can show it.
+    3. The run's own session: the newest open one, else the newest.
+  - Several cards can open the same terminal. A session that ended shows its last screen with **Resume**.
+  - A card is no button when the run has no session, and in the browser version, which has no terminal.
+  - A stack is always a button. It opens its list, never a terminal.
+  - The card or the stack that the panel belongs to is marked: it has the hover fill. That is the pressed one, or the stack once the card is on it. After **Start** or **Open terminal**, it is the first orange card with that session. A press on another card of the same session keeps the terminal, moves the mark, and gives the focus to the terminal.
+  - Close, a second press on the marked card or stack, leaving the run, and a reload close the panel.
   - The focus then goes to the marked card, to its stack, or to the run's title when neither is a button. A panel that closes by itself moves the focus only if it had it.
   - From 768 px of main column (`@3xl/main`), the flow is at the left, and the panel takes the rest, as high as the canvas. The flow takes 40% at first. The handle in the gap between them changes that, and works as the sidebar's does: a drag, Left and Right, and Home or a double-click to reset. The browser remembers it as a share, one for all runs. The flow keeps 320 px and the panel 432 px, in every window. During a drag, the terminal waits and takes its new size once, at the end. In a narrower column, the panel goes under the flow. It is never inside the pan and zoom area.
   - The move takes 200 ms. The flow slides, and the marked card, else the current one, stays in view, also when the user had moved the view. Nothing outside the box moves. A press during the move turns it around. With reduced motion, everything changes at once.
   - The page scrolls only as far as the panel needs to be in the window.
-- **A log or a list in the side panel:**
+- **A list in the side panel:**
   - It takes the focus on its title, and Escape closes it. It can show beside an open tab, also the Terminal tab.
-  - **Log:** the title is the card's name, with its work and its time below. Under the log, a link opens Claude's terminal in the same place, when the desktop app has that session on this run. The log shows only tool names and short safe summaries.
-  - A log stays when its agent finishes, joins the stack, asks, or is dispatched again. It never turns into a terminal by itself. It closes when its card or its log is gone.
-  - **List:** the title has the number, and the rows are the stack, newest first. A row opens that agent's log, with **Back to the list** above it, which gives the focus back to the row. A row with no log is plain text. The list follows its stack, down to the last card.
-  - A long log or list scrolls inside the panel.
+  - The title has the number, and the rows are the stack, newest first: the work and its time. A row is plain text and opens nothing. The Archive shows the same list.
+  - The list follows its stack, down to the last card. A long one scrolls inside the panel.
 - **A terminal in the side panel** (desktop app only):
   - After **Start**, it is open from the first moment, though no card needs you.
   - In a narrow column, it is as high as in its tab.
   - It has no title and no status line: the flow and the sidebar say how the session is. Close is over its top right corner, left of the scroll bar. A terminal that ended has the title "Terminal" beside Close, so Close never covers the stop bar.
   - A session has one terminal on the page: the side panel's terminal and the Terminal tab never show together. The Terminal tab closes it, and so does a session that is gone. Escape belongs to Claude.
-  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, the link under a log, **Open terminal**, **Start**, and **Resume**.
-  - It stays open when Claude goes on, when the run gets its plan, and when another session asks.
-  - The session gets its size once: after the move, or when the terminal takes the place of a log.
+  - A key that is still down when the focus moves into a terminal sends nothing to Claude until it is up. This covers every way in: the card, **Open terminal**, **Start**, and **Resume**.
+  - It stays open when Claude goes on, when the run gets its plan, when another session asks, and when its card finishes or joins the stack.
+  - The session gets its size once: after the move, or when the terminal takes the place of a list.
 
 ### Agent cards
 
@@ -120,6 +116,7 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 - **Agents, not sprints and waves:** the user wants to see who works. How pod groups the work is on the wave board ([decision](../decisions.md#2026-12-27--the-run-flow-shows-agents-with-a-stack-and-a-side-panel-human)).
 - **Cards with no pod word:** more workflows will come, and the Archive must show an old run without pod's files (issue #289).
 - **The side panel is outside the canvas:** pan and zoom would move it, and make typing and selecting hard. It takes any content, so an agent can get its own terminal there later (#297).
+- **A card opens the terminal, not a log:** a log line such as "Bash: command" told the user nothing ([decision](../decisions.md#2026-12-30--a-card-opens-the-terminal-in-every-state-and-its-log-is-gone-human-with-agent-defaults)).
 - **Held keys:** before the fix, Enter held on the step sent 55 Enters to the session in the real app. In a permission box, the first choice is "Yes".
 
 ## Gotchas
@@ -149,3 +146,4 @@ Each state of a card has its own sign, so color is never the only sign. The flow
 - 2026-12-30 · task terminal-split-width · added: a handle between the flow and the side panel, with a smallest width for both (`flow-share.ts`, `SplitHandle.tsx`). A live terminal there has no line over it, and Close is over its corner.
 - 2026-12-30 · task talk-start-card · fixed: the Start card of an open talk has a gray dot while Claude rests, in place of the green check ([decision](../decisions.md#2026-12-30--the-start-card-of-an-open-talk-is-at-rest-not-done-human-with-an-agent-default)).
 - 2026-12-30 · task talk-start-card · added: the card where the run is now names a background command that still runs ([decision](../decisions.md#2026-12-30--a-step-card-names-a-background-command-and-shows-no-ring-for-it-human-with-agent-defaults)).
+- 2026-12-30 · task card-opens-terminal · changed: a card opens Claude's terminal in every state. Removed: the agent's log in the side panel, and the rows that opened it ([decision](../decisions.md#2026-12-30--a-card-opens-the-terminal-in-every-state-and-its-log-is-gone-human-with-agent-defaults)).

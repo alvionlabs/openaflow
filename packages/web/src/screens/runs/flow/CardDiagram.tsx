@@ -10,7 +10,7 @@ import { CanvasHandle } from './CanvasHandle.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
 import type { CanvasNode } from './canvas/canvas-view.ts'
 import { FlowCanvas, type Slide } from './canvas/FlowCanvas.tsx'
-import { backgrounds, backOf, boxesOf, boxIdOf, cardEdges, detailOf, pressOf, slotsOf, WORDS, type Press, type SlotBox } from './card-view.ts'
+import { backgrounds, backOf, boxesOf, boxIdOf, cardEdges, detailOf, pressOf, slotsOf, WORDS, type CardSessions, type Press, type SlotBox } from './card-view.ts'
 import { useFlowLayout } from './use-flow-layout.ts'
 
 type Props = {
@@ -19,8 +19,8 @@ type Props = {
   /** The run's status word, in the corner of the box. */
   corner: ReactNode
   slide: Slide | undefined
-  /** What the page can open. */
-  opens: ReadonlySet<Press['kind']>
+  /** The session that each card opens. None: nothing opens, not even the list of a stack. */
+  sessions: CardSessions | undefined
   /** What shows beside the flow: a card's key, or a `stackId`. A card on a stack marks its stack. */
   opened: string | undefined
   onPress: (press: Press) => void
@@ -106,12 +106,7 @@ function CardContent({ card, stack }: SlotBox) {
   )
 }
 
-const OPENS: Record<Press['kind'], string> = { terminal: ', opens its terminal', log: ', opens its log', list: ', opens the list' }
-
-const pressFor = ({ card, stack }: SlotBox, opens: ReadonlySet<Press['kind']>): Press | undefined => {
-  if (!stack) return pressOf(card, opens)
-  return opens.has('list') ? { kind: 'list', slot: stack.slot } : undefined
-}
+const OPENS: Record<Press['kind'], string> = { terminal: ', opens its terminal', list: ', opens the list' }
 
 const CANVAS_ID = 'run-flow-canvas'
 const NO_NODES: never[] = []
@@ -120,7 +115,7 @@ const NO_NODES: never[] = []
  * The cards of a run, twice, as the browser lays them out only in HTML: a list that nobody sees, which screen readers read
  * and which gives each card its place and size, and the canvas, which draws the same cards for the eye.
  */
-export function CardDiagram({ flow, canvas, opens, opened, onPress, ...box }: Props) {
+export function CardDiagram({ flow, canvas, sessions, opened, onPress, ...box }: Props) {
   const { gridRef, nodeRef, layout } = useFlowLayout(flow)
   const prefix = useId()
   // `aria-owns` splits its ids at a space, and a card's key may have one.
@@ -133,18 +128,18 @@ export function CardDiagram({ flow, canvas, opens, opened, onPress, ...box }: Pr
   const marked = drawn && boxIdOf(drawn, opened)
   const { content, buttonIds } = useMemo(() => {
     const boxes = drawn ? slotsOf(drawn).flatMap(boxesOf) : []
-    const pressed = boxes.map((b) => ({ b, press: pressFor(b, opens) }))
+    const pressed = boxes.map((b) => ({ b, press: sessions && pressOf(b, sessions) }))
     return {
       content: new Map(pressed.map(({ b, press }) => [b.id, <CanvasCard key={b.id} box={b} press={press} id={buttonId(b.id)} isOpen={marked === b.id} onPress={onPress} />])),
       buttonIds: new Set(pressed.flatMap(({ b, press }) => (press ? [b.id] : []))),
     }
-  }, [drawn, opens, marked, onPress, buttonId])
+  }, [drawn, sessions, marked, onPress, buttonId])
 
   return (
     <div className="relative">
       {/* Clear, not `hidden` or `invisible`, which screen readers skip. The box cuts off what is wider than the column. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-0">
-        <CardList flow={flow} gridRef={gridRef} nodeRef={nodeRef} ownedId={(b) => (pressFor(b, opens) ? buttonId(b.id) : undefined)} />
+        <CardList flow={flow} gridRef={gridRef} nodeRef={nodeRef} ownedId={(b) => (sessions && pressOf(b, sessions) ? buttonId(b.id) : undefined)} />
       </div>
       <FlowCanvas
         id={CANVAS_ID}

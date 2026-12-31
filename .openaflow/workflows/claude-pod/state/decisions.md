@@ -1141,7 +1141,7 @@ Decision:
 - **Shared background:** a quiet box behind the engineers, with one arrow in and one out. With only one card or one stack, there is none.
 - **Arrows:** the path that is done is bright, and the path ahead is faint. Work that goes back has one arrow back, with the reason and the round.
 - **Done, but waits:** a half circle, and it says for what.
-- **Side panel:** a click on an agent opens its live log, with a link to Claude's terminal. A click on the stack lists the finished engineers. A click on an orange agent opens the terminal, ready to type. Later, an agent can have its own terminal in that panel.
+- **Side panel** (_the log is replaced on 2026-12-30, see [a card opens the terminal](#2026-12-30--a-card-opens-the-terminal-in-every-state-and-its-log-is-gone-human-with-agent-defaults)_): a click on an agent opens its live log, with a link to Claude's terminal. A click on the stack lists the finished engineers. A click on an orange agent opens the terminal, ready to type. Later, an agent can have its own terminal in that panel.
 - **Who asks:** if the app can't tell which engineer asks, all working engineers turn orange.
 - **Start:** the flow shows the Start step until the first agent starts.
 - **General parts:** cards, arrows, stacks, and the background know no way of working. Only pod's translator knows pod's words.
@@ -1362,3 +1362,14 @@ Context: `DESIGN.md` grew from about 900 to 9,700 words in December. Each decisi
 Decision: `DESIGN.md` follows Google's DESIGN.md format: tokens first, then the rules that every screen shares. How one feature looks and behaves moved word for word to its file in `feature-details/`, section **On screen**. The names of the parts are in `docs/design/names.md`, and the Tailwind and CSS rules in `docs/design/styling.md`.
 Consequences: a rule for one feature never goes in `DESIGN.md`. The tokens there repeat `tokens.css`, so `test/design-colors.test.ts` fails when the colors differ.
 Option not chosen: only shorten the old file. It would grow again, because nothing said what belongs there.
+
+## 2026-12-30 — A card opens the terminal in every state, and its log is gone (human, with agent defaults)
+Context: issue [#292](https://github.com/alvionlabs/openaflow/issues/292). Only a card that asked something opened the terminal. Any other card opened a log such as "Bash: command · command → ok", which told the user nothing.
+Decision:
+- **A click on any card opens Claude's terminal beside the flow (human),** in every state, while the run has a session. A session that ended shows its last screen with **Resume**. Several cards can open the same terminal for now.
+- **The log is gone from the side panel (human).** This replaces that part of the [decision of 2026-12-27](#2026-12-27--the-run-flow-shows-agents-with-a-stack-and-a-side-panel-human). The list of a stack stays, and its rows open nothing. The engineer view on the wave board keeps its log.
+- **Which terminal (agent default):** the session that the card waits in, else the one that started its agent, else the run's own: the newest open one, else the newest.
+- **The same card closes it (agent default),** as before. Another card of the same session keeps the terminal and takes the mark.
+- **With no session, and in the browser version, a card is no button (agent default).**
+Options not chosen: the log below the terminal, or behind a link (it says nothing that the user needs); rows of the list that open the terminal (all rows would open the same one); the terminal that showed last for a card with no agent (the same card would open another terminal each time).
+Consequences: the browser version no longer shows what an agent of a card did. The engineer view on the wave board still does. The Merge card gets its own button in a later task.

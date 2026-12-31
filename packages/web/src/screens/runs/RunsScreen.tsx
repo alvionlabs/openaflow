@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
-import { ArrowLeft, Plus, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { isUnanswered, sessionView, buildFixPipeline, buildPipeline, isRepoRow, listRows, rowSessions, runCards, sessionState, sessionThatLeft, shownSession, terminalSession, type Board, type BoardRepo, type CardFlow, type HostedSession, type RunSummary } from '@openaflow/model'
 import type { StreamState } from '../../board-stream.ts'
 import { hashFor, newSessionHash, SETTINGS_HASH, type View } from '../../selection.ts'
@@ -20,7 +20,7 @@ import { AddRepoDialog } from './repo-actions/AddRepoDialog.tsx'
 import { AutoContinueSwitch } from './repo-actions/AutoContinueSwitch.tsx'
 import { HeaderMenu, MENU_TRIGGER_ID } from './header/HeaderMenu.tsx'
 import { useCanvasHeight } from './flow/canvas-height.ts'
-import { RunFlow, type Split } from './flow/RunFlow.tsx'
+import { RunFlow } from './flow/RunFlow.tsx'
 import { MainColumn } from './MainColumn.tsx'
 import { Notice } from './Notice.tsx'
 import { elsewhere } from './header/elsewhere.ts'
@@ -32,10 +32,9 @@ import { NewSessionPage } from './sessions/NewSessionPage.tsx'
 import { focusOnArrival, opensHere } from './header/open-focus.ts'
 import type { ArchiveTarget } from './repo-actions/archive-flow.ts'
 import { cardTerminal, nextSteps } from './flow/next-step.ts'
-import { cardFor, cardOf, flowTone, slotsOf, workOf } from './flow/card-view.ts'
+import { cardFor, cardOf, cardSessions, flowTone, slotsOf } from './flow/card-view.ts'
 import { PanelTitle } from './flow/FlowSplit.tsx'
-import { AgentList } from './agents/AgentList.tsx'
-import { AgentLog } from './agents/AgentLog.tsx'
+import { AgentList } from './flow/AgentList.tsx'
 import { runHeader } from './flow/plan-view.ts'
 import { switchView } from './repo-actions/resume-flow.ts'
 import { useStepFlow } from './repo-actions/use-step-flow.ts'
@@ -50,7 +49,7 @@ import { repoGroups, sidebarOrder } from './list/sidebar-view.ts'
 import { readWidth, saveWidth } from './list/sidebar-width.ts'
 import { hasFilesTab, tabsFor, type Tab, type TabStorage } from './tab-memory.ts'
 import { useAskedSession, useRunKey } from './use-asked-session.ts'
-import { closesSide, useSidePanel, type SideShown } from './use-side-panel.ts'
+import { useSidePanel, type ListShown } from './use-side-panel.ts'
 import { useOpenTab } from './use-open-tab.ts'
 import { TopBanners } from './header/HostBanner.tsx'
 import { watchBanner, watchOverlay } from './header/host-banner.ts'
@@ -187,11 +186,16 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   }, [runHash])
   // The cards of any run. A repo's own page has none.
   const flow = useMemo(() => (repo && selected ? runCards(repo, selected, now) : NO_FLOW), [repo, selected, now])
+  // Only the desktop app has terminals. With no session asked for, it is the run's own one, whatever showed last.
+  const sessions = useMemo(
+    () => cardSessions(flow, (asked) => (bridge && repo && selected ? terminalSession(repo, selected, now, asked)?.marker : undefined)),
+    [flow, bridge, repo, selected, now],
+  )
   // A page with a flow says its status on the flow. Every other page, the wave board view too, says it in the title row.
   const onFlow = slotsOf(flow).length > 0
   // One terminal for a session on the page: beside the flow, or in its tab.
   const split = beside && terminal && onFlow && shown !== 'terminal' ? rowSession?.marker : undefined
-  // A log or a list takes the same place. What opens last shows there.
+  // A list takes the same place. What opens last shows there.
   const side = useSidePanel(runKey, flow)
   // Each ask for the terminal's focus. One that comes before the page draws that the last was taken changes nothing else.
   const [asks, setAsks] = useState(0)
@@ -308,59 +312,11 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
       />
     )
 
-  /** Whether this page can show the terminal of a session: the desktop app has it, and the session is on this run. */
-  const canShow = (marker: string) => bridge !== undefined && repo !== undefined && selected !== undefined && terminalSession(repo, selected, now, marker)?.marker === marker
-  const sidePart = (shown: SideShown): Pick<Split, 'before' | 'title' | 'closeLabel' | 'panel'> => {
-    if (shown.kind === 'list') {
-      const items = shown.cards.map((card) => {
-        const { text, time } = workOf(card)
-        return { key: card.key, text, ...(time === undefined ? {} : { time }), hasLog: card.log !== undefined }
-      })
-      const row = items.find((i) => i.key === shown.row && i.hasLog)?.key
-      return {
-        title: (
-          <PanelTitle takesFocus={row === undefined} count={items.length}>
-            {shown.cards[0]?.label}
-          </PanelTitle>
-        ),
-        closeLabel: 'Close the list',
-        panel: () => <AgentList items={items} focusKey={row} onPick={(key) => side.openLog(key, shown.slot)} />,
-      }
-    }
-    const { card, log, back } = shown
-    const agent = repo?.agents.find((a) => a.id === log.agent)
-    const { text, time } = workOf(card)
-    const { terminal: marker } = log
-    return {
-      before: back !== undefined && (
-        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => side.openList(back, card.key)}>
-          <ArrowLeft data-icon="inline-start" />
-          Back to the list
-        </Button>
-      ),
-      title: (
-        <PanelTitle takesFocus line={[text, time].filter(Boolean).join(' · ')}>
-          {card.label}
-        </PanelTitle>
-      ),
-      closeLabel: 'Close the log',
-      panel: (_hold, reveal) =>
-        repo && (
-          <AgentLog
-            repoId={repo.id}
-            agent={agent ?? { id: log.agent, ended: true }}
-            // The agent's own kind: the card can be one of its results, such as a plan.
-            label={agent?.type.split(':').at(-1)?.replaceAll('-', ' ') || card.label}
-            onReady={reveal}
-            {...(marker !== undefined && canShow(marker) ? { onTerminal: () => openTerminal(marker, 'beside', card.key) } : {})}
-          />
-        ),
-    }
-  }
-  // A log or a list that closes stays as it was until the panel is closed.
-  const lastSide = useRef<ReturnType<typeof sidePart>>(undefined)
-  if (side.shown) lastSide.current = sidePart(side.shown)
-  else if (split !== undefined) lastSide.current = undefined
+  // A list that closes stays as it was until the panel is closed.
+  const lastList = useRef<ListShown>(undefined)
+  if (side.shown) lastList.current = side.shown
+  else if (split !== undefined) lastList.current = undefined
+  const list = lastList.current
 
   const menu = (
     <HeaderMenu
@@ -524,24 +480,33 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
                   tone={flowTone(runStatus(selected))}
                   split={{
                     open: side.shown !== undefined || split !== undefined,
-                    hasTerminal: bridge !== undefined,
+                    sessions,
                     ask: side.shown?.ask,
-                    ...(lastSide.current ?? {
-                      // A live terminal needs no title. One that ended, or that gave no answer, has text at its top, which Close must not cover.
-                      title: rowSession && (['ended', 'stopped'].includes(sessionView(rowSession, now)) || isUnanswered(rowSession, now)) && <PanelTitle takesFocus={false}>Terminal</PanelTitle>,
-                      closeLabel: 'Close the terminal',
-                      // Never two terminals of one session, also while the panel closes.
-                      panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,
-                    }),
+                    ...(list
+                      ? {
+                          title: (
+                            <PanelTitle takesFocus count={list.cards.length}>
+                              {list.cards[0]?.label}
+                            </PanelTitle>
+                          ),
+                          closeLabel: 'Close the list',
+                          panel: () => <AgentList cards={list.cards} />,
+                        }
+                      : {
+                          // A live terminal needs no title. One that ended, or that gave no answer, has text at its top, which Close must not cover.
+                          title: rowSession && (['ended', 'stopped'].includes(sessionView(rowSession, now)) || isUnanswered(rowSession, now)) && <PanelTitle takesFocus={false}>Terminal</PanelTitle>,
+                          closeLabel: 'Close the terminal',
+                          // Never two terminals of one session, also while the panel closes.
+                          panel: terminal && shown !== 'terminal' ? (hold) => terminalPanel({ beside: true, hold }) : undefined,
+                        }),
                     card: openCard,
-                    closes: (at) => (side.shown ? closesSide(flow, side.shown, at) : at.kind !== 'list' && at.card === openCard),
+                    closes: (at) => (at.kind === 'list' ? at.slot === side.shown?.slot : !side.shown && at.card === openCard),
                     onOpen: (at) => {
                       if (at.kind === 'terminal') return openTerminal(at.session, 'beside', at.card)
                       closeSplit()
                       // A terminal that was still on its way must not take the focus later.
                       focusDone()
-                      if (at.kind === 'log') side.openLog(at.card)
-                      else side.openList(at.slot)
+                      side.openList(at.slot)
                     },
                     onClose: () => {
                       side.close()

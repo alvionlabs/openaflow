@@ -605,7 +605,7 @@ describe('run flow canvas', () => {
     }
     // The split makes the canvas 320 px wide, and Close gives its width back. Each time the step is in the middle, also
     // after the user moved the view, and the canvas follows again.
-    const split = (open: boolean): Split => ({ open, hasTerminal: true, card: undefined, title: 'Live', closeLabel: 'Close', panel: () => null, closes: () => false, onOpen: () => {}, onClose: () => {}, onLeave: () => {} })
+    const split = (open: boolean): Split => ({ open, sessions: new Map(), card: undefined, title: 'Live', closeLabel: 'Close', panel: () => null, closes: () => false, onOpen: () => {}, onClose: () => {}, onLeave: () => {} })
     const show = (now: number, open = false) => {
       dom.rerender(createElement(Flow, { flow: at(now), split: split(open) }))
       canvasWidth = open ? 318 : undefined

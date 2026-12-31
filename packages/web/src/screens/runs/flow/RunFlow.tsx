@@ -5,7 +5,7 @@ import { Status } from '../../../components/Status.tsx'
 import { cn } from '../../../components/ui/cn.ts'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../components/ui/Collapsible.tsx'
 import type { CanvasHeight } from './canvas-height.ts'
-import { cardSummary, slotsOf, type FlowTone, type Press } from './card-view.ts'
+import { cardSummary, slotsOf, type CardSessions, type FlowTone, type Press } from './card-view.ts'
 import { CardDiagram, Sign } from './CardDiagram.tsx'
 import { FlowSplit } from './FlowSplit.tsx'
 
@@ -19,10 +19,10 @@ const toneBorderClass: Record<FlowTone, string> = {
 /** `status`: the run's dot and word, in the box's corner or in the flow summary. `tone`: the color of that summary while the flow is folded, since no card shows then. */
 type Props = { flow: CardFlow; canvas: CanvasHeight; status?: { cls: ComponentProps<typeof Status>['tone']; label: string } | undefined; tone?: FlowTone | undefined; split?: Split | undefined }
 
-/** The side panel, beside the flow. It takes any content. None: no card is a button. */
+/** The side panel, beside the flow. It takes any content. None: no card is a button, and no stack. */
 export type Split = Omit<ComponentProps<typeof FlowSplit>, 'height' | 'resizing' | 'share' | 'flow' | 'onLost'> & {
-  /** The page has terminals, so a card can open one. */
-  hasTerminal: boolean
+  /** The session whose terminal each card opens. A card with none is no button. */
+  sessions: CardSessions
   /** The card or the stack that the panel belongs to, while it is open. None: it opened with no card that needs the user. */
   card: string | undefined
   /** Whether this press closes the panel, in place of opening something. */
@@ -32,11 +32,6 @@ export type Split = Omit<ComponentProps<typeof FlowSplit>, 'height' | 'resizing'
   /** The panel closed, and no card can take the focus. */
   onLeave: () => void
 }
-
-/** What a press can open, with a terminal and without one. */
-const ALL: ReadonlySet<Press['kind']> = new Set<Press['kind']>(['terminal', 'log', 'list'])
-const NO_TERMINAL: ReadonlySet<Press['kind']> = new Set<Press['kind']>(['log', 'list'])
-const NOTHING: ReadonlySet<Press['kind']> = new Set()
 
 /** The narrowest flow that shows whole, in px: `@sm/main`, since the flow is as wide as the main column. */
 const WHOLE_FROM = 384
@@ -154,7 +149,6 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
         height={canvas.height}
         resizing={canvas.moving}
         share={canvas.beside}
-        before={split?.before}
         title={split?.title}
         closeLabel={split?.closeLabel ?? ''}
         panel={split?.panel}
@@ -169,7 +163,7 @@ function FlowFrame({ flow, canvas, status, tone, split }: Props) {
               // A narrow column has the word in its flow summary line.
               corner={wide ? word : undefined}
               slide={slide}
-              opens={split ? (split.hasTerminal ? ALL : NO_TERMINAL) : NOTHING}
+              sessions={split?.sessions}
               opened={split?.open ? split.card : undefined}
               onPress={press}
             />

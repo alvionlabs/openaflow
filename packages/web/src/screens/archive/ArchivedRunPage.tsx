@@ -7,7 +7,8 @@ import { RELOAD } from '../../actions-client.ts'
 import { FieldError } from '../../components/FieldError.tsx'
 import { Button } from '../../components/ui/Button.tsx'
 import type { CanvasHeight } from '../runs/flow/canvas-height.ts'
-import { flowTone, listOf, slotsOf, stackId, workOf } from '../runs/flow/card-view.ts'
+import { AgentList } from '../runs/flow/AgentList.tsx'
+import { flowTone, listOf, slotsOf, stackId, type CardSessions } from '../runs/flow/card-view.ts'
 import { PanelTitle } from '../runs/flow/FlowSplit.tsx'
 import { RunFlow, type Split } from '../runs/flow/RunFlow.tsx'
 import { postRestore, readArchived, type ArchivedRead } from './archive-client.ts'
@@ -170,17 +171,17 @@ function Restore({ id, live, onOpen }: Pick<Props, 'id' | 'live' | 'onOpen'>) {
   )
 }
 
+const NO_SESSIONS: CardSessions = new Map()
+
 /** The saved cards. A stack opens its list, and nothing else opens. */
 function SavedFlow({ flow, finished, canvas, onLost }: { flow: CardFlow; finished: boolean; canvas: CanvasHeight; onLost: () => void }) {
   // `ask` is new on each press, so the list takes the focus again. The slot stays while the panel closes.
   const [list, setList] = useState<{ slot: string; open: boolean; ask: object }>()
-  // No card carries what a press would open.
-  const quiet: CardFlow = { ...flow, slots: flow.slots.map((s) => ({ ...s, cards: s.cards.map(({ log: _log, terminal: _terminal, ...card }) => card) })) }
   const cards = list ? listOf(flow, list.slot) : []
   const close = () => setList((l) => l && { ...l, open: false })
   const split: Split = {
     open: list?.open === true,
-    hasTerminal: false,
+    sessions: NO_SESSIONS,
     ask: list?.ask,
     title: list && (
       <PanelTitle takesFocus count={cards.length}>
@@ -188,21 +189,7 @@ function SavedFlow({ flow, finished, canvas, onLost }: { flow: CardFlow; finishe
       </PanelTitle>
     ),
     closeLabel: 'Close the list',
-    panel: list
-      ? () => (
-          <ol aria-label="Steps in this stack" className="max-h-88 min-h-0 min-w-0 divide-y overflow-auto rounded-md border bg-card px-3 @3xl/main:max-h-none">
-            {cards.map((card) => {
-              const { text, time } = workOf(card)
-              return (
-                <li key={card.key} className="flex min-w-0 items-baseline justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 wrap-anywhere">{text}</span>
-                  {time && <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{time}</span>}
-                </li>
-              )
-            })}
-          </ol>
-        )
-      : undefined,
+    panel: list ? () => <AgentList cards={cards} /> : undefined,
     card: list?.open ? stackId(list.slot) : undefined,
     closes: (at) => at.kind === 'list' && at.slot === list?.slot,
     onOpen: (at) => {
@@ -211,7 +198,7 @@ function SavedFlow({ flow, finished, canvas, onLost }: { flow: CardFlow; finishe
     onClose: close,
     onLeave: onLost,
   }
-  return <RunFlow flow={quiet} canvas={canvas} split={split} tone={finished ? flowTone('finished') : undefined} status={finished ? { cls: 's-ok', label: 'finished' } : undefined} />
+  return <RunFlow flow={flow} canvas={canvas} split={split} tone={finished ? flowTone('finished') : undefined} status={finished ? { cls: 's-ok', label: 'finished' } : undefined} />
 }
 
 /** The terminal's last screen as text, scrolled to its end, where the session stopped. */
