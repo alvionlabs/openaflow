@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync } from 'node:fs'
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -131,7 +131,11 @@ function deps(gh: GhReader = fakeGh()): BoardServiceDeps {
 
 /** The deps with an app session in `repoPath` that named these plans and one-off runs. */
 function withRuns(repoPath: string, slugs: string[], gh?: GhReader): BoardServiceDeps {
-  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'starting', plans: slugs.map((slug) => ({ slug, at: 1 })) }
+  const record: StoredSession = { marker: '11111111-1111-4111-8111-111111111111', repoPath, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'live', plans: slugs.map((slug) => ({ slug, at: 1 })) }
+  // Claude took a prompt an hour ago, and works.
+  const hook = (event: string) => JSON.stringify({ v: 1, at: record.startedAt, payload: { hook_event_name: event, session_id: record.sessionId } }) + '\n'
+  mkdirSync(join(root, 'hooks'), { recursive: true })
+  writeFileSync(join(root, 'hooks', `${record.marker}.jsonl`), hook('SessionStart') + hook('UserPromptSubmit'))
   return { ...deps(gh), hosted: { list: () => [record], hooks: createHookReader(join(root, 'hooks')) } }
 }
 
@@ -1184,7 +1188,7 @@ describe('board service', () => {
     // An old one: its engineer ended, and pod deleted its branch.
     await appendFile(join(subagentsOf(repo), 'agent-old.jsonl'), JSON.stringify({ type: 'assistant', timestamp: ts(3), message: { id: 'm2', stop_reason: 'end_turn', content: [] } }) + '\n')
 
-    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'starting', plans: [{ slug: 'ui-polish', at: 1 }] }
+    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW, state: 'starting', plans: [{ slug: 'ui-polish', at: 1 }] }
     const list = vi.fn(() => [record])
     const byBranch: Record<string, PrStatus> = {}
     const gh = fakeGh({}, 'ok', byBranch)
@@ -1221,7 +1225,7 @@ describe('board service', () => {
     const heads = join(repo, '.git', 'refs', 'heads')
     await mkdir(heads, { recursive: true })
     await writeFile(join(heads, 'ui-polish'), `${'a'.repeat(40)}\n`)
-    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW - 60 * 60_000, state: 'starting', plans: [{ slug: 'ui-polish', at: 1 }] }
+    const record: StoredSession = { marker: '1'.repeat(8) + '-1111-4111-8111-111111111111', repoPath: repo, sessionId: 'session-1', skill: 'plan', startedAt: NOW, state: 'starting', plans: [{ slug: 'ui-polish', at: 1 }] }
     // Only the ask by number has an answer yet.
     const gh = fakeGh()
     gh.get = (_repoPath, number) => (number === 91 ? { number, state: 'merged', checks: 'pass', checkedAt: NOW, mergedAt: NOW - 1000 } : undefined)

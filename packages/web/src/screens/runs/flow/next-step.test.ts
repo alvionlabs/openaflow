@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { buildRepoModel, listRuns, nextStepItems, ONLY_APP_RUNS, WAITING_AFTER_MS, type AgentRun, type BoardRepo, type Claim, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { loadFixture, withAppRuns, withAppSession } from '@openaflow/model/testing'
 import { MORE_DETAIL, MORE_TITLE } from '@openaflow/model'
-import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, WAITING_DETAIL, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
+import { cardButtons, cardTerminal, codeParts, DESKTOP_START, DESKTOP_TERMINAL, nextSteps, START_DETAIL, START_TITLE, SILENT_DETAIL, SILENT_TITLE, WAITING_TITLE, type NextItem, type NextSteps } from './next-step.ts'
 import { emptyMessage, NO_STATE } from '../runs-view.ts'
 import { buttonsIn, elementsIn, primaryIn } from '../../../../test/markup.ts'
 import { newSessionHash } from '../../../selection.ts'
@@ -577,7 +577,7 @@ describe('hosted sessions', () => {
     }
     // Starting or live (hooked, so not waiting): no start card, the running card.
     for (const state of ['starting', 'live'] as const) {
-      const card = rowSteps(bare({ hosted: [session({ state })] })).card
+      const card = rowSteps(bare({ hosted: [session({ state, startedAt: NOW })] })).card
       expect(card.action.kind, state).toBe('open-terminal')
       expect(card.tier).toBe('nothing')
     }
@@ -660,7 +660,7 @@ describe('hosted sessions', () => {
   })
 
   it('waiting card', () => {
-    // Live with no SessionStart line 10 s after its start: Claude waits for you in the terminal.
+    // Live with no SessionStart line 10 s after its start: Claude may wait for you in the terminal.
     const waiting = bare({ hosted: [session({ hooked: false, startedAt: NOW - WAITING_AFTER_MS })] })
     const s = rowSteps(waiting)
     expect(s.card).toEqual<NextItem>({
@@ -668,12 +668,13 @@ describe('hosted sessions', () => {
       tier: 'pending',
       status: 'needs-you',
       goesOn: true,
-      title: WAITING_TITLE,
-      detail: WAITING_DETAIL,
+      title: SILENT_TITLE,
+      detail: SILENT_DETAIL,
       action: { kind: 'open-terminal', marker: 'mark-1' },
     })
-    expect(WAITING_TITLE).toBe('Claude waits for you in the terminal')
-    expect(WAITING_DETAIL).toBe('It may ask you to trust this folder or to sign in. The app never answers for you.')
+    // The app can't tell a question from a slow start, so the card claims neither.
+    expect(SILENT_TITLE).toBe('Claude may wait for you in the terminal')
+    expect(SILENT_DETAIL).toMatch(/hasn't started yet\. It may ask/)
     // One second earlier it is still live: the running card.
     expect(rowSteps(waiting, NOW - 1000).card.key).toBe('running:mark-1')
     // On the plan run the session joins (its agent holds the session), the same card.
@@ -683,15 +684,15 @@ describe('hosted sessions', () => {
     const blocked = chess([onlyQueue(T1_BLOCKED)], { agents: [engineer({ session: 'sess-x' })], hosted: [session({ hooked: false })] })
     expect(order(steps(blocked))).toEqual([`blocked ${entryKey(T1_BLOCKED)}`, 'pending waiting:mark-1'])
     // Open terminal in the desktop app; the desktop note in the browser.
-    expect(cardTerminal(s.card, true)).toEqual({ detail: WAITING_DETAIL, openTerminal: true })
-    expect(cardTerminal(s.card, false)).toEqual({ detail: WAITING_DETAIL, openTerminal: false, note: DESKTOP_TERMINAL })
+    expect(cardTerminal(s.card, true)).toEqual({ detail: SILENT_DETAIL, openTerminal: true })
+    expect(cardTerminal(s.card, false)).toEqual({ detail: SILENT_DETAIL, openTerminal: false, note: DESKTOP_TERMINAL })
     expect(DESKTOP_TERMINAL).toBe('Open the desktop app to use the terminal.')
   })
 
   it('running card', () => {
     // A starting or live session on the repo row: it runs in the terminal, with the run's status (the sidebar's Running).
     for (const state of ['starting', 'live'] as const) {
-      const s = rowSteps(bare({ hosted: [session({ state, hooked: state === 'live', prompted: false })] }))
+      const s = rowSteps(bare({ hosted: [session({ state, startedAt: NOW, hooked: state === 'live', prompted: false })] }))
       expect(s.card, state).toEqual({
         key: 'running:mark-1',
         tier: 'nothing',

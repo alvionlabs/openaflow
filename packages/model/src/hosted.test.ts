@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentRun, BoardRepo, HostedSession, SavedRun } from './board.ts'
-import { isHostedSession, joinedRun, rowSessions, runSessions, sessionDot, sessionLabel, sessionView, sessionWord, shownSession, terminalSession, WAITING_AFTER_MS } from './hosted.ts'
+import { isHostedSession, joinedRun, rowSessions, runSessions, sessionDot, sessionLabel, sessionView, sessionWord, shownSession, terminalSession } from './hosted.ts'
+import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
+import { nextStepItems } from './next-steps.ts'
+import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { runTurn } from './run-turn.ts'
 import { listRuns } from './runs.ts'
@@ -244,16 +247,69 @@ describe('view', () => {
     expect(sessionView(s, NOW + 60 * MIN)).toBe('waiting')
     // Hooked reads live, however long ago it started.
     expect(sessionView({ ...s, hooked: true }, NOW + 60 * MIN)).toBe('live')
-    // Only a live session can wait: starting, ended and stopped keep their own view.
-    expect(sessionView({ ...s, state: 'starting' }, NOW + 60 * MIN)).toBe('starting')
+    // Starting, only until the server's wait for the terminal's answer ends. Ended and stopped keep their own view.
+    const starting = { ...s, state: 'starting' as const }
+    expect([START_ANSWER_MS - 1, START_ANSWER_MS, 60 * MIN].map((ms) => sessionView(starting, NOW + ms))).toEqual(['starting', 'waiting', 'waiting'])
+    expect(sessionWord(starting, NOW + 60 * MIN)).toBe("The terminal didn't answer")
+    // A late answer makes it live, and it follows its own rule from there.
+    expect(sessionWord({ ...starting, state: 'live' }, NOW + 60 * MIN)).toBe('Waiting for you')
     expect(sessionView({ ...s, state: 'ended' }, NOW + 60 * MIN)).toBe('ended')
     expect(sessionView({ ...s, state: 'stopped', stopReason: 'app closed' }, NOW + 60 * MIN)).toBe('stopped')
+  })
+
+  /** The run of `s` with no plan yet, in each view: its row, its Start card, and its Next step card. */
+  const planless = (s: HostedSession, now: number, kind: SavedRun['kind'] = 'work') => {
+    const repo = repoOf([], [s], { saved: [{ id: 'a', kind, startedAt: NOW, sessions: [s.marker] }] }, { 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' })
+    const run = listRuns({ generatedAt: now, gh: 'ok', repos: [repo] }, now).find((r) => r.id === 'a')!
+    const start = runCards(repo, run, now).slots[0]!.cards[0]!
+    return { state: run.state, start: [start.state, start.detail], card: nextStepItems(run, repo, now)!.card }
+  }
+
+  it('a start that the terminal never answered says so, and claims nothing about Claude', () => {
+    const s = hosted({ state: 'starting', hooked: false, prompted: false, startedAt: NOW })
+    expect(planless(s, NOW + START_ANSWER_MS - 1)).toMatchObject({ state: 'running', start: ['live', 'Claude starts'] })
+    expect(planless(s, NOW + START_ANSWER_MS)).toMatchObject({ state: 'needs-you', start: ['you', "the terminal didn't answer"], card: { title: "The terminal didn't answer", status: 'needs-you', action: { kind: 'open-terminal' } } })
+  })
+
+  it('a start that carried a prompt runs on until its line comes, and needs you when none comes', () => {
+    const at = NOW + 4 * MIN
+    const turn = (atStart: 'startup' | 'resume' | 'clear') => ({ state: 'ended' as const, why: 'done' as const, at, atStart })
+    // The first signal can come long after the start: Claude had a question.
+    const s = hosted({ startText: 'prompt', prompted: false, startedAt: NOW, turn: turn('startup') })
+    for (const kind of ['work', 'talk'] as const) {
+      expect(planless(s, at + WAITING_AFTER_MS - 1, kind)).toMatchObject({ state: 'running', start: ['live', 'Claude starts'] })
+      expect(planless(s, at + WAITING_AFTER_MS, kind)).toMatchObject({ state: 'needs-you', start: ['you', "hasn't taken your message yet"], card: { status: 'needs-you', title: "Claude hasn't taken your message yet", action: { kind: 'open-terminal' } } })
+      // Claude has the message, and hooks of the user's own can hold it back: no words tell the user to type it.
+      expect(JSON.stringify(planless(s, at + WAITING_AFTER_MS, kind))).not.toMatch(/type|first message/i)
+      // The line comes after all: the orange goes away.
+      expect(planless({ ...s, prompted: true, turn: { state: 'working', at: at + 14_000 } }, at + 14_000, kind).state).toBe('running')
+    }
+    expect([WAITING_AFTER_MS - 1, WAITING_AFTER_MS].map((ms) => sessionWord(s, at + ms))).toEqual(['Live', "Claude hasn't taken your message yet"])
+    // Nothing is on its way: no prompt in the start, one for you to type, a Resume, or a `/clear`. It waits at once.
+    const { startText: _, ...bare } = s
+    for (const waits of [bare, { ...bare, typeYourself: true as const }, { ...bare, turn: turn('resume') }, { ...s, turn: turn('clear') }]) {
+      expect(planless(waits, at).state, JSON.stringify(waits)).toBe('needs-you')
+      expect(planless(waits, at, 'talk').state, JSON.stringify(waits)).toBe('idle')
+    }
+    // A slash text can be a command that Claude never reports, or one that a hook holds back. The talk rests at once, and no
+    // words ask for a message.
+    const slash = { ...s, startText: 'slash' as const }
+    const rests = planless(slash, at, 'talk')
+    expect(rests).toMatchObject({ state: 'idle', start: ['idle', 'has your text'], card: { title: 'Claude has your text', detail: 'Open the terminal to see what it does.', action: { kind: 'open-terminal' } } })
+    expect(planless(slash, at + 60 * MIN, 'talk')).toEqual(rests)
+    expect(planless({ ...slash, state: 'ended' }, at, 'talk').start).toEqual(['unknown', 'the session ended'])
+    // The user really does type in these: no text in the start (or a record from before the field), one to type, and a `/clear`.
+    for (const asks of [bare, { ...bare, typeYourself: true as const }, { ...slash, turn: turn('clear') }])
+      expect(planless(asks, at, 'talk'), JSON.stringify(asks)).toMatchObject({ start: ['idle', 'ready for your message'], card: { title: 'Claude waits for your first message' } })
+    // A run with a plan reads the same turn.
+    const named = (over: Partial<HostedSession>, now: number) => runTurn(repoOf([], [{ ...s, plans: [{ slug: 'alpha', at }], ...over }]), 'alpha', now)?.state
+    expect([named({}, at), named({}, at + WAITING_AFTER_MS), named({ turn: turn('resume') }, at)]).toEqual(['working', undefined, 'stopped'])
   })
 
   it('words', () => {
     const later = NOW + 60 * MIN
     const cases: [Partial<HostedSession>, string, string][] = [
-      [{ state: 'starting', hooked: false }, 'Starting', 'run'],
+      [{ state: 'starting', hooked: false, startedAt: later }, 'Starting', 'run'],
       [{ state: 'live' }, 'Live', 'run'],
       [{ state: 'live', hooked: false }, 'Waiting for you', 'you'],
       [{ state: 'ended', exitCode: 0 }, 'Ended · Claude exited', 'idle'],

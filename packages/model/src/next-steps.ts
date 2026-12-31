@@ -22,7 +22,7 @@ import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { endedTurn, isAppRun, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
+import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
@@ -34,7 +34,7 @@ import type { PlanModel, QueueItem } from './run-model.ts'
 import { begunIn, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
-import { askWords } from './session-turn.ts'
+import { askWords, hasStartText, promptDueAt } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { FINISHES } from './steps.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -226,7 +226,13 @@ export const START_DETAIL = ONLY_APP_RUNS
 export const MORE_TITLE = 'Start more work in this repo'
 export const MORE_DETAIL = 'Its runs are in the sidebar.'
 export const WAITING_TITLE = 'Claude waits for you in the terminal'
-export const WAITING_DETAIL = 'It may ask you to trust this folder or to sign in. The app never answers for you.'
+/** The waiting card of a session with no signal yet: it may ask something, or only start slowly, so the card claims neither. */
+export const SILENT_TITLE = 'Claude may wait for you in the terminal'
+export const SILENT_DETAIL = "It hasn't started yet. It may ask you to trust this folder or to sign in. The app never answers for you."
+/** The app's next start settles the session (`reconcileSessions`). */
+export const NO_ANSWER_DETAIL = "Claude may still start. If it doesn't, quit OpenAFlow and start it again."
+/** The app can't see what holds Claude up, such as a hook of the user's own. */
+export const LATE_PROMPT_DETAIL = 'It may still be starting. Open the terminal to see what it does.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
 /** The waiting card while Claude asks for something, and no hook line said what. */
 export const ASKS_DETAIL = 'It has a question, a permission request, or a plan for you. The app never answers for you.'
@@ -241,6 +247,9 @@ export const READ_TERMINAL = 'Open the terminal and read its last message.'
 export const TALK_TITLE = 'Claude answered in the terminal'
 export const FIRST_TITLE = 'Claude waits for your first message'
 export const FIRST_DETAIL = 'Open the terminal and type it.'
+/** The card of a start with a slash text (`startText`): Claude answers some commands with no signal, so the card claims only this. */
+export const HAS_TEXT_TITLE = 'Claude has your text'
+export const HAS_TEXT_DETAIL = 'Open the terminal to see what it does.'
 /** What to type in a terminal that is still open. */
 export const typeInTerminal = (word: string): string => `Open the terminal and type \`${word}\`.`
 /** The same, when the app can send the word itself. It names no button: the browser build has none. */
@@ -421,9 +430,14 @@ const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
 const runStatus = (run: RunSummary): NextStatus =>
   run.state === 'blocked' || run.state === 'needs-you' || run.state === 'running' ? run.state : run.merged === undefined ? 'idle' : 'merged'
 
+/** Of a session that reads `waiting`. Silent: no signal came yet, so nothing says that Claude asks. */
+const waitingTitle = (s: HostedSession) => (s.state === 'starting' ? NO_ANSWER : promptDueAt(s) !== undefined ? LATE_PROMPT : s.turn?.state === 'asks' ? WAITING_TITLE : SILENT_TITLE)
+
 /** What the waiting card says: the words of the orange step, when the Board knows what Claude asks for. */
 function waitingDetail(s: HostedSession): string {
-  if (s.turn?.state !== 'asks') return WAITING_DETAIL
+  if (s.state === 'starting') return NO_ANSWER_DETAIL
+  if (promptDueAt(s) !== undefined) return LATE_PROMPT_DETAIL
+  if (s.turn?.state !== 'asks') return SILENT_DETAIL
   const words = askWords(s)
   return words ? `It ${words}. The app never answers for you.` : ASKS_DETAIL
 }
@@ -437,7 +451,7 @@ const waitingItem = (s: HostedSession, run: RunSummary): NextStepItem => ({
   tier: 'pending',
   status: run.state === 'blocked' ? 'blocked' : 'needs-you',
   goesOn: true,
-  title: WAITING_TITLE,
+  title: waitingTitle(s),
   detail: waitingDetail(s),
   action: { kind: 'open-terminal', marker: s.marker },
 })
@@ -562,9 +576,10 @@ function planlessCard(run: RunSummary, repo: BoardRepo, now: number): NextStepIt
 /** The turn of an open session ended, or no prompt came yet: why, and that Claude's last message says what is next. */
 function turnItem(s: HostedSession, turn: Extract<SessionTurn, { state: 'ended' }>, run: RunSummary): NextStepItem {
   const isEmpty = turn.atStart === 'startup' || turn.atStart === 'clear'
-  const calm = isEmpty ? FIRST_TITLE : run.state === 'idle' ? TALK_TITLE : WAITING_TITLE
+  const hasText = hasStartText(s)
+  const calm = hasText ? HAS_TEXT_TITLE : isEmpty ? FIRST_TITLE : run.state === 'idle' ? TALK_TITLE : WAITING_TITLE
   // A start line still for you to type: the card's Type line says what to do.
-  const detail = !isEmpty ? { detail: READ_TERMINAL } : s.typeYourself && !s.prompted ? {} : { detail: FIRST_DETAIL }
+  const detail = hasText ? { detail: HAS_TEXT_DETAIL } : !isEmpty ? { detail: READ_TERMINAL } : s.typeYourself && !s.prompted ? {} : { detail: FIRST_DETAIL }
   return {
     key: `turn:${s.marker}:${turn.at}`,
     ...(run.state === 'needs-you' ? { tier: 'pending' as const, goesOn: true as const } : { tier: 'nothing' as const }),
@@ -613,7 +628,7 @@ function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepI
     tier: 'nothing',
     status: 'finished',
     title: FINISHED_TITLE,
-    detail: asks ? `${WAITING_TITLE}. ${waitingDetail(asks)}` : FINISHED_DETAIL,
+    detail: asks ? `${waitingTitle(asks)}. ${waitingDetail(asks)}` : FINISHED_DETAIL,
     ...(run.left && run.left.length > 0 ? { left: run.left } : {}),
     action: { kind: 'finished', repoId: repo.id, ...(run.pr ? { pr: run.pr } : {}), ...(asks ? { terminal: asks.marker } : {}) },
   }

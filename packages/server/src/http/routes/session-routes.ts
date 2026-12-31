@@ -20,7 +20,7 @@ import {
 import { Hono, type Context } from 'hono'
 import { normalizeRepoPath, sameRepoPath } from '../../repos/repo-paths.ts'
 import { applyPlan, createRunWrapper, type RunWrapper, type ScopeProbe, type WrappedStart } from '../../sessions/run-wrapper.ts'
-import { resumeCommand, sessionCommand, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
+import { resumeCommand, sessionCommand, startTextOf, type SessionCommand, type SessionCommandInput } from '../../sessions/session-command.ts'
 import { hostedSession, PAST_SESSIONS_MAX, PLANS_MAX, resumeFacts, resumeOf, type HookReader, type SessionStore, type StoredSession } from '../../sessions/session-store.ts'
 import type { RunKeeper } from '../../runs/run-keeper.ts'
 import type { SettingsStore } from '../../settings/settings-store.ts'
@@ -226,6 +226,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
     const { skill, text } = startedWork(b.skill as SkillId, b.text)
     const { typeYourself, ...run } = cmd
     const w = applyPlan(start.plan, run, marker)
+    const startText = startTextOf(b.skill as SkillId, b.text)
     const record: StoredSession = {
       marker,
       repoPath: repo.path,
@@ -233,7 +234,7 @@ export function createSessionRoutes(deps: SessionRouteDeps): Hono {
       skill,
       startedAt: deps.now(),
       state: 'starting',
-      ...(cmd.typeYourself ? { typeYourself: true as const } : {}),
+      ...(cmd.typeYourself ? { typeYourself: true as const } : startText === undefined ? {} : { startText }),
       ...used(start.scrollback, w),
     }
     // Asked for before the record is there, so no Board shows the session without its run.

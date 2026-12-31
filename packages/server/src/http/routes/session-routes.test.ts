@@ -12,7 +12,7 @@ import type { GhReader } from '../../github/gh.ts'
 import type { ParentChannel } from '../../lifecycle/parent-link.ts'
 import type { ScopeProbe } from '../../sessions/run-wrapper.ts'
 import { resumeCommand, sessionCommand } from '../../sessions/session-command.ts'
-import { editDenyRule } from '../../repos/workflow-flags.ts'
+import { editDenyRule, readAllowRule } from '../../repos/workflow-flags.ts'
 import { createSessionRoutes } from './session-routes.ts'
 import { createRunKeeper } from '../../runs/run-keeper.ts'
 import { openRunStore, type RunStore } from '../../runs/run-store.ts'
@@ -319,12 +319,12 @@ describe('new-session', () => {
     // Saved before the start went out; logged, then the Board rebuilt, before the answer.
     expect(s.events).toEqual(['send start', 'log', 'rebuild'])
     expect(s.board().repos.find((r) => r.id === A)!.hosted).toEqual([
-      { marker: M, sessionId: S, liveSession: S, sessions: [S], skill: 'plan', startedAt: NOW, state: 'live', hooked: false, prompted: false, scrollback: 5000 },
+      { marker: M, sessionId: S, liveSession: S, sessions: [S], skill: 'plan', startedAt: NOW, state: 'live', hooked: false, prompted: false, startText: 'prompt', scrollback: 5000 },
     ])
     expect(s.logged).toEqual([{ action: 'new-session', repoId: A, repo: 'a', target: '/pod:plan · 00000001', result: 'started' }])
     await s.settle()
     const file = await readFile(join(cfg, 'sessions.json'), 'utf8')
-    expect(JSON.parse(file)).toEqual({ v: 1, sessions: [{ marker: M, repoPath: repoA, sessionId: S, skill: 'plan', startedAt: NOW, state: 'live', pid: 4321, scrollback: 5000 }] })
+    expect(JSON.parse(file)).toEqual({ v: 1, sessions: [{ marker: M, repoPath: repoA, sessionId: S, skill: 'plan', startedAt: NOW, state: 'live', startText: 'prompt', pid: 4321, scrollback: 5000 }] })
     // No text anywhere but the start itself.
     expect(file).not.toContain(SECRET)
     expect(JSON.stringify(s.logged)).not.toContain(SECRET)
@@ -334,7 +334,17 @@ describe('new-session', () => {
     expect(plain.status).toBe(200)
     expect((s.sent[1]!.spec as { cols: number; rows: number; args: string[] })).toMatchObject({ cols: 120, rows: 30 })
     expect(s.logged[1]!.target).toBe('plain · 00000003')
+    // An empty start has no prompt on its way.
+    expect(s.store.list()[1]).not.toHaveProperty('startText')
     await s.settle()
+    // Claude always sends a prompt line for a pod command, a text, or a path (a real 2.1.358). For another slash text, only it knows.
+    const talks: [string, 'prompt' | 'slash'][] = [['why is it slow', 'prompt'], ['/help', 'slash'], ['  /cost', 'slash'], ['\n/mine now', 'slash'], ['/tmp is full', 'slash'], ['/pod:task x', 'prompt'], [' /pod:autopilot alpha', 'prompt'], ['/home/x is broken', 'prompt'], ['!ls', 'prompt']]
+    for (const [text, expected] of talks) {
+      await s.store.exited(s.store.list().at(-1)!.marker, 0)
+      expect((await s.post('new-session', { repoId: s.idOf(repoB), skill: 'plain', text })).status, text).toBe(200)
+      expect(s.store.list().at(-1)!.startText, text).toBe(expected)
+      await s.settle()
+    }
   })
 
   test('new-session runs in the scope when the probe is on', async () => {
@@ -863,7 +873,7 @@ describe('the workflow plugin', () => {
     expect(res).toEqual({ status: 200, body: { outcome: 'started', marker: M, logged: true } })
     const cmd = sessionCommand({ claude: s.claude!, repo: repoA, skill: 'plan', text: 'x', sessionId: S, runMarker: M, pluginDir: s.pluginDir, workflowDir: s.workflowDir, configDir: cfg, env: s.env, platform })
     if (typeof cmd === 'string') throw new Error(cmd)
-    expect(cmd.args).toEqual(['--session-id', S, '--plugin-dir', s.pluginDir, '--add-dir', s.workflowDir, '--disallowedTools', editDenyRule(s.workflowDir, platform), '--plugin-dir', s.workflowDir, '/pod:plan x'])
+    expect(cmd.args).toEqual(['--session-id', S, '--plugin-dir', s.pluginDir, '--allowedTools', readAllowRule(s.workflowDir, platform), '--disallowedTools', editDenyRule(s.workflowDir, platform), '--plugin-dir', s.workflowDir, '/pod:plan x'])
     expect(argsOf(s.sent)).toEqual(cmd.args)
     await s.settle()
 
@@ -882,7 +892,7 @@ describe('the workflow plugin', () => {
       await setUp(repoB, workflows)
       const t = await setup()
       expect((await t.post('new-session', { repoId: t.idOf(repoB), skill: 'plain', text: '' })).status, what).toBe(200)
-      expect(argsOf(t.sent), what).toEqual(['--session-id', S, '--plugin-dir', t.pluginDir, '--add-dir', t.workflowDir, '--disallowedTools', editDenyRule(t.workflowDir, platform), '--plugin-dir', t.workflowDir])
+      expect(argsOf(t.sent), what).toEqual(['--session-id', S, '--plugin-dir', t.pluginDir, '--allowedTools', readAllowRule(t.workflowDir, platform), '--disallowedTools', editDenyRule(t.workflowDir, platform), '--plugin-dir', t.workflowDir])
       await t.settle()
     }
   })
@@ -894,7 +904,7 @@ describe('the workflow plugin', () => {
     expect((await s.post('resume-session', { repoId: s.idOf(repoA), marker: OLD })).body).toEqual({ outcome: 'started', marker: M, logged: true })
     const cmd = resumeCommand({ claude: s.claude!, repo: repoA, sessionId: LIVE, runMarker: M, pluginDir: s.pluginDir, workflowDir: s.workflowDir, configDir: cfg, env: s.env, platform })
     if (typeof cmd === 'string') throw new Error(cmd)
-    expect(argsOf(s.sent)).toEqual(['--resume', LIVE, '--plugin-dir', s.pluginDir, '--add-dir', s.workflowDir, '--disallowedTools', editDenyRule(s.workflowDir, platform), '--plugin-dir', s.workflowDir])
+    expect(argsOf(s.sent)).toEqual(['--resume', LIVE, '--plugin-dir', s.pluginDir, '--allowedTools', readAllowRule(s.workflowDir, platform), '--disallowedTools', editDenyRule(s.workflowDir, platform), '--plugin-dir', s.workflowDir])
     expect(argsOf(s.sent)).toEqual(cmd.args)
     await s.settle()
   })

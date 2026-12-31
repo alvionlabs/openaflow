@@ -18,7 +18,7 @@
 // none, with an empty hash. `resolveSelection` also returns the hash that names what it picked, so the
 // page can put it in the URL and a vanished run's hash doesn't come back to life.
 
-import { hashFor, isRepoRow, LIVE_TICK_MS, parseHash, type ArchivedRun, type RouteKey, type RunSummary, type View } from '@openaflow/model'
+import { hashFor, isRepoRow, LIVE_TICK_MS, nextSilentAt, parseHash, type ArchivedRun, type Board, type RouteKey, type RunSummary, type View } from '@openaflow/model'
 import { archiveHash, findArchived, parseArchive } from './screens/archive/archive-view.ts'
 
 // The tick and the hash form live in the model, so the desktop shell keeps the page's pace and opens its runs.
@@ -146,6 +146,18 @@ export function followRepoId(hash: string, known: ReadonlyMap<string, string>, r
   if (repoId === undefined || repos.some((r) => r.id === repoId)) return hash
   const moved = repos.find((r) => r.path === known.get(repoId))
   return moved ? hash.replace(/^#(new)?\/[^/]+/, (_, page = '') => `#${page}/${enc(moved.id)}`) : hash
+}
+
+/**
+ * Calls `onNow` with the time at the moment that the next session with no signal reads as waiting (`nextSilentAt`), so the
+ * page doesn't say "running" until the clock's next tick. Call it again with each new time. Answers a stop.
+ */
+export function wakeAtSilence(board: Board | undefined, now: number, onNow: (now: number) => void): () => void {
+  const at = board && nextSilentAt(board, now)
+  if (at === undefined) return () => {}
+  // At most one tick of the clock: a start time far in the future, after a change of the system's time, waits for that.
+  const id = setTimeout(() => onNow(Date.now()), Math.min(Math.max(0, at - Date.now()), LIVE_TICK_MS))
+  return () => clearTimeout(id)
 }
 
 /** Calls `onNow` with the time every `every` ms until the returned stop is called. */

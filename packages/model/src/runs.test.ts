@@ -403,7 +403,7 @@ describe('hosted sessions on the runs list', () => {
   it('a repo row for an unjoined session', () => {
     // Beside a plan run, its session joining no run: one repo row, with §4's where and state for each view.
     const cases: [Partial<HostedSession>, string, string][] = [
-      [{ state: 'starting', hooked: false }, 'running', 'session · no plan yet'],
+      [{ state: 'starting', hooked: false, startedAt: NOW }, 'running', 'session · no plan yet'],
       [{ state: 'live' }, 'running', 'session · no plan yet'],
       [{ state: 'live', hooked: false, startedAt: NOW - MIN }, 'needs-you', 'session · waiting for you'],
       [{ state: 'ended', exitCode: 0 }, 'idle', 'session ended'],
@@ -474,13 +474,13 @@ describe('hosted sessions on the runs list', () => {
     expect(stateOf(repo('r', planFiles({ queue: [ask] }), { agents: [own()], hosted: [waiting()] }))).toEqual(['needs-you'])
 
     // Only a shown session that waits counts: live and starting change nothing. A closed one is a stop (`runTurn`).
-    for (const over of [{ hooked: true }, { state: 'starting' as const }]) {
+    for (const over of [{ hooked: true }, { state: 'starting' as const, startedAt: NOW }]) {
       expect(stateOf(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-own', ...over })] }))).toEqual(['idle'])
     }
     // Not yet 10 s: no raise.
     expect(stateOf(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-own', startedAt: NOW - 9_999 })] }))).toEqual(['idle'])
     // An older waiting session behind a newer starting one on the same run: the newer one shows, no raise.
-    const behind = [unhooked({ sessionId: 'sess-own', startedAt: NOW - 9 * MIN }), hosted({ sessions: ['sess-2'], state: 'starting', hooked: false, startedAt: NOW - MIN })]
+    const behind = [unhooked({ sessionId: 'sess-own', startedAt: NOW - 9 * MIN }), hosted({ sessions: ['sess-2'], state: 'starting', hooked: false, startedAt: NOW - 1 })]
     expect(stateOf(repo('r', planFiles(), { agents: [own(), own({ session: 'sess-2' })], hosted: behind }))).toEqual(['idle'])
     // Another run's waiting session doesn't raise this one; the repo row gets it.
     expect(stateOf(withAppSession(repo('r', planFiles(), { agents: [own()], hosted: [unhooked({ sessionId: 'sess-else' })] }), 'alpha'))).toEqual(['idle', 'needs-you'])
@@ -555,7 +555,7 @@ describe('hosted sessions on the runs list', () => {
     const at = NOW - MIN
     const end = (why: 'done' | 'error' | 'interrupted', atStart?: 'startup' | 'resume' | 'clear'): Partial<HostedSession> => ({ turn: { state: 'ended', why, at, ...(atStart ? { atStart } : {}) } })
     const table: [Partial<HostedSession>, work: string, talk: string][] = [
-      [{ state: 'starting', hooked: false }, 'running', 'running'],
+      [{ state: 'starting', hooked: false, startedAt: NOW }, 'running', 'running'],
       [{ turn: { state: 'working', at } }, 'running', 'running'],
       [{}, 'running', 'running'],
       [{ hooked: false, startedAt: NOW - 9_999 }, 'running', 'running'],

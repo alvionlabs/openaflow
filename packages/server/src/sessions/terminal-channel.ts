@@ -7,6 +7,7 @@
 // session-life's §3; main's side is packages/desktop/src/terminal/terminal-relay.ts. The rules are in
 // .openaflow/workflows/claude-pod/state/feature-details/hosted-sessions.md.
 
+import { START_ANSWER_MS } from '@openaflow/model'
 import type { ParentChannel } from '../lifecycle/parent-link.ts'
 
 export const TERMINAL_MESSAGE = 'openaflow:terminal'
@@ -86,8 +87,6 @@ export type TerminalChannel = {
   close(): void
 }
 
-/** How long a `start` or `list` waits for main's answer. */
-export const ANSWER_MS = 30_000
 /** How long an input request waits. Short: what the sender checked before it goes old. */
 export const INPUT_ANSWER_MS = 5_000
 export const UNAVAILABLE = 'terminals unavailable'
@@ -157,7 +156,7 @@ function readMessage(m: Record<string, unknown>): { event?: TerminalEvent; answe
 }
 
 export function createTerminalChannel(o: { link: ParentChannel; log(line: string): void; answerMs?: number }): TerminalChannel {
-  const answerMs = o.answerMs ?? ANSWER_MS
+  const answerMs = o.answerMs ?? START_ANSWER_MS
   const pending = new Map<number, Pending>()
   const listeners = new Set<(e: TerminalEvent) => void>()
   let nextReq = 1

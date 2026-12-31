@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { editDenyRule } from '../repos/workflow-flags.ts'
+import { editDenyRule, readAllowRule } from '../repos/workflow-flags.ts'
 import { childEnv, claudeBin, cmdPath, shimTarget } from './claude-runner.ts'
 import { resumeCommand, sessionCommand, type ResumeCommandInput, type SessionCommand } from './session-command.ts'
 
@@ -72,7 +72,7 @@ describe('the env a session starts from', () => {
     const dropped = ['CLAUDECODE', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_PID', 'CLAUDE_CODE_ENTRYPOINT', 'ANTHROPIC_API_KEY', 'anthropic_auth_token', 'ANTHROPIC_BASE_URL', 'OPENAFLOW_CLAUDE_BIN']
     const base = input(installFake(), { ...process.env, ...kept, ...Object.fromEntries(dropped.map((n) => [n, 'fake'])) })
     const workflowDir = join(tmp, 'work flows', 'claude-pod')
-    const flags = ['--plugin-dir', base.pluginDir, '--add-dir', workflowDir, '--disallowedTools', editDenyRule(workflowDir, process.platform), '--plugin-dir', workflowDir]
+    const flags = ['--plugin-dir', base.pluginDir, '--allowedTools', readAllowRule(workflowDir, process.platform), '--disallowedTools', editDenyRule(workflowDir, process.platform), '--plugin-dir', workflowDir]
     const started = run(sessionCommand({ ...base, workflowDir, skill: 'plan', text: 'add tags' }))
     const resumed = run(resumeCommand({ ...base, workflowDir }))
     expect(started.argv).toEqual(['--session-id', SESSION, ...flags, '/pod:plan add tags'])

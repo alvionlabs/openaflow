@@ -493,6 +493,7 @@ _Partly replaced on 2026-11-22: CI no longer runs on a push to `pod-staging`. Se
 ## 2026-11-19 — Waiting card words for a new session (agent default — override anytime)
 
 - **Value in use:** the waiting card reads "Claude waits for you in the terminal" and "It may ask you to trust this folder or to sign in." The rule (live, no `SessionStart` hook line after 10 s) can't tell the trust prompt from a login screen. `/pod:ship` gets no warning in the Start with list. Resume came later, in session-life.
+- **Changed on 2026-12-30:** the title says "may wait", because a slow start gives the same signal. See [a session starts at once](#2026-12-30--a-session-starts-at-once-and-a-silent-one-is-orange-human-with-agent-defaults).
 - **Options:** keep these words; use the draft's "Claude asks to trust this folder"; add a warning for `/pod:ship`.
 - **From:** queue entry 2026-11-15 (Look), sprint terminal-tab.
 
@@ -1335,6 +1336,25 @@ Decision:
 - **The folded flow of a narrow page doesn't have it (agent default):** the Next step card right below says it.
 Option not chosen: the turning ring and the word "running" for a command alone. The server of a test page would keep the run on "running" for as long as it is open, which is the bug that PR #343 fixed.
 Consequences: a card with the line is two lines of text higher. An archived run never has it: the end of a session ends its commands.
+
+## 2026-12-30 — A session starts at once, and a silent one is orange (human, with agent defaults)
+Context: issue [#342](https://github.com/alvionlabs/openaflow/issues/342). Each session of a set-up repo asked to trust the app's own workflow folder, and the answer held for that session only. The cause was `--add-dir`.
+Decision:
+- **A permission to only read replaces `--add-dir` (human):** `--allowedTools "Read(//<workflow>/**)"`. The rule that denies edits stays. New session, Resume, and the preview in Settings use the same flags.
+- **It adds one permission and takes none away.** The [docs](https://code.claude.com/docs/en/permissions) say that Claude Code "combines the permission rules from every settings level and from command line arguments", and that deny and ask rules come before allow rules. A test with claude 2.1.358 agreed.
+- **Through cmd.exe the read rule goes in the settings file (agent default),** beside the edit rule. A command line of cmd.exe can't carry it.
+- **The app resolves links in the folder's path (agent default).** An allow rule doesn't hold through a link, and `--add-dir` did.
+- **The limit stays at 10 s (agent default).** Real starts of claude 2.1.358, from the start to its first signal: 0.1 s warm, 0.3 s from a cold disk, 1.6 s with 80 busy loops on 20 cores, and 2.4 s for a Resume of a 48 MB conversation on that busy machine. The app's own records on the user's machine: 0.3 to 4.7 s. The stuck ones: 518 and 611 s.
+- **The page shows the orange at 10 s (human).** The rule was there, but the page looked at the clock only each 30 s.
+- **The words claim no cause (agent default):** the step says "may ask before it starts", and the card says "Claude may wait for you in the terminal". The app can't tell a question from a slow start.
+- **A start that carried a prompt reads running until the prompt's line comes, for 10 s at most (agent default).** The app's records have up to 0.4 s between the first signal and the prompt, and a busy machine 1 s. The run turned orange in between. The record says only that there was a prompt, never its text. A Resume, a `/clear`, and a start with no prompt wait at once.
+- **After those 10 s the run is orange, also a talk, and says "Claude hasn't taken your message yet" (agent default).** The user's own `SessionStart` hooks can hold the prompt back, so the card says "It may still be starting. Open the terminal to see what it does.", and nothing says to type the message.
+- **A talk that starts with a slash command waits for no prompt line (agent default),** unless it is a `/pod:` command or a path such as `/home/x is broken`. Real claude 2.1.358 sends no line for `/help`, `/cost`, `/model`, and an unknown command. It does send one for a command that the user made, and for `/tmp is full`, and the app can't tell them apart. So such a talk reads idle until a line comes, if one comes: a moment later, or after the user's own `SessionStart` hooks. Not chosen: a list of Claude's own commands, which would go stale.
+- **Such a talk says "Claude has your text" (agent default),** and the card adds "Open the terminal to see what it does." Both are true for `/help` and for a command of the user's. The record says in one field, `startText`, that the start had a text and which kind (`prompt` or `slash`), and never the text.
+- **A talk that starts with `/clear` asks for a first message (agent default).** Claude clears the conversation at once, so it is empty.
+- **A start that the terminal doesn't answer in 30 s is orange (agent default):** "The terminal didn't answer", then "Claude may still start. If it doesn't, quit OpenAFlow and start it again." The next start of the app settles the session. The route and the views read one limit, `START_ANSWER_MS`.
+Options not chosen: a longer wait before the server sends a Board (every change would show later); to drop the record of a start with no answer (a late answer would be a session that no view shows); to copy the workflow to a permanent folder (Claude asks there too, and the copy needs updates); to write the trust into Claude Code's own settings (the app must not answer a safety question for the user); a wider permission for `cp` and `node` (they asked before too, and only the human widens it); a clock that ticks each second (the whole page draws again each time).
+Consequences: a user or an organization that turns on `blockReadsOutsideWorkingDirectories` or `allowManagedPermissionRulesOnly` gets refusals or prompts for the workflow's files, which `--add-dir` didn't give.
 
 ## 2026-12-30 — DESIGN.md holds only the shared rules, in Google's format (human)
 

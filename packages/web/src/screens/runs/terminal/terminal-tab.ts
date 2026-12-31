@@ -8,7 +8,10 @@ import {
   isCleanedUp,
   isFinishedPlan,
   isRepoRow,
+  isUnanswered,
   listRuns,
+  NO_ANSWER,
+  NO_ANSWER_DETAIL,
   podWork,
   prByBranch,
   rowSessions,
@@ -185,7 +188,7 @@ export const terminalBody = (s: HostedSession, now: number, terminals: boolean):
 
 /** The browser build (no terminal bridge): the session's dot, word, and one line, with the desktop note in place of buttons. */
 export function browserView(s: HostedSession, now: number): BrowserView {
-  const line = isOpen(s, now) ? `The terminal started at ${whenOf(s.startedAt, now)}.` : endLine(s, now)
+  const line = noAnswerLine(s, now) ?? (isOpen(s, now) ? `The terminal started at ${whenOf(s.startedAt, now)}.` : endLine(s, now))
   return { ...status(s, now), line, note: DESKTOP_TERMINAL }
 }
 
@@ -217,7 +220,10 @@ export function focusMove(v: { attached: boolean; ended: boolean; lost: boolean 
 export type Lost = 'gone' | 'unavailable' | undefined
 
 /** A `starting` session holds its attach until it is live: the host may not hold it yet, and an early attach would read as gone. */
-export const canAttach = (s: HostedSession, now: number): boolean => sessionView(s, now) !== 'starting'
+export const canAttach = (s: HostedSession): boolean => s.state !== 'starting'
+
+/** The line over the empty terminal of a start that got no answer. It goes away when a late answer makes the session live. */
+export const noAnswerLine = (s: HostedSession, now: number): string | undefined => (isUnanswered(s, now) ? `${NO_ANSWER}. ${NO_ANSWER_DETAIL}` : undefined)
 
 /** The view's handlers on the terminal link: a replay draws the whole screen again and brings the terminal back. */
 export function screenHandlers(t: { reset(): void; write(data: string, done?: () => void): void }, setLost: (l: Lost) => void): TerminalHandlers {

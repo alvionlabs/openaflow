@@ -6,7 +6,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { isSkillId, type HostedSession, type SessionResume, type SkillId, type StopReason, type StoredSessionState } from '@openaflow/model'
+import { isSkillId, type HostedSession, type SessionResume, type SkillId, type StartText, type StopReason, type StoredSessionState } from '@openaflow/model'
 import { promptText, readHookState, type HookState } from './hook-state.ts'
 import { isScrollback } from '../settings/settings-store.ts'
 import type { SessionInfo, TerminalEvent } from './terminal-channel.ts'
@@ -26,6 +26,8 @@ export type StoredSession = {
   stopReason?: StopReason
   /** The start line went to the user to type; the text is never stored. */
   typeYourself?: true
+  /** The start carried a text, which is never stored (`HostedSession.startText`). */
+  startText?: StartText
   /** The marker of the session this one resumes. Only while `starting`: every change out of it drops it. */
   resumedFrom?: string
   /** The scrollback its start used: an integer from 100 to 100,000. */
@@ -98,7 +100,7 @@ const isPlan = (v: unknown): v is StoredPlan => isRecord(v) && typeof v.slug ===
 /** One stored record, or `undefined` for one that breaks a rule. Unknown keys are dropped. */
 function readRecord(v: unknown): StoredSession | undefined {
   if (!isRecord(v)) return undefined
-  const { marker, repoPath, sessionId, skill, startedAt, state, pid, endedAt, exitCode, stopReason, typeYourself, resumedFrom, scrollback, stop, plans, pastSessions } = v
+  const { marker, repoPath, sessionId, skill, startedAt, state, pid, endedAt, exitCode, stopReason, typeYourself, startText, resumedFrom, scrollback, stop, plans, pastSessions } = v
   if (typeof marker !== 'string' || !UUID_V4.test(marker) || typeof sessionId !== 'string' || !UUID_V4.test(sessionId)) return undefined
   if (typeof repoPath !== 'string' || repoPath === '' || !isSkillId(skill) || !isTime(startedAt) || !STATES.has(state)) return undefined
   if (pid !== undefined && !(Number.isSafeInteger(pid) && (pid as number) > 0)) return undefined
@@ -111,6 +113,7 @@ function readRecord(v: unknown): StoredSession | undefined {
   if (exitCode !== undefined) out.exitCode = exitCode as number
   if (stopReason !== undefined) out.stopReason = stopReason as StopReason
   if (typeYourself) out.typeYourself = true
+  if (startText === 'prompt' || startText === 'slash') out.startText = startText
   // A bad one, or one on a record past `starting`, is dropped; the record itself is still good.
   if (state === 'starting' && typeof resumedFrom === 'string' && UUID_V4.test(resumedFrom)) out.resumedFrom = resumedFrom
   // The same for what its start used.
@@ -393,6 +396,7 @@ export function hostedSession(r: StoredSession, hook: HookState | undefined): Ho
   if (r.endedAt !== undefined) out.endedAt = r.endedAt
   if (r.exitCode !== undefined) out.exitCode = r.exitCode
   if (r.typeYourself) out.typeYourself = true
+  if (r.startText) out.startText = r.startText
   if (r.scrollback !== undefined) out.scrollback = r.scrollback
   if (hook?.turn) out.turn = hook.turn
   if (hook?.continuedAt !== undefined) out.continuedAt = hook.continuedAt

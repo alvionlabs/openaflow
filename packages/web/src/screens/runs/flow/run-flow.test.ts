@@ -440,7 +440,7 @@ describe('hosted cards', () => {
   it('the waiting card: Open terminal in the desktop app, the desktop note in the browser', () => {
     const repo = bare({ hosted: [session({ hooked: false, prompted: false })] })
     const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
-    expect(desk.text).toMatch(/Claude waits for you in the terminal/)
+    expect(desk.text).toMatch(/Claude may wait for you in the terminal/)
     expect(desk.text).toMatch(/It may ask you to trust this folder or to sign in\. The app never answers for you\./)
     expect(desk.text).toMatch(/Needs you/)
     expect(primaryIn(desk.html)).toEqual(['Open terminal'])
@@ -452,7 +452,7 @@ describe('hosted cards', () => {
 
   it('the running card: Open terminal in the desktop app, the desktop note in the browser', () => {
     for (const state of ['starting', 'live'] as const) {
-      const repo = bare({ hosted: [session({ state, prompted: false })] })
+      const repo = bare({ hosted: [session({ state, startedAt: NOW, prompted: false })] })
       const desk = cardOf(inDesktop(() => render({ repo, run: rowOf(repo) }).html))
       expect(desk.attrs, state).not.toHaveProperty('data-calm')
       expect(desk.text).toContain("A session runs in this repo's terminal")

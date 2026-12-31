@@ -3,21 +3,25 @@
 // Pure. The shapes are sprint terminal-tab's shared contract §4 and session-life's §4; the rules and why are in
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
-import type { BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
+import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
 import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
+import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import type { RunState, RunSummary } from './runs.ts'
-import { turnNow } from './session-turn.ts'
+import { isPromptLate, promptDueAt, turnNow } from './session-turn.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
 
+/** What each view says of a start with no answer (`isUnanswered`). It claims nothing about Claude, which can still start. */
+export const NO_ANSWER = "The terminal didn't answer"
+
+/** What each view says of a start whose prompt is late (`isPromptLate`). */
+export const LATE_PROMPT = "Claude hasn't taken your message yet"
+
 /** The status dot of a view, as the runs list names them. */
 export type SessionDot = 'run' | 'you' | 'idle'
-
-/** How long a live session can go without a `SessionStart` line before it reads `waiting`. */
-export const WAITING_AFTER_MS = 10_000
 
 /** `id` is a session the app hosts: one any hosted session held, in any state. */
 export const isHostedSession = (repo: Pick<BoardRepo, 'hosted'>, id: string): boolean =>
@@ -134,14 +138,34 @@ export function shownSession(sessions: readonly HostedSession[], asked?: string)
   return newest(sessions.filter(isOpen)) ?? newest(sessions)
 }
 
+/** The terminal gave no answer to the start in time. A late answer can still come, and makes the session live or takes it away. */
+export const isUnanswered = (s: HostedSession, now: number): boolean => s.state === 'starting' && now - s.startedAt >= START_ANSWER_MS
+
 /**
  * A live session waits for you when its turn asks (a question, a permission request, or a plan approval), or with no
- * `SessionStart` line `WAITING_AFTER_MS` after its start (a trust or sign-in prompt).
+ * `SessionStart` line `WAITING_AFTER_MS` after its start (a trust or sign-in prompt). One that is still `starting` waits
+ * once the terminal's time to answer is over (`isUnanswered`), and one that didn't take its start's prompt in time too.
  */
 export function sessionView(s: HostedSession, now: number): SessionView {
-  if (s.state === 'live' && s.turn?.state === 'asks') return 'waiting'
+  if (isUnanswered(s, now) || isPromptLate(s, now) || (s.state === 'live' && s.turn?.state === 'asks')) return 'waiting'
   if (s.state === 'live' && !s.hooked && now - s.startedAt >= WAITING_AFTER_MS) return 'waiting'
   return s.state
+}
+
+/** When a session that gave no sign yet needs you. */
+function silentAt(s: HostedSession): number | undefined {
+  if (s.state === 'starting') return s.startedAt + START_ANSWER_MS
+  return s.state === 'live' && !s.hooked ? s.startedAt + WAITING_AFTER_MS : promptDueAt(s)
+}
+
+/**
+ * When the next open session with no sign from Claude, or from the terminal, needs you, or `undefined` when none is on the
+ * way there. Only the clock tells, and no new Board comes, so a view wakes up at this time.
+ */
+export function nextSilentAt(board: Board, now: number): number | undefined {
+  const limits = board.repos.flatMap((repo) => (repo.hosted ?? []).map(silentAt))
+  const next = Math.min(...limits.filter((at): at is number => at !== undefined && at > now))
+  return Number.isFinite(next) ? next : undefined
 }
 
 /** The session's status words. */
@@ -152,7 +176,7 @@ export function sessionWord(s: HostedSession, now: number): string {
     case 'live':
       return 'Live'
     case 'waiting':
-      return 'Waiting for you'
+      return isUnanswered(s, now) ? NO_ANSWER : isPromptLate(s, now) ? LATE_PROMPT : 'Waiting for you'
     case 'ended':
       return s.exitCode !== undefined && s.exitCode !== 0 ? `Ended · Claude exited with code ${s.exitCode}` : 'Ended · Claude exited'
     case 'stopped':

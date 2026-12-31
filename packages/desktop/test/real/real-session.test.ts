@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { START_TEXT_MAX, type HostedSession, type SavedRun } from '@openaflow/model'
 import { describe, expect, test } from 'vitest'
 import { writeAppSession } from '@openaflow/model/testing'
-import { editDenyRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
+import { editDenyRule, readAllowRule, projectDirName, signalOwned, tempToken } from '@openaflow/server/testing'
 import { DESKTOP, endLifeProcesses, getBoard, harnessDir, hostedOf, killOurs, LAUNCH_MS, launchHarness, launchLife, lifeChildrenUp, lifeDetails, lifeRepo, lifeSession, lifeStarts, lifeUntil, makeLifeWorld, packagedApp, pageRequest, portOpen, postAction, removeWithRetry, type Harness } from '../electron-harness.ts'
 import { stillRuns, type KnownProcess } from '../known-process.ts'
 import { hooksPluginDir, workflowsRoot } from '../../src/terminal/pty-host-launch.ts'
@@ -270,6 +270,76 @@ async function productPathCheck(h: Harness, w: World): Promise<void> {
   expect(readText(join(w.cfg, 'actions.jsonl'))).not.toMatch(/"action":"(?:resume|send)"/)
 }
 
+/**
+ * A claude that sends no signal reads running for 10 s, then orange, on the card and in the sidebar: not before, and not only
+ * at the page's next clock tick. A press on the card opens the terminal, and the first signal takes the orange away.
+ */
+async function silentCheck(h: Harness, w: World): Promise<void> {
+  const { run } = await startOnPage(h, w, 'Task', TEXT)
+  const marker = run.sessions[0]!
+  const shows = async () => [(await h.page.locator('[data-slot="flow-card"]').allInnerTexts()).join('|').includes('needs you'), ((await h.page.getByRole('list', { name: 'Runs in alpha-repo' }).getByRole('link').first().getAttribute('aria-label')) ?? '').endsWith(', needs you')]
+  const { startedAt } = (await hosted(h, w, marker))!
+  while (Date.now() < startedAt + 9_000) {
+    expect(await shows()).toEqual([false, false])
+    await sleep(500)
+  }
+  await until('the orange card and row', async () => (await shows()).every(Boolean), Math.max(0, startedAt + 13_000 - Date.now()), h, w)
+
+  await h.page.getByRole('button', { name: 'Close the terminal' }).click()
+  await until('the terminal closed', async () => !(await inTerminal(h)), 5_000, h, w)
+  await h.page.getByRole('button', { name: /opens its terminal$/ }).click()
+  await until('focus in the terminal', () => inTerminal(h), 15_000, h, w)
+
+  // Claude starts late, and takes the prompt that it started with a moment later. Between the two it reads running.
+  await h.page.evaluate(() => {
+    const seen: string[] = []
+    const look = () => {
+      const text = (document.querySelector('[data-slot="flow-card"]') as HTMLElement | null)?.innerText.replaceAll('\n', ' ') ?? ''
+      if (seen.at(-1) !== text) seen.push(text)
+      requestAnimationFrame(look)
+    }
+    look()
+    Object.assign(window, { cardsSeen: seen })
+  })
+  openGate(w)
+  await until('the first signal', () => existsSync(join(w.cfg, 'hooks', `${marker}.jsonl`)), 15_000, h, w)
+  await sleep(1_000)
+  const prompt = { hook_event_name: 'UserPromptSubmit', session_id: (await hosted(h, w, marker))!.sessionId, prompt: PROMPT }
+  appendFileSync(join(w.cfg, 'hooks', `${marker}.jsonl`), JSON.stringify({ v: 1, at: Date.now(), payload: prompt }) + '\n')
+  await until('the prompt on the Board', async () => (await hosted(h, w, marker))?.prompted === true, 15_000, h, w)
+  await until('the orange gone', async () => (await shows()).every((orange) => !orange), 15_000, h, w)
+  const cards = await h.page.evaluate(() => (window as unknown as { cardsSeen: string[] }).cardsSeen)
+  expect(cards.map((text) => text.includes('needs you'))).toEqual([true, ...cards.slice(1).map(() => false)])
+}
+
+/**
+ * The terminal host gives no answer to a start: running until the answer limit, then a card that says so. A press shows the
+ * terminal's place with the same words, and a late answer brings the terminal there.
+ */
+async function noAnswerCheck(h: Harness, w: World): Promise<void> {
+  await until('the repo on the Board', async () => (await repoOf(h, w)) !== undefined, 60_000, h, w)
+  await until('the test hook', () => hooks(h).ready(), 60_000, h, w)
+  const host = (await hooks(h).hostPid())!
+  const card = h.page.locator('[data-slot="flow-card"]')
+  killOurs(h, host, 'SIGSTOP')
+  try {
+    await h.page.evaluate((hash) => (location.hash = hash), `#new/${(await repoOf(h, w))!.id}`)
+    await h.page.locator('main form').getByRole('textbox').fill(TEXT)
+    await h.page.locator('main form').getByRole('button', { name: 'Start' }).click()
+    const run = h.page.getByRole('list', { name: 'Runs in alpha-repo' }).getByRole('link', { name: TEXT })
+    await until('the run in the sidebar', async () => (await run.count()) === 1, 15_000, h, w)
+    await run.click()
+    await until('the card that runs', async () => (await card.allInnerTexts()).join().includes('running'), 15_000, h, w)
+    await until('the card with no answer', async () => (await card.allInnerTexts()).join().includes("needs you)\nClaude\nthe terminal didn't answer"), 40_000, h, w)
+    await h.page.getByRole('button', { name: /opens its terminal$/ }).click()
+    await until('the line in the panel', async () => (await h.page.locator('[data-slot="terminal-panel"]').getByRole('status').innerText()).startsWith("The terminal didn't answer."), 15_000, h, w)
+  } finally {
+    killOurs(h, host, 'SIGCONT')
+  }
+  await until('the late terminal', async () => (await drawn(h)).includes('fake claude'), 30_000, h, w)
+  expect(await h.page.locator('[data-slot="terminal-panel"]').getByRole('status').count()).toBe(0)
+}
+
 /** A set-up repo's new session loads the hooks plugin, then the bundled workflow, then the prompt. */
 async function twoPluginDirsCheck(h: Harness, w: World): Promise<void> {
   const { answer } = await newSession(h, w)
@@ -277,7 +347,7 @@ async function twoPluginDirsCheck(h: Harness, w: World): Promise<void> {
   const marker = answer.body.marker as string
   const sessionId = (await hosted(h, w, marker))!.sessionId
   await until('the fake to start', () => starts(w).length > 0, 15_000, h, w)
-  expect(starts(w)[0]!.args).toEqual(['--session-id', sessionId, '--plugin-dir', await pluginDir(h), '--add-dir', await workflowDir(h), '--disallowedTools', editDenyRule(await workflowDir(h), process.platform), '--plugin-dir', await workflowDir(h), PROMPT])
+  expect(starts(w)[0]!.args).toEqual(['--session-id', sessionId, '--plugin-dir', await pluginDir(h), '--allowedTools', readAllowRule(await workflowDir(h), process.platform), '--disallowedTools', editDenyRule(await workflowDir(h), process.platform), '--plugin-dir', await workflowDir(h), PROMPT])
   // The Board names the bundle's version, read from its plugin.json.
   const version = (JSON.parse(readFileSync(join(await workflowDir(h), '.claude-plugin', 'plugin.json'), 'utf8')) as { version: string }).version
   expect((await board(h)).workflow).toEqual({ source: 'claude-pod', version })
@@ -500,6 +570,15 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && (process.platform 
   // The test above runs in a repo with pod-docs/ and no .openaflow/: it starts with the hooks plugin only (§6).
   test('two plugin dirs', async () => {
     await inWorld(twoPluginDirsCheck, setUpRepo)
+  }, RUN_MS)
+
+  test.runIf(!PACKAGED)('a silent session', async () => {
+    await inWorld(silentCheck)
+  }, RUN_MS)
+
+  // Only Linux can hold a process still.
+  test.runIf(!PACKAGED && !WIN)('a start that the terminal does not answer', async () => {
+    await inWorld(noAnswerCheck)
   }, RUN_MS)
 
   test.runIf(!PACKAGED)('server crash', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { buildRepoModel, WAITING_AFTER_MS, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
+import { buildRepoModel, START_ANSWER_MS, WAITING_AFTER_MS, type BoardRepo, type HostedSession, type PrStatus, type RunSummary } from '@openaflow/model'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buttonsIn, elementsIn, partIn, partsIn, primaryIn, statusesIn } from '../../../../test/markup.ts'
@@ -9,7 +9,7 @@ import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { createTerminalLink } from '../../../terminal-link.ts'
 import { StopBarPanel, TerminalNote, TerminalTab } from './TerminalTab.tsx'
 import { SavedScreen } from './TerminalView.tsx'
-import { ARCHIVE_LINE, barStatus, browserView, canAttach, CANT_RESUME, clock, ENDED_NO_TIME, finishLine, focusMove, screenHandlers, screenUnder, wantSaved, focusRun, asksFocusOn, RESUME_BLOCKED, RESUME_LINE, SIDELOAD_LINE, stopBar, stopWork, type StopWork, terminalOptions, DEFAULT_SCROLLBACK, tabDot, terminalBody, UNAVAILABLE } from './terminal-tab.ts'
+import { ARCHIVE_LINE, barStatus, browserView, canAttach, CANT_RESUME, clock, ENDED_NO_TIME, finishLine, focusMove, noAnswerLine, screenHandlers, screenUnder, wantSaved, focusRun, asksFocusOn, RESUME_BLOCKED, RESUME_LINE, SIDELOAD_LINE, stopBar, stopWork, type StopWork, terminalOptions, DEFAULT_SCROLLBACK, tabDot, terminalBody, UNAVAILABLE } from './terminal-tab.ts'
 
 // Local times, so the HH:MM checks hold in any time zone.
 const START = new Date(2026, 10, 15, 13, 40).getTime()
@@ -60,7 +60,7 @@ describe('terminal tab', () => {
 
   it('tab dot', () => {
     // The run dot while the shown session is starting or live.
-    expect(tabDot(STARTING, NOW)).toBe('s-run')
+    expect(tabDot(STARTING, START)).toBe('s-run')
     expect(tabDot(LIVE, NOW)).toBe('s-run')
     // Waiting for you: the needs-you dot, the class the sidebar's `needs-you` row uses (`runChip`).
     expect(tabDot(WAITING, START + WAITING_AFTER_MS)).toBe(runChip('needs-you').cls)
@@ -187,7 +187,7 @@ describe('terminal tab', () => {
   it('browser rule', () => {
     // The browser build: the dot, the word, one line, and the desktop note. No button.
     expect(browserView(LIVE, NOW)).toEqual({ dot: 's-run', word: 'Live', line: 'The terminal started at 13:40.', note: DESKTOP_TERMINAL })
-    expect(browserView(STARTING, NOW)).toEqual({ dot: 's-run', word: 'Starting', line: 'The terminal started at 13:40.', note: DESKTOP_TERMINAL })
+    expect(browserView(STARTING, START)).toEqual({ dot: 's-run', word: 'Starting', line: 'The terminal started at 13:40.', note: DESKTOP_TERMINAL })
     expect(browserView(WAITING, START + WAITING_AFTER_MS)).toEqual({ dot: 's-you', word: 'Waiting for you', line: 'The terminal started at 13:40.', note: DESKTOP_TERMINAL })
     expect(browserView(ENDED, NOW)).toEqual({ dot: 's-idle', word: 'Ended · Claude exited', line: 'The terminal ended at 14:02.', note: DESKTOP_TERMINAL })
     expect(browserView(APP_CLOSED, NOW)).toEqual({ dot: 's-idle', word: 'Stopped · app closed', line: ENDED_NO_TIME, note: DESKTOP_TERMINAL })
@@ -274,7 +274,7 @@ describe('terminal tab', () => {
     const handlers = screenHandlers(term, (l) => (lost = l))
     let opened = false
     const render = async (s: HostedSession) => {
-      if (!opened && canAttach(s, NOW)) {
+      if (!opened && canAttach(s)) {
         opened = true
         await link.open(s.marker, { cols: 80, rows: 24 }, handlers)
       }
@@ -283,12 +283,16 @@ describe('terminal tab', () => {
     }
 
     // Starting: no attach (not even a connect), while the host may not hold it yet.
-    expect(canAttach(STARTING, NOW)).toBe(false)
+    expect(canAttach(STARTING)).toBe(false)
     expect(await render(STARTING)).toEqual({ show: 'terminal' })
     expect(bridge.connect).not.toHaveBeenCalled()
+    // Past the answer limit, a line says so. A late answer still attaches it.
+    expect([START_ANSWER_MS - 1, START_ANSWER_MS].map((ms) => noAnswerLine(STARTING, START + ms))).toEqual([undefined, expect.stringMatching(/^The terminal didn't answer\. Claude may still start\./)])
+    expect(noAnswerLine(LIVE, NOW)).toBeUndefined()
+    expect(browserView(STARTING, START + START_ANSWER_MS).line).not.toMatch(/terminal started/)
     // Live: resize, then attach; the replay draws.
-    expect(canAttach(LIVE, NOW)).toBe(true)
-    expect(canAttach(WAITING, START + WAITING_AFTER_MS)).toBe(true)
+    expect(canAttach(LIVE)).toBe(true)
+    expect(canAttach(WAITING)).toBe(true)
     await render(LIVE)
     expect(ports[0]!.sent.map((m) => m.type)).toEqual(['resize', 'attach'])
     ports[0]!.onmessage!({ data: { type: 'replay', id: LIVE.marker, data: 'screen 1' } })

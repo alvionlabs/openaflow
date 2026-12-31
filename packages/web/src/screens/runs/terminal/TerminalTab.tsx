@@ -13,7 +13,7 @@ import type { WrapperError } from '../sessions/new-session-flow.ts'
 import { WrapperErrorBox } from '../sessions/WrapperErrorBox.tsx'
 import type { TerminalBridge } from '../../../desktop-bridge.ts'
 import { createResumeFlow, resumeBusy, resumeError, resumeWrapper, type ResumeState, type ResumeTarget } from '../sessions/resume-session-flow.ts'
-import { ARCHIVE_LINE, barStatus, browserView, canAttach, RESUME_LINE, SIDELOAD_FLAG, terminalBody, type StopBar, type StopWork } from './terminal-tab.ts'
+import { ARCHIVE_LINE, barStatus, browserView, canAttach, noAnswerLine, RESUME_LINE, SIDELOAD_FLAG, terminalBody, type StopBar, type StopWork } from './terminal-tab.ts'
 import { TerminalView } from './TerminalView.tsx'
 
 type Props = {
@@ -64,6 +64,7 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, work, arch
     setOwn(undefined)
     if (focus) onFocusDone?.()
   }, [focus, onFocusDone])
+  const noAnswer = noAnswerLine(session, now)
   return (
     <div ref={panel} // On a short canvas, the stop bar with an error is higher than the panel, so the panel scrolls.
       className={beside ? cn('flex min-h-0 min-w-0 flex-1 flex-col gap-3', ended && 'overflow-y-auto *:shrink-0') : 'grid min-w-0 gap-3 pt-4'} data-slot="terminal-panel">
@@ -82,7 +83,12 @@ export function TerminalTab({ repoId, repoPath, session, now, bridge, work, arch
           onResume={resumeFlow.resume}
         />
       )}
-      <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session, now)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} asks={asks} onFocusDone={focusDone} beside={beside} hold={hold} />
+      {noAnswer !== undefined && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {noAnswer}
+        </p>
+      )}
+      <TerminalView key={session.marker} id={session.marker} bridge={bridge} attach={canAttach(session)} ended={ended} scrollback={session.scrollback} focus={focus || ownFocus} asks={asks} onFocusDone={focusDone} beside={beside} hold={hold} />
       {!ended && !beside && <TerminalFoot session={session} repoPath={repoPath} now={now} />}
     </div>
   )

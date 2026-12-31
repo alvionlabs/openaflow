@@ -120,6 +120,9 @@ export type SessionTurn =
 /** What Claude asks for: a permission, an answer to its question, or a go for its plan. Missing: the hook line didn't say. */
 export type AskKind = 'permission' | 'question' | 'plan'
 
+/** What Claude does with the text of a start: see `HostedSession.startText`. */
+export type StartText = 'prompt' | 'slash'
+
 /** The turn is a session's start, and no prompt came after it: a new session, a resumed one, or an empty one after `/clear`. */
 export type TurnStart = 'startup' | 'resume' | 'clear'
 
@@ -149,6 +152,12 @@ export type HostedSession = {
   prompted: boolean
   /** The start line went to the user to type; the text is never stored. */
   typeYourself?: true
+  /**
+   * The start carried a text of the user's, never stored here. `prompt`: Claude sends a `UserPromptSubmit` line for it, right
+   * after `SessionStart`. `slash`: it starts with a slash, and only Claude knows if a line comes. Missing: it had no text, the
+   * user types it (`typeYourself`), it is a Resume, or the record is older than this field.
+   */
+  startText?: StartText
   /** Whether Resume can start this session again, and why not. Only with state `ended` or `stopped`. */
   resume?: SessionResume
   /** The scrollback its start used (100 to 100,000). Absent on a session started before the setting. */

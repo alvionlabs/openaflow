@@ -10,7 +10,7 @@ import { finalPr, handBackPr, prByBranch, stagingOf, type Pipeline, type PlanSta
 import type { PlanModel } from './run-model.ts'
 import { runTurn, type StopWhy } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
-import { askWords } from './session-turn.ts'
+import { askWords, hasStartText, promptDueAt } from './session-turn.ts'
 import type { FlowCard, WaitingSession } from './steps.ts'
 
 export type FlowReading = Pick<Step, 'state' | 'detail' | 'waitsOnPr'>
@@ -73,16 +73,23 @@ const STOPPED: Record<StopWhy, string> = {
   interrupted: 'was interrupted',
   'session-ended': 'the session ended',
 }
+/** `NO_ANSWER` on the card. */
+const NO_ANSWER_SAYS = "the terminal didn't answer"
+/** `HAS_TEXT_TITLE` on the card. */
+const HAS_TEXT_SAYS = 'has your text'
+/** `LATE_PROMPT` on the card. */
+const LATE_PROMPT_SAYS = "hasn't taken your message yet"
+/** A session that reads `waiting`. One that is still `starting` got no answer from the terminal. */
 const asking = (s: HostedSession): WaitingSession => ({
   marker: s.marker,
   is: 'asking',
-  says: askWords(s) ?? (s.hooked ? 'waits for your answer' : 'asks before it starts'),
+  says: s.state === 'starting' ? NO_ANSWER_SAYS : (askWords(s) ?? (!s.hooked ? 'may ask before it starts' : promptDueAt(s) !== undefined ? LATE_PROMPT_SAYS : 'waits for your answer')),
   ...(s.turn?.state === 'asks' && s.turn.agents ? { agents: s.turn.agents } : {}),
 })
 const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({
   marker: s.marker,
   is: 'stopped',
-  says: why === 'done' && s.turn?.state === 'ended' && s.turn.atStart ? 'waits for your message' : STOPPED[why],
+  says: why === 'done' && s.turn?.state === 'ended' && s.turn.atStart ? (hasStartText(s) ? HAS_TEXT_SAYS : 'waits for your message') : STOPPED[why],
 })
 
 /** The session of the run that waits for you, as the run's state reads it: one that asks, else one that stopped. */
@@ -112,10 +119,10 @@ export function planlessStart(repo: BoardRepo, run: RunSummary, state: PlanState
       : state !== 'idle'
         ? start('wait', '')
         : isOpen
-          ? start('idle', turn?.atStart ? 'ready for your message' : 'Claude answered')
+          ? start('idle', !turn?.atStart ? 'Claude answered' : hasStartText(session) ? HAS_TEXT_SAYS : 'ready for your message')
           : isPrompted
             ? start('done', 'the session ended')
-            : start('unknown', session ? 'ended with no message' : 'not recorded')
+            : start('unknown', !session ? 'not recorded' : session.startText ? 'the session ended' : 'ended with no message')
   const waits = session && (sessionView(session, now) === 'waiting' ? asking(session) : turn && stopped(session, turn.why))
   return { step, ...(waits ? { waits } : {}) }
 }
