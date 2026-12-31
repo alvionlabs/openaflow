@@ -9,13 +9,16 @@ import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { runAgents } from './replies.ts'
 import type { RunState, RunSummary } from './runs.ts'
-import { promptDueAt, turnNow } from './session-turn.ts'
+import { isPromptLate, promptDueAt, turnNow } from './session-turn.ts'
 
 /** What a session shows: its stored state, with `live` read as `waiting` while Claude waits for you, or asks you something. */
 export type SessionView = 'starting' | 'live' | 'waiting' | 'ended' | 'stopped'
 
 /** What each view says of a start with no answer (`isUnanswered`). It claims nothing about Claude, which can still start. */
 export const NO_ANSWER = "The terminal didn't answer"
+
+/** What each view says of a start whose prompt is late (`isPromptLate`). */
+export const LATE_PROMPT = "Claude hasn't taken your message yet"
 
 /** The status dot of a view, as the runs list names them. */
 export type SessionDot = 'run' | 'you' | 'idle'
@@ -141,10 +144,10 @@ export const isUnanswered = (s: HostedSession, now: number): boolean => s.state 
 /**
  * A live session waits for you when its turn asks (a question, a permission request, or a plan approval), or with no
  * `SessionStart` line `WAITING_AFTER_MS` after its start (a trust or sign-in prompt). One that is still `starting` waits
- * once the terminal's time to answer is over (`isUnanswered`).
+ * once the terminal's time to answer is over (`isUnanswered`), and one that didn't take its start's prompt in time too.
  */
 export function sessionView(s: HostedSession, now: number): SessionView {
-  if (isUnanswered(s, now) || (s.state === 'live' && s.turn?.state === 'asks')) return 'waiting'
+  if (isUnanswered(s, now) || isPromptLate(s, now) || (s.state === 'live' && s.turn?.state === 'asks')) return 'waiting'
   if (s.state === 'live' && !s.hooked && now - s.startedAt >= WAITING_AFTER_MS) return 'waiting'
   return s.state
 }
@@ -173,7 +176,7 @@ export function sessionWord(s: HostedSession, now: number): string {
     case 'live':
       return 'Live'
     case 'waiting':
-      return isUnanswered(s, now) ? NO_ANSWER : 'Waiting for you'
+      return isUnanswered(s, now) ? NO_ANSWER : isPromptLate(s, now) ? LATE_PROMPT : 'Waiting for you'
     case 'ended':
       return s.exitCode !== undefined && s.exitCode !== 0 ? `Ended · Claude exited with code ${s.exitCode}` : 'Ended · Claude exited'
     case 'stopped':
@@ -192,8 +195,7 @@ export const sessionState = (s: HostedSession, now: number): RunState => STATES[
 
 /**
  * A run with no plan yet: its shown session, and the state that it gives the run. The list and the run keeper both read this.
- * An open session whose turn ended needs you, except in a talk, where only an API error does, or a first text that never
- * reached Claude. No session of its own: idle.
+ * An open session whose turn ended needs you, except in a talk, where only an API error does. No session of its own: idle.
  */
 export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'>, now: number): { state: RunState; session?: HostedSession } {
   const session = shownSession(runSessions(repo, { id: run.id }, now))
@@ -202,8 +204,7 @@ export function planlessState(repo: BoardRepo, run: Pick<SavedRun, 'id' | 'kind'
   if (sessionView(session, now) === 'waiting') return { state: 'needs-you', session }
   const turn = endedTurn(repo, session, now)
   if (!turn) return { state: 'running', session }
-  const isAtRest = run.kind === 'talk' && turn.why !== 'error' && promptDueAt(session) === undefined
-  return { state: isAtRest ? 'idle' : 'needs-you', session }
+  return { state: run.kind === 'talk' && turn.why !== 'error' ? 'idle' : 'needs-you', session }
 }
 
 /** The turn of a live session that stands still: it ended, or no prompt came yet. */

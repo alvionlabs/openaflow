@@ -10,7 +10,7 @@ import { finalPr, handBackPr, prByBranch, stagingOf, type Pipeline, type PlanSta
 import type { PlanModel } from './run-model.ts'
 import { runTurn, type StopWhy } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
-import { askWords } from './session-turn.ts'
+import { askWords, promptDueAt } from './session-turn.ts'
 import type { FlowCard, WaitingSession } from './steps.ts'
 
 export type FlowReading = Pick<Step, 'state' | 'detail' | 'waitsOnPr'>
@@ -75,11 +75,13 @@ const STOPPED: Record<StopWhy, string> = {
 }
 /** `NO_ANSWER` on the card. */
 const NO_ANSWER_SAYS = "the terminal didn't answer"
+/** `LATE_PROMPT` on the card. */
+const LATE_PROMPT_SAYS = "hasn't taken your message yet"
 /** A session that reads `waiting`. One that is still `starting` got no answer from the terminal. */
 const asking = (s: HostedSession): WaitingSession => ({
   marker: s.marker,
   is: 'asking',
-  says: s.state === 'starting' ? NO_ANSWER_SAYS : (askWords(s) ?? (s.hooked ? 'waits for your answer' : 'may ask before it starts')),
+  says: s.state === 'starting' ? NO_ANSWER_SAYS : (askWords(s) ?? (!s.hooked ? 'may ask before it starts' : promptDueAt(s) !== undefined ? LATE_PROMPT_SAYS : 'waits for your answer')),
   ...(s.turn?.state === 'asks' && s.turn.agents ? { agents: s.turn.agents } : {}),
 })
 const stopped = (s: HostedSession, why: StopWhy): WaitingSession => ({

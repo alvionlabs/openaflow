@@ -22,7 +22,7 @@ import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf } from './fix-runs.ts'
 import { doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
-import { endedTurn, isAppRun, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
+import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
@@ -34,7 +34,7 @@ import type { PlanModel, QueueItem } from './run-model.ts'
 import { begunIn, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
-import { askWords } from './session-turn.ts'
+import { askWords, promptDueAt } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { FINISHES } from './steps.ts'
 import { waitingPrs, type WaitingPr } from './waiting-prs.ts'
@@ -231,6 +231,8 @@ export const SILENT_TITLE = 'Claude may wait for you in the terminal'
 export const SILENT_DETAIL = "It hasn't started yet. It may ask you to trust this folder or to sign in. The app never answers for you."
 /** The app's next start settles the session (`reconcileSessions`). */
 export const NO_ANSWER_DETAIL = "Claude may still start. If it doesn't, quit OpenAFlow and start it again."
+/** The app can't see what holds Claude up, such as a hook of the user's own. */
+export const LATE_PROMPT_DETAIL = 'It may still be starting. Open the terminal to see what it does.'
 export const RUNNING_TITLE = "A session runs in this repo's terminal"
 /** The waiting card while Claude asks for something, and no hook line said what. */
 export const ASKS_DETAIL = 'It has a question, a permission request, or a plan for you. The app never answers for you.'
@@ -426,11 +428,12 @@ const runStatus = (run: RunSummary): NextStatus =>
   run.state === 'blocked' || run.state === 'needs-you' || run.state === 'running' ? run.state : run.merged === undefined ? 'idle' : 'merged'
 
 /** Of a session that reads `waiting`. Silent: no signal came yet, so nothing says that Claude asks. */
-const waitingTitle = (s: HostedSession) => (s.state === 'starting' ? NO_ANSWER : s.turn?.state === 'asks' ? WAITING_TITLE : SILENT_TITLE)
+const waitingTitle = (s: HostedSession) => (s.state === 'starting' ? NO_ANSWER : promptDueAt(s) !== undefined ? LATE_PROMPT : s.turn?.state === 'asks' ? WAITING_TITLE : SILENT_TITLE)
 
 /** What the waiting card says: the words of the orange step, when the Board knows what Claude asks for. */
 function waitingDetail(s: HostedSession): string {
   if (s.state === 'starting') return NO_ANSWER_DETAIL
+  if (promptDueAt(s) !== undefined) return LATE_PROMPT_DETAIL
   if (s.turn?.state !== 'asks') return SILENT_DETAIL
   const words = askWords(s)
   return words ? `It ${words}. The app never answers for you.` : ASKS_DETAIL

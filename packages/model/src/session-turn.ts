@@ -34,13 +34,22 @@ export function promptDueAt({ state, startPrompt, prompted, turn }: HostedSessio
   return state === 'live' && startPrompt && !prompted && isAtStart ? turn.at + WAITING_AFTER_MS : undefined
 }
 
-/** What the session's turn reads at `now`. `undefined`: an open session with no hook line yet. */
+/**
+ * The start's prompt is late: hooks of the user's own can hold it back, before Claude takes it. The app can't tell why, so
+ * nothing may ask the user to type the message again.
+ */
+export function isPromptLate(s: HostedSession, now: number): boolean {
+  const due = promptDueAt(s)
+  return due !== undefined && now >= due
+}
+
+/** What the session's turn reads at `now`. `undefined`: an open session with no hook line yet, or whose start's prompt is late. */
 export function turnNow(repo: Pick<BoardRepo, 'agents'>, s: HostedSession, now: number): TurnNow | undefined {
   if (s.state === 'ended' || s.state === 'stopped') return 'stopped'
   if (!s.turn) return undefined
   if (s.turn.state !== 'ended') return s.turn.state
   const due = promptDueAt(s)
-  if (due !== undefined && now < due) return 'working'
+  if (due !== undefined) return now < due ? 'working' : undefined
   if (s.turn.why !== 'done' || STOP_LISTS_PROVED) return 'stopped'
   // A program that got no prompt has nothing that could still run.
   if (s.turn.atStart && !s.prompted) return 'stopped'

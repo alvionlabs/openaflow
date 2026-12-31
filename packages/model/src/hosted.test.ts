@@ -278,8 +278,13 @@ describe('view', () => {
     const s = hosted({ startPrompt: true, prompted: false, startedAt: NOW, turn: turn('startup') })
     for (const kind of ['work', 'talk'] as const) {
       expect(planless(s, at + WAITING_AFTER_MS - 1, kind)).toMatchObject({ state: 'running', start: ['live', 'Claude starts'] })
-      expect(planless(s, at + WAITING_AFTER_MS, kind)).toMatchObject({ state: 'needs-you', start: ['you', 'waits for your message'], card: { status: 'needs-you' } })
+      expect(planless(s, at + WAITING_AFTER_MS, kind)).toMatchObject({ state: 'needs-you', start: ['you', "hasn't taken your message yet"], card: { status: 'needs-you', title: "Claude hasn't taken your message yet", action: { kind: 'open-terminal' } } })
+      // Claude has the message, and hooks of the user's own can hold it back: no words tell the user to type it.
+      expect(JSON.stringify(planless(s, at + WAITING_AFTER_MS, kind))).not.toMatch(/type|first message/i)
+      // The line comes after all: the orange goes away.
+      expect(planless({ ...s, prompted: true, turn: { state: 'working', at: at + 14_000 } }, at + 14_000, kind).state).toBe('running')
     }
+    expect([WAITING_AFTER_MS - 1, WAITING_AFTER_MS].map((ms) => sessionWord(s, at + ms))).toEqual(['Live', "Claude hasn't taken your message yet"])
     // Nothing is on its way: no prompt in the start, one for you to type, a Resume, or a `/clear`. It waits at once.
     const { startPrompt: _, ...bare } = s
     for (const waits of [bare, { ...bare, typeYourself: true as const }, { ...bare, turn: turn('resume') }, { ...s, turn: turn('clear') }]) {
@@ -288,7 +293,7 @@ describe('view', () => {
     }
     // A run with a plan reads the same turn.
     const named = (over: Partial<HostedSession>, now: number) => runTurn(repoOf([], [{ ...s, plans: [{ slug: 'alpha', at }], ...over }]), 'alpha', now)?.state
-    expect([named({}, at), named({}, at + WAITING_AFTER_MS), named({ turn: turn('resume') }, at)]).toEqual(['working', 'stopped', 'stopped'])
+    expect([named({}, at), named({}, at + WAITING_AFTER_MS), named({ turn: turn('resume') }, at)]).toEqual(['working', undefined, 'stopped'])
   })
 
   it('words', () => {
