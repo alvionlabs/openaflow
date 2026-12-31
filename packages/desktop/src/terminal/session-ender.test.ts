@@ -4,6 +4,7 @@ import { accessSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
+import { launchGpgAgent } from '@openaflow/server/testing'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { procReader, readStat } from './proc-scan.ts'
 import {
@@ -548,4 +549,76 @@ describe.runIf(process.platform === 'linux')('real processes', () => {
       spawnSync(scope.ctl, ['--user', 'stop', unit], { timeout: 5_000, stdio: 'ignore', windowsHide: true })
     }
   }, 30_000)
+
+  const gpg = ['git', 'gpg', 'gpgconf', 'gpg-connect-agent', 'sh'].every((name) => findOnPath(name))
+  if (scope.ok && !gpg) console.log('session-ender › signed commits skipped: git or gpg is not on PATH')
+
+  test.runIf(scope.ok && gpg)('signed commits: gpg-agent and its passphrase outlive the run, and a server of the run does not', async () => {
+    if (!scope.ok) return
+    const marker = randomUUID()
+    const unit = `openaflow-run-${marker}.scope`
+    // A GPG home and a Git config of the test's own. The path is short: a socket's path has a length limit.
+    const home = mkdtempSync('/tmp/oaf-gpg-')
+    const repo = join(dir, 'repo')
+    const env = { ...process.env, HOME: dir, GNUPGHOME: home, GIT_CONFIG_GLOBAL: join(dir, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }
+    const run = (file: string, args: string[]) => {
+      const r = spawnSync(file, args, { env, cwd: dir, encoding: 'utf8', timeout: 20_000, windowsHide: true })
+      return { ok: r.status === 0, out: `${r.stdout}${r.stderr}` }
+    }
+    const must = (file: string, args: string[]) => {
+      const r = run(file, args)
+      if (!r.ok) throw new Error(`${file} ${args.join(' ')}: ${r.out}`)
+      return r.out
+    }
+    /** This home's agent, asked with no autostart; 0 when none runs. */
+    const agent = () => Number(/^D (\d+)/m.exec(run('gpg-connect-agent', ['--no-autostart', 'GETINFO pid', '/bye']).out)?.[1] ?? 0)
+    try {
+      // `gpg` may never ask here. `typed` stands in for the user who types the passphrase.
+      writeFileSync(join(home, 'gpg.conf'), 'batch\npinentry-mode error\n')
+      writeFileSync(join(dir, 'typed'), '#!/bin/sh\nexec gpg --pinentry-mode loopback --passphrase secret "$@"\n', { mode: 0o755 })
+      must('gpg', ['--pinentry-mode', 'loopback', '--passphrase', 'secret', '--quick-gen-key', 'Test <test@example.com>', 'default', 'default', 'never'])
+      must('gpgconf', ['--kill', 'all'])
+      writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\n\tname = Test\n\temail = test@example.com\n\tsigningkey = test@example.com\n[commit]\n\tgpgsign = true\n')
+      must('git', ['init', '-q', repo])
+      const commit = ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'x']
+      expect(run('git', commit).ok, 'no passphrase is known yet').toBe(false)
+      must('gpgconf', ['--kill', 'all'])
+
+      // Two starts at once, from an app that itself started inside a run.
+      const log = vi.fn()
+      const launch = () => launchGpgAgent({ repo, env: { ...env, OPENAFLOW_RUN: marker }, platform: 'linux', scope: { on: true, systemdRun: scope.run, systemctl: scope.ctl }, log })
+      await Promise.all([launch(), launch()])
+
+      const done = join(dir, 'committed')
+      const script = `git -c gpg.program="$1" -C "$2" commit -q --allow-empty -m x && echo yes > "$3"; exec "$4" "$5" leader "$6" clear`
+      leader = spawn(scope.run, ['--user', '--scope', '--quiet', `--unit=${unit}`, 'sh', '-c', script, 'sh', join(dir, 'typed'), repo, done, process.execPath, join(dir, 'tree.mjs'), join(dir, 'out.jsonl')], {
+        stdio: 'ignore',
+        windowsHide: true,
+        detached: true,
+        env: { ...env, OPENAFLOW_RUN: marker },
+      })
+      const t = await ready(['leader', 'child', 'launcher', 'orphan'])
+      expect(readFileSync(done, 'utf8')).toBe('yes\n')
+      const pid = agent()
+      expect(pid).toBeGreaterThan(1)
+
+      const ender = createSessionEnder({ platform: 'linux', os: realEnderOs(), protectedPids: () => [], log })
+      await ender.end(marker, leader.pid!, [scope.ctl, '--user', 'stop', unit])
+      for (const role of ['leader', 'child', 'orphan']) expect(gone(t[role]!.pid), role).toBe(true)
+      expect(agent(), 'the same agent still runs').toBe(pid)
+      expect(readFileSync(`/proc/${pid}/environ`, 'latin1')).not.toContain('OPENAFLOW_RUN')
+      // Not in this process's scope either: that one can be a run's.
+      expect(readFileSync(`/proc/${pid}/cgroup`, 'utf8')).not.toBe(readFileSync('/proc/self/cgroup', 'utf8'))
+
+      // The next session's launch leaves the agent alone, and the next commit needs no passphrase.
+      await launch()
+      expect(agent()).toBe(pid)
+      expect(run('git', commit)).toEqual({ ok: true, out: '' })
+      expect(log).not.toHaveBeenCalled()
+    } finally {
+      spawnSync(scope.ctl, ['--user', 'stop', unit], { timeout: 5_000, stdio: 'ignore', windowsHide: true })
+      run('gpgconf', ['--kill', 'all'])
+      rmSync(home, { recursive: true, force: true })
+    }
+  }, 60_000)
 })
