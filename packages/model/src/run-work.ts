@@ -4,7 +4,7 @@
 
 import type { RunPr, RunRecord } from './archive.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
-import { branchPrs, fixRunNames, foundFixRuns, isOneOffName, isOneOffReviewer, oneOffKind, workOf } from './fix-runs.ts'
+import { branchPrs, fixRunNames, foundFixRuns, goneRefs, isOneOffName, isOneOffReviewer, oneOffKind, workOf } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
 import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isPlanAgent, isType, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
@@ -123,6 +123,8 @@ function isFinished(board: BoardRepo, ref: string, now: number): boolean {
   const plans = namesOf(repo, ref).flatMap((name) => planOf(repo, name) ?? [])
   if (!plans.every((plan) => isPlanOver(repo, ref, plan, now))) return false
   const parts = runParts(repo, ref)
+  // The plan's file is gone, as on another branch of the repo: only the merge of its own PR says that it is over.
+  if (goneRefs(repo).includes(ref) && parts.find((part) => part.name === ref)?.pr?.state !== 'merged') return false
   if (parts.some((part) => isLeft(repo, part) || (part.pr?.state === 'merged' && !isCleanedUp(repo, ref, part.pr, now, part.name)))) return false
   if (!plans.some((plan) => finalMerged(repo, plan)) && !parts.some((part) => part.pr?.state === 'merged')) return false
   return !namesOf(repo, ref).some((name) => entriesOf(repo, name).some(waitsForAnswer)) && !isAtWork(repo, ref, now)

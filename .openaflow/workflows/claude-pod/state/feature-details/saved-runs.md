@@ -52,6 +52,7 @@ Each branch of a run that is no plan is a part (`runParts` in `run-parts.ts`), w
 - **An engineer with no branch** holds each PR that it can work on, until its work has a name. When you typed a new `/pod:task` first, it is new work, and the older PRs stay yours to merge. When you typed the second task before the first review, the first review gets the engineers of the first task. An engineer that still works then holds both PRs.
 - **Merge:** each ready PR is offered, also while another branch is being built. Never while an engineer works on its own branch, also when its review ended after the engineer's last write. The Next step card has the first one, and the **Waiting** tab the others.
 - **Finished:** no PR is open, at least one merged, pod cleaned up after each merge, and no branch is there without a PR. A PR that was closed without a merge holds nothing.
+- **A plan whose file is gone,** as when the repo is on another branch: the flow shows only the run's other branches, and the run isn't finished until the plan's own PR merged.
 - **Auto-continue** sends one `continue` for the newest merge. While other work is open, only for a merge that came after Claude's turn ended. In the middle of a plan it sends none for a branch.
 
 **Worked example.** A `task-clock` run has PR #7 ready. You type "now also fix the login bug". The same row gets a second Engineer card. Then PR #8 is ready too. You merge #8 first: #7 is still offered. You merge #7, and Claude cleans up: the run says **Finished**, and the Archive says `PR #7, #8`.

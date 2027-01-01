@@ -699,6 +699,23 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(r.saved).toMatchObject([{ pr: { number: 12 }, prs: [{ number: 12 }, { number: 8 }] }])
   })
 
+  test("a plan whose file is gone still shows its session's task, and its own engineers hold nothing of it", async () => {
+    await start(1)
+    const slice = agent('s1', 1, NOW - 100, { branch: 'one-A1', sprint: 'one', slice: 'A1', lastAt: NOW - 10, ended: false })
+    const side = agent('b1', 1, 30, { branch: B })
+    const sessions = (turn: HostedSession['turn']) => [hosted(1, { alpha: 10 }, { ...typed(5), turn: turn! })]
+    await board(at(sessions(ended(50)), [side], { prs: [prOf(8, B)], branches: ['alpha', B] }))
+    const model = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n' })
+    // The repo is on another branch now. Its task has an open PR, and no review yet.
+    expect(await shown(at(sessions(ended(50)), [side], { model, prs: [prOf(8, B)], branches: ['alpha', B] }))).toMatchObject({
+      cards: ['build: done builds the change', 'review: you waits for your reply', 'merge: wait PR #8 · after review'],
+    })
+    expect(await shown(at(sessions({ state: 'working', at: NOW - 100 }), [side, review('b2', 1, 40, B), slice], { model, prs: [prOf(8, B)], branches: ['alpha', B] }))).toMatchObject({ offered: [8], merges: ['you: PR #8 is ready'] })
+    // Nobody can say that the plan is over while its file is gone.
+    const merged = { model, prs: [prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })], branches: [] }
+    expect(await shown(at(sessions(ended(50)), [side, review('b2', 1, 40, B)], merged))).toMatchObject({ finished: false })
+  })
+
   test('a run from a terminal that goes on in the app, and an agent whose session nobody knows', async () => {
     const id = await start(100)
     const older = agent('older', 7, 10, { branch: A })

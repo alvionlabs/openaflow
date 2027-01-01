@@ -414,16 +414,17 @@ function otherPlanMerges(repo: BoardRepo, ref: string, now: number): FlowCard[] 
 
 /**
  * All cards of a run: those of the plan or branch that it goes by, and beside them those of its other work. The state of the
- * run settles only the work that began last, or the one whose agent asks: the rest stands as its own data says.
+ * run settles only the work that began last, or the one whose agent asks: the rest stands as its own data says. No `state`:
+ * nothing is settled.
  */
-function together(repo: BoardRepo, ref: string, pieces: readonly Piece[], now: number, state: StepsState, session: WaitingSession | undefined): CardFlow {
+function together(repo: BoardRepo, ref: string, pieces: readonly Piece[], now: number, state: StepsState | undefined, session: WaitingSession | undefined): CardFlow {
   const beganAt = ({ agents }: Piece) => Math.max(...agents.map((a) => a.startedAt ?? 0))
   const asks = pieces.find((p) => p.agents.some((a) => session?.agents?.includes(a.id)))
   const active = asks ?? pieces.reduce((x, y) => (beganAt(y) > beganAt(x) ? y : x))
   const stops = ({ flow }: Piece) => flow.slots.some((s) => s.cards.some((c) => c.state === 'you' || c.state === 'blocked'))
   // Another card says what the run needs, so this one doesn't say it too.
   const isSaid = (state === 'needs-you' || state === 'blocked') && session?.is !== 'asking' && !stops(active) && pieces.some(stops)
-  const settle = (p: Piece) => (state === 'idle' || (p === active && !isSaid) ? settleCards(p.flow, state, session) : p.flow)
+  const settle = (p: Piece) => (state !== undefined && (state === 'idle' || (p === active && !isSaid)) ? settleCards(p.flow, state, session) : p.flow)
   const flows = pieces.map(settle)
   const keys = ['start', 'research', 'plan', 'build', 'review', 'merge', 'main']
   const slots = keys.flatMap((key): FlowSlot[] => {
@@ -437,7 +438,7 @@ function together(repo: BoardRepo, ref: string, pieces: readonly Piece[], now: n
 
 /** The flow of each branch of the run. The first one of a task has the plain keys. */
 function taskPieces(repo: BoardRepo, ref: string, isTask: boolean, now: number, state: PlanState): Piece[] {
-  const begun = fixPartsOf(repo, ref, now).filter((p) => p.agents.length > 0 || p.pr)
+  const begun = fixPartsOf(repo, ref, now).filter((p) => (p.agents.length > 0 || p.pr) && (isTask || p.name !== ref))
   return begun.map((part, i): Piece => {
     const flow = partFlow(repo, ref, part, now, state)
     return { flow: isTask && i === 0 ? flow : named(flow, part.name ?? 'new'), agents: part.agents.map((x) => x.a) }
@@ -512,10 +513,12 @@ export function runCards(repo: BoardRepo, run: RunSummary, now: number): CardFlo
   const still = stillRunning(repo, run, now)
   if (plan === undefined) return withStill(planlessFlow(repo, run, now, state), still)
   const own = run.fix === undefined ? planFlow(repo, plan, now, state) : undefined
-  // A plan whose file is gone has no cards.
-  if (run.fix === undefined && !own) return { slots: [] }
   const ofPlan = repo.model.plans.find((p) => p.slug === plan)
-  const pieces = [...(own && ofPlan ? [{ flow: own, agents: planAgents(repo, ofPlan).map((x) => x.a) }] : []), ...taskPieces(repo, plan, own === undefined, now, state)]
+  const pieces = [...(own && ofPlan ? [{ flow: own, agents: planAgents(repo, ofPlan).map((x) => x.a) }] : []), ...taskPieces(repo, plan, run.fix !== undefined, now, state)]
+  // A plan whose file is gone has no cards of its own, only those of the run's other branches.
+  if (run.fix === undefined && pieces.length === 0) return { slots: [] }
   if (pieces.length === 0) pieces.push({ flow: { slots: [startSlot(state === 'idle' ? { state: 'unknown', detail: 'not recorded' } : { state: 'wait', detail: '' })] }, agents: [] })
-  return withStill(together(repo, plan, pieces, now, state, waitingSession(repo, plan, now)), still)
+  // What works can be the plan's, which has no card here: then no card of a branch says that Claude works on it.
+  const isGone = run.fix === undefined && !own
+  return withStill(together(repo, plan, pieces, now, isGone && state === 'running' ? undefined : state, waitingSession(repo, plan, now)), still)
 }

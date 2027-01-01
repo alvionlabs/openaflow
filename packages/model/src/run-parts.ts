@@ -36,6 +36,9 @@ const startOf = (a: AgentRun) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFI
 const isBuilder = (a: AgentRun) => isType(a, 'engineer')
 const isReview = (a: AgentRun) => isOneOffReviewer(a)
 
+/** An engineer of a plan, by its dispatch, also while the plan's file is gone and nothing else says so. */
+const isOfPlan = (a: AgentRun) => a.slice !== undefined || a.sprint !== undefined
+
 /** When its first turn was over. A reviewer that began before then didn't check this work. */
 const doneAt = (a: AgentRun) => a.turns?.[0]?.lastAt ?? a.lastAt ?? startOf(a)
 const byStart = (x: AgentRun, y: AgentRun) => startOf(x) - startOf(y)
@@ -65,7 +68,7 @@ export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'sav
     const name = names.find((n) => namesRun(repo, a, n))
     const plan = name === undefined ? plans.find((p) => namesRun(repo, a, p)) : undefined
     if (name !== undefined) parts.get(name)!.agents.push(a)
-    else if (plan === undefined && (isBuilder(a) || isReview(a))) free.push(a)
+    else if (plan === undefined && ((isBuilder(a) && !isOfPlan(a)) || isReview(a))) free.push(a)
     const mark = name ?? plan
     if (mark !== undefined) marks.push({ at: startOf(a), name: mark })
   }
