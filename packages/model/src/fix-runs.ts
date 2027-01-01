@@ -179,17 +179,18 @@ type Stand = 'yours' | 'busy' | 'elsewhere'
 
 /**
  * How the PR of a part stands. `yours`: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). It
- * would be, but `busy`: an engineer of the run works, on any branch; `elsewhere`: an agent of another run works on its branch.
+ * would be, or its review passed, but `busy`: an engineer of the run works, on any branch; `elsewhere`: an agent of another run works on its branch.
  */
 function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): Stand | undefined {
+  const isYours = isWaiting(part, runTurn(repo, ref, now))
   if (engineerWorks(repo, ref, now)) {
     const { pr, agents } = part
     // It passed, whatever the engineer changes now.
     const last = lastWriter(agents.filter((x) => x.role === 'reviewer'))
     const isPassed = last?.state === 'ended' && foundBy(last) === 0
-    return pr?.state === 'open' && (isPassed || (isDone(pr, agents) && !needsFixes(agents))) ? 'busy' : undefined
+    return pr?.state === 'open' && (isYours || isPassed || (isDone(pr, agents) && !needsFixes(agents))) ? 'busy' : undefined
   }
-  if (!isWaiting(part, runTurn(repo, ref, now))) return undefined
+  if (!isYours) return undefined
   return worksElsewhere(repo, ref, now, (a) => a.branch === part.name || (a.pr !== undefined && a.pr === part.pr?.number)) ? 'elsewhere' : 'yours'
 }
 
@@ -201,6 +202,9 @@ export const fixWaitingPrs = (repo: BoardRepo, ref: string, now: number): { pr: 
 
 /** The first PR on the run's branches that would wait on you, but for an agent of another run on its branch. */
 export const fixPrElsewhere = (repo: BoardRepo, ref: string, now: number): number | undefined => prsThatStand(repo, ref, now, 'elsewhere')[0]?.pr?.number
+
+/** The first PR on the run's branches that would wait on you, but for an engineer of the run that works. */
+export const fixPrBusy = (repo: BoardRepo, ref: string, now: number): number | undefined => prsThatStand(repo, ref, now, 'busy')[0]?.pr?.number
 
 /**
  * The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. One that began
@@ -289,7 +293,7 @@ const needsFixes = (agents: FixAgent[]): boolean => {
  * there is one; else the newest agent's step; else `build` (pod claims the ports before it
  * dispatches the engineer).
  * State, first match: a stop with no answer that names the run (`stopsRun`) → `blocked`, as its card says; the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
- * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it → `idle`; it stopped before the PR merged → `needs-you`; else `idle`.
+ * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it, or an engineer of this one in a normal terminal → `idle`; it stopped before the PR merged → `needs-you`; else `idle`.
  */
 function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
   const turn = runTurn(repo, name, now)
@@ -298,7 +302,7 @@ function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
   const running = agents.filter((x) => x.state === 'running')
   const stands = parts.map((p) => standOf(repo, name, p, now))
   const [waiting, isReady] = [stands.includes('yours'), stands.some((s) => s !== undefined)]
-  const isBusy = running.length > 0 || stands.includes('busy')
+  const isBusy = running.length > 0 || (turn?.state !== 'stopped' && stands.includes('busy'))
   const where =
     running.length > 0
       ? phase(running.at(-1)!)

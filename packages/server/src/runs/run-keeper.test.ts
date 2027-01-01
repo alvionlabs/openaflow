@@ -574,7 +574,7 @@ describe('the agents of a run are those that its sessions started', () => {
     const offered = [card, ...rest].flatMap((i) => (i.action.kind === 'merge' ? [i.action.number] : []))
     expect(waitingPrs(r, now).map((p) => p.number)).toEqual(offered)
     const cards = runCards(r, rows[0]!, now).slots.map((s) => `${s.key}: ${s.cards.map((c) => `${c.state} ${c.detail}`).join(', ')}`)
-    return { state: rows[0]!.state, cards, merges, offered, auto: autoWillSend(r, { repoId: r.id, run: rows[0]!.plan!, lastKey: lastKey! }, now)?.key, finished: rows[0]!.finishedAt !== undefined }
+    return { state: rows[0]!.state, card: [card.title, card.detail], step: runStep(r, rows[0]!.plan!, now), cards, merges, offered, auto: autoWillSend(r, { repoId: r.id, run: rows[0]!.plan!, lastKey: lastKey! }, now)?.key, finished: rows[0]!.finishedAt !== undefined }
   }
   /** The slot, the card, and the agent of each card that has one. */
   const logs = (r: BoardRepo) => runCards(r, listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]!, NOW).slots.flatMap((s) => s.cards.flatMap((c) => (c.log ? [`${s.key} ${c.key} ${c.log.agent}`] : [])))
@@ -854,34 +854,49 @@ describe('the agents of a run are those that its sessions started', () => {
   test('a plan and a task in one session: one row, each PR, and the row goes by the plan', async () => {
     await start(1)
     const side = [agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B)]
-    const session = (named: Record<string, number>, turn: HostedSession['turn'] = ended(NOW - 1000)) => [hosted(1, named, { ...typed(5), turn: turn! })]
+    const app = (named: Record<string, number>, turn: HostedSession['turn'] = ended(NOW - 1000)) => [hosted(1, named, { ...typed(5), turn: turn! })]
+    // While the run is that task alone, an engineer that goes on in a normal terminal holds its PR too.
+    const held = { card: ['PR #8 · an engineer still works', 'You can merge it once that work is done.'], step: undefined, auto: undefined, offered: [] }
+    const outside = agent('o', 1, 0, { branch: B, session: session(9), lastAt: NOW - 10, ended: false })
+    expect(await shown(at(app({}), [outside, ...side], { prs: [prOf(8, B)], branches: [B] }))).toMatchObject({ ...held, state: 'idle', merges: ['wait: PR #8 · an engineer still works'] })
     // The task came first, and goes on beside the plan.
-    await board(at(session({}), side, { prs: [prOf(8, B)], branches: [B] }))
+    await board(at(app({}), side, { prs: [prOf(8, B)], branches: [B] }))
     offs = []
-    let r = at(session({ alpha: 50 }), side, { prs: [prOf(8, B)], branches: [B] })
+    let r = at(app({ alpha: 50 }), side, { prs: [prOf(8, B)], branches: [B] })
     expect(await shown(r)).toMatchObject({ state: 'needs-you', offered: [8] })
     expect(r.saved!.map((x) => [x.ref, x.others])).toEqual([['alpha', [B]]])
     // Its PR merged. In the middle of a plan, the word for it would move the plan on, so the app sends none by itself.
-    r = at(session({ alpha: 50 }), side, { prs: [prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })], branches: [B] })
+    r = at(app({ alpha: 50 }), side, { prs: [prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })], branches: [B] })
     expect(await shown(r)).toMatchObject({ offered: [], auto: undefined, finished: false })
     expect(runCards(r, listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]!, NOW).slots.map((s) => s.key)).toEqual(['research', 'plan', 'build', 'review', 'merge'])
 
     const building = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': plan('Alpha').replace('| planned |', '| active |') })
-    expect(await shown(at(session({ alpha: 50 }), side, { model: building, prs: r.prs, branches: [B] }))).toMatchObject({ offered: [], auto: undefined })
+    expect(await shown(at(app({ alpha: 50 }), side, { model: building, prs: r.prs, branches: [B] }))).toMatchObject({ offered: [], auto: undefined })
 
     // An engineer of the plan holds the task's PR too.
     const slice = agent('s1', 1, NOW - 100, { branch: 'one-A1', plan: 'alpha', sprint: 'one', slice: 'A1', lastAt: NOW - 10, ended: false })
-    const busy = session({ alpha: 50 }, { state: 'working', at: NOW - 100 })
+    const busy = app({ alpha: 50 }, { state: 'working', at: NOW - 100 })
     expect(await shown(at(busy, [...side, slice], { model: building, prs: [prOf(8, B)], branches: [B] }))).toMatchObject({ offered: [], state: 'running' })
     expect(await shown(at(busy, [...side, { ...slice, ended: true }], { model: building, prs: [prOf(8, B)], branches: [B] }))).toMatchObject({ offered: [8] })
+
+    // One that works in a normal terminal, while the app's session stands at a stop of the plan: nothing of that stop goes out past
+    // the PR, and the card says what the run waits for. Also for a PR that is yours because its review failed and Claude stopped.
+    const next = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': `${plan('Alpha').replace('| planned |', '| done |')}| two | g | planned | — |\n` })
+    const planned = { ...slice, session: session(9), startedAt: 0 }
+    const failed = [side[0]!, { ...side[1]!, fixes: 1 }]
+    const stopped = (agents: AgentRun[]) => shown(at(app({ alpha: 50 }), agents, { model: next, prs: [prOf(8, B)], branches: [B] }))
+    for (const [agents, merge] of [[side, 'wait: PR #8 · an engineer still works'], [failed, 'wait: not started']] as const) {
+      expect(await stopped([...agents, planned])).toMatchObject({ ...held, state: 'idle', merges: ['wait: not started', merge] })
+      expect(await stopped([...agents, { ...planned, ended: true }])).toMatchObject({ state: 'needs-you', card: ['Merge PR #8', expect.anything()], step: undefined, auto: undefined, offered: [8] })
+    }
 
     // The plan is done and merged first, with the task's PR open: that one is still offered, and only its merge ends the run.
     const model = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': plan('Alpha').replace('active', 'archived').replace('| planned |', '| done |') })
     const final = prOf(12, 'alpha', { state: 'merged', mergedAt: NOW - 900 })
-    expect(await shown(at(session({ alpha: 50 }), side, { model, prs: [final, prOf(8, B)], branches: [B] }))).toMatchObject({ offered: [8], finished: false, merges: ['done: merged PR #12', 'you: PR #8 is ready'] })
+    expect(await shown(at(app({ alpha: 50 }), side, { model, prs: [final, prOf(8, B)], branches: [B] }))).toMatchObject({ offered: [8], finished: false, merges: ['done: merged PR #12', 'you: PR #8 is ready'] })
     const both = [final, prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })]
-    expect(await shown(at(session({ alpha: 50 }), side, { model, prs: both, branches: [B] }))).toMatchObject({ auto: 'fix-merged:8', finished: false })
-    r = at(session({ alpha: 50 }), side, { model, prs: both, branches: [] })
+    expect(await shown(at(app({ alpha: 50 }), side, { model, prs: both, branches: [B] }))).toMatchObject({ auto: 'fix-merged:8', finished: false })
+    r = at(app({ alpha: 50 }), side, { model, prs: both, branches: [] })
     expect(await shown(r)).toMatchObject({ finished: true })
     expect(r.saved).toMatchObject([{ pr: { number: 12 }, prs: [{ number: 12 }, { number: 8 }] }])
   })

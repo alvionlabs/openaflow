@@ -3,7 +3,7 @@
 
 import { autoMaySend, sendableFrom } from './auto-continue.ts'
 import type { AutoToggleView, Board, BoardRepo, HostedSession, SessionTurn } from './board.ts'
-import { branchPrs, hasBranchesLeft, mergedPr, workOf } from './fix-runs.ts'
+import { branchPrs, fixPrBusy, hasBranchesLeft, mergedPr, workOf } from './fix-runs.ts'
 import { rowSessions, touchedAt } from './hosted.ts'
 import { finalMerged, heldAutopilotStop, isAutopilot, isFinishedRun, isHalted, stopsRun } from './pipeline.ts'
 import { runReplies, type ReplySignal, type RunReply } from './replies.ts'
@@ -63,8 +63,9 @@ const MERGED: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-merged', 'f
 function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: number): Choice | undefined {
   const plan = repo.model.plans.find((p) => p.slug === run)
   const blocked = entriesOf(repo, run, plan).filter(isBlocked)
-  // The plan-complete entry counts through its PR, which waits on you until gh says it merged.
-  const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run) || prElsewhere(repo, run, now) !== undefined
+  // The plan-complete entry counts through its PR, which waits on you until gh says it merged. A PR that an agent holds is
+  // yours once that work is done, so nothing goes out past it either.
+  const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run) || prElsewhere(repo, run, now) !== undefined || fixPrBusy(repo, run, now) !== undefined
   const isFinished = plan ? finalMerged(repo, plan) && !hasBranchesLeft(repo, run) : mergedPr(repo, run) !== undefined
   // Pod's own note of the stop names the command, whatever ended the turn after it.
   const isNoted = plan !== undefined && heldAutopilotStop(repo, plan, now) !== undefined

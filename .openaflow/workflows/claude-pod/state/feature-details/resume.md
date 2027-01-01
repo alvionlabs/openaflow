@@ -22,7 +22,7 @@ sequenceDiagram
   P->>P: compare its hash, log, rebuild
 ```
 
-- **Which word** (`runStep` in `packages/model/src/send.ts`): none while any session of the run works or asks. The target is the session that touched the run last. A merged PR gives `continue`; a PR to merge or an unanswered `BLOCKED` gives nothing; an API error or interrupt gives `continue`; autopilot at its limit, or an empty conversation, gives `/pod:autopilot <plan>`.
+- **Which word** (`runStep` in `packages/model/src/send.ts`): none while any session of the run works or asks. The target is the session that touched the run last. A merged PR gives `continue`; a PR to merge, one that an agent still works on, or an unanswered `BLOCKED` gives nothing; an API error or interrupt gives `continue`; autopilot at its limit, or an empty conversation, gives `/pod:autopilot <plan>`.
 - **Gate**, first failure is the reason: `unavailable`, `closed`, `asks`, `busy` (turn not stopped, or transcripts written in the last 60 s; a press skips the 60 s when nothing can still run), `changed` (the run is at another stop), `draft` (text may be in the input box), `typing` (Auto-continue only: a key in the last 30 s).
 - **A press with no 60 s wait** (`rests` in `hook-state.ts`, `session-rest.ts`): the newest line of each prompted session of the terminal must be one of these. Auto-continue always waits.
   - A `Stop` whose `background_tasks` and `session_crons` are both there and empty, or list only background commands (`type: "shell"`).

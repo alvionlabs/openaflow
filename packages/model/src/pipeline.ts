@@ -8,7 +8,7 @@ import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { autopilotStop, planComplete, type AutopilotStop, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import { roundsOf, turnsOf } from './review-rounds.ts'
-import { fixWaitingPrs, hasBranchesLeft } from './fix-runs.ts'
+import { fixPrBusy, fixWaitingPrs, hasBranchesLeft } from './fix-runs.ts'
 import { ELSEWHERE, planAgents, runAgents, worksElsewhere } from './run-agents.ts'
 import { rowOf, runWith } from './run-parts.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
@@ -431,7 +431,7 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
   const turn = runTurn(repo, plan.slug, now)
   if (turn?.state === 'asks') return 'needs-you'
   if (turn?.state === 'working') return 'running'
-  if (turn?.state === 'stopped') return (finalMerged(repo, plan) && !hasBranchesLeft(repo, plan.slug)) || planPrElsewhere(repo, plan, now) !== undefined ? 'idle' : 'needs-you'
+  if (turn?.state === 'stopped') return (finalMerged(repo, plan) && !hasBranchesLeft(repo, plan.slug)) || planPrElsewhere(repo, plan, now) !== undefined || fixPrBusy(repo, plan.slug, now) !== undefined ? 'idle' : 'needs-you'
   if (planAgentRunning(repo, plan, now) || current?.waves.some((w) => isWaveRunning(repo, plan, current, w, now))) return 'running'
   return 'idle'
 }
