@@ -27,8 +27,8 @@ function wholeUntil(data: string): number {
   return at < 0 ? data.length : from + at
 }
 
-/** Characters that take one cell for certain, such as Latin letters, arrows, and boxes. Any other takes 0 to 2. */
-const isNarrow = (code: number) => code < 0x300 || (code >= 0x2010 && code < 0x2300) || (code >= 0x2500 && code < 0x2600)
+/** Characters that take one cell for certain, such as Latin letters, dashes, arrows, and boxes. Any other takes 0 to 2. */
+const isNarrow = (code: number) => code < 0x300 || (code >= 0x2010 && code < 0x2028) || (code >= 0x2100 && code < 0x2300) || (code >= 0x2500 && code < 0x2600)
 
 /**
  * Whether a frame, from its `ESC[H`, is the console's whole screen for `size`: it has exactly that many rows. A program's
