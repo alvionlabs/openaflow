@@ -51,6 +51,9 @@ export type BoardStart = {
   headsOf(repo: BoardRepo): string[]
 }
 
+/** When gh said which PR the branch has: the PRs beside it are not older. */
+export type AnsweredAt = (repoPath: string, branch: string) => number | undefined
+
 export type RunKeeper = {
   /**
    * Saves the run of a new session, and answers its id: `undefined` when it couldn't, and the session starts all the same.
@@ -68,8 +71,9 @@ export type RunKeeper = {
    * archived runs. It rejects when the store fails, and then it changed no repo. `isWhole: false`: some repos or
    * the sessions are missing, so the first start isn't over yet. `records`: every session the app has. Left out: those of the
    * repos. `hasGap`: sessions from before are missing in it, so none that isn't there was dismissed.
+   * `answeredAt`: what gh had said when the PRs of these repos were read. Left out: nothing, so no branch is attached to a run.
    */
-  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[]; hasGap?: boolean }): Promise<{ archive: ArchivedRun[] }>
+  sync(repos: BoardRepo[], now: number, o?: { isWhole?: boolean; records?: readonly SessionState[]; hasGap?: boolean; answeredAt?: AnsweredAt }): Promise<{ archive: ArchivedRun[] }>
   /** The user's own name for a run, by its id or that of a run folded into it. `false`: no such run in the list. Rejects when the store fails. */
   rename(id: string, name: string): Promise<boolean>
   /** A saved run by its id, or that of a run folded into it, also an archived one. `alone`: its sessions that no other live run has. */
@@ -103,8 +107,6 @@ export type RunKeeperDeps = {
   prompts?: UserPrompts
   /** Turns off the Auto-continue of a run that goes to the Archive. It rejects when that can't be saved, and the run then stays. */
   autoOff?: (repo: Pick<BoardRepo, 'path' | 'caseless'>, ref: string) => Promise<void>
-  /** When gh last said which PR the branch has. Left out: never, so no branch is ever attached to a run. */
-  answeredAt?: (repoPath: string, branch: string) => number | undefined
   /** A UUID v4. Left out: `crypto.randomUUID`. */
   newId?: () => string
 }
@@ -278,8 +280,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
 
   /** The saved runs of the repo. */
   const runsIn = (repo: { path: string; caseless?: boolean }, runs: readonly StoredRun[]) => apart(runs.filter((r) => isIn(repo, r)))
-  const movedIn = (repo: BoardRepo, runs: readonly StoredRun[], now: number): MovedBranch[] =>
-    work.moved(repo, runs.map(toOwned), now, (branch) => deps.answeredAt?.(repo.path, branch))
+  const movedIn = (repo: BoardRepo, runs: readonly StoredRun[], now: number, answeredAt?: AnsweredAt): MovedBranch[] =>
+    work.moved(repo, runs.map(toOwned), now, (branch) => answeredAt?.(repo.path, branch))
   /** The found runs that no live run has, and that can't be the moved work of one. */
   const loose = (found: readonly FoundRun[], runs: readonly StoredRun[], moved: readonly MovedBranch[]) =>
     found.map((f) => f.ref).filter((ref) => !liveWith(runs, ref) && !moved.some((m) => m.branch === ref))
@@ -352,7 +354,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /** The changes that bring one repo's runs up to date. `runs`: all that are saved for it. It writes nothing. */
-  async function changesOf(board: BoardRepo, runs: readonly StoredRun[], now: number, o: { isSettled: boolean; isFirstStart: boolean }): Promise<RunChange[]> {
+  async function changesOf(board: BoardRepo, runs: readonly StoredRun[], now: number, o: { isSettled: boolean; isFirstStart: boolean; answeredAt?: AnsweredAt }): Promise<RunChange[]> {
     const repo = asNow(board)
     const sessions = repo.hosted ?? []
     const changes: RunChange[] = []
@@ -374,7 +376,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     /** Attaches each branch that the work of a run moved to, one at a time: each one can say more about the next. */
     const attach = () => {
       for (;;) {
-        const moved = movedIn(repo, saved, now)
+        const moved = movedIn(repo, saved, now, o.answeredAt)
         const next = moved.find((m) => m.isSure)
         if (!next) {
           waiting = moved.filter((m) => {
@@ -524,7 +526,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /** The saved runs, once each is up to date. */
-  async function update(repos: readonly BoardRepo[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean }): Promise<StoredRun[]> {
+  async function update(repos: readonly BoardRepo[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean; answeredAt?: AnsweredAt }): Promise<StoredRun[]> {
     const same = await change(async (runs) => {
       const changes = await changesOfAll(repos, runs, records, now, o)
       return { answer: changes.length === 0 ? runs : undefined, changes }
@@ -532,7 +534,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     return same ?? store.list()
   }
 
-  async function changesOfAll(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean }): Promise<RunChange[]> {
+  async function changesOfAll(repos: readonly BoardRepo[], runs: readonly StoredRun[], records: ReadonlySet<string>, now: number, o: { isWhole?: boolean; hasGap?: boolean; answeredAt?: AnsweredAt }): Promise<RunChange[]> {
     const isSettled = await settled()
     const isFirstStart = !isSettled && o.isWhole !== false
     const changes: RunChange[] = []
@@ -541,7 +543,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
       const mine = runsIn(board, runs)
       const repo = asNow(board)
       files.push(...mine.flatMap((r) => titleFrom(repo, r, mine)?.file ?? []))
-      changes.push(...(await changesOf(board, mine, now, { isSettled, isFirstStart })))
+      changes.push(...(await changesOf(board, mine, now, { isSettled, isFirstStart, ...(o.answeredAt ? { answeredAt: o.answeredAt } : {}) })))
     }
     deps.titles.retain(files)
     if (isFirstStart) changes.push(...(o.hasGap ? [] : dismissed(repos, runs, records, now)), { do: 'mark-imported' })
@@ -575,10 +577,10 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   }
 
   /** Fills the repo for the page. */
-  function fill(board: BoardRepo, runs: readonly StoredRun[], hidden: ReadonlySet<string>, now: number, isSettled: boolean): void {
+  function fill(board: BoardRepo, runs: readonly StoredRun[], hidden: ReadonlySet<string>, now: number, isSettled: boolean, answeredAt?: AnsweredAt): void {
     const repo = asNow(board)
     const mine = runsIn(board, runs)
-    const moved = movedIn(repo, mine, now)
+    const moved = movedIn(repo, mine, now, answeredAt)
     const more = deps.writable ? [] : loose(foundIn(repo, mine, now, isSettled), mine, moved)
     const heads = headsOf(mine, moved)
     const { refs, saved, agents, prs, model, hosted } = boardOf(repo, mine, more)
@@ -646,7 +648,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         const isSettled = await settled()
         wereOpen = new Set(records.filter(isOpen).flatMap((r) => markerNow(r.marker) ?? []))
         const hidden = hiddenOf(runs, records)
-        for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
+        for (const repo of repos) fill(repo, runs, hidden, now, isSettled, o.answeredAt)
         const left = leftOver(runs)
         const open = records.filter((r) => isOpen(r) && left.has(markerNow(r.marker) ?? ''))
         const rows = runs.filter((r) => !isLive(r)).map((r) => {

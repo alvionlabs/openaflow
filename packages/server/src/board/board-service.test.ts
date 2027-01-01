@@ -770,7 +770,10 @@ describe('board service', () => {
       await keeper.close()
     })
 
-    test('the work moves to another branch: gh is asked about it, and its PR is the one of the run', async () => {
+    test.each([
+      ['its PR is the one of the run', false],
+      ['a PR of the first branch that gh tells of while the Board is made keeps them apart', true],
+    ])('the work moves to another branch: gh is asked about it, and %s', async (_what, isTwo) => {
       const a = smallRepo('a')
       await register(a)
       const heads = join(a, '.git', 'refs', 'heads')
@@ -793,15 +796,24 @@ describe('board service', () => {
         const head = args[args.indexOf('--head') + 1]!
         if (args[0] !== 'auth') asked.push(head)
         const pr = { number: 7, state: 'OPEN', headRefName: 'task-clock-2', createdAt: ts(4) }
-        return { status: 'ok', stdout: JSON.stringify(head === 'task-clock-2' ? [pr] : []) }
+        const first = isTwo && now === NOW ? [{ ...pr, number: 6, headRefName: 'task-clock', createdAt: ts(1) }] : []
+        return { status: 'ok', stdout: JSON.stringify(head === 'task-clock-2' ? [pr] : first) }
       }
       const gh = createGhReader({ exec, now: () => now })
-      const open = async () => createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader(), work: model.podWork, answeredAt: gh.branchReadAt })
+      const open = async () => createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader(), work: model.podWork })
       let keeper = await open()
       const hosted = { list: () => [record], hooks: createHookReader(join(configDir, 'hooks')) }
-      const step = async () => {
-        const board = await createBoardService({ ...deps(gh), hosted, runs: keeper }).build()
-        await createBoardService({ ...deps(gh), hosted, runs: keeper }).refreshGh(board)
+      let last: Board | undefined
+      /** A Board, and then the answers of gh, or `between`: they come after the Board read those of before. */
+      const step = async (between = false) => {
+        const service = createBoardService({ ...deps(gh), hosted, runs: keeper })
+        const sync: typeof keeper.sync = async (...args) => {
+          await service.refreshGh(last!)
+          return keeper.sync(...args)
+        }
+        const board = await (between ? createBoardService({ ...deps(gh), hosted, runs: { ...keeper, sync } }) : service).build()
+        if (!between) await service.refreshGh(board)
+        last = board
         const repo = board.repos[0]!
         return { runs: repo.saved!.map((x) => [x.ref, x.branches]), rows: model.listRuns(board, NOW).filter((x) => x.plan?.startsWith('task-')).map((x) => x.plan), pr: model.fixPr(repo, 'task-clock')?.number, branches: repo.branches }
       }
@@ -814,7 +826,11 @@ describe('board service', () => {
       expect(await step()).toMatchObject({ runs: [['task-clock', undefined]], rows: ['task-clock'] })
       expect(asked).toContain('task-clock-2')
       now = NOW
-      expect(await step()).toMatchObject({ runs: [['task-clock', undefined]], rows: ['task-clock'] })
+      expect(await step(isTwo)).toMatchObject({ runs: [['task-clock', undefined]], rows: ['task-clock'] })
+      if (isTwo) {
+        expect(await step()).toMatchObject({ runs: [['task-clock', undefined], ['task-clock-2', undefined]], pr: 6 })
+        return keeper.close()
+      }
       const attached = { runs: [['task-clock', ['task-clock-2']]], rows: ['task-clock'], pr: 7, branches: ['task-clock', 'task-clock-2'] }
       expect(await step()).toEqual(attached)
       // No transcript names the branch any more, and the server started again.

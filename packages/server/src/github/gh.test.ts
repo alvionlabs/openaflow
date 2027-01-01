@@ -132,7 +132,8 @@ describe('createGhReader', () => {
     test('the time of the last answer for a branch: a failed read moves nothing', async () => {
       const c = clock()
       let answer: string | undefined = '[]'
-      const reader = createGhReader({ exec: (args, cwd) => lists(answer)(args, cwd), now: c.now })
+      let slow = 0
+      const reader = createGhReader({ exec: async (args, cwd) => { if (args[0] !== 'auth') c.advance(slow); return lists(answer)(args, cwd) }, now: c.now })
       const at = () => reader.branchReadAt?.(REPO, 'fix-x')
       expect(at()).toBeUndefined()
       await reader.refresh(REPO, [], ['fix-x'])
@@ -146,6 +147,12 @@ describe('createGhReader', () => {
       c.advance(PR_CACHE_MS)
       await reader.refresh(REPO, [], ['fix-x'])
       expect(at()).toBe(c.now())
+      // The answer can be from any moment after the question, so only the question's time is safe.
+      c.advance(PR_CACHE_MS)
+      const asked = c.now()
+      slow = 5_000
+      await reader.refresh(REPO, [], ['fix-x'])
+      expect(at()).toBe(asked)
     })
   })
 

@@ -51,7 +51,7 @@ const open = async (writable = true, work: RunWork = podWork) => {
     if (stuck) throw new Error('disk full')
     offs.push(`${r.path} ${ref}`)
   }
-  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work, answeredAt: () => answeredAt }) }
+  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work }) }
 }
 
 beforeEach(async () => {
@@ -98,7 +98,7 @@ const repo = (sessions: HostedSession[], agents: AgentRun[] = [], path = REPO): 
 })
 /** The runs a Board of this repo has. */
 const board = async (r: BoardRepo, k = keeper, now = NOW) => {
-  await k.sync([r], now)
+  await k.sync([r], now, { answeredAt: () => answeredAt })
   return r.saved
 }
 const start = (n: number, text = '', skill: 'plan' | 'plain' = 'plan') => keeper.started({ marker: marker(n), repoPath: REPO, skill, text, startedAt: n })

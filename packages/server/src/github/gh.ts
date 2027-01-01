@@ -22,7 +22,7 @@ export type GhReader = {
   prRead?(repoPath: string, n: number): boolean
   /** Whether gh has answered for this head branch once. A list with no PR is an answer. */
   branchRead?(repoPath: string, branch: string): boolean
-  /** When gh last answered for this head branch. A failed read isn't an answer. */
+  /** When gh was last asked about this head branch and answered: what it says is not older. A failed read isn't an answer. */
   branchReadAt?(repoPath: string, branch: string): number | undefined
   /**
    * Fetches the PRs that are due, by number and by head branch. `staging` heads are asked about even
@@ -186,13 +186,14 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     parse: (stdout: string, at: number) => PrStatus | undefined,
     answered: (stdout: string) => boolean = () => false,
   ): Promise<boolean> => {
+    const askedAt = now()
     const r = await safeExec(args, repoPath)
     const at = now()
     entry.fetchedAt = at
     if (r.status === 'not-found') return setStatus('missing')
     if (r.status !== 'ok') return false
     const next = parse(r.stdout, at)
-    if (next || answered(r.stdout)) Object.assign(entry, { read: true, readAt: at })
+    if (next || answered(r.stdout)) Object.assign(entry, { read: true, readAt: askedAt })
     if (!next) return false
     const prev = entry.value
     entry.value = next

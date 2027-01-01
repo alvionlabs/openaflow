@@ -87,6 +87,9 @@ export type BoardService = {
   refreshGh(board: Board): Promise<boolean>
 }
 
+/** When gh answered for each head branch, by the path of its repo, as of the moment that the Board read its PRs. */
+type GhAnswers = Map<string, ReadonlyMap<string, number | undefined>>
+
 type RepoEntry = { path: string; caseless: boolean; registered: boolean; claims: Claim[] }
 
 export function createBoardService(deps: BoardServiceDeps): BoardService {
@@ -275,6 +278,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     records: readonly StoredSession[],
     all: readonly HostedSession[],
     start: BoardStart | undefined,
+    answers: GhAnswers,
   ): Promise<BoardRepo> {
     const base = {
       id,
@@ -323,6 +327,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     const prs = [...found.filter((p) => !staging.some((s) => s.number === p.number)), ...staging]
     // With no await after the reads above, so a read mark and its PR are from one moment.
     const ghReads = readsOf(entry.path, numbers, heads, stagingHeads)
+    // From this moment too: an answer that lands later can have a PR that this Board doesn't.
+    answers.set(entry.path, new Map(heads.map((b) => [b, deps.gh.branchReadAt?.(entry.path, b)])))
     return { ...known, prs, ...(ghReads.length > 0 ? { ghReads } : {}) }
   }
 
@@ -336,7 +342,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       const gap = deps.hosted?.gap?.()
       const start = await withRuns((runs) => runs.before(records, now()))
       const all = await hostedAll(records, start?.hidden)
-      const repos = await Promise.all(entries.map((e, i) => buildRepo(e, ids[i]!, listed, sessionFiles, records, all, start)))
+      const answers: GhAnswers = new Map()
+      const repos = await Promise.all(entries.map((e, i) => buildRepo(e, ids[i]!, listed, sessionFiles, records, all, start, answers)))
       // Forget transcripts no repo listed this time: out of the day window, deleted, or their repo gone.
       agentRuns.retain(listed)
       sessionCwds.retain(sessionFiles)
@@ -351,7 +358,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
         delete repo.refs
         delete repo.heads
       }
-      const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable && gap !== 'unreadable', records, hasGap: gap !== undefined })))
+      const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable && gap !== 'unreadable', records, hasGap: gap !== undefined, answeredAt: (path, branch) => answers.get(path)?.get(branch) })))
       if (synced) runsFailed = false
       sendLabels(repos)
       const board: Board = { generatedAt: now(), gh: deps.gh.status(), repos, transcriptDays: deps.transcriptDays }
