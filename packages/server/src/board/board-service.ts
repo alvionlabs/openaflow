@@ -323,7 +323,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     const prs = [...found.filter((p) => !staging.some((s) => s.number === p.number)), ...staging]
     // With no await after the reads above, so a read mark and its PR are from one moment.
     const ghReads = readsOf(entry.path, numbers, heads, stagingHeads)
-    return { ...known, prs, ...(ghReads.length > 0 ? { ghReads } : {}) }
+    const earlierPrs = heads.flatMap((b) => deps.gh.getEarlier?.(entry.path, b) ?? [])
+    return { ...known, prs, ...(earlierPrs.length > 0 ? { earlierPrs } : {}), ...(ghReads.length > 0 ? { ghReads } : {}) }
   }
 
   return {

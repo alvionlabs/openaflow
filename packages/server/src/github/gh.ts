@@ -18,6 +18,8 @@ export type GhReader = {
   get(repoPath: string, n: number): PrStatus | undefined
   /** The PR found by its head branch (a one-off run's `task-<slug>` or `fix-<slug>`, or a plan's final PR on `<plan-slug>`), with `branch` set. */
   getBranch(repoPath: string, branch: string): PrStatus | undefined
+  /** The other PRs of the last answer for this head branch, newest first. */
+  getEarlier?(repoPath: string, branch: string): PrStatus[]
   /** Whether gh has answered for this PR once. A failed read isn't an answer. No method: the Board says nothing. */
   prRead?(repoPath: string, n: number): boolean
   /** Whether gh has answered for this head branch once. A list with no PR is an answer. */
@@ -128,8 +130,8 @@ export const createFoundGhExec =
 /** Runs `gh`. */
 export const defaultGhExec: GhExec = createGhExec()
 
-/** `noPrAsks`: a head-branch entry only, the asks in a row that left it with no open PR. */
-type Entry = { value?: PrStatus; fetchedAt?: number; inflight?: Promise<boolean>; noPrAsks?: number; read?: true }
+/** A head-branch entry only: `noPrAsks`, the asks in a row that left it with no open PR, and `earlier`, the other PRs on it. */
+type Entry = { value?: PrStatus; earlier?: PrStatus[]; fetchedAt?: number; inflight?: Promise<boolean>; noPrAsks?: number; read?: true }
 
 export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFound?: () => boolean } = {}): GhCache {
   const exec = opts.exec ?? defaultGhExec
@@ -253,7 +255,11 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     refreshEntry(
       branchKey(repoPath, branch),
       async (e) => {
-        const changed = await fetchInto(['pr', 'list', '--head', branch, '--state', 'all', '--json', LIST_FIELDS, '--limit', '10'], repoPath, e, (out, at) => parsePrList(out, branch, at), isList)
+        const changed = await fetchInto(['pr', 'list', '--head', branch, '--state', 'all', '--json', LIST_FIELDS, '--limit', '10'], repoPath, e, (out, at) => {
+          const [pr, ...earlier] = parsePrList(out, branch, at)
+          if (pr) e.earlier = earlier
+          return pr
+        }, isList)
         countNoPr(e)
         return changed
       },
@@ -266,6 +272,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     checkedAt: () => authAt,
     get: (repoPath, n) => cache.get(keyOf(repoPath, n))?.value,
     getBranch: (repoPath, branch) => cache.get(branchKey(repoPath, branch))?.value,
+    getEarlier: (repoPath, branch) => cache.get(branchKey(repoPath, branch))?.earlier ?? [],
     prRead: (repoPath, n) => cache.get(keyOf(repoPath, n))?.read === true,
     branchRead: (repoPath, branch) => cache.get(branchKey(repoPath, branch))?.read === true,
     forget(repoPath, n) {
@@ -334,18 +341,18 @@ function prOf(data: unknown, n: number, checkedAt: number): PrStatus | undefined
 }
 
 /**
- * Maps `gh pr list --head <branch> --json <LIST_FIELDS>` output to the branch's PR, with `branch` set:
- * the open one, else the newest. Entries for another head are skipped. `undefined` when the output
+ * Maps `gh pr list --head <branch> --json <LIST_FIELDS>` output to the branch's PRs, with `branch` set. The first is
+ * the branch's PR: the open one, else the newest. Entries for another head are skipped. Empty when the output
  * isn't a list or holds no usable entry (no PR yet). The body only sets `reviewSkipped`.
  */
-export function parsePrList(stdout: string, branch: string, checkedAt: number): PrStatus | undefined {
+export function parsePrList(stdout: string, branch: string, checkedAt: number): PrStatus[] {
   let data: unknown
   try {
     data = JSON.parse(stdout)
   } catch {
-    return undefined
+    return []
   }
-  if (!Array.isArray(data)) return undefined
+  if (!Array.isArray(data)) return []
   const prs: PrStatus[] = []
   for (const item of data) {
     const d = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
@@ -355,8 +362,9 @@ export function parsePrList(stdout: string, branch: string, checkedAt: number): 
     if (typeof d.body === 'string' && d.body.includes(NO_REVIEW_MARKER)) pr.reviewSkipped = true
     prs.push(pr)
   }
-  const pick = prs.find((p) => p.state === 'open') ?? prs.sort((a, b) => b.number - a.number)[0]
-  return pick && { ...pick, branch }
+  const open = prs.find((p) => p.state === 'open')
+  const rest = prs.filter((p) => p !== open).sort((a, b) => b.number - a.number)
+  return [...(open ? [open] : []), ...rest].map((p) => ({ ...p, branch }))
 }
 
 /** The checks of a `statusCheckRollup`: any failed → fail, any not done → pending, none → none, else pass. */

@@ -110,7 +110,7 @@ export const foundFixRuns = (repo: BoardRepo, now: number): string[] =>
 export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
   repo.refs ? fixRunNames(repo).filter((name) => repo.refs!.includes(name)) : foundFixRuns(repo, now)
 
-const RANK: Record<PrStatus['state'], number> = { merged: 0, open: 1, closed: 2 }
+export const RANK: Record<PrStatus['state'], number> = { merged: 0, open: 1, closed: 2 }
 
 /** The PRs on the branches of the run that are no plan: the merged ones first, then the open ones, each in the order of the branches. */
 export const branchPrs = (repo: BoardRepo, ref: string): PrStatus[] => runParts(repo, ref).flatMap((p) => p.pr ?? []).sort((x, y) => RANK[x.state] - RANK[y.state])

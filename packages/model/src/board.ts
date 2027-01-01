@@ -233,6 +233,8 @@ export type BoardRepo = {
   model: RepoModel
   agents: AgentRun[]
   prs: PrStatus[]
+  /** The other PRs on those branches: a newer one took their place, or the run's work began after they merged. Only a run's record reads them. */
+  earlierPrs?: PrStatus[]
   claims: Claim[]
   /** The local git branches that have the name of a plan or a one-off run. Missing when the repo's git folder can't be read. */
   branches?: string[]

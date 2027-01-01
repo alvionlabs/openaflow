@@ -386,6 +386,38 @@ describe('an ended run takes no new work', () => {
     expect(r.saved![0]).toMatchObject({ id, finishedAt: NOW, pr: { number: 8 } })
   })
 
+  test('its record keeps the PRs that a newer one on the branch replaced', async () => {
+    await board(repo([]))
+    const id = (await start(1, 'first'))!
+    const [one, two] = [engineer(1, TASK, 50), engineer(1, TASK, 100)]
+    const turn = (when: number): Partial<HostedSession> => ({ turn: { state: 'working', at: when } })
+    const numbers = async () => (await store.list())[0]!.record!.prs?.map((p) => p.number)
+    await board(at([hosted(1, {}, turn(50))], [one], [], [TASK]))
+
+    // The second engineer began after the merge, so the merged PR is not the one of its work. It is still the run's.
+    let r = at([hosted(1, {}, turn(100))], [one, two], [merged(7, 60)], [TASK])
+    await board(r)
+    expect(r.prs).toEqual([])
+    expect(await keeper.archive(r, id, 'user', NOW)).toBe('archived')
+    expect((await store.list())[0]!.record).toMatchObject({ pr: { number: 7 } })
+    expect(await keeper.restore(id, r.hosted!, [r])).toBe('restored')
+
+    // Its next PR closed without a merge, and one more merged. gh names the others too, also one from before the run.
+    const closed: PrStatus = { number: 8, state: 'closed', checks: 'pass', checkedAt: NOW, branch: TASK, openedAt: 110 }
+    const over = (earlierPrs?: PrStatus[]): BoardRepo => ({ ...at([hosted(1, {}, { turn: done })], [one, two], [merged(9, 120)], []), ...(earlierPrs ? { earlierPrs } : {}) })
+    r = over([closed, merged(7, 60), merged(3, 20)])
+    await board(r)
+    expect(r.saved).toMatchObject([{ id, finishedAt: NOW, pr: { number: 7 }, prs: [{ number: 7 }, { number: 9 }, { number: 8 }] }])
+    expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)).toMatchObject([{ id, prs: [{ number: 7 }, { number: 9 }, { number: 8 }] }])
+
+    // It goes on, and finishes again while gh names only the newest one.
+    const three = engineer(1, TASK, NOW + 10)
+    await board({ ...at([hosted(1, {}, turn(NOW + 10))], [one, two, three], [], [TASK]) }, keeper, NOW + 20)
+    expect((await store.list())[0]).not.toHaveProperty('finishedAt')
+    await board(at([hosted(1, {}, { turn: done })], [one, two, three], [merged(10, NOW + 30)], []), keeper, NOW + 40)
+    expect(await numbers()).toEqual([7, 9, 8, 10])
+  })
+
   test('its own session goes on in it: with the same id, name, and row, and its old PR', async () => {
     await board(repo([]))
     const id = await start(1, 'first')

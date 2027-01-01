@@ -4,7 +4,7 @@
 
 import type { RunPr, RunRecord } from './archive.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
-import { branchPrs, fixRunNames, foundFixRuns, goneRefs, isOneOffName, isOneOffReviewer, oneOffKind, workOf } from './fix-runs.ts'
+import { branchPrs, fixRunNames, foundFixRuns, goneRefs, isOneOffName, isOneOffReviewer, oneOffKind, RANK, workOf } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
 import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isPlanAgent, isType, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
@@ -155,7 +155,23 @@ function aboutOf(repo: BoardRepo, run: RunSummary): string {
   return SKILLS.find((s) => s.id === skill)?.label ?? 'Session'
 }
 
-/** The PRs of the run, a merged one first: the final ones of its plans, and those on its branches. */
+/**
+ * The other PRs on a branch of the run, oldest first, that are the run's: an agent of the branch or a session's command was
+ * there before the PR merged, or before it opened when it closed without a merge.
+ */
+function earlierPrs(repo: BoardRepo, ref: string): PrStatus[] {
+  return namesOf(repo, ref).flatMap((name) => {
+    const agents = new Set([...runAgents(repo, ref).filter((a) => namesRun(repo, a, name)), ...(runParts(repo, ref).find((p) => p.name === name)?.agents ?? [])])
+    const named = (repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === name).map((p) => p.at)
+    const began = Math.min(...[...agents].map(startOf), ...named)
+    // gh can know a plan's PR only by the number that its hand-back names.
+    const handed = planOf(repo, name)?.queue.map((e) => planComplete(e)).flatMap((c) => (c?.slug === name ? [c.pr] : [])) ?? []
+    const all = [...(repo.earlierPrs ?? []).filter((p) => p.branch === name), ...repo.prs.filter((p) => handed.includes(p.number))]
+    return all.filter((p) => began <= (p.mergedAt ?? p.openedAt ?? Number.NEGATIVE_INFINITY)).sort((x, y) => x.number - y.number)
+  })
+}
+
+/** The PRs of the run, a merged one first: the final ones of its plans, and those on its branches, also the earlier ones. */
 function prsOfRun(repo: BoardRepo, ref: string): RunPr[] {
   const finals = namesOf(repo, ref).flatMap((name): RunPr[] => {
     const plan = planOf(repo, name)
@@ -164,8 +180,9 @@ function prsOfRun(repo: BoardRepo, ref: string): RunPr[] {
     const number = pr?.number ?? (plan && handBackPr(plan))
     return number === undefined ? [] : [{ number, ...(pr?.url === undefined ? {} : { url: pr.url }) }]
   })
-  const others = branchPrs(repo, ref).map(({ number, url }) => ({ number, ...(url === undefined ? {} : { url }) }))
-  return [...finals, ...others.filter((pr) => !finals.some((f) => f.number === pr.number))]
+  const others = [...earlierPrs(repo, ref), ...branchPrs(repo, ref)].sort((x, y) => RANK[x.state] - RANK[y.state]).map(({ number, url }) => ({ number, ...(url === undefined ? {} : { url }) }))
+  const all = [...finals, ...others]
+  return all.filter((pr, i) => all.findIndex((p) => p.number === pr.number) === i)
 }
 
 /** What is left of each plan and branch of the run. */
@@ -275,7 +292,9 @@ function withoutOldPr(repo: BoardRepo, ref: string): BoardRepo {
   if (isFinishedRun(repo, ref)) return repo
   return namesOf(repo, ref).reduce((rest, name) => {
     const old = prsOf(rest, name).filter((p) => isBeforeRun(rest, name, p))
-    return old.length > 0 ? withoutPrs(rest, name, old) : rest
+    if (old.length === 0) return rest
+    // The run can have built it, with more work on the branch since: its record then needs it.
+    return { ...withoutPrs(rest, name, old), earlierPrs: [...(rest.earlierPrs ?? []), ...old.map((p) => ({ ...p, branch: name }))] }
   }, repo)
 }
 

@@ -150,11 +150,14 @@ function toSaved({ repoPath: _path, state: _state, fromStart: _start, archivedAt
 
 const prsOf = (record: StoredRun['record']) => ({ ...(record?.pr ? { pr: record.pr } : {}), ...(record?.prs ? { prs: record.prs } : {}) })
 
+/** Every PR of a record. */
+const prsIn = (record: StoredRun['record']) => record?.prs ?? (record?.pr ? [record.pr] : [])
+
 /** When and how a run ended, for each of its plans and branches: it finished, or the user archived it. */
 function endOf(run: StoredRun): EndedRef[] {
   const at = endedAt(run)
   if (at === undefined) return []
-  const prs = (run.record?.prs ?? (run.record?.pr ? [run.record.pr] : [])).map((pr) => pr.number)
+  const prs = prsIn(run.record).map((pr) => pr.number)
   return namesIn(run).map((ref) => ({ ref, at, sessions: run.sessions, ...(prs.length > 0 ? { prs } : {}) }))
 }
 
@@ -337,8 +340,11 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     const whole = { ...repo, saved: [...(repo.saved ?? []).filter((r) => r.id !== run.id), shown] }
     const bare: RunSummary = { repoId: repo.id, repo: repo.name, id: run.id, ...(shown.ref === undefined ? {} : { plan: shown.ref }), where: '', state: 'idle' }
     const record = work.record(whole, rowsOf(whole, now).find((r) => r.id === run.id) ?? bare, now)
+    // It ended before, and went on: gh can have no word any more of a PR that it had then.
+    const known = prsIn(record)
+    const prs = [...prsIn(run.record).filter((pr) => !known.some((p) => p.number === pr.number)), ...known]
     // A rename can be newer than the Board.
-    return run.name === undefined ? record : { ...record, name: run.name }
+    return { ...record, ...(prs[0] ? { pr: prs[0] } : {}), ...(prs.length > 1 ? { prs } : {}), ...(run.name === undefined ? {} : { name: run.name }) }
   }
 
   /** Turns off the Auto-continue of a run, by the names that it can go by. `false`: it couldn't, so the run must not change yet. */
@@ -576,14 +582,14 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     // A plan or branch of a session that has a run shows in that run, once a server saved it there.
     const isNew = ({ ref, touches }: FoundRun) => !holderIn(mine, ref) && !touches.some((t) => homeOf(mine, t.marker)?.ref !== undefined)
     const more = deps.writable ? [] : foundIn(repo, mine, now, isSettled).filter(isNew).map((f) => f.ref)
-    const { refs, saved, agents, prs, model, hosted } = boardOf(repo, mine, more)
+    const { refs, saved, agents, prs, earlierPrs, model, hosted } = boardOf(repo, mine, more)
     // Each session keeps the marker that the rest of this Board has.
     const shown = (board.hosted ?? []).flatMap((s) => {
       if (hidden.has(s.marker)) return []
       const now = hosted?.find((h) => h.marker === markerNow(s.marker))
       return [now === undefined ? s : now.marker === s.marker ? now : { ...now, marker: s.marker }]
     })
-    Object.assign(board, { refs, agents, prs, model })
+    Object.assign(board, { refs, agents, prs, model, ...(earlierPrs ? { earlierPrs } : {}) })
     if (saved && saved.length > 0) board.saved = saved
     if (shown.length > 0) board.hosted = shown
     else delete board.hosted

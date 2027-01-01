@@ -785,7 +785,7 @@ describe('board service', () => {
       await keeper.close()
     })
 
-    test('a run that goes on after its merge finds the next PR on the same branch, and gh is asked no more than that needs', async () => {
+    test('a run that goes on after its merge finds the next PR on the same branch, keeps the first ones, and gh is asked no more than that needs', async () => {
       const { hosted, openKeeper, threeRuns, a } = await oldFiles()
       await threeRuns()
       await writeFile(join(a, '.git', 'refs', 'heads', 'task-quick'), `${'a'.repeat(40)}\n`)
@@ -799,14 +799,16 @@ describe('board service', () => {
       let clock = NOW
       let lists = 0
       const merged = { number: 7, state: 'MERGED', headRefName: 'task-quick', mergedAt: new Date(NOW - 3000).toISOString() }
-      let prs: object[] = [merged]
+      // One that merged before the run began.
+      const past = { ...merged, number: 3, mergedAt: new Date(NOW - 20_000).toISOString() }
+      let prs: object[] = [merged, past]
       const exec: GhExec = async (args) => {
         if (args[1] === 'list' && args.includes('task-quick')) lists++
         return { status: 'ok', stdout: args[1] === 'list' ? JSON.stringify(args.includes('task-quick') ? prs : []) : '{}' }
       }
-      const gh = createGhReader({ exec, now: () => clock })
-      const keeper = await openKeeper()
-      const service = createBoardService({ ...deps(gh), hosted, runs: keeper })
+      let keeper = await openKeeper()
+      const open = () => createBoardService({ ...deps(createGhReader({ exec, now: () => clock })), hosted, runs: keeper })
+      let service = open()
       const step = async () => {
         await service.refreshGh(await service.build())
         clock += 60_000
@@ -817,20 +819,25 @@ describe('board service', () => {
       expect(lists).toBe(1)
       // The engineer goes on after the merge, and its second PR opens.
       await appendFile(file, row('user', NOW - 2000, { role: 'user', content: 'one more' }) + row('assistant', NOW - 1000, { id: 'm2', content: [], stop_reason: 'end_turn' }))
-      prs = [merged, { number: 9, state: 'OPEN', headRefName: 'task-quick' }]
+      prs = [{ number: 9, state: 'OPEN', headRefName: 'task-quick' }, merged, past]
       expect(await step()).toBe(9)
       // That one merged too, after all of its work.
-      prs = [merged, { ...merged, number: 9, mergedAt: new Date(NOW).toISOString() }]
+      const second = { ...merged, number: 9, mergedAt: new Date(NOW).toISOString() }
+      prs = [second, merged, past]
       await step()
       const before = lists
       for (let i = 0; i < 3; i++) expect(await step()).toBe(9)
       expect(lists).toBe(before)
       // Claude itself goes on in the session, with the branch still there: a third PR can come.
       await appendFile(join(root, 'config', 'hooks', `${id(1)}.jsonl`), `${JSON.stringify({ v: 1, at: NOW + 5000, payload: { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: 'one more' } })}\n`)
-      prs = [merged, { number: 10, state: 'OPEN', headRefName: 'task-quick' }]
+      prs = [{ number: 10, state: 'OPEN', headRefName: 'task-quick' }, second, merged, past]
       expect(await step()).toBe(10)
-      // Once the run finished, gh is asked no more.
-      prs = [merged, { ...merged, number: 10, mergedAt: new Date(NOW - 1500).toISOString() }]
+      // The app starts again before the run finished once.
+      await keeper.close()
+      keeper = await openKeeper()
+      service = open()
+      // Once the run finished, gh is asked no more, and the run has each of its PRs.
+      prs = [{ ...merged, number: 10, mergedAt: new Date(NOW - 1500).toISOString() }, second, merged, past]
       await step()
       await rm(join(a, '.git', 'refs', 'heads', 'task-quick'))
       await appendFile(join(root, 'config', 'hooks', `${id(1)}.jsonl`), `${JSON.stringify({ v: 1, at: NOW + 6000, payload: { hook_event_name: 'Stop', session_id: conversation(1), background_tasks: [], session_crons: [] } })}\n`)
@@ -838,6 +845,8 @@ describe('board service', () => {
       const end = lists
       for (let i = 0; i < 3; i++) await step()
       expect(lists).toBe(end)
+      const run = (await service.build()).repos[0]!.saved!.find((r) => r.ref === 'task-quick')!
+      expect([run.finishedAt, run.prs?.map((p) => p.number)]).toEqual([NOW, [7, 9, 10]])
       await keeper.close()
     })
 

@@ -257,6 +257,12 @@ describe('the record of a run', () => {
     const clean = { ...r, model: repo({}).model, branches: [], claims: [], saved: [saved({ ref: TASK, name: 'My scroll', nameFrom: 'user' })] }
     expect(recordOf(clean, TASK)).toMatchObject({ name: 'My scroll', left: [] })
     expect(recordOf(repo({ refs: ['alpha'] }), 'alpha')).toMatchObject({ name: 'Alpha', about: 'Plan', left: [] })
+    // A plan that got more sprints after a merge: gh knows the PR of each hand-back by its number alone.
+    const two = [pr(12, 'merged', 'alpha', { branch: undefined }), pr(20, 'merged', 'alpha', { branch: undefined, mergedAt: NOW - MIN })]
+    const handed = { queue: [COMPLETE, COMPLETE.replace('pull/12', 'pull/20')] }
+    const began = (at: number) => repo({ refs: ['alpha'], prs: two, hosted: [app({ plans: [{ slug: 'alpha', at }] })] }, handed)
+    expect(recordOf(began(NOW - DAY), 'alpha').prs?.map((p) => p.number)).toEqual([20, 12])
+    expect(recordOf(began(NOW - 5 * MIN), 'alpha')).not.toHaveProperty('prs')
   })
 
   test('no card of it works, also when the user archives it while Claude does, and JSON keeps it the same', () => {
