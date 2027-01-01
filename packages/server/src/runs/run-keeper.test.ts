@@ -531,6 +531,9 @@ describe('the agents of a run are those that its sessions started', () => {
     test.each<[string, AgentRun[], Partial<BoardRepo>, Partial<HostedSession>?, Partial<HostedSession>?]>([
       ['the first branch has an open PR', moved, { prs: [on(A, 6)] }],
       ['the PR of the first branch was closed', moved, { prs: [on(A, 6, { state: 'closed' })] }],
+      ['the first branch has an open PR from before the run', moved, { prs: [on(A, 6, { openedAt: 0 })] }],
+      ['a PR from before the run was closed on the first branch', moved, { prs: [on(A, 6, { state: 'closed', openedAt: 0 })] }],
+      ['nobody knows when the PR of the other branch opened', moved, { prs: [on(B, 7, { openedAt: undefined })] }],
       ['you typed a second command', moved, {}, { jobs: [{ at: 5 }, { at: 18 }] }],
       ['both are built at once', [agent('build', 1, 10, { branch: A, lastAt: 60 }), moved[1]!], {}],
       ['both builds began at once', [agent('build', 1, 20, { branch: A, lastAt: 60 }), agent('beside', 1, 20, { branch: B, lastAt: 60 })], {}],

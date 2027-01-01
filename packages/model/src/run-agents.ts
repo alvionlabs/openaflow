@@ -173,9 +173,9 @@ function readSessions(repo: BoardRepo, runs: readonly OwnedRun[]) {
     return first && first.startedAt <= at ? first : undefined
   }
 
-  /** A PR on a branch of the run. Not one from before the run. */
+  /** A PR on a branch of the run. Not one that merged before the run: that is of an older run with the name. */
   const hasPr = (run: OwnedRun): boolean =>
-    repo.prs.some((p) => p.branch !== undefined && namesOf(run).includes(p.branch) && (p.mergedAt ?? p.openedAt ?? Number.POSITIVE_INFINITY) >= run.startedAt)
+    repo.prs.some((p) => p.branch !== undefined && namesOf(run).includes(p.branch) && !(p.state === 'merged' && p.mergedAt !== undefined && p.mergedAt < run.startedAt))
 
   /**
    * The task whose work moved to another branch, `to`, in the middle of the job: it is still that task's. Not one that has a PR
@@ -329,7 +329,7 @@ export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], answe
       if (repo.hosted?.some((s) => !holders.includes(s) && s.plans?.some((p) => p.slug === branch && p.at <= at))) return 'own'
       const pr: PrStatus | undefined = prByBranch(repo, branch)
       const from = pr?.openedAt ?? pr?.mergedAt
-      if (from !== undefined && from < place.jobs[job]!.at) return 'own'
+      if (pr && (from === undefined || from < place.jobs[job]!.at)) return 'own'
       if (!isOneOff && pr && reviewOf(branch, known)!.pr !== pr.number) return 'own'
       const isKnown = answeredAt(branch) !== undefined && (isOneOff || pr !== undefined) && namesOf(run).every((name) => (answeredAt(name) ?? Number.NEGATIVE_INFINITY) >= at)
       const isBuilding = place.agents.some((x) => x !== a && isType(x, 'engineer') && x.branch !== branch && !wasIdleAt(x, at))
