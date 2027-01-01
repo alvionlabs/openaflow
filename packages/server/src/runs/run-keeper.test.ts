@@ -416,6 +416,18 @@ describe('an ended run takes no new work', () => {
     expect((await store.list())[0]).not.toHaveProperty('finishedAt')
     await board(at([hosted(1, {}, { turn: done })], [one, two, three], [merged(10, NOW + 30)], []), keeper, NOW + 40)
     expect(await numbers()).toEqual([7, 9, 8, 10])
+
+    // Two sessions run one plan, one after the other, and the first one's run is live again. Each run has only its own PR.
+    const of = (n: number, mergedAt: number): PrStatus => ({ ...merged(n, mergedAt), branch: 'alpha' })
+    const both = (agents: AgentRun[], prs: PrStatus[], earlierPrs: PrStatus[], turnOf: HostedSession['turn'] = done): BoardRepo => ({ ...at([hosted(11, { alpha: 20 }, { turn: done }), hosted(12, { alpha: NOW + 10 }, { turn: turnOf })], agents, prs, ['alpha']), path: '/repos/two', earlierPrs })
+    await board({ ...at([hosted(11, { alpha: 20 }, { turn: done })], [], [of(7, 60)], ['alpha']), path: '/repos/two' })
+    await board({ ...at([hosted(11, { alpha: 20 }, { turn: done })], [], [of(7, 60)], []), path: '/repos/two' })
+    await board(both([], [of(7, 60)], [], turn(NOW + 11).turn), keeper, NOW + 12)
+    const more = { ...engineer(11, 'x', NOW + 20), branch: undefined } as AgentRun
+    await board(both([more], [of(9, NOW + 40)], [of(7, 60)]), keeper, NOW + 50)
+    await board({ ...both([more], [of(9, NOW + 40)], [of(7, 60)]), branches: [] }, keeper, NOW + 60)
+    const records = (await store.list()).filter((x) => x.repoPath === '/repos/two').map((x) => [x.sessions, x.archivedAt, x.record!.pr!.number, x.record!.prs])
+    expect(records).toEqual([[[marker(11)], undefined, 7, undefined], [[marker(12)], undefined, 9, undefined]])
   })
 
   test('its own session goes on in it: with the same id, name, and row, and its old PR', async () => {

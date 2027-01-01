@@ -11,7 +11,7 @@ import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoun
 import { namesRun, ownAgents, runAgents, type OwnedRun } from './run-agents.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
-import { isAskDue, isLeft, namesOf, rowOf, runParts } from './run-parts.ts'
+import { isAskDue, isLeft, namesOf, rowOf, runParts, runWith } from './run-parts.ts'
 import { runName } from './run-name.ts'
 import { runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -59,6 +59,12 @@ export type RunWork = {
 
 const planOf = (repo: Pick<BoardRepo, 'model'>, ref: string): PlanModel | undefined => repo.model.plans.find((p) => p.slug === ref)
 const startOf = (a: AgentRun) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY
+/** When the sessions of the run with this plan or branch named it. What another run's session did says nothing of this one. With no saved run, each session counts. */
+function namedAt(repo: BoardRepo, name: string): number[] {
+  const run = runWith(repo, name)
+  const sessions = (repo.hosted ?? []).filter((s) => !run || run.sessions.includes(s.marker))
+  return sessions.flatMap((s) => s.plans ?? []).filter((p) => p.slug === name).map((p) => p.at)
+}
 const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'
 
 // ---- Which runs there are ----
@@ -162,7 +168,7 @@ function aboutOf(repo: BoardRepo, run: RunSummary): string {
 function earlierPrs(repo: BoardRepo, ref: string): PrStatus[] {
   return namesOf(repo, ref).flatMap((name) => {
     const agents = new Set([...runAgents(repo, ref).filter((a) => namesRun(repo, a, name)), ...(runParts(repo, ref).find((p) => p.name === name)?.agents ?? [])])
-    const named = (repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === name).map((p) => p.at)
+    const named = namedAt(repo, name)
     const began = Math.min(...[...agents].map(startOf), ...named)
     // gh can know a plan's PR only by the number that its hand-back names.
     const handed = planOf(repo, name)?.queue.map((e) => planComplete(e)).flatMap((c) => (c?.slug === name ? [c.pr] : [])) ?? []
@@ -276,7 +282,7 @@ function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus
   if (!isGone && agents.some((a) => isBuilder(a) && namesRun(repo, a, ref) && a.startedAt !== undefined && a.startedAt > mergedAt)) return true
   const starts = [
     ...agents.map(startOf),
-    ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
+    ...namedAt(repo, ref),
     // A branch came to the run later than the run began, so only the one that it goes by has that start.
     ...(repo.saved ?? []).filter((r) => r.ref === ref).map((r) => r.startedAt),
   ]

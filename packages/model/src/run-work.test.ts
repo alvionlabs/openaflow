@@ -133,6 +133,10 @@ describe('finished', () => {
       }
     }
 
+    // A session of another run named it before the merge: that says nothing of this run.
+    const other = app({ marker: 'm2', sessionId: 's2', liveSession: 's2', sessions: ['s2'], plans: [{ slug: ref, at: merge - DAY }] })
+    expect(look(TODAY, [], { branches: [], hosted: [session(TODAY, NOW - 20 * MIN), other] }, { status: 'active', sprint: 'planned' })).toEqual([false, 0])
+
     // The run was there before the merge, and only its record or its session is newer. In doubt, it finishes.
     expect(look(TODAY, [before])).toEqual([true, 1])
     expect(look(TODAY, [{ ...before, startedAt: undefined, lastAt: undefined }])).toEqual([true, 1])
