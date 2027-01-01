@@ -286,12 +286,15 @@ function wasIdleAt(a: AgentRun, at: number): boolean {
   return a.ended || (a.work === 'over' && a.overAt !== undefined && a.overAt <= at)
 }
 
+const startsOf = (a: AgentRun): number[] => a.turns?.map((t) => t.startedAt) ?? [startOf(a)]
+const isOn = (a: AgentRun, run: OwnedRun) => a.branch !== undefined && namesOf(run).includes(a.branch)
+
 /**
  * The branches that no saved run has, and that the work of a live task moved to, by the rule of `movedFrom`, the first one
  * first. A run keeps a branch for good, so it is sure only by what is recorded, never by silence or by the time that passed. In
  * doubt it waits, or isn't in here, and then it is a run of its own:
  * - the first agent that names the branch is of a session of the task, and nothing but this task was named in that job;
- * - a record says that no other engineer of the session was at work when that agent started (`wasIdleAt`);
+ * - a record says that no other engineer of the session, and none on a branch of the task, worked at the same time (`wasIdleAt`);
  * - gh said, after that agent started, that no branch of the task has a PR (`answeredAt`);
  * - no PR on the branch is from before the job;
  * - a name that isn't pod's for a task also needs a review of the task that links the PR on the branch: a name alone can be a
@@ -331,8 +334,14 @@ export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], answe
       const from = pr?.openedAt ?? pr?.mergedAt
       if (pr && (from === undefined || from < place.jobs[job]!.at)) return 'own'
       if (!isOneOff && pr && reviewOf(branch, known)!.pr !== pr.number) return 'own'
+      // Any session can build a branch of the run, and it can go on there after the other branch began.
+      const engineers = repo.agents.filter((x) => isType(x, 'engineer'))
+      const news = engineers.filter((x) => x.branch === branch)
+      const others = engineers.filter((x) => x !== a && x.branch !== branch && (place.agents.includes(x) ? startOf(x) <= at || isOn(x, run) : isOn(x, run)))
+      const atOnce = (test: (x: AgentRun, at: number) => boolean) => others.some((x) => test(x, at) || news.some((y) => startsOf(x).some((t) => t > at && test(y, t)) || startsOf(y).some((t) => test(x, t))))
+      if (atOnce(worksAt)) return 'own'
+      const isBuilding = atOnce((x, t) => !wasIdleAt(x, t))
       const isKnown = answeredAt(branch) !== undefined && (isOneOff || pr !== undefined) && namesOf(run).every((name) => (answeredAt(name) ?? Number.NEGATIVE_INFINITY) >= at)
-      const isBuilding = place.agents.some((x) => x !== a && isType(x, 'engineer') && x.branch !== branch && !wasIdleAt(x, at))
       return isKnown && !isBuilding && !open.get(place)?.has(job) ? 'moved' : 'unsure'
     })()
     if (run && verdict !== 'own') moved.push({ id: run.id, branch, isSure: verdict === 'moved' })

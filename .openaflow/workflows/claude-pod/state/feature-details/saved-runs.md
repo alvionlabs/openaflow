@@ -61,7 +61,7 @@ A task's run keeps its first name (`ref`) for good: its ID, name, link, and Auto
 - No other run has the name, or had it. A reused name makes a new run.
 - The first agent that names it is of a session of the task, in the same job. Nothing but that task was named in the job before, and no other session named the branch by a command.
 - No branch of the task has a PR, also not a closed one. Only one that merged before the run began doesn't count. GitHub must have said so after the work moved, and the app goes by the answers that the Board read with its PRs (`answeredAt`), never by a newer one.
-- No other engineer of the session was at work when the other branch began, also not one that began in the same moment. A record must say so: its hand-back, or a line that it runs no more, from before that moment (`overAt`). Silence proves nothing, however long it is, because a command can take long and a computer can sleep.
+- No other engineer of the session was at work when the other branch began, also not one that began in the same moment. And no engineer of any session works on a branch of the task at the same time as one on the new branch. A record must say so: its hand-back, or a line that it runs no more, from before that moment (`overAt`). Silence proves nothing, however long it is, because a command can take long and a computer can sleep.
 - The PR on the new branch isn't older than the job. With no time from GitHub, it may be.
 - A name that isn't `task-…` or `fix-…` needs one thing more: a task review in that session that names the branch and links the PR on it. Without that, the run stays one row, and doesn't know the PR.
 

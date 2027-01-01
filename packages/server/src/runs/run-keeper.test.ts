@@ -537,6 +537,9 @@ describe('the agents of a run are those that its sessions started', () => {
       ['you typed a second command', moved, {}, { jobs: [{ at: 5 }, { at: 18 }] }],
       ['both are built at once', [agent('build', 1, 10, { branch: A, lastAt: 60 }), moved[1]!], {}],
       ['both builds began at once', [agent('build', 1, 20, { branch: A, lastAt: 60 }), agent('beside', 1, 20, { branch: B, lastAt: 60 })], {}],
+      ['the first branch is built again while the other one is', [moved[0]!, agent('beside', 1, 20, { branch: B, lastAt: 60 }), agent('again', 1, 30, { branch: A })], {}],
+      ['the first engineer goes on while the other one builds', [agent('build', 1, 10, { branch: A, lastAt: 40, turns: [{ startedAt: 10, endedAt: 15, lastAt: 15, tokens: 1 }, { startedAt: 30, endedAt: 40, lastAt: 40, tokens: 1 }] }), agent('beside', 1, 20, { branch: B, lastAt: 60 })], {}],
+      ['another session builds the first branch meanwhile', [moved[0]!, agent('far', 2, 12, { branch: A, lastAt: 60 }), moved[1]!], {}],
       ['the PR of the other branch is from before the job', moved, { prs: [on(B, 7, { openedAt: 2 })] }],
       ['another session worked on it before', [agent('theirs', 2, 12, { branch: B }), ...moved], {}],
       ['another session named it before', moved, {}, {}, { plans: [{ slug: B, at: 12 }] }],
@@ -587,6 +590,10 @@ describe('the agents of a run are those that its sessions started', () => {
       // Nor when it started in the same moment.
       quiet.agents[0] = { ...quiet.agents[0]!, startedAt: 20, lastAt: 20 }
       expect(await read(quiet)).toEqual([[A, []]])
+      // Or the one of the new branch may have been, when the first branch was built again.
+      const again = r()
+      again.agents.push(agent('next', 1, 16, { branch: B, ended: false }), agent('again', 1, 30, { branch: A }))
+      expect(await read(again)).toEqual([[A, []]])
       // It was stopped before, as a list of the session or a Resume says.
       expect(await read(after({ work: 'over', overAt: 19 }))).toEqual([[A, [B]]])
 
