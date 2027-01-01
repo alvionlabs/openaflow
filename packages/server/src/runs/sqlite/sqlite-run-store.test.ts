@@ -124,7 +124,7 @@ test('a broken lock file stops no good store, and noise in it stops no repair', 
   }
 })
 
-test('adds the tables of the Archive', async () => {
+test('adds the tables of the Archive and of the names', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'openaflow-runs-'))
   const file = join(dir, 'runs.db')
   const open = (writable: boolean) => openSqliteRunStore({ configDir: dir, writable, log: () => {} })
@@ -153,8 +153,8 @@ test('adds the tables of the Archive', async () => {
     expect([await store.list(), store.status()]).toEqual([[kept], { state: 'ok' }])
     // The first start of this version is still to come, also after that of the version before.
     expect(await store.imported()).toBe(false)
-    await store.apply([{ do: 'archive', id: run.id, at: 5, by: 'user', record: { name: 'a name', about: 'Task', left: [] } }, { do: 'mark-imported' }])
-    expect(await store.imported()).toBe(true)
+    await store.apply([{ do: 'archive', id: run.id, at: 5, by: 'user', record: { name: 'a name', about: 'Task', left: [] } }, { do: 'attach', id: run.id, name: 'task-b' }, { do: 'mark-imported' }])
+    expect([await store.imported(), (await store.list())[0]!.names]).toEqual([true, [{ name: 'task-b' }]])
     await store.close()
 
     // Back to the version before: it opens the file, and can take the run away.

@@ -47,3 +47,17 @@ export const ENDS = `
   ) STRICT;
   CREATE TABLE IF NOT EXISTS first_start (done INTEGER PRIMARY KEY CHECK (done = 1)) STRICT;
 `
+
+/**
+ * The plans and branches of a run, in the order of `position`, once it has more than its `ref`. `is_branch`: it is a branch,
+ * and its name doesn't say so. Such a `ref` is here also when it is the only one. No step, for the same reason as `ENDS`.
+ */
+export const NAMES = `
+  CREATE TABLE IF NOT EXISTS run_names (
+    position INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    is_branch INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (run_id, name)
+  ) STRICT;
+`
