@@ -73,20 +73,23 @@ export function withAppRuns(repo: BoardRepo): BoardRepo {
 }
 
 /**
- * The files of one ended app session that named `plans`, in a test's own config folder: its record in `sessions.json` and
- * its hook lines. A server that starts on that folder lists those runs. Write it before the start: a desktop server
- * reads `sessions.json` once.
+ * The files of one ended app session for each of `plans`, in a test's own config folder: the records in `sessions.json`
+ * and the hook lines. A server that starts on that folder lists those runs: one session is one run. Write it before the
+ * start: a desktop server reads `sessions.json` once.
  */
 export function writeAppSession(configDir: string, repoPath: string, plans: string[]): void {
-  const marker = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a'
-  const sessionId = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b'
-  const record = { marker, repoPath, sessionId, skill: 'plan', startedAt: APP_SESSION_AT, state: 'ended', endedAt: APP_SESSION_AT + 1 }
-  const payloads = [
-    { hook_event_name: 'SessionStart', session_id: sessionId, source: 'startup' },
-    ...plans.map((plan) => ({ hook_event_name: 'UserPromptSubmit', session_id: sessionId, prompt: `/pod:code ${plan}` })),
-    { hook_event_name: 'Stop', session_id: sessionId, background_tasks: [], session_crons: [] },
-  ]
   mkdirSync(join(configDir, 'hooks'), { recursive: true })
-  writeFileSync(join(configDir, 'sessions.json'), JSON.stringify({ v: 1, sessions: [record] }))
-  writeFileSync(join(configDir, 'hooks', `${marker}.jsonl`), payloads.map((payload) => JSON.stringify({ v: 1, at: APP_SESSION_AT, payload })).join('\n') + '\n')
+  const sessions = plans.map((plan, i) => {
+    const end = String(i).padStart(2, '0')
+    const marker = `0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a${end}`
+    const sessionId = `0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b${end}`
+    const payloads = [
+      { hook_event_name: 'SessionStart', session_id: sessionId, source: 'startup' },
+      { hook_event_name: 'UserPromptSubmit', session_id: sessionId, prompt: `/pod:code ${plan}` },
+      { hook_event_name: 'Stop', session_id: sessionId, background_tasks: [], session_crons: [] },
+    ]
+    writeFileSync(join(configDir, 'hooks', `${marker}.jsonl`), payloads.map((payload) => JSON.stringify({ v: 1, at: APP_SESSION_AT, payload })).join('\n') + '\n')
+    return { marker, repoPath, sessionId, skill: 'plan', startedAt: APP_SESSION_AT, state: 'ended', endedAt: APP_SESSION_AT + 1 }
+  })
+  writeFileSync(join(configDir, 'sessions.json'), JSON.stringify({ v: 1, sessions }))
 }
