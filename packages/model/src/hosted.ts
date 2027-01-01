@@ -8,6 +8,7 @@ import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
 import { isAppPlan, isRun } from './pipeline.ts'
 import { mainAgents } from './run-agents.ts'
+import { branchesOf } from './run-branches.ts'
 import type { RunState, RunSummary } from './runs.ts'
 import { isPromptLate, promptDueAt, turnNow } from './session-turn.ts'
 
@@ -48,7 +49,8 @@ function listedRuns(repo: BoardRepo, now: number): string[] {
  */
 export function touchedAt(repo: BoardRepo, session: HostedSession, run: string): number | undefined {
   const held = mainAgents(repo, run).filter((a) => a.session !== '' && session.sessions.includes(a.session))
-  const named = (session.plans ?? []).filter((p) => p.slug === run)
+  const names = branchesOf(repo, run)
+  const named = (session.plans ?? []).filter((p) => names.includes(p.slug))
   if (held.length === 0 && named.length === 0) return undefined
   return Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY), ...named.map((p) => p.at))
 }
@@ -115,12 +117,13 @@ export function sessionThatLeft(repo: BoardRepo, shown: HostedSession, now: numb
 }
 
 /**
- * pod cleaned up after the merge of the run's PR: the run's local branch is gone, or a `continue` after the merge ended by
+ * pod cleaned up after the merge of the run's PR: the PR's local branch, and the one where the work is now, are gone, or a `continue` after the merge ended by
  * itself. `continue` counts only with the time of the merge. Branches that can't be read say nothing.
  */
 export function isCleanedUp(repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number): boolean {
   if (pr?.state !== 'merged') return false
-  if (repo.branches?.includes(run) === false) return true
+  const isLeft = (branch: string, i: number, all: string[]) => (i === all.length - 1 || branch === pr.branch) && repo.branches!.includes(branch)
+  if (repo.branches && !branchesOf(repo, run).some(isLeft)) return true
   const { mergedAt } = pr
   return mergedAt !== undefined && rowSessions(repo, run, now).some((s) => s.continuedAt !== undefined && s.continuedAt > mergedAt)
 }

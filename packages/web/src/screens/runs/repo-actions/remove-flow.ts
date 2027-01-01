@@ -3,7 +3,7 @@
 // small driver that sends the request. Every reply carries the number of the request it answers,
 // so a reply that arrives after a cancel or another open is dropped.
 
-import { oneOffKind, runName, type BoardRepo, type Claim, type RemoveRepoResult, type RunSummary } from '@openaflow/model'
+import { oneOffKind, refOf, runName, type BoardRepo, type Claim, type RemoveRepoResult, type RunSummary } from '@openaflow/model'
 import { NEED_RELOAD, postAction, RESTARTED, type ActionReply } from '../../../actions-client.ts'
 import { RELOAD, TRY_AGAIN } from '../../../add-repo.ts'
 import type { ConfirmDialogProps } from '../../../components/ConfirmDialog.tsx'
@@ -128,7 +128,7 @@ export function removeTarget(
 
 /** The name of a claim's run: as the sidebar has it, else from its plan or its slug. */
 function claimName(repo: BoardRepo, { plan }: Claim, runs: RunSummary[]): string {
-  const listed = runs.find((r) => isRunOf(r, repo.id, repo.name) && r.plan === plan)
+  const listed = runs.find((r) => isRunOf(r, repo.id, repo.name) && r.plan === refOf(repo, plan))
   const isOneOff = oneOffKind(plan) !== undefined && !repo.model.plans.some((p) => p.slug === plan)
   return runName(listed ?? { repoId: repo.id, repo: repo.name, plan, where: '', state: 'idle', ...(isOneOff ? { fix: plan.slice(plan.indexOf('-') + 1) } : {}) }, repo)
 }

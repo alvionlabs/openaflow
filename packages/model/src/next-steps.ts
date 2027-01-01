@@ -21,6 +21,7 @@ import type { RunPr } from './archive.ts'
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPr, listedFixRuns, oneOffOf, reviewDoubt, type ReviewDoubt } from './fix-runs.ts'
+import { refOf } from './run-branches.ts'
 import { autopilotStop, doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
@@ -91,7 +92,8 @@ export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary
   const listed = listedFixRuns(repo, now)
   return repo.model.queue.filter((e) => {
     if (!e.needsYou || joined.has(e.line)) return false
-    const name = oneOffOf(e)
+    const named = oneOffOf(e)
+    const name = named && refOf(repo, named)
     if (selected.plan !== undefined) return name === selected.plan && listed.includes(name)
     return name === undefined || (isAppRun(repo, name) && !listed.includes(name))
   })

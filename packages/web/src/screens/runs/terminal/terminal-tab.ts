@@ -4,6 +4,7 @@
 
 import {
   finalPr,
+  fixPr,
   handBackPr,
   isCleanedUp,
   isFinishedPlan,
@@ -13,7 +14,6 @@ import {
   NO_ANSWER,
   NO_ANSWER_DETAIL,
   podWork,
-  prByBranch,
   rowSessions,
   runName,
   sessionDot,
@@ -131,7 +131,7 @@ export function finishLine(repo: BoardRepo, run: RunSummary, now: number): strin
   if (run.state === 'blocked') return notYet('a question waits for your answer')
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
   if (plan && !isFinishedPlan(plan)) return notYet('its plan still has work to do')
-  const pr = plan ? finalPr(repo, plan) : run.plan === undefined ? undefined : prByBranch(repo, run.plan)
+  const pr = plan ? finalPr(repo, plan) : run.plan === undefined ? undefined : fixPr(repo, run.plan)
   const number = pr?.number ?? (plan && handBackPr(plan))
   if (number === undefined) return `It has no PR, so ${ONLY_YOU}.`
   if (pr === undefined) return notYet(`the app can't see if PR #${number} merged`)

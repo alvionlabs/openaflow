@@ -6,6 +6,7 @@
 
 import type { AgentRun, AgentState, BoardRepo } from './board.ts'
 import { agentStep, buildFixPipeline, fixAgents, fixPr, fixTurns, isOneOffReviewer, type FixAgent } from './fix-runs.ts'
+import { branchesOf } from './run-branches.ts'
 import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx, type StartReading } from './flow-steps.ts'
 import { runSessions, savedRun, shownSession, stillRunning } from './hosted.ts'
 import {
@@ -362,7 +363,7 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
   const newest = builds.at(-1)
   // Before the engineer handed back, there is no PR to know of.
   const known = mergeCard(read('pr'), pr?.number)
-  const merge = !pr && newest?.state === 'ended' && isUnknownPr(repo, name) ? notChecked(known) : known
+  const merge = !pr && newest?.state === 'ended' && isUnknownPr(repo, branchesOf(repo, name).at(-1)!) ? notChecked(known) : known
   const reading = read(`round-${Math.min(reviews.at(-1)?.round ?? 1, MAX_ROUNDS)}`)
   const isMerged = pr?.state === 'merged'
   const turn = runTurn(repo, name, now)?.state

@@ -157,7 +157,7 @@ function raiseForWaiting(repo: BoardRepo, run: RunSummary, now: number): RunSumm
 /** The sidebar, the flow's status word, and the Next step card all read `merged` from here. */
 function withMerged(repo: BoardRepo, run: RunSummary): RunSummary {
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
-  const pr = run.plan === undefined ? undefined : plan ? finalPr(repo, plan) : prByBranch(repo, run.plan)
+  const pr = run.plan === undefined ? undefined : plan ? finalPr(repo, plan) : fixPr(repo, run.plan)
   const isMerged = plan ? finalMerged(repo, plan) : pr?.state === 'merged'
   const number = pr?.number ?? (plan && handBackPr(plan))
   return isMerged && number !== undefined ? { ...run, merged: number } : run

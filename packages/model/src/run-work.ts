@@ -4,11 +4,12 @@
 
 import type { RunPr, RunRecord } from './archive.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus } from './board.ts'
-import { fixPr, foundFixRuns, oneOffKind, oneOffOf } from './fix-runs.ts'
+import { fixPr, foundFixRuns, isEntryOf, oneOffKind } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
-import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isType, prByBranch, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
+import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isType, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
 import { ownAgents, runAgents, sessionJob, type OwnedRun } from './run-agents.ts'
+import { branchesOf } from './run-branches.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { runName } from './run-name.ts'
@@ -18,7 +19,7 @@ import { turnNow } from './session-turn.ts'
 import { SKILLS } from './skills.ts'
 import { agentState } from './transcript.ts'
 
-/** A saved run that ended (finished or archived) at `at`. `sessions`: the markers of its sessions. `pr`: the number of its PR. */
+/** One name of a saved run that ended (finished or archived) at `at`: its `ref`, or a branch of it. `sessions`: the markers of its sessions. `pr`: the number of its PR. */
 export type EndedRef = { ref: string; at: number; sessions: string[]; pr?: number }
 
 /**
@@ -82,12 +83,12 @@ function foundRun(repo: BoardRepo, ref: string, now: number): FoundRun {
 
 /** The queue entries of the run: a plan's own, or those that name the run. */
 const entriesOf = (repo: BoardRepo, ref: string): QueueItem[] =>
-  planOf(repo, ref)?.queue ?? repo.model.queue.filter((e) => (oneOffKind(ref) === undefined ? e.plan : oneOffOf(e)) === ref)
+  planOf(repo, ref)?.queue ?? repo.model.queue.filter((e) => (oneOffKind(ref) === undefined ? e.plan === ref : isEntryOf(repo, e, ref)))
 
-/** The run's PR, as gh knows it: a plan's final one, or the one on the run's branch. */
+/** The run's PR, as gh knows it: a plan's final one, or the one on a branch of the run. */
 function prOf(repo: BoardRepo, ref: string): PrStatus | undefined {
   const plan = planOf(repo, ref)
-  return plan ? finalPr(repo, plan) : prByBranch(repo, ref)
+  return plan ? finalPr(repo, plan) : fixPr(repo, ref)
 }
 
 /** A BLOCKED that nobody answered, and that waits for you or halts the run. */
@@ -132,16 +133,17 @@ function aboutOf(repo: BoardRepo, run: RunSummary): string {
 
 function recordPr(repo: BoardRepo, ref: string): RunPr | undefined {
   const plan = planOf(repo, ref)
-  const pr = plan ? finalPr(repo, plan) : fixPr(repo, ref)
+  const pr = prOf(repo, ref)
   // gh can be silent about a PR that the hand-back names.
   const number = pr?.number ?? (plan && handBackPr(plan))
   return number === undefined ? undefined : { number, ...(pr?.url === undefined ? {} : { url: pr.url }) }
 }
 
 function leftOf(repo: BoardRepo, ref: string): string[] {
-  const claims = repo.claims.filter((c) => c.plan === ref).map((c) => `the port claim ${c.portBase}`)
+  const names = branchesOf(repo, ref)
+  const claims = repo.claims.filter((c) => names.includes(c.plan)).map((c) => `the port claim ${c.portBase}`)
   const notes = entriesOf(repo, ref).filter((e) => e.needsYou).length
-  return [...(repo.branches?.includes(ref) ? [`the local branch ${ref}`] : []), ...claims, ...(notes > 0 ? [`${notes} open ${notes === 1 ? 'note' : 'notes'}`] : [])]
+  return [...names.filter((name) => repo.branches?.includes(name)).map((name) => `the local branch ${name}`), ...claims, ...(notes > 0 ? [`${notes} open ${notes === 1 ? 'note' : 'notes'}`] : [])]
 }
 
 function record(repo: BoardRepo, run: RunSummary, now: number): RunRecord {
@@ -183,11 +185,12 @@ function withoutRun(repo: BoardRepo, end: EndedRef): BoardRepo {
   return { ...withoutPrs(repo, end.ref, old), agents: repo.agents.filter((a) => !agents.has(a)), ...(hosted ? { hosted } : {}) }
 }
 
-/** The PRs with the name of the run. gh can know a plan's final PR only by its number. */
+/** The PRs on the branches of the run. gh can know a plan's final PR only by its number. */
 function prsOf(repo: BoardRepo, ref: string, number?: number): PrStatus[] {
   const plan = planOf(repo, ref)
   const final = plan && finalPr(repo, plan)?.number
-  return repo.prs.filter((p) => p.branch === ref || p.number === number || p.number === final)
+  const names = branchesOf(repo, ref)
+  return repo.prs.filter((p) => (p.branch !== undefined && names.includes(p.branch)) || p.number === number || p.number === final)
 }
 
 function withoutPrs(repo: BoardRepo, ref: string, prs: readonly PrStatus[]): BoardRepo {
@@ -218,9 +221,10 @@ function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus
   if (state !== 'merged' || mergedAt === undefined) return false
   const agents = runAgents(repo, ref)
   if (agents.some((a) => isBuilder(a) && a.startedAt !== undefined && a.startedAt > mergedAt)) return true
+  const names = branchesOf(repo, ref)
   const starts = [
     ...agents.map((a) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY),
-    ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
+    ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => names.includes(p.slug)).map((p) => p.at),
     ...(repo.saved ?? []).filter((r) => r.ref === ref).map((r) => r.startedAt),
   ]
   if (starts.length === 0 || !starts.every((at) => at > mergedAt)) return false

@@ -6,9 +6,10 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
+import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
 import { ELSEWHERE, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
+import { branchesOf, branchPr, refOf } from './run-branches.ts'
 import type { QueueItem } from './run-model.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf, type Turn } from './review-rounds.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
@@ -40,6 +41,12 @@ export function oneOffOf(e: Pick<QueueItem, 'plan' | 'sprint' | 'slice'>): strin
   return name !== undefined && oneOffKind(name) !== undefined ? name : undefined
 }
 
+/** The queue entry names the one-off run, by any of its branches. */
+export function isEntryOf(repo: Pick<BoardRepo, 'saved'>, e: Pick<QueueItem, 'plan' | 'sprint' | 'slice'>, ref: string): boolean {
+  const name = oneOffOf(e)
+  return name !== undefined && refOf(repo, name) === ref
+}
+
 /** The slug after the claim name's one-off prefix. */
 const slugOf = (name: string) => name.slice(oneOff(name)?.prefix.length ?? 0)
 
@@ -64,14 +71,14 @@ function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | und
 /**
  * Every one-off run of the app's sessions, listed or not, once each: the branches named `task-<slug>` or `fix-<slug>` that an
  * agent of theirs works on, then those that a session named, then those that the server names. One that names a plan is
- * that plan's run.
+ * that plan's run, and a branch that a saved run moved to is that run.
  */
-export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' | 'refs'>): string[] {
+export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' | 'refs' | 'saved'>): string[] {
   const plans = new Set(repo.model.plans.map((p) => p.slug))
   const app = appSessionIds(repo)
   const branches = repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? '')
   const names = [...branches, ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).map((p) => p.slug), ...(repo.refs ?? [])]
-  return [...new Set(names.filter((n) => oneOffKind(n) !== undefined && !plans.has(n)))]
+  return [...new Set(names.map((n) => refOf(repo, n)).filter((n) => oneOffKind(n) !== undefined && !plans.has(n)))]
 }
 
 /** The one-off run is a run of a session started in OpenAFlow. A finished one too, so its queue entries keep their answer. */
@@ -92,8 +99,8 @@ export const foundFixRuns = (repo: BoardRepo, now: number): string[] =>
 export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
   repo.refs ? fixRunNames(repo).filter((name) => repo.refs!.includes(name)) : foundFixRuns(repo, now)
 
-/** The PR gh found by the run's head branch. */
-export const fixPr = (repo: Pick<BoardRepo, 'prs'>, name: string): PrStatus | undefined => prByBranch(repo, name)
+/** The PR gh found by the run's head branch, also after its work moved to another one. */
+export const fixPr = branchPr
 
 /** The run's agents (`fixTurns`). Once the run's session stopped (`runTurn`), none is running: one with no end record is stale. */
 export const fixAgents = (repo: BoardRepo, name: string, now: number): FixAgent[] => fixTurns(runAgents(repo, name), now, isRunStopped(repo, name, now))
@@ -139,8 +146,8 @@ export function fixWaitingPr(repo: BoardRepo, name: string, now: number): PrStat
 
 /** An agent of another run works on the branch of the run's PR. */
 const isHeldElsewhere = (repo: BoardRepo, name: string, now: number): boolean => {
-  const number = fixPr(repo, name)?.number
-  return worksElsewhere(repo, name, now, (a) => a.branch === name || (a.pr !== undefined && a.pr === number))
+  const { number, branch = name } = fixPr(repo, name) ?? {}
+  return worksElsewhere(repo, name, now, (a) => a.branch === branch || (a.pr !== undefined && a.pr === number))
 }
 
 /** The run's PR that would wait on you, but for an agent of another run on its branch. */
@@ -246,9 +253,9 @@ function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTur
   const stopped = turn?.state === 'stopped' && pr?.state !== 'merged'
   const state =
     turn?.state === 'asks' ? 'needs-you' : running.length > 0 ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
-  const blocked = repo.model.queue.some((e) => oneOffOf(e) === name && stopsRun(e) && !isAnsweredBlocked(e))
+  const blocked = repo.model.queue.some((e) => isEntryOf(repo, e, name) && stopsRun(e) && !isAnsweredBlocked(e))
   const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state: blocked ? 'blocked' : state }
-  const portBase = repo.claims.find((c) => c.plan === name)?.portBase
+  const portBase = repo.claims.find((c) => branchesOf(repo, name).includes(c.plan))?.portBase
   if (portBase !== undefined) run.portBase = portBase
   return run
 }

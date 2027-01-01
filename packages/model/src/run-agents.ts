@@ -5,7 +5,8 @@
 // It imports fix-runs.ts and pipeline.ts, which import this file: functions only, so the loop is safe.
 
 import type { AgentRun, BoardRepo, HostedSession, SavedRun, SessionJob } from './board.ts'
-import { fixPr, isOneOffReviewer, oneOffKind } from './fix-runs.ts'
+import { isOneOffReviewer, oneOffKind } from './fix-runs.ts'
+import { branchesOf, branchPr, namesOf } from './run-branches.ts'
 import { finalPr, isPlanAgent, isType, prByBranch, roleOf, type AgentRole } from './pipeline.ts'
 import type { PlanModel } from './run-model.ts'
 import { turnNow } from './session-turn.ts'
@@ -14,14 +15,19 @@ import { agentState } from './transcript.ts'
 const planOf = (repo: Pick<BoardRepo, 'model'>, ref: string) => repo.model.plans.find((p) => p.slug === ref)
 const startOf = (a: Pick<AgentRun, 'startedAt' | 'lastAt'>) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY
 
-/** The agent's dispatch names the run: a plan by its slug, a sprint, or a slice, and a one-off run by its branch or, for a reviewer, its PR. */
-export function namesRun(repo: Pick<BoardRepo, 'model' | 'prs'>, a: AgentRun, ref: string): boolean {
+/** The dispatch of a one-off run's agent names one of these branches or, for a reviewer, a PR on one. */
+const namesBranch = (repo: Pick<BoardRepo, 'prs'>, a: AgentRun, branches: readonly string[]): boolean =>
+  (isType(a, 'engineer') || isOneOffReviewer(a)) &&
+  ((a.branch !== undefined && branches.includes(a.branch)) ||
+    (!isType(a, 'engineer') && a.pr !== undefined && repo.prs.some((p) => p.number === a.pr && p.branch !== undefined && branches.includes(p.branch))))
+
+/** The agent's dispatch names the run: a plan by its slug, a sprint, or a slice, and a one-off run by a branch of it or, for a reviewer, its PR. */
+export function namesRun(repo: Pick<BoardRepo, 'model' | 'prs' | 'saved'>, a: AgentRun, ref: string): boolean {
   const plan = planOf(repo, ref)
   if (plan) return isPlanAgent(a, plan)
   // The plan's file is gone, and its agents still name it.
   if (oneOffKind(ref) === undefined) return a.plan === ref
-  if (isType(a, 'engineer')) return a.branch === ref
-  return isOneOffReviewer(a) && (a.branch === ref || (a.pr !== undefined && a.pr === fixPr(repo, ref)?.number))
+  return namesBranch(repo, a, branchesOf(repo, ref))
 }
 
 /** The agents of a run (a plan slug, or a one-off run's `task-<slug>` or `fix-<slug>`), in the order of the repo. */
@@ -93,7 +99,7 @@ export function sessionJob(repo: Pick<BoardRepo, 'agents'>, s: HostedSession, at
 // ---- Whose agent ----
 
 /** A saved run, live or not. `endedAt`: when it finished or was archived. `fromStart`: Start made it, so it began then. */
-export type OwnedRun = Pick<SavedRun, 'id' | 'ref' | 'sessions' | 'startedAt'> & { endedAt?: number; fromStart?: boolean }
+export type OwnedRun = Pick<SavedRun, 'id' | 'ref' | 'branches' | 'sessions' | 'startedAt'> & { endedAt?: number; fromStart?: boolean }
 
 /** A session at work: the runs that have it, its agents and jobs, and when each of the runs was named there, oldest first. */
 type Place = { runs: OwnedRun[]; agents: AgentRun[]; jobs: SessionJob[]; marks: { at: number; job: number; run: OwnedRun; isReview: boolean }[] }
@@ -106,18 +112,14 @@ const takes = (run: OwnedRun, at: number) => run.endedAt === undefined || at <= 
 
 /** Of the runs with this name, one after the other, the one that had it at `at`. */
 const holderAt = (runs: readonly OwnedRun[], ref: string, at: number) =>
-  runs.filter((r) => r.ref === ref).sort((x, y) => (x.endedAt ?? Number.POSITIVE_INFINITY) - (y.endedAt ?? Number.POSITIVE_INFINITY)).find((r) => takes(r, at))
+  runs.filter((r) => namesOf(r).includes(ref)).sort((x, y) => (x.endedAt ?? Number.POSITIVE_INFINITY) - (y.endedAt ?? Number.POSITIVE_INFINITY)).find((r) => takes(r, at))
 
-/**
- * The repo with `runs` set on each agent that a saved run has, or that one can't have. `runs`: every saved run of the repo,
- * the archived ones too, so their agents never count for a live one. An agent that keeps no `runs` is placed by its names.
- */
-export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRepo {
-  const repo = { ...board, agents: board.agents.map(({ runs: _, ...a }): AgentRun => a) }
-  if (runs.length === 0) return repo
+/** What the sessions of the repo say about its saved runs. `repo`: with no `runs` on its agents, and no saved run. */
+function readSessions(repo: BoardRepo, runs: readonly OwnedRun[]) {
   const hosted = repo.hosted ?? []
-  const refs = [...new Set(runs.flatMap((r) => r.ref ?? []))]
-  const namedBy = new Map(repo.agents.map((a) => [a, refs.filter((ref) => namesRun(repo, a, ref))]))
+  const refs = new Set(runs.flatMap((r) => r.ref ?? []))
+  const names = [...new Set(runs.flatMap(namesOf))]
+  const namedBy = new Map(repo.agents.map((a) => [a, names.filter((name) => (refs.has(name) ? namesRun(repo, a, name) : namesBranch(repo, a, [name])))]))
   const places = new Map<HostedSession, Place>()
 
   const placeOf = (s: HostedSession): Place => {
@@ -139,7 +141,7 @@ export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRep
   /** The run's PR merged before `at`, so new work with no name isn't the run's. Not a PR from before the run. */
   const isMerged = (run: OwnedRun, at: number): boolean => {
     const plan = run.ref === undefined ? undefined : planOf(repo, run.ref)
-    const pr = run.ref === undefined ? undefined : plan ? finalPr(repo, plan) : prByBranch(repo, run.ref)
+    const pr = run.ref === undefined ? undefined : plan ? finalPr(repo, plan) : branchPr({ ...repo, saved: [{ ...run, kind: 'work' }] }, run.ref)
     return pr?.state === 'merged' && pr.mergedAt !== undefined && pr.mergedAt <= at && run.startedAt < pr.mergedAt
   }
 
@@ -171,25 +173,29 @@ export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRep
     return first && first.startedAt <= at ? first : undefined
   }
 
+  /** A PR on a branch of the run. Not one from before the run. */
+  const hasPr = (run: OwnedRun): boolean =>
+    repo.prs.some((p) => p.branch !== undefined && namesOf(run).includes(p.branch) && (p.mergedAt ?? p.openedAt ?? Number.POSITIVE_INFINITY) >= run.startedAt)
+
   /**
    * The task whose work moved to another branch, `to`, in the middle of the job: it is still that task's. Not one that has a PR
-   * on its own branch, or that was being built when the other branch began: those are two tasks.
+   * on a branch of its own, or that was being built when the other branch began: those are two tasks.
    */
   const movedFrom = ({ agents, jobs, marks }: Place, at: number, to: OwnedRun | undefined): OwnedRun | undefined => {
     const job = jobAt(jobs, at)
     const first = job < 0 ? undefined : marks.find((m) => m.job === job)
     if (!first || first.at > at || first.run === to) return undefined
     const { ref } = first.run
-    if (ref === undefined || oneOffKind(ref) === undefined || !takes(first.run, at) || prByBranch(repo, ref)) return undefined
+    if (ref === undefined || oneOffKind(ref) === undefined || !takes(first.run, at) || hasPr(first.run)) return undefined
     const began = marks.find((m) => m.run === to)?.at ?? at
-    const isBuilt = agents.some((x) => isType(x, 'engineer') && worksAt(x, began) && !namedBy.get(x)!.some((name) => name === to?.ref))
+    const isBuilt = agents.some((x) => isType(x, 'engineer') && worksAt(x, began) && !(to && namedBy.get(x)!.some((name) => namesOf(to).includes(name))))
     return isBuilt ? undefined : first.run
   }
 
   const ofSession = (a: AgentRun, place: Place): string[] | undefined => {
     const at = startOf(a)
     const names = namedBy.get(a)!
-    const own = names.filter((ref) => place.runs.some((r) => r.ref === ref))
+    const own = names.filter((ref) => place.runs.some((r) => namesOf(r).includes(ref)))
     const isTask = (isType(a, 'engineer') || isOneOffReviewer(a)) && a.branch !== undefined && oneOffKind(a.branch) !== undefined
     /** It names work that no saved run has. */
     const isElsewhere = names.length === 0 && (isTask || repo.model.plans.some((p) => isPlanAgent(a, p)))
@@ -224,14 +230,35 @@ export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRep
     return at < Math.min(...(run.fromStart ? [run.startedAt] : []), ...sessions.map((s) => s.startedAt), ...repo.agents.filter((x) => held.has(x.session)).map(startOf))
   }
 
-  const ownersOf = (a: AgentRun): string[] | undefined => {
+  /** The sessions that hold the agent, and the last one's place where a run is. */
+  const holdersOf = (a: AgentRun): { holders: HostedSession[]; place?: Place } => {
     const holders = a.session === '' ? [] : hosted.filter((s) => s.sessions.includes(a.session))
     const place = holders.map(placeOf).findLast((p) => p.runs.length > 0)
+    return { holders, ...(place ? { place } : {}) }
+  }
+
+  const ownersOf = (a: AgentRun): string[] | undefined => {
+    const { holders, place } = holdersOf(a)
     return place ? ofSession(a, place) : byName(a, holders.length > 0)
   }
 
+  return { ownersOf, holdersOf, movedFrom }
+}
+
+const unowned = ({ saved: _, ...board }: BoardRepo): BoardRepo => ({ ...board, agents: board.agents.map(({ runs: _runs, ...a }): AgentRun => a) })
+
+/**
+ * The repo with `runs` set on each agent that a saved run has, or that one can't have. `runs`: every saved run of the repo,
+ * the archived ones too, so their agents never count for a live one. An agent that keeps no `runs` is placed by its names.
+ */
+export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRepo {
+  const repo = unowned(board)
+  const kept = board.saved ? { saved: board.saved } : {}
+  if (runs.length === 0) return { ...repo, ...kept }
+  const { ownersOf } = readSessions(repo, runs)
   return {
     ...repo,
+    ...kept,
     agents: repo.agents.map((a) => {
       const owners = ownersOf(a)
       return owners ? { ...a, runs: owners } : a

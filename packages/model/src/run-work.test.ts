@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
+import { fixPr } from './fix-runs.ts'
 import { nextStepItems } from './next-steps.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
@@ -85,6 +86,29 @@ describe('finished', () => {
     const name = ref === TASK ? `slice: ${TASK}` : 'plan: alpha'
     expect(isFinished({}, { queue: [line('BLOCKED', name, 'Stuck.')] })).toBe(false)
     expect(isFinished({}, { queue: [line('BLOCKED', name, 'Stuck.', 'go on'), line('PENDING', name, 'Pick a speed.')] })).toBe(true)
+  })
+
+  test('a task whose work moved: its PR, notes, claim, and what it leaves', () => {
+    const NEW = 'task-scroll-2'
+    const saved: SavedRun[] = [{ id: 'x', kind: 'work', startedAt: NOW - 9 * DAY, ref: TASK, branches: [NEW], sessions: ['m'] }]
+    const merged = pr(8, 'merged', NEW)
+    const of = (over: Partial<BoardRepo> = {}, docs?: Docs) => repo({ refs: [TASK], saved, hosted: [app()], agents: [agent('e', 'engineer', NEW, 60, 50, { branch: NEW, runs: ['x'] })], prs: [merged], branches: [TASK], ...over }, docs)
+    const row = (r: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).find((x) => x.plan === TASK)!
+    const isFinished = (over: Partial<BoardRepo>, docs?: Docs) => podWork.isFinished(of(over, docs), TASK, NOW)
+    expect(row(of())).toMatchObject({ id: 'x', merged: 8 })
+    // The branch of the PR is gone, and that of older work can stay.
+    expect([isFinished({}), isFinished({ branches: [TASK, NEW] })]).toEqual([true, false])
+    const note = { queue: [line('BLOCKED', `slice: ${NEW}`, 'Stuck.')] }
+    expect([isFinished({}, note), row(of({}, note)).state]).toEqual([false, 'blocked'])
+    const claims = [{ portBase: 3100, repoPath: '/r', plan: NEW }]
+    expect([row(of({ claims })).portBase, podWork.record(of({ claims }), row(of({ claims })), NOW)]).toMatchObject([3100, { pr: { number: 8 }, left: [`the local branch ${TASK}`, 'the port claim 3100'] }])
+
+    // The PR was opened on the first branch after all: it counts once gh said that the new branch has none.
+    const read = (isRead: boolean) => ({ ghReads: [{ branch: NEW, read: isRead }] })
+    const first = (state: PrStatus['state'], is = true) => fixPr(of({ prs: [pr(7, state, TASK)], ...read(is) }), TASK)?.number
+    expect([first('open'), first('merged'), first('closed'), first('open', false)]).toEqual([7, 7, undefined, undefined])
+    // Work on the new branch goes on, so the merge of the older one ends nothing.
+    expect(isFinished({ prs: [pr(7, 'merged', TASK)], branches: [NEW] })).toBe(false)
   })
 
   test('a plan: not while the staging PR waits, or before gh was asked about it, or with work left', () => {

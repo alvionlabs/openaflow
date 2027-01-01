@@ -3,11 +3,13 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, BoardRepo, HostedSession } from './board.ts'
+import { branchesOf } from './run-branches.ts'
 
 /** The app's sessions, in any state, that named `run` or hold the session of one of its agents (`isOwn`). */
-export function appSessionsOf(repo: Pick<BoardRepo, 'hosted' | 'agents'>, run: string, isOwn: (a: AgentRun) => boolean): HostedSession[] {
+export function appSessionsOf(repo: Pick<BoardRepo, 'hosted' | 'agents' | 'saved'>, run: string, isOwn: (a: AgentRun) => boolean): HostedSession[] {
   const held = new Set(repo.agents.filter((a) => a.session !== '' && isOwn(a)).map((a) => a.session))
-  return (repo.hosted ?? []).filter((s) => s.plans?.some((p) => p.slug === run) || s.sessions.some((id) => held.has(id)))
+  const names = branchesOf(repo, run)
+  return (repo.hosted ?? []).filter((s) => s.plans?.some((p) => names.includes(p.slug)) || s.sessions.some((id) => held.has(id)))
 }
 
 /**
