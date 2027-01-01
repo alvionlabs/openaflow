@@ -178,6 +178,42 @@ describe('session', () => {
     expect(await settled()).toBe('a'.repeat(500))
   })
 
+  test('a wrapped line reads as the program wrote it', async () => {
+    const { session, settled } = setup({ cols: 11 })
+    const lines = [
+      // Five fit in a row of 11 cells, so the last cell of each row stays empty.
+      '\u4f60\u597d\u4e16\u754c'.repeat(4),
+      'nine char  then two real spaces at the join',
+      // A real space in the last cell.
+      '\u4f60\u597d\u4e16\u754c\u4f60 \u597d',
+      // Real spaces and then the empty cell.
+      '\u4f60\u597d\u4e16\u754c  \u597d',
+      // A combining mark and an emoji: more characters than cells.
+      'cafe\u0301 \u{1f600}     tail',
+      'plain latin text over three rows',
+    ]
+    session.output(lines.join('\r\n'))
+    expect(await settled()).toBe(lines.join('\n'))
+    // Another size. xterm leaves blank rows marked as wrapped, and does not rewrap the line that holds the cursor.
+    const words = 'word '.repeat(60).trim()
+    const latin = 'abcdefghij'.repeat(12)
+    const wide = '\u4f60\u597d\u4e16\u754c'.repeat(15)
+    for (const [cols, to, output, text] of [
+      [50, 110, `${words}\r\n`.repeat(8), Array(8).fill(words).join('\n')],
+      [41, 60, latin, latin],
+      [41, 60, wide, wide],
+      [41, 17, `${words}\r\n${wide}\r\n`, `${words}\n${wide}`],
+      // A last line of spaces only is a blank line.
+      [41, 41, 'a\r\n   \r\n', 'a'],
+    ] as const) {
+      const sized = setup({ cols })
+      sized.session.output(output)
+      await sized.settled() // The output is parsed at the first size.
+      sized.session.resize(to, 24)
+      expect(await sized.settled(), `${cols} to ${to}: ${output.slice(0, 10)}`).toBe(text)
+    }
+  })
+
   // What Windows' ConPTY sent in the real app (build 26100, issue #349): after each new size, its whole screen for that
   // size, from the top. A screen for 34 rows on a terminal of 30 scrolls four rows away, and the next screen shows them again.
   describe('conpty', () => {
@@ -191,9 +227,6 @@ describe('session', () => {
     const whole = (lines: string[], rows: number) => `\x1b[?25l\x1b[H${rowsOf(lines, rows)}\x1b[${lines.length};8H\x1b[?25h`
     // A hidden cursor stays at the end of the last row.
     const hidden = (lines: string[], rows: number, cols: number) => `\x1b[H${rowsOf(lines, rows)}\x1b[${cols}C`
-
-    // The plain text has a gap where a row of wide characters wraps.
-    const noGap = (text: string | null) => text?.replace(/\u4f60 +\u4f60/g, '\u4f60\u4f60')
 
     test.each<[string, string[], string[]]>([
       ['the screen for each size', LINES, [whole(LINES, 34), whole(LINES, 30)]],
@@ -212,13 +245,13 @@ describe('session', () => {
       session.resize(113, 34)
       session.resize(110, 30)
       for (const data of sent) session.output(data)
-      expect(noGap(await settled())).toBe(lines.join('\n'))
+      expect(await settled()).toBe(lines.join('\n'))
       expect(pty.calls).toEqual(['resize 113x34', 'resize 110x30'])
       const reloaded = window()
       session.attach(reloaded.link)
       await settled()
       // The page comes back with another size.
-      for (const w of [open, reloaded]) expect(noGap(await render(w.got, { cols: 113, rows: 34 }))).toBe(lines.join('\n'))
+      for (const w of [open, reloaded]) expect(await render(w.got, { cols: 113, rows: 34 })).toBe(lines.join('\n'))
     })
 
     test('a size whose screen never comes is taken after a while, and then the last one asked for', async () => {
