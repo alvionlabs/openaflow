@@ -637,6 +637,19 @@ describe('the agents of a run are those that its sessions started', () => {
       await keeper.archive(r, id!, 'user', NOW)
       await board(at([three, hosted(4)], [...agents, agent('new', 4, NOW + 5, { branch: 'task-l' })]), keeper, NOW + 9)
       expect(await keeper.restore(id!, [])).toBe('newer run')
+      // The task ended while its second branch waited, and another task of its session goes on: the branch is a run of its own.
+      answeredAt = undefined
+      const seven = hosted(7, {}, typed(5, 100))
+      const ended = await start(7)
+      const waiting = [agent('p', 7, 10, { branch: 'task-p' }), agent('q', 7, 20, { branch: 'task-q' }), agent('s', 7, 110, { branch: 'task-s' })]
+      await board((r = at([seven], waiting)))
+      expect(r.saved!.map((x) => x.ref)).toEqual(expect.arrayContaining(['task-p', 'task-s']))
+      expect(r.saved!.map((x) => x.ref)).not.toContain('task-q')
+      expect(await keeper.archive(r, ended!, 'user', NOW)).toBe('archived')
+      answeredAt = NOW
+      await board((r = at([seven], waiting)))
+      expect(runs(r)).toEqual(expect.arrayContaining([['task-q', []], ['task-s', []]]))
+      expect((await store.list()).find((x) => x.id === ended)).not.toHaveProperty('branches')
     })
 
     test('a run that the version before made of an attached branch has it alone', async () => {
