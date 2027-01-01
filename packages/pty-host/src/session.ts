@@ -112,16 +112,15 @@ export function plainText(term: Terminal): string {
   for (let y = 0; y < buffer.length; y++) {
     const line = buffer.getLine(y)
     if (line === undefined) continue
-    const next = buffer.getLine(y + 1)
-    // A row that wraps keeps its end, up to the width: by cells, as one character can take two of them. A wide
-    // character that does not fit leaves the last cell empty, and that cell is not part of the line.
-    const gap = next?.isWrapped === true && next.getCell(0)?.getWidth() === 2 && line.getCell(term.cols - 1)?.getChars() === ''
-    const text = next?.isWrapped ? line.translateToString(false, 0, gap ? term.cols - 1 : term.cols) : line.translateToString(true)
+    // Cells never written are left out, so a wrapped row needs no padding. The cost: spaces that a program erased or
+    // jumped over at the end of such a row are lost.
+    const text = line.translateToString(true)
     if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text
     else lines.push(text)
   }
-  while (lines.length > 0 && lines.at(-1) === '') lines.pop()
-  return lines.map((l) => l.trimEnd()).join('\n')
+  const trimmed = lines.map((l) => l.trimEnd())
+  while (trimmed.length > 0 && trimmed.at(-1) === '') trimmed.pop()
+  return trimmed.join('\n')
 }
 
 /** How long a new size waits for ConPTY's screen. It came within 0.2 s in 870 of 870 sizes. */

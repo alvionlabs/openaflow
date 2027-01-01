@@ -194,9 +194,24 @@ describe('session', () => {
     ]
     session.output(lines.join('\r\n'))
     expect(await settled()).toBe(lines.join('\n'))
-    // A cell that the program erased at the join stays a space: only a wide character leaves a cell that is not text.
-    session.output('\r\nabcdefghijkl\x1b[A\x1b[11G\x1b[X\x1b[B')
-    expect(await settled()).toBe([...lines, 'abcdefghij l'].join('\n'))
+    // Another size. xterm leaves blank rows marked as wrapped, and does not rewrap the line that holds the cursor.
+    const words = 'word '.repeat(60).trim()
+    const latin = 'abcdefghij'.repeat(12)
+    const wide = '\u4f60\u597d\u4e16\u754c'.repeat(15)
+    for (const [cols, to, output, text] of [
+      [50, 110, `${words}\r\n`.repeat(8), Array(8).fill(words).join('\n')],
+      [41, 60, latin, latin],
+      [41, 60, wide, wide],
+      [41, 17, `${words}\r\n${wide}\r\n`, `${words}\n${wide}`],
+      // A last line of spaces only is a blank line.
+      [41, 41, 'a\r\n   \r\n', 'a'],
+    ] as const) {
+      const sized = setup({ cols })
+      sized.session.output(output)
+      await sized.settled() // The output is parsed at the first size.
+      sized.session.resize(to, 24)
+      expect(await sized.settled(), `${cols} to ${to}: ${output.slice(0, 10)}`).toBe(text)
+    }
   })
 
   // What Windows' ConPTY sent in the real app (build 26100, issue #349): after each new size, its whole screen for that
