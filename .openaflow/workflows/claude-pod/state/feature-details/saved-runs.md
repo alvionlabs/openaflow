@@ -50,7 +50,7 @@ Each branch of a run that is no plan is a part (`runParts` in `run-parts.ts`), w
 
 - **Whose part:** an agent is of the branch that it names. pod builds before it reviews. So the engineers of a task that name no branch go to the branch that the next review names, also when that branch has an engineer already. A review with no engineer can also take those of a branch with no PR: the work moved.
 - **An engineer with no branch** holds each PR that it can work on, until its work has a name. When you typed a new `/pod:task` first, it is new work, and the older PRs stay yours to merge. When you typed the second task before the first review, the first review gets the engineers of the first task. An engineer that still works then holds both PRs.
-- **Merge:** each ready PR is offered, also while another branch is being built. The Next step card has the first one, and the **Waiting** tab the others.
+- **Merge:** each ready PR is offered, also while another branch is being built. Never while an engineer works on its own branch, also when its review ended after the engineer's last write. The Next step card has the first one, and the **Waiting** tab the others.
 - **Finished:** no PR is open, at least one merged, pod cleaned up after each merge, and no branch is there without a PR. A PR that was closed without a merge holds nothing.
 - **Auto-continue** sends one `continue` for the newest merge. While other work is open, only for a merge that came after Claude's turn ended. In the middle of a plan it sends none for a branch.
 

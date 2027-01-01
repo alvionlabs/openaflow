@@ -531,6 +531,16 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await shown(busy)).toMatchObject({ state: 'running', offered: [] })
   })
 
+  test('a PR is not offered while an engineer works on its branch, also when a review wrote last', async () => {
+    await start(1)
+    const working = [hosted(1, {}, { ...typed(5), turn: { state: 'working', at: NOW - 900 } })]
+    const build = agent('a1', 1, NOW - 1000, { branch: A, lastAt: NOW - 800, ended: false })
+    const passed = { ...review('a2', 1, NOW - 700, A), lastAt: NOW - 500 }
+    const prs = [prOf(7, A)]
+    expect(await shown(at(working, [build, passed], { prs, branches: [A] }))).toMatchObject({ state: 'running', offered: [] })
+    expect(await shown(at(working, [{ ...build, ended: true }, passed], { prs, branches: [A] }))).toMatchObject({ offered: [7] })
+  })
+
   test('a side task before, while, and after the first PR is merged, in both orders, with one closed', async () => {
     await start(1)
     lastKey = undefined

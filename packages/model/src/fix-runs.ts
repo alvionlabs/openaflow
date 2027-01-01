@@ -216,15 +216,16 @@ export function reviewDoubt(repo: BoardRepo, ref: string, pr: number, now: numbe
 /**
  * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,
  * a review that asked for fixes (`needsFixes`) holds it. Once the session stops, asks, or is gone, it is yours again.
- * A change after a review that passed gives it back to you once the session stopped.
+ * A change after a review that passed gives it back to you once the session stopped. Never while an engineer works on it:
+ * one that runs a long command writes nothing, so a review can write after it.
  */
 const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[], turn: RunTurn | undefined): boolean =>
-  pr?.state === 'open' && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
+  pr?.state === 'open' && !agents.some((x) => x.role !== 'reviewer' && x.state === 'running') && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
 
 /**
  * A `/pod:task --no-review` PR (`reviewSkipped`, from its body) that no reviewer joined, and whose
  * newest engineer turn (by start) ended: pod hands it back with no review. Any reviewer brings back
- * the reviewed rule. An older engineer that died doesn't hold back a newer one that handed back.
+ * the reviewed rule. An older engineer that died doesn't hold back a newer one that handed back, once it reads stale.
  */
 const isNoReviewDone = (pr: PrStatus, agents: FixAgent[]): boolean => {
   if (pr.reviewSkipped !== true || agents.some((x) => x.role === 'reviewer')) return false
