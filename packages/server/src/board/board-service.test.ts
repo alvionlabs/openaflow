@@ -1181,6 +1181,7 @@ describe('board service', () => {
     git('commit', '-q', '--allow-empty', '-m', 'x')
     for (const branch of ['ui-polish', 'task-clock', 'task-packed', 'mine']) git('branch', branch)
     git('pack-refs', '--all')
+    git('branch', 'feature/deep')
     const dispatch = (branch: string) => `Standalone /pod:task dispatch.\n\n- **task:** x.\n- **branch name:** ${branch}\n- **merge-target branch:** main`
     for (const name of ['clock', 'old']) await transcript(repo, name, 'pod:engineer', dispatch(`task-${name}`))
     // A dispatch with no branch field.
@@ -1211,7 +1212,7 @@ describe('board service', () => {
     // The same repo from one of its worktrees, where `.git` is a file.
     const worktree = join(root, 'repos', 'wt')
     git('worktree', 'add', '-q', worktree, 'mine')
-    expect(await createBranchReader()(worktree, ['task-clock', 'task-packed', 'mine'])).toEqual(['task-clock', 'mine'])
+    expect(await createBranchReader()(worktree, ['task-clock', 'task-packed', 'mine', 'feature/deep', 'mine/deep'])).toEqual(['task-clock', 'mine', 'feature/deep'])
     expect(await createBranchReader()(join(root, 'repos'), ['mine'])).toBeUndefined()
   })
 

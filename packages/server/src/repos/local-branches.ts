@@ -7,6 +7,15 @@ import path from 'node:path'
 
 const isMissing = (err: unknown) => (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
 
+const isFile = async (file: string) => {
+  try {
+    return (await stat(file)).isFile()
+  } catch (err) {
+    if (isMissing(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR') return false
+    throw err
+  }
+}
+
 /** The folder that holds the repo's refs. In a worktree, `.git` is a file that names it. */
 async function refsHome(repoPath: string): Promise<string> {
   const git = path.join(repoPath, '.git')
@@ -18,8 +27,7 @@ async function refsHome(repoPath: string): Promise<string> {
 }
 
 /**
- * `read(repoPath, names)`: which of `names` are local branches of the repo, in the order of `names`. Only a name with no `/` can
- * be found. `undefined`: no git folder, or one that this can't read, so nothing is known of any branch. `packed-refs`
+ * `read(repoPath, names)`: which of `names` are local branches of the repo, in the order of `names`. `undefined`: no git folder, or one that this can't read, so nothing is known of any branch. `packed-refs`
  * can be large, so it is read again only when its size or time changed.
  */
 export function createBranchReader(): (repoPath: string, names: readonly string[]) => Promise<string[] | undefined> {
@@ -47,8 +55,9 @@ export function createBranchReader(): (repoPath: string, names: readonly string[
       const home = await refsHome(repoPath)
       // The loose ones first: git packs a branch before it deletes its loose file, so this order never misses one.
       const loose = await readdir(path.join(home, 'refs', 'heads'))
+      const deep = (await Promise.all(names.filter((name) => name.includes('/')).map(async (name) => ((await isFile(path.join(home, 'refs', 'heads', name))) ? [name] : [])))).flat()
       const packed = await packedOf(home)
-      return names.filter((name) => loose.includes(name) || packed?.has(name))
+      return names.filter((name) => loose.includes(name) || deep.includes(name) || packed?.has(name))
     } catch {
       return undefined
     }
