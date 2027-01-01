@@ -71,6 +71,10 @@ function fieldStarts(line: string): { at: number; text: string; whole?: true }[]
   return starts.sort((a, b) => a.at - b.at)
 }
 
+/** What `field` reads: one word, or a branch, whose name can have parts with a slash between them (`feature/login`). */
+const WORD = '[\\w.-]+'
+const BRANCH = '\\w[\\w.-]*(?:/[\\w.-]+)*'
+
 /**
  * The value of the first field `name` in the prompt, in document order. A field starts a
  * line, a list item, a `·` part, or a sentence (`slice code: D1`, `- **slice code:** D1`,
@@ -79,8 +83,8 @@ function fieldStarts(line: string): { at: number; text: string; whole?: true }[]
  * path gives nothing (see `isPath`), and that still ends the search for this name. A name mid-sentence or in backticks never counts, and
  * `merge-target branch` is not `branch`.
  */
-function field(lines: string[], name: string): string | undefined {
-  const head = new RegExp(`^${fieldHead(name)}[ \\t]*\`?([\\w.-]*)(.?)(.?)`, 'i')
+function field(lines: string[], name: string, value = WORD): string | undefined {
+  const head = new RegExp(`^${fieldHead(name)}[ \\t]*\`?(${value}|)(.?)(.?)`, 'i')
   const whole = new RegExp(`^\\*\\*(?:${name})[ \\t]*:[ \\t]*\`?([\\w.-]+?)\\.?\`?\\*\\*`, 'i')
   for (const line of lines) {
     for (const start of fieldStarts(line)) {
@@ -186,12 +190,12 @@ export function readDispatch(prompt: string, agentType: string): DispatchFields 
     if (!isType(agentType, 'engineer') || sprint !== undefined || slice !== undefined || !STANDALONE.test(prompt)) return undefined
     return reads.map((read) => firstName(lines, read)).find((name) => name !== undefined)
   }
-  const branch = field(lines, 'branch')
+  const branch = field(lines, 'branch', BRANCH)
   const byWorktree = branch !== undefined && new RegExp(`^${ONE_OFF_NAME}$`, 'i').test(branch) ? undefined : oneOff(worktreeName)
   return {
     sprint,
     slice,
-    branch: field(lines, 'branch name') ?? oneOff((text) => SLUG_BRANCH.exec(text)?.[1], (text) => SLUG_THEN_BRANCH.exec(text)?.[1]) ?? byWorktree ?? branch,
+    branch: field(lines, 'branch name', BRANCH) ?? oneOff((text) => SLUG_BRANCH.exec(text)?.[1], (text) => SLUG_THEN_BRANCH.exec(text)?.[1]) ?? byWorktree ?? branch,
     plan,
     round: Number.isInteger(round) && round > 0 ? round : undefined,
     kind: reviewer ? field(lines, 'kind') : undefined,

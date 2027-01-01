@@ -410,6 +410,12 @@ describe('readDispatch: drive paths and fenced blocks', () => {
     expect(readDispatch('- **branch name:** E:/r/x', 'pod:engineer').branch).toBeUndefined()
   })
 
+  it('a branch name can have a slash, and a path is still none', () => {
+    expect(readDispatch('- **branch name:** `feature/login.v2`', 'pod:engineer').branch).toBe('feature/login.v2')
+    expect(readDispatch('- **branch:** me/fix/clock.', 'pod:reviewer').branch).toBe('me/fix/clock')
+    for (const path of ['/r/x', './x', '../x', '~/x', 'docs/', String.raw`docs\x`]) expect(readDispatch(`- **branch name:** ${path}`, 'pod:engineer').branch, path).toBeUndefined()
+  })
+
   it('a value followed by a colon that is not a drive path keeps its value', () => {
     expect(readDispatch('- **plan:** alpha: the first plan', 'pod:reviewer').plan).toBe('alpha')
     expect(readDispatch('- **slice code:** A1:', 'pod:engineer').slice).toBe('A1')
