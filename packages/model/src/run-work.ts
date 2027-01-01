@@ -8,7 +8,7 @@ import { fixPr, foundFixRuns, isEntryOf, oneOffKind } from './fix-runs.ts'
 import { planComplete } from './formats.ts'
 import { isCleanedUp, rowSessions, runSessions, savedRun } from './hosted.ts'
 import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoundPlan, isHalted, isType, stagingOf, stagingPr, stopsRun } from './pipeline.ts'
-import { ownAgents, runAgents, sessionJob, type OwnedRun } from './run-agents.ts'
+import { movedBranches, ownAgents, runAgents, sessionJob, type MovedBranch, type OwnedRun } from './run-agents.ts'
 import { branchesOf } from './run-branches.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
@@ -45,6 +45,11 @@ export type RunWork = {
   without(repo: BoardRepo, ended: readonly EndedRef[]): BoardRepo
   /** The repo with each agent put on its run, by the session that started it. `runs`: every saved run of the repo, also the archived ones. */
   own(repo: BoardRepo, runs: readonly OwnedRun[]): BoardRepo
+  /**
+   * The branches with no run yet that the work of a run moved to, the first one first. `answeredAt`: when gh last said
+   * which PR a branch has. `runs`: as for `own`.
+   */
+  moved(repo: BoardRepo, runs: readonly OwnedRun[], now: number, answeredAt: (branch: string) => number | undefined): MovedBranch[]
   /** The repo, whose runs are named (`refs`, `saved`), without each PR that merged before the run with its name began. */
   withoutOldPrs(repo: BoardRepo): BoardRepo
 }
@@ -240,4 +245,4 @@ function withoutOldPr(repo: BoardRepo, ref: string): BoardRepo {
 }
 
 /** pod's way of working: a plan with sprints, or a one-off run on a branch of its own. */
-export const podWork: RunWork = { found, isFinished, record, own: ownAgents, without: (repo, ended) => ended.reduce(withoutRun, repo), withoutOldPrs: (repo) => (repo.refs ?? []).reduce(withoutOldPr, repo) }
+export const podWork: RunWork = { found, isFinished, record, own: ownAgents, moved: movedBranches, without: (repo, ended) => ended.reduce(withoutRun, repo), withoutOldPrs: (repo) => (repo.refs ?? []).reduce(withoutOldPr, repo) }

@@ -249,6 +249,8 @@ export type BoardRepo = {
    * (`RunWork.found`). The runs list has exactly these. Missing: the server has no run store, and the files alone decide.
    */
   refs?: string[]
+  /** More branches that gh is asked about: those of the live runs, and those that the work of one may have moved to. Missing: none. */
+  heads?: string[]
 }
 
 /** A send into the run's session `marker` that Claude didn't receive as the app typed it, or may not have. */

@@ -295,8 +295,10 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     // The runs gh is asked about need the sessions, the agents, and the branches, but no PR.
     const known: BoardRepo = { ...base, claims: await leftovers.mark(entry, model, entry.claims), model, agents, prs: [] }
     const refs = start?.refsOf(known)
+    const others = start?.headsOf(known) ?? []
+    if (others.length > 0) known.heads = others
     // A saved run whose branch wasn't asked for would read as cleaned up.
-    const branches = await localBranches(entry.path, [...new Set([...model.plans.map((p) => p.slug), ...fixRunNames(known), ...(refs ?? [])])])
+    const branches = await localBranches(entry.path, [...new Set([...model.plans.map((p) => p.slug), ...fixRunNames(known), ...(refs ?? []), ...others])])
     if (branches) known.branches = branches
     // Again, now that the branches say which runs are cleaned up. A live saved run is among them in any case.
     const shown = start?.refsOf(known)
@@ -345,7 +347,10 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
         if (mine.length > 0) repo.sendTrouble = mine
       }
       // Named before the runs were: without the store, the list has what is found.
-      for (const repo of repos) delete repo.refs
+      for (const repo of repos) {
+        delete repo.refs
+        delete repo.heads
+      }
       const synced = start && (await withRuns((runs) => runs.sync(repos, now(), { isWhole: !configUnreadable && gap !== 'unreadable', records, hasGap: gap !== undefined })))
       if (synced) runsFailed = false
       sendLabels(repos)
@@ -431,8 +436,8 @@ export function finalPrBranches(repo: BoardRepo, now: number): string[] {
     .map((plan) => plan.slug)
 }
 
-/** The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, and those of saved runs whose plan file is gone. */
-const prBranches = (repo: BoardRepo, now: number) => [...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo)]
+/** The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, those of saved runs whose plan file is gone, and the other branches of saved runs. */
+const prBranches = (repo: BoardRepo, now: number) => [...new Set([...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo), ...(repo.heads ?? [])])]
 
 const isLeftOut = (repo: BoardRepo, pr: PrStatus | undefined) => pr !== undefined && !repo.prs.some((p) => p.number === pr.number)
 

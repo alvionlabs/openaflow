@@ -4,7 +4,7 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/saved-runs.md, section "Whose agent".
 // It imports fix-runs.ts and pipeline.ts, which import this file: functions only, so the loop is safe.
 
-import type { AgentRun, BoardRepo, HostedSession, SavedRun, SessionJob } from './board.ts'
+import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun, SessionJob } from './board.ts'
 import { isOneOffReviewer, oneOffKind } from './fix-runs.ts'
 import { branchesOf, branchPr, namesOf } from './run-branches.ts'
 import { finalPr, isPlanAgent, isType, prByBranch, roleOf, type AgentRole } from './pipeline.ts'
@@ -264,4 +264,68 @@ export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRep
       return owners ? { ...a, runs: owners } : a
     }),
   }
+}
+
+// ---- A branch that the work moved to ----
+
+/** The work of the run `id` moved to `branch`. `isSure: false`: it may have, and a later Board tells. */
+export type MovedBranch = { id: string; branch: string; isSure: boolean }
+
+/** It works now, and nothing it wrote is from after `at`, so it can still turn out that it worked then. */
+function mayWorkAt(a: AgentRun, at: number, now: number): boolean {
+  const turn = a.turns?.at(-1) ?? { startedAt: startOf(a), lastAt: a.lastAt ?? at }
+  return turn.startedAt < at && turn.lastAt <= at && agentState(a, now) === 'running'
+}
+
+/**
+ * The branches that no saved run has, and that the work of a live task moved to, by the rule of `movedFrom`, the first one
+ * first. A run keeps a branch for good, so in doubt a branch isn't in here, and then it is a run of its own:
+ * - the first agent that names the branch is of a session of the task, and nothing but this task was named in that job;
+ * - gh said, after that agent started, that no branch of the task has a PR (`answeredAt`);
+ * - no PR on the branch is from before the job;
+ * - a name that isn't pod's for a task also needs a review of the task that links the PR on the branch: a name alone can be a
+ *   wrong reading of the dispatch, or a branch of somebody else.
+ */
+export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], now: number, answeredAt: (branch: string) => number | undefined): MovedBranch[] {
+  const markers = new Set(runs.filter((r) => r.endedAt === undefined && r.ref !== undefined && oneOffKind(r.ref) !== undefined).flatMap((r) => r.sessions))
+  const atHand = new Set((board.hosted ?? []).filter((s) => markers.has(s.marker)).flatMap((s) => s.sessions))
+  if (atHand.size === 0) return []
+  const held = new Set([...runs.flatMap(namesOf), ...board.model.plans.map((p) => p.slug)])
+  const first = new Map<string, AgentRun>()
+  for (const a of [...board.agents].sort((x, y) => startOf(x) - startOf(y))) if (a.branch !== undefined && !held.has(a.branch) && !first.has(a.branch)) first.set(a.branch, a)
+  const reviewOf = (branch: string, a: AgentRun) => board.agents.find((x) => isOneOffReviewer(x) && x.session === a.session && x.branch === branch && x.pr !== undefined)
+  const names = [...first].filter(([branch, a]) => atHand.has(a.session) && (oneOffKind(branch) === undefined ? reviewOf(branch, a) !== undefined : namesBranch(board, a, [branch]) && !board.model.plans.some((p) => isPlanAgent(a, p))))
+  if (names.length === 0) return []
+
+  const repo = unowned(board)
+  const { holdersOf, movedFrom } = readSessions(repo, runs)
+  const moved: MovedBranch[] = []
+  /** The jobs with a name that is a run of its own, or may be one: no later name of the job is sure. */
+  const open = new Map<Place, Set<number>>()
+
+  for (const [branch, known] of names) {
+    const a = repo.agents.find((x) => x.id === known.id && x.session === known.session)!
+    const at = startOf(a)
+    const { holders, place } = holdersOf(a)
+    const run = place && movedFrom(place, at, undefined)
+    const isOneOff = oneOffKind(branch) !== undefined
+    const verdict = ((): 'moved' | 'unsure' | 'own' => {
+      if (!place || !run || run.endedAt !== undefined) return 'own'
+      const job = jobAt(place.jobs, at)
+      // A run with no name takes the first one. Another task of this job could have moved as well.
+      if (place.runs.some((r) => r.ref === undefined && r.endedAt === undefined) || place.marks.some((m) => m.job === job && m.at <= at && m.run !== run)) return 'own'
+      // Another session named it before, by a command.
+      if (repo.hosted?.some((s) => !holders.includes(s) && s.plans?.some((p) => p.slug === branch && p.at <= at))) return 'own'
+      const pr: PrStatus | undefined = prByBranch(repo, branch)
+      const from = pr?.openedAt ?? pr?.mergedAt
+      if (from !== undefined && from < place.jobs[job]!.at) return 'own'
+      if (!isOneOff && pr && reviewOf(branch, known)!.pr !== pr.number) return 'own'
+      const isKnown = answeredAt(branch) !== undefined && (isOneOff || pr !== undefined) && namesOf(run).every((name) => (answeredAt(name) ?? Number.NEGATIVE_INFINITY) >= at)
+      const isBuilding = place.agents.some((x) => x !== a && isType(x, 'engineer') && x.branch !== branch && mayWorkAt(x, at, now))
+      return isKnown && !isBuilding && !open.get(place)?.has(job) ? 'moved' : 'unsure'
+    })()
+    if (run && verdict !== 'own') moved.push({ id: run.id, branch, isSure: verdict === 'moved' })
+    if (place && isOneOff && verdict !== 'moved') open.set(place, (open.get(place) ?? new Set()).add(jobAt(place.jobs, at)))
+  }
+  return moved
 }

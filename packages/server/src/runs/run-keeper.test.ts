@@ -5,7 +5,7 @@ import { autoWillSend, buildRepoModel, joinedRun, listRuns, nextStepItems, other
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
-import { createRunKeeper, NAME_MAX, type RunKeeper } from './run-keeper.ts'
+import { createRunKeeper, MOVE_WAIT_MS, NAME_MAX, type RunKeeper } from './run-keeper.ts'
 import { openRunStore, type RunStore } from './run-store.ts'
 
 const NOW = 1_800_000_000_000
@@ -23,6 +23,8 @@ let broken: boolean
 let offs: string[]
 /** Set: that can't be saved. */
 let stuck: boolean
+/** When gh last said which PR each branch has. */
+let answeredAt: number | undefined
 
 const marker = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`
 const session = (n: number) => `${String(n).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
@@ -49,7 +51,7 @@ const open = async (writable = true, work: RunWork = podWork) => {
     if (stuck) throw new Error('disk full')
     offs.push(`${r.path} ${ref}`)
   }
-  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work }) }
+  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work, answeredAt: () => answeredAt }) }
 }
 
 beforeEach(async () => {
@@ -58,6 +60,7 @@ beforeEach(async () => {
   broken = false
   offs = []
   stuck = false
+  answeredAt = NOW
   ;({ store, keeper } = await open())
 })
 afterEach(async () => {
@@ -443,13 +446,194 @@ describe('the agents of a run are those that its sessions started', () => {
     ] as const) expect(await read(other, two), JSON.stringify(other)).toEqual(offered)
   })
 
-  test('the branch that the work moved to still has its own agents, and its session', async () => {
-    await start(1)
-    const r = at([hosted(1, {}, typed(5))], [agent('build', 1, 10, { branch: A }), review('review', 1, 20, 'task-a-2')])
-    await board(r)
-    expect([ids(r, A), ids(r, 'task-a-2')]).toEqual([['build', 'review'], ['review']])
-    expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).filter((x) => x.plan !== undefined).map((x) => x.plan)).toEqual([A, 'task-a-2'])
-    expect(joinedRun(r, r.hosted![0]!, NOW)).toBe('task-a-2')
+  describe('the work moves to another branch', () => {
+    const C = 'task-c'
+    const on = (branch: string, number: number, over: Partial<PrStatus> = {}): PrStatus => ({ number, state: 'open', checks: 'pass', checkedAt: NOW, branch, openedAt: 15, ...over })
+    const done: HostedSession['turn'] = { state: 'ended', why: 'done', at: 25 }
+    const one = (over: Partial<HostedSession> = {}) => hosted(1, {}, { ...typed(5), turn: done, ...over })
+    const moved = [agent('build', 1, 10, { branch: A }), review('review', 1, 20, B)]
+    const rows = (r: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW).filter((x) => x.id !== undefined)
+    /** Each saved run: its `ref`, and its branches with the one of now last. */
+    const runs = (r: BoardRepo) => r.saved!.map((x) => [x.ref, x.branches ?? []])
+    const offered = (r: BoardRepo) => waitingPrs(r, NOW).map((x) => [x.run, x.number])
+
+    test('one run and one row, from the new branch to the Archive', async () => {
+      const id = await start(1, 'the clock')
+      await board(at([one()], [moved[0]!], { branches: [A] }))
+      let r = at([one()], moved, { prs: [on(B, 7)], branches: [A, B] })
+      await board(r)
+      expect(r.saved).toEqual([{ id, kind: 'work', name: 'the clock', nameFrom: 'text', startedAt: 1, ref: A, branches: [B], sessions: [marker(1)] }])
+      expect([r.refs, r.heads, ids(r, A), joinedRun(r, r.hosted![0]!, NOW)]).toEqual([[A], [B], ['build', 'review'], A])
+      const [row, ...others] = rows(r)
+      expect([row, others]).toEqual([expect.objectContaining({ id, plan: A, name: 'the clock', state: 'needs-you' }), []])
+      expect(offered(r)).toEqual([[A, 7]])
+      expect(runCards(r, row!, NOW).slots.find((s) => s.key === 'merge')!.cards[0]).toMatchObject({ state: 'you', detail: 'PR #7 is ready' })
+      expect(nextStepItems(row!, r, NOW)!.card).toMatchObject({ title: 'Merge PR #7', action: { kind: 'merge' } })
+      // Another run's agent holds the PR on the branch where the work is now, and not by the old branch.
+      const busy = (branch: string) => agent('theirs', 2, NOW - 100, { branch, ended: false })
+      const two = await start(2)
+      for (const [branch, prs] of [[B, []], [A, [[A, 7]]]] as const) {
+        r = at([one(), hosted(2, {}, { ...typed(5), turn: { state: 'working', at: NOW - 50 } })], [...moved, busy(branch)], { prs: [on(B, 7)], branches: [A, B] })
+        await board(r)
+        expect([offered(r), rows(r).map((x) => x.plan)], branch).toEqual([prs, expect.arrayContaining([A, undefined])])
+      }
+      await keeper.archive(r, two!, 'user', NOW)
+
+      // The transcript is gone, the server starts again, and the session goes on after a Resume: still one run, and its PR.
+      await keeper.close()
+      ;({ store, keeper } = await open())
+      keeper.resumed(marker(1), marker(3))
+      const later = { ...one(), marker: marker(3) }
+      r = at([later], [], { prs: [on(B, 7)], branches: [A, B] })
+      expect((await keeper.before([], NOW)).headsOf(r)).toEqual([B])
+      await board(r)
+      expect([runs(r), rows(r).map((x) => [x.id, x.where])]).toEqual([[[A, [B]]], [[id, 'PR']]])
+      // Merged, and the new branch is cleaned up. The old one that is left holds nothing.
+      r = at([later], moved, { prs: [on(B, 7, { state: 'merged', mergedAt: 30 })], branches: [A, B] })
+      await board(r)
+      expect(r.saved![0]).not.toHaveProperty('finishedAt')
+      r = at([later], moved, { prs: [on(B, 7, { state: 'merged', mergedAt: 30 })], branches: [A] })
+      await board(r)
+      expect(r.saved).toEqual([expect.objectContaining({ id, finishedAt: NOW, pr: { number: 7 }, left: [`the local branch ${A}`] })])
+      expect(await keeper.archive(r, id!, 'finish', NOW)).toBe('archived')
+      // Its old agents make no run of either name, and another session that takes the new branch's name begins a new one.
+      r = at([later], moved, { branches: [A, B] })
+      await board(r, keeper, NOW + 5)
+      expect(r.saved).toBeUndefined()
+      r = at([later, hosted(4)], [...moved, agent('again', 4, NOW + 10, { branch: B })], { prs: [on(B, 7, { state: 'merged', mergedAt: 30 })], branches: [A, B] })
+      await board(r, keeper, NOW + 20)
+      expect([runs(r), r.prs, ids(r, B)]).toEqual([[[B, []]], [], ['again']])
+    })
+
+    test('twice, and back to the first name', async () => {
+      await start(1)
+      const steps = [...moved, agent('third', 1, 30, { branch: C }), agent('back', 1, 40, { branch: A })]
+      const seen: unknown[] = []
+      for (const n of [1, 2, 3, 4, 4]) {
+        const r = at([one()], steps.slice(0, n), { prs: [on(A, 8), on(B, 7), on(C, 9)].filter((_, i) => n === 4 && i === 0) })
+        await board(r)
+        seen.push([runs(r), offered(r)])
+      }
+      expect(seen.map((x) => (x as unknown[])[0])).toEqual([[[A, []]], [[A, [B]]], [[A, [B, C]]], [[A, [B, C, A]]], [[A, [B, C, A]]]])
+      // All of it at once gives the same, also for two servers.
+      const other = await open()
+      const r = [at([hosted(2, {}, typed(5))], []), at([hosted(2, {}, typed(5))], [])]
+      const names = ['task-k', 'task-l', 'task-m']
+      for (const x of r) x.prs = [on('task-k', 3, { state: 'merged', openedAt: 1, mergedAt: 2 })] // Of an older run with the name.
+      for (const x of r) x.agents = names.map((branch, i) => agent(branch, 2, 10 + 10 * i, { branch }))
+      await Promise.all([board(r[0]!), board(r[1]!, other.keeper)])
+      for (const x of r) expect(runs(x)).toContainEqual(['task-k', ['task-l', 'task-m']])
+      expect((await store.list()).map((x) => x.ref).sort()).toEqual([A, 'task-k'])
+      await other.keeper.close()
+    })
+
+    const older = on(C, 9, { openedAt: 2 })
+    test.each<[string, AgentRun[], Partial<BoardRepo>, Partial<HostedSession>?, Partial<HostedSession>?]>([
+      ['the first branch has an open PR', moved, { prs: [on(A, 6)] }],
+      ['the PR of the first branch was closed', moved, { prs: [on(A, 6, { state: 'closed' })] }],
+      ['you typed a second command', moved, {}, { jobs: [{ at: 5 }, { at: 18 }] }],
+      ['both are built at once', [agent('build', 1, 10, { branch: A, lastAt: 60 }), moved[1]!], {}],
+      ['the PR of the other branch is from before the job', moved, { prs: [on(B, 7, { openedAt: 2 })] }],
+      ['another session worked on it before', [agent('theirs', 2, 12, { branch: B }), ...moved], {}],
+      ['another session named it before', moved, {}, {}, { plans: [{ slug: B, at: 12 }] }],
+      ['the job had a second task by then', [agent('build', 1, 10, { branch: A, lastAt: 18 }), agent('beside', 1, 11, { branch: C }), moved[1]!], {}],
+      ['the job had a second task by then, which is new as well', [moved[0]!, agent('beside', 1, 16, { branch: C }), moved[1]!], { prs: [older] }],
+    ])('two runs when %s', async (_why, agents, over, first, second) => {
+      await start(1)
+      await start(2)
+      const r = at([one(first), hosted(2, {}, { ...typed(5), ...second })], agents, over)
+      await board(r)
+      const named = r.saved!.filter((x) => x.ref !== undefined)
+      expect(named.map((x) => x.ref).sort()).toEqual([...new Set(agents.map((a) => a.branch))].sort())
+      expect(named.filter((x) => x.branches)).toEqual([])
+      expect(offered(r).filter(([run]) => run === A)).toEqual([])
+    })
+
+    test('a branch waits until gh and an engineer at work say whose it is', async () => {
+      await start(1)
+      const r = () => at([one({ turn: { state: 'working', at: NOW } })], [...moved])
+      const read = async (x: BoardRepo, now = NOW) => {
+        await board(x, keeper, now)
+        return runs(x)
+      }
+      // gh answered before the work went to the branch: a PR of the first one could be newer. gh is asked about it meanwhile.
+      answeredAt = 15
+      const first = r()
+      expect([await read(first), first.refs, first.heads, ids(first, A)]).toEqual([[[A, []]], [A], [B], ['build', 'review']])
+      // A server that only reads shows no row for it either.
+      const reader = await open(false)
+      const shown = r()
+      await board(shown, reader.keeper)
+      expect([shown.refs, shown.heads]).toEqual([[A], [B]])
+      await reader.keeper.close()
+      // The engineer of the first branch wrote nothing since, and can still be at work.
+      answeredAt = NOW
+      const quiet = r()
+      quiet.agents[0] = { ...quiet.agents[0]!, ended: false, work: 'on' }
+      expect(await read(quiet)).toEqual([[A, []]])
+      expect(await read(r())).toEqual([[A, [B]]])
+
+      // With no answer for too long, it is a run of its own.
+      answeredAt = undefined
+      const silent = () => at([one(), hosted(3, {}, typed(5))], [...moved, agent('k', 3, 10, { branch: 'task-k' }), agent('l', 3, 20, { branch: 'task-l' })])
+      expect(await read(silent())).not.toContainEqual(['task-l', []])
+      expect(await read(silent(), NOW + MOVE_WAIT_MS - 1)).not.toContainEqual(['task-l', []])
+      expect(await read(silent(), NOW + MOVE_WAIT_MS)).toEqual(expect.arrayContaining([['task-k', []], ['task-l', []]]))
+    })
+
+    test("a name that isn't pod's counts only when a review of the task links the PR on it", async () => {
+      await start(1)
+      const other = 'feature/clock'
+      const builds = [agent('build', 1, 10, { branch: A }), agent('fix', 1, 16, { branch: other })]
+      const reviewed = (pr?: number) => [...builds, { ...review('review', 1, 20, other), ...(pr === undefined ? {} : { pr }) }]
+      for (const agents of [builds, reviewed(), reviewed(8)]) {
+        const r = at([one()], agents, { prs: [on(other, 7)] })
+        await board(r)
+        expect([runs(r), offered(r)]).toEqual([[[A, []]], []])
+      }
+      const r = at([one()], reviewed(7), { prs: [on(other, 7)], branches: [A, other] })
+      await board(r)
+      expect([runs(r), offered(r), ids(r, A)]).toEqual([[[A, [other]]], [[A, 7]], ['build', 'fix', 'review']])
+    })
+
+    test('a name that another run has, or had, is never taken', async () => {
+      const [, two] = [await start(1), await start(2)]
+      const theirs = agent('theirs', 2, 8, { branch: B })
+      let r = at([one(), hosted(2, {}, typed(5))], [theirs, ...moved])
+      await board(r)
+      expect(runs(r)).toEqual([[A, []], [B, []]])
+      expect(await keeper.archive(r, two!, 'user', 15)).toBe('archived')
+      // That one ended, and its transcript is gone: a name that is used again is a new run.
+      r = at([one(), hosted(2, {}, typed(5))], moved)
+      await board(r)
+      expect(r.saved!.map((x) => [x.ref, x.branches, x.id === two])).toEqual([[A, undefined, false], [B, undefined, false]])
+      // The session also has a run with no name: that one takes the branch, as any other first name.
+      await board(at([hosted(6, {}, typed(5))], [agent('m', 6, 10, { branch: 'task-m' })]))
+      const talk = await start(6, 'a talk', 'plain')
+      await board((r = at([hosted(6, {}, typed(5))], [agent('m', 6, 10, { branch: 'task-m' }), agent('n', 6, 20, { branch: 'task-n' })])))
+      expect(r.saved!.find((x) => x.id === talk)).toMatchObject({ ref: 'task-n' })
+      // A run that came back keeps its branches, and doesn't come back while another one has a name of it.
+      const id = await start(3)
+      const agents = [agent('k', 3, 10, { branch: 'task-k' }), agent('l', 3, 20, { branch: 'task-l' })]
+      const three = hosted(3, {}, typed(5))
+      await board((r = at([three], agents)))
+      await keeper.archive(r, id!, 'user', NOW)
+      expect(await keeper.restore(id!, [])).toBe('restored')
+      await board((r = at([three], [])))
+      expect(runs(r)).toContainEqual(['task-k', ['task-l']])
+      await keeper.archive(r, id!, 'user', NOW)
+      await board(at([three, hosted(4)], [...agents, agent('new', 4, NOW + 5, { branch: 'task-l' })]), keeper, NOW + 9)
+      expect(await keeper.restore(id!, [])).toBe('newer run')
+    })
+
+    test('a run that the version before made of an attached branch has it alone', async () => {
+      await start(1)
+      await board(at([one()], moved))
+      await store.apply([{ do: 'add', run: { id: 'old', repoPath: REPO, kind: 'work', startedAt: 20, ref: B, sessions: [marker(1)] } }])
+      const r = at([one()], moved, { prs: [on(B, 7)] })
+      await board(r)
+      expect([runs(r), offered(r)]).toEqual([[[A, []], [B, []]], [[B, 7]]])
+    })
   })
 
   test('two jobs in one session', async () => {
@@ -547,6 +731,7 @@ test("a run that is not pod's", async () => {
     without: (r, ended) => ({ ...r, agents: r.agents.filter((a) => !ended.some((e) => e.ref === a.branch)) }),
     withoutOldPrs: (r) => r,
     own: (r) => r,
+    moved: () => [],
   }
   await keeper.close()
   ;({ store, keeper } = await open(true, tiny))

@@ -149,7 +149,7 @@ export async function startServer(
   // The saved runs: like the sessions, written only with a terminal channel. The store opens in any case, or says it can't.
   const runStore = await openRunStore({ configDir, writable, log: (line) => console.log(line) })
   const hooks = createHookReader(join(configDir, 'hooks'))
-  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), prompts: createUserPrompts({ hooks, terminals }), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
+  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), prompts: createUserPrompts({ hooks, terminals }), work: podWork, answeredAt: gh.branchReadAt, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
   const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.

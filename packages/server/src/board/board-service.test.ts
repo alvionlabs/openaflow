@@ -770,6 +770,61 @@ describe('board service', () => {
       await keeper.close()
     })
 
+    test('the work moves to another branch: gh is asked about it, and its PR is the one of the run', async () => {
+      const a = smallRepo('a')
+      await register(a)
+      const heads = join(a, '.git', 'refs', 'heads')
+      await mkdir(heads, { recursive: true })
+      const has = (branch: string) => writeFile(join(heads, branch), `${'a'.repeat(40)}\n`)
+      const configDir = dirname(configFile)
+      await mkdir(join(configDir, 'hooks'))
+      const record: StoredSession = { marker: id(1), repoPath: normalizeRepoPath(a, platform), sessionId: 'session-1', skill: 'task', startedAt: NOW - 20 * 60_000, state: 'live' }
+      const lines = [['SessionStart', {}], ['UserPromptSubmit', { prompt: '/pod:task a clock' }]] as const
+      await writeFile(join(configDir, 'hooks', `${id(1)}.jsonl`), lines.map(([hook_event_name, more]) => JSON.stringify({ v: 1, at: record.startedAt, payload: { hook_event_name, session_id: 'session-1', ...more } })).join('\n') + '\n')
+      const agent = async (name: string, type: string, branch: string, min: number) => {
+        await transcript(a, name, type, type === 'pod:engineer' ? `- **branch name:** ${branch}\n` : `- **kind:** task\n- **branch:** ${branch}\n`)
+        const rows = [{ type: 'user', timestamp: ts(min), message: { role: 'user', content: type === 'pod:engineer' ? `- **branch name:** ${branch}\n` : `- **kind:** task\n- **branch:** ${branch}\n` } }, { type: 'assistant', timestamp: ts(min + 1), message: { id: name, stop_reason: 'end_turn', content: [] } }]
+        await writeFile(join(subagentsOf(a), `agent-${name}.jsonl`), rows.map((row) => JSON.stringify(row)).join('\n') + '\n')
+      }
+      // gh says nothing of a PR on the first branch, and its answer is from before the work went to the second one.
+      let now = NOW - 9 * 60_000
+      const asked: string[] = []
+      const exec: GhExec = async (args) => {
+        const head = args[args.indexOf('--head') + 1]!
+        if (args[0] !== 'auth') asked.push(head)
+        const pr = { number: 7, state: 'OPEN', headRefName: 'task-clock-2', createdAt: ts(4) }
+        return { status: 'ok', stdout: JSON.stringify(head === 'task-clock-2' ? [pr] : []) }
+      }
+      const gh = createGhReader({ exec, now: () => now })
+      const open = async () => createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader(), work: model.podWork, answeredAt: gh.branchReadAt })
+      let keeper = await open()
+      const hosted = { list: () => [record], hooks: createHookReader(join(configDir, 'hooks')) }
+      const step = async () => {
+        const board = await createBoardService({ ...deps(gh), hosted, runs: keeper }).build()
+        await createBoardService({ ...deps(gh), hosted, runs: keeper }).refreshGh(board)
+        const repo = board.repos[0]!
+        return { runs: repo.saved!.map((x) => [x.ref, x.branches]), rows: model.listRuns(board, NOW).filter((x) => x.plan?.startsWith('task-')).map((x) => x.plan), pr: model.fixPr(repo, 'task-clock')?.number, branches: repo.branches }
+      }
+      await has('task-clock')
+      await agent('one', 'pod:engineer', 'task-clock', 0)
+      expect(await step()).toMatchObject({ runs: [['task-clock', undefined]], pr: undefined })
+      await has('task-clock-2')
+      await agent('two', 'pod:engineer', 'task-clock-2', 2)
+      await agent('rev', 'pod:reviewer', 'task-clock-2', 5)
+      expect(await step()).toMatchObject({ runs: [['task-clock', undefined]], rows: ['task-clock'] })
+      expect(asked).toContain('task-clock-2')
+      now = NOW
+      expect(await step()).toMatchObject({ runs: [['task-clock', undefined]], rows: ['task-clock'] })
+      const attached = { runs: [['task-clock', ['task-clock-2']]], rows: ['task-clock'], pr: 7, branches: ['task-clock', 'task-clock-2'] }
+      expect(await step()).toEqual(attached)
+      // No transcript names the branch any more, and the server started again.
+      await keeper.close()
+      await rm(subagentsOf(a), { recursive: true })
+      keeper = await open()
+      expect(await step()).toEqual(attached)
+      await keeper.close()
+    })
+
     test('an archived run leaves the Board with its closed session, whose hook file is not read', async () => {
       const { hosted, openKeeper } = await oldFiles()
       const keeper = await openKeeper()
@@ -827,7 +882,7 @@ describe('board service', () => {
       expect(lines).toHaveLength(1)
       // Whatever goes wrong, at either step, and with a name in the error.
       const fail = () => Promise.reject(new TypeError('my secret name'))
-      const before = async () => ({ hidden: new Set<string>(), refsOf: () => ['sparring-ladder'] })
+      const before = async () => ({ hidden: new Set<string>(), refsOf: () => ['sparring-ladder'], headsOf: () => [] })
       const status = () => ({ state: 'unavailable' as const })
       for (const runs of [{ before: fail, sync: fail, status }, { before, sync: fail, status }]) {
         lines.length = 0
