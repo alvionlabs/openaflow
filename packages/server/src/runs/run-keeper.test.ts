@@ -560,7 +560,9 @@ describe('the agents of a run are those that its sessions started', () => {
       // gh answered before the work went to the branch: a PR of the first one could be newer. gh is asked about it meanwhile.
       answeredAt = 15
       const first = r()
-      expect([await read(first), first.refs, first.heads, ids(first, A)]).toEqual([[[A, []]], [A], [B], ['build', 'review']])
+      // The engineer of the new branch is still in its turn. Each agent on that branch shows in the first run meanwhile.
+      first.agents.push(agent('next', 1, 16, { branch: B, lastAt: 90, ended: false }), agent('second', 1, 30, { branch: B }))
+      expect([await read(first), first.refs, first.heads, ids(first, A)]).toEqual([[[A, []]], [A], [B], ['build', 'next', 'review', 'second']])
       // A server that only reads shows no row for it either.
       const reader = await open(false)
       const shown = r()
