@@ -109,7 +109,8 @@ export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'sav
       place(part, [last])
       continue
     }
-    const from = [...parts.values()].findLast((p) => p !== part && !p.pr && p.agents.some((a) => isBuilder(a) && startOf(a) <= at) && p.agents.every(isBuilder))
+    // All of that branch came before. An earlier review can have named it too, before the work moved.
+    const from = [...parts.values()].findLast((p) => p !== part && !p.pr && !isUnread(repo, p.name) && p.agents.some(isBuilder) && p.agents.every((a) => startOf(a) <= at))
     if (!from) continue
     parts.delete(from.name!)
     part.agents.push(...from.agents)
@@ -156,12 +157,14 @@ const partOf = (repo: Pick<BoardRepo, 'prs'>, name: string, agents: AgentRun[]):
   return { name, ...(pr ? { pr } : {}), agents, unsure: [] }
 }
 
+/** gh has not answered yet about the PR on this branch. */
+const isUnread = (repo: Pick<BoardRepo, 'ghReads'>, name: string | undefined): boolean => (repo.ghReads ?? []).some((ask) => 'branch' in ask && ask.branch === name && !ask.read)
+
 /**
  * Whether something of the part is still to do: its PR is open, or it has none yet. A branch that is gone with no PR is given up.
  * `branches` and `ghReads` in doubt: it is still to do.
  */
 export function isLeft(repo: Pick<BoardRepo, 'branches' | 'ghReads'>, { name, pr }: RunPart): boolean {
   if (pr) return pr.state === 'open'
-  const isAsked = (repo.ghReads ?? []).some((ask) => 'branch' in ask && ask.branch === name && !ask.read)
-  return name === undefined || isAsked || repo.branches?.includes(name) !== false
+  return name === undefined || isUnread(repo, name) || repo.branches?.includes(name) !== false
 }

@@ -539,6 +539,9 @@ describe('the agents of a run are those that its sessions started', () => {
     const prs = [prOf(7, A)]
     expect(await shown(at(working, [build, passed], { prs, branches: [A] }))).toMatchObject({ state: 'running', offered: [] })
     expect(await shown(at(working, [{ ...build, ended: true }, passed], { prs, branches: [A] }))).toMatchObject({ offered: [7] })
+    // A branch that had a review before its work moved: its engineer works on the PR of the other one now.
+    const moved = [build, review('a3', 1, NOW - 750, A), { ...review('a4', 1, NOW - 600, 'task-a-2'), lastAt: NOW - 500 }]
+    expect(await shown(at(working, moved, { prs: [prOf(7, 'task-a-2')], branches: [A, 'task-a-2'] }))).toMatchObject({ offered: [] })
   })
 
   test('a side task before, while, and after the first PR is merged, in both orders, with one closed', async () => {
