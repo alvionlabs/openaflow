@@ -133,6 +133,10 @@ describe('finished', () => {
       }
     }
 
+    // Nor does an agent whose transcript is still empty: it has no time and names nothing.
+    const empty: AgentRun = { id: 'empty', session: 's', type: 'pod:engineer', tokens: 0, ended: false, runs: ['id'] }
+    expect(look(TODAY, [empty], { branches: [] })).toEqual([false, 0])
+
     // A session of another run named it before the merge: that says nothing of this run.
     const other = app({ marker: 'm2', sessionId: 's2', liveSession: 's2', sessions: ['s2'], plans: [{ slug: ref, at: merge - DAY }] })
     expect(look(TODAY, [], { branches: [], hosted: [session(TODAY, NOW - 20 * MIN), other] }, { status: 'active', sprint: 'planned' })).toEqual([false, 0])

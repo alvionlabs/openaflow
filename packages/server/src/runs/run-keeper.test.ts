@@ -406,6 +406,8 @@ describe('an ended run takes no new work', () => {
     const closed: PrStatus = { number: 8, state: 'closed', checks: 'pass', checkedAt: NOW, branch: TASK, openedAt: 110 }
     const over = (earlierPrs?: PrStatus[]): BoardRepo => ({ ...at([hosted(1, {}, { turn: done })], [one, two], [merged(9, 120)], []), ...(earlierPrs ? { earlierPrs } : {}) })
     r = over([closed, merged(7, 60), merged(3, 20)])
+    // The transcript of its newest engineer is still empty, so it has no time.
+    r.agents.push({ id: 'empty', session: session(1), type: 'pod:engineer', tokens: 0, ended: false })
     await board(r)
     expect(r.saved).toMatchObject([{ id, finishedAt: NOW, pr: { number: 7 }, prs: [{ number: 7 }, { number: 9 }, { number: 8 }] }])
     expect(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)).toMatchObject([{ id, prs: [{ number: 7 }, { number: 9 }, { number: 8 }] }])

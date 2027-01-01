@@ -59,12 +59,17 @@ export type RunWork = {
 
 const planOf = (repo: Pick<BoardRepo, 'model'>, ref: string): PlanModel | undefined => repo.model.plans.find((p) => p.slug === ref)
 const startOf = (a: AgentRun) => a.startedAt ?? a.lastAt ?? Number.NEGATIVE_INFINITY
-/** When the sessions of the run with this plan or branch named it. What another run's session did says nothing of this one. With no saved run, each session counts. */
+/**
+ * When the sessions of the run with this plan or branch named it. What another run's session did says nothing of this one.
+ * With no saved run, each session counts.
+ */
 function namedAt(repo: BoardRepo, name: string): number[] {
   const run = runWith(repo, name)
   const sessions = (repo.hosted ?? []).filter((s) => !run || run.sessions.includes(s.marker))
   return sessions.flatMap((s) => s.plans ?? []).filter((p) => p.slug === name).map((p) => p.at)
 }
+/** `false`: its transcript is still empty, so nothing says when it began. */
+const hasTime = (a: AgentRun) => a.startedAt !== undefined || a.lastAt !== undefined
 const isOpen = (s: HostedSession) => s.state === 'starting' || s.state === 'live'
 
 // ---- Which runs there are ----
@@ -169,7 +174,7 @@ function earlierPrs(repo: BoardRepo, ref: string): PrStatus[] {
   return namesOf(repo, ref).flatMap((name) => {
     const agents = new Set([...runAgents(repo, ref).filter((a) => namesRun(repo, a, name)), ...(runParts(repo, ref).find((p) => p.name === name)?.agents ?? [])])
     const named = namedAt(repo, name)
-    const began = Math.min(...[...agents].map(startOf), ...named)
+    const began = Math.min(...[...agents].filter(hasTime).map(startOf), ...named)
     // gh can know a plan's PR only by the number that its hand-back names.
     const handed = planOf(repo, name)?.queue.map((e) => planComplete(e)).flatMap((c) => (c?.slug === name ? [c.pr] : [])) ?? []
     const all = [...(repo.earlierPrs ?? []).filter((p) => p.branch === name), ...repo.prs.filter((p) => handed.includes(p.number))]
@@ -268,8 +273,9 @@ const isOnlyClosedOut = (plan: PlanModel, since: readonly AgentRun[]) =>
 /**
  * The work of the run began after the PR merged, so the PR is that of an older run with the same name. A builder that
  * started since says so. Else each start that is known must be later: the run's record can be newer than the run, and so can
- * a session that only came to clean up. An agent with no time leaves it open, and the PR then counts. So does the PR of a
- * plan that is only closed out: the app has nothing from before the merge when the plan was built elsewhere, or long ago.
+ * a session that only came to clean up. An agent that names it and has no time leaves it open,
+ * and the PR then counts. So does the PR of a plan that is only closed out: the app has nothing from before the merge when
+ * the plan was built elsewhere, or long ago.
  */
 function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus): boolean {
   if (state !== 'merged' || mergedAt === undefined) return false
@@ -281,7 +287,7 @@ function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus
   const isGone = !plan && repo.branches?.includes(ref) === false
   if (!isGone && agents.some((a) => isBuilder(a) && namesRun(repo, a, ref) && a.startedAt !== undefined && a.startedAt > mergedAt)) return true
   const starts = [
-    ...agents.map(startOf),
+    ...agents.filter((a) => hasTime(a) || namesRun(repo, a, ref)).map(startOf),
     ...namedAt(repo, ref),
     // A branch came to the run later than the run began, so only the one that it goes by has that start.
     ...(repo.saved ?? []).filter((r) => r.ref === ref).map((r) => r.startedAt),
