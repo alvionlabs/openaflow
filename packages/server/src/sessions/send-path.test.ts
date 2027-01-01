@@ -226,8 +226,8 @@ describe('a send that went wrong', () => {
 
   test('a toggle that could not go off is tried again, and sends nothing until then', async () => {
     await w.store.set(PATH, 'alpha', true)
-    const { set } = w.store
-    w.store.set = () => Promise.reject(new Error('disk full'))
+    const { turnOff } = w.store
+    w.store.turnOff = () => Promise.reject(new Error('disk full'))
     w.host.onSubmit = () => {}
     expect(await press()).toMatchObject({ outcome: 'unconfirmed' })
     // The trouble ends, and the toggle is still on.
@@ -235,7 +235,7 @@ describe('a send that went wrong', () => {
     await path.troubles()
     await path.retryOff()
     expect(path.mayAuto(ASK)).toBe(false)
-    w.store.set = set
+    w.store.turnOff = turnOff
     await path.retryOff()
     expect(w.store.list()).toEqual([])
     expect(path.mayAuto(ASK)).toBe(true)

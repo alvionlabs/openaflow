@@ -3,7 +3,7 @@
 // contract §7; the why is in .openaflow/workflows/claude-pod/state/research/automatic-input.md.
 
 import { createHash } from 'node:crypto'
-import { isTurnKey, repoPathKey, sendText, type AutoToggle, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'
+import { isTurnKey, repoPathKey, sendText, type AutoToggle, type Board, type BoardRepo, type NewActionEntry, type SendBlock, type SendOutcome, type SendResult, type SendTrouble } from '@openaflow/model'
 import { createSendGate, type SendAsk, type SendGateDeps } from './send-gate.ts'
 import { PROMPT_LINE_MS, sentPrompts } from './hook-state.ts'
 import { NoAnswer, type TerminalChannel } from './terminal-channel.ts'
@@ -14,10 +14,14 @@ export const ENTER_PAUSE_MS = 300
 export const CONFIRM_MS = PROMPT_LINE_MS
 const CONFIRM_POLL_MS = 200
 
+/** The toggle of one run, whatever name the run goes by later. */
+type SwitchRef = { path: string; run: string; since: number }
 /** What a send reads and writes of the toggles. The store is auto-continue-store.ts, whose folder uses this one. */
 type ToggleStore = {
   list(): AutoToggle[]
-  set(path: string, run: string, on: boolean): Promise<void>
+  refOf(board: Board, repo: BoardRepo, run: string): SwitchRef
+  nameOf(ref: SwitchRef): string
+  turnOff(ref: SwitchRef): Promise<void>
   saveKey(path: string, run: string, key: string): Promise<boolean>
   putBack(path: string, run: string, key: string, before: AutoToggle): Promise<boolean>
 }
@@ -73,7 +77,7 @@ export function createSendPath(d: SendPathDeps): SendPath {
   /** By marker. `prompts`: the prompt lines of yours or the app's there were, so one more ends the trouble. */
   const wrong = new Map<string, { trouble: SendTrouble; prompts: number }>()
   /** The toggles a trouble must turn off, until that is saved. */
-  const offs = new Map<string, { path: string; run: string }>()
+  const offs = new Set<SwitchRef>()
   /** Each automatic block that is in the log. */
   const loggedBlocks = new Set<string>()
 
@@ -108,10 +112,10 @@ export function createSendPath(d: SendPathDeps): SendPath {
   }
 
   async function retryOff(): Promise<void> {
-    for (const [key, { path, run }] of offs) {
+    for (const ref of offs) {
       try {
-        await d.store.set(path, run, false)
-        offs.delete(key)
+        await d.store.turnOff(ref)
+        offs.delete(ref)
       } catch {
         // Not saved: `mayAuto` stays false for the run, and the next check tries again.
       }
@@ -134,9 +138,12 @@ export function createSendPath(d: SendPathDeps): SendPath {
   async function run(ask: SendAsk): Promise<SendResult> {
     const { marker, word, key, auto } = ask
     const quiet = (outcome: SendOutcome, reason?: SendBlock): SendResult => ({ outcome, ...(reason ? { reason } : {}), logged: false })
-    const repo = d.board().repos.find((r) => r.id === ask.repoId)
+    const board = d.board()
+    const repo = board.repos.find((r) => r.id === ask.repoId)
     if (stopped || !repo) return quiet('blocked', stopped ? 'unavailable' : 'changed')
     const path = repoPathKey(repo)
+    // Taken now: the run can get another name while the send waits, and another run its old one.
+    const ref = d.store.refOf(board, repo, ask.run)
     const text = sendText(word, ask.run)
 
     /** The log, the trouble, and the Board. `prompts`: the prompt lines read so far. */
@@ -144,7 +151,7 @@ export function createSendPath(d: SendPathDeps): SendPath {
       const { reason, prompts = 0 } = o
       if (outcome === 'left' || outcome === 'differs' || outcome === 'unconfirmed') {
         wrong.set(marker, { trouble: { run: ask.run, marker, at: d.now(), word, outcome }, prompts })
-        offs.set(`${path}\n${ask.run}`, { path, run: ask.run })
+        offs.add(ref)
         await retryOff()
       }
       if (auto && reason) {
@@ -252,7 +259,7 @@ export function createSendPath(d: SendPathDeps): SendPath {
     retryOff,
     mayAuto({ repoId, run, marker }) {
       const repo = d.board().repos.find((r) => r.id === repoId)
-      return repo !== undefined && !wrong.has(marker) && !offs.has(`${repoPathKey(repo)}\n${run}`)
+      return repo !== undefined && !wrong.has(marker) && ![...offs].some((ref) => ref.path === repoPathKey(repo) && d.store.nameOf(ref) === run)
     },
     async mayHoldWord(marker) {
       await troubles()

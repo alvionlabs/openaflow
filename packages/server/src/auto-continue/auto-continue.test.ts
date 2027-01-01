@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { autoWillSend } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { M, MERGED, MIN, NOW, PATH, planAlpha, sendWorld, type SendWorld } from '../../test/send-world.ts'
@@ -11,8 +12,8 @@ let auto: AutoContinue
 let errors: unknown[]
 
 /** A server's check and send path over the world. Again: a restart, with the toggles read from their file. */
-async function serve(o: Partial<AutoContinueDeps> = {}, over: Partial<SendPathDeps> = {}) {
-  w.store = createAutoContinueStore({ file: w.toggleFile })
+async function serve(o: Partial<AutoContinueDeps> = {}, over: Partial<SendPathDeps> = {}, store = createAutoContinueStore({ file: w.toggleFile })) {
+  w.store = store
   path = createSendPath({ ...w.deps(), ...over })
   auto = createAutoContinue({
     board: () => w.board,
@@ -207,6 +208,43 @@ describe('automatic check', () => {
     await quiet()
     expect(w.host.writes).toEqual(ONE)
     expect(w.logged).toHaveLength(1)
+
+    // The run goes by another name while the send waits for its prompt line. Another run then has a switch under the old name.
+    await world()
+    w.host.onSubmit = () => {}
+    w.host.on.enter = async () => {
+      await w.store.move(PATH, 'alpha', 'beta')
+      await w.store.set(PATH, 'alpha', true)
+    }
+    await quiet()
+    expect(w.logged).toEqual([entry('unconfirmed')])
+    expect(w.store.list()).toEqual([{ path: PATH, run: 'alpha' }])
+
+    // That can't be saved: nothing goes out for the run by its new name, and the next check tries again.
+    await world()
+    let isFull = false
+    w.store = createAutoContinueStore({
+      file: w.toggleFile,
+      write: async (file, text) => {
+        if (isFull) throw new Error('disk full')
+        writeFileSync(file, text)
+      },
+    })
+    await serve({}, {}, w.store)
+    w.host.onSubmit = () => {}
+    w.host.on.enter = async () => {
+      await w.store.move(PATH, 'alpha', 'beta')
+      isFull = true
+    }
+    await quiet()
+    // Your next prompt ends the trouble, but not the switch.
+    w.hookLine(NOW + 1, 'UserPromptSubmit', { prompt: 'x' })
+    await path.troubles()
+    const may = () => path.mayAuto({ repoId: 'id-r', run: 'beta', marker: M })
+    expect([w.store.list().map((t) => t.run), may()]).toEqual([['beta'], false])
+    isFull = false
+    await quiet()
+    expect([w.store.list(), may()]).toEqual([[], true])
   })
 
   test('checks on a tick and on a new Board, until it stops', async () => {

@@ -6,13 +6,22 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { ANSWERED_KEYS_MAX, upperDrive, withAnsweredKey, type AutoToggle } from '@openaflow/model'
+import { ANSWERED_KEYS_MAX, repoPathKey, upperDrive, withAnsweredKey, type AutoToggle, type Board, type BoardRepo } from '@openaflow/model'
+
+/** The switch of one run, also after the run gets another name. `run`: its name when `since` of the store's renames were done. */
+export type SwitchRef = { path: string; run: string; since: number }
 
 export type AutoContinueStore = {
   /** The toggles that are on, in the order they were turned on. */
   list(): AutoToggle[]
   /** On adds the toggle with no `lastKey` (again: clears it); off removes it. Throws when the save fails, and nothing changes. */
   set(path: string, run: string, on: boolean): Promise<void>
+  /** The switch of the run that `board` has under this name, also when it was moved after that Board was built. */
+  refOf(board: Board, repo: BoardRepo, run: string): SwitchRef
+  /** The name that the run of `ref` goes by now. */
+  nameOf(ref: SwitchRef): string
+  /** Turns off the switch of that run, under the name that it has by then, and no other run's. Throws when the save fails, and nothing changes. */
+  turnOff(ref: SwitchRef): Promise<void>
   /**
    * Saves the stop a toggle last sent for, and an `answered` key in its `answeredKeys` too. `false` when the
    * toggle is gone; throws when the save fails, and nothing changes.
@@ -39,15 +48,27 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
   // Changes run one at a time, so each write holds every change before it.
   let chain: Promise<unknown> = Promise.resolve()
 
-  /** Saves `change(toggles)` and then uses it. `undefined` from `change` saves nothing. `read`: the toggles to use from now on. */
-  function update(change: (current: AutoToggle[]) => AutoToggle[] | undefined, read = () => toggles): Promise<boolean> {
+  /**
+   * The names that switches got since the start, in order. One that is turned on, or moved to a name, also gets that name from
+   * itself: an older move away from the name was another run's then.
+   */
+  const renames: { path: string; from: string; to: string }[] = []
+  const nameOf = ({ path, run, since }: SwitchRef) => renames.slice(since).reduce((name, r) => (r.path === path && r.from === name ? r.to : name), run)
+
+  /**
+   * Saves `change(toggles)` and then uses it. `undefined` from `change` saves nothing. `read`: the toggles to use from now on.
+   * `done`: runs before the next change, unless the save failed.
+   */
+  function update(change: (current: AutoToggle[]) => AutoToggle[] | undefined, { read = () => toggles, done = () => {} } = {}): Promise<boolean> {
     const run = chain.then(async () => {
       toggles = read()
       const next = change(toggles)
-      if (next === undefined) return false
-      await write(o.file, JSON.stringify({ runs: next }, null, 2) + '\n')
-      toggles = next
-      return true
+      if (next !== undefined) {
+        await write(o.file, JSON.stringify({ runs: next }, null, 2) + '\n')
+        toggles = next
+      }
+      done()
+      return next !== undefined
     })
     chain = run.catch(() => {})
     return run
@@ -67,6 +88,21 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
           return current.map((t, i) => (i === at ? { path, run } : t))
         }
         return rest.length === current.length ? undefined : rest
+      }, { done: () => void (on && renames.push({ path, from: run, to: run })) })
+    },
+    refOf(board, repo, run) {
+      const path = repoPathKey(repo)
+      // The Board shows the switch under this name, so a later move away from it is this run's.
+      const isOn = board.autoContinue?.some((t) => t.repoId === repo.id && t.run === run) === true
+      const last = isOn ? renames.findLastIndex((r) => r.path === path && r.from === run) : -1
+      return { path, run, since: last === -1 ? renames.length : last }
+    },
+    nameOf,
+    async turnOff(ref) {
+      await update((current) => {
+        const run = nameOf(ref)
+        const rest = current.filter((t) => !same(t, ref.path, run))
+        return rest.length === current.length ? undefined : rest
       })
     },
     saveKey: (path, run, key) =>
@@ -84,7 +120,7 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
         const sent = [...(old.answeredKeys ?? []), old.lastKey, due].filter((k) => k !== undefined)
         const moved: AutoToggle = { ...old, run: to, ...(sent.length > 0 ? { answeredKeys: [...new Set(sent)].slice(-ANSWERED_KEYS_MAX) } : {}) }
         return current.filter((t) => !same(t, path, to)).map((t) => (t === old ? moved : t))
-      }, () => parseFile(o.file) ?? toggles)
+      }, { read: () => parseFile(o.file) ?? toggles, done: () => void renames.push({ path, from, to }, { path, from: to, to }) })
     },
     async forgetPath(path) {
       await update((current) => {

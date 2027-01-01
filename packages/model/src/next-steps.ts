@@ -31,7 +31,7 @@ import { runReplies, type ReplySignal } from './replies.ts'
 import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
-import { namesOf, runWith } from './run-parts.ts'
+import { namesOf, rowOf, runWith } from './run-parts.ts'
 import { AT_WORK } from './run-agents.ts'
 import { begunIn, isRunStopped, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
@@ -438,7 +438,7 @@ function replyItem(panel: ReplyPanelView, plan: PlanModel | undefined, step: Run
 /** The sends into this run's sessions that went wrong. The run's own status stays: Claude can be at work on what it received. */
 const troubleItems = (repo: BoardRepo, run: RunSummary): NextStepItem[] =>
   (repo.sendTrouble ?? [])
-    .filter((t) => t.run === run.plan)
+    .filter((t) => rowOf(repo, t.run) === run.plan)
     .map((t) => ({
       key: `trouble:${t.marker}:${t.at}`,
       tier: 'trouble',
