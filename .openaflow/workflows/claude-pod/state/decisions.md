@@ -1397,11 +1397,14 @@ Decision, in the user's words: "let's keep it simple like this, everything I typ
 - All agents, branches, plans, and PRs of a session belong to its run. The run has one row.
 - Each PR of the run has its own **Merge**. The run is finished only when none is open.
 - Work after the end makes the same run live again.
+- The general rule, in the user's words: "everything I type in a terminal in a specific run, will belongs to that run, no magically create a new run or new row in the sidebar".
+- While any engineer of the run works, no PR of its task branches shows **Merge**. In the user's words: "I don't like guessing so any follow-up task should go into the PR that we are opening in the run". Pod still picks the branch, so the app can't force that, but it no longer guesses which PR an engineer works on.
+- A run stays open when a task ended with no review, or when its branch never got a PR, so you can come back and go on.
 - This replaces "When a run is finished, its session takes no new job" from issue [#326](https://github.com/alvionlabs/openaflow/issues/326). It also replaces the new run for a session that goes on after the Archive (2026-12-28).
 Agent defaults:
 - A run with a plan goes by the plan, also when a task came first.
 - A session that an older version gave two runs keeps both. The newest live one takes new work.
-- An engineer that names no branch holds each PR that it can work on.
+- An engineer that named no branch and is done: the open PRs wait until a review names the branch, or until the session stops. Then they are offered with a warning.
 - In the middle of a plan, Auto-continue sends nothing for the merge of a side task: the same word would move the plan on.
 Option not chosen: to guess from branch names and times if the work moved or is a second task (PR #364). Three reviews kept finding wrong cases.
 Consequences: a second job in the same session never gets a row of its own. For that, start a new session.

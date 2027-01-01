@@ -251,4 +251,4 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 - 2026-12-30 · task talk-start-card · fixed: the card of a running talk no longer says that it started with no prompt ([decision](../decisions.md#2026-12-30--the-card-of-a-running-talk-doesnt-say-how-it-started-human))
 - 2026-12-30 · task pod-0-29-0 · changed: a PR isn't yours to merge while pod works on what round 2 of the review found, and the third round has its own step ([live-steps.md](live-steps.md)).
 - 2026-12-30 · task pod-0-29-0 · added: an autopilot stop that pod notes in the queue stops the run, with pod's reason and the resume command on one card.
-- 2027-01-01 · task one-session-one-run · changed: a run can have several PRs, each with its own Merge. The Finished card and the Archive name them all. · [decision](../decisions.md#2027-01-01--one-session-is-one-run-human)
+- 2027-01-01 · task one-session-one-run · changed: a run can have several PRs, each with its own Merge. None is offered while an engineer of the run works. The Finished card and the Archive name them all. · [decision](../decisions.md#2027-01-01--one-session-is-one-run-human)

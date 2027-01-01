@@ -21,7 +21,7 @@ const newest = <T>(items: readonly T[], at: (s: T) => number) =>
   items.reduce<T | undefined>((best, s) => (!best || at(s) >= at(best) ? s : best), undefined)
 
 /** The newest session of the app that has, or had, the conversation `id`. */
-const holderOf = (repo: BoardRepo, id: string) => (id === '' ? undefined : newest((repo.hosted ?? []).filter((s) => s.sessions.includes(id)), (s) => s.startedAt))
+export const holderOf = (repo: BoardRepo, id: string) => (id === '' ? undefined : newest((repo.hosted ?? []).filter((s) => s.sessions.includes(id)), (s) => s.startedAt))
 
 /** The agent of the run that started last. */
 const lastAgent = (repo: BoardRepo, run: string) => newest(runAgents(repo, run), (a) => a.startedAt ?? 0)

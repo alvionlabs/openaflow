@@ -602,16 +602,22 @@ describe('the agents of a run are those that its sessions started', () => {
     const working = { state: 'working', at: NOW - 10 } as const
     const busy = { ...side, lastAt: NOW - 10, ended: false }
     const both = [A, B]
-    // You typed a new task: its engineer is at work, and the first PR stays yours to merge.
-    expect(await shown(at(s(working), [...first, busy], { prs: [prOf(7, A)], branches: both }))).toMatchObject({
-      state: 'running',
-      offered: [7],
-      cards: ['build: done builds the change, live builds the change', 'review: done passed, wait not started', 'merge: you PR #7 is ready, wait not started'],
-    })
-    // With plain words nothing says that it isn't one more change to the first PR: that one waits until the work has a name.
+    // While its engineer works, the first PR waits: after a typed command and after plain words, with a branch and with none.
     const plain = { jobs: [{ at: 5 }, { at: 100, maybe: true as const }] }
-    expect(await shown(at(s(working, plain), [...first, busy], { prs: [prOf(7, A)], branches: both }))).toMatchObject({ offered: [] })
-    expect(await shown(at(s(working, plain), [...first, side, { ...sideReview, lastAt: NOW - 10, ended: false }], { prs: [prOf(7, A), prOf(8, B)], branches: both }))).toMatchObject({ offered: [7] })
+    for (const over of [{}, plain]) {
+      for (const one of [busy, { ...busy, branch: B }]) {
+        const now = await shown(at(s(working, over), [...first, one], { prs: [prOf(7, A)], branches: both }))
+        expect(now).toMatchObject({ state: 'running', offered: [], finished: false })
+        expect(now.merges![0]).toBe('wait: PR #7 · an engineer still works')
+      }
+      // It is done, and its review runs: the first one is offered again.
+      expect(await shown(at(s(working, over), [...first, side, { ...sideReview, lastAt: NOW - 10, ended: false }], { prs: [prOf(7, A), prOf(8, B)], branches: both }))).toMatchObject({ offered: [7] })
+    }
+    expect(await shown(at(s(working), [...first, busy], { prs: [prOf(7, A)], branches: both }))).toMatchObject({
+      cards: ['build: done builds the change, live builds the change', 'review: done passed, wait not started', 'merge: wait PR #7 · an engineer still works, wait not started'],
+    })
+    // Its session stopped, so nothing of it works, whatever its transcript says.
+    expect(await shown(at(s(ended(NOW - 5)), [...first, { ...busy, branch: B }], { prs: [prOf(7, A)], branches: both }))).toMatchObject({ offered: [7] })
 
     // You typed the side task while the first engineer worked: no PR is there yet, and both engineers show.
     const early = [{ ...first[0]!, lastAt: NOW - 20, ended: false }, busy]
@@ -657,6 +663,15 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await shown(at(session, agents, { prs, branches: [], ghReads: [{ branch: B, read: true }] }))).toMatchObject({ finished: true })
   })
 
+  test('a task that ended with no review keeps the run open, so you can go on there later', async () => {
+    await start(1)
+    const agents = [agent('a1', 1, 10), review('a2', 1, 20, A), agent('b1', 1, 110)]
+    const r = (list: AgentRun[], branches: string[]) => at([hosted(1, {}, { ...typed(5, 100), turn: ended(130) })], list, { prs: [prOf(7, A, { state: 'merged', mergedAt: 50 })], branches })
+    await board(r(agents, [A]))
+    expect(await shown(r(agents, []))).toMatchObject({ state: 'needs-you', finished: false })
+    expect(await shown(r(agents.slice(0, 2), []))).toMatchObject({ finished: true })
+  })
+
   test('a typed task ends with the branch that its review names, with each of its engineers', async () => {
     await start(1)
     const merged = (n: number, branch: string) => prOf(n, branch, { state: 'merged', mergedAt: NOW - 500 })
@@ -693,20 +708,35 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await shown(end)).toMatchObject({ finished: true, merges: ['done: PR #7 · merged'] })
   })
 
-  test('which PR an engineer with no branch holds, in other orders', async () => {
+  test('the open PR of a branch waits while a second task typed for it is built, and until it is reviewed', async () => {
+    await start(1)
+    const [build, passed, more, again] = [agent('a1', 1, 10), review('a2', 1, 20, A), agent('a3', 1, 110), review('a4', 1, 120, A)]
+    const offered = async (agents: AgentRun[], turn: HostedSession['turn'] = { state: 'working', at: NOW - 10 }) =>
+      (await shown(at([hosted(1, {}, { ...typed(5, 100), turn: turn! })], agents, { prs: [prOf(7, A)], branches: [A] }))).offered
+    expect(await offered([build, passed])).toEqual([7])
+    expect(await offered([build, passed, { ...more, lastAt: NOW - 10, ended: false }])).toEqual([])
+    // Its work has no name yet, so it can be on this PR.
+    expect(await offered([build, passed, more])).toEqual([])
+    expect(await offered([build, passed, more, { ...again, lastAt: NOW - 10, ended: false }])).toEqual([])
+    expect(await offered([build, passed, more, again])).toEqual([7])
+    // Claude stopped with no review, or the engineer never handed back: the PR doesn't stay hidden.
+    for (const last of [more, { ...more, ended: false }]) expect(await offered([build, passed, last], ended(NOW - 5))).toEqual([7])
+  })
+
+  test('whose card an engineer with no branch is on, in other orders', async () => {
     await start(1)
     const working = { state: 'working', at: NOW - 100 } as const
     const both = { prs: [prOf(7, A), prOf(8, B)], branches: [A, B] }
     const offered = async (agents: AgentRun[], over: Partial<BoardRepo> = both, jobs = typed(5, 100)) => (await shown(at([hosted(1, {}, { ...jobs, turn: working })], agents, over))).offered
     const busy = { ended: false, lastAt: NOW - 10 }
-    // The second task was typed before the first review: each review has the engineer of its own task, and only its PR waits for that one.
+    // The second task was typed before the first review: each review has the engineer of its own task.
     const [a, b, ra, rb] = [agent('a1', 1, 10), agent('b1', 1, 110), review('a2', 1, 120, A), review('b2', 1, 130, B)]
     expect(await offered([a, b, ra, rb])).toEqual([7, 8])
     const r = at([hosted(1, {}, { ...typed(5, 100), turn: working })], [a, b, ra, rb], both)
     await board(r)
     expect(logs(r)).toEqual(['build engineer a1', `build engineer:${B} b1`, 'review reviewer a2', `review reviewer:${B} b2`])
-    expect(await offered([a, { ...b, ...busy }, ra], { prs: [prOf(7, A)], branches: [A] })).toEqual([7])
-    // That order says only so much, so an engineer that goes on holds both.
+    expect(await offered([a, { ...b, ...busy }, ra], { prs: [prOf(7, A)], branches: [A] })).toEqual([])
+    // An engineer that goes on holds both.
     const again = { ...b, ...busy, turns: [{ startedAt: 110, endedAt: 115, lastAt: 115, tokens: 1 }, { startedAt: NOW - 50, lastAt: NOW - 10, tokens: 1 }] }
     expect(await offered([a, again, ra, rb])).toEqual([])
     // A fix that the same branch's next review checked says nothing of the other PR.
@@ -733,12 +763,17 @@ describe('the agents of a run are those that its sessions started', () => {
     const first = [agent('a1', 1, M + 10, { branch: A }), review('a2', 1, M + 20, A)]
     // Nothing says yet that it ended, and the next engineer took over from it.
     const dead = (time: number, over: Partial<AgentRun> = {}) => agent('dead', 1, M + time, { ended: false, ...over })
-    expect(await offered([...first, dead(110), agent('b1', 1, M + 120), review('b2', 1, M + 130, B)], [plain(5), plain(100)])).toEqual([7, 8])
+    // It holds both only until the session stops, or it was quiet for long.
+    const took = [...first, dead(110), agent('b1', 1, M + 120), review('b2', 1, M + 130, B)]
+    expect(await offered(took, [plain(5), plain(100)])).toEqual([])
+    expect(await offered(took, [plain(5), plain(100)], ended(NOW - 50))).toEqual([7, 8])
+    const quiet = took.map((a) => (a.id === 'dead' ? { ...a, work: 'over' as const } : a))
+    expect(await offered(quiet, [plain(5), plain(100)])).toEqual([7, 8])
     // A second task, typed while the engineer of the first one was dying, was reviewed before the first one.
     const crossed = [dead(10), agent('b1', 1, M + 18, { branch: B }), review('b2', 1, M + 25, B), agent('a1', 1, M + 32), review('a2', 1, M + 40, A)]
-    expect(await offered(crossed, [{ at: M + 5 }, { at: M + 16 }])).toEqual([7, 8])
-    // A command that runs for long writes nothing: an engineer that Claude Code lists as running still holds its PR.
-    expect(await offered([first[0]!, dead(12, { branch: A, work: 'on' }), agent('a3', 1, M + 18, { branch: A }), review('a2', 1, M + 24, A), agent('b1', 1, M + 120, { branch: B }), review('b2', 1, M + 130, B)], [plain(5)])).toEqual([8])
+    expect(await offered(crossed, [{ at: M + 5 }, { at: M + 16 }], ended(NOW - 50))).toEqual([7, 8])
+    // A command that runs for long writes nothing: an engineer that Claude Code lists as running still holds each PR.
+    expect(await offered([first[0]!, dead(12, { branch: A, work: 'on' }), agent('a3', 1, M + 18, { branch: A }), review('a2', 1, M + 24, A), agent('b1', 1, M + 120, { branch: B }), review('b2', 1, M + 130, B)], [plain(5)])).toEqual([])
     // The engineer wrote after the review that checked its branch: once the session stopped, the PR is offered with a word of warning.
     const late = [agent('a1', 1, M + 10, { branch: A, lastAt: M + 40 }), review('a2', 1, M + 20, A), agent('b1', 1, M + 50, { branch: B }), review('b2', 1, M + 60, B)]
     expect(await offered(late, [plain(5)])).toEqual([8])
@@ -788,7 +823,7 @@ describe('the agents of a run are those that its sessions started', () => {
     expect([ids(r, A), waitingPrs(r, NOW)]).toEqual([['a1', 'b2'], []])
   })
 
-  test('an engineer with no branch holds each PR that it can work on', async () => {
+  test('a change with no branch leaves a word of warning on each PR that it can be in', async () => {
     await start(1)
     const agents = [agent('a1', 1, 10, { branch: A }), review('a2', 1, 20, A), agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B)]
     const prs = [prOf(7, A), prOf(8, B)]
@@ -804,7 +839,7 @@ describe('the agents of a run are those that its sessions started', () => {
   test('a plan and a task in one session: one row, each PR, and the row goes by the plan', async () => {
     await start(1)
     const side = [agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B)]
-    const session = (named: Record<string, number>, turn = ended(NOW - 1000)) => [hosted(1, named, { ...typed(5), turn: turn! })]
+    const session = (named: Record<string, number>, turn: HostedSession['turn'] = ended(NOW - 1000)) => [hosted(1, named, { ...typed(5), turn: turn! })]
     // The task came first, and goes on beside the plan.
     await board(at(session({}), side, { prs: [prOf(8, B)], branches: [B] }))
     offs = []
@@ -818,6 +853,12 @@ describe('the agents of a run are those that its sessions started', () => {
 
     const building = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': plan('Alpha').replace('| planned |', '| active |') })
     expect(await shown(at(session({ alpha: 50 }), side, { model: building, prs: r.prs, branches: [B] }))).toMatchObject({ offered: [], auto: undefined })
+
+    // An engineer of the plan holds the task's PR too.
+    const slice = agent('s1', 1, NOW - 100, { branch: 'one-A1', plan: 'alpha', sprint: 'one', slice: 'A1', lastAt: NOW - 10, ended: false })
+    const busy = session({ alpha: 50 }, { state: 'working', at: NOW - 100 })
+    expect(await shown(at(busy, [...side, slice], { model: building, prs: [prOf(8, B)], branches: [B] }))).toMatchObject({ offered: [], state: 'running' })
+    expect(await shown(at(busy, [...side, { ...slice, ended: true }], { model: building, prs: [prOf(8, B)], branches: [B] }))).toMatchObject({ offered: [8] })
 
     // The plan is done and merged first, with the task's PR open: that one is still offered, and only its merge ends the run.
     const model = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': plan('Alpha').replace('active', 'archived').replace('| planned |', '| done |') })
@@ -851,7 +892,7 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(logs(r).filter((l) => /t1|t2|p0|p4/.test(l))).toEqual(['build engineer:p0 p0', 'build fix:1 p4', `build engineer:${B} t1`, `review reviewer:${B} t2`])
   })
 
-  test("a plan whose file is gone still shows its session's task, and its own engineers hold nothing of it", async () => {
+  test("a plan whose file is gone still shows its session's task, whose PR waits for its engineers too", async () => {
     await start(1)
     const slice = agent('s1', 1, NOW - 100, { branch: 'one-A1', sprint: 'one', slice: 'A1', lastAt: NOW - 10, ended: false })
     const side = agent('b1', 1, 30, { branch: B })
@@ -862,7 +903,8 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await shown(at(sessions(ended(50)), [side], { model, prs: [prOf(8, B)], branches: ['alpha', B] }))).toMatchObject({
       cards: ['build: done builds the change', 'review: you waits for your reply', 'merge: wait PR #8 · after review'],
     })
-    expect(await shown(at(sessions({ state: 'working', at: NOW - 100 }), [side, review('b2', 1, 40, B), slice], { model, prs: [prOf(8, B)], branches: ['alpha', B] }))).toMatchObject({ offered: [8], merges: ['you: PR #8 is ready'] })
+    expect(await shown(at(sessions({ state: 'working', at: NOW - 100 }), [side, review('b2', 1, 40, B), slice], { model, prs: [prOf(8, B)], branches: ['alpha', B] }))).toMatchObject({ offered: [], merges: ['wait: PR #8 · an engineer still works'] })
+    expect(await shown(at(sessions({ state: 'working', at: NOW - 100 }), [side, review('b2', 1, 40, B), { ...slice, ended: true }], { model, prs: [prOf(8, B)], branches: ['alpha', B] }))).toMatchObject({ offered: [8], merges: ['you: PR #8 is ready'] })
     // Nobody can say that the plan is over while its file is gone.
     const merged = { model, prs: [prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })], branches: [] }
     expect(await shown(at(sessions(ended(50)), [side, review('b2', 1, 40, B)], merged))).toMatchObject({ finished: false })

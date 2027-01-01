@@ -9,6 +9,7 @@ import { isOneOffReviewer, oneOffKind } from './fix-runs.ts'
 import { isPlanAgent, isType, prByBranch, roleOf, type AgentRole } from './pipeline.ts'
 import type { PlanModel } from './run-model.ts'
 import { namesOf, rowOf, runParts, runWith } from './run-parts.ts'
+import { holderOf } from './run-turn.ts'
 import { turnNow } from './session-turn.ts'
 import { agentState } from './transcript.ts'
 
@@ -47,6 +48,21 @@ export function planAgents(repo: BoardRepo, plan: PlanModel): { a: AgentRun; rol
   return all.map((x) => (x.role.kind === 'other' && isType(x.a, 'engineer') && startOf(x.a) > reviewed ? { a: x.a, role: { kind: 'fix-pass' } } : x))
 }
 
+/** What a card says of a PR that is ready, but that an engineer of the run can still change. */
+export const AT_WORK = 'an engineer still works'
+
+/**
+ * An engineer of the run works now. Nobody can say for sure which PR it changes, so none on the run's branches is ready
+ * meanwhile. One that ended, went quiet, or whose session stands still holds nothing.
+ */
+export function engineerWorks(repo: BoardRepo, ref: string, now: number): boolean {
+  return runAgents(repo, ref).some((a) => {
+    if (!isType(a, 'engineer') || agentState(a, now) !== 'running') return false
+    const session = holderOf(repo, a.session)
+    return session === undefined || turnNow(repo, session, now) !== 'stopped'
+  })
+}
+
 /** What a card says of a PR that is ready, but whose branch an agent of another run works on. */
 export const ELSEWHERE = 'another session works on it'
 
@@ -61,7 +77,7 @@ export function worksElsewhere(repo: BoardRepo, ref: string, now: number, isOn: 
   const own = new Set(runAgents(repo, ref))
   return busy.some((a) => {
     if (own.has(a)) return false
-    const holder = (repo.hosted ?? []).filter((s) => a.session !== '' && s.sessions.includes(a.session)).sort((x, y) => x.startedAt - y.startedAt).at(-1)
+    const holder = holderOf(repo, a.session)
     // Its folder isn't known, so it can work in another repo.
     return holder ? turnNow(repo, holder, now) !== 'stopped' : a.session !== '' && !a.sessionUnproven
   })

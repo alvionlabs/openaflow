@@ -355,8 +355,11 @@ describe('work that goes back', () => {
       expect([slot(more, 'build').at(-1)!.detail, more.back?.rest], why).toEqual(['builds the change', rest])
       const changed = taskRepo(STOPPED, change(), open)
       expect(nextStepItems(runOf(changed, TASK), changed, NOW)?.card, why).toMatchObject({ action: { kind: 'merge', number: 36 }, warnings: ['Fixes not checked.'], detail: expect.not.stringContaining('is reviewed') })
-      // While pod works on it, or when it was cut off, it isn't.
-      for (const busy of [task(WORKING, change(LIVE), open), task(WORKING, change(), open), task(STOPPED, change(LIVE), open)]) expect(only(busy, 'merge'), why).not.toHaveProperty('waitsOnPr')
+      // Also when the change was cut off: nobody works on it any more, and the card warns.
+      const cut = taskRepo(STOPPED, change(LIVE), open)
+      expect(nextStepItems(runOf(cut, TASK), cut, NOW)?.card, why).toMatchObject({ action: { kind: 'merge', number: 36 }, warnings: ['Fixes not checked.'] })
+      // While pod works on it, it isn't.
+      for (const busy of [task(WORKING, change(LIVE), open), task(WORKING, change(), open)]) expect(only(busy, 'merge'), why).not.toHaveProperty('waitsOnPr')
       expect(live(task(WORKING, change(LIVE), open)), why).toEqual(['build: Engineer'])
     }
     expect(only(task(STOPPED, last, [gh(36, 'closed', TASK)]), 'merge')).toMatchObject({ detail: 'PR #36 · closed' })

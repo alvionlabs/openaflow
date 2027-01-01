@@ -8,7 +8,7 @@
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
 import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
-import { ELSEWHERE, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
+import { AT_WORK, ELSEWHERE, engineerWorks, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
 import { isLeft, namesOf, runParts, runWith, type RunPart } from './run-parts.ts'
 import type { QueueItem } from './run-model.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf, type Turn } from './review-rounds.ts'
@@ -175,13 +175,25 @@ const rolesOf = (agents: readonly AgentRun[]) => ({
   reviewers: agents.filter((a) => isType(a, 'reviewer') && a.kind !== 'plan'),
 })
 
-/** How the PR of a part stands. `yours`: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). `elsewhere`: it would be, but for an agent of another run on its branch. */
-function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): 'yours' | 'elsewhere' | undefined {
-  if (!isWaiting(part.pr, part.all, runTurn(repo, ref, now))) return undefined
+type Stand = 'yours' | 'busy' | 'elsewhere'
+
+/**
+ * How the PR of a part stands. `yours`: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). It
+ * would be, but `busy`: an engineer of the run works, on any branch; `elsewhere`: an agent of another run works on its branch.
+ */
+function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): Stand | undefined {
+  if (engineerWorks(repo, ref, now)) {
+    const { pr, agents } = part
+    // It passed, whatever the engineer changes now.
+    const last = lastWriter(agents.filter((x) => x.role === 'reviewer'))
+    const isPassed = last?.state === 'ended' && foundBy(last) === 0
+    return pr?.state === 'open' && (isPassed || (isDone(pr, agents) && !needsFixes(agents))) ? 'busy' : undefined
+  }
+  if (!isWaiting(part, runTurn(repo, ref, now))) return undefined
   return worksElsewhere(repo, ref, now, (a) => a.branch === part.name || (a.pr !== undefined && a.pr === part.pr?.number)) ? 'elsewhere' : 'yours'
 }
 
-const prsThatStand = (repo: BoardRepo, ref: string, now: number, stand: 'yours' | 'elsewhere') => fixPartsOf(repo, ref, now).filter((p) => standOf(repo, ref, p, now) === stand)
+const prsThatStand = (repo: BoardRepo, ref: string, now: number, stand: Stand) => fixPartsOf(repo, ref, now).filter((p) => standOf(repo, ref, p, now) === stand)
 
 /** The PRs on the run's branches that wait on you. The Ship step of each reads `you merge` exactly then. `isUnreviewed`: no reviewer joined. */
 export const fixWaitingPrs = (repo: BoardRepo, ref: string, now: number): { pr: PrStatus; isUnreviewed: boolean }[] =>
@@ -200,7 +212,6 @@ const changesAfterPass = (agents: FixAgent[]): FixAgent[] => {
   if (review?.state !== 'ended' || foundBy(review) !== 0) return []
   return agents.filter((x, i) => i > last || (x.role !== 'reviewer' && (x.a.lastAt ?? 0) > (review.a.lastAt ?? 0)))
 }
-const isChanged = (agents: FixAgent[]): boolean => changesAfterPass(agents).at(-1)?.state === 'ended'
 
 /**
  * What the last review leaves open on a PR that waits on you. `unchecked`: a change came after the review that passed.
@@ -219,20 +230,16 @@ export function reviewDoubt(repo: BoardRepo, ref: string, pr: number, now: numbe
 }
 
 /**
- * An engineer works. Not one that never handed back, and that a later one took over from: it reads running for a while after
- * it died, when nothing says that it ended.
- */
-const isBuilding = (x: FixAgent, agents: FixAgent[]): boolean =>
-  x.role !== 'reviewer' && x.state === 'running' && (x.a.work === 'on' || !agents.some((y) => y.role !== 'reviewer' && y.state === 'ended' && (y.a.startedAt ?? 0) >= (x.a.lastAt ?? 0)))
-
-/**
  * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,
- * a review that asked for fixes (`needsFixes`) holds it. Once the session stops, asks, or is gone, it is yours again.
- * A change after a review that passed gives it back to you once the session stopped. Never while an engineer works on it:
- * one that runs a long command writes nothing, so a review can write after it.
+ * a review that asked for fixes (`needsFixes`) holds it, and so does work with no name that no review checked. Once the
+ * session stops, asks, or is gone, it is yours again. A change after a review that passed gives it back to you once the
+ * session stopped. An engineer at work holds it too: `standOf` says so.
  */
-const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[], turn: RunTurn | undefined): boolean =>
-  pr?.state === 'open' && !agents.some((x) => isBuilding(x, agents)) && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
+function isWaiting({ pr, agents, all }: FixPart, turn: RunTurn | undefined): boolean {
+  if (pr?.state !== 'open') return false
+  if (turn?.state === 'working') return isDone(pr, all) && !needsFixes(all)
+  return isDone(pr, agents) || (turn?.state === 'stopped' && changesAfterPass(all).length > 0)
+}
 
 /**
  * A `/pod:task --no-review` PR (`reviewSkipped`, from its body) that no reviewer joined, and whose
@@ -243,6 +250,8 @@ const isNoReviewDone = (pr: PrStatus, agents: FixAgent[]): boolean => {
   if (pr.reviewSkipped !== true || agents.some((x) => x.role === 'reviewer')) return false
   return agents.filter((x) => x.role !== 'reviewer').at(-1)?.state === 'ended'
 }
+
+const isDone = (pr: PrStatus, agents: FixAgent[]): boolean => isReviewed(agents) || isNoReviewDone(pr, agents)
 
 /** Round 1 never ran on purpose: a no-review PR with no reviewer, waiting on you or merged. */
 const isReviewSkipped = (pr: PrStatus | undefined, agents: FixAgent[]): boolean =>
@@ -289,6 +298,7 @@ function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
   const running = agents.filter((x) => x.state === 'running')
   const stands = parts.map((p) => standOf(repo, name, p, now))
   const [waiting, isReady] = [stands.includes('yours'), stands.some((s) => s !== undefined)]
+  const isBusy = running.length > 0 || stands.includes('busy')
   const where =
     running.length > 0
       ? phase(running.at(-1)!)
@@ -301,7 +311,7 @@ function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
             : 'build'
   const stopped = turn?.state === 'stopped' && !mergedPr(repo, name)
   const state =
-    turn?.state === 'asks' ? 'needs-you' : running.length > 0 ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
+    turn?.state === 'asks' ? 'needs-you' : isBusy ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
   const names = namesOf(repo, name)
   const blocked = repo.model.queue.some((e) => names.includes(workOf(e) ?? '') && stopsRun(e) && !isAnsweredBlocked(e))
   const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state: blocked ? 'blocked' : state }
@@ -355,7 +365,7 @@ export function partStages(repo: BoardRepo, ref: string, part: FixPart, now: num
   const ship: Step = !pr
     ? { key: 'pr', label: 'PR', state: 'wait', detail: NOT_OPEN }
     : pr.state === 'open' && !waiting
-      ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · ${isReady ? ELSEWHERE : 'after review'}` }
+      ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · ${stand === 'busy' ? AT_WORK : isReady ? ELSEWHERE : 'after review'}` }
       : { key: 'pr', label: 'PR', state: PR_STEP[pr.state].state, detail: `PR #${pr.number} · ${PR_STEP[pr.state].text}` }
   if (waiting && pr) Object.assign(ship, { waitsOnPr: true, merge: { number: pr.number } })
   /** A merged PR was built and reviewed. With no agent at all, its session is past the transcript window, so no figures. */

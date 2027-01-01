@@ -28,7 +28,7 @@ export const branchesOf = (repo: Names, ref: string): string[] => namesOf(repo, 
 
 /**
  * `name`: its branch. Missing: new work whose branch no agent named yet. `agents`: those that work on it, each in one part.
- * `unsure`: agents shown elsewhere in the run that name no branch, so they can have worked on this one too.
+ * `unsure`: agents shown elsewhere in the run that name no branch, and that no review places, so they can have worked on this one too.
  */
 export type RunPart = { name?: string; pr?: PrStatus; agents: AgentRun[]; unsure: AgentRun[] }
 
@@ -52,8 +52,8 @@ const byStart = (x: AgentRun, y: AgentRun) => startOf(x) - startOf(y)
  *    work moved: it takes the agents of a branch with no PR, which is no part of its own then.
  * 3. An engineer with no branch that began after you typed the command of a new task is of a part with no name yet, until such
  *    a review.
- * 4. Any other engineer with no branch goes on with the part that the run worked on last. Unless a review shows which one it
- *    worked on, it can be of any part, so each one reads it (`unsure`).
+ * 4. Any other engineer with no branch goes on with the part that the run worked on last.
+ * Unless a review shows which part an engineer of 3 or 4 worked on, it can be of any part, so each one reads it (`unsure`).
  */
 export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'saved' | 'hosted' | 'ghReads'>, ref: string): RunPart[] {
   const names = branchesOf(repo, ref)
@@ -112,8 +112,6 @@ export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'sav
     const [built] = ready
     if (built) {
       place(part, built.every(isDead) && loose.length > 0 ? [...built, ...lastWithDead(loose)] : built)
-      // The order alone says which one it is, so one that still works can be of each part.
-      if (ready.length > 1) unsure.push(...ready.flat().filter((a) => !a.ended))
       continue
     }
     if (Number.isFinite(before)) continue
@@ -138,7 +136,10 @@ export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'sav
     if (task?.since !== undefined) {
       // One more engineer of a task that was reviewed, or one that never handed back before you went on.
       if (next && (isNext || isDead(a))) next.part.agents.push(a)
-      else fresh.agents.push(a)
+      else {
+        fresh.agents.push(a)
+        unsure.push(a)
+      }
       continue
     }
     const mark = markBefore(at)
