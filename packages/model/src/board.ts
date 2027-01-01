@@ -205,6 +205,11 @@ export type SavedRun = {
   startedAt: number
   /** The plan slug, or the one-off run's `task-<slug>` or `fix-<slug>`. */
   ref?: string
+  /**
+   * The branches that the work of a one-off run moved to, the one where it is now last. The `ref` is the first branch, and is in
+   * here only when the work came back to it. Missing: the work never left the `ref`. Read them with run-branches.ts.
+   */
+  branches?: string[]
   /** The markers of its sessions, in the order they joined the run. */
   sessions: string[]
   /** The ids of the runs that were folded into this one. */

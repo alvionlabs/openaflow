@@ -25,7 +25,7 @@ export type StoredRun = Omit<SavedRun, 'left' | 'pr'> & {
 }
 
 /** A run as `add` takes it: it didn't end, and nothing was folded into it. */
-export type NewRun = Omit<StoredRun, 'was' | 'finishedAt' | 'archivedAt' | 'archivedBy' | 'seen' | 'record'>
+export type NewRun = Omit<StoredRun, 'was' | 'branches' | 'finishedAt' | 'archivedAt' | 'archivedBy' | 'seen' | 'record'>
 
 /**
  * One change, as plain data. A change that names a run the store doesn't list fails, and so does an `add` of an id it has. `remove` of a run that isn't there, and `relink` of a session no run has, change nothing.
@@ -36,6 +36,8 @@ export type RunChange =
   | { do: 'set'; id: string; fields: Partial<Pick<StoredRun, 'kind' | 'name' | 'nameFrom' | 'ref' | 'state'>> }
   /** The session becomes the run's newest. One it already has keeps its place. */
   | { do: 'link'; id: string; session: string }
+  /** The run's work is on this branch now: it becomes the last of `branches`, also when the run has it already. */
+  | { do: 'branch'; id: string; branch: string }
   /** `to` takes the place of `from`, in every run that has it. */
   | { do: 'relink'; from: string; to: string }
   /** The run is kept but never listed again. Its id, and those folded into it, go in `was` of `into`, which gets its sessions. */

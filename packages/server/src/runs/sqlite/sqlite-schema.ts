@@ -47,3 +47,13 @@ export const ENDS = `
   ) STRICT;
   CREATE TABLE IF NOT EXISTS first_start (done INTEGER PRIMARY KEY CHECK (done = 1)) STRICT;
 `
+
+/** The branches that the work of a run moved to, in the order of `position`. No step, for the same reason as `ENDS`. */
+export const BRANCHES = `
+  CREATE TABLE IF NOT EXISTS run_branches (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    branch TEXT NOT NULL,
+    UNIQUE (run_id, branch)
+  ) STRICT;
+`

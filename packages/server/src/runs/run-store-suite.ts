@@ -66,6 +66,18 @@ export function runStoreSuite(place: () => Promise<(o: { writable: boolean }) =>
       await expect(again.list()).rejects.toThrow()
     })
 
+    test('the branches of a run, the one where its work is now last', async () => {
+      const store = await open({ writable: true })
+      await store.apply([{ do: 'add', run: run(A, 1_000, { ref: 'task-x' }) }, { do: 'add', run: run(B, 2_000, { ref: 'task-y' }) }])
+      for (const branch of ['task-x2', 'feature/x', 'task-x', 'task-x2']) await store.apply([{ do: 'branch', id: A, branch }])
+      await expect(store.apply([{ do: 'branch', id: C, branch: 'task-z' }])).rejects.toThrow()
+      const want = [run(A, 1_000, { ref: 'task-x', branches: ['feature/x', 'task-x', 'task-x2'] }), run(B, 2_000, { ref: 'task-y' })]
+      const reader = await open({ writable: false })
+      expect(await reader.list()).toEqual(want)
+      await reader.close()
+      expect(await reopened(store)).toEqual(want)
+    })
+
     test('changes that fail halfway leave nothing, and the next ones work', async () => {
       const store = await open({ writable: true })
       await store.apply([{ do: 'add', run: run(A, 1_000, { name: 'first', sessions: ['s1'] }) }])
@@ -107,7 +119,7 @@ export function runStoreSuite(place: () => Promise<(o: { writable: boolean }) =>
     expect([await two.list(), await two.imported(), two.status()]).toEqual([[run(A, 1_000, { sessions: ['s1'] })], false, { state: 'ok' }])
 
     // Each kind of change counts, also one that adds no run. Read again, it goes through.
-    for (const change of [{ do: 'link', id: A, session: 's2' }, { do: 'archive', id: A, at: 5, by: 'user' }] as const) {
+    for (const change of [{ do: 'link', id: A, session: 's2' }, { do: 'branch', id: A, branch: 'task-x' }, { do: 'archive', id: A, at: 5, by: 'user' }] as const) {
       const before = await two.list()
       expect(await one.apply([change])).toBe(true)
       expect(await two.apply(add(B, 2_000), before), change.do).toBe(false)
