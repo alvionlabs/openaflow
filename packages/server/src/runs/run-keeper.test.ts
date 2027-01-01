@@ -593,6 +593,48 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await shown(at(session, agents, { prs, branches: [], ghReads: [{ branch: B, read: true }] }))).toMatchObject({ finished: true })
   })
 
+  test('a typed task ends with the branch that its review names, with each of its engineers', async () => {
+    await start(1)
+    const merged = (n: number, branch: string) => prOf(n, branch, { state: 'merged', mergedAt: NOW - 500 })
+    const over = async (agents: AgentRun[], prs: PrStatus[], jobs = [5, 100]) => {
+      // The Board has the branches first: a run takes a branch while it is there.
+      const r = (more: Partial<BoardRepo>) => at([hosted(1, {}, { ...typed(...jobs), turn: ended(NOW - 1000)! })], agents, more)
+      await board(r({ prs: prs.map((p) => prOf(p.number, p.branch!)), branches: prs.map((p) => p.branch!) }))
+      const { finished, merges } = await shown(r({ prs, branches: [] }))
+      return [finished, merges?.length]
+    }
+    const first = [agent('a1', 1, 10), review('a2', 1, 20, A)]
+    // The second task needed two engineers before its review.
+    expect(await over([...first, agent('b1', 1, 110, { ended: false }), agent('b2', 1, 115), review('b3', 1, 120, B)], [merged(7, A), merged(8, B)])).toEqual([true, 2])
+  })
+
+  test('a typed task that goes on with the branch of the first one ends with it', async () => {
+    await start(1)
+    const agents = [agent('a1', 1, 10), review('a2', 1, 20, A), agent('a3', 1, 110), review('a4', 1, 120, A)]
+    const r = at([hosted(1, {}, { ...typed(5, 100), turn: ended(NOW - 1000)! })], agents, { prs: [prOf(7, A, { state: 'merged', mergedAt: NOW - 500 })], branches: [A] })
+    await board(r)
+    const end = at(r.hosted!, agents, { prs: r.prs, branches: [] })
+    expect(await shown(end)).toMatchObject({ finished: true, merges: ['done: PR #7 · merged'] })
+  })
+
+  test('which PR an engineer with no branch holds, in other orders', async () => {
+    await start(1)
+    const working = { state: 'working', at: NOW - 100 } as const
+    const both = { prs: [prOf(7, A), prOf(8, B)], branches: [A, B] }
+    const offered = async (agents: AgentRun[], over: Partial<BoardRepo> = both, jobs = typed(5, 100)) => (await shown(at([hosted(1, {}, { ...jobs, turn: working })], agents, over))).offered
+    const busy = { ended: false, lastAt: NOW - 10 }
+    // The second task was typed before the first review: each review has the engineer of its own task, and only its PR waits for that one.
+    const [a, b, ra, rb] = [agent('a1', 1, 10), agent('b1', 1, 110), review('a2', 1, 120, A), review('b2', 1, 130, B)]
+    expect(await offered([a, b, ra, rb])).toEqual([7, 8])
+    expect(await offered([a, { ...b, ...busy }, ra], { prs: [prOf(7, A)], branches: [A] })).toEqual([7])
+    // That order says only so much, so an engineer that goes on holds both.
+    const again = { ...b, ...busy, turns: [{ startedAt: 110, endedAt: 115, lastAt: 115, tokens: 1 }, { startedAt: NOW - 50, lastAt: NOW - 10, tokens: 1 }] }
+    expect(await offered([a, again, ra, rb])).toEqual([])
+    // A fix that the same branch's next review checked says nothing of the other PR.
+    const fixed = [agent('a1', 1, 10, { branch: A }), review('a2', 1, 20, A), agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B), agent('fix', 1, 50), review('a3', 1, 60, A)]
+    expect(await offered(fixed, both, typed(5))).toEqual([7, 8])
+  })
+
   test("a review of another run's branch is no review of this run's PR", async () => {
     await start(1)
     await start(2)
