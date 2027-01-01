@@ -246,7 +246,7 @@ describe('session', () => {
       const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
       const text = async () => {
         const got = all.settled()
-        await pass(10)
+        await pass(110)
         return got
       }
       await pass(10)
@@ -303,6 +303,32 @@ describe('session', () => {
       await pass(60)
       expect(w.got.slice(-2)).toMatchObject([{ type: 'size', rows: 34 }, { type: 'data' }])
       expect(await text()).toMatch(/\nlast$/)
+    })
+
+    test('a snapshot in the middle of a screen neither ends the search for it nor waits long', async () => {
+      const { session, pass, text } = await live()
+      const answers: (string | null)[] = []
+      session.resize(113, 34)
+      session.resize(110, 30)
+      session.output(whole(LINES, 34).slice(0, 60))
+      session.snapshot((t) => answers.push(t))
+      await pass(5)
+      session.output(whole(LINES, 34).slice(60))
+      await pass(1_100)
+      session.output(whole(LINES, 30))
+      expect(await text()).toBe(LINES.join('\n'))
+
+      // It answers also while the pty is paused, and after a dispose.
+      session.output('\x07'.repeat(FLOW.pauseAbove + 1))
+      await pass(10)
+      session.resize(110, 34)
+      session.output('\x1b[Hone')
+      session.snapshot((t) => answers.push(t))
+      await pass(110)
+      session.snapshot((t) => answers.push(t))
+      session.dispose()
+      await pass(110)
+      expect(answers).toEqual([LINES.join('\n'), LINES.join('\n'), null])
     })
 
     test('with a hidden cursor, the next output can follow the screen in one read', async () => {

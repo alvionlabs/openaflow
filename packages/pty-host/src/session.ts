@@ -274,7 +274,6 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     if (reader?.holds()) heldTimer ??= setTimeout(showHeld, HELD_MS)
   }
   const showHeld = () => {
-    clearTimeout(heldTimer)
     heldTimer = undefined
     if (reader !== undefined) showFound(reader.release(waiting ? size : undefined))
   }
@@ -434,8 +433,10 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
 
     snapshot(fn) {
       if (disposed) return fn(null)
-      showHeld()
-      term.write('', () => fn(disposed ? null : plainText(term)))
+      const answer = () => (disposed ? fn(null) : term.write('', () => fn(disposed ? null : plainText(term))))
+      // Held text goes out within that time, except while the pty is paused: then the answer lacks it.
+      if (reader?.holds()) setTimeout(answer, HELD_MS)
+      else answer()
     },
 
     dispose() {
