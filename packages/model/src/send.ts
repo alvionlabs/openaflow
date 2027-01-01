@@ -3,11 +3,12 @@
 
 import { autoMaySend, sendableFrom } from './auto-continue.ts'
 import type { AutoToggleView, Board, BoardRepo, HostedSession, SessionTurn } from './board.ts'
-import { fixPr } from './fix-runs.ts'
+import { branchPrs, hasBranchesLeft, mergedPr, workOf } from './fix-runs.ts'
 import { rowSessions, touchedAt } from './hosted.ts'
 import { finalMerged, heldAutopilotStop, isAutopilot, isFinishedRun, isHalted, stopsRun } from './pipeline.ts'
 import { runReplies, type ReplySignal, type RunReply } from './replies.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
+import { namesOf } from './run-parts.ts'
 import { runTurn } from './run-turn.ts'
 import { prElsewhere, waitingPrs } from './waiting-prs.ts'
 
@@ -49,9 +50,11 @@ function targetOf(repo: BoardRepo, run: string, now: number): HostedSession | un
 
 const isBlocked = (e: QueueItem) => e.type.trim().toUpperCase() === 'BLOCKED' && (stopsRun(e) || isHalted({ queue: [e] }))
 
-/** The queue entries of the run: a plan's own, or those that name the one-off run. */
-const entriesOf = (repo: BoardRepo, run: string, plan: PlanModel | undefined): QueueItem[] =>
-  plan?.queue ?? repo.model.queue.filter((e) => (e.plan ?? (e.sprint === undefined ? e.slice : undefined)) === run)
+/** The queue entries of the run: a plan's own, and those that name one of its branches. */
+function entriesOf(repo: BoardRepo, run: string, plan: PlanModel | undefined): QueueItem[] {
+  const names = namesOf(repo, run).filter((name) => name !== plan?.slug)
+  return [...(plan?.queue ?? []), ...repo.model.queue.filter((e) => names.includes(workOf(e) ?? ''))]
+}
 
 /** The replies of a stop that your merge answered: pod hasn't gone on since. */
 const MERGED: ReadonlySet<ReplySignal> = new Set<ReplySignal>(['wave-merged', 'final-merged', 'fix-merged'])
@@ -62,7 +65,7 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
   const blocked = entriesOf(repo, run, plan).filter(isBlocked)
   // The plan-complete entry counts through its PR, which waits on you until gh says it merged.
   const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run) || prElsewhere(repo, run, now) !== undefined
-  const isFinished = plan ? finalMerged(repo, plan) : fixPr(repo, run)?.state === 'merged'
+  const isFinished = plan ? finalMerged(repo, plan) && !hasBranchesLeft(repo, run) : mergedPr(repo, run) !== undefined
   // Pod's own note of the stop names the command, whatever ended the turn after it.
   const isNoted = plan !== undefined && heldAutopilotStop(repo, plan, now) !== undefined
   const autopilot = plan !== undefined && isAutopilot(plan)
@@ -118,13 +121,28 @@ export function runStep(repo: BoardRepo, run: string, now: number): RunStep | un
 }
 
 /**
+ * pod waits for this merge of a branch's PR. The newest merge only, so an older one never goes out after it. While the run has
+ * other work left, only a merge that came after the turn ended: pod's last words were of that other work otherwise. Not in
+ * the middle of a plan, where the same word moves the plan on.
+ */
+function isAwaited(repo: BoardRepo, run: string, reply: RunReply, turn: Ended): boolean {
+  if (reply.signal !== 'fix-merged') return true
+  const plan = repo.model.plans.find((p) => p.slug === run)
+  if (plan && !finalMerged(repo, plan)) return false
+  const at = (n: number | undefined) => repo.prs.find((p) => p.number === n)?.mergedAt ?? Number.NEGATIVE_INFINITY
+  const mergedAt = at(reply.pr)
+  if (branchPrs(repo, run).some((pr) => pr.state === 'merged' && at(pr.number) > mergedAt)) return false
+  return !hasBranchesLeft(repo, run) || mergedAt >= turn.at
+}
+
+/**
  * What Auto-continue sends for this toggle's run now: only `continue` for a reply pod waits for (`autoMaySend`), after a
  * turn that ended by itself, once per stop. An error, an interrupt, a Resume, a `/clear`, and autopilot's limit are yours.
  */
 export function autoWillSend(repo: BoardRepo, toggle: AutoToggleView, now: number): RunSend | undefined {
   const d = decide(repo, toggle.run, now)
   if (d?.kind !== 'send' || d.send.word !== 'continue' || !d.reply) return undefined
-  if (d.turn.why !== 'done' || d.turn.atStart || !autoMaySend(repo, d.reply, now)) return undefined
+  if (d.turn.why !== 'done' || d.turn.atStart || !autoMaySend(repo, d.reply, now) || !isAwaited(repo, toggle.run, d.reply, d.turn)) return undefined
   return d.send.key === toggle.lastKey || toggle.answeredKeys?.includes(d.send.key) ? undefined : d.send
 }
 

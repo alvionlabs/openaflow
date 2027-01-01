@@ -8,6 +8,7 @@
 import type { BoardRepo, HostedSession, SessionTurn } from './board.ts'
 import { joinedRun } from './hosted.ts'
 import { runAgents } from './run-agents.ts'
+import { rowOf } from './run-parts.ts'
 import { turnNow } from './session-turn.ts'
 
 /** Why a run's session stands still. `session-ended`: no session of the run is open any more. */
@@ -79,8 +80,9 @@ const CACHE = new WeakMap<BoardRepo, { now: number; hosted: BoardRepo['hosted'];
  * that asks, else any that stopped. None open: stopped, `session-ended`. `undefined`: no session joined it (but see `sharedTurn`), or none of the
  * open ones has a turn yet; the run then reads by its agents and docs alone.
  */
-export function runTurn(repo: BoardRepo, run: string, now: number): RunTurn | undefined {
+export function runTurn(repo: BoardRepo, name: string, now: number): RunTurn | undefined {
   if (!repo.hosted?.length) return undefined
+  const run = rowOf(repo, name)
   let cached = CACHE.get(repo)
   if (!cached || cached.now !== now || cached.hosted !== repo.hosted) {
     cached = { now, hosted: repo.hosted, turns: new Map() }

@@ -13,16 +13,18 @@ stateDiagram-v2
   finished --> archived: you leave its page
   live --> archived: Archive by hand
   archived --> live: Restore (by hand only, not finished)
+  finished --> live: work goes on in its session
+  archived --> live: work goes on in its session
 ```
 
 - **Which runs show:** each saved run that isn't archived, plus each plan or one-off run that an app session worked on and that still has work or its local branch. Port claims don't count. The server sends them as `repo.refs` (`found-runs.ts`, `run-work.ts`).
 - **An old PR:** a PR that merged before the run began never finishes it, and isn't its PR (`isBeforeRun`). A builder that started after the merge, or only later starts, say so.
-- **Finished** (`isFinished`): gh says the run's PR merged, pod's cleanup turn ended (branch gone, or a `continue` after the merge ended), no session works or asks, no `BLOCKED` waits, and no staging PR waits. It is saved once and never taken back.
+- **Finished** (`isFinished`): gh says that the run's PRs merged ([several PRs](#several-prs-in-one-run)), pod's cleanup turn ended (branch gone, or a `continue` after the merge ended), no session works or asks, no `BLOCKED` waits, and no staging PR waits. It is saved once, and only new work in the run's session takes it back.
 - **Archive** saves a record (name, cards, PR, what was left), turns off the run's Auto-continue, and deletes nothing.
 - **Session end:** when all runs of a session are archived, the session ends, but only if `session-check.ts` says `free`. In doubt it stays open, and the server tries again each 30 s, until you type a prompt there.
-- **A session that goes on after that** gets a new run, a talk, at the first prompt that you send there (`user-prompts.ts`, and the keeper). The terminal's keys say that you sent it after the archive: a word of the app, a wake-up, and a prompt that waited since before don't count. Nor do `/exit`, `/quit`, and `/clear`. With no answer about the keys, only a prompt that can't be from before counts. Its name is your first line, then Claude's title if a new one comes. The archived run stays as it is, and **Restore** still works. A prompt that names a plan leads to the run of that plan. A repo's page that shows the session keeps it until you leave the page.
+- **Work after the end** makes the same run live again, with its id, name, and row (`goesOn` in the keeper). Three things count: a prompt that you send there (`user-prompts.ts`), a plan that the session names, and, in a run that finished, an agent that begins. The terminal's keys say that you sent a prompt after the end: a word of the app, a wake-up, and a prompt that waited since before don't count. Nor do `/exit`, `/quit`, and `/clear`. When you only asked something, the run finishes again once Claude's turn ends.
 - **Restore** brings back the same run: id, name, start, and sessions, with Auto-continue off. It starts no session. An ended one shows **Resume**. A newer live run with the same plan or task refuses it, also under another spelling of the repo's path.
-- **An ended run takes no new work.** A reused plan or task name makes a new run.
+- **An ended run takes no work from another session.** A plan or task name that another session uses again makes a new run. When the old run then goes on, the newer one keeps the name.
 - **Name:** the first line of your text, cut to 120 characters. Then Claude's session title, once. Your own name always wins, and a name that you are typing stays when the run joins a plan.
 - **Store:** `run-store.ts` is the interface. `sqlite/` is the only provider, and the only folder with SQL. Only a server with a terminal channel writes. The keeper (`run-keeper.ts`) is the one writer of runs. When another server saved since the read, the keeper plans the change again, so two servers save each run once.
 - **First start after the update:** when `sessions.json` can't be read, or was written anew after that, no run counts as dismissed, and the first start isn't over.
@@ -32,22 +34,27 @@ stateDiagram-v2
 
 ### Whose agent
 
-One file answers which run an agent belongs to: `packages/model/src/run-agents.ts`. The keeper calls `ownAgents` with every saved run, also the archived ones. It writes `AgentRun.runs`, the ids of the agent's runs. Every view then asks `runAgents`.
+**One session is one run.** All that happens in an app session belongs to its run: each agent, branch, plan, and PR. The app never guesses from a branch name or a time which run it is.
 
-1. **The session decides.** An agent that a run's session started belongs to that run: with no branch, with another branch, and with any other name in its dispatch. After `/clear` and Resume it's the same session.
-2. **An agent of another run's session is never shown,** also when it names this run's branch, sprint, or PR.
-3. **A name tells two runs of one session apart.** An agent that names one of the session's runs belongs to that one.
-4. **An agent with no name** belongs to the run that the session worked on then:
-   - The app knows when a job began (`HostedSession.jobs`): you typed a pod command, or Claude loaded a pod skill.
-   - After you typed `/pod:task`, an agent with no name is never work of the job before.
-   - After Claude loaded the skill itself, it's work of the run before, until the new job has a name. It can be one more change to that run.
-   - When the first word of a task is its review, the last engineer with no name before it built that task. Plain words can begin a job, and then nothing else says so.
-5. **An ended run takes no more,** and neither does a run whose PR merged, unless the agent names it.
-6. **Work that moved to another branch** in the middle of a job counts for the first task too. Not when that task has its own PR, or was being built when the other branch began: then those are two tasks. The new branch still makes a second row (step 2 of [#357](https://github.com/alvionlabs/openaflow/issues/357)).
-7. **A session of a normal terminal** belongs to no run of the app. Its agents count by name, and only those that started before the app went on with the run.
-8. **An agent whose session can't be read** is in no saved run.
+1. **An agent belongs to the run of the session that started it** (`ownAgents` in `run-agents.ts`, which writes `AgentRun.runs`): with no branch, with another branch, and with any name in its dispatch. After `/clear` and Resume it's the same session.
+2. **A plan or a branch goes to the run of the session that worked on it first** (`changesOf` in the keeper). The first one is the run's `ref`, which its row and links go by. Each other one is in `others`, saved in the table `run_names`. They stay after a restart, and when the branch or the transcript is gone. A branch can have any name, but not `main`, `master`, `trunk`, `develop`, `dev`, or the staging branch: work goes into those.
+3. **A plan comes before a branch in the row** (`main` in `run-work.ts`), because a plan shows sprints. Of several plans, the row goes by one whose final PR didn't merge, and of those by the one that an agent began to build last. Auto-continue goes off when the row changes, because its switch belongs to the old name.
+4. **Another session joins a run only by a plan,** and only when it did nothing of its own yet: by a command, a plan file, or an agent that names the plan. A branch or a PR never joins it. A session with work of its own stays with its own run.
+5. **A session that an older version gave two runs keeps both.** The newest one that is live takes new work. An agent that names one of them belongs to that one.
+6. **A session of a normal terminal** belongs to no run of the app. Its agents count by name, and only those that started before the app went on with the run.
+7. **An agent whose session can't be read** is in no saved run.
 
-A session with a run of its own joins another run only when you name that plan in a command, or Claude writes the plan's file. An agent's dispatch moves it only to a plan, and only when the session did nothing else in that job. So a second session whose engineer names your task's branch stays a run of its own.
+### Several PRs in one run
+
+Each branch of a run that is no plan is a part (`runParts` in `run-parts.ts`), with its agents, its review, its PR, and its own Merge.
+
+- **Whose part:** an agent is of the branch that it names. pod builds before it reviews, so a review with no engineer takes the last engineer before it that names no branch, or one whose branch has no PR: the work moved.
+- **An engineer with no branch** holds each PR that it can work on, until its work has a name. When you typed a new `/pod:task` first, it is new work, and the older PRs stay yours to merge.
+- **Merge:** each ready PR is offered, also while another branch is being built. The Next step card has the first one, and the **Waiting** tab the others.
+- **Finished:** no PR is open, at least one merged, pod cleaned up after each merge, and no branch is there without a PR. A PR that was closed without a merge holds nothing.
+- **Auto-continue** sends one `continue` for the newest merge. While other work is open, only for a merge that came after Claude's turn ended. In the middle of a plan it sends none for a branch.
+
+**Worked example.** A `task-clock` run has PR #7 ready. You type "now also fix the login bug". The same row gets a second Engineer card. Then PR #8 is ready too. You merge #8 first: #7 is still offered. You merge #7, and Claude cleans up: the run says **Finished**, and the Archive says `PR #7, #8`.
 
 **A PR that another run works on:** the second run stays apart, but the PR isn't offered while a running agent of another session names its branch or its number (`worksElsewhere`). This holds the Merge card, the Next step card, Auto-continue, the toasts, and the merge route. The Merge card says "PR #7 · another session works on it", and the run reads idle. The hold ends when that agent ends, goes quiet, or its session stops. For a plan it covers the wave PRs and the final PR, also for a fix or a review of the plan. When `gh` gives no branch for the final PR, only the plan's own branch name counts, and an agent that names no branch never holds a PR. It doesn't cover the staging PR. A session of a normal terminal holds too, but not one whose folder the app can't read: it can be in another repo.
 
@@ -74,13 +81,15 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 ## Why it's this way
 
 - **SQLite behind an interface**, so another database can replace it. Turned down: `better-sqlite3` first (native code for each system), and a JSON file ([decision](../decisions.md#2026-12-27--the-app-saves-each-run-with-its-name-steps-and-end-human)).
+- **One session is one run** ([decision](../decisions.md#2027-01-01--one-session-is-one-run-human)). Turned down: to guess from names and times if work moved or is a second task (PR #364).
 - **Never guess an end:** work with no PR ends only when you archive it. Turned down: a time limit.
 - **Session ends at the archive**, so you can still answer pod's last question. Turned down: end at once.
 - **Restore only for a hand archive** ([decision](../decisions.md#2026-12-28--a-run-that-you-archived-by-hand-can-come-back-human)). A finished run has none.
 
 ## Watch out
 
-- **Two jobs in one session with no signal:** when plain words begin the second job, its engineer with no name counts for the first task until a review names the second one. Seen on real data.
+- **Work that names no branch:** the app reads branches from the dispatch of pod's engineers and reviewers. It can't know a PR that Claude makes itself, or one of `/pod:task --no-review` whose engineer names no branch. The run then doesn't finish by itself.
+- **A second task with plain words:** its engineer with no branch holds the first PR until a review names the second branch.
 - **Other activity** in the Log tab has each agent with no run (`runs: []`), and each one that no view of its run lists: a scout, or a task's researcher (`isListed`).
 
 - **When an old merge counts** (`isBeforeRun` in `run-work.ts`): a PR that merged before the run began is not its PR, with one exception. A finished plan with all sprints done keeps it while only a reviewer or a reporter started since the merge: its new session is there to clean up. So a finished plan that you extend can say **Finished** too early, when you type `continue` before pod adds the sprint ([review](https://github.com/alvionlabs/openaflow/pull/331#issuecomment-8168426141)).
@@ -102,3 +111,4 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 - 2026-12-29 · task archive-followups · added: a session that goes on after its run was archived gets a run of its own. Before, no page showed it once it closed. · [decision](../decisions.md#2026-12-28--three-choices-after-plan-real-runs-human)
 - 2026-12-29 · task new-session-page · changed: a talk with no name is called **Talk**. The Archive also shows an older record of a talk with that name; the file keeps the old words.
 - 2026-12-31 · task agents-from-sessions · changed: a run's agents come from its own sessions, not from branches and names. Before, the fix passes of a task didn't show, and the app could offer the merge while an engineer worked · [issue #357](https://github.com/alvionlabs/openaflow/issues/357), step 1
+- 2027-01-01 · task one-session-one-run · changed: all that happens in a session belongs to its run, in one row, with a Merge for each PR, also after the run finished or was archived. Before, a second branch or task made a second row. · [decision](../decisions.md#2027-01-01--one-session-is-one-run-human), [issue #357](https://github.com/alvionlabs/openaflow/issues/357), step 2

@@ -2,9 +2,9 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/queue-and-replies.md.
 
 import type { BoardRepo } from './board.ts'
-import { fixPr, fixRunAgents, fixWaitingPr, listedFixRuns } from './fix-runs.ts'
+import { branchPrs, fixAgents, fixWaitingPrs, listedFixRuns } from './fix-runs.ts'
 import { isCleanedUp } from './hosted.ts'
-import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isRunning, isSliceDone, pendingHandBack, planAgentRunning, planPrElsewhere, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isSliceDone, pendingHandBack, planAgentRunning, planPrElsewhere, stopsRun, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import { runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
@@ -54,8 +54,12 @@ export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[
   const turn = runTurn(repo, run, now)?.state
   if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
-  if (plan) return planReplies(repo, plan, now)
-  if (listedFixRuns(repo, now).includes(run)) return fixReplies(repo, run, now)
+  if (plan) {
+    const own = planReplies(repo, plan, now)
+    // A question of the plan, or its next step, comes first: pod would read the word as the answer to that.
+    return own.length > 0 || !isRun(repo, plan, now) || plan.queue.some((e) => stopsRun(e, plan)) ? own : branchReplies(repo, run, now)
+  }
+  if (listedFixRuns(repo, now).includes(run)) return branchReplies(repo, run, now)
   return []
 }
 
@@ -139,12 +143,17 @@ function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] 
   return fresh ? [{ reply: 'go', signal: 'not-started', why: 'Only if pod asked for go.', key: `not-started:${plan.slug}` }] : []
 }
 
-function fixReplies(repo: BoardRepo, name: string, now: number): RunReply[] {
-  if (!isRunStopped(repo, name, now) && fixRunAgents(repo, name).some((a) => isRunning(a, now))) return []
-  const waiting = fixWaitingPr(repo, name, now)
-  if (waiting) return [mergeFirst('fix-waiting', waiting.number)]
-  const pr = fixPr(repo, name)
-  return pr?.state === 'merged' && !isCleanedUp(repo, name, pr, now) ? [merged('fix-merged', pr.number)] : []
+/**
+ * What pod waits for on the branches of a run. Of several PRs that merged, the newest one that pod didn't clean up after: one
+ * word covers all that merged before it. It comes before a PR that still waits for its merge.
+ */
+function branchReplies(repo: BoardRepo, run: string, now: number): RunReply[] {
+  if (fixAgents(repo, run, now).some((x) => x.state === 'running')) return []
+  const left = branchPrs(repo, run).filter((pr) => pr.state === 'merged' && !isCleanedUp(repo, run, pr, now, pr.branch))
+  const newest = left.sort((x, y) => (y.mergedAt ?? 0) - (x.mergedAt ?? 0))[0]
+  if (newest) return [merged('fix-merged', newest.number)]
+  const [waiting] = fixWaitingPrs(repo, run, now)
+  return waiting ? [mergeFirst('fix-waiting', waiting.pr.number)] : []
 }
 
 /**

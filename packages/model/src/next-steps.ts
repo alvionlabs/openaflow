@@ -20,7 +20,7 @@
 import type { RunPr } from './archive.ts'
 import type { AutoToggleView, BoardRepo, HostedSession, SendTrouble, SessionTurn } from './board.ts'
 import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
-import { fixPr, listedFixRuns, oneOffOf, reviewDoubt, type ReviewDoubt } from './fix-runs.ts'
+import { hasBranchesLeft, listedFixRuns, mergedPr, oneOffOf, reviewDoubt, workOf, type ReviewDoubt } from './fix-runs.ts'
 import { autopilotStop, doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
 import { finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
@@ -31,6 +31,7 @@ import { runReplies, type ReplySignal } from './replies.ts'
 import { runFiles } from './run-files.ts'
 import { hashFor } from './run-hash.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
+import { namesOf, runWith } from './run-parts.ts'
 import { begunIn, runTurn } from './run-turn.ts'
 import { isRepoRow, listRuns, unsupportedCase, type RunSummary } from './runs.ts'
 import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
@@ -85,16 +86,21 @@ export function waitingEntries(repo: BoardRepo | undefined, selected: RunSummary
   if (!repo || !selected || selected.repoId !== repo.id) return []
   if (selected.plan === undefined && !isRepoRow(selected)) return []
   const plans = repo.model.plans
-  if (selected.plan !== undefined && selected.fix === undefined) return (plans.find((p) => p.slug === selected.plan)?.queue ?? []).filter((e) => e.needsYou)
+  const names = selected.plan === undefined ? [] : namesOf(repo, selected.plan)
+  const own = selected.fix === undefined ? plans.filter((p) => names.includes(p.slug)).flatMap((p) => p.queue).filter((e) => e.needsYou) : []
   // The Board arrives as JSON, so entries match by line: a plan's join reads only the line.
   const joined = new Set(plans.flatMap((p) => p.queue.map((e) => e.line)))
   const listed = listedFixRuns(repo, now)
-  return repo.model.queue.filter((e) => {
+  const isListed = (name: string) => listed.includes(name) || runWith(repo, name) !== undefined
+  const rest = repo.model.queue.filter((e) => {
     if (!e.needsYou || joined.has(e.line)) return false
     const name = oneOffOf(e)
-    if (selected.plan !== undefined) return name === selected.plan && listed.includes(name)
+    const work = workOf(e)
+    if (selected.plan !== undefined) return work !== undefined && names.includes(work) && !plans.some((p) => p.slug === work) && isListed(work)
+    if (work !== undefined && !plans.some((p) => p.slug === work) && runWith(repo, work)) return false
     return name === undefined || (isAppRun(repo, name) && !listed.includes(name))
   })
+  return [...own, ...rest]
 }
 
 /** The rows of `waitingEntries`, one to one, so an entry and its row share an index. */
@@ -168,8 +174,8 @@ export type NextAction =
   | { kind: 'new-session'; repoId: string }
   /** The waiting, stop, trouble, and running cards: Open terminal, on the session `marker` that the card talks about. */
   | { kind: 'open-terminal'; marker: string }
-  /** The card of a finished run: start another, or open its PR. `terminal`: the marker of its session, only while that asks. */
-  | { kind: 'finished'; repoId: string; pr?: RunPr; terminal?: string }
+  /** The card of a finished run: start another, or open its PR. `prs`: all of them, when it has more than one. `terminal`: the marker of its session, only while that asks. */
+  | { kind: 'finished'; repoId: string; pr?: RunPr; prs?: RunPr[]; terminal?: string }
   | { kind: 'none' }
 export type NextStepItem = {
   /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
@@ -372,7 +378,7 @@ function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run
   // One stop gives one card, so the PR's card says why autopilot didn't merge it, and what goes on without the merge.
   const noted = pr.kind === 'wave' && plan ? heldAutopilotStop(repo, plan, now) : undefined
   const why = noted && plan ? [`${AUTOPILOT_STOP_TITLE}: ${asSentence(noted.reason)} To resume it, send ${planCommand(plan)} in the terminal.`] : []
-  const doubt = pr.kind === 'task' || pr.kind === 'fix' ? reviewDoubt(repo, pr.run, now) : undefined
+  const doubt = pr.kind === 'task' || pr.kind === 'fix' ? reviewDoubt(repo, pr.run, pr.number, now) : undefined
   const warnings = [...why, ...(doubt ? [doubtSays(doubt)] : []), ...(fails ? [REVIEW_FAILS] : []), ...prWarnings(repo, pr.number)]
   return {
     key: `pr:${pr.number}`,
@@ -485,7 +491,7 @@ function stopItem(repo: BoardRepo, run: RunSummary, plan: PlanModel | undefined,
   if (run.plan === undefined || held) return undefined
   const turn = runTurn(repo, run.plan, now)
   if (turn?.state !== 'stopped') return undefined
-  if (plan ? finalMerged(repo, plan) : fixPr(repo, run.plan)?.state === 'merged') return undefined
+  if (plan ? finalMerged(repo, plan) && !hasBranchesLeft(repo, plan.slug) : mergedPr(repo, run.plan)) return undefined
   const replies = runReplies(repo, run.plan, now)
   if (replies.some((r) => MERGED_SIGNALS.has(r.signal))) return undefined
   const noted = plan && heldAutopilotStop(repo, plan, now)
@@ -655,7 +661,7 @@ function finishedItems(run: RunSummary, repo: BoardRepo, now: number): NextStepI
     title: FINISHED_TITLE,
     detail: asks ? `${waitingTitle(asks)}. ${waitingDetail(asks)}` : FINISHED_DETAIL,
     ...(run.left && run.left.length > 0 ? { left: run.left } : {}),
-    action: { kind: 'finished', repoId: repo.id, ...(run.pr ? { pr: run.pr } : {}), ...(asks ? { terminal: asks.marker } : {}) },
+    action: { kind: 'finished', repoId: repo.id, ...(run.pr ? { pr: run.pr } : {}), ...(run.prs ? { prs: run.prs } : {}), ...(asks ? { terminal: asks.marker } : {}) },
   }
   const rows = entryRows(repo, run, now)
   const keys = entryKeys(rows)

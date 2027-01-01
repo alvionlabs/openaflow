@@ -158,16 +158,17 @@ describe('saved runs', () => {
   const list = (repo: BoardRepo) => listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)
 
   it('a session in two runs', () => {
-    // It made alpha, then went on to beta, where it asks you something.
+    // An older version saved both: it made alpha, then went on to beta, where it asks you something.
     const s = hosted({ marker: 'm', plans: [{ slug: 'alpha', at: NOW - 9 * MIN }, { slug: 'beta', at: NOW - MIN }], turn: { state: 'asks', at: NOW - MIN } })
     const early = hosted({ marker: 'm-early', sessionId: 'x-early', state: 'ended', startedAt: NOW - 60 * MIN })
     const a = { id: 'a', plan: 'alpha' }
     const b = { id: 'b', plan: 'beta' }
     // alpha needs an app session of its own to be listed, and `s` named it.
-    const repo = repoOf([], [early, s], { saved: [saved('a', ['m-early', 'm'], { ref: 'alpha' }), saved('b', ['m'], { ref: 'beta' })] })
-    expect(list(repo).filter((r) => r.id !== undefined).map((r) => [r.id, r.state])).toEqual([['a', 'idle'], ['b', 'needs-you']])
-    expect([marks(runSessions(repo, a, NOW)), marks(runSessions(repo, b, NOW))]).toEqual([[], ['m']])
-    expect([terminalSession(repo, a, NOW)?.marker, terminalSession(repo, b, NOW)?.marker]).toEqual(['m', 'm'])
+    const repo = repoOf([], [early, s], { saved: [saved('a', ['m-early', 'm', 'm-mine'], { ref: 'alpha' }), saved('b', ['m'], { ref: 'beta' })] })
+    expect(list(repo).filter((r) => r.id !== undefined).map((r) => [r.id, r.state])).toEqual([['a', 'needs-you'], ['b', 'needs-you']])
+    // The first session stays with its run, also when nothing but the saved run says so.
+    expect([marks(runSessions(repo, a, NOW)), marks(runSessions(repo, b, NOW))]).toEqual([['m-early'], ['m']])
+    expect([terminalSession({ ...repo, hosted: [s] }, a, NOW)?.marker, terminalSession(repo, b, NOW)?.marker]).toEqual(['m', 'm'])
     // The one you asked for shows while the run has it. A run's own session comes before a shared one.
     expect(terminalSession(repo, a, NOW, 'm-early')?.marker).toBe('m-early')
     expect(terminalSession(repo, b, NOW, 'm-early')?.marker).toBe('m')

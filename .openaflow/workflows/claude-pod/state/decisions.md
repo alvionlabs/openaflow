@@ -1389,3 +1389,19 @@ Decision:
 - **Order:** the run's ID, then the form, then the app starts the steps, then the fork. Until then the app bundles claude-pod, pinned, as today.
 Consequences: this replaces "claude-pod's own repo stays the one source" (2026-11-22), and its rejection of a fork, from the moment of the fork. A fork was rejected because each fix is made twice. That cost is now accepted: claude-pod serves one AI and leads the flow itself, while in OpenAFlow the app leads and several AIs work together. The app still says "not sure" where no signal exists: a background command that could be a server or a test, a silent start, an agent that was stopped with no end, and a run started outside the app.
 Options not chosen: go on with guesses that are more careful (each repair of #356 brought a new wrong case); fork now (two copies that do the same).
+
+## 2027-01-01 — One session is one run (human)
+
+Context: issue [#357](https://github.com/alvionlabs/openaflow/issues/357), step 2. Work that moved to another branch, or a side task, made a second row for one session.
+Decision, in the user's words: "let's keep it simple like this, everything I type or work in a claude session A belongs to session A, don't make any other run which confuses me".
+- All agents, branches, plans, and PRs of a session belong to its run. The run has one row.
+- Each PR of the run has its own **Merge**. The run is finished only when none is open.
+- Work after the end makes the same run live again.
+- This replaces "When a run is finished, its session takes no new job" from issue [#326](https://github.com/alvionlabs/openaflow/issues/326). It also replaces the new run for a session that goes on after the Archive (2026-12-28).
+Agent defaults:
+- A run with a plan goes by the plan, also when a task came first.
+- A session that an older version gave two runs keeps both. The newest live one takes new work.
+- An engineer that names no branch holds each PR that it can work on.
+- In the middle of a plan, Auto-continue sends nothing for the merge of a side task: the same word would move the plan on.
+Option not chosen: to guess from branch names and times if the work moved or is a second task (PR #364). Three reviews kept finding wrong cases.
+Consequences: a second job in the same session never gets a row of its own. For that, start a new session.

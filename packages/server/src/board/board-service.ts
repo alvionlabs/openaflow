@@ -6,6 +6,7 @@
 import path from 'node:path'
 import {
   buildRepoModel,
+  branchesOf,
   closedFinalPrs,
   fixRunNames,
   goneRefs,
@@ -431,8 +432,14 @@ export function finalPrBranches(repo: BoardRepo, now: number): string[] {
     .map((plan) => plan.slug)
 }
 
-/** The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, and those of saved runs whose plan file is gone. */
-const prBranches = (repo: BoardRepo, now: number) => [...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo)]
+/**
+ * The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, those of saved
+ * runs whose plan file is gone, and each other branch of a run in the list.
+ */
+const prBranches = (repo: BoardRepo, now: number) => {
+  const others = (repo.saved ?? []).flatMap((r) => (r.ref === undefined ? [] : branchesOf(repo, r.ref)))
+  return [...new Set([...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo), ...others])]
+}
 
 const isLeftOut = (repo: BoardRepo, pr: PrStatus | undefined) => pr !== undefined && !repo.prs.some((p) => p.number === pr.number)
 

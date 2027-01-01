@@ -4,12 +4,13 @@
 
 import type { RunPr } from './archive.ts'
 import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
-import { fixPr, fixRunAgents, fixRuns, goneRefs } from './fix-runs.ts'
+import { branchPrs, fixRunAgents, fixRuns, goneRefs, hasBranchesLeft, mergedPr } from './fix-runs.ts'
 import { planlessState, rowSessions, savedRun, sessionState, sessionView, shownSession, type SessionView } from './hosted.ts'
-import { finalMerged, finalPr, handBackPr, isDrafting, isRun, isRunning, pendingHandBack, planState, prByBranch } from './pipeline.ts'
+import { finalMerged, finalPr, handBackPr, hasRow, isDrafting, isRunning, pendingHandBack, planState, prByBranch } from './pipeline.ts'
 import { SUPPORTED_DOCS_VERSION } from './formats.ts'
 import type { PlanModel } from './run-model.ts'
 import { planAgents, runAgents } from './run-agents.ts'
+import { namesOf } from './run-parts.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 
 export type RunState = 'blocked' | 'needs-you' | 'running' | 'idle' | 'unsupported' | 'error'
@@ -36,9 +37,11 @@ export type RunSummary = {
   left?: string[]
   /** On a finished run: its PR. */
   pr?: RunPr
+  /** On a finished run with more than one PR: all of them. */
+  prs?: RunPr[]
   where: string
   state: RunState
-  /** The run's own PR (a plan's final one) merged, as gh says it: its number. Whoever merged it, and whatever the session does. */
+  /** The run's own PR (a plan's final one, or the newest of several) merged, as gh says it, and no branch of the run has work left: its number. Whoever merged it, and whatever the session does. */
   merged?: number
   portBase?: number
   /** Set on an unsupported repo's row: why its docs can't be read (`unsupportedCase`), so its chip names the fix. */
@@ -102,7 +105,7 @@ function repoRuns(repo: BoardRepo, now: number): RunSummary[] {
   const isUnreadable = repo.error !== undefined || !repo.model.docs.supported
   if (isUnreadable && !repo.refs) return [repoRow(repo, now), ...planless]
   const base = { repoId: repo.id, repo: repo.name }
-  const runs = repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => planRun(repo, p, now))
+  const runs = repo.model.plans.filter((p) => hasRow(repo, p, now)).map((p) => planRun(repo, p, now))
   runs.push(...fixRuns(repo, now).map((f) => ({ ...base, ...f })), ...goneRefs(repo).map((ref) => goneRun(repo, ref, now)))
   const raised = [...runs.map((run) => withSaved(repo, withMerged(repo, raiseForWaiting(repo, run, now)))), ...planless]
   if (isUnreadable || raised.length === 0 || rowSessions(repo, undefined, now).length > 0) raised.push(repoRow(repo, now))
@@ -128,8 +131,8 @@ const savedFields = ({ id, name, nameFrom, was }: SavedRun): Pick<RunSummary, 'i
 })
 
 /** What only a finished run has. It stands still for good, whatever its session does. */
-const finishedFields = ({ finishedAt, left, pr }: SavedRun): Partial<RunSummary> =>
-  finishedAt === undefined ? {} : { state: 'idle', where: 'finished', finishedAt, ...(left && left.length > 0 ? { left } : {}), ...(pr ? { pr } : {}) }
+const finishedFields = ({ finishedAt, left, pr, prs }: SavedRun): Partial<RunSummary> =>
+  finishedAt === undefined ? {} : { state: 'idle', where: 'finished', finishedAt, ...(left && left.length > 0 ? { left } : {}), ...(pr ? { pr } : {}), ...(prs ? { prs } : {}) }
 
 /** A listed run with the fields of the saved run that has it as its `ref`. */
 function withSaved(repo: BoardRepo, run: RunSummary): RunSummary {
@@ -157,15 +160,16 @@ function raiseForWaiting(repo: BoardRepo, run: RunSummary, now: number): RunSumm
 /** The sidebar, the flow's status word, and the Next step card all read `merged` from here. */
 function withMerged(repo: BoardRepo, run: RunSummary): RunSummary {
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
-  const pr = run.plan === undefined ? undefined : plan ? finalPr(repo, plan) : prByBranch(repo, run.plan)
-  const isMerged = plan ? finalMerged(repo, plan) : pr?.state === 'merged'
+  const pr = run.plan === undefined ? undefined : plan ? finalPr(repo, plan) : mergedPr(repo, run.plan)
+  const isMerged = plan ? finalMerged(repo, plan) && !hasBranchesLeft(repo, plan.slug) : pr !== undefined
   const number = pr?.number ?? (plan && handBackPr(plan))
   return isMerged && number !== undefined ? { ...run, merged: number } : run
 }
 
 function planRun(repo: BoardRepo, plan: PlanModel, now: number): RunSummary {
   const run: RunSummary = { repoId: repo.id, repo: repo.name, plan: plan.slug, title: plan.title, where: where(repo, plan, now), state: planState(repo, plan, now) }
-  const portBase = repo.claims.find((c) => c.plan === plan.slug)?.portBase ?? plan.portBase
+  const names = namesOf(repo, plan.slug)
+  const portBase = repo.claims.find((c) => names.includes(c.plan))?.portBase ?? plan.portBase
   if (portBase !== undefined) run.portBase = portBase
   return run
 }
@@ -218,7 +222,7 @@ export function runActivity(repo: BoardRepo, run: RunSummary): number | undefine
 const prTimes = (pr: PrStatus | undefined) => [pr?.openedAt, pr?.mergedAt]
 
 function oneOffTimes(repo: BoardRepo, name: string): (number | undefined)[] {
-  return [...fixRunAgents(repo, name).map((a) => a.lastAt), ...prTimes(fixPr(repo, name))]
+  return [...fixRunAgents(repo, name).map((a) => a.lastAt), ...branchPrs(repo, name).flatMap(prTimes)]
 }
 
 function planTimes(repo: BoardRepo, slug: string): (number | undefined)[] {
@@ -229,6 +233,6 @@ function planTimes(repo: BoardRepo, slug: string): (number | undefined)[] {
   for (const s of plan?.sprints ?? []) for (const w of s.waves) for (const x of w.slices) if (x.pr.number !== undefined) numbers.add(x.pr.number)
   const hand = plan ? handBackPr(plan) : undefined
   if (hand !== undefined) numbers.add(hand)
-  const prs = [...repo.prs.filter((p) => numbers.has(p.number)), prByBranch(repo, slug)]
+  const prs = [...repo.prs.filter((p) => numbers.has(p.number)), prByBranch(repo, slug), ...branchPrs(repo, slug)]
   return [...agents, ...dates, ...prs.flatMap(prTimes)]
 }

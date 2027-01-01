@@ -185,7 +185,7 @@ describe('found runs', () => {
 
 describe('an old name again', () => {
   const END = NOW - 60 * MIN
-  const ended = (ref: string, n: number): EndedRef => ({ ref, at: END, sessions: ['m'], pr: n })
+  const ended = (ref: string, n: number): EndedRef => ({ ref, at: END, sessions: ['m'], prs: [n] })
   const second = (over: Partial<HostedSession> = {}) => app({ marker: 'm2', sessionId: 's2', liveSession: 's2', sessions: ['s2'], ...over })
   const refs = (r: BoardRepo) => podWork.found(r, NOW).map((f) => f.ref)
 

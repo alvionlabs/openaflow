@@ -8,7 +8,9 @@ import type { AgentRun, BoardRepo, PrStatus } from './board.ts'
 import { autopilotStop, planComplete, type AutopilotStop, type PlanComplete } from './formats.ts'
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import { roundsOf, turnsOf } from './review-rounds.ts'
+import { fixWaitingPrs, hasBranchesLeft } from './fix-runs.ts'
 import { ELSEWHERE, planAgents, runAgents, worksElsewhere } from './run-agents.ts'
+import { rowOf, runWith } from './run-parts.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
 import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
@@ -274,8 +276,11 @@ export const isFoundPlan = (repo: BoardRepo, plan: PlanModel, now: number): bool
   isAppPlan(repo, plan) &&
   (hasWorkLeft(repo, plan) || canStay(repo, { branch: plan.slug, working: planAgentRunning(repo, plan, now) }))
 
-/** The plan is a run in the list: the server names it (`BoardRepo.refs`). With no such list, it is found (`isFoundPlan`). */
-export const isRun = (repo: BoardRepo, plan: PlanModel, now: number): boolean => (repo.refs ? repo.refs.includes(plan.slug) : isFoundPlan(repo, plan, now))
+/** The plan has a row in the list: the server names it (`BoardRepo.refs`). With no such list, it is found (`isFoundPlan`). */
+export const hasRow = (repo: BoardRepo, plan: PlanModel, now: number): boolean => (repo.refs ? repo.refs.includes(plan.slug) : isFoundPlan(repo, plan, now))
+
+/** The plan is one of a run in the list, with a row of its own or beside the one that the row goes by (`SavedRun.others`). */
+export const isRun = (repo: BoardRepo, plan: PlanModel, now: number): boolean => hasRow(repo, plan, now) || (repo.refs?.includes(rowOf(repo, plan.slug)) ?? false)
 
 /**
  * The final PRs that only a closed hand-back entry names, of the plans in the list. gh is asked about them too: it may not
@@ -398,7 +403,7 @@ export function stagingPr(repo: Pick<BoardRepo, 'model' | 'prs'>, plan: PlanMode
 }
 
 /** The saved run of this plan or one-off run finished: nothing goes into its session any more, and nothing of it waits on you. */
-export const isFinishedRun = (repo: Pick<BoardRepo, 'saved'>, run: string): boolean => repo.saved?.some((r) => r.ref === run && r.finishedAt !== undefined) ?? false
+export const isFinishedRun = (repo: Pick<BoardRepo, 'saved'>, run: string): boolean => runWith(repo, run)?.finishedAt !== undefined
 
 /** The staging PR waiting on you, while the plan is on the runs list and didn't finish. */
 export const stagingWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined =>
@@ -408,7 +413,7 @@ export const stagingWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number):
 export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
 
 /**
- * First match wins: blocked (`isHaltedNow`, or a slice that the docs call blocked) → needs-you (`holdsRun`, a wave PR, or the staging PR waiting on you) → what the run's session
+ * First match wins: blocked (`isHaltedNow`, or a slice that the docs call blocked) → needs-you (`holdsRun`, a wave PR, the staging PR, or the PR of another branch of the run waiting on you) → what the run's session
  * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged or while another run's agent works on its PR → with no
  * turn data, running or idle by its agents.
  */
@@ -419,13 +424,14 @@ export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanSt
   if (
     plan.queue.some((e) => holdsRun(repo, plan, e, now)) ||
     current?.waves.some((w) => waveWaitingPr(repo, plan, current, w, now) !== undefined) ||
-    stagingPr(repo, plan) !== undefined
+    stagingPr(repo, plan) !== undefined ||
+    (repo.saved && fixWaitingPrs(repo, plan.slug, now).length > 0)
   )
     return 'needs-you'
   const turn = runTurn(repo, plan.slug, now)
   if (turn?.state === 'asks') return 'needs-you'
   if (turn?.state === 'working') return 'running'
-  if (turn?.state === 'stopped') return finalMerged(repo, plan) || planPrElsewhere(repo, plan, now) !== undefined ? 'idle' : 'needs-you'
+  if (turn?.state === 'stopped') return (finalMerged(repo, plan) && !hasBranchesLeft(repo, plan.slug)) || planPrElsewhere(repo, plan, now) !== undefined ? 'idle' : 'needs-you'
   if (planAgentRunning(repo, plan, now) || current?.waves.some((w) => isWaveRunning(repo, plan, current, w, now))) return 'running'
   return 'idle'
 }
