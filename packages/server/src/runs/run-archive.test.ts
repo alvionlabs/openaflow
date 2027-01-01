@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { buildRepoModel, podWork, type ArchivedRun, type HostedSession } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { M, MIN, NOTHING_LEFT, NOW, PATH, sendWorld, type SendWorld } from '../../test/send-world.ts'
+import { M, MIN, NOTHING_LEFT, NOW, PATH, S, sendWorld, type SendWorld } from '../../test/send-world.ts'
 import { createSessionCheck } from '../sessions/session-check.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
 import { createUserPrompts } from '../sessions/user-prompts.ts'
@@ -258,6 +258,7 @@ describe('a session that goes on after its run was archived', () => {
     ['a word that the app typed', () => w.hookLine(NOW + 200, 'UserPromptSubmit', { prompt: 'continue' }), () => {}],
     ['one that Claude Code wrote', () => type(NOW + MIN, '<task-notification>done'), () => {}],
     ['a word that Claude Code handles itself', () => type(NOW + MIN, '/exit'), () => {}],
+    ["an agent of Claude's that began after you archived the run by hand", () => void w.repo.agents.push({ id: 'late', session: S, type: 'pod:engineer', startedAt: NOW + MIN, lastAt: NOW + 2 * MIN, tokens: 1, ended: true }), () => {}],
   ])('%s is no new work', async (_name, later, earlier) => {
     const id = (await build()).saved[0]!.id
     earlier()
