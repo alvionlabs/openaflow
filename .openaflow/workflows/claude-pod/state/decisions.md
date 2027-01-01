@@ -1399,10 +1399,12 @@ Decision, in the user's words: "let's keep it simple like this, everything I typ
 - Work after the end makes the same run live again.
 - The general rule, in the user's words: "everything I type in a terminal in a specific run, will belongs to that run, no magically create a new run or new row in the sidebar".
 - While any engineer of the run works, no PR of its task branches shows **Merge**. In the user's words: "I don't like guessing so any follow-up task should go into the PR that we are opening in the run". Pod still picks the branch, so the app can't force that, but it no longer guesses which PR an engineer works on.
+- Auto-continue stays as the user set it when a run goes by another name. In the user's words: "No, keep everything as-is, no magically turning off". Only the Archive turns it off.
 - A run stays open when a task ended with no review, or when its branch never got a PR, so you can come back and go on.
 - This replaces "When a run is finished, its session takes no new job" from issue [#326](https://github.com/alvionlabs/openaflow/issues/326). It also replaces the new run for a session that goes on after the Archive (2026-12-28).
 Agent defaults:
 - A run with a plan goes by the plan, also when a task came first.
+- When the name changes at a stop, the word for the new name's stop is yours to send: a press of **Continue**. The next stop is automatic again.
 - A session that an older version gave two runs keeps both. The newest live one takes new work.
 - An engineer that named no branch and is done: the open PRs wait until a review names the branch, or until the session stops. Then they are offered with a warning.
 - In the middle of a plan, Auto-continue sends nothing for the merge of a side task: the same word would move the plan on.

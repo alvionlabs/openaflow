@@ -14,7 +14,7 @@ import { createActionRoutes } from './http/routes/action-routes.ts'
 import { createAnswerRoutes } from './http/routes/answer-routes.ts'
 import { createTimelineSource } from './board/agent-timeline.ts'
 import { createApp } from './http/app.ts'
-import { createAutoContinue } from './auto-continue/auto-continue.ts'
+import { createAutoContinue, moveToggle } from './auto-continue/auto-continue.ts'
 import { createAutoContinueStore } from './auto-continue/auto-continue-store.ts'
 import { createBoardService } from './board/board-service.ts'
 import { portsDir } from './board/claims.ts'
@@ -149,7 +149,7 @@ export async function startServer(
   // The saved runs: like the sessions, written only with a terminal channel. The store opens in any case, or says it can't.
   const runStore = await openRunStore({ configDir, writable, log: (line) => console.log(line) })
   const hooks = createHookReader(join(configDir, 'hooks'))
-  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), prompts: createUserPrompts({ hooks, terminals }), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false) })
+  const runs = createRunKeeper({ store: runStore, writable, platform, claudeDir: settings.claudeDir, titles: createTitleReader(), prompts: createUserPrompts({ hooks, terminals }), work: podWork, autoOff: (repo, ref) => store.set(repoPathKey(repo), ref, false), autoMove: moveToggle(store) })
   const sessions = createSessionStore({ file: join(configDir, 'sessions.json'), writable, now: Date.now, log: (line) => console.log(line), follower: runs })
   if (terminals) followChannel(sessions, terminals)
   // Main keeps the newest labels for its quit dialog: sent at the first build, then when they change.

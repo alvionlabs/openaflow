@@ -1,8 +1,9 @@
 // The automatic check: on each new Board and every 15 s, sends `continue` to each toggled run whose stop is new, through
 // the one send path (sessions/send-path.ts). The rules and why are in .openaflow/workflows/claude-pod/state/research/automatic-input.md.
 
-import { autoDue, repoPathKey, type AutoToggleView, type Board } from '@openaflow/model'
+import { autoDue, autoWillSend, repoPathKey, type AutoToggleView, type Board, type BoardRepo } from '@openaflow/model'
 import type { SendPath } from '../sessions/send-path.ts'
+import type { AutoContinueStore } from './auto-continue-store.ts'
 
 /** How often the check runs with no new Board: idle depends on time passing. */
 export const AUTO_TICK_MS = 15_000
@@ -35,6 +36,18 @@ export type AutoContinueDeps = {
   /** Reports a check that threw; logs to the console unless a test passes one. */
   onError?: (err: unknown) => void
 }
+
+/**
+ * Gives the switch of a run to the name that it goes by now. `repo`: as the page has it, with that name. A word that the run
+ * waits for at that moment stays yours to send: only the name changed.
+ */
+export const moveToggle =
+  (store: Pick<AutoContinueStore, 'list' | 'move'>) =>
+  async (repo: BoardRepo, from: string, to: string, now: number): Promise<void> => {
+    const path = repoPathKey(repo)
+    if (!store.list().some((t) => t.path === path && t.run === from)) return
+    await store.move(path, from, to, autoWillSend(repo, { repoId: repo.id, run: to }, now)?.key)
+  }
 
 export function createAutoContinue(d: AutoContinueDeps): AutoContinue {
   const onError = d.onError ?? ((err: unknown) => console.error('openaflow auto-continue:', err))

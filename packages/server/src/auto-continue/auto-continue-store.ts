@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { upperDrive, withAnsweredKey, type AutoToggle } from '@openaflow/model'
+import { ANSWERED_KEYS_MAX, upperDrive, withAnsweredKey, type AutoToggle } from '@openaflow/model'
 
 export type AutoContinueStore = {
   /** The toggles that are on, in the order they were turned on. */
@@ -23,19 +23,26 @@ export type AutoContinueStore = {
    * by now; throws when the save fails, and nothing changes.
    */
   putBack(path: string, run: string, key: string, before: AutoToggle): Promise<boolean>
+  /**
+   * The run goes by `to` now: its toggle under `from` goes there, with what it sent. `due`: a stop that waits for a word
+   * at that moment, which gets none by itself. It reads the file first, since another server on the folder can have moved it already.
+   * With no toggle under `from` it does nothing. Throws when the save fails, and nothing changes.
+   */
+  move(path: string, from: string, to: string, due?: string): Promise<void>
   /** Forgets every toggle of this repo path. Throws when the save fails, and nothing changes. */
   forgetPath(path: string): Promise<void>
 }
 
 export function createAutoContinueStore(o: { file: string; write?: (file: string, text: string) => Promise<void> }): AutoContinueStore {
   const write = o.write ?? writeAtomic
-  let toggles = readToggles(o.file)
+  let toggles = parseFile(o.file) ?? []
   // Changes run one at a time, so each write holds every change before it.
   let chain: Promise<unknown> = Promise.resolve()
 
-  /** Saves `change(toggles)` and then uses it. `undefined` from `change` saves nothing. */
-  function update(change: (current: AutoToggle[]) => AutoToggle[] | undefined): Promise<boolean> {
+  /** Saves `change(toggles)` and then uses it. `undefined` from `change` saves nothing. `read`: the toggles to use from now on. */
+  function update(change: (current: AutoToggle[]) => AutoToggle[] | undefined, read = () => toggles): Promise<boolean> {
     const run = chain.then(async () => {
+      toggles = read()
       const next = change(toggles)
       if (next === undefined) return false
       await write(o.file, JSON.stringify({ runs: next }, null, 2) + '\n')
@@ -68,6 +75,17 @@ export function createAutoContinueStore(o: { file: string; write?: (file: string
       update((current) =>
         current.some((t) => same(t, path, run) && t.lastKey === key) ? current.map((t) => (same(t, path, run) ? { ...before } : t)) : undefined,
       ),
+    async move(path, from, to, due) {
+      if (!toggles.some((t) => same(t, path, from))) return
+      await update((current) => {
+        const old = current.find((t) => same(t, path, from))
+        if (!old) return undefined
+        // Keys that never send again, whatever the run sends under its new name.
+        const sent = [...(old.answeredKeys ?? []), old.lastKey, due].filter((k) => k !== undefined)
+        const moved: AutoToggle = { ...old, run: to, ...(sent.length > 0 ? { answeredKeys: [...new Set(sent)].slice(-ANSWERED_KEYS_MAX) } : {}) }
+        return current.filter((t) => !same(t, path, to)).map((t) => (t === old ? moved : t))
+      }, () => parseFile(o.file) ?? toggles)
+    },
     async forgetPath(path) {
       await update((current) => {
         const rest = current.filter((t) => t.path !== path)
@@ -83,16 +101,16 @@ function saved(t: AutoToggle, key: string): AutoToggle {
   return answeredKeys === undefined ? { ...t, lastKey: key } : { ...t, lastKey: key, answeredKeys }
 }
 
-/** The good toggles in the file, each path with an upper-case drive letter, first of each run only. Missing, unreadable, or bad JSON → none. A toggle with no path (saved before toggles had one) reads off. Any other field is dropped, such as `lastFailed` from a version that sent with `claude -p`. */
-function readToggles(file: string): AutoToggle[] {
+/** The good toggles in the file, each path with an upper-case drive letter, first of each run only. Missing → none. `undefined`: it can't be read, or is no such file. A toggle with no path (saved before toggles had one) reads off. Any other field is dropped, such as `lastFailed` from a version that sent with `claude -p`. */
+function parseFile(file: string): AutoToggle[] | undefined {
   let data: unknown
   try {
     data = JSON.parse(readFileSync(file, 'utf8'))
-  } catch {
-    return []
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? [] : undefined
   }
   const runs = data && typeof data === 'object' && !Array.isArray(data) ? (data as { runs?: unknown }).runs : undefined
-  if (!Array.isArray(runs)) return []
+  if (!Array.isArray(runs)) return undefined
   const out: AutoToggle[] = []
   for (const r of runs) {
     if (!r || typeof r !== 'object' || Array.isArray(r)) continue

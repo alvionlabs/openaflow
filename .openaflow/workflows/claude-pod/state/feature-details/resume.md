@@ -31,7 +31,7 @@ sequenceDiagram
 - **Outcomes:** `sent`; `blocked` (nothing typed); `left` (the word is in the box, no Enter); `differs` (Claude got another text); `unconfirmed` (no prompt line in 15 s). The last three are **trouble**: Auto-continue turns off for the run, the card and a toast say so, and nothing more goes to that session until its next prompt.
 - **Auto-continue** (`autoDue`): only `continue` for a reply pod waits for, after a turn that ended by itself, once per stop key. Never while a background command may still run (`commands` in `hook-state.ts`), however long it is quiet: a command writes no transcript. Never after an error, interrupt, Resume, or `/clear`; never `go`; never restarts autopilot; a one-off run's merge only within 30 minutes.
 - **Routes:** `POST /api/actions/send` (`repoId`, `run`, `word`, `key`) and `POST /api/actions/auto-continue`. The session comes from the Board, never from the request.
-- **Toggles:** `<config dir>/auto-continue.json` keeps the last sent key and the newest 20 `answered` keys. One server per config folder runs the check (`auto-continue-owner.json`); it runs on each new Board and every 15 s.
+- **Toggles:** `<config dir>/auto-continue.json` keeps the last sent key and the newest 20 `answered` keys. When a run goes by another name, its toggle moves there, and the keys that it sent join that list. One server per config folder runs the check (`auto-continue-owner.json`); it runs on each new Board and every 15 s.
 
 **Worked example.** Pod hands back wave PR #78. You press **Merge** on the card. With Auto-continue on, the next check sends `continue` once, keyed `wave-merged:78`. With it off, the card shows **Continue**.
 

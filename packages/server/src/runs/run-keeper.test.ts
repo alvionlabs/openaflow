@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { autoWillSend, buildRepoModel, joinedRun, listRuns, nextStepItems, otherActivity, podWork, runAgents, runCards, runStep, waitingPrs, type AgentRun, type BoardRepo, type HostedSession, type PrStatus, type RunWork } from '@openaflow/model'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { createAutoContinueStore, type AutoContinueStore } from '../auto-continue/auto-continue-store.ts'
+import { moveToggle } from '../auto-continue/auto-continue.ts'
 import { sessionFileOf } from '../sessions/session-paths.ts'
 import { createTitleReader } from '../sessions/session-title.ts'
 import { createRunKeeper, NAME_MAX, type RunKeeper } from './run-keeper.ts'
@@ -23,6 +25,10 @@ let broken: boolean
 let offs: string[]
 /** Set: that can't be saved. */
 let stuck: boolean
+/** Set: the file of the Auto-continue switches can't be written. */
+let full: boolean
+/** The switches, in that file. */
+let switches: AutoContinueStore
 
 const marker = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`
 const session = (n: number) => `${String(n).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`
@@ -48,8 +54,16 @@ const open = async (writable = true, work: RunWork = podWork) => {
   const autoOff = async (r: { path: string }, ref: string) => {
     if (stuck) throw new Error('disk full')
     offs.push(`${r.path} ${ref}`)
+    await own.set(r.path, ref, false)
   }
-  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, work }) }
+  const own = createAutoContinueStore({
+    file: join(dir, 'auto-continue.json'),
+    write: async (to, text) => {
+      if (full) throw new Error('disk full')
+      writeFileSync(to, text)
+    },
+  })
+  return { store: watched, keeper: createRunKeeper({ store: watched, writable, platform: process.platform, claudeDir: join(dir, 'claude'), titles: createTitleReader(), autoOff, autoMove: moveToggle(own), work }), switches: own }
 }
 
 beforeEach(async () => {
@@ -58,7 +72,8 @@ beforeEach(async () => {
   broken = false
   offs = []
   stuck = false
-  ;({ store, keeper } = await open())
+  full = false
+  ;({ store, keeper, switches } = await open())
 })
 afterEach(async () => {
   await keeper.close()
@@ -120,7 +135,7 @@ test('one session is one run, whatever it works on', async () => {
   expect(await board(repo([hosted(1, { beta: 90, alpha: 50 })], agents))).toEqual(runs)
   expect(writes).toBe(before)
   await keeper.close()
-  ;({ store, keeper } = await open())
+  ;({ store, keeper, switches } = await open())
   expect(await board(repo([]))).toEqual(runs)
   // The same names in another repo are other runs.
   const other = (await board(repo([hosted(2, { alpha: 5 })], [], '/repos/two')))!
@@ -274,7 +289,7 @@ describe('the name of a run', () => {
     // A second title, also for a server that reads the file from its start.
     for (const n of [1, 2, 3]) writeFileSync(file(n), JSON.stringify({ type: 'ai-title', aiTitle: 'Later' }) + '\n')
     await keeper.close()
-    ;({ store, keeper } = await open())
+    ;({ store, keeper, switches } = await open())
     expect(await names(...own)).toEqual(after)
     expect(await keeper.rename('nobody', 'x')).toBe(false)
 
@@ -845,7 +860,7 @@ describe('the agents of a run are those that its sessions started', () => {
     offs = []
     let r = at(session({ alpha: 50 }), side, { prs: [prOf(8, B)], branches: [B] })
     expect(await shown(r)).toMatchObject({ state: 'needs-you', offered: [8] })
-    expect([r.saved!.map((x) => [x.ref, x.others]), offs]).toEqual([[['alpha', [B]]], [`${REPO} ${B}`]])
+    expect(r.saved!.map((x) => [x.ref, x.others])).toEqual([['alpha', [B]]])
     // Its PR merged. In the middle of a plan, the word for it would move the plan on, so the app sends none by itself.
     r = at(session({ alpha: 50 }), side, { prs: [prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })], branches: [B] })
     expect(await shown(r)).toMatchObject({ offered: [], auto: undefined, finished: false })
@@ -869,6 +884,60 @@ describe('the agents of a run are those that its sessions started', () => {
     r = at(session({ alpha: 50 }), side, { model, prs: both, branches: [] })
     expect(await shown(r)).toMatchObject({ finished: true })
     expect(r.saved).toMatchObject([{ pr: { number: 12 }, prs: [{ number: 12 }, { number: 8 }] }])
+  })
+
+  test('Auto-continue stays as you set it when the run goes by another name, and that alone sends nothing', async () => {
+    const id = (await start(1))!
+    const side = [agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B)]
+    const files = (one: string) => buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': `${plan('Alpha').replace('| planned |', `| ${one} |`)}| two | g | planned | — |\n` })
+    const merged = prOf(8, B, { state: 'merged', mergedAt: NOW - 500 })
+    const r = (named: Record<string, number>, over: Partial<BoardRepo> = {}) => at([hosted(1, named, { ...typed(5), turn: ended(NOW - 1000)! })], side, { model: files('done'), prs: [merged], branches: [B, 'alpha'], ...over })
+    /** What the check sends by itself now. */
+    const due = (repo: BoardRepo) => switches.list().flatMap(({ path: _, ...t }) => autoWillSend(repo, { repoId: repo.id, ...t }, NOW)?.key ?? [])
+    const runs = () => switches.list().map((t) => t.run)
+
+    await board(r({}))
+    await switches.set(REPO, B, true)
+    expect(due(r({}, { saved: (await board(r({})))!, refs: [B] }))).toEqual(['fix-merged:8'])
+    await switches.saveKey(REPO, B, 'fix-merged:8')
+    // The session starts a plan, whose own stop is there at once. The switch can't be saved yet: it stays under the old name.
+    full = true
+    let next = r({ alpha: 50 })
+    await board(next)
+    expect([next.saved!.map((x) => x.ref), runs(), due(next)]).toEqual([['alpha'], [B], []])
+    full = false
+    // Another server on the folder saw the old name too.
+    const second = await open()
+    await second.keeper.sync([r({ alpha: 50 })], NOW)
+    const mine = createAutoContinueStore({ file: join(dir, 'auto-continue.json') })
+    expect(mine.list().map((t) => t.run)).toEqual(['alpha'])
+    await second.keeper.close()
+    next = r({ alpha: 50 })
+    await board(next)
+    expect([runs(), due(next)]).toEqual([['alpha'], []])
+    // The plan goes on to its end: the word for its own merge goes out, and the one for the task's merge never again.
+    const end = (branches: string[]) => r({ alpha: 50 }, { model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': plan('Alpha').replace('active', 'archived').replace('| planned |', '| done |') }), prs: [merged, prOf(12, 'alpha', { state: 'merged', mergedAt: NOW - 400 })], branches })
+    next = end([B, 'alpha'])
+    await board(next)
+    expect(due(next)).toEqual(['final-merged:12'])
+    await switches.saveKey(REPO, 'alpha', 'final-merged:12')
+    next = end([B])
+    await board(next)
+    expect([next.saved!.map((x) => x.finishedAt), due(next)]).toEqual([[undefined], []])
+    // The Archive turns it off, and it stays off after Restore. Nobody else gets it with the old name.
+    await keeper.archive(next, id, 'user', NOW)
+    expect(await keeper.restore(id, next.hosted!, [next])).toBe('restored')
+    expect(runs()).toEqual([])
+  })
+
+  test('Auto-continue that is off stays off when the run goes by another name', async () => {
+    await start(1)
+    const side = [agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B)]
+    await board(at([hosted(1, {}, typed(5))], side, { branches: [B] }))
+    // An old switch of the plan's name is no choice for this run.
+    await switches.set(REPO, 'alpha', true)
+    await board(at([hosted(1, { alpha: 50 }, typed(5))], side, { branches: [B] }))
+    expect([(await store.list())[0]!.ref, switches.list()]).toEqual(['alpha', []])
   })
 
   test('a plan first, then a typed task in its session: the task has cards of its own, and the plan keeps its engineers', async () => {
@@ -959,7 +1028,7 @@ test("a run that is not pod's", async () => {
     own: (r) => r,
   }
   await keeper.close()
-  ;({ store, keeper } = await open(true, tiny))
+  ;({ store, keeper, switches } = await open(true, tiny))
   const at = (prs: PrStatus[] = []): BoardRepo => ({ ...repo([hosted(1)], [engineer(1, 'job', 5)]), model: buildRepoModel({}), prs })
   await keeper.sync([{ ...at(), hosted: [], agents: [] }], NOW)
   const id = await start(1)

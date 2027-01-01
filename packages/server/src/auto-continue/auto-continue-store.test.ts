@@ -215,6 +215,32 @@ describe('auto-continue store', () => {
     expect(saved()).toEqual({ runs: [{ path: 'r1', run: 'alpha' }, { path: 'r1', run: 'beta' }] })
   })
 
+  test('move gives a toggle to another name with what it sent, and two servers on one file agree', async () => {
+    const [one, other] = [createAutoContinueStore({ file }), createAutoContinueStore({ file })]
+    await one.set('/r', 'task-b', true)
+    await one.saveKey('/r', 'task-b', 'fix-merged:8')
+    const late = createAutoContinueStore({ file })
+    await one.move('/r', 'task-b', 'alpha', 'sprint-done:one')
+    const moved = { path: '/r', run: 'alpha', lastKey: 'fix-merged:8', answeredKeys: ['fix-merged:8', 'sprint-done:one'] }
+    expect([one.list(), saved()]).toEqual([[moved], { runs: [moved] }])
+    // The other server read the file before the move. It adds no second toggle, and takes back no later choice.
+    await one.saveKey('/r', 'alpha', 'final-merged:9')
+    await late.move('/r', 'task-b', 'alpha')
+    expect([late.list(), saved()]).toEqual([one.list(), { runs: one.list() }])
+    // Nothing to move: nothing is written, and a switch that is off stays off.
+    await other.move('/r', 'task-b', 'alpha')
+    expect(other.list()).toEqual([])
+    // A failed save keeps the switch under the old name.
+    const failing = createAutoContinueStore({ file, write: async () => Promise.reject(new Error('disk full')) })
+    await expect(failing.move('/r', 'alpha', 'beta')).rejects.toThrow('disk full')
+    expect(failing.list()).toEqual(one.list())
+    // A file that can't be read for a moment says nothing.
+    const held = createAutoContinueStore({ file })
+    put('{ half')
+    await held.move('/r', 'alpha', 'beta')
+    expect(held.list().map((t) => t.run)).toEqual(['beta'])
+  })
+
   test('a rename is tried again while a scanner holds the file, and one that fails leaves no temp file', async () => {
     const held = createAutoContinueStore({ file })
     disk.renameErrors = ['EPERM', 'EBUSY', 'EACCES']

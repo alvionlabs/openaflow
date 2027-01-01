@@ -99,6 +99,8 @@ export type RunKeeperDeps = {
   prompts?: UserPrompts
   /** Turns off the Auto-continue of a run that goes to the Archive. It rejects when that can't be saved, and the run then stays. */
   autoOff?: (repo: Pick<BoardRepo, 'path' | 'caseless'>, ref: string) => Promise<void>
+  /** Gives the Auto-continue of a run to the name that it goes by now (`to`). It rejects when that can't be saved, and the next Board tries again. */
+  autoMove?: (repo: BoardRepo, from: string, to: string, now: number) => Promise<void>
   /** A UUID v4. Left out: `crypto.randomUUID`. */
   newId?: () => string
 }
@@ -357,6 +359,18 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     }
   }
 
+  /**
+   * A run has one Auto-continue, under the name that it goes by: one under another of its names goes there. That is done after
+   * each change is saved, and at each Board, so a stop in between, or a save that failed, loses nothing.
+   */
+  async function moveSwitches(repo: BoardRepo, runs: readonly StoredRun[], now: number): Promise<void> {
+    const live = runs.filter((r) => isLive(r) && isIn(repo, r))
+    for (const run of live) {
+      const [to, ...others] = shownNames(run, live)
+      for (const from of others) await deps.autoMove?.(repo, from, to!, now).catch(() => {})
+    }
+  }
+
   /** The changes that bring one repo's runs up to date. `runs`: all that are saved for it. It writes nothing. */
   async function changesOf(board: BoardRepo, runs: readonly StoredRun[], now: number, o: { isSettled: boolean; isFirstStart: boolean }): Promise<RunChange[]> {
     const repo = asNow(board)
@@ -469,12 +483,13 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     let after = boardOf(repo, saved)
     const shownRef = (run: StoredRun) => after.saved?.find((r) => r.id === run.id)?.ref
 
-    // Of several plans, the run goes by the one that it works on.
+    // Of several plans, the run goes by the one that it works on. Its Auto-continue follows once that is saved (`moveSwitches`);
+    // an old switch under the new name is none of this run's.
     for (const run of saved.filter((r) => isOpenRun(r) && r.names !== undefined && r.ref !== undefined)) {
       const { ref } = run
       const names = shownNames(run, saved)
       const main = names.length > 1 ? work.main(after, names) : names[0]
-      if (main === undefined || main === ref || names[0] !== ref || !(await turnOff(repo, [ref!]))) continue
+      if (main === undefined || main === ref || names[0] !== ref || !(await turnOff(repo, [main]))) continue
       run.ref = main
       changes.push({ do: 'set', id: run.id, fields: { ref: main } })
       after = boardOf(repo, saved)
@@ -641,7 +656,10 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         const isSettled = await settled()
         wereOpen = new Set(records.filter(isOpen).flatMap((r) => markerNow(r.marker) ?? []))
         const hidden = hiddenOf(runs, records)
-        for (const repo of repos) fill(repo, runs, hidden, now, isSettled)
+        for (const repo of repos) {
+          fill(repo, runs, hidden, now, isSettled)
+          if (deps.writable) await moveSwitches(repo, runs, now)
+        }
         const left = leftOver(runs)
         const open = records.filter((r) => isOpen(r) && left.has(markerNow(r.marker) ?? ''))
         const rows = runs.filter((r) => !isLive(r)).map((r) => {
