@@ -22,6 +22,8 @@ export type GhReader = {
   prRead?(repoPath: string, n: number): boolean
   /** Whether gh has answered for this head branch once. A list with no PR is an answer. */
   branchRead?(repoPath: string, branch: string): boolean
+  /** When gh last answered for this head branch. A failed read isn't an answer. */
+  branchReadAt?(repoPath: string, branch: string): number | undefined
   /**
    * Fetches the PRs that are due, by number and by head branch. `staging` heads are asked about even
    * after a merge (every plan reuses the branch). A head with no open PR slows to NO_PR_SLOW_MS after
@@ -129,7 +131,7 @@ export const createFoundGhExec =
 export const defaultGhExec: GhExec = createGhExec()
 
 /** `noPrAsks`: a head-branch entry only, the asks in a row that left it with no open PR. */
-type Entry = { value?: PrStatus; fetchedAt?: number; inflight?: Promise<boolean>; noPrAsks?: number; read?: true }
+type Entry = { value?: PrStatus; fetchedAt?: number; inflight?: Promise<boolean>; noPrAsks?: number; read?: true; readAt?: number }
 
 export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFound?: () => boolean } = {}): GhCache {
   const exec = opts.exec ?? defaultGhExec
@@ -190,7 +192,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     if (r.status === 'not-found') return setStatus('missing')
     if (r.status !== 'ok') return false
     const next = parse(r.stdout, at)
-    if (next || answered(r.stdout)) entry.read = true
+    if (next || answered(r.stdout)) Object.assign(entry, { read: true, readAt: at })
     if (!next) return false
     const prev = entry.value
     entry.value = next
@@ -268,6 +270,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     getBranch: (repoPath, branch) => cache.get(branchKey(repoPath, branch))?.value,
     prRead: (repoPath, n) => cache.get(keyOf(repoPath, n))?.read === true,
     branchRead: (repoPath, branch) => cache.get(branchKey(repoPath, branch))?.read === true,
+    branchReadAt: (repoPath, branch) => cache.get(branchKey(repoPath, branch))?.readAt,
     forget(repoPath, n) {
       cache.delete(keyOf(repoPath, n))
       for (const [key, entry] of cache) {

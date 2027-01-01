@@ -128,6 +128,25 @@ describe('createGhReader', () => {
       await reader.refresh(REPO, [7])
       expect(reader.prRead?.(REPO, 7)).toBe(true)
     })
+
+    test('the time of the last answer for a branch: a failed read moves nothing', async () => {
+      const c = clock()
+      let answer: string | undefined = '[]'
+      const reader = createGhReader({ exec: (args, cwd) => lists(answer)(args, cwd), now: c.now })
+      const at = () => reader.branchReadAt?.(REPO, 'fix-x')
+      expect(at()).toBeUndefined()
+      await reader.refresh(REPO, [], ['fix-x'])
+      const first = c.now()
+      expect(at()).toBe(first)
+      answer = undefined
+      c.advance(PR_CACHE_MS)
+      await reader.refresh(REPO, [], ['fix-x'])
+      expect(at()).toBe(first)
+      answer = '[]'
+      c.advance(PR_CACHE_MS)
+      await reader.refresh(REPO, [], ['fix-x'])
+      expect(at()).toBe(c.now())
+    })
   })
 
   test('runs only read-only commands', async () => {
