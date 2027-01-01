@@ -325,8 +325,8 @@ export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], answe
       const job = jobAt(place.jobs, at)
       // A run with no name takes the first one. Another task of this job could have moved as well.
       if (place.runs.some((r) => r.ref === undefined && r.endedAt === undefined) || place.marks.some((m) => m.job === job && m.at <= at && m.run !== run)) return 'own'
-      // Another session named it before, by a command.
-      if (repo.hosted?.some((s) => !holders.includes(s) && s.plans?.some((p) => p.slug === branch && p.at <= at))) return 'own'
+      // Another session named it by a command. Only the newest time is kept, so it can have been before.
+      if (repo.hosted?.some((s) => !holders.includes(s) && s.plans?.some((p) => p.slug === branch))) return 'own'
       const pr: PrStatus | undefined = prByBranch(repo, branch)
       const from = pr?.openedAt ?? pr?.mergedAt
       if (pr && (from === undefined || from < place.jobs[job]!.at)) return 'own'

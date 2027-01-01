@@ -540,6 +540,7 @@ describe('the agents of a run are those that its sessions started', () => {
       ['the PR of the other branch is from before the job', moved, { prs: [on(B, 7, { openedAt: 2 })] }],
       ['another session worked on it before', [agent('theirs', 2, 12, { branch: B }), ...moved], {}],
       ['another session named it before', moved, {}, {}, { plans: [{ slug: B, at: 12 }] }],
+      ['another session named it, and nobody knows since when', moved, {}, {}, { plans: [{ slug: B, at: 50 }] }],
       ['the job had a second task by then', [agent('build', 1, 10, { branch: A, lastAt: 18 }), agent('beside', 1, 11, { branch: C }), moved[1]!], {}],
       ['the job had a second task by then, which is new as well', [moved[0]!, agent('beside', 1, 16, { branch: C }), moved[1]!], { prs: [older] }],
     ])('two runs when %s', async (_why, agents, over, first, second) => {

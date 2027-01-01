@@ -59,7 +59,7 @@ A task's run keeps its first name (`ref`) for good: its ID, name, link, and Auto
 
 **When a branch is attached.** `movedBranches` in `run-agents.ts` says it, by rule 6 above. The keeper saves it once, and the branch then stays: also with no transcript, after a restart, `/clear`, and Resume. All of these must be true. Else the branch is a run of its own:
 - No other run has the name, or had it. A reused name makes a new run.
-- The first agent that names it is of a session of the task, in the same job. Nothing but that task was named in the job before.
+- The first agent that names it is of a session of the task, in the same job. Nothing but that task was named in the job before, and no other session named the branch by a command.
 - No branch of the task has a PR, also not a closed one. Only one that merged before the run began doesn't count. GitHub must have said so after the work moved, and the app goes by the answers that the Board read with its PRs (`answeredAt`), never by a newer one.
 - No other engineer of the session was at work when the other branch began, also not one that began in the same moment. A record must say so: its hand-back, or a line that it runs no more, from before that moment (`overAt`). Silence proves nothing, however long it is, because a command can take long and a computer can sleep.
 - The PR on the new branch isn't older than the job. With no time from GitHub, it may be.
