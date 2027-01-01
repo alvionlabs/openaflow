@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import type { Conpty } from './conpty.ts'
 import { DEAD_PORT_MS, PAGE_BEAT_MS, type HostToMain, type HostToWindow, type StartSpec } from './protocol.ts'
 import type { ScreenFs } from './screen-file.ts'
 import { startPtyHost, type PtyModule, type PtyProcess, type PtySpawnOptions } from './service.ts'
@@ -85,7 +86,7 @@ function memoryFs(o: { hang?: string[] } = {}) {
   return { fs, files }
 }
 
-function host(o: { pty?: ReturnType<typeof fakePtyModule>; load?: () => PtyModule; dirs?: string[]; shutdownWaitMs?: number; fs?: ScreenFs } = {}) {
+function host(o: { pty?: ReturnType<typeof fakePtyModule>; load?: () => PtyModule; dirs?: string[]; shutdownWaitMs?: number; fs?: ScreenFs; conpty?: Conpty } = {}) {
   const pty = o.pty ?? fakePtyModule()
   const sent: HostToMain[] = []
   const exits: number[] = []
@@ -96,6 +97,7 @@ function host(o: { pty?: ReturnType<typeof fakePtyModule>; load?: () => PtyModul
     exit: (code) => exits.push(code),
     isDir: (p) => dirs.has(p),
     scrollback: 100,
+    conpty: o.conpty,
     ...(o.shutdownWaitMs === undefined ? {} : { shutdownWaitMs: o.shutdownWaitMs }),
     screenFs: o.fs ?? memoryFs().fs,
     log: () => {},
@@ -671,6 +673,15 @@ describe('pty host service', () => {
       // Input after the exit is ignored.
       w.send({ type: 'input', id: 'run-1', data: 'late' })
       expect(h.spawned[0]!.written).toEqual(['echo hi\r'])
+      expect(w.got[0]).not.toHaveProperty('windowsPty')
+
+      // On Windows, the replay has the size and the build that the window's terminal takes.
+      const win = host({ conpty: { buildNumber: 26_100 } })
+      const page = win.connect()
+      win.service.handle({ type: 'start', spec: spec() })
+      page.send({ type: 'attach', id: 'run-1' })
+      await until(() => page.got.length === 1)
+      expect(page.got[0]).toMatchObject({ type: 'replay', cols: spec().cols, rows: spec().rows, windowsPty: { backend: 'conpty', buildNumber: 26_100 } })
     })
 
     test('attach edges', async () => {

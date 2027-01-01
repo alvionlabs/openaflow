@@ -383,6 +383,8 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await page.keyboard.press('Tab')
       await until('focus on Start', async () => (await focused()) === 'Start', h)
 
+      // The text gets another width when the page's font comes, so that must come first.
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
       // Nothing moves when a skill's line, or the line about a text that is too long, comes and goes. Both texts fill the field.
       const places = () => form.locator('textarea, button').evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())))
       const text = form.getByRole('textbox')
@@ -1107,8 +1109,9 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && !PACKAGED && (proc
       await until('the orange card again', async () => (await cardButton(page).count()) === 1, h)
       try {
         await page.setViewportSize({ width: 800, height: 700 })
-        // The terminal in the tab takes the new size first.
-        await until('a fit in the tab at 800 px', async () => (await resizes(page)).length > 0 && fits((await boxFit(page))!), h)
+        // The terminal in the tab takes the new size first. On Windows it asks the host, and gets the size a moment later.
+        await until('a new size in the tab at 800 px', async () => (await resizes(page)).length > 0, h)
+        await until('a fit in the tab at 800 px', async () => fits((await boxFit(page))!), h)
         await sleep(200)
         await page.evaluate(() => scrollTo(0, 0))
         await resizes(page)

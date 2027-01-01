@@ -1,6 +1,7 @@
 import { Terminal } from '@xterm/headless'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { DEAD_PORT_MS, HIDDEN_BEAT_GAP_MS, PAGE_BEAT_MS, type HostToWindow } from './protocol.ts'
+import { conptyOf } from './conpty.ts'
+import { DEAD_PORT_MS, FLOW, HIDDEN_BEAT_GAP_MS, PAGE_BEAT_MS, type HostToWindow } from './protocol.ts'
 import { createSession, linkPort, plainText, type SessionPty, type WindowPort } from './session.ts'
 
 // A session with a fake pty and the real headless terminal: the parser's order is what these tests are about.
@@ -34,9 +35,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup(o: { scrollback?: number; cols?: number; rows?: number } = {}) {
+function setup(o: { scrollback?: number; cols?: number; rows?: number; conpty?: { buildNumber: number } } = {}) {
   const pty = fakePty()
-  const session = createSession({ id: 'run-1', pty, cols: o.cols ?? 80, rows: o.rows ?? 24, scrollback: o.scrollback ?? 1_000 })
+  const session = createSession({ id: 'run-1', pty, cols: o.cols ?? 80, rows: o.rows ?? 24, scrollback: o.scrollback ?? 1_000, conpty: o.conpty })
   const window = () => {
     const p = fakePort()
     const link = linkPort(p.port, () => {})
@@ -53,7 +54,14 @@ const unacked = (got: HostToWindow[]) => dataOf(got).length
 /** What a window shows after it writes the replay and data it got into its own terminal. */
 async function render(got: HostToWindow[], o: { cols: number; rows: number }) {
   const view = new Terminal({ cols: o.cols, rows: o.rows, scrollback: 10_000, allowProposedApi: true })
-  for (const m of got) if (m.type === 'replay' || m.type === 'data') view.write(m.data)
+  for (const m of got) {
+    if (m.type === 'replay' && m.windowsPty !== undefined) {
+      view.options.windowsPty = m.windowsPty
+      view.resize(m.cols!, m.rows!)
+    }
+    if (m.type === 'replay' || m.type === 'data') view.write(m.data)
+    if (m.type === 'size') view.write(`\x1b[${m.row}d`, () => view.resize(m.cols, m.rows))
+  }
   await new Promise<void>((r) => view.write('', r))
   const text = plainText(view)
   view.dispose()
@@ -168,6 +176,304 @@ describe('session', () => {
     // The buffer resizes too: a line as wide as the new screen stays one line.
     session.output(`${'a'.repeat(500)}\r\n`)
     expect(await settled()).toBe('a'.repeat(500))
+  })
+
+  // What Windows' ConPTY sent in the real app (build 26100, issue #349): after each new size, its whole screen for that
+  // size, from the top. A screen for 34 rows on a terminal of 30 scrolls four rows away, and the next screen shows them again.
+  describe('conpty', () => {
+    const conpty = { buildNumber: 26_100 }
+    const LINES = ['tab-claude args: ["--session-id"]', 'ready> hello', 'got:hello', 'ready>']
+    // Each of these rows fills the width: one has marks that take no cell, and one wraps in the middle of wide characters.
+    const MARKS = [...LINES, `${'m'.repeat(110)}${'\u20d0'.repeat(3)}${'\u2060'.repeat(3)}`]
+    const WIDE = [...LINES, '\u4f60'.repeat(60)]
+    const MANY = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`)
+    const rowsOf = (lines: string[], rows: number) => Array.from({ length: rows }, (_, i) => `${lines[i] ?? ''}\x1b[K`).join('\r\n')
+    const whole = (lines: string[], rows: number) => `\x1b[?25l\x1b[H${rowsOf(lines, rows)}\x1b[${lines.length};8H\x1b[?25h`
+    // A hidden cursor stays at the end of the last row.
+    const hidden = (lines: string[], rows: number, cols: number) => `\x1b[H${rowsOf(lines, rows)}\x1b[${cols}C`
+
+    // The plain text has a gap where a row of wide characters wraps.
+    const noGap = (text: string | null) => text?.replace(/\u4f60 +\u4f60/g, '\u4f60\u4f60')
+
+    test.each<[string, string[], string[]]>([
+      ['the screen for each size', LINES, [whole(LINES, 34), whole(LINES, 30)]],
+      ['a hidden cursor', LINES, [`\x1b[?25l${hidden(LINES, 34, 113)}`, hidden(LINES, 30, 110)]],
+      ["a program's own frame, from before the size", LINES, [`\x1b[?25l\x1b[H${LINES.join('\r\n')}\x1b[?25h`, whole(LINES, 34), whole(LINES, 30)]],
+      ['marks that take no cell', MARKS, [whole(MARKS, 34), whole(MARKS, 30)]],
+      // The wrapped row takes two, so the screen has one line less.
+      ['a wrapped row of wide characters', WIDE, [whole(WIDE, 33), whole(WIDE, 29)]],
+      ['lines above the screen', MANY, [whole(MANY.slice(30), 34), whole(MANY.slice(30), 30)]],
+    ])('two sizes in a row show each line once: %s', async (_, lines, sent) => {
+      const { session, pty, window, settled } = setup({ cols: 110, rows: 30, conpty })
+      session.output(lines.join('\r\n'))
+      const open = window()
+      session.attach(open.link)
+      await settled()
+      session.resize(113, 34)
+      session.resize(110, 30)
+      for (const data of sent) session.output(data)
+      expect(noGap(await settled())).toBe(lines.join('\n'))
+      expect(pty.calls).toEqual(['resize 113x34', 'resize 110x30'])
+      const reloaded = window()
+      session.attach(reloaded.link)
+      await settled()
+      // The page comes back with another size.
+      for (const w of [open, reloaded]) expect(noGap(await render(w.got, { cols: 113, rows: 34 }))).toBe(lines.join('\n'))
+    })
+
+    test('a size whose screen never comes is taken after a while, and then the last one asked for', async () => {
+      vi.useFakeTimers()
+      const { session, pty, window } = setup({ cols: 110, rows: 30, conpty })
+      const w = window()
+      session.attach(w.link)
+      for (const rows of [30, 34, 28, 25]) session.resize(110, rows)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(pty.calls).toEqual(['resize 110x34', 'resize 110x25'])
+      expect(w.got.flatMap((m) => (m.type === 'size' ? [m.rows] : []))).toEqual([34, 25])
+    })
+
+    test('only Windows has this console', () => {
+      expect([conptyOf('win32', '10.0.26100'), conptyOf('linux', '7.3.8'), conptyOf('darwin', '25.0.0')]).toEqual([conpty, undefined, undefined])
+    })
+
+    /** A session of 110x30 with `LINES`, a window on it, and a clock that the test moves. */
+    const live = async (rows = 30) => {
+      vi.useFakeTimers()
+      const all = setup({ cols: 110, rows, conpty })
+      all.session.output(LINES.join('\r\n'))
+      const w = all.window()
+      all.session.attach(w.link)
+      const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+      const text = async () => {
+        const got = all.settled()
+        await pass(110)
+        return got
+      }
+      await pass(10)
+      return { ...all, w, pass, text }
+    }
+
+    test('a screen cut anywhere between two reads shows each line once', async () => {
+      const [first, second] = [whole(LINES, 34), whole(LINES, 30)]
+      for (let cut = 1; cut < first.length; cut++) {
+        const { session, pass, text } = await live()
+        session.resize(113, 34)
+        session.resize(110, 30)
+        session.output(first.slice(0, cut))
+        await pass(5)
+        session.output(first.slice(cut))
+        await pass(1_100)
+        session.output(second)
+        expect(await text(), `cut after ${cut}`).toBe(LINES.join('\n'))
+        session.dispose()
+      }
+    })
+
+    test("a program's frame for the size before, in one read with the console's screen, is not that screen", async () => {
+      const lines = Array.from({ length: 34 }, (_, i) => `row ${i + 1}`)
+      const { session, text } = await live(34)
+      session.output(whole(lines, 34))
+      session.resize(110, 30)
+      // The console scrolled four rows away for the 30 that it has now.
+      session.output(whole(lines, 34) + whole(lines.slice(4), 30))
+      expect(await text()).toBe(lines.join('\n'))
+    })
+
+    // With a hidden cursor, ConPTY sends no end mark after a last row that fills the width (recorded on build 26300).
+    const FULL = Array.from({ length: 34 }, (_, i) => (i % 2 === 0 ? `row ${i + 1}` : `row ${i + 1} `.padEnd(110, 'x')))
+    const unmarked = (lines: string[]) => `\x1b[H${lines.map((l) => (l.length === 110 ? l : `${l}\x1b[K`)).join('\r\n')}`
+
+    test.each([['fewer rows', 34, 30], ['more rows', 30, 34]])('a screen whose last row fills the width is found, also when the output scrolls on: %s', async (_, from, to) => {
+      const all = [...FULL, 'more 1']
+      for (const wait of [0, 5, 50]) {
+        const { session, pass, text } = await live(from)
+        session.output(unmarked(FULL.slice(0, from)))
+        session.resize(110, to)
+        session.output(unmarked(FULL.slice(-to)))
+        await pass(wait)
+        session.output('\r\nmore 1')
+        await pass(1_100)
+        session.output(whole(all.slice(-to), to))
+        expect(await text(), `after ${wait} ms`).toBe(all.join('\n'))
+        session.dispose()
+      }
+      // And cut anywhere between two reads.
+      const screen = unmarked(FULL.slice(-to))
+      for (let cut = 1; cut < screen.length; cut++) {
+        const { session, pass, text } = await live(from)
+        session.output(unmarked(FULL.slice(0, from)))
+        session.resize(110, to)
+        session.output(screen.slice(0, cut))
+        await pass(5)
+        session.output(screen.slice(cut))
+        session.output('\r\nmore 1')
+        await pass(1_100)
+        session.output(whole(all.slice(-to), to))
+        expect(await text(), `cut after ${cut}`).toBe(all.join('\n'))
+        session.dispose()
+      }
+    })
+
+    test('a taller frame of the program, cut anywhere between two reads, is not that screen', async () => {
+      const plain = Array.from({ length: 34 }, (_, i) => `row ${i + 1}`)
+      const filled = unmarked(FULL)
+      // Right after its row 30, if that fills the width, it looks the same as the screen. That is rarer than a screen like it.
+      const same = unmarked(FULL.slice(0, 30)).length
+      const cuts = [...Array.from({ length: whole(plain, 34).length - 1 }, (_, i) => [plain, whole(plain, 34), i + 1] as const), ...Array.from({ length: filled.length - 1 }, (_, i) => [FULL, filled, i + 1] as const).filter(([, , cut]) => cut !== same)]
+      // A full row that isn't the last one ends no screen, also when symbols of unknown width leave its number open.
+      const symbols = FULL.map((l, i) => (i % 2 === 0 ? `⏺ row ${i + 1} `.padEnd(110, 'x') : l))
+      cuts.push([symbols, unmarked(symbols), unmarked(symbols.slice(0, 24)).length])
+      for (const [lines, frame, cut] of cuts) {
+        const { session, pass, text } = await live(34)
+        session.output(frame)
+        session.resize(110, 30)
+        session.output(frame.slice(0, cut))
+        await pass(5)
+        session.output(frame.slice(cut) + whole(lines.slice(4), 30))
+        expect(await text(), `cut after ${cut}`).toBe(lines.join('\n'))
+        session.dispose()
+      }
+    })
+
+    test('a whole screen with no end mark is taken as soon as no more of it comes', async () => {
+      const { session, w, pass, text } = await live()
+      session.resize(110, 34)
+      session.output(`\x1b[H${rowsOf(LINES, 33)}\r\nlast`)
+      await pass(50)
+      expect(w.got.map((m) => m.type)).toEqual(['replay'])
+      await pass(60)
+      expect(w.got.slice(-2)).toMatchObject([{ type: 'size', rows: 34 }, { type: 'data' }])
+      expect(await text()).toMatch(/\nlast$/)
+    })
+
+    test('a snapshot in the middle of a screen neither ends the search for it nor waits long', async () => {
+      const { session, pass, text } = await live()
+      const answers: (string | null)[] = []
+      session.resize(113, 34)
+      session.resize(110, 30)
+      session.output(whole(LINES, 34).slice(0, 60))
+      session.snapshot((t) => answers.push(t))
+      await pass(5)
+      session.output(whole(LINES, 34).slice(60))
+      await pass(1_100)
+      session.output(whole(LINES, 30))
+      expect(await text()).toBe(LINES.join('\n'))
+
+      // It answers also while the pty is paused, and after a dispose.
+      session.output('\x07'.repeat(FLOW.pauseAbove + 1))
+      await pass(10)
+      session.resize(110, 34)
+      session.output('\x1b[Hone')
+      session.snapshot((t) => answers.push(t))
+      await pass(110)
+      session.snapshot((t) => answers.push(t))
+      session.dispose()
+      await pass(110)
+      expect(answers).toEqual([LINES.join('\n'), LINES.join('\n'), null])
+    })
+
+    test('with a hidden cursor, the next output can follow the screen in one read', async () => {
+      const lines = Array.from({ length: 35 }, (_, i) => `row ${i + 1}`)
+      const { session, text } = await live(34)
+      session.output(whole(lines.slice(0, 34), 34))
+      session.resize(110, 30)
+      // The program scrolls one row on. ConPTY puts the hidden cursor at the right edge after each row that it draws last.
+      session.output(`\x1b[H${lines.slice(4, 34).join('\x1b[K\r\n')}\x1b[K\x1b[104C\r\nrow 35\x1b[104C`)
+      expect(await text()).toBe(lines.join('\n'))
+    })
+
+    test('a cursor move past any width throws nothing', async () => {
+      const { session, text } = await live()
+      session.resize(110, 34)
+      expect(() => session.output('\x1b[H\x1b[999999999C\x1b[999999999Cx')).not.toThrow()
+      expect(await text()).toContain('got:hello')
+    })
+
+    test('output held for a possible screen comes soon, in order, and never gets lost', async () => {
+      const start = '\x1b[Hone\r\ntwo'
+      const outputOf = (w: { got: HostToWindow[] }) => w.got.map((m) => (m.type === 'data' ? m.data : m.type === 'replay' ? '' : `<${m.type}>`)).join('')
+      const held = async () => {
+        const all = await live()
+        all.session.resize(110, 34)
+        all.session.output(`before${start}`)
+        await all.pass(10)
+        expect(outputOf(all.w)).toBe('before')
+        return all
+      }
+      const soon = await held()
+      await soon.pass(100)
+      soon.session.output('next')
+      await soon.pass(10)
+      expect(outputOf(soon.w)).toBe(`before${start}next`)
+
+      const ended = await held()
+      ended.session.ended(0)
+      await ended.pass(10)
+      expect(outputOf(ended.w)).toBe(`before${start}<exit>`)
+
+      expect(await (await held()).text()).toContain('one')
+
+      // A window that comes now gets the held text once, after its replay.
+      const joined = await held()
+      const late = joined.window()
+      joined.session.attach(late.link)
+      await joined.pass(200)
+      expect(outputOf(late)).toBe(start)
+
+      // Echo that starts no screen isn't held.
+      const echo = await live()
+      echo.session.resize(110, 34)
+      echo.session.output('h')
+      await echo.pass(1)
+      expect(outputOf(echo.w)).toBe('h')
+
+      // It isn't counted for flow control, so it has a limit.
+      const long = await live()
+      long.session.resize(500, 200)
+      long.session.output(`\x1b[H${'\x1b[31m'.repeat(60_000)}`)
+      await long.pass(1)
+      expect(unacked(long.w.got)).toBeGreaterThan(200_000)
+
+      const gone = await held()
+      gone.session.dispose()
+      await gone.pass(2_000)
+      expect(outputOf(gone.w)).toBe('before')
+    })
+
+    test('no wait runs out while the pty is paused', async () => {
+      const { session, pty, w, pass, text } = await live()
+      session.output(`${'\x07'.repeat(FLOW.pauseAbove)}\x07`)
+      await pass(10)
+      session.resize(113, 34)
+      session.resize(110, 30)
+      // What the pty had already sent: the start of the screen.
+      session.output(whole(LINES, 34).slice(0, 60))
+      await pass(5_000)
+      expect(pty.calls).toEqual(['pause', 'resize 113x34'])
+      session.ack(w.link, unacked(w.got))
+      session.output(whole(LINES, 34).slice(60))
+      session.output(whole(LINES, 30))
+      expect(await text()).toBe(LINES.join('\n'))
+      // After the pause, a size with no screen still gets taken.
+      session.resize(110, 25)
+      session.output('\x07'.repeat(FLOW.pauseAbove + 1))
+      await pass(5_000)
+      expect(w.got.at(-1)).toMatchObject({ type: 'data' })
+      session.ack(w.link, unacked(w.got))
+      await pass(1_100)
+      expect(w.got.at(-1)).toMatchObject({ type: 'size', rows: 25 })
+    })
+
+    test('a new size never cuts an escape sequence that two reads share', async () => {
+      const { session, pass, text, w } = await live()
+      session.resize(110, 34)
+      session.output('\r\nab\x1b[3')
+      await pass(1_100)
+      session.output('1mcd')
+      expect(await text()).toBe(`${LINES.join('\n')}\nabcd`)
+      expect(w.got.at(-1)).toMatchObject({ type: 'data', data: '\x1b[31mcd' })
+    })
+
   })
 
   test('a pty that throws on write or resize never throws out of the session', () => {

@@ -269,9 +269,22 @@ describe('terminal tab', () => {
     }
     // The view, as TerminalView runs it: attach when `canAttach`, with `screenHandlers`; draw what `screenUnder` says.
     const drawn: string[] = []
+    let size = ''
     let lost: 'gone' | 'unavailable' | undefined
-    const term = { reset: () => drawn.splice(0), write: (d: string) => void drawn.push(d) }
-    const handlers = screenHandlers(term, (l) => (lost = l))
+    const term = {
+      reset: () => drawn.splice(0),
+      write: (d: string, done?: () => void) => {
+        if (d !== '') drawn.push(d)
+        if (d === 'screen 3') size += ' at screen 3'
+        done?.()
+      },
+      resize: (cols: number, rows: number) => {
+        size = `${cols}x${rows}`
+        drawn.push(size)
+      },
+      options: {} as { windowsPty?: object },
+    }
+    const handlers = screenHandlers(term, (l) => (lost = l), () => void drawn.push('refit'))
     let opened = false
     const render = async (s: HostedSession) => {
       if (!opened && canAttach(s)) {
@@ -315,6 +328,16 @@ describe('terminal tab', () => {
     // Live data after it, acked once written.
     ports[1]!.onmessage!({ data: { type: 'data', id: LIVE.marker, data: 'more' } })
     expect(drawn).toEqual(['screen 2', 'more'])
+    // Here the page's box sets the size. On Windows the host does, between two outputs, until the session ends.
+    expect(handlers.hostSizes()).toBe(false)
+    const windowsPty = { backend: 'conpty', buildNumber: 26_100 }
+    ports[1]!.onmessage!({ data: { type: 'replay', id: LIVE.marker, data: 'screen 3', cols: 110, rows: 30, windowsPty } })
+    expect([term.options.windowsPty, handlers.hostSizes(), size]).toEqual([windowsPty, true, '110x30 at screen 3'])
+    ports[1]!.onmessage!({ data: { type: 'size', id: LIVE.marker, cols: 113, rows: 34, row: 4 } })
+    ports[1]!.onmessage!({ data: { type: 'data', id: LIVE.marker, data: 'wider' } })
+    expect(drawn).toEqual(['screen 3', '\x1b[4d', '113x34', 'wider'])
+    ports[1]!.onmessage!({ data: { type: 'exit', id: LIVE.marker, exitCode: 0 } })
+    expect([drawn.at(-1), handlers.hostSizes()]).toEqual(['refit', false])
 
     // A restart the host lost the session in: gone, and a live session reads unavailable.
     hostState!('restarted')

@@ -7,9 +7,15 @@ import type { TerminalBridge } from './desktop-bridge.ts'
 // The beat lives in model's intervals.ts, the one value the pty host's protocol.ts re-exports too. Its tests read it here.
 export { PAGE_BEAT_MS }
 
+type Size = { cols: number; rows: number }
+/** On Windows, the host's terminal takes a new size only when the console has drawn for it, and the page's follows. */
+export type HostSize = Size & { windowsPty: { backend: 'conpty'; buildNumber: number } }
+
 export type TerminalHandlers = {
-  /** The screen as it was; no ack. */
-  replay(data: string): void
+  /** The screen as it was; no ack. `host`: from now on, the terminal takes each size from the host. */
+  replay(data: string, host?: HostSize): void
+  /** The host's terminal took this size here in its output, with its cursor on `row` before that. */
+  size(size: Size & { row: number }): void
   /** Live output. Call `written` when the write has ended: the link then acks the chunk's length. */
   data(data: string, written: () => void): void
   exit(exitCode: number): void
@@ -19,7 +25,6 @@ export type TerminalHandlers = {
   unavailable(): void
 }
 
-type Size = { cols: number; rows: number }
 type Open = { size: Size; handlers: TerminalHandlers }
 type Port = {
   postMessage(m: unknown): void
@@ -30,6 +35,7 @@ type Port = {
 export type TerminalLink = {
   open(id: string, size: Size, handlers: TerminalHandlers): Promise<void>
   input(id: string, data: string): void
+  /** Asks for a size, once: the same size again sends nothing. */
   resize(id: string, cols: number, rows: number): void
   /** Sends `detach`; the handlers hear nothing more. */
   close(id: string): void
@@ -69,12 +75,13 @@ export function createTerminalLink(bridge: TerminalBridge, win: Window = globalT
 
   function hear(from: Port, raw: unknown): void {
     if (from !== port || typeof raw !== 'object' || raw === null) return
-    const m = raw as { type?: unknown; id?: unknown; data?: unknown; exitCode?: unknown; error?: unknown }
+    const m = raw as { type?: unknown; id?: unknown; data?: unknown; exitCode?: unknown; error?: unknown; cols?: unknown; rows?: unknown; windowsPty?: unknown }
     if (typeof m.id !== 'string') return
     const o = opens.get(m.id)
     if (o === undefined) return
     const id = m.id
-    if (m.type === 'replay' && typeof m.data === 'string') o.handlers.replay(m.data)
+    if (m.type === 'replay' && typeof m.data === 'string') o.handlers.replay(m.data, m.windowsPty === undefined ? undefined : (m as HostSize))
+    else if (m.type === 'size') o.handlers.size(m as Size & { row: number })
     else if (m.type === 'data' && typeof m.data === 'string') {
       const chars = m.data.length
       let acked = false
@@ -143,7 +150,7 @@ export function createTerminalLink(bridge: TerminalBridge, win: Window = globalT
     },
     resize(id, cols, rows) {
       const o = opens.get(id)
-      if (o === undefined) return
+      if (o === undefined || (o.size.cols === cols && o.size.rows === rows)) return
       o.size = { cols, rows }
       port?.postMessage({ type: 'resize', id, cols, rows })
     },

@@ -77,8 +77,13 @@ export type WindowToHost =
   /** Sent every `PAGE_BEAT_MS` while the port is open, with or without a session: it tells a slow page from a dead one. */
   | { type: 'beat' }
 
+/**
+ * On Windows, a `replay` has the size of the host's terminal, and a `size` comes when that changes, in its place in the
+ * output. The window's terminal takes these sizes, and asks for its own with `resize`. `row`: where the cursor goes first.
+ */
 export type HostToWindow =
-  | { type: 'replay'; id: string; data: string }
+  | { type: 'replay'; id: string; data: string; cols?: number; rows?: number; windowsPty?: { backend: 'conpty'; buildNumber: number } }
+  | { type: 'size'; id: string; cols: number; rows: number; row: number }
   | { type: 'data'; id: string; data: string }
   | { type: 'exit'; id: string; exitCode: number }
   | { type: 'error'; id?: string; error: string }

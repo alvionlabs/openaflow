@@ -9,7 +9,8 @@
 
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/headless'
-import { DEAD_PORT_MS, ENTER_GAP_MS, FLOW, HOLD_MS, SEND_TEXT, sizeOk, type HostToWindow, type InputError, type Key } from './protocol.ts'
+import { DEAD_PORT_MS, ENTER_GAP_MS, FLOW, HOLD_MS, ROWS, SEND_TEXT, sizeOk, type HostToWindow, type InputError, type Key } from './protocol.ts'
+import { createConptyReader, type Conpty, type Size } from './conpty.ts'
 import { createTypingLog } from './typing-log.ts'
 
 /** The parts of a node-pty process that a session uses. Each may throw once the process has ended. */
@@ -119,6 +120,11 @@ export function plainText(term: Terminal): string {
   return lines.map((l) => l.trimEnd()).join('\n')
 }
 
+/** How long a new size waits for ConPTY's screen. It came within 0.2 s in 870 of 870 sizes. */
+const REPAINT_MS = 1_000
+/** How long text that may be the start of that screen is held back. The parts of one screen come right after each other. */
+const HELD_MS = 100
+
 const quietly = (fn: () => void) => {
   try {
     fn()
@@ -127,9 +133,11 @@ const quietly = (fn: () => void) => {
   }
 }
 
-export function createSession(o: { id: string; pty: SessionPty; cols: number; rows: number; scrollback: number }): Session {
-  const { id, pty } = o
-  const term = new Terminal({ cols: o.cols, rows: o.rows, scrollback: o.scrollback, allowProposedApi: true })
+/** `conpty`: the pty is Windows' console. Its terminals take a new size only when its screen for that size comes (conpty.ts). */
+export function createSession(o: { id: string; pty: SessionPty; cols: number; rows: number; scrollback: number; conpty?: Conpty | undefined }): Session {
+  const { id, pty, conpty } = o
+  const windowsPty = conpty && ({ backend: 'conpty', ...conpty } as const)
+  const term = new Terminal({ cols: o.cols, rows: o.rows, scrollback: o.scrollback, allowProposedApi: true, ...(windowsPty && { windowsPty }) })
   const serializer = new SerializeAddon()
   term.loadAddon(serializer)
 
@@ -149,6 +157,23 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   let paused = false
   /** While paused: the moment the next port that holds the resume goes dead. */
   let deadTimer: ReturnType<typeof setTimeout> | undefined
+
+  // ConPTY only. It takes one size at a time, and `waiting` is true until its screen for that size comes. So a screen for
+  // one size never meets a terminal that already has the next one.
+  const reader = conpty && createConptyReader()
+  let size: Size = { cols: o.cols, rows: o.rows }
+  let wanted = size
+  let waiting = false
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined
+  let heldTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+   * With a hidden cursor, ConPTY leaves it at the end of its last row, also when that row is empty. A terminal that gets
+   * fewer rows keeps its cursor in view, so it would scroll the text away, and ConPTY shows that text again. So
+   * `takeSize` first moves such a cursor up to the text, and nowhere else: these moves run only while `lift` is set.
+   */
+  let lift: 'to text' | 'no' | undefined
+  const isEmptyRow = () => term.buffer.active.getLine(term.buffer.active.baseY + term.buffer.active.cursorY)?.translateToString(true) === ''
+  if (conpty !== undefined) term.parser.registerCsiHandler({ final: 'A' }, () => lift === 'no' || (lift === 'to text' && !isEmptyRow()))
 
   const typing = createTypingLog()
   /**
@@ -201,10 +226,12 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     const counts = counted.map(([, a]) => a.unacked)
     if (!paused && counts.some((n) => n > FLOW.pauseAbove)) {
       paused = true
+      stopWaits()
       quietly(() => pty.pause())
     } else if (paused && counts.every((n) => n < FLOW.resumeBelow)) {
       paused = false
       quietly(() => pty.resume())
+      startWaits()
     }
     if (!paused) return
     const next = Math.min(...counted.filter(([, a]) => a.unacked >= FLOW.resumeBelow).map(([link]) => deadAt(link)))
@@ -223,23 +250,84 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     balance()
   }
 
+  const show = (data: string) => {
+    if (data === '') return
+    term.write(data, () => {
+      if (disposed) return
+      for (const [link, a] of live) {
+        link.post({ type: 'data', id, data })
+        a.unacked += data.length
+      }
+      balance()
+    })
+  }
+
+  /** Both waits are for output, so they stop while the pty is paused, and start again after it. */
+  const stopWaits = () => {
+    clearTimeout(sizeTimer)
+    clearTimeout(heldTimer)
+    sizeTimer = heldTimer = undefined
+  }
+  const startWaits = () => {
+    if (paused || ended || disposed) return
+    if (waiting) sizeTimer ??= setTimeout(takeSize, REPAINT_MS)
+    if (reader?.holds()) heldTimer ??= setTimeout(showHeld, HELD_MS)
+  }
+  const showHeld = () => {
+    heldTimer = undefined
+    if (reader !== undefined) showFound(reader.release(waiting ? size : undefined))
+  }
+
+  /** Gives ConPTY a size. The terminals keep theirs until its screen for the new one comes (`takeSize`). */
+  const giveSize = (to: Size) => {
+    size = to
+    waiting = true
+    quietly(() => pty.resize(to.cols, to.rows))
+    startWaits()
+  }
+
+  /** The terminals take ConPTY's new size, after the output before it and before the output after it. */
+  const takeSize = () => {
+    waiting = false
+    stopWaits()
+    const { cols, rows } = size
+    term.write('', () => (lift = term.buffer.active.cursorX === term.cols - 1 ? 'to text' : 'no'))
+    term.write('\x1b[A'.repeat(ROWS.max), () => {
+      lift = undefined
+      if (disposed) return
+      const row = term.buffer.active.cursorY + 1
+      term.resize(cols, rows)
+      for (const link of live.keys()) link.post({ type: 'size', id, cols, rows, row })
+    })
+    if (wanted.cols !== cols || wanted.rows !== rows) giveSize(wanted)
+    startWaits()
+  }
+
+  const showFound = ({ before, screen }: { before: string; screen?: string }) => {
+    show(before)
+    if (screen === undefined) return
+    takeSize()
+    show(screen)
+  }
+
   return {
     output(data) {
       if (ended || disposed) return
-      term.write(data, () => {
-        if (disposed) return
-        for (const [link, a] of live) {
-          link.post({ type: 'data', id, data })
-          a.unacked += data.length
-        }
-        balance()
-      })
+      if (reader === undefined) return show(data)
+      showFound(reader.read(data, waiting ? size : undefined))
+      if (!reader.holds()) {
+        clearTimeout(heldTimer)
+        heldTimer = undefined
+      }
+      startWaits()
     },
 
     ended(code) {
       if (ended || disposed) return
       ended = true
       dropHold()
+      stopWaits()
+      if (reader !== undefined) show(reader.end())
       clearTimeout(deadTimer)
       term.write('', () => {
         if (disposed) return
@@ -259,7 +347,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
       term.write('', () => {
         if (disposed || pending.get(link) !== token) return
         pending.delete(link)
-        link.post({ type: 'replay', id, data: serializer.serialize() })
+        link.post({ type: 'replay', id, data: serializer.serialize(), ...(windowsPty && { cols: term.cols, rows: term.rows, windowsPty }) })
         if (exitCode !== undefined) {
           token.off()
           link.post({ type: 'exit', id, exitCode })
@@ -333,20 +421,29 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     resize(cols, rows) {
       if (!sizeOk(cols, rows)) return 'bad resize'
       if (ended || disposed) return undefined
-      quietly(() => pty.resize(cols, rows))
-      term.resize(cols, rows)
+      if (conpty === undefined) {
+        quietly(() => pty.resize(cols, rows))
+        term.resize(cols, rows)
+        return undefined
+      }
+      wanted = { cols, rows }
+      if (!waiting && (cols !== size.cols || rows !== size.rows)) giveSize(wanted)
       return undefined
     },
 
     snapshot(fn) {
       if (disposed) return fn(null)
-      term.write('', () => fn(disposed ? null : plainText(term)))
+      const answer = () => (disposed ? fn(null) : term.write('', () => fn(disposed ? null : plainText(term))))
+      // Held text goes out within that time, except while the pty is paused: then the answer lacks it.
+      if (reader?.holds()) setTimeout(answer, HELD_MS)
+      else answer()
     },
 
     dispose() {
       if (disposed) return
       disposed = true
       dropHold()
+      stopWaits()
       clearTimeout(deadTimer)
       for (const link of [...pending.keys(), ...live.keys()]) drop(link)
       term.dispose()

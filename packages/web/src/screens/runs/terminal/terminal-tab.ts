@@ -225,20 +225,37 @@ export const canAttach = (s: HostedSession): boolean => s.state !== 'starting'
 /** The line over the empty terminal of a start that got no answer. It goes away when a late answer makes the session live. */
 export const noAnswerLine = (s: HostedSession, now: number): string | undefined => (isUnanswered(s, now) ? `${NO_ANSWER}. ${NO_ANSWER_DETAIL}` : undefined)
 
+/** The parts of an xterm that `screenHandlers` uses. */
+type Screen = { reset(): void; write(data: string, done?: () => void): void; resize(cols: number, rows: number): void; options: Pick<ITerminalOptions, 'windowsPty'> }
+
 /** The view's handlers on the terminal link: a replay draws the whole screen again and brings the terminal back. */
-export function screenHandlers(t: { reset(): void; write(data: string, done?: () => void): void }, setLost: (l: Lost) => void): TerminalHandlers {
+export function screenHandlers(t: Screen, setLost: (l: Lost) => void, refit: () => void = () => {}): TerminalHandlers & { hostSizes(): boolean } {
+  let hostSizes = false
   return {
-    replay(data) {
+    /** Whether the terminal takes its sizes from the host. If so, the view only asks for one. */
+    hostSizes: () => hostSizes,
+    replay(data, host) {
+      hostSizes = host !== undefined
+      if (host !== undefined) {
+        t.options.windowsPty = host.windowsPty
+        t.resize(host.cols, host.rows)
+      }
       // A replay after the host restarted draws the whole screen again.
       t.reset()
       t.write(data)
       setLost(undefined)
     },
+    size({ cols, rows, row }) {
+      t.write(`\x1b[${row}d`, () => t.resize(cols, rows))
+    },
     data(data, written) {
       t.write(data, written)
     },
     exit() {
-      // The Board says it ended; the stop bar comes from there.
+      // The Board says it ended; the stop bar comes from there. The host sends no more sizes.
+      if (!hostSizes) return
+      hostSizes = false
+      t.write('', refit)
     },
     gone: () => setLost('gone'),
     unavailable: () => setLost('unavailable'),

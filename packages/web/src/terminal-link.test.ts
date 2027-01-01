@@ -73,6 +73,7 @@ function handlers(): TerminalHandlers & { log: string[]; done: Array<() => void>
     log,
     done,
     replay: (d) => void log.push(`replay:${d}`),
+    size: (s) => void log.push(`size:${s.cols}x${s.rows}`),
     data: (d, written) => {
       log.push(`data:${d}`)
       done.push(written)
@@ -218,6 +219,8 @@ describe('close', () => {
     const t = setup()
     await t.link.open('a', SIZE, handlers())
     t.link.input('a', 'ls\r')
+    t.link.resize('a', 90, 25)
+    // The view may ask again when its box moves: a size it has asked for goes out once.
     t.link.resize('a', 90, 25)
     t.link.input('zzz', 'x')
     expect(t.ports[0]!.sent.slice(2)).toEqual([
