@@ -61,11 +61,13 @@ A task's run keeps its first name (`ref`) for good: its ID, name, link, and Auto
 - No other run has the name, or had it. A reused name makes a new run.
 - The first agent that names it is of a session of the task, in the same job. Nothing but that task was named in the job before.
 - No branch of the task has a PR, also not a closed one. GitHub must have said so after the work moved, and the app goes by the answers that the Board read with its PRs (`answeredAt`), never by a newer one.
-- No engineer of the task was at work when the other branch began, also not one that began in the same moment.
+- No other engineer of the session was at work when the other branch began, also not one that began in the same moment. A record must say so: its hand-back, or a line that it runs no more, from before that moment (`overAt`). Silence proves nothing, however long it is, because a command can take long and a computer can sleep.
 - The PR on the new branch isn't older than the job.
 - A name that isn't `task-…` or `fix-…` needs one thing more: a task review in that session that names the branch and links the PR on it. Without that, the run stays one row, and doesn't know the PR.
 
 **While the app can't tell**, the branch waits. Its agents show in the first run, and there is no second row. After 10 minutes with no answer, it is a run of its own (`MOVE_WAIT_MS`). When the app made no Board for 2 minutes, such as while the computer slept, the 10 minutes begin anew. So does a restart. GitHub is asked again before they end.
+
+**An engineer that was stopped or crashed** writes no end. When its session said before the new branch began that no agent is left, or a Resume came between, the new branch is attached. Else nobody knows, and the new branch gets its own row after the 10 minutes.
 
 **The run's PR** is the one on the branch where the work is now. When GitHub says that this branch has none, it is an open or merged one on an earlier branch. The newest agent that names a branch of the run says where the work is, so it can go back to the first name.
 

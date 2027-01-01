@@ -49,7 +49,7 @@ export type RunWork = {
    * The branches with no run yet that the work of a run moved to, the first one first. `answeredAt`: when gh last said
    * which PR a branch has. `runs`: as for `own`.
    */
-  moved(repo: BoardRepo, runs: readonly OwnedRun[], now: number, answeredAt: (branch: string) => number | undefined): MovedBranch[]
+  moved(repo: BoardRepo, runs: readonly OwnedRun[], answeredAt: (branch: string) => number | undefined): MovedBranch[]
   /** The repo, whose runs are named (`refs`, `saved`), without each PR that merged before the run with its name began. */
   withoutOldPrs(repo: BoardRepo): BoardRepo
 }

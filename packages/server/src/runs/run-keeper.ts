@@ -285,8 +285,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
 
   /** The saved runs of the repo. */
   const runsIn = (repo: { path: string; caseless?: boolean }, runs: readonly StoredRun[]) => apart(runs.filter((r) => isIn(repo, r)))
-  const movedIn = (repo: BoardRepo, runs: readonly StoredRun[], now: number, answeredAt?: AnsweredAt): MovedBranch[] =>
-    work.moved(repo, runs.map(toOwned), now, (branch) => answeredAt?.(repo.path, branch))
+  const movedIn = (repo: BoardRepo, runs: readonly StoredRun[], answeredAt?: AnsweredAt): MovedBranch[] =>
+    work.moved(repo, runs.map(toOwned), (branch) => answeredAt?.(repo.path, branch))
   /** The found runs that no live run has, and that can't be the moved work of one. */
   const loose = (found: readonly FoundRun[], runs: readonly StoredRun[], moved: readonly MovedBranch[]) =>
     found.map((f) => f.ref).filter((ref) => !liveWith(runs, ref) && !moved.some((m) => m.branch === ref))
@@ -381,7 +381,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
     /** Attaches each branch that the work of a run moved to, one at a time: each one can say more about the next. */
     const attach = () => {
       for (;;) {
-        const moved = movedIn(repo, saved, now, o.answeredAt)
+        const moved = movedIn(repo, saved, o.answeredAt)
         const next = moved.find((m) => m.isSure)
         if (!next) {
           waiting = moved.filter((m) => {
@@ -587,7 +587,7 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   function fill(board: BoardRepo, runs: readonly StoredRun[], hidden: ReadonlySet<string>, now: number, isSettled: boolean, answeredAt?: AnsweredAt): void {
     const repo = asNow(board)
     const mine = runsIn(board, runs)
-    const moved = movedIn(repo, mine, now, answeredAt)
+    const moved = movedIn(repo, mine, answeredAt)
     const more = deps.writable ? [] : loose(foundIn(repo, mine, now, isSettled), mine, moved)
     const heads = headsOf(mine, moved)
     const { refs, saved, agents, prs, model, hosted } = boardOf(repo, mine, more)
@@ -639,11 +639,11 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
             if (!isSettled) return undefined
             const mine = runsIn(board, runs)
             const repo = asNow(board)
-            return unique([...mine.filter(isLive).flatMap((r) => r.ref ?? []), ...loose(foundIn(repo, mine, now, true), mine, movedIn(repo, mine, now))])
+            return unique([...mine.filter(isLive).flatMap((r) => r.ref ?? []), ...loose(foundIn(repo, mine, now, true), mine, movedIn(repo, mine))])
           },
           headsOf(board) {
             const mine = runsIn(board, runs)
-            return headsOf(mine, movedIn(asNow(board), mine, now))
+            return headsOf(mine, movedIn(asNow(board), mine))
           },
         }
       }),

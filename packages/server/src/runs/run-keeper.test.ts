@@ -567,15 +567,22 @@ describe('the agents of a run are those that its sessions started', () => {
       await board(shown, reader.keeper)
       expect([shown.refs, shown.heads]).toEqual([[A], [B]])
       await reader.keeper.close()
-      // The engineer of the first branch wrote nothing since, and can still be at work.
+      // The engineer of the first branch wrote nothing since, and no end either: it can still be at work, however long ago
+      // that is. That it runs no more says nothing of then, unless it was so before the other branch began.
       answeredAt = NOW
       const quiet = r()
-      quiet.agents[0] = { ...quiet.agents[0]!, ended: false, work: 'on' }
-      expect(await read(quiet)).toEqual([[A, []]])
+      const after = (over: Partial<AgentRun>) => {
+        const x = r()
+        x.agents[0] = { ...x.agents[0]!, ended: false, ...over }
+        return x
+      }
+      for (const over of [{}, { work: 'on' }, { work: 'over' }, { work: 'over', overAt: 21 }] as const) expect(await read(after(over)), JSON.stringify(over)).toEqual([[A, []]])
+      quiet.agents[0] = { ...quiet.agents[0]!, ended: false }
       // Nor when it started in the same moment.
       quiet.agents[0] = { ...quiet.agents[0]!, startedAt: 20, lastAt: 20 }
       expect(await read(quiet)).toEqual([[A, []]])
-      expect(await read(r())).toEqual([[A, [B]]])
+      // It was stopped before, as a list of the session or a Resume says.
+      expect(await read(after({ work: 'over', overAt: 19 }))).toEqual([[A, [B]]])
 
       // The computer slept in the wait: gh wasn't asked meanwhile, so the wait begins anew, and its late answer still counts.
       answeredAt = undefined
@@ -592,6 +599,17 @@ describe('the agents of a run are those that its sessions started', () => {
       const began = NOW + 2 * MOVE_WAIT_MS
       for (let t = 0; t < MOVE_WAIT_MS; t += 30_000) expect(await read(noGh(), began + t)).not.toContainEqual(['task-q', []])
       expect(await read(noGh(), began + MOVE_WAIT_MS)).toEqual(expect.arrayContaining([['task-p', []], ['task-q', []]]))
+
+      // The same for an engineer with no end, also after a sleep, whether gh answers before the first Board or after it.
+      const long = () => {
+        const x = silent(5, 'task-s', 'task-t')
+        for (const a of x.agents.slice(-2)) Object.assign(a, { ended: false })
+        return x
+      }
+      const slept = NOW + 10 * MOVE_WAIT_MS
+      answeredAt = slept
+      for (let t = 0; t < MOVE_WAIT_MS; t += 30_000) expect(await read(long(), slept + t)).toContainEqual(['task-s', []])
+      expect(await read(long(), slept + MOVE_WAIT_MS)).toEqual(expect.arrayContaining([['task-s', []], ['task-t', []]]))
     })
 
     test("a name that isn't pod's counts only when a review of the task links the PR on it", async () => {

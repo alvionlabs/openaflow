@@ -55,6 +55,8 @@ export type AgentRun = {
    * running, however long it is quiet. `over`: it runs no more. Missing: only its own writes say how it stands.
    */
   work?: 'on' | 'over'
+  /** Only with `over`, when it is known: it ran no more at this time, and maybe not for a while before. */
+  overAt?: number
   /** Set only on an agent resumed after a hand-back (SendMessage): when its last turn's prompt came. A time only. */
   resumedAt?: number
   /**

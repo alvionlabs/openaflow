@@ -272,22 +272,32 @@ export function ownAgents(board: BoardRepo, runs: readonly OwnedRun[]): BoardRep
 /** The work of the run `id` moved to `branch`. `isSure: false`: it may have, and a later Board tells. */
 export type MovedBranch = { id: string; branch: string; isSure: boolean }
 
-/** It works now, and nothing it wrote is from after `at`, so it can still turn out that it worked then. */
-function mayWorkAt(a: AgentRun, at: number, now: number): boolean {
-  const turn = a.turns?.at(-1) ?? { startedAt: startOf(a), lastAt: a.lastAt ?? at }
-  return turn.startedAt <= at && turn.lastAt <= at && agentState(a, now) === 'running'
+/**
+ * A record says that the agent was not in a turn at `at`: it began later, or it ended by then. Silence proves nothing: an agent
+ * can wait for a long command, and a computer can sleep. Nor does an end that is recorded only after `at`.
+ */
+function wasIdleAt(a: AgentRun, at: number): boolean {
+  const turns = a.turns ?? [{ startedAt: startOf(a), lastAt: a.lastAt ?? at }]
+  const i = turns.findLastIndex((t) => t.startedAt <= at)
+  const turn = turns[i]
+  if (!turn) return true
+  if (turn.lastAt > at) return false
+  if (i < turns.length - 1) return 'endedAt' in turn && turn.endedAt !== undefined && turn.endedAt <= at
+  return a.ended || (a.work === 'over' && a.overAt !== undefined && a.overAt <= at)
 }
 
 /**
  * The branches that no saved run has, and that the work of a live task moved to, by the rule of `movedFrom`, the first one
- * first. A run keeps a branch for good, so in doubt a branch isn't in here, and then it is a run of its own:
+ * first. A run keeps a branch for good, so it is sure only by what is recorded, never by silence or by the time that passed. In
+ * doubt it waits, or isn't in here, and then it is a run of its own:
  * - the first agent that names the branch is of a session of the task, and nothing but this task was named in that job;
+ * - a record says that no other engineer of the session was at work when that agent started (`wasIdleAt`);
  * - gh said, after that agent started, that no branch of the task has a PR (`answeredAt`);
  * - no PR on the branch is from before the job;
  * - a name that isn't pod's for a task also needs a review of the task that links the PR on the branch: a name alone can be a
  *   wrong reading of the dispatch, or a branch of somebody else.
  */
-export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], now: number, answeredAt: (branch: string) => number | undefined): MovedBranch[] {
+export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], answeredAt: (branch: string) => number | undefined): MovedBranch[] {
   const markers = new Set(runs.filter((r) => r.endedAt === undefined && r.ref !== undefined && oneOffKind(r.ref) !== undefined).flatMap((r) => r.sessions))
   const atHand = new Set((board.hosted ?? []).filter((s) => markers.has(s.marker)).flatMap((s) => s.sessions))
   if (atHand.size === 0) return []
@@ -322,7 +332,7 @@ export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], now: 
       if (from !== undefined && from < place.jobs[job]!.at) return 'own'
       if (!isOneOff && pr && reviewOf(branch, known)!.pr !== pr.number) return 'own'
       const isKnown = answeredAt(branch) !== undefined && (isOneOff || pr !== undefined) && namesOf(run).every((name) => (answeredAt(name) ?? Number.NEGATIVE_INFINITY) >= at)
-      const isBuilding = place.agents.some((x) => x !== a && isType(x, 'engineer') && x.branch !== branch && mayWorkAt(x, at, now))
+      const isBuilding = place.agents.some((x) => x !== a && isType(x, 'engineer') && x.branch !== branch && !wasIdleAt(x, at))
       return isKnown && !isBuilding && !open.get(place)?.has(job) ? 'moved' : 'unsure'
     })()
     if (run && verdict !== 'own') moved.push({ id: run.id, branch, isSure: verdict === 'moved' })

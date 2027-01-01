@@ -36,7 +36,7 @@ import type { GhReader } from '../github/gh.ts'
 import { ignoresCase as probeIgnoresCase, normalizeRepoPath, repoIds, sameRepoPath } from '../repos/repo-paths.ts'
 import { createBranchReader } from '../repos/local-branches.ts'
 import { readRepoFiles } from '../repos/repo-files.ts'
-import { agentWork, type HookState } from '../sessions/hook-state.ts'
+import { agentOverAt, agentWork, type HookState } from '../sessions/hook-state.ts'
 import { hostedSession, resumeFacts, resumeOf, type HookReader, type SessionGap, type StoredSession } from '../sessions/session-store.ts'
 import type { SessionLabel } from '../sessions/terminal-channel.ts'
 import { loadRepos } from '../repos/repos-config.ts'
@@ -189,14 +189,19 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
         if (a.ended || a.session === '') return a
         const holders = hosted.filter((h) => h.sessions.includes(a.session))
         const isGone = (h: HostedSession) => (a.lastAt ?? 0) < h.startedAt || ((h.state === 'ended' || h.state === 'stopped') && (h.endedAt === undefined || (a.lastAt ?? 0) <= h.endedAt))
-        if (holders.length > 0 && holders.every(isGone)) return { ...a, work: 'over' as const }
+        // The program that ran it closed, or a newer one has the session.
+        const goneAt = (h: HostedSession) => ((a.lastAt ?? 0) < h.startedAt ? h.startedAt : h.endedAt)
+        const over = (times: (number | undefined)[]) => ({ ...a, work: 'over' as const, ...(times.every((t) => t !== undefined) ? { overAt: Math.max(...times) } : {}) })
+        if (holders.length > 0 && holders.every(isGone)) return over(holders.map(goneAt))
         const found: AgentRun['work'][] = []
+        const times = holders.filter((h) => isGone(h) || h.state !== 'live').map((h) => (isGone(h) ? goneAt(h) : undefined))
         for (const h of holders.filter((h) => !isGone(h) && h.state === 'live')) {
           const hook = await linesOf(h.marker)
           found.push(hook && agentWork(hook, a))
+          times.push(hook && agentOverAt(hook, a))
         }
         const work = found.find((w) => w === 'on') ?? found.find((w) => w !== undefined)
-        return work === undefined ? a : { ...a, work }
+        return work === undefined ? a : work === 'over' ? over(times) : { ...a, work }
       }),
     )
   }

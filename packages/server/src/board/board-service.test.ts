@@ -522,14 +522,22 @@ describe('board service', () => {
     const record: StoredSession = { marker: M1, repoPath: repo, sessionId: '22222222-2222-4222-8222-222222222222', skill: 'plain', startedAt: 1, state: 'live' }
     const work = async (over: Partial<StoredSession> = {}) => {
       const board = await createBoardService({ ...deps(), hosted: { list: () => [{ ...record, ...over }], hooks: createHookReader(hooks) } }).build()
+      expect(board.repos[0]!.agents.every((a) => a.work === 'over' || a.overAt === undefined)).toBe(true)
+      overAt = board.repos[0]!.agents[0]!.overAt
       return board.repos[0]!.agents.map((a) => [a.id, a.work])
     }
+    /** Since when `a1` is known to run no more. */
+    let overAt: number | undefined
     expect(await work()).toEqual([['a1', 'over'], ['a2', 'on'], ['a3', undefined]])
+    expect(overAt).toBe(wrote + 5000)
     // Its session closed, or a newer program has it: the program that ran the agent is gone. One that wrote since runs elsewhere.
     const all = (w: string | undefined) => ['a1', 'a2', 'a3'].map((id) => [id, w])
     expect(await work({ state: 'stopped', stopReason: 'app closed' })).toEqual(all('over'))
+    expect(overAt).toBeUndefined()
     expect(await work({ state: 'ended', endedAt: wrote + 1 })).toEqual(all('over'))
+    expect(overAt).toBe(wrote + 1)
     expect(await work({ startedAt: wrote + 60_000 })).toEqual(all('over'))
+    expect(overAt).toBe(wrote + 60_000)
     expect(await work({ state: 'ended', endedAt: wrote - 60_000 })).toEqual(all(undefined))
   })
 

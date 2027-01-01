@@ -416,6 +416,13 @@ function readAgents(lines: readonly Line[]): AgentLines | undefined {
 /** An agent's last write can land this long after the line that says that it is over. */
 const LAST_WRITE_MS = 2_000
 
+/** The newest line that says that the agent is over. */
+const lineOf = (agents: AgentLines, { id, session }: Pick<AgentRun, 'id' | 'session'>) => Math.max(agents.over[id] ?? Number.NEGATIVE_INFINITY, agents.noneAt[session] ?? Number.NEGATIVE_INFINITY)
+
+/** When the line came that says `over` of the agent (`agentWork`). */
+export const agentOverAt = (hook: Pick<HookState, 'agents'>, a: Pick<AgentRun, 'id' | 'session' | 'lastAt'>): number | undefined =>
+  hook.agents && agentWork(hook, a) === 'over' ? lineOf(hook.agents, a) : undefined
+
 /**
  * What the lines say of an agent that wrote no end. A stopped one never does: Claude Code writes no `SubagentStop` for it, and
  * its transcript ends in the middle. `on`: the newest list names it. `over`: it is known to run no more, and it wrote nothing
@@ -425,7 +432,7 @@ export function agentWork(hook: Pick<HookState, 'agents'>, { id, session, lastAt
   const { agents } = hook
   if (!agents) return undefined
   if (agents.listed.includes(id)) return 'on'
-  const at = Math.max(agents.over[id] ?? Number.NEGATIVE_INFINITY, agents.noneAt[session] ?? Number.NEGATIVE_INFINITY)
+  const at = lineOf(agents, { id, session })
   if (at === Number.NEGATIVE_INFINITY || (agents.seenAt[id] ?? at) > at) return undefined
   return (lastAt ?? at) <= at + LAST_WRITE_MS ? 'over' : undefined
 }
