@@ -43,9 +43,8 @@ export type AgentRun = {
   active?: [number, number][]
   tokens: number
   /**
-   * The ids of the saved runs that it belongs to, by the session that started it (`ownAgents`). The first is the one that its
-   * session worked on. A second one is the task whose work moved to another branch. Empty: no run has it, and its names don't
-   * count. Missing: its names in the dispatch say whose it is. An id can be of an archived run, which isn't on the Board.
+   * The ids of the saved runs that it belongs to, by the session that started it (`ownAgents`). Empty: no run has it, and its
+   * names don't count. Missing: its names in the dispatch say whose it is. An id can be of an archived run, which isn't on the Board.
    */
   runs?: string[]
   /** Its last turn handed back (or ended its turn) after its last prompt. */
@@ -203,18 +202,24 @@ export type SavedRun = {
   /** Who gave the name: the first line of the user's text, Claude's title, or the user's rename. */
   nameFrom?: 'text' | 'claude' | 'user'
   startedAt: number
-  /** The plan slug, or the one-off run's `task-<slug>` or `fix-<slug>`. */
+  /** The plan or branch that the run goes by: a plan slug, or the branch of a one-off run. */
   ref?: string
+  /** The other plans and branches of the run, in the order they came. Never empty. */
+  others?: string[]
+  /** `ref` is a branch, and its name doesn't say so. */
+  isBranch?: true
   /** The markers of its sessions, in the order they joined the run. */
   sessions: string[]
   /** The ids of the runs that were folded into this one. */
   was?: string[]
-  /** When the run finished (`RunWork.isFinished`). It is never taken back. Missing: it didn't. */
+  /** When the run finished (`RunWork.isFinished`). Missing: it didn't, or the user went on in its session. */
   finishedAt?: number
   /** Only on a finished run: what was left behind, in plain words. */
   left?: string[]
   /** Only on a finished run: its PR. */
   pr?: RunPr
+  /** Only on a finished run with more than one PR: all of them, a merged one first. */
+  prs?: RunPr[]
 }
 
 export type BoardRepo = {
@@ -228,6 +233,8 @@ export type BoardRepo = {
   model: RepoModel
   agents: AgentRun[]
   prs: PrStatus[]
+  /** The other PRs on those branches: a newer one took their place, or the run's work began after they merged. Only a run's record reads them. */
+  earlierPrs?: PrStatus[]
   claims: Claim[]
   /** The local git branches that have the name of a plan or a one-off run. Missing when the repo's git folder can't be read. */
   branches?: string[]

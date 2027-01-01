@@ -133,6 +133,14 @@ describe('finished', () => {
       }
     }
 
+    // Nor does an agent whose transcript is still empty: it has no time and names nothing.
+    const empty: AgentRun = { id: 'empty', session: 's', type: 'pod:engineer', tokens: 0, ended: false, runs: ['id'] }
+    expect(look(TODAY, [empty], { branches: [] })).toEqual([false, 0])
+
+    // A session of another run named it before the merge: that says nothing of this run.
+    const other = app({ marker: 'm2', sessionId: 's2', liveSession: 's2', sessions: ['s2'], plans: [{ slug: ref, at: merge - DAY }] })
+    expect(look(TODAY, [], { branches: [], hosted: [session(TODAY, NOW - 20 * MIN), other] }, { status: 'active', sprint: 'planned' })).toEqual([false, 0])
+
     // The run was there before the merge, and only its record or its session is newer. In doubt, it finishes.
     expect(look(TODAY, [before])).toEqual([true, 1])
     expect(look(TODAY, [{ ...before, startedAt: undefined, lastAt: undefined }])).toEqual([true, 1])
@@ -185,7 +193,7 @@ describe('found runs', () => {
 
 describe('an old name again', () => {
   const END = NOW - 60 * MIN
-  const ended = (ref: string, n: number): EndedRef => ({ ref, at: END, sessions: ['m'], pr: n })
+  const ended = (ref: string, n: number): EndedRef => ({ ref, at: END, sessions: ['m'], prs: [n] })
   const second = (over: Partial<HostedSession> = {}) => app({ marker: 'm2', sessionId: 's2', liveSession: 's2', sessions: ['s2'], ...over })
   const refs = (r: BoardRepo) => podWork.found(r, NOW).map((f) => f.ref)
 
@@ -257,6 +265,12 @@ describe('the record of a run', () => {
     const clean = { ...r, model: repo({}).model, branches: [], claims: [], saved: [saved({ ref: TASK, name: 'My scroll', nameFrom: 'user' })] }
     expect(recordOf(clean, TASK)).toMatchObject({ name: 'My scroll', left: [] })
     expect(recordOf(repo({ refs: ['alpha'] }), 'alpha')).toMatchObject({ name: 'Alpha', about: 'Plan', left: [] })
+    // A plan that got more sprints after a merge: gh knows the PR of each hand-back by its number alone.
+    const two = [pr(12, 'merged', 'alpha', { branch: undefined }), pr(20, 'merged', 'alpha', { branch: undefined, mergedAt: NOW - MIN })]
+    const handed = { queue: [COMPLETE, COMPLETE.replace('pull/12', 'pull/20')] }
+    const began = (at: number) => repo({ refs: ['alpha'], prs: two, hosted: [app({ plans: [{ slug: 'alpha', at }] })] }, handed)
+    expect(recordOf(began(NOW - DAY), 'alpha').prs?.map((p) => p.number)).toEqual([20, 12])
+    expect(recordOf(began(NOW - 5 * MIN), 'alpha')).not.toHaveProperty('prs')
   })
 
   test('no card of it works, also when the user archives it while Claude does, and JSON keeps it the same', () => {

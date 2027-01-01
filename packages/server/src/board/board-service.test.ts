@@ -600,7 +600,14 @@ describe('board service', () => {
       const hosted = { list: store.list, hooks: createHookReader(join(configDir, 'hooks')) }
       const openKeeper = async () =>
         createRunKeeper({ store: await openRunStore({ configDir, writable: true, log: () => {} }), writable: true, platform, claudeDir, titles: createTitleReader(), work: model.podWork })
-      return { store, hosted, openKeeper, rec, a, configDir }
+      /** Three runs of session 1, as an older version saved them: a session could have several. */
+      const threeRuns = async () => {
+        const old = await openRunStore({ configDir, writable: true, log: () => {} })
+        const run = (ref: string, n: number) => ({ id: `${n}${'2'.repeat(7)}-2222-4222-8222-222222222222`, repoPath: normalizeRepoPath(a, platform), kind: 'work' as const, startedAt: NOW - 5000 + n, ref, sessions: [id(1)] })
+        await old.apply(['sparring-ladder', 'task-quick', 'old-plan'].map((ref, n) => ({ do: 'add', run: run(ref, n) })))
+        await old.close()
+      }
+      return { store, hosted, openKeeper, threeRuns, rec, a, configDir }
     }
     /** The runs of the list in the repo, and the session that the repo's page shows. */
     const shownOn = (r: model.BoardRepo) => ({
@@ -633,9 +640,11 @@ describe('board service', () => {
       const board = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
       // Nothing that showed is gone, also what only a port claim listed. Session 3 and 6 didn't show.
       expect(board.repos.map(({ saved: _, refs: _refs, ...r }) => r)).toEqual(today.repos)
-      expect(board.repos.map(shownOn).map((r) => r.refs)).toEqual([['old-plan', 'sparring-ladder', 'task-quick'], [], []])
+      expect(board.repos.map(shownOn).map((r) => r.refs)).toEqual([['sparring-ladder'], [], []])
+      // One session is one run, so what it worked on is beside the plan that it goes by.
+      expect(board.repos[0]!.saved!.find((r) => r.ref !== undefined)!.others).toEqual(['task-quick', 'old-plan'])
       expect(rowsOf(board)).toEqual([
-        [['talk', [id(2)]], ['sparring-ladder', [id(1)]], ['task-quick', [id(1)]], ['old-plan', [id(1)]]],
+        [['talk', [id(2)]], ['sparring-ladder', [id(1)]]],
         [['work', [id(4)]], ['work', [id(5)]]],
         [['work', [id(7)]]],
       ])
@@ -647,9 +656,14 @@ describe('board service', () => {
       keeper = await openKeeper()
       await store.add(rec(8, a, 'live'))
       for (const port of ['3100', '3200']) await rm(join(portsDir, port))
-      const again = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
+      const gh = fakeGh()
+      const service = createBoardService({ ...deps(gh), hosted, runs: keeper })
+      const again = await service.build()
+      // gh is asked about each branch of the run, so a PR on any of them shows.
+      await service.refreshGh(again)
+      expect(gh.refreshed[0]!.branches).toContain('task-quick')
       expect(again.repos.map((r) => r.saved)).toEqual(board.repos.map((r) => r.saved))
-      expect(shownOn(again.repos[0]!).refs).toEqual(['old-plan', 'sparring-ladder', 'task-quick'])
+      expect(shownOn(again.repos[0]!).refs).toEqual(['sparring-ladder'])
       await keeper.close()
 
       // The file of the version with saved runs: it has two runs that no list showed any more, and no word of an end.
@@ -663,13 +677,13 @@ describe('board service', () => {
       db.close()
       const reader = createRunKeeper({ store: await openRunStore({ configDir, writable: false, log: () => {} }), writable: false, platform, claudeDir, titles: createTitleReader(), work: model.podWork })
       const read = await createBoardService({ ...deps(), hosted, runs: reader }).build()
-      expect([shownOn(read.repos[0]!).refs, read.archive]).toEqual([['old-plan', 'sparring-ladder', 'task-past', 'task-quick'], []])
+      expect([shownOn(read.repos[0]!).refs, read.archive]).toEqual([['sparring-ladder', 'task-past'], []])
       await reader.close()
       for (const start of ['first', 'second']) {
         keeper = await openKeeper()
         const next = await createBoardService({ ...deps(), hosted, runs: keeper }).build()
         expect(rowsOf(next)[0], start).toEqual([['task-past', [id(9)]], ['work', [id(3)]], rowsOf(board)[0]![0], ['work', [id(8)]], ...rowsOf(board)[0]!.slice(1)])
-        expect(shownOn(next.repos[0]!).refs).toEqual(['old-plan', 'sparring-ladder', 'task-past', 'task-quick'])
+        expect(shownOn(next.repos[0]!).refs).toEqual(['sparring-ladder', 'task-past'])
         // What was dismissed is in the Archive, also from a repo that isn't on the Board. Nothing is left to bring back.
         expect(next.archive!.map(({ id: _, ...r }) => r).sort((x, y) => (x.name < y.name ? -1 : 1))).toEqual([
           { repo: 'a', name: 'dismissed', about: 'Session', endedAt: NOW, by: 'user' },
@@ -724,7 +738,8 @@ describe('board service', () => {
     })
 
     test('a run finishes', async () => {
-      const { hosted, openKeeper, a } = await oldFiles()
+      const { hosted, openKeeper, threeRuns, a } = await oldFiles()
+      await threeRuns()
       const branch = join(a, '.git', 'refs', 'heads', 'task-quick')
       await writeFile(branch, `${'a'.repeat(40)}\n`)
       const byBranch: Record<string, PrStatus> = {}
@@ -770,8 +785,74 @@ describe('board service', () => {
       await keeper.close()
     })
 
+    test('a run that goes on after its merge finds the next PR on the same branch, keeps the first ones, and gh is asked no more than that needs', async () => {
+      const { hosted, openKeeper, threeRuns, a } = await oldFiles()
+      await threeRuns()
+      await writeFile(join(a, '.git', 'refs', 'heads', 'task-quick'), `${'a'.repeat(40)}\n`)
+      const sub = join(claudeDir, 'projects', projectDirName(a), conversation(1), 'subagents')
+      await mkdir(sub, { recursive: true })
+      await writeFile(join(sub, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'pod:engineer' }))
+      const row = (type: string, at: number, message: object) => JSON.stringify({ type, timestamp: new Date(at).toISOString(), message }) + '\n'
+      const file = join(sub, 'agent-e1.jsonl')
+      await writeFile(file, row('user', NOW - 9000, { role: 'user', content: '- **branch name:** task-quick' }) + row('assistant', NOW - 8000, { id: 'm1', content: [], stop_reason: 'end_turn' }))
+      // gh itself: two PRs can be on one branch.
+      let clock = NOW
+      let lists = 0
+      const merged = { number: 7, state: 'MERGED', headRefName: 'task-quick', mergedAt: new Date(NOW - 3000).toISOString() }
+      // One that merged before the run began.
+      const past = { ...merged, number: 3, mergedAt: new Date(NOW - 20_000).toISOString() }
+      let prs: object[] = [merged, past]
+      const exec: GhExec = async (args) => {
+        if (args[1] === 'list' && args.includes('task-quick')) lists++
+        return { status: 'ok', stdout: args[1] === 'list' ? JSON.stringify(args.includes('task-quick') ? prs : []) : '{}' }
+      }
+      let keeper = await openKeeper()
+      const open = () => createBoardService({ ...deps(createGhReader({ exec, now: () => clock })), hosted, runs: keeper })
+      let service = open()
+      const step = async () => {
+        await service.refreshGh(await service.build())
+        clock += 60_000
+        return (await service.build()).repos[0]!.prs.find((p) => p.branch === 'task-quick')?.number
+      }
+      // It merged, and nothing goes on there: gh is asked once.
+      for (let i = 0; i < 3; i++) expect(await step()).toBe(7)
+      expect(lists).toBe(1)
+      // The engineer goes on after the merge, and its second PR opens.
+      await appendFile(file, row('user', NOW - 2000, { role: 'user', content: 'one more' }) + row('assistant', NOW - 1000, { id: 'm2', content: [], stop_reason: 'end_turn' }))
+      prs = [{ number: 9, state: 'OPEN', headRefName: 'task-quick' }, merged, past]
+      expect(await step()).toBe(9)
+      // That one merged too, after all of its work.
+      const second = { ...merged, number: 9, mergedAt: new Date(NOW).toISOString() }
+      prs = [second, merged, past]
+      await step()
+      const before = lists
+      for (let i = 0; i < 3; i++) expect(await step()).toBe(9)
+      expect(lists).toBe(before)
+      // Claude itself goes on in the session, with the branch still there: a third PR can come.
+      await appendFile(join(root, 'config', 'hooks', `${id(1)}.jsonl`), `${JSON.stringify({ v: 1, at: NOW + 5000, payload: { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: 'one more' } })}\n`)
+      prs = [{ number: 10, state: 'OPEN', headRefName: 'task-quick' }, second, merged, past]
+      expect(await step()).toBe(10)
+      // The app starts again before the run finished once.
+      await keeper.close()
+      keeper = await openKeeper()
+      service = open()
+      // Once the run finished, gh is asked no more, and the run has each of its PRs.
+      prs = [{ ...merged, number: 10, mergedAt: new Date(NOW - 1500).toISOString() }, second, merged, past]
+      await step()
+      await rm(join(a, '.git', 'refs', 'heads', 'task-quick'))
+      await appendFile(join(root, 'config', 'hooks', `${id(1)}.jsonl`), `${JSON.stringify({ v: 1, at: NOW + 6000, payload: { hook_event_name: 'Stop', session_id: conversation(1), background_tasks: [], session_crons: [] } })}\n`)
+      await step()
+      const end = lists
+      for (let i = 0; i < 3; i++) await step()
+      expect(lists).toBe(end)
+      const run = (await service.build()).repos[0]!.saved!.find((r) => r.ref === 'task-quick')!
+      expect([run.finishedAt, run.prs?.map((p) => p.number)]).toEqual([NOW, [7, 9, 10]])
+      await keeper.close()
+    })
+
     test('an archived run leaves the Board with its closed session, whose hook file is not read', async () => {
-      const { hosted, openKeeper } = await oldFiles()
+      const { hosted, openKeeper, threeRuns } = await oldFiles()
+      await threeRuns()
       const keeper = await openKeeper()
       const read = vi.fn(hosted.hooks.read)
       const byBranch: Record<string, PrStatus> = { 'task-quick': { number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'task-quick', mergedAt: NOW - 1000 } }
@@ -809,7 +890,8 @@ describe('board service', () => {
     })
 
     test('a broken run store hides nothing', async () => {
-      const { hosted, openKeeper, a } = await oldFiles()
+      const { hosted, openKeeper, threeRuns, a } = await oldFiles()
+      await threeRuns()
       // The task merged 8 days ago, and its branch is still there. The old plan was cleaned up.
       await writeFile(join(a, '.git', 'refs', 'heads', 'task-quick'), `${'a'.repeat(40)}\n`)
       const gh = () => fakeGh({}, 'ok', { 'task-quick': { number: 7, state: 'merged', checks: 'pass', checkedAt: NOW, branch: 'task-quick', mergedAt: NOW - 8 * 24 * 60 * 60_000 } })
@@ -1181,6 +1263,7 @@ describe('board service', () => {
     git('commit', '-q', '--allow-empty', '-m', 'x')
     for (const branch of ['ui-polish', 'task-clock', 'task-packed', 'mine']) git('branch', branch)
     git('pack-refs', '--all')
+    git('branch', 'feature/deep')
     const dispatch = (branch: string) => `Standalone /pod:task dispatch.\n\n- **task:** x.\n- **branch name:** ${branch}\n- **merge-target branch:** main`
     for (const name of ['clock', 'old']) await transcript(repo, name, 'pod:engineer', dispatch(`task-${name}`))
     // A dispatch with no branch field.
@@ -1211,7 +1294,7 @@ describe('board service', () => {
     // The same repo from one of its worktrees, where `.git` is a file.
     const worktree = join(root, 'repos', 'wt')
     git('worktree', 'add', '-q', worktree, 'mine')
-    expect(await createBranchReader()(worktree, ['task-clock', 'task-packed', 'mine'])).toEqual(['task-clock', 'mine'])
+    expect(await createBranchReader()(worktree, ['task-clock', 'task-packed', 'mine', 'feature/deep', 'mine/deep'])).toEqual(['task-clock', 'mine', 'feature/deep'])
     expect(await createBranchReader()(join(root, 'repos'), ['mine'])).toBeUndefined()
   })
 

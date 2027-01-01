@@ -5,7 +5,7 @@
 // Rule: a card is `done` only on data that proves it. Pure. The design is `Agent cards` in the plan real-runs.
 
 import type { AgentRun, AgentState, BoardRepo } from './board.ts'
-import { agentStep, buildFixPipeline, fixAgents, fixPr, fixTurns, isOneOffReviewer, type FixAgent } from './fix-runs.ts'
+import { agentStep, fixPartsOf, fixTurns, isOneOffReviewer, partStages, type FixAgent, type FixPart } from './fix-runs.ts'
 import { fromPipeline, isStepsState, planlessStart, readResearch, readStaging, researchersOf, waitingSession, type FlowCtx, type StartReading } from './flow-steps.ts'
 import { runSessions, savedRun, shownSession, stillRunning } from './hosted.ts'
 import {
@@ -40,11 +40,13 @@ import {
   type Step,
 } from './pipeline.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf } from './review-rounds.ts'
-import { ELSEWHERE, planAgents, runAgents } from './run-agents.ts'
+import { ELSEWHERE, planAgents } from './run-agents.ts'
 import type { SliceModel, SprintModel } from './run-model.ts'
+import { namesOf } from './run-parts.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
-import { sentBack, settleCards, withStill, type CardFlow, type CardLog, type CardState, type FlowBack, type FlowCard, type FlowSlot, type SentBack, type Who } from './steps.ts'
+import { sentBack, settleCards, withStill, type CardFlow, type CardLog, type CardState, type FlowBack, type FlowCard, type FlowSlot, type SentBack, type StepsState, type WaitingSession, type Who } from './steps.ts'
+import { planWaitingPrs } from './waiting-prs.ts'
 
 const CLAUDE: Who = { icon: 'claude', name: 'Claude' }
 const WITH_YOU: Who = { icon: 'claude', name: 'Claude, with you' }
@@ -260,7 +262,7 @@ function engineerCards(ctx: PlanCtx, firstReview: Work | undefined): { engineers
   const { repo, plan, now, stopped, roles } = ctx
   const continued: Work[] = []
   const worksIn = (isOne: (role: AgentRole) => boolean) =>
-    worksOf(runAgents(repo, plan.slug).filter((a) => isType(a, 'engineer') && isOne(roles.get(a.id)!)), now, (a) => !stopped && isAtWork(a, now))
+    worksOf(planAgents(repo, plan).flatMap(({ a }) => (isType(a, 'engineer') && isOne(roles.get(a.id)!) ? [a] : [])), now, (a) => !stopped && isAtWork(a, now))
   const engineers = plan.sprints.flatMap((s): FlowCard[] => {
     const cards = s.waves.flatMap((w) => {
       const slices = w.slices.flatMap((x) => {
@@ -348,24 +350,21 @@ function finalMerge(ctx: PlanCtx, isChecking: boolean): FlowCard {
 
 // ---- A one-off run ----
 
-function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState): CardFlow | undefined {
-  const pipeline = buildFixPipeline(repo, name, now, state)
-  if (!pipeline) return undefined
-  const agents = fixAgents(repo, name, now)
-  const pr = fixPr(repo, name)
-  if (agents.length === 0 && !pr) return { slots: [startSlot(state === 'idle' ? { state: 'unknown', detail: 'not recorded' } : { state: 'wait', detail: '' })] }
-
+/** The path of one part of the run `ref`: a branch, with its agents and its PR. */
+function partFlow(repo: BoardRepo, ref: string, part: FixPart, now: number, state: PlanState): CardFlow {
+  const { agents, pr, name } = part
   const ctx: Ctx = { repo, now, state, all: agents }
-  const read = (key: string) => pipeline.stages.flatMap((s) => s.steps).find((s) => s.key === key)!
+  const stages = partStages(repo, ref, part, now, state)
+  const read = (key: string) => stages.flatMap((s) => s.steps).find((s) => s.key === key)!
   const builds = agents.filter((x) => x.role === 'engineer')
   const reviews = agents.filter((x) => x.role === 'reviewer')
   const newest = builds.at(-1)
   // Before the engineer handed back, there is no PR to know of.
   const known = mergeCard(read('pr'), pr?.number)
-  const merge = !pr && newest?.state === 'ended' && isUnknownPr(repo, name) ? notChecked(known) : known
+  const merge = !pr && newest?.state === 'ended' && name !== undefined && isUnknownPr(repo, name) ? notChecked(known) : known
   const reading = read(`round-${Math.min(reviews.at(-1)?.round ?? 1, MAX_ROUNDS)}`)
   const isMerged = pr?.state === 'merged'
-  const turn = runTurn(repo, name, now)?.state
+  const turn = runTurn(repo, ref, now)?.state
   const newestReview = reviews.at(-1)
   // A session that is still at work can send the PR back.
   const isHandedOver = isMerged || (merge.state === 'you' && turn !== 'working' && turn !== 'asks')
@@ -393,6 +392,57 @@ function taskFlow(repo: BoardRepo, name: string, now: number, state: PlanState):
     ],
     ...(back ? { back } : {}),
   }
+}
+
+/** A flow of the run with its agents, for one of its plans or branches. */
+type Piece = { flow: CardFlow; agents: readonly AgentRun[] }
+
+/** The cards of another part of the run, each with a key of its own. */
+const named = (flow: CardFlow, name: string): CardFlow => ({ ...flow, slots: flow.slots.map((s) => ({ ...s, cards: s.cards.map((c) => ({ ...c, key: `${c.key}:${name}` })) })) })
+
+/** The PR of a plan that the row doesn't go by: it waits on the user, it merged, or it isn't ready. */
+function otherPlanMerges(repo: BoardRepo, ref: string, now: number): FlowCard[] {
+  return repo.model.plans.filter((p) => p.slug !== ref && namesOf(repo, ref).includes(p.slug)).flatMap((plan) => {
+    const waiting = planWaitingPrs(repo, plan, now)
+    const final = finalPr(repo, plan)
+    const card = (n: number, rest: Pick<FlowCard, 'state' | 'detail' | 'waitsOnPr'>): FlowCard => ({ key: `merge:${plan.slug}/${n}`, label: 'Merge', who: YOU, ...rest })
+    const ready = waiting.map((pr) => card(pr.number, { state: 'you', detail: `PR #${pr.number} is ready`, waitsOnPr: true }))
+    if (!final || waiting.some((pr) => pr.number === final.number)) return ready
+    return [card(final.number, final.state === 'merged' ? { state: 'done', detail: `merged PR #${final.number}` } : { state: 'wait', detail: `PR #${final.number} · ${final.state === 'open' ? 'after review' : 'closed'}` }), ...ready]
+  })
+}
+
+/**
+ * All cards of a run: those of the plan or branch that it goes by, and beside them those of its other work. The state of the
+ * run settles only the work that began last, or the one whose agent asks: the rest stands as its own data says. No `state`:
+ * nothing is settled.
+ */
+function together(repo: BoardRepo, ref: string, pieces: readonly Piece[], now: number, state: StepsState | undefined, session: WaitingSession | undefined): CardFlow {
+  const beganAt = ({ agents }: Piece) => Math.max(...agents.map((a) => a.startedAt ?? 0))
+  const asks = pieces.find((p) => p.agents.some((a) => session?.agents?.includes(a.id)))
+  const active = asks ?? pieces.reduce((x, y) => (beganAt(y) > beganAt(x) ? y : x))
+  const stops = ({ flow }: Piece) => flow.slots.some((s) => s.cards.some((c) => c.state === 'you' || c.state === 'blocked'))
+  // Another card says what the run needs, so this one doesn't say it too.
+  const isSaid = (state === 'needs-you' || state === 'blocked') && session?.is !== 'asking' && !stops(active) && pieces.some(stops)
+  const settle = (p: Piece) => (state !== undefined && (state === 'idle' || (p === active && !isSaid)) ? settleCards(p.flow, state, session) : p.flow)
+  const flows = pieces.map(settle)
+  const keys = ['start', 'research', 'plan', 'build', 'review', 'merge', 'main']
+  const slots = keys.flatMap((key): FlowSlot[] => {
+    const mine = flows.flatMap((f) => f.slots.filter((s) => s.key === key))
+    const cards = [...mine.flatMap((s) => s.cards), ...(key === 'merge' ? otherPlanMerges(repo, ref, now) : [])]
+    return cards.length > 0 ? [{ ...mine[0], key, cards }] : []
+  })
+  const back = flows[pieces.indexOf(active)]!.back ?? flows[0]!.back
+  return { slots, ...(back ? { back } : {}) }
+}
+
+/** The flow of each branch of the run. The first one of a task has the plain keys. */
+function taskPieces(repo: BoardRepo, ref: string, isTask: boolean, now: number, state: PlanState): Piece[] {
+  const begun = fixPartsOf(repo, ref, now).filter((p) => (p.agents.length > 0 || p.pr) && (isTask || p.name !== ref))
+  return begun.map((part, i): Piece => {
+    const flow = partFlow(repo, ref, part, now, state)
+    return { flow: isTask && i === 0 ? flow : named(flow, part.name ?? 'new'), agents: part.agents.map((x) => x.a) }
+  })
 }
 
 // ---- A run with no plan yet ----
@@ -462,6 +512,13 @@ export function runCards(repo: BoardRepo, run: RunSummary, now: number): CardFlo
   if (!isStepsState(state) || (plan === undefined && run.id === undefined)) return { slots: [] }
   const still = stillRunning(repo, run, now)
   if (plan === undefined) return withStill(planlessFlow(repo, run, now, state), still)
-  const flow = run.fix === undefined ? planFlow(repo, plan, now, state) : taskFlow(repo, plan, now, state)
-  return flow ? withStill(settleCards(flow, state, waitingSession(repo, plan, now)), still) : { slots: [] }
+  const own = run.fix === undefined ? planFlow(repo, plan, now, state) : undefined
+  const ofPlan = repo.model.plans.find((p) => p.slug === plan)
+  const pieces = [...(own && ofPlan ? [{ flow: own, agents: planAgents(repo, ofPlan).map((x) => x.a) }] : []), ...taskPieces(repo, plan, run.fix !== undefined, now, state)]
+  // A plan whose file is gone has no cards of its own, only those of the run's other branches.
+  if (run.fix === undefined && pieces.length === 0) return { slots: [] }
+  if (pieces.length === 0) pieces.push({ flow: { slots: [startSlot(state === 'idle' ? { state: 'unknown', detail: 'not recorded' } : { state: 'wait', detail: '' })] }, agents: [] })
+  // What works can be the plan's, which has no card here: then no card of a branch says that Claude works on it.
+  const isGone = run.fix === undefined && !own
+  return withStill(together(repo, plan, pieces, now, isGone && state === 'running' ? undefined : state, waitingSession(repo, plan, now)), still)
 }

@@ -6,9 +6,10 @@
 // .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
-import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, prByBranch, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
+import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
-import { ELSEWHERE, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
+import { AT_WORK, ELSEWHERE, engineerWorks, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
+import { isLeft, namesOf, runParts, runWith, type RunPart } from './run-parts.ts'
 import type { QueueItem } from './run-model.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf, type Turn } from './review-rounds.ts'
 import { isRunStopped, runTurn, type RunTurn } from './run-turn.ts'
@@ -34,9 +35,12 @@ const oneOff = (name: string) => ONE_OFF.find((o) => name.startsWith(o.prefix) &
 /** The kind of a one-off run's claim name (`task-<slug>` or `fix-<slug>`); undefined for any other name. */
 export const oneOffKind = (name: string): OneOffKind | undefined => oneOff(name)?.kind
 
-/** The one-off run a queue entry names (its `plan:`, or a `slice:` with no plan or sprint). */
+/** What a queue entry names: its `plan:`, or a `slice:` with no plan or sprint. */
+export const workOf = (e: Pick<QueueItem, 'plan' | 'sprint' | 'slice'>): string | undefined => e.plan ?? (e.sprint === undefined ? e.slice : undefined)
+
+/** The one-off run a queue entry names. */
 export function oneOffOf(e: Pick<QueueItem, 'plan' | 'sprint' | 'slice'>): string | undefined {
-  const name = e.plan ?? (e.sprint === undefined ? e.slice : undefined)
+  const name = workOf(e)
   return name !== undefined && oneOffKind(name) !== undefined ? name : undefined
 }
 
@@ -55,34 +59,48 @@ const byStart = (x: { a: AgentRun }, y: { a: AgentRun }) => (x.a.startedAt ?? 0)
 
 export const isOneOffReviewer = (a: AgentRun) => isType(a, 'reviewer') && isOneOffReviewKind(a.kind)
 
-/** The branch of a one-off run's own agent. A slice's engineer has none: a sprint's name can start with `task-` too. */
-function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | undefined {
-  if (!isOneOffReviewer(a) && !(isType(a, 'engineer') && a.slice === undefined && !repo.model.plans.some((p) => isPlanAgent(a, p)))) return undefined
-  return a.branch
-}
+/** Branches that work goes into. A PR from one of them is no work of a run. */
+const TARGETS = new Set(['main', 'master', 'trunk', 'develop', 'dev', 'HEAD'])
+/** The branch of a plan's fixes: `<plan>-fix`, and `<sprint>-w<N>-fix`. */
+const PLAN_FIX = /-fix$/
 
 /**
- * Every one-off run of the app's sessions, listed or not, once each: the branches named `task-<slug>` or `fix-<slug>` that an
- * agent of theirs works on, then those that a session named, then those that the server names. One that names a plan is
- * that plan's run.
+ * The branch of a one-off run's own agent. A slice's engineer has none: a sprint's name can start with `task-` too. A name
+ * that isn't pod's counts only when nothing says that it is work of a plan, or a branch that work goes into.
  */
-export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' | 'refs'>): string[] {
+function oneOffBranch(repo: Pick<BoardRepo, 'model'>, a: AgentRun): string | undefined {
+  if (!isOneOffReviewer(a) && !(isType(a, 'engineer') && a.slice === undefined && !repo.model.plans.some((p) => isPlanAgent(a, p)))) return undefined
+  const { branch } = a
+  if (branch === undefined || oneOffKind(branch) !== undefined) return branch
+  const isOfPlan = isType(a, 'engineer') && (a.sprint !== undefined || PLAN_FIX.test(branch))
+  return isOfPlan || TARGETS.has(branch) || branch === repo.model.staging ? undefined : branch
+}
+
+/** A branch of a one-off run that has a name of its own, by the saved runs, or by an agent of the app. */
+export const isOneOffName = (repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' | 'refs' | 'saved'>, name: string): boolean => fixRunNames(repo).includes(name)
+
+/**
+ * Every branch of a one-off run of the app's sessions, listed or not, once each: those that an agent of theirs works on, then
+ * those that a session named, then those that the server names. One that names a plan is that plan's run.
+ */
+export function fixRunNames(repo: Pick<BoardRepo, 'model' | 'agents' | 'hosted' | 'refs' | 'saved'>): string[] {
   const plans = new Set(repo.model.plans.map((p) => p.slug))
   const app = appSessionIds(repo)
   const branches = repo.agents.filter((a) => app.has(a.session)).map((a) => oneOffBranch(repo, a) ?? '')
-  const names = [...branches, ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).map((p) => p.slug), ...(repo.refs ?? [])]
-  return [...new Set(names.filter((n) => oneOffKind(n) !== undefined && !plans.has(n)))]
+  const named = [...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).map((p) => p.slug), ...(repo.refs ?? [])].filter((n) => oneOffKind(n) !== undefined)
+  const saved = (repo.saved ?? []).flatMap((r) => (r.ref !== undefined && r.isBranch ? [r.ref] : []))
+  return [...new Set([...branches, ...named, ...saved].filter((n) => n !== '' && !plans.has(n)))]
 }
 
 /** The one-off run is a run of a session started in OpenAFlow. A finished one too, so its queue entries keep their answer. */
-export const isAppFixRun = (repo: BoardRepo, name: string): boolean => appSessionsOf(repo, name, (a) => namesRun(repo, a, name)).length > 0
+export const isAppFixRun = (repo: BoardRepo, name: string): boolean => runWith(repo, name) !== undefined || appSessionsOf(repo, name, (a) => namesRun(repo, a, name)).length > 0
 
 /** An agent of the run runs, by its transcript alone: the join must never read the run's turn (run-turn.ts). */
 const isFixRunWorking = (repo: BoardRepo, name: string, now: number) => fixRunAgents(repo, name).some((a) => agentState(a, now) === 'running')
 
 /** The runs that the server names and that are no plan and no one-off run of the repo: the plan's file is gone. */
-export const goneRefs = (repo: Pick<BoardRepo, 'refs' | 'model'>): string[] =>
-  (repo.refs ?? []).filter((ref) => oneOffKind(ref) === undefined && !repo.model.plans.some((p) => p.slug === ref))
+export const goneRefs = (repo: Pick<BoardRepo, 'refs' | 'model' | 'agents' | 'hosted' | 'saved'>): string[] =>
+  (repo.refs ?? []).filter((ref) => oneOffKind(ref) === undefined && !repo.model.plans.some((p) => p.slug === ref) && !isOneOffName(repo, ref))
 
 /** The one-off runs that are there: those that pod didn't clean up (`canStay`). */
 export const foundFixRuns = (repo: BoardRepo, now: number): string[] =>
@@ -92,11 +110,40 @@ export const foundFixRuns = (repo: BoardRepo, now: number): string[] =>
 export const listedFixRuns = (repo: BoardRepo, now: number): string[] =>
   repo.refs ? fixRunNames(repo).filter((name) => repo.refs!.includes(name)) : foundFixRuns(repo, now)
 
-/** The PR gh found by the run's head branch. */
-export const fixPr = (repo: Pick<BoardRepo, 'prs'>, name: string): PrStatus | undefined => prByBranch(repo, name)
+export const RANK: Record<PrStatus['state'], number> = { merged: 0, open: 1, closed: 2 }
 
-/** The run's agents (`fixTurns`). Once the run's session stopped (`runTurn`), none is running: one with no end record is stale. */
-export const fixAgents = (repo: BoardRepo, name: string, now: number): FixAgent[] => fixTurns(runAgents(repo, name), now, isRunStopped(repo, name, now))
+/** The PRs on the branches of the run that are no plan: the merged ones first, then the open ones, each in the order of the branches. */
+export const branchPrs = (repo: BoardRepo, ref: string): PrStatus[] => runParts(repo, ref).flatMap((p) => p.pr ?? []).sort((x, y) => RANK[x.state] - RANK[y.state])
+
+/**
+ * The PR of a one-off run that merged, the newest one, once no other branch of the run has work left (`isLeft`). Nothing of
+ * the run is to do then but the cleanup.
+ */
+export function mergedPr(repo: BoardRepo, ref: string): PrStatus | undefined {
+  if (hasBranchesLeft(repo, ref)) return undefined
+  return branchPrs(repo, ref).filter((p) => p.state === 'merged').reduce<PrStatus | undefined>((x, y) => (x && (x.mergedAt ?? 0) >= (y.mergedAt ?? 0) ? x : y), undefined)
+}
+
+/** A branch of the run has work left: a PR that is open, or none yet. */
+export const hasBranchesLeft = (repo: BoardRepo, ref: string): boolean => runParts(repo, ref).some((p) => isLeft(repo, p))
+
+/**
+ * A part of the run with the turns of its agents (`fixTurns`). `all`: also those of the agents that can have worked on it
+ * (`RunPart.unsure`), for what its PR waits on.
+ */
+export type FixPart = Omit<RunPart, 'agents' | 'unsure'> & { agents: FixAgent[]; all: FixAgent[] }
+
+/** Once the run's session stopped (`runTurn`), no agent is running: one with no end record is stale. */
+export function fixPartsOf(repo: BoardRepo, ref: string, now: number): FixPart[] {
+  const isStopped = isRunStopped(repo, ref, now)
+  return runParts(repo, ref).map(({ agents, unsure, ...part }) => {
+    const own = fixTurns(agents, now, isStopped)
+    return { ...part, agents: own, all: unsure.length > 0 ? fixTurns([...agents, ...unsure], now, isStopped) : own }
+  })
+}
+
+/** The agents of the run's branches, oldest first. */
+export const fixAgents = (repo: BoardRepo, ref: string, now: number): FixAgent[] => fixPartsOf(repo, ref, now).flatMap((p) => p.agents).sort(byStart)
 
 /**
  * What the agents of a one-off run do, one entry per turn, oldest first. An engineer turn that started after
@@ -104,7 +151,7 @@ export const fixAgents = (repo: BoardRepo, name: string, now: number): FixAgent[
  * `stopped`: none is running, so one with no end record is stale.
  */
 export function fixTurns(agents: readonly AgentRun[], now: number, stopped: boolean): FixAgent[] {
-  const { engineers: eng, reviewers: rev } = fixParts(agents)
+  const { engineers: eng, reviewers: rev } = rolesOf(agents)
   const turns = (a: AgentRun) => turnsOf(a, now).map((x): Turn => (stopped && x.state === 'running' ? { ...x, state: 'stale' } : x))
   const reviewers = rev.flatMap(turns).sort(byStart)
   const engineers = eng.flatMap(turns)
@@ -117,44 +164,58 @@ export function fixTurns(agents: readonly AgentRun[], now: number, stopped: bool
 
 /** The run's agents, once each, oldest first: the engineers and reviewers its pipeline is built from. */
 export function fixRunAgents(repo: BoardRepo, name: string): AgentRun[] {
-  if (!fixRunNames(repo).includes(name)) return []
-  const { engineers, reviewers } = fixParts(runAgents(repo, name))
+  if (!isOneOffName(repo, name)) return []
+  const { engineers, reviewers } = rolesOf(runAgents(repo, name))
   return [...engineers, ...reviewers].sort((x, y) => (x.startedAt ?? 0) - (y.startedAt ?? 0))
 }
 
 /** The engineers and reviewers. A reviewer of a plan's final PR is none of a one-off run. */
-const fixParts = (agents: readonly AgentRun[]) => ({
+const rolesOf = (agents: readonly AgentRun[]) => ({
   engineers: agents.filter((a) => isType(a, 'engineer')),
   reviewers: agents.filter((a) => isType(a, 'reviewer') && a.kind !== 'plan'),
 })
 
+type Stand = 'yours' | 'busy' | 'elsewhere'
+
 /**
- * The run's PR while it waits on you: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). The
- * Ship step reads `you merge` exactly then.
+ * How the PR of a part stands. `yours`: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). It
+ * would be, or its review passed, but `busy`: an engineer of the run works, on any branch; `elsewhere`: an agent of another run works on its branch.
  */
-export function fixWaitingPr(repo: BoardRepo, name: string, now: number): PrStatus | undefined {
-  const pr = fixPr(repo, name)
-  return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) && !isHeldElsewhere(repo, name, now) ? pr : undefined
+function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): Stand | undefined {
+  const isYours = isWaiting(part, runTurn(repo, ref, now))
+  if (engineerWorks(repo, ref, now)) {
+    const { pr, agents } = part
+    // It passed, whatever the engineer changes now.
+    const last = lastWriter(agents.filter((x) => x.role === 'reviewer'))
+    const isPassed = last?.state === 'ended' && foundBy(last) === 0
+    return pr?.state === 'open' && (isYours || isPassed || (isDone(pr, agents) && !needsFixes(agents))) ? 'busy' : undefined
+  }
+  if (!isYours) return undefined
+  return worksElsewhere(repo, ref, now, (a) => a.branch === part.name || (a.pr !== undefined && a.pr === part.pr?.number)) ? 'elsewhere' : 'yours'
 }
 
-/** An agent of another run works on the branch of the run's PR. */
-const isHeldElsewhere = (repo: BoardRepo, name: string, now: number): boolean => {
-  const number = fixPr(repo, name)?.number
-  return worksElsewhere(repo, name, now, (a) => a.branch === name || (a.pr !== undefined && a.pr === number))
-}
+const prsThatStand = (repo: BoardRepo, ref: string, now: number, stand: Stand) => fixPartsOf(repo, ref, now).filter((p) => standOf(repo, ref, p, now) === stand)
 
-/** The run's PR that would wait on you, but for an agent of another run on its branch. */
-export function fixPrElsewhere(repo: BoardRepo, name: string, now: number): number | undefined {
-  const pr = fixPr(repo, name)
-  return isWaiting(pr, fixAgents(repo, name, now), runTurn(repo, name, now)) && isHeldElsewhere(repo, name, now) ? pr?.number : undefined
-}
+/** The PRs on the run's branches that wait on you. The Ship step of each reads `you merge` exactly then. `isUnreviewed`: no reviewer joined. */
+export const fixWaitingPrs = (repo: BoardRepo, ref: string, now: number): { pr: PrStatus; isUnreviewed: boolean }[] =>
+  prsThatStand(repo, ref, now, 'yours').map((p) => ({ pr: p.pr!, isUnreviewed: !p.all.some((x) => x.role === 'reviewer') }))
 
-/** The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. */
+/** The first PR on the run's branches that would wait on you, but for an agent of another run on its branch. */
+export const fixPrElsewhere = (repo: BoardRepo, ref: string, now: number): number | undefined => prsThatStand(repo, ref, now, 'elsewhere')[0]?.pr?.number
+
+/** The first PR on the run's branches that would wait on you, but for an engineer of the run that works. */
+export const fixPrBusy = (repo: BoardRepo, ref: string, now: number): number | undefined => prsThatStand(repo, ref, now, 'busy')[0]?.pr?.number
+
+/**
+ * The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. One that began
+ * before the review and wrote after it counts too: the review can't have checked all of it.
+ */
 const changesAfterPass = (agents: FixAgent[]): FixAgent[] => {
   const last = agents.findLastIndex((x) => x.role === 'reviewer')
-  return agents[last]?.state === 'ended' && foundBy(agents[last]) === 0 ? agents.slice(last + 1) : []
+  const review = agents[last]
+  if (review?.state !== 'ended' || foundBy(review) !== 0) return []
+  return agents.filter((x, i) => i > last || (x.role !== 'reviewer' && (x.a.lastAt ?? 0) > (review.a.lastAt ?? 0)))
 }
-const isChanged = (agents: FixAgent[]): boolean => changesAfterPass(agents).at(-1)?.state === 'ended'
 
 /**
  * What the last review leaves open on a PR that waits on you. `unchecked`: a change came after the review that passed.
@@ -162,8 +223,8 @@ const isChanged = (agents: FixAgent[]): boolean => changesAfterPass(agents).at(-
  */
 export type ReviewDoubt = { is: 'unchecked' } | { is: 'unread' } | { is: 'failing'; found: number }
 
-export function reviewDoubt(repo: BoardRepo, name: string, now: number): ReviewDoubt | undefined {
-  const agents = fixAgents(repo, name, now)
+export function reviewDoubt(repo: BoardRepo, ref: string, pr: number, now: number): ReviewDoubt | undefined {
+  const agents = fixPartsOf(repo, ref, now).find((p) => p.pr?.number === pr)?.all ?? []
   if (changesAfterPass(agents).length > 0) return { is: 'unchecked' }
   const last = agents.findLast((x) => x.role === 'reviewer')
   if (!last) return undefined
@@ -174,21 +235,27 @@ export function reviewDoubt(repo: BoardRepo, name: string, now: number): ReviewD
 
 /**
  * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,
- * a review that asked for fixes (`needsFixes`) holds it. Once the session stops, asks, or is gone, it is yours again.
- * A change after a review that passed gives it back to you once the session stopped.
+ * a review that asked for fixes (`needsFixes`) holds it, and so does work with no name that no review checked. Once the
+ * session stops, asks, or is gone, it is yours again. A change after a review that passed gives it back to you once the
+ * session stopped. An engineer at work holds it too: `standOf` says so.
  */
-const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[], turn: RunTurn | undefined): boolean =>
-  pr?.state === 'open' && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
+function isWaiting({ pr, agents, all }: FixPart, turn: RunTurn | undefined): boolean {
+  if (pr?.state !== 'open') return false
+  if (turn?.state === 'working') return isDone(pr, all) && !needsFixes(all)
+  return isDone(pr, agents) || (turn?.state === 'stopped' && changesAfterPass(all).length > 0)
+}
 
 /**
  * A `/pod:task --no-review` PR (`reviewSkipped`, from its body) that no reviewer joined, and whose
  * newest engineer turn (by start) ended: pod hands it back with no review. Any reviewer brings back
- * the reviewed rule. An older engineer that died doesn't hold back a newer one that handed back.
+ * the reviewed rule. An older engineer that died doesn't hold back a newer one that handed back, once it reads stale.
  */
 const isNoReviewDone = (pr: PrStatus, agents: FixAgent[]): boolean => {
   if (pr.reviewSkipped !== true || agents.some((x) => x.role === 'reviewer')) return false
   return agents.filter((x) => x.role !== 'reviewer').at(-1)?.state === 'ended'
 }
+
+const isDone = (pr: PrStatus, agents: FixAgent[]): boolean => isReviewed(agents) || isNoReviewDone(pr, agents)
 
 /** Round 1 never ran on purpose: a no-review PR with no reviewer, waiting on you or merged. */
 const isReviewSkipped = (pr: PrStatus | undefined, agents: FixAgent[]): boolean =>
@@ -226,36 +293,40 @@ const needsFixes = (agents: FixAgent[]): boolean => {
  * there is one; else the newest agent's step; else `build` (pod claims the ports before it
  * dispatches the engineer).
  * State, first match: a stop with no answer that names the run (`stopsRun`) → `blocked`, as its card says; the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
- * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it → `idle`; it stopped before the PR merged → `needs-you`; else `idle`.
+ * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it, or an engineer of this one in a normal terminal → `idle`; it stopped before the PR merged → `needs-you`; else `idle`.
  */
-function summary(repo: BoardRepo, name: string, agents: FixAgent[], turn: RunTurn | undefined, now: number): FixRunSummary {
-  const pr = fixPr(repo, name)
+function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
+  const turn = runTurn(repo, name, now)
+  const parts = fixPartsOf(repo, name, now)
+  const agents = parts.flatMap((p) => p.agents).sort(byStart)
   const running = agents.filter((x) => x.state === 'running')
-  const isReady = isWaiting(pr, agents, turn)
-  const waiting = isReady && !isHeldElsewhere(repo, name, now)
+  const stands = parts.map((p) => standOf(repo, name, p, now))
+  const [waiting, isReady] = [stands.includes('yours'), stands.some((s) => s !== undefined)]
+  const isBusy = running.length > 0 || (turn?.state !== 'stopped' && stands.includes('busy'))
   const where =
     running.length > 0
       ? phase(running.at(-1)!)
-      : pr?.state === 'open' && !waiting && agents.length > 0
+      : !waiting && parts.some((p) => p.pr?.state === 'open' && p.agents.length > 0)
         ? 'review'
-        : pr
+        : parts.some((p) => p.pr)
           ? 'PR'
           : agents.length > 0
             ? phase(agents.at(-1)!)
             : 'build'
-  const stopped = turn?.state === 'stopped' && pr?.state !== 'merged'
+  const stopped = turn?.state === 'stopped' && !mergedPr(repo, name)
   const state =
-    turn?.state === 'asks' ? 'needs-you' : running.length > 0 ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
-  const blocked = repo.model.queue.some((e) => oneOffOf(e) === name && stopsRun(e) && !isAnsweredBlocked(e))
+    turn?.state === 'asks' ? 'needs-you' : isBusy ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
+  const names = namesOf(repo, name)
+  const blocked = repo.model.queue.some((e) => names.includes(workOf(e) ?? '') && stopsRun(e) && !isAnsweredBlocked(e))
   const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state: blocked ? 'blocked' : state }
-  const portBase = repo.claims.find((c) => c.plan === name)?.portBase
+  const portBase = repo.claims.find((c) => names.includes(c.plan))?.portBase
   if (portBase !== undefined) run.portBase = portBase
   return run
 }
 
 /** The repo's listed fix runs, in `fixRunNames` order. */
 export function fixRuns(repo: BoardRepo, now: number): FixRunSummary[] {
-  return listedFixRuns(repo, now).map((name) => summary(repo, name, fixAgents(repo, name, now), runTurn(repo, name, now), now))
+  return listedFixRuns(repo, now).map((name) => summary(repo, name, now))
 }
 
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`}`
@@ -287,26 +358,24 @@ const PR_STEP: Record<PrStatus['state'], { state: StepState; text: string }> = {
   closed: { state: 'blocked', text: 'closed' },
 }
 
-/** The fix run's pipeline (Build, Review, Ship) and agent log; undefined when `name` is no fix run of the repo. `state`: the one that the runs list shows, when the caller has it. */
-export function buildFixPipeline(repo: BoardRepo, name: string, now: number, state?: PlanState): FixPipeline | undefined {
-  if (!fixRunNames(repo).includes(name)) return undefined
-  const agents = fixAgents(repo, name, now)
+/** The stages of one part of a run: Build, Review, Ship. `state`: that of the run `ref`. */
+export function partStages(repo: BoardRepo, ref: string, part: FixPart, now: number, state: PlanState): Stage[] {
+  const { agents, pr } = part
   const of = (pred: (x: FixAgent) => boolean) => agents.filter(pred)
-  const pr = fixPr(repo, name)
-  const turn = runTurn(repo, name, now)
-  const isReady = isWaiting(pr, agents, turn)
-  const waiting = isReady && !isHeldElsewhere(repo, name, now)
-  const run = { agents, state: state ?? summary(repo, name, agents, turn, now).state }
+  const turn = runTurn(repo, ref, now)
+  const stand = standOf(repo, ref, part, now)
+  const [isReady, waiting] = [stand !== undefined, stand === 'yours']
+  const run = { agents, state }
   const ship: Step = !pr
     ? { key: 'pr', label: 'PR', state: 'wait', detail: NOT_OPEN }
     : pr.state === 'open' && !waiting
-      ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · ${isReady ? ELSEWHERE : 'after review'}` }
+      ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · ${stand === 'busy' ? AT_WORK : isReady ? ELSEWHERE : 'after review'}` }
       : { key: 'pr', label: 'PR', state: PR_STEP[pr.state].state, detail: `PR #${pr.number} · ${PR_STEP[pr.state].text}` }
   if (waiting && pr) Object.assign(ship, { waitsOnPr: true, merge: { number: pr.number } })
   /** A merged PR was built and reviewed. With no agent at all, its session is past the transcript window, so no figures. */
   const ran = (step: Step): Step => (pr?.state === 'merged' && agents.length === 0 ? { ...step, state: 'done', detail: 'no transcript' } : step)
   /** A no-review PR's Round 1 says why no review ran, also with no transcript left. */
-  const isUnreviewed = isReviewSkipped(pr, agents)
+  const isUnreviewed = isReviewSkipped(pr, part.all)
   const round1: Step = isUnreviewed
     ? { key: 'round-1', label: 'Round 1', state: 'skipped', detail: NO_REVIEW }
     : ran(agentStep('round-1', 'Round 1', of((x) => x.role === 'reviewer' && x.round === 1), 'not started', now, run))
@@ -323,7 +392,7 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
     if (agents.length === 0) return { key, label, state: 'unknown', detail: 'no transcript' }
     return { key, label, state: 'skipped', detail: isPassed ? REVIEW_PASSED : '' }
   }
-  const stages: Stage[] = [
+  return [
     {
       key: 'build',
       caption: 'Build',
@@ -343,7 +412,17 @@ export function buildFixPipeline(repo: BoardRepo, name: string, now: number, sta
     },
     { key: 'ship', caption: 'Ship', steps: [ship] },
   ]
-  const log = agents.map((x): FixLogRow => {
+}
+
+/**
+ * The fix run's pipeline (that of its first branch) and the log of all its agents; undefined when `name` is no fix run of the
+ * repo. `state`: the one that the runs list shows, when the caller has it.
+ */
+export function buildFixPipeline(repo: BoardRepo, name: string, now: number, state?: PlanState): FixPipeline | undefined {
+  if (!isOneOffName(repo, name)) return undefined
+  const [first] = fixPartsOf(repo, name, now)
+  const stages = first ? partStages(repo, name, first, now, state ?? summary(repo, name, now).state) : []
+  const log = fixAgents(repo, name, now).map((x): FixLogRow => {
     const row: FixLogRow = { agentId: x.a.id, role: x.role, state: x.state, engineer: x.role !== 'reviewer' }
     if (x.turn !== undefined) row.turn = x.turn
     if (x.round !== undefined) row.round = x.round
@@ -360,11 +439,12 @@ function isListed(repo: BoardRepo, a: AgentRun): boolean {
     const run = repo.saved?.find((r) => r.id === id)
     // An archived run isn't on the Board. Its cards have what they had.
     if (!run) return isType(a, 'engineer') || isType(a, 'reviewer')
-    if (run.ref === undefined) return isType(a, 'engineer') || isOneOffReviewer(a) || isType(a, 'researcher')
+    // A branch of a plan's run has the cards of a task.
+    if (run.ref === undefined || (run.others && isOneOffReviewer(a))) return isType(a, 'engineer') || isOneOffReviewer(a) || isType(a, 'researcher')
     const plan = repo.model.plans.find((p) => p.slug === run.ref)
     if (plan) return isType(a, 'engineer') || (isType(a, 'reviewer') && !isOneOffReviewer(a)) || isType(a, 'researcher') || (!isType(a, 'scout') && isPlanAgent(a, plan))
     // A plan whose file is gone has no cards.
-    return oneOffKind(run.ref) !== undefined && (isType(a, 'engineer') || (isType(a, 'reviewer') && a.kind !== 'plan'))
+    return isOneOffName(repo, run.ref) && (isType(a, 'engineer') || (isType(a, 'reviewer') && a.kind !== 'plan'))
   })
 }
 
@@ -375,7 +455,8 @@ function isListed(repo: BoardRepo, a: AgentRun): boolean {
  */
 export function otherActivity(repo: BoardRepo, now: number): OtherAgent[] {
   const app = appSessionIds(repo)
-  const names = fixRunNames(repo)
+  // With no word from the saved runs, a branch with a name of its own is a run only in the list.
+  const names = fixRunNames(repo).filter((name) => oneOffKind(name) !== undefined || repo.refs?.includes(name))
   const isOfRun = (a: AgentRun) => (a.runs ? isListed(repo, a) : names.some((n) => namesRun(repo, a, n)) || repo.model.plans.some((p) => isPlanAgent(a, p)))
   return repo.agents
     .filter((a) => a.lastAt !== undefined && now - a.lastAt < OTHER_WINDOW_MS)

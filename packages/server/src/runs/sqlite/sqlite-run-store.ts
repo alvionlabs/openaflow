@@ -7,7 +7,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
 import type { CardFlow, RunRecord } from '@openaflow/model'
 import type { RunChange, RunStore, RunStoreOptions, RunStoreStatus, StoredRecord, StoredRun } from '../run-store.ts'
-import { ENDS, MIGRATIONS } from './sqlite-schema.ts'
+import { ENDS, MIGRATIONS, NAMES } from './sqlite-schema.ts'
 
 const FILE = 'runs.db'
 /** How long a call waits for another server's write. The whole server waits with it. */
@@ -72,6 +72,7 @@ function migrate(db: DatabaseSync): void {
     for (const step of MIGRATIONS.slice(from)) db.exec(step)
     if (from < MIGRATIONS.length) db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`)
     db.exec(ENDS)
+    db.exec(NAMES)
   })
 }
 
@@ -95,7 +96,8 @@ type RunRow = { id: string; repo_path: string; kind: StoredRun['kind']; name: st
 type EndRow = { run_id: string; finished_at: number | null; archived_at: number | null; archived_by: StoredRun['archivedBy'] | null; seen: number; record: string | null }
 
 /** Both tables of `ENDS` are made at once. A file of the version before has none, until a writer opens it. */
-const hasEnds = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_ends'").get() !== undefined
+const hasEnds = (db: DatabaseSync): boolean => hasTable(db, 'run_ends')
+const hasTable = (db: DatabaseSync, name: string): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
 
 /** A saved JSON text. One that can't be read is as if nothing was kept: the run itself is still good. */
 function fromJson<T>(text: string | null | undefined): T | undefined {
@@ -118,6 +120,14 @@ function readEnds(db: DatabaseSync, runs: ReadonlyMap<string, StoredRun>): void 
     if (e.seen === 1) run.seen = true
     const record = fromJson<StoredRecord>(e.record)
     if (record) run.record = record
+  }
+}
+
+function readNames(db: DatabaseSync, runs: ReadonlyMap<string, StoredRun>): void {
+  if (!hasTable(db, 'run_names')) return
+  for (const n of db.prepare('SELECT run_id, name, is_branch FROM run_names ORDER BY position').all() as { run_id: string; name: string; is_branch: number }[]) {
+    const run = runs.get(n.run_id)
+    if (run) (run.names ??= []).push({ name: n.name, ...(n.is_branch === 1 ? { isBranch: true as const } : {}) })
   }
 }
 
@@ -144,6 +154,7 @@ function readRuns(db: DatabaseSync): StoredRun[] {
     if (into) (into.was ??= []).push(r.id)
   }
   readEnds(db, runs)
+  readNames(db, runs)
   for (const s of db.prepare('SELECT run_id, session FROM run_sessions ORDER BY position').all() as { run_id: string; session: string }[]) runs.get(s.run_id)?.sessions.push(s.session)
   return [...runs.values()]
 }
@@ -184,6 +195,9 @@ function applyChange(db: DatabaseSync, c: RunChange): void {
     case 'link':
       mustList(c.id)
       return link(c.id, c.session)
+    case 'attach':
+      mustList(c.id)
+      return sql('INSERT INTO run_names (run_id, name, is_branch) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', c.id, c.name, c.isBranch ? 1 : 0)
     case 'relink':
       if (c.from === c.to) return
       // A run that already has `to` keeps it, and loses `from`.
@@ -216,7 +230,7 @@ function applyChange(db: DatabaseSync, c: RunChange): void {
       return
     case 'restore':
       mustList(c.id)
-      return sql('UPDATE run_ends SET archived_at = NULL, archived_by = NULL, seen = 0 WHERE run_id = ?', c.id)
+      return sql('UPDATE run_ends SET finished_at = NULL, archived_at = NULL, archived_by = NULL, seen = 0 WHERE run_id = ?', c.id)
     case 'seen':
       mustList(c.id)
       return sql('UPDATE run_ends SET seen = 1 WHERE run_id = ?', c.id)

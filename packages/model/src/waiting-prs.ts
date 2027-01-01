@@ -5,11 +5,13 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { BoardRepo } from './board.ts'
-import { fixPrElsewhere, fixRunAgents, fixWaitingPr, listedFixRuns, oneOffKind } from './fix-runs.ts'
-import { finalWaitingPr, isRun, planPrElsewhere, stagingWaitingPr, waveWaitingPr } from './pipeline.ts'
+import { fixPrElsewhere, fixWaitingPrs, goneRefs, listedFixRuns, oneOffKind } from './fix-runs.ts'
+import { finalWaitingPr, hasRow, isRun, planPrElsewhere, stagingWaitingPr, waveWaitingPr } from './pipeline.ts'
+import type { PlanModel } from './run-model.ts'
+import { namesOf, rowOf } from './run-parts.ts'
 
 /**
- * `run` is the plan slug, or a one-off run's claim name (`task-<slug>` or `fix-<slug>`); `kind` is then that run's kind.
+ * `run`: what the row of the run goes by, a plan slug or a branch. `kind`: of the work, `task` or `fix` for a branch.
  * `reviewSkipped` only on a one-off PR that waits with no review: `--no-review`, and no reviewer joined.
  */
 export type WaitingPr = { kind: 'wave' | 'fix' | 'task' | 'final' | 'staging'; number: number; url?: string; run: string; sprint?: string; wave?: number; reviewSkipped?: true }
@@ -17,8 +19,8 @@ export type WaitingPr = { kind: 'wave' | 'fix' | 'task' | 'final' | 'staging'; n
 /**
  * Every PR of the repo waiting on you to merge: for each listed plan in model order, its current
  * sprint's handed-back waves in wave order, then its final PR, then its staging branch's open PR to main
- * (several plans that share one staging branch each list it); then each listed fix run's reviewed
- * PR (not while pod still works on the fixes its review asked for). `url` only when gh knows it.
+ * (several plans that share one staging branch each list it); then each reviewed PR on another branch of
+ * a listed run (not while pod still works on the fixes its review asked for). `url` only when gh knows it.
  */
 export function waitingPrs(repo: BoardRepo, now: number): WaitingPr[] {
   const out: WaitingPr[] = []
@@ -26,31 +28,36 @@ export function waitingPrs(repo: BoardRepo, now: number): WaitingPr[] {
     const url = repo.prs.find((p) => p.number === pr.number)?.url
     out.push(url === undefined ? pr : { ...pr, url })
   }
-  for (const plan of repo.model.plans) {
-    if (!isRun(repo, plan, now)) continue
-    const sprint = plan.sprints.find((s) => s.slug === plan.currentSprint)
-    for (const w of sprint?.waves ?? []) {
-      const n = waveWaitingPr(repo, plan, sprint!, w, now)
-      if (n !== undefined) add({ kind: 'wave', number: n, run: plan.slug, sprint: sprint!.slug, wave: w.wave })
+  for (const plan of repo.model.plans) for (const pr of planWaitingPrs(repo, plan, now)) add(pr)
+  const withPlan = repo.saved ? [...repo.model.plans.filter((p) => hasRow(repo, p, now)).map((p) => p.slug), ...goneRefs(repo)] : []
+  for (const run of [...withPlan, ...listedFixRuns(repo, now)]) {
+    for (const { pr, isUnreviewed } of fixWaitingPrs(repo, run, now)) {
+      // Any reviewer brings back the reviewed rule (fix-runs.ts), so the flag alone isn't enough.
+      const skipped = pr.reviewSkipped === true && isUnreviewed
+      // A PR has one Merge, also when two branches of the run were found with it.
+      if (!out.some((p) => p.number === pr.number)) add({ kind: oneOffKind(pr.branch ?? run) ?? 'task', number: pr.number, run, ...(skipped ? { reviewSkipped: true as const } : {}) })
     }
-    const final = finalWaitingPr(repo, plan, now)
-    if (final !== undefined) add({ kind: 'final', number: final, run: plan.slug })
-    const staging = stagingWaitingPr(repo, plan, now)
-    if (staging !== undefined) add({ kind: 'staging', number: staging, run: plan.slug })
-  }
-  for (const name of listedFixRuns(repo, now)) {
-    const pr = fixWaitingPr(repo, name, now)
-    if (!pr) continue
-    // Any reviewer brings back the reviewed rule (fix-runs.ts), so the flag alone isn't enough.
-    const skipped = pr.reviewSkipped === true && !fixRunAgents(repo, name).some((a) => /(^|:)reviewer$/.test(a.type))
-    add({ kind: oneOffKind(name) ?? 'fix', number: pr.number, run: name, ...(skipped ? { reviewSkipped: true as const } : {}) })
   }
   return out
 }
 
+/** Those of one plan, when it is a run in the list, or beside the one that the run goes by. */
+export function planWaitingPrs(repo: BoardRepo, plan: PlanModel, now: number): WaitingPr[] {
+  if (!isRun(repo, plan, now)) return []
+  const run = rowOf(repo, plan.slug)
+  const sprint = plan.sprints.find((s) => s.slug === plan.currentSprint)
+  const waves = (sprint?.waves ?? []).flatMap((w): WaitingPr[] => {
+    const number = waveWaitingPr(repo, plan, sprint!, w, now)
+    return number === undefined ? [] : [{ kind: 'wave', number, run, sprint: sprint!.slug, wave: w.wave }]
+  })
+  const final = finalWaitingPr(repo, plan, now)
+  const staging = stagingWaitingPr(repo, plan, now)
+  return [...waves, ...(final === undefined ? [] : [{ kind: 'final' as const, number: final, run }]), ...(staging === undefined ? [] : [{ kind: 'staging' as const, number: staging, run }])]
+}
+
 /** The PR of the run that would wait on you, but an agent of another run works on its branch. Nothing offers it meanwhile. */
 export function prElsewhere(repo: BoardRepo, run: string, now: number): number | undefined {
-  const plan = repo.model.plans.find((p) => p.slug === run)
-  if (plan) return planPrElsewhere(repo, plan, now)
-  return oneOffKind(run) === undefined ? undefined : fixPrElsewhere(repo, run, now)
+  const names = namesOf(repo, run)
+  const plan = repo.model.plans.filter((p) => names.includes(p.slug)).map((p) => planPrElsewhere(repo, p, now)).find((n) => n !== undefined)
+  return plan ?? fixPrElsewhere(repo, run, now)
 }

@@ -57,6 +57,9 @@ export function ArchiveScreen({ rows, now, runId, canvas, live, onOpen }: Props)
   )
 }
 
+/** `PR #7`, or `PR #7, #8` for a run with several. */
+const prNumbers = ({ pr, prs = pr ? [pr] : [] }: ArchivedRun) => (prs.length > 0 ? `PR ${prs.map((p) => `#${p.number}`).join(', ')}` : null)
+
 function Row({ row, isNew }: { row: ArchivedRun; isNew: boolean }) {
   return (
     <li className="min-w-0">
@@ -72,7 +75,7 @@ function Row({ row, isNew }: { row: ArchivedRun; isNew: boolean }) {
           </span>
         </span>
         <span className="shrink-0 font-mono text-xs/5 text-muted-foreground">
-          {row.by === 'user' ? 'Archived by you' : row.pr ? `PR #${row.pr.number}` : null}
+          {row.by === 'user' ? 'Archived by you' : prNumbers(row)}
         </span>
       </a>
     </li>

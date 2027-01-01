@@ -6,6 +6,8 @@
 import path from 'node:path'
 import {
   buildRepoModel,
+  branchesAfterMerge,
+  branchesOf,
   closedFinalPrs,
   fixRunNames,
   goneRefs,
@@ -321,7 +323,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
     const prs = [...found.filter((p) => !staging.some((s) => s.number === p.number)), ...staging]
     // With no await after the reads above, so a read mark and its PR are from one moment.
     const ghReads = readsOf(entry.path, numbers, heads, stagingHeads)
-    return { ...known, prs, ...(ghReads.length > 0 ? { ghReads } : {}) }
+    const earlierPrs = heads.flatMap((b) => deps.gh.getEarlier?.(entry.path, b) ?? [])
+    return { ...known, prs, ...(earlierPrs.length > 0 ? { earlierPrs } : {}), ...(ghReads.length > 0 ? { ghReads } : {}) }
   }
 
   return {
@@ -375,9 +378,10 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       for (const repo of board.repos) {
         if (repo.error !== undefined) continue
         const heads = prBranches(repo, now())
-        // The PR that gh found last on the branch was an ended run's of that name, so it isn't on the Board. A merged one
-        // is final for gh, unless the branch is asked about as one that is used again.
-        const again = heads.filter((b) => isLeftOut(repo, deps.gh.getBranch(repo.path, b)))
+        // The PR that gh found last on the branch was an ended run's of that name, so it isn't on the Board. Or its run goes on there.
+        // A merged PR is final for gh, unless the branch is asked about as one that is used again.
+        const goesOn = branchesAfterMerge(repo)
+        const again = heads.filter((b) => goesOn.includes(b) || isLeftOut(repo, deps.gh.getBranch(repo.path, b)))
         const once = heads.filter((b) => !again.includes(b))
         if (await deps.gh.refresh(repo.path, prNumbers(repo, now()), once, [...stagingBranches(repo), ...again])) changed = true
       }
@@ -431,8 +435,14 @@ export function finalPrBranches(repo: BoardRepo, now: number): string[] {
     .map((plan) => plan.slug)
 }
 
-/** The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, and those of saved runs whose plan file is gone. */
-const prBranches = (repo: BoardRepo, now: number) => [...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo)]
+/**
+ * The head branches gh is asked about: those of the one-off (task or fix) runs in the list, each final PR's, those of saved
+ * runs whose plan file is gone, and each other branch of a run in the list.
+ */
+const prBranches = (repo: BoardRepo, now: number) => {
+  const others = (repo.saved ?? []).flatMap((r) => (r.ref === undefined ? [] : branchesOf(repo, r.ref)))
+  return [...new Set([...listedFixRuns(repo, now), ...finalPrBranches(repo, now), ...goneRefs(repo), ...others])]
+}
 
 const isLeftOut = (repo: BoardRepo, pr: PrStatus | undefined) => pr !== undefined && !repo.prs.some((p) => p.number === pr.number)
 

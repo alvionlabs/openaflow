@@ -1,8 +1,8 @@
 // A run's human name, the same in the page's run header, its place in the sidebar, and the desktop shell's toasts.
 
 import type { BoardRepo, HostedSession } from './board.ts'
-import { fixPr } from './fix-runs.ts'
 import { savedRun } from './hosted.ts'
+import { runParts } from './run-parts.ts'
 import { isRepoRow, type RunSummary } from './runs.ts'
 import { SKILLS } from './skills.ts'
 
@@ -37,7 +37,7 @@ function workName(run: RunSummary, repo: BoardRepo | undefined): string {
 export function runName(run: RunSummary, repo: BoardRepo | undefined): string {
   if (run.name) return run.name
   if (run.fix !== undefined) {
-    const pr = repo && run.plan !== undefined ? fixPr(repo, run.plan)?.title?.replace(COMMIT_PREFIX, '').trim() : undefined
+    const pr = repo && run.plan !== undefined ? runParts(repo, run.plan).find((p) => p.pr)?.pr?.title?.replace(COMMIT_PREFIX, '').trim() : undefined
     return pr || readable(run.fix)
   }
   if (isRepoRow(run)) return run.repo

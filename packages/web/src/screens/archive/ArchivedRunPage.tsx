@@ -82,7 +82,7 @@ function Run({ page, screen, canvas, now, restore }: { page: ArchivedPage; scree
   useEffect(() => {
     if (document.activeElement === document.body) title.current?.focus({ preventScroll: true })
   }, [])
-  const { pr, left } = page
+  const { pr, prs = pr ? [pr] : [], left } = page
   const finished = page.by === 'finish'
   return (
     <>
@@ -97,14 +97,16 @@ function Run({ page, screen, canvas, now, restore }: { page: ArchivedPage; scree
           Started {dateTimeOf(page.startedAt, now)} · Ended {dateTimeOf(page.endedAt, now)}
         </p>
         {page.by === 'user' && <p className="text-sm">Archived by you</p>}
-        {pr && (
-          <p className="text-sm">
-            {pr.url?.startsWith('https://') ? (
-              <a href={pr.url} target="_blank" rel="noreferrer">
-                PR #{pr.number}
-              </a>
-            ) : (
-              `PR #${pr.number}`
+        {prs.length > 0 && (
+          <p className="flex flex-wrap gap-x-3 text-sm">
+            {prs.map(({ number, url }) =>
+              url?.startsWith('https://') ? (
+                <a key={number} href={url} target="_blank" rel="noreferrer">
+                  PR #{number}
+                </a>
+              ) : (
+                <span key={number}>PR #{number}</span>
+              ),
             )}
           </p>
         )}

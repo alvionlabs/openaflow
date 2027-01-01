@@ -87,6 +87,35 @@ describe('auto-continue route', () => {
     expect(s.store.list()).toEqual([{ path: '/x', run: FIX }])
   })
 
+  test('an off press that still names the run as it was turns it off', async () => {
+    const s = setup({ board: boardOf(planRepo(), fixRepo('merged')) })
+    const off = { repoId: 'id-r', run: 'alpha', on: false }
+    await s.toggle({ ...off, on: true })
+    // The name changed, and the Board has the old one yet.
+    await s.store.move('/r', 'alpha', 'beta')
+    await expectRes(await s.toggle(off), 200, { on: false })
+    expect(s.store.list()).toEqual([])
+
+    // A switch that another run turned on under that name since then is the one that the press means.
+    await s.toggle({ ...off, on: true })
+    await s.store.move('/r', 'alpha', 'beta')
+    // The Board has the move by now, so its run of that name is another one, which is off.
+    for (const on of [true, false]) await s.toggle({ repoId: 'id-x', run: FIX, on })
+    await s.toggle(off)
+    expect(s.store.list().map((t) => t.run)).toEqual(['beta'])
+    await s.toggle({ ...off, on: true })
+    await expectRes(await s.toggle(off), 200, { on: false })
+    await expectRes(await s.toggle(off), 200, { on: false })
+    expect(s.store.list()).toEqual([{ path: '/r', run: 'beta' }])
+
+    // The Board has the new name, and the page that you pressed on was a moment older.
+    const repo = planRepo()
+    const renamed = setup({ board: boardOf({ ...repo, saved: [{ ...repo.saved?.[0], id: 'x', kind: 'work', startedAt: 1, sessions: [], ref: 'alpha', others: ['task-old'] }], refs: ['alpha'] }), store: s.store })
+    await s.store.set('/r', 'alpha', true)
+    await expectRes(await renamed.toggle({ ...off, run: 'task-old' }), 200, { on: false })
+    expect(s.store.list().map((t) => t.run)).toEqual(['beta'])
+  })
+
   test('keeps the toggle when saving fails', async () => {
     const real = createAutoContinueStore({ file })
     await real.set('/r', 'alpha', true)

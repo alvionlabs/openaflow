@@ -298,6 +298,9 @@ describe('a session that stopped', () => {
     // It also comes before Claude's own question. Another run's trouble shows nothing here.
     expect(cards(byHand, { turn: { state: 'asks', at } }, trouble('differs')).card.tier).toBe('trouble')
     expect(all(cards(byHand, ended('done'), trouble('left', 'other'))).some((i) => i.tier === 'trouble')).toBe(false)
+    // The run got another name since the send.
+    const saved = [{ id: 'x', kind: 'work' as const, startedAt: 1, ref: PLAN, others: ['task-old'], sessions: [`mark-${PLAN}`] }]
+    expect(cards(byHand, ended('done'), { ...trouble('left', 'task-old'), saved, refs: [PLAN] }).card.tier).toBe('trouble')
   })
 
   it('a BLOCKED, a plan-complete entry, a handed-back PR and a merged one come before it', () => {

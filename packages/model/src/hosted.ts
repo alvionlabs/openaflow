@@ -6,8 +6,9 @@
 import type { Board, BoardRepo, HostedSession, PrStatus, SavedRun, SessionTurn } from './board.ts'
 import { goneRefs, isAppFixRun, listedFixRuns } from './fix-runs.ts'
 import { START_ANSWER_MS, WAITING_AFTER_MS } from './intervals.ts'
-import { isAppPlan, isRun } from './pipeline.ts'
-import { mainAgents } from './run-agents.ts'
+import { hasRow, isAppPlan } from './pipeline.ts'
+import { runAgents } from './run-agents.ts'
+import { namesOf } from './run-parts.ts'
 import type { RunState, RunSummary } from './runs.ts'
 import { isPromptLate, promptDueAt, turnNow } from './session-turn.ts'
 
@@ -39,7 +40,7 @@ export function isAppRun(repo: BoardRepo, run: string): boolean {
 /** The runs a session can join: the ones the runs list shows, in its run order before sorting (plans, one-off runs, then plans whose file is gone). */
 function listedRuns(repo: BoardRepo, now: number): string[] {
   if (!repo.refs && (repo.error !== undefined || !repo.model.docs.supported)) return []
-  return [...repo.model.plans.filter((p) => isRun(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now), ...goneRefs(repo)]
+  return [...repo.model.plans.filter((p) => hasRow(repo, p, now)).map((p) => p.slug), ...listedFixRuns(repo, now), ...goneRefs(repo)]
 }
 
 /**
@@ -47,24 +48,30 @@ function listedRuns(repo: BoardRepo, now: number): string[] {
  * `sessions`, or the time it named the run (`plans`). `undefined`: it never did.
  */
 export function touchedAt(repo: BoardRepo, session: HostedSession, run: string): number | undefined {
-  const held = mainAgents(repo, run).filter((a) => a.session !== '' && session.sessions.includes(a.session))
-  const named = (session.plans ?? []).filter((p) => p.slug === run)
+  const names = namesOf(repo, run)
+  const held = runAgents(repo, run).filter((a) => a.session !== '' && session.sessions.includes(a.session))
+  const named = (session.plans ?? []).filter((p) => names.includes(p.slug))
   if (held.length === 0 && named.length === 0) return undefined
   return Math.max(...held.map((a) => a.lastAt ?? Number.NEGATIVE_INFINITY), ...named.map((p) => p.at))
 }
 
 /**
- * The plan or one-off run a session joins: of the listed runs, the one it touched last (`touchedAt`), then run order.
- * `undefined`: the repo row.
+ * The plan or one-off run a session joins: the saved run that has it. Of several, which an older version saved, and of the
+ * listed runs with no saved session, the one it touched last (`touchedAt`), then run order. `undefined`: the repo row.
  */
 export function joinedRun(repo: BoardRepo, session: HostedSession, now: number): string | undefined {
+  const mine = (repo.saved ?? []).flatMap((r) => (r.ref !== undefined && r.sessions.includes(session.marker) ? [r.ref] : []))
+  const isSaved = (run: string) => repo.saved?.some((r) => r.ref === run && r.sessions.length > 0)
+  const runs = listedRuns(repo, now).filter((run) => (mine.length > 0 ? mine.includes(run) : !isSaved(run)))
+  if (runs.length === 1 && mine.length > 0) return runs[0]
   let best: { run: string; at: number } | undefined
-  for (const run of listedRuns(repo, now)) {
+  for (const run of runs) {
     const at = touchedAt(repo, session, run)
     if (at === undefined) continue
     if (!best || at > best.at) best = { run, at }
   }
-  return best?.run
+  // Nothing says which one it touched, such as when its transcript is gone.
+  return best?.run ?? runs.find((run) => run === mine.at(-1))
 }
 
 /** The saved run of a row, and `undefined` for the repo's own page or a run that isn't saved. */
@@ -115,12 +122,12 @@ export function sessionThatLeft(repo: BoardRepo, shown: HostedSession, now: numb
 }
 
 /**
- * pod cleaned up after the merge of the run's PR: the run's local branch is gone, or a `continue` after the merge ended by
+ * pod cleaned up after the merge of a PR of the run: its local branch is gone (`branch`, else the one that the run goes by), or a `continue` after the merge ended by
  * itself. `continue` counts only with the time of the merge. Branches that can't be read say nothing.
  */
-export function isCleanedUp(repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number): boolean {
+export function isCleanedUp(repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number, branch = run): boolean {
   if (pr?.state !== 'merged') return false
-  if (repo.branches?.includes(run) === false) return true
+  if (repo.branches?.includes(branch) === false) return true
   const { mergedAt } = pr
   return mergedAt !== undefined && rowSessions(repo, run, now).some((s) => s.continuedAt !== undefined && s.continuedAt > mergedAt)
 }

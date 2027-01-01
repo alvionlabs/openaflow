@@ -1389,3 +1389,24 @@ Decision:
 - **Order:** the run's ID, then the form, then the app starts the steps, then the fork. Until then the app bundles claude-pod, pinned, as today.
 Consequences: this replaces "claude-pod's own repo stays the one source" (2026-11-22), and its rejection of a fork, from the moment of the fork. A fork was rejected because each fix is made twice. That cost is now accepted: claude-pod serves one AI and leads the flow itself, while in OpenAFlow the app leads and several AIs work together. The app still says "not sure" where no signal exists: a background command that could be a server or a test, a silent start, an agent that was stopped with no end, and a run started outside the app.
 Options not chosen: go on with guesses that are more careful (each repair of #356 brought a new wrong case); fork now (two copies that do the same).
+
+## 2027-01-01 — One session is one run (human)
+
+Context: issue [#357](https://github.com/alvionlabs/openaflow/issues/357), step 2. Work that moved to another branch, or a side task, made a second row for one session.
+Decision, in the user's words: "let's keep it simple like this, everything I type or work in a claude session A belongs to session A, don't make any other run which confuses me".
+- All agents, branches, plans, and PRs of a session belong to its run. The run has one row.
+- Each PR of the run has its own **Merge**. The run is finished only when none is open.
+- Work after the end makes the same run live again.
+- The general rule, in the user's words: "everything I type in a terminal in a specific run, will belongs to that run, no magically create a new run or new row in the sidebar".
+- While any engineer of the run works, no PR of its task branches shows **Merge**. In the user's words: "I don't like guessing so any follow-up task should go into the PR that we are opening in the run". Pod still picks the branch, so the app can't force that, but it no longer guesses which PR an engineer works on.
+- Auto-continue stays as the user set it when a run goes by another name. In the user's words: "No, keep everything as-is, no magically turning off". Only the Archive turns it off.
+- A run stays open when a task ended with no review, or when its branch never got a PR, so you can come back and go on.
+- This replaces "When a run is finished, its session takes no new job" from issue [#326](https://github.com/alvionlabs/openaflow/issues/326). It also replaces the new run for a session that goes on after the Archive (2026-12-28).
+Agent defaults:
+- A run with a plan goes by the plan, also when a task came first.
+- When the name changes at a stop, the word for the new name's stop is yours to send: a press of **Continue**. The next stop is automatic again.
+- A session that an older version gave two runs keeps both. The newest live one takes new work.
+- An engineer that named no branch and is done: the open PRs wait until a review names the branch, or until the session stops. Then they are offered with a warning.
+- In the middle of a plan, Auto-continue sends nothing for the merge of a side task: the same word would move the plan on.
+Option not chosen: to guess from branch names and times if the work moved or is a second task (PR #364). Three reviews kept finding wrong cases.
+Consequences: a second job in the same session never gets a row of its own. For that, start a new session.

@@ -5,8 +5,8 @@ import type { CardFlow } from './steps.ts'
 
 export type RunPr = { number: number; url?: string }
 
-/** What the app keeps of a run that ended. `about`: what kind of work it was. `left`: what was left behind, in plain words. */
-export type RunRecord = { name: string; about: string; flow?: CardFlow; pr?: RunPr; left: string[] }
+/** What the app keeps of a run that ended. `prs`: all its PRs, when it has more than one. `about`: what kind of work it was. `left`: what was left behind, in plain words. */
+export type RunRecord = { name: string; about: string; flow?: CardFlow; pr?: RunPr; prs?: RunPr[]; left: string[] }
 
 /**
  * One row of the Archive. `repo`: the repo's name. `was`: the ids of the runs that were folded into it. `by`: the run
@@ -14,7 +14,7 @@ export type RunRecord = { name: string; about: string; flow?: CardFlow; pr?: Run
  * archived it by hand before it finished, so it can go back to the sidebar. `openSessions`: the markers of its sessions that
  * are still open and in no live run, so the page of the repo has them.
  */
-export type ArchivedRun = { id: string; was?: string[]; repo: string; name: string; about: string; endedAt: number; by: 'finish' | 'user'; pr?: RunPr; isNew?: true; canRestore?: true; openSessions?: string[] }
+export type ArchivedRun = { id: string; was?: string[]; repo: string; name: string; about: string; endedAt: number; by: 'finish' | 'user'; pr?: RunPr; prs?: RunPr[]; isNew?: true; canRestore?: true; openSessions?: string[] }
 
 /** One archived run. `session`: the marker whose last screen shows. */
 export type ArchivedPage = ArchivedRun & Pick<RunRecord, 'flow' | 'left'> & { startedAt: number; session?: string }

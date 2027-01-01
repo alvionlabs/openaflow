@@ -68,7 +68,7 @@ describe('the list by day', () => {
     send([
       row('older', { endedAt: NOON - 9 * DAY, by: 'user', pr: undefined }),
       row('early', { endedAt: NOON - HOUR, repo: 'meals', about: 'Plan' }),
-      row('late', { pr: { number: 312 } }),
+      row('late', { pr: { number: 312 }, prs: [{ number: 312 }, { number: 314 }] }),
       row('between', { endedAt: NOON - DAY }),
     ])
     await go('#archive')
@@ -76,7 +76,7 @@ describe('the list by day', () => {
     expect(main(dom).getAllByRole('heading')).toHaveLength(4)
     const links = main(dom).getAllByRole('link')
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['#archive/late', '#archive/early', '#archive/between', '#archive/older'])
-    expect(links[0]!.textContent).toMatch(/late.*notes · Task.*PR #312/)
+    expect(links[0]!.textContent).toMatch(/late.*notes · Task.*PR #312, #314/)
     expect(links[1]!.textContent).toMatch(/early.*meals · Plan/)
     expect(links[3]!.textContent).toMatch(/Archived by you/)
     // Not by the sign's color alone.
@@ -169,7 +169,7 @@ function held() {
 
 describe('one archived run', () => {
   it('shows its steps, PR, what was left, and the last screen, with nothing to type in or send', async () => {
-    answers['/api/archive/a'] = ok(pageOf('a', { name: 'Add a clock', flow, session: MARKER, left: ['the branch add-clock'], pr: { number: 312, url: 'https://github.com/o/r/pull/312' } }))
+    answers['/api/archive/a'] = ok(pageOf('a', { name: 'Add a clock', flow, session: MARKER, left: ['the branch add-clock'], pr: { number: 312, url: 'https://github.com/o/r/pull/312' }, prs: [312, 314].map((number) => ({ number, url: `https://github.com/o/r/pull/${number}` })) }))
     answers[`/api/sessions/${MARKER}/screen`] = ok({ text: 'All done. Bye.' })
     // The canvas draws its cards only once the browser has placed them, so the page gets sizes.
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 900, 400))
@@ -180,7 +180,7 @@ describe('one archived run', () => {
     const text = dom.getByRole('main').textContent
     expect(text).toMatch(/notes · Task/)
     expect(text).toMatch(/Started .*11:00.*Ended .*12:00/)
-    expect(main(dom).getByRole('link', { name: 'PR #312' }).getAttribute('href')).toBe('https://github.com/o/r/pull/312')
+    for (const n of [312, 314]) expect(main(dom).getByRole('link', { name: `PR #${n}` }).getAttribute('href')).toBe(`https://github.com/o/r/pull/${n}`)
     expect(main(dom).getByText('the branch add-clock')).toBeTruthy()
     expect(main(dom).getByRole('region', { name: 'Run flow' }).textContent).toContain('wrote it')
     expect(main(dom).getByText('All done. Bye.')).toBeTruthy()

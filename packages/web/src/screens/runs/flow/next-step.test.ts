@@ -881,8 +881,13 @@ describe('a finished run', () => {
     vi.stubGlobal('window', { openaflow: { connectTerminals: async () => {} } })
     try {
       const repo = chess()
-      const html = renderToStaticMarkup(createElement(NextStepCard, { repo, run: listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)[0]!, card: card() }))
-      expect(elementsIn(html, 'a').map((a) => [a.text, a.attrs['href']])).toEqual([['Start another', '#new/chess'], ['Open PR', URL]])
+      const draw = (item: NextItem) => renderToStaticMarkup(createElement(NextStepCard, { repo, run: listRuns({ generatedAt: NOW, gh: 'ok', repos: [repo] }, NOW)[0]!, card: item }))
+      const html = draw(card())
+      const links = (text: string) => elementsIn(text, 'a').map((a) => [a.text, a.attrs['href']])
+      expect(links(html)).toEqual([['Start another', '#new/chess'], ['Open PR', URL]])
+      // With several PRs, each has a button of its own.
+      const second = URL.replace('80', '81')
+      expect(links(draw(card({ prs: [{ number: 80, url: URL }, { number: 81, url: second }] })))).toEqual([['Start another', '#new/chess'], ['Open PR #80', URL], ['Open PR #81', second]])
       expect(html).toContain('the local branch x')
     } finally {
       vi.unstubAllGlobals()
