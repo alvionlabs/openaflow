@@ -48,7 +48,7 @@ stateDiagram-v2
 
 Each branch of a run that is no plan is a part (`runParts` in `run-parts.ts`), with its agents, its review, its PR, and its own Merge.
 
-- **Whose part:** an agent is of the branch that it names. pod builds before it reviews. So the engineers of a task that name no branch go to the branch that the next review names, also when that branch has an engineer already. A review with no engineer can also take those of a branch with no PR: the work moved.
+- **Whose part:** an agent is of the branch that it names. pod builds before it reviews. So a review takes the engineers that name no branch, when no engineer of its branch wrote since its last review. An engineer that died goes with the one that took over from it. A review with no engineer can also take those of a branch with no PR: the work moved.
 - **An engineer with no branch** holds each PR that it can work on, until its work has a name. When you typed a new `/pod:task` first, it is new work, and the older PRs stay yours to merge. When you typed the second task before the first review, the first review gets the engineers of the first task. An engineer that still works then holds both PRs.
 - **Merge:** each ready PR is offered, also while another branch is being built. Never while an engineer works on its own branch, also when its review ended after the engineer's last write. The Next step card has the first one, and the **Waiting** tab the others.
 - **Finished:** no PR is open, at least one merged, pod cleaned up after each merge, and no branch is there without a PR. A PR that was closed without a merge holds nothing.
@@ -91,6 +91,8 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 ## Watch out
 
 - **Work that names no branch:** the app reads branches from the dispatch of pod's engineers and reviewers. It can't know a PR that Claude makes itself, or one of `/pod:task --no-review` whose engineer names no branch. The run then doesn't finish by itself.
+- **A typed `/pod:task` that goes on with the same branch:** until the review names that branch, the app takes it for new work. The open PR of the branch stays yours to merge meanwhile.
+- **Two or more tasks at once, typed for the same branch, with engineers that name none:** one can stay without a branch. The run then doesn't finish by itself.
 - **A second task with plain words:** its engineer with no branch holds the first PR until a review names the second branch.
 - **Other activity** in the Log tab has each agent with no run (`runs: []`), and each one that no view of its run lists: a scout, or a task's researcher (`isListed`).
 

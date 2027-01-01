@@ -47,13 +47,13 @@ const byStart = (x: AgentRun, y: AgentRun) => startOf(x) - startOf(y)
  * The parts of the run that goes by `ref`, in the order of its branches. The agents of a plan, and those that only it can
  * have, are in none.
  * 1. An agent is of the branch that it names.
- * 2. An engineer with no branch that began a task, as the first one or after you typed the command of a new one, is of the
- *    branch that the next review names, with each other engineer of that task: pod builds before it reviews. Until that review
- *    it is of a part with no name yet.
- * 3. A part with a review and still no engineer takes the last one with no branch, or those of a branch with no PR: the work
- *    moved, and that branch is no part of its own.
- * 4. Any other engineer with no branch goes on with the part that the run worked on last. Unless the same branch is reviewed
- *    after it, it can be of any part, so each one reads it (`unsure`).
+ * 2. pod builds before it reviews. So a review takes the engineers with no branch that built what it checks, when no engineer
+ *    of its branch wrote since the last one. Of several tasks that wait for a review, that is the one you gave first. Else its
+ *    work moved: it takes the agents of a branch with no PR, which is no part of its own then.
+ * 3. An engineer with no branch that began after you typed the command of a new task is of a part with no name yet, until such
+ *    a review.
+ * 4. Any other engineer with no branch goes on with the part that the run worked on last. Unless a review shows which one it
+ *    worked on, it can be of any part, so each one reads it (`unsure`).
  */
 export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'saved' | 'hosted' | 'ghReads'>, ref: string): RunPart[] {
   const names = branchesOf(repo, ref)
@@ -94,22 +94,31 @@ export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'sav
     for (const a of agents) placed.add(a)
     part.agents.push(...agents)
   }
-  const firstReview = (p: RunPart) => Math.min(...p.agents.filter(isReview).map(startOf))
-  for (const part of [...parts.values()].sort((x, y) => firstReview(x) - firstReview(y))) {
-    const at = firstReview(part)
-    if (!Number.isFinite(at) || part.agents.some(isBuilder)) continue
-    const ready = tasks.map((t) => t.agents.filter((a) => !placed.has(a) && doneAt(a) <= at)).filter((agents) => agents.length > 0)
+  /** It wrote after the review at `from`, and began before the one at `to`. */
+  const builtIn = (a: AgentRun, from: number, to: number) => (a.turns ?? [{ startedAt: startOf(a), lastAt: doneAt(a) }]).some((t) => t.lastAt > from && t.startedAt <= to)
+  const isDead = (a: AgentRun) => !a.ended && a.turns === undefined
+  /** The last one, and those right before it that never handed back: it took over from them. */
+  const lastWithDead = (agents: readonly AgentRun[]) => agents.slice(agents.slice(0, -1).findLastIndex((a) => !isDead(a)) + 1)
+  /** No command of a new task came between an agent and `to`. */
+  const isSameTask = (a: AgentRun, to: number) => typedBetween(repo, a, startOf(a), to) === undefined
+  const reviewedBefore = (part: RunPart | undefined, at: number) => reviews.findLast((r) => r.part === part && r.at < at)?.at
+  for (const { at, part } of reviews) {
+    const before = reviewedBefore(part, at) ?? Number.NEGATIVE_INFINITY
+    // An engineer of the branch built what it checks.
+    if (part.agents.some((a) => isBuilder(a) && builtIn(a, before, at))) continue
+    const loose = free.filter((a) => isBuilder(a) && !placed.has(a) && !tasks.some((t) => t.agents.includes(a)) && builtIn(a, before, at) && isSameTask(a, at))
     // Of several tasks, the one that you gave first.
+    const ready = tasks.map((t) => t.agents.filter((a) => !placed.has(a) && doneAt(a) > before && doneAt(a) <= at)).filter((agents) => agents.length > 0)
     const [built] = ready
     if (built) {
-      place(part, built)
+      place(part, built.every(isDead) && loose.length > 0 ? [...built, ...lastWithDead(loose)] : built)
       // The order alone says which one it is, so one that still works can be of each part.
       if (ready.length > 1) unsure.push(...ready.flat().filter((a) => !a.ended))
       continue
     }
-    const last = free.findLast((a) => isBuilder(a) && !placed.has(a) && !tasks.some((t) => t.agents.includes(a)) && startOf(a) <= at)
-    if (last) {
-      place(part, [last])
+    if (Number.isFinite(before)) continue
+    if (loose.length > 0) {
+      place(part, lastWithDead(loose))
       continue
     }
     // All of that branch came before. An earlier review can have named it too, before the work moved.
@@ -125,23 +134,26 @@ export function runParts(repo: Pick<BoardRepo, 'model' | 'prs' | 'agents' | 'sav
     const at = startOf(a)
     const task = tasks.find((t) => t.agents.includes(a))
     const next = reviews.find((r) => r.at >= doneAt(a))
-    const isNext = next !== undefined && typedBetween(repo, a, at, next.at) === undefined
+    const isNext = next !== undefined && isSameTask(a, next.at)
     if (task?.since !== undefined) {
-      // The command can go on with a branch that has its engineer already.
-      if (isNext) next.part.agents.push(a)
+      // One more engineer of a task that was reviewed, or one that never handed back before you went on.
+      if (next && (isNext || isDead(a))) next.part.agents.push(a)
       else fresh.agents.push(a)
       continue
     }
-    if (isReview(a) && typedBetween(repo, a, markBefore(at)?.at ?? at, at) !== undefined) {
+    const mark = markBefore(at)
+    if (isReview(a) && typedBetween(repo, a, mark?.at ?? at, at) !== undefined) {
       fresh.agents.push(a)
       continue
     }
-    if (isBuilder(a) && isNext && next.part.agents.some((x) => isReview(x) && startOf(x) < at)) {
+    const last = mark?.name ?? namesOf(repo, ref)[0]!
+    const lastPart = parts.get(last) ?? [...parts.values()][0]
+    // It fixes what the same branch's next review checks.
+    if (isBuilder(a) && isNext && !plans.includes(last) && reviewedBefore(next.part, at) !== undefined) {
       next.part.agents.push(a)
       continue
     }
-    const last = markBefore(at)?.name ?? namesOf(repo, ref)[0]!
-    if (!plans.includes(last)) (parts.get(last) ?? [...parts.values()][0])?.agents.push(a)
+    if (!plans.includes(last)) lastPart?.agents.push(a)
     unsure.push(a)
   }
   const all = [...parts.values()].map((p) => ({ ...p, agents: p.agents.sort(byStart), unsure: unsure.filter((a) => !p.agents.includes(a) && startOf(a) > Math.min(...p.agents.map(startOf))) }))

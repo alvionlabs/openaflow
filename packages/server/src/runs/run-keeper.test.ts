@@ -677,6 +677,62 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(logs(unread)).toContain(`review reviewer:${B} b2`)
   })
 
+  test('an engineer that died, or two tasks at once, hide no PR that was reviewed', async () => {
+    await start(1)
+    const working = { state: 'working', at: NOW - 100 } as const
+    const both = { prs: [prOf(7, A), prOf(8, B)], branches: [A, B] }
+    const offered = async (agents: AgentRun[], jobs: HostedSession['jobs'], turn: HostedSession['turn'] = working) => (await shown(at([hosted(1, {}, { jobs: jobs!, turn: turn! })], agents, both))).offered
+    const M = NOW - 20 * 60_000
+    const plain = (time: number) => ({ at: M + time, maybe: true as const })
+    const first = [agent('a1', 1, M + 10, { branch: A }), review('a2', 1, M + 20, A)]
+    // Nothing says yet that it ended, and the next engineer took over from it.
+    const dead = (time: number, over: Partial<AgentRun> = {}) => agent('dead', 1, M + time, { ended: false, ...over })
+    expect(await offered([...first, dead(110), agent('b1', 1, M + 120), review('b2', 1, M + 130, B)], [plain(5), plain(100)])).toEqual([7, 8])
+    // A second task, typed while the engineer of the first one was dying, was reviewed before the first one.
+    const crossed = [dead(10), agent('b1', 1, M + 18, { branch: B }), review('b2', 1, M + 25, B), agent('a1', 1, M + 32), review('a2', 1, M + 40, A)]
+    expect(await offered(crossed, [{ at: M + 5 }, { at: M + 16 }])).toEqual([7, 8])
+    // A command that runs for long writes nothing: an engineer that Claude Code lists as running still holds its PR.
+    expect(await offered([first[0]!, dead(12, { branch: A, work: 'on' }), agent('a3', 1, M + 18, { branch: A }), review('a2', 1, M + 24, A), agent('b1', 1, M + 120, { branch: B }), review('b2', 1, M + 130, B)], [plain(5)])).toEqual([8])
+    // The engineer wrote after the review that checked its branch: once the session stopped, the PR is offered with a word of warning.
+    const late = [agent('a1', 1, M + 10, { branch: A, lastAt: M + 40 }), review('a2', 1, M + 20, A), agent('b1', 1, M + 50, { branch: B }), review('b2', 1, M + 60, B)]
+    expect(await offered(late, [plain(5)])).toEqual([8])
+    expect(await offered(late, [plain(5)], ended(NOW - 50))).toEqual([7, 8])
+  })
+
+  test('the next review of a branch takes the engineer that wrote since the last one, also when you typed a task in between', async () => {
+    await start(1)
+    // Three tasks at once: the second one went on with the branch of the first one.
+    const agents = [agent('a1', 1, 13, { lastAt: 33 }), review('a2', 1, 35, A), agent('a3', 1, 18, { lastAt: 40 }), review('a4', 1, 42, A), agent('c1', 1, 23, { lastAt: 37 }), review('c2', 1, 39, B)]
+    const sessions = [hosted(1, {}, { ...typed(10, 15, 20), turn: ended(NOW - 1000)! })]
+    const prs = [prOf(7, A), prOf(8, B)].map((p) => ({ ...p, state: 'merged' as const, mergedAt: NOW - 500 }))
+    await board(at(sessions, agents, { prs, branches: [A, B] }))
+    expect(await shown(at(sessions, agents, { prs, branches: [] }))).toMatchObject({ finished: true })
+  })
+
+  test('one more engineer of a typed task, and one that died before you typed the next one, leave no work behind', async () => {
+    await start(1)
+    const prs = [prOf(7, A), prOf(8, B)].map((p) => ({ ...p, state: 'merged' as const, mergedAt: NOW - 500 }))
+    const more = [agent('a1', 1, 13), review('a2', 1, 20, A), agent('b1', 1, 110, { branch: B }), agent('dead', 1, 105, { ended: false }), review('b2', 1, 125, B), agent('b3', 1, 210), agent('b4', 1, 220, { branch: B }), review('b5', 1, 230, B)]
+    const typedMore = [hosted(1, {}, { ...typed(10, 100, 108, 200), turn: ended(NOW - 1000)! })]
+    await board(at(typedMore, more, { prs, branches: [A, B] }))
+    expect(await shown(at(typedMore, more, { prs, branches: [] }))).toMatchObject({ finished: true })
+  })
+
+  test('a change to a reviewed branch that no review checked says so, also once a second task is reviewed', async () => {
+    await start(1)
+    const warned = async (agents: AgentRun[], jobs: HostedSession['jobs']) => {
+      const r = at([hosted(1, {}, { jobs: jobs!, turn: ended(NOW - 50)! })], agents, { prs: [prOf(7, A), prOf(8, B)], branches: [A, B] })
+      expect(await shown(r)).toMatchObject({ offered: [7, 8] })
+      const { card, rest } = nextStepItems(listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0], r, NOW)!
+      return [card, ...rest].flatMap((i) => (i.action.kind === 'merge' ? [[i.action.number, i.warnings]] : []))
+    }
+    const changed = [agent('a1', 1, 10), review('a2', 1, 20, A), agent('change', 1, 30)]
+    const want = [[7, ['Fixes not checked.']], [8, undefined]]
+    expect(await warned([...changed, agent('b1', 1, 110), review('b2', 1, 120, B)], [{ at: 5 }, { at: 100, maybe: true }])).toEqual(want)
+    // Claude built the second one itself, after you typed its command.
+    expect(await warned([...changed, review('b2', 1, 120, B)], [{ at: 5 }, { at: 100 }])).toEqual(want)
+  })
+
   test("a review of another run's branch is no review of this run's PR", async () => {
     await start(1)
     await start(2)

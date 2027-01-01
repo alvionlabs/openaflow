@@ -190,10 +190,15 @@ export const fixWaitingPrs = (repo: BoardRepo, ref: string, now: number): { pr: 
 /** The first PR on the run's branches that would wait on you, but for an agent of another run on its branch. */
 export const fixPrElsewhere = (repo: BoardRepo, ref: string, now: number): number | undefined => prsThatStand(repo, ref, now, 'elsewhere')[0]?.pr?.number
 
-/** The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. */
+/**
+ * The engineer's turns after a review that passed: you asked for more, and pod makes that with no review. One that began
+ * before the review and wrote after it counts too: the review can't have checked all of it.
+ */
 const changesAfterPass = (agents: FixAgent[]): FixAgent[] => {
   const last = agents.findLastIndex((x) => x.role === 'reviewer')
-  return agents[last]?.state === 'ended' && foundBy(agents[last]) === 0 ? agents.slice(last + 1) : []
+  const review = agents[last]
+  if (review?.state !== 'ended' || foundBy(review) !== 0) return []
+  return agents.filter((x, i) => i > last || (x.role !== 'reviewer' && (x.a.lastAt ?? 0) > (review.a.lastAt ?? 0)))
 }
 const isChanged = (agents: FixAgent[]): boolean => changesAfterPass(agents).at(-1)?.state === 'ended'
 
@@ -214,13 +219,20 @@ export function reviewDoubt(repo: BoardRepo, ref: string, pr: number, now: numbe
 }
 
 /**
+ * An engineer works. Not one that never handed back, and that a later one took over from: it reads running for a while after
+ * it died, when nothing says that it ended.
+ */
+const isBuilding = (x: FixAgent, agents: FixAgent[]): boolean =>
+  x.role !== 'reviewer' && x.state === 'running' && (x.a.work === 'on' || !agents.some((y) => y.role !== 'reviewer' && y.state === 'ended' && (y.a.startedAt ?? 0) >= (x.a.lastAt ?? 0)))
+
+/**
  * The open PR is yours to merge: reviewed, or a no-review PR whose engineer handed back. While the run's session works,
  * a review that asked for fixes (`needsFixes`) holds it. Once the session stops, asks, or is gone, it is yours again.
  * A change after a review that passed gives it back to you once the session stopped. Never while an engineer works on it:
  * one that runs a long command writes nothing, so a review can write after it.
  */
 const isWaiting = (pr: PrStatus | undefined, agents: FixAgent[], turn: RunTurn | undefined): boolean =>
-  pr?.state === 'open' && !agents.some((x) => x.role !== 'reviewer' && x.state === 'running') && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
+  pr?.state === 'open' && !agents.some((x) => isBuilding(x, agents)) && ((isReviewed(agents) && !(turn?.state === 'working' && needsFixes(agents))) || isNoReviewDone(pr, agents) || (turn?.state === 'stopped' && isChanged(agents)))
 
 /**
  * A `/pod:task --no-review` PR (`reviewSkipped`, from its body) that no reviewer joined, and whose
