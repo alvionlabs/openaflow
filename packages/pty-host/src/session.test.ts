@@ -320,6 +320,9 @@ describe('session', () => {
       // Right after its row 30, if that fills the width, it looks the same as the screen. That is rarer than a screen like it.
       const same = unmarked(FULL.slice(0, 30)).length
       const cuts = [...Array.from({ length: whole(plain, 34).length - 1 }, (_, i) => [plain, whole(plain, 34), i + 1] as const), ...Array.from({ length: filled.length - 1 }, (_, i) => [FULL, filled, i + 1] as const).filter(([, , cut]) => cut !== same)]
+      // A full row that isn't the last one ends no screen, also when symbols of unknown width leave its number open.
+      const symbols = FULL.map((l, i) => (i % 2 === 0 ? `⏺ row ${i + 1} `.padEnd(110, 'x') : l))
+      cuts.push([symbols, unmarked(symbols), unmarked(symbols.slice(0, 24)).length])
       for (const [lines, frame, cut] of cuts) {
         const { session, pass, text } = await live(34)
         session.output(frame)
