@@ -279,6 +279,32 @@ describe('session', () => {
       expect(await text()).toBe(lines.join('\n'))
     })
 
+    test('a taller frame of the program, cut anywhere between two reads, is not that screen', async () => {
+      const lines = Array.from({ length: 34 }, (_, i) => `row ${i + 1}`)
+      const frame = whole(lines, 34)
+      for (let cut = 1; cut < frame.length; cut++) {
+        const { session, pass, text } = await live(34)
+        session.output(frame)
+        session.resize(110, 30)
+        session.output(frame.slice(0, cut))
+        await pass(5)
+        session.output(frame.slice(cut) + whole(lines.slice(4), 30))
+        expect(await text(), `cut after ${cut}`).toBe(lines.join('\n'))
+        session.dispose()
+      }
+    })
+
+    test('a whole screen with no end mark is taken as soon as no more of it comes', async () => {
+      const { session, w, pass, text } = await live()
+      session.resize(110, 34)
+      session.output(`\x1b[H${rowsOf(LINES, 33)}\r\nlast`)
+      await pass(50)
+      expect(w.got.map((m) => m.type)).toEqual(['replay'])
+      await pass(60)
+      expect(w.got.slice(-2)).toMatchObject([{ type: 'size', rows: 34 }, { type: 'data' }])
+      expect(await text()).toMatch(/\nlast$/)
+    })
+
     test('with a hidden cursor, the next output can follow the screen in one read', async () => {
       const lines = Array.from({ length: 35 }, (_, i) => `row ${i + 1}`)
       const { session, text } = await live(34)

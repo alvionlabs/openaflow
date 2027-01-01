@@ -33,8 +33,9 @@ const isNarrow = (code: number) => code < 0x300 || (code >= 0x2010 && code < 0x2
 /**
  * Whether a frame, from its `ESC[H`, is the console's whole screen for `size`: it has exactly that many rows. A program's
  * own frame starts the same, but was drawn for the size before, or draws less. `open`: it has too few rows so far.
+ * `full`: it has the rows, but no end mark, so more rows can still come.
  */
-function judge(frame: string, size: Size): 'screen' | 'other' | 'open' {
+function judge(frame: string, size: Size): 'screen' | 'other' | 'open' | 'full' {
   // The fewest and the most rows it can take, for characters of unknown width.
   const [least, most] = [{ row: 1, col: 0 }, { row: 1, col: 0 }]
   const put = (at: typeof least, cells: number) => {
@@ -65,7 +66,7 @@ function judge(frame: string, size: Size): 'screen' | 'other' | 'open' {
     }
     if (least.row > size.rows) return 'other'
   }
-  return fits() ? 'screen' : 'open'
+  return fits() ? 'full' : 'open'
 }
 
 export type ConptyReader = {
@@ -77,8 +78,8 @@ export type ConptyReader = {
   read(data: string, size: Size | undefined): { before: string; screen?: string }
   /** Whether it holds back text, not just the start of an escape sequence. */
   holds(): boolean
-  /** Lets go of the text it holds. */
-  release(): string
+  /** Lets go of the text it holds, as no more of it came. It is the `screen` if it has its rows. */
+  release(size: Size | undefined): { before: string; screen?: string }
   /** Lets go of everything, at the end of the output. */
   end(): string
 }
@@ -98,14 +99,17 @@ export function createConptyReader(): ConptyReader {
       while (size !== undefined && at >= 0) {
         const next = all.indexOf(HOME, at + 1)
         const kind = judge(all.slice(at, next < 0 ? whole : next), size)
-        if (kind === 'screen') return { before: all.slice(0, at), screen: hold(all, whole).slice(at) }
-        if (kind === 'open' && next < 0 && all.length - at <= HELD_MAX) return { before: hold(all, at) }
+        if ((kind === 'open' || kind === 'full') && next < 0 && all.length - at <= HELD_MAX) return { before: hold(all, at) }
+        if (kind === 'screen' || kind === 'full') return { before: all.slice(0, at), screen: hold(all, whole).slice(at) }
         at = next
       }
       return { before: hold(all, whole) }
     },
     holds: () => wholeUntil(held) > 0,
-    release: () => hold(held, wholeUntil(held)),
+    release(size) {
+      const text = hold(held, wholeUntil(held))
+      return size !== undefined && text.startsWith(HOME) && judge(text, size) === 'full' ? { before: '', screen: text } : { before: text }
+    },
     end: () => hold(held, held.length),
   }
 }

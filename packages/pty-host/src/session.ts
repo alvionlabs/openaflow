@@ -276,7 +276,7 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
   const showHeld = () => {
     clearTimeout(heldTimer)
     heldTimer = undefined
-    if (reader !== undefined) show(reader.release())
+    if (reader !== undefined) showFound(reader.release(waiting ? size : undefined))
   }
 
   /** Gives ConPTY a size. The terminals keep theirs until its screen for the new one comes (`takeSize`). */
@@ -304,16 +304,18 @@ export function createSession(o: { id: string; pty: SessionPty; cols: number; ro
     startWaits()
   }
 
+  const showFound = ({ before, screen }: { before: string; screen?: string }) => {
+    show(before)
+    if (screen === undefined) return
+    takeSize()
+    show(screen)
+  }
+
   return {
     output(data) {
       if (ended || disposed) return
       if (reader === undefined) return show(data)
-      const { before, screen } = reader.read(data, waiting ? size : undefined)
-      show(before)
-      if (screen !== undefined) {
-        takeSize()
-        show(screen)
-      }
+      showFound(reader.read(data, waiting ? size : undefined))
       if (!reader.holds()) {
         clearTimeout(heldTimer)
         heldTimer = undefined
