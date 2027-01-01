@@ -279,7 +279,7 @@ describe('session', () => {
       expect(await text()).toBe(lines.join('\n'))
     })
 
-    // With a hidden cursor, ConPTY sends no end mark after a last row that fills the width (builds 26100 and 26300).
+    // With a hidden cursor, ConPTY sends no end mark after a last row that fills the width (recorded on build 26300).
     const FULL = Array.from({ length: 34 }, (_, i) => (i % 2 === 0 ? `row ${i + 1}` : `row ${i + 1} `.padEnd(110, 'x')))
     const unmarked = (lines: string[]) => `\x1b[H${lines.map((l) => (l.length === 110 ? l : `${l}\x1b[K`)).join('\r\n')}`
 
