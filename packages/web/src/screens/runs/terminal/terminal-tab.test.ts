@@ -400,12 +400,16 @@ describe('the stop bar', () => {
     const says = (repo: BoardRepo, r = run()) => stopWork(repo, r, ENDED, NOW)
     expect(says(repoOf(), run({ finishedAt: NOW }))).toEqual({ name: 'Add a clock', about: 'Task', finish: 'Finished.' })
     expect(says(repoOf(), clockPlan).about).toBe('Plan')
+    const two: BoardRepo['saved'] = [{ id: ID, kind: 'work', ref: 'task-clock', others: ['task-side'], startedAt: START, sessions: [ENDED.marker] }]
     // What it still waits for.
     const waits: [BoardRepo, RunSummary, RegExp][] = [
       [repoOf({ prs: [pr('open')] }), run(), /PR #7 waits for its merge/],
       [repoOf({ prs: [pr('merged', { mergedAt: START })], branches: ['task-clock'] }), run(), /PR #7 merged, but Claude didn't clean up/],
       [repoOf({}, 'planned'), clockPlan, /its plan still has work to do/],
       [repoOf({ prs: [pr('open')] }), run({ state: 'blocked' }), /your answer/],
+      // Of two branches in one run, the one that is still open. Then the one that has no PR yet.
+      [repoOf({ prs: [pr('merged', { mergedAt: START }), pr('open', { number: 8, branch: 'task-side' })], saved: two }), run(), /PR #8 waits for its merge/],
+      [repoOf({ prs: [pr('merged', { mergedAt: START })], branches: ['task-side'], saved: two }), run(), /its branch task-side has no PR yet/],
     ]
     for (const [repo, r, what] of waits) {
       expect(finishLine(repo, r, NOW)).toMatch(/^Not finished yet: /)

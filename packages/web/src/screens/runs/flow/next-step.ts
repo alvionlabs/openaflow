@@ -119,17 +119,19 @@ export function codeParts(text: string): { code: boolean; text: string }[] {
 /** One button of the card's button row, in order. Open report, New session, and Start another are links to a hash (`href`), and Open PR to GitHub. */
 export type CardButton =
   | { kind: 'new-session'; href: string; primary: boolean }
-  | { kind: 'report' | 'start-another' | 'pr'; href: string; primary: boolean }
+  | { kind: 'report' | 'start-another'; href: string; primary: boolean }
+  /** `number`: only when the card has a button for each of several PRs. */
+  | { kind: 'pr'; href: string; number?: number; primary: boolean }
   | { kind: 'step'; step: RunStep; primary: boolean }
   | { kind: 'answer' | 'merge' | 'open-terminal'; primary: boolean }
 
 /** Open terminal first, while Claude asks there. Then Start another, in the desktop app, and Open PR when the PR has a link. */
-function finishedButtons({ repoId, pr, terminal }: Extract<NextItem['action'], { kind: 'finished' }>, terminals: boolean): CardButton[] {
+function finishedButtons({ repoId, pr, prs = pr ? [pr] : [], terminal }: Extract<NextItem['action'], { kind: 'finished' }>, terminals: boolean): CardButton[] {
   const asks = terminals && terminal !== undefined
   return [
     ...(asks ? [{ kind: 'open-terminal', primary: true } as const] : []),
     ...(terminals ? [{ kind: 'start-another', href: newSessionHash(repoId), primary: !asks } as const] : []),
-    ...(pr?.url?.startsWith('https://') ? [{ kind: 'pr', href: pr.url, primary: false } as const] : []),
+    ...prs.flatMap(({ number, url }) => (url?.startsWith('https://') ? [{ kind: 'pr', href: url, ...(prs.length > 1 ? { number } : {}), primary: false } as const] : [])),
   ]
 }
 

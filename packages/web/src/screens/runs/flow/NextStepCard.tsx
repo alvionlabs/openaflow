@@ -103,8 +103,8 @@ export function NextStepCard({ repo, run, card, control, openTerminal }: Props) 
         }
         if (b.kind === 'pr') {
           return (
-            <a key="pr" className={cn(buttonVariants(look), 'no-underline')} href={b.href} target="_blank" rel="noreferrer">
-              Open PR
+            <a key={b.href} className={cn(buttonVariants(look), 'no-underline')} href={b.href} target="_blank" rel="noreferrer">
+              {b.number === undefined ? 'Open PR' : `Open PR #${b.number}`}
             </a>
           )
         }

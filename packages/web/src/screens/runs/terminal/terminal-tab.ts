@@ -7,15 +7,16 @@ import {
   handBackPr,
   isCleanedUp,
   isFinishedPlan,
+  isLeft,
   isRepoRow,
   isUnanswered,
   listRuns,
   NO_ANSWER,
   NO_ANSWER_DETAIL,
   podWork,
-  prByBranch,
   rowSessions,
   runName,
+  runParts,
   sessionDot,
   sessionName,
   sessionView,
@@ -24,6 +25,7 @@ import {
   type ArchivedRun,
   type BoardRepo,
   type HostedSession,
+  type RunPart,
   type RunSummary,
   type SessionDot,
   type SessionResume,
@@ -131,16 +133,31 @@ export function finishLine(repo: BoardRepo, run: RunSummary, now: number): strin
   if (run.state === 'blocked') return notYet('a question waits for your answer')
   const plan = repo.model.plans.find((p) => p.slug === run.plan)
   if (plan && !isFinishedPlan(plan)) return notYet('its plan still has work to do')
-  const pr = plan ? finalPr(repo, plan) : run.plan === undefined ? undefined : prByBranch(repo, run.plan)
+  const pr = plan && finalPr(repo, plan)
   const number = pr?.number ?? (plan && handBackPr(plan))
-  if (number === undefined) return `It has no PR, so ${ONLY_YOU}.`
+  const parts = run.plan === undefined ? [] : runParts(repo, run.plan)
+  if (number === undefined) return branchLine(repo, run, parts, now) ?? `It has no PR, so ${ONLY_YOU}.`
   if (pr === undefined) return notYet(`the app can't see if PR #${number} merged`)
   if (pr.state === 'open') return notYet(`PR #${number} waits for its merge`)
   if (pr.state !== 'merged') return `PR #${number} was closed without a merge, so ${ONLY_YOU}.`
   const staging = plan && stagingPr(repo, plan)
   if (staging !== undefined) return notYet(`PR #${staging} from staging waits for its merge`)
   if (run.plan !== undefined && !isCleanedUp(repo, run.plan, pr, now)) return notYet(`PR #${number} merged, but Claude didn't clean up after it`)
-  return notYet('something of it is still open')
+  return branchLine(repo, run, parts, now) ?? notYet('something of it is still open')
+}
+
+/** The same for the branches of the run that are no plan. `undefined`: none of them has a PR. */
+function branchLine(repo: BoardRepo, run: RunSummary, parts: readonly RunPart[], now: number): string | undefined {
+  const prs = parts.flatMap(({ pr, name }) => (pr ? [{ ...pr, name }] : []))
+  const open = prs.find((pr) => pr.state === 'open')
+  if (open) return notYet(`PR #${open.number} waits for its merge`)
+  if (prs.length === 0) return undefined
+  const next = parts.find((part) => isLeft(repo, part))
+  if (next) return notYet(next.name === undefined ? 'its newest work has no PR yet' : `its branch ${next.name} has no PR yet`)
+  const merged = prs.filter((pr) => pr.state === 'merged')
+  if (merged.length === 0) return `PR #${prs[0]!.number} was closed without a merge, so ${ONLY_YOU}.`
+  const dirty = merged.find((pr) => !isCleanedUp(repo, run.plan!, pr, now, pr.name))
+  return notYet(dirty ? `PR #${dirty.number} merged, but Claude didn't clean up after it` : 'something of it is still open')
 }
 
 /** The work that the stop bar names: the run of the page, or on a repo's own page the session's run, else the session itself. */
