@@ -6,6 +6,7 @@
 import path from 'node:path'
 import {
   buildRepoModel,
+  branchesAfterMerge,
   branchesOf,
   closedFinalPrs,
   fixRunNames,
@@ -376,9 +377,10 @@ export function createBoardService(deps: BoardServiceDeps): BoardService {
       for (const repo of board.repos) {
         if (repo.error !== undefined) continue
         const heads = prBranches(repo, now())
-        // The PR that gh found last on the branch was an ended run's of that name, so it isn't on the Board. A merged one
-        // is final for gh, unless the branch is asked about as one that is used again.
-        const again = heads.filter((b) => isLeftOut(repo, deps.gh.getBranch(repo.path, b)))
+        // The PR that gh found last on the branch was an ended run's of that name, so it isn't on the Board. Or its run goes on there.
+        // A merged PR is final for gh, unless the branch is asked about as one that is used again.
+        const goesOn = branchesAfterMerge(repo)
+        const again = heads.filter((b) => goesOn.includes(b) || isLeftOut(repo, deps.gh.getBranch(repo.path, b)))
         const once = heads.filter((b) => !again.includes(b))
         if (await deps.gh.refresh(repo.path, prNumbers(repo, now()), once, [...stagingBranches(repo), ...again])) changed = true
       }

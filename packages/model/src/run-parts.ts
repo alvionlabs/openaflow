@@ -160,6 +160,26 @@ const partOf = (repo: Pick<BoardRepo, 'prs'>, name: string, agents: AgentRun[]):
   return { name, ...(pr ? { pr } : {}), agents, unsure: [] }
 }
 
+/**
+ * The branches with a merged PR where a live run went on since, so a second PR can be there: an agent of the branch wrote
+ * after the merge, or the branch is still there and the run's session did something.
+ */
+export function branchesAfterMerge(repo: BoardRepo): string[] {
+  return (repo.saved ?? []).flatMap((run) => {
+    if (run.ref === undefined || run.finishedAt !== undefined) return []
+    const turnAt = Math.max(...(repo.hosted ?? []).filter((s) => run.sessions.includes(s.marker)).map((s) => s.turn?.at ?? Number.NEGATIVE_INFINITY))
+    return runParts(repo, run.ref).flatMap(({ name, pr, agents, unsure }) => {
+      const at = pr?.state === 'merged' ? pr.mergedAt : undefined
+      if (name === undefined || at === undefined) return []
+      return [...agents, ...unsure].some((a) => (a.lastAt ?? 0) > at) || (repo.branches?.includes(name) && turnAt > at) ? [name] : []
+    })
+  })
+}
+
+/** The branch got work after its PR merged, and gh was not asked since: a second PR can be there. */
+export const isAskDue = ({ pr, agents, unsure }: RunPart): boolean =>
+  pr?.mergedAt !== undefined && [...agents, ...unsure].some((a) => (a.lastAt ?? 0) > Math.max(pr.mergedAt!, pr.checkedAt))
+
 /** gh has not answered yet about the PR on this branch. */
 const isUnread = (repo: Pick<BoardRepo, 'ghReads'>, name: string | undefined): boolean => (repo.ghReads ?? []).some((ask) => 'branch' in ask && ask.branch === name && !ask.read)
 

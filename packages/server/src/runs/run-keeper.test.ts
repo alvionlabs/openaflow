@@ -626,6 +626,18 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await over([...first, agent('b1', 1, 110, { ended: false }), agent('b2', 1, 115), review('b3', 1, 120, B)], [merged(7, A), merged(8, B)])).toEqual([true, 2])
   })
 
+  test('a run whose branch got more work after its merge ends with that merge when the work was given up', async () => {
+    await start(1)
+    const agents = [agent('a1', 1, 10, { branch: A }), review('a2', 1, 20, A), agent('a3', 1, 110, { branch: A })]
+    const s = [hosted(1, {}, { ...typed(5), turn: ended(NOW - 1000)! })]
+    const prs = [prOf(7, A, { state: 'merged', mergedAt: 50 })]
+    // While the branch is there, the work on it has no PR yet.
+    expect(await shown(at(s, agents, { prs, branches: [A] }))).toMatchObject({ finished: false })
+    // gh answered before that work ended, so a second PR can be there.
+    expect(await shown(at(s, agents, { prs: [{ ...prs[0]!, checkedAt: 112 }], branches: [] }))).toMatchObject({ finished: false })
+    expect(await shown(at(s, agents, { prs, branches: [] }))).toMatchObject({ finished: true })
+  })
+
   test('a typed task that goes on with the branch of the first one ends with it', async () => {
     await start(1)
     const agents = [agent('a1', 1, 10), review('a2', 1, 20, A), agent('a3', 1, 110), review('a4', 1, 120, A)]

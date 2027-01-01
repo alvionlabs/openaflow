@@ -785,6 +785,62 @@ describe('board service', () => {
       await keeper.close()
     })
 
+    test('a run that goes on after its merge finds the next PR on the same branch, and gh is asked no more than that needs', async () => {
+      const { hosted, openKeeper, threeRuns, a } = await oldFiles()
+      await threeRuns()
+      await writeFile(join(a, '.git', 'refs', 'heads', 'task-quick'), `${'a'.repeat(40)}\n`)
+      const sub = join(claudeDir, 'projects', projectDirName(a), conversation(1), 'subagents')
+      await mkdir(sub, { recursive: true })
+      await writeFile(join(sub, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'pod:engineer' }))
+      const row = (type: string, at: number, message: object) => JSON.stringify({ type, timestamp: new Date(at).toISOString(), message }) + '\n'
+      const file = join(sub, 'agent-e1.jsonl')
+      await writeFile(file, row('user', NOW - 9000, { role: 'user', content: '- **branch name:** task-quick' }) + row('assistant', NOW - 8000, { id: 'm1', content: [], stop_reason: 'end_turn' }))
+      // gh itself: two PRs can be on one branch.
+      let clock = NOW
+      let lists = 0
+      const merged = { number: 7, state: 'MERGED', headRefName: 'task-quick', mergedAt: new Date(NOW - 3000).toISOString() }
+      let prs: object[] = [merged]
+      const exec: GhExec = async (args) => {
+        if (args[1] === 'list' && args.includes('task-quick')) lists++
+        return { status: 'ok', stdout: args[1] === 'list' ? JSON.stringify(args.includes('task-quick') ? prs : []) : '{}' }
+      }
+      const gh = createGhReader({ exec, now: () => clock })
+      const keeper = await openKeeper()
+      const service = createBoardService({ ...deps(gh), hosted, runs: keeper })
+      const step = async () => {
+        await service.refreshGh(await service.build())
+        clock += 60_000
+        return (await service.build()).repos[0]!.prs.find((p) => p.branch === 'task-quick')?.number
+      }
+      // It merged, and nothing goes on there: gh is asked once.
+      for (let i = 0; i < 3; i++) expect(await step()).toBe(7)
+      expect(lists).toBe(1)
+      // The engineer goes on after the merge, and its second PR opens.
+      await appendFile(file, row('user', NOW - 2000, { role: 'user', content: 'one more' }) + row('assistant', NOW - 1000, { id: 'm2', content: [], stop_reason: 'end_turn' }))
+      prs = [merged, { number: 9, state: 'OPEN', headRefName: 'task-quick' }]
+      expect(await step()).toBe(9)
+      // That one merged too, after all of its work.
+      prs = [merged, { ...merged, number: 9, mergedAt: new Date(NOW).toISOString() }]
+      await step()
+      const before = lists
+      for (let i = 0; i < 3; i++) expect(await step()).toBe(9)
+      expect(lists).toBe(before)
+      // Claude itself goes on in the session, with the branch still there: a third PR can come.
+      await appendFile(join(root, 'config', 'hooks', `${id(1)}.jsonl`), `${JSON.stringify({ v: 1, at: NOW + 5000, payload: { hook_event_name: 'UserPromptSubmit', session_id: conversation(1), prompt: 'one more' } })}\n`)
+      prs = [merged, { number: 10, state: 'OPEN', headRefName: 'task-quick' }]
+      expect(await step()).toBe(10)
+      // Once the run finished, gh is asked no more.
+      prs = [merged, { ...merged, number: 10, mergedAt: new Date(NOW - 1500).toISOString() }]
+      await step()
+      await rm(join(a, '.git', 'refs', 'heads', 'task-quick'))
+      await appendFile(join(root, 'config', 'hooks', `${id(1)}.jsonl`), `${JSON.stringify({ v: 1, at: NOW + 6000, payload: { hook_event_name: 'Stop', session_id: conversation(1), background_tasks: [], session_crons: [] } })}\n`)
+      await step()
+      const end = lists
+      for (let i = 0; i < 3; i++) await step()
+      expect(lists).toBe(end)
+      await keeper.close()
+    })
+
     test('an archived run leaves the Board with its closed session, whose hook file is not read', async () => {
       const { hosted, openKeeper, threeRuns } = await oldFiles()
       await threeRuns()

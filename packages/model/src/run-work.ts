@@ -11,7 +11,7 @@ import { finalMerged, finalPr, handBackPr, isFinishedPlan, isFinishedRun, isFoun
 import { namesRun, ownAgents, runAgents, type OwnedRun } from './run-agents.ts'
 import { runCards } from './run-cards.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
-import { isLeft, namesOf, rowOf, runParts } from './run-parts.ts'
+import { isAskDue, isLeft, namesOf, rowOf, runParts } from './run-parts.ts'
 import { runName } from './run-name.ts'
 import { runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -125,7 +125,7 @@ function isFinished(board: BoardRepo, ref: string, now: number): boolean {
   const parts = runParts(repo, ref)
   // The plan's file is gone, as on another branch of the repo: only the merge of its own PR says that it is over.
   if (goneRefs(repo).includes(ref) && parts.find((part) => part.name === ref)?.pr?.state !== 'merged') return false
-  if (parts.some((part) => isLeft(repo, part) || (part.pr?.state === 'merged' && !isCleanedUp(repo, ref, part.pr, now, part.name)))) return false
+  if (parts.some((part) => isLeft(repo, part) || isAskDue(part) || (part.pr?.state === 'merged' && !isCleanedUp(repo, ref, part.pr, now, part.name)))) return false
   if (!plans.some((plan) => finalMerged(repo, plan)) && !parts.some((part) => part.pr?.state === 'merged')) return false
   return !namesOf(repo, ref).some((name) => entriesOf(repo, name).some(waitsForAnswer)) && !isAtWork(repo, ref, now)
 }
@@ -253,8 +253,10 @@ function isBeforeRun(repo: BoardRepo, ref: string, { state, mergedAt }: PrStatus
   const plan = planOf(repo, ref)
   const own = runAgents(repo, ref)
   const agents = plan ? own.filter((a) => isOnlyOf(repo, ref) || isPlanAgent(a, plan)) : (runParts(repo, rowOf(repo, ref)).find((p) => p.name === ref)?.agents ?? [])
-  // The run's other work that began after the merge says nothing of this PR.
-  if (agents.some((a) => isBuilder(a) && namesRun(repo, a, ref) && a.startedAt !== undefined && a.startedAt > mergedAt)) return true
+  // The run's other work that began after the merge says nothing of this PR. Nor does work on a branch that is gone: with no
+  // newer PR it was given up.
+  const isGone = !plan && repo.branches?.includes(ref) === false
+  if (!isGone && agents.some((a) => isBuilder(a) && namesRun(repo, a, ref) && a.startedAt !== undefined && a.startedAt > mergedAt)) return true
   const starts = [
     ...agents.map(startOf),
     ...(repo.hosted ?? []).flatMap((s) => s.plans ?? []).filter((p) => p.slug === ref).map((p) => p.at),
