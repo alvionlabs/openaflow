@@ -65,7 +65,7 @@ A task's run keeps its first name (`ref`) for good: its ID, name, link, and Auto
 - The PR on the new branch isn't older than the job.
 - A name that isn't `task-…` or `fix-…` needs one thing more: a task review in that session that names the branch and links the PR on it. Without that, the run stays one row, and doesn't know the PR.
 
-**While the app can't tell**, the branch waits. Its agents show in the first run, and there is no second row. After 10 minutes with no answer, it is a run of its own (`MOVE_WAIT_MS`).
+**While the app can't tell**, the branch waits. Its agents show in the first run, and there is no second row. After 10 minutes with no answer, it is a run of its own (`MOVE_WAIT_MS`). When the app made no Board for 2 minutes, such as while the computer slept, the 10 minutes begin anew. So does a restart. GitHub is asked again before they end.
 
 **The run's PR** is the one on the branch where the work is now. When GitHub says that this branch has none, it is an open or merged one on an earlier branch. The newest agent that names a branch of the run says where the work is, so it can go back to the first name.
 

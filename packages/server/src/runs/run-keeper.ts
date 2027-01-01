@@ -119,6 +119,11 @@ const TRIES = 10
  * than the slowest pace at which gh is asked about a branch (`NO_PR_SLOW_MS`).
  */
 export const MOVE_WAIT_MS = 10 * 60_000
+/**
+ * With no Board for longer than this, the wait begins anew: the computer slept, so gh wasn't asked. A Board comes each
+ * 30 s while the app is at work (`TICK_MS`), a little later when gh is slow.
+ */
+const MOVE_GAP_MS = 2 * 60_000
 
 /** The first line of `text`, cut at a word to `NAME_MAX` characters with `…`. `undefined`: no text. */
 export function shortName(text: string): string | undefined {
@@ -213,8 +218,8 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
   const begun = new Set<string>()
   /** Changes that must not be lost when the store fails for a moment: the next turn tries them again. */
   const owed: (() => Promise<void>)[] = []
-  /** Since when each branch waits, by the run that it may be of (`MOVE_WAIT_MS`). */
-  const waits = new Map<string, number>()
+  /** Since when each branch waits, by the run that it may be of (`MOVE_WAIT_MS`), and the last Board that it waited on. */
+  const waits = new Map<string, { since: number; last: number }>()
   /** The sessions that were open at the last Board: one that closed since is looked at once more. */
   let wereOpen: ReadonlySet<string> = new Set()
   let isImported = false
@@ -381,8 +386,10 @@ export function createRunKeeper(deps: RunKeeperDeps): RunKeeper {
         if (!next) {
           waiting = moved.filter((m) => {
             const key = JSON.stringify([m.id, m.branch])
-            if (!waits.has(key)) waits.set(key, now)
-            return now - waits.get(key)! < MOVE_WAIT_MS
+            const known = waits.get(key)
+            const since = known && now - known.last <= MOVE_GAP_MS ? known.since : now
+            waits.set(key, { since, last: now })
+            return now - since < MOVE_WAIT_MS
           }).map((m) => m.branch)
           return
         }

@@ -577,12 +577,21 @@ describe('the agents of a run are those that its sessions started', () => {
       expect(await read(quiet)).toEqual([[A, []]])
       expect(await read(r())).toEqual([[A, [B]]])
 
-      // With no answer for too long, it is a run of its own.
+      // The computer slept in the wait: gh wasn't asked meanwhile, so the wait begins anew, and its late answer still counts.
       answeredAt = undefined
-      const silent = () => at([one(), hosted(3, {}, typed(5))], [...moved, agent('k', 3, 10, { branch: 'task-k' }), agent('l', 3, 20, { branch: 'task-l' })])
-      expect(await read(silent())).not.toContainEqual(['task-l', []])
-      expect(await read(silent(), NOW + MOVE_WAIT_MS - 1)).not.toContainEqual(['task-l', []])
-      expect(await read(silent(), NOW + MOVE_WAIT_MS)).toEqual(expect.arrayContaining([['task-k', []], ['task-l', []]]))
+      const silent = (n: number, from: string, to: string) => at([one(), hosted(n, {}, typed(5))], [...moved, agent('from', n, 10, { branch: from }), agent('to', n, 20, { branch: to })])
+      const asleep = () => silent(3, 'task-k', 'task-l')
+      expect(await read(asleep())).not.toContainEqual(['task-l', []])
+      for (const later of [MOVE_WAIT_MS, MOVE_WAIT_MS + 1_000]) expect(await read(asleep(), NOW + later)).not.toContainEqual(['task-l', []])
+      answeredAt = NOW + MOVE_WAIT_MS + 2_000
+      expect(await read(asleep(), answeredAt)).toContainEqual(['task-k', ['task-l']])
+
+      // With the app at work and no answer for too long, it is a run of its own. So is one in a repo that gh can't read.
+      answeredAt = undefined
+      const noGh = () => silent(4, 'task-p', 'task-q')
+      const began = NOW + 2 * MOVE_WAIT_MS
+      for (let t = 0; t < MOVE_WAIT_MS; t += 30_000) expect(await read(noGh(), began + t)).not.toContainEqual(['task-q', []])
+      expect(await read(noGh(), began + MOVE_WAIT_MS)).toEqual(expect.arrayContaining([['task-p', []], ['task-q', []]]))
     })
 
     test("a name that isn't pod's counts only when a review of the task links the PR on it", async () => {
