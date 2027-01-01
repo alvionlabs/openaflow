@@ -76,3 +76,4 @@ flowchart LR
 - 2026-12-23 · task fewer-desktop-tests · changed: with `OPENAFLOW_PACKAGED_APP`, `real-resume` runs one test, `resume args`. The other tests repeat the unpackaged run.
 - 2026-12-26 · run-from-board · the host types the app's word with your keys held, logs key kinds, and records errors and interrupts · [report](../reports/run-from-board.html)
 - 2026-12-31 · task windows-line-twice ([#349](https://github.com/alvionlabs/openaflow/issues/349)) · on Windows, the host's and the window's terminals take a new size only where the console's screen for it starts, so quick resizes no longer show lines twice. Recorded on build 26100.
+- 2026-12-31 · task wide-text-saved-screen · a wrapped line of wide characters has no gap of spaces in the saved screen: its rows join by cells, not by string length.

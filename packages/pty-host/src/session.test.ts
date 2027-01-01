@@ -178,6 +178,27 @@ describe('session', () => {
     expect(await settled()).toBe('a'.repeat(500))
   })
 
+  test('a wrapped line reads as the program wrote it', async () => {
+    const { session, settled } = setup({ cols: 11 })
+    const lines = [
+      // Five fit in a row of 11 cells, so the last cell of each row stays empty.
+      '\u4f60\u597d\u4e16\u754c'.repeat(4),
+      'nine char  then two real spaces at the join',
+      // A real space in the last cell.
+      '\u4f60\u597d\u4e16\u754c\u4f60 \u597d',
+      // Real spaces and then the empty cell.
+      '\u4f60\u597d\u4e16\u754c  \u597d',
+      // A combining mark and an emoji: more characters than cells.
+      'cafe\u0301 \u{1f600}     tail',
+      'plain latin text over three rows',
+    ]
+    session.output(lines.join('\r\n'))
+    expect(await settled()).toBe(lines.join('\n'))
+    // A cell that the program erased at the join stays a space: only a wide character leaves a cell that is not text.
+    session.output('\r\nabcdefghijkl\x1b[A\x1b[11G\x1b[X\x1b[B')
+    expect(await settled()).toBe([...lines, 'abcdefghij l'].join('\n'))
+  })
+
   // What Windows' ConPTY sent in the real app (build 26100, issue #349): after each new size, its whole screen for that
   // size, from the top. A screen for 34 rows on a terminal of 30 scrolls four rows away, and the next screen shows them again.
   describe('conpty', () => {
@@ -191,9 +212,6 @@ describe('session', () => {
     const whole = (lines: string[], rows: number) => `\x1b[?25l\x1b[H${rowsOf(lines, rows)}\x1b[${lines.length};8H\x1b[?25h`
     // A hidden cursor stays at the end of the last row.
     const hidden = (lines: string[], rows: number, cols: number) => `\x1b[H${rowsOf(lines, rows)}\x1b[${cols}C`
-
-    // The plain text has a gap where a row of wide characters wraps.
-    const noGap = (text: string | null) => text?.replace(/\u4f60 +\u4f60/g, '\u4f60\u4f60')
 
     test.each<[string, string[], string[]]>([
       ['the screen for each size', LINES, [whole(LINES, 34), whole(LINES, 30)]],
@@ -212,13 +230,13 @@ describe('session', () => {
       session.resize(113, 34)
       session.resize(110, 30)
       for (const data of sent) session.output(data)
-      expect(noGap(await settled())).toBe(lines.join('\n'))
+      expect(await settled()).toBe(lines.join('\n'))
       expect(pty.calls).toEqual(['resize 113x34', 'resize 110x30'])
       const reloaded = window()
       session.attach(reloaded.link)
       await settled()
       // The page comes back with another size.
-      for (const w of [open, reloaded]) expect(noGap(await render(w.got, { cols: 113, rows: 34 }))).toBe(lines.join('\n'))
+      for (const w of [open, reloaded]) expect(await render(w.got, { cols: 113, rows: 34 })).toBe(lines.join('\n'))
     })
 
     test('a size whose screen never comes is taken after a while, and then the last one asked for', async () => {

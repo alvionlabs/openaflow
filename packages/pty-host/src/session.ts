@@ -112,8 +112,12 @@ export function plainText(term: Terminal): string {
   for (let y = 0; y < buffer.length; y++) {
     const line = buffer.getLine(y)
     if (line === undefined) continue
-    const text = line.translateToString(true)
-    if (line.isWrapped && lines.length > 0) lines[lines.length - 1] = lines.at(-1)!.padEnd(term.cols) + text
+    const next = buffer.getLine(y + 1)
+    // A row that wraps keeps its end, up to the width: by cells, as one character can take two of them. A wide
+    // character that does not fit leaves the last cell empty, and that cell is not part of the line.
+    const gap = next?.isWrapped === true && next.getCell(0)?.getWidth() === 2 && line.getCell(term.cols - 1)?.getChars() === ''
+    const text = next?.isWrapped ? line.translateToString(false, 0, gap ? term.cols - 1 : term.cols) : line.translateToString(true)
+    if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text
     else lines.push(text)
   }
   while (lines.length > 0 && lines.at(-1) === '') lines.pop()
