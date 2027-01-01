@@ -66,7 +66,9 @@ function judge(frame: string, size: Size): 'screen' | 'other' | 'open' | 'full' 
     }
     if (least.row > size.rows) return 'other'
   }
-  return fits() ? 'full' : 'open'
+  if (!fits()) return 'open'
+  // With a hidden cursor, the screen has no end mark after a last row that fills the width.
+  return least.col === size.cols || most.col === size.cols ? 'screen' : 'full'
 }
 
 export type ConptyReader = {

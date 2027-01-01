@@ -279,10 +279,48 @@ describe('session', () => {
       expect(await text()).toBe(lines.join('\n'))
     })
 
+    // With a hidden cursor, ConPTY sends no end mark after a last row that fills the width (builds 26100 and 26300).
+    const FULL = Array.from({ length: 34 }, (_, i) => (i % 2 === 0 ? `row ${i + 1}` : `row ${i + 1} `.padEnd(110, 'x')))
+    const unmarked = (lines: string[]) => `\x1b[H${lines.map((l) => (l.length === 110 ? l : `${l}\x1b[K`)).join('\r\n')}`
+
+    test.each([['fewer rows', 34, 30], ['more rows', 30, 34]])('a screen whose last row fills the width is found, also when the output scrolls on: %s', async (_, from, to) => {
+      const all = [...FULL, 'more 1']
+      for (const wait of [0, 5, 50]) {
+        const { session, pass, text } = await live(from)
+        session.output(unmarked(FULL.slice(0, from)))
+        session.resize(110, to)
+        session.output(unmarked(FULL.slice(-to)))
+        await pass(wait)
+        session.output('\r\nmore 1')
+        await pass(1_100)
+        session.output(whole(all.slice(-to), to))
+        expect(await text(), `after ${wait} ms`).toBe(all.join('\n'))
+        session.dispose()
+      }
+      // And cut anywhere between two reads.
+      const screen = unmarked(FULL.slice(-to))
+      for (let cut = 1; cut < screen.length; cut++) {
+        const { session, pass, text } = await live(from)
+        session.output(unmarked(FULL.slice(0, from)))
+        session.resize(110, to)
+        session.output(screen.slice(0, cut))
+        await pass(5)
+        session.output(screen.slice(cut))
+        session.output('\r\nmore 1')
+        await pass(1_100)
+        session.output(whole(all.slice(-to), to))
+        expect(await text(), `cut after ${cut}`).toBe(all.join('\n'))
+        session.dispose()
+      }
+    })
+
     test('a taller frame of the program, cut anywhere between two reads, is not that screen', async () => {
-      const lines = Array.from({ length: 34 }, (_, i) => `row ${i + 1}`)
-      const frame = whole(lines, 34)
-      for (let cut = 1; cut < frame.length; cut++) {
+      const plain = Array.from({ length: 34 }, (_, i) => `row ${i + 1}`)
+      const filled = unmarked(FULL)
+      // Right after its row 30, if that fills the width, it looks the same as the screen. That is rarer than a screen like it.
+      const same = unmarked(FULL.slice(0, 30)).length
+      const cuts = [...Array.from({ length: whole(plain, 34).length - 1 }, (_, i) => [plain, whole(plain, 34), i + 1] as const), ...Array.from({ length: filled.length - 1 }, (_, i) => [FULL, filled, i + 1] as const).filter(([, , cut]) => cut !== same)]
+      for (const [lines, frame, cut] of cuts) {
         const { session, pass, text } = await live(34)
         session.output(frame)
         session.resize(110, 30)
