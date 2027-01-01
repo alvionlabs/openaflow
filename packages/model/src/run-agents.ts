@@ -104,8 +104,8 @@ export type OwnedRun = Pick<SavedRun, 'id' | 'ref' | 'branches' | 'sessions' | '
 /** A session at work: the runs that have it, its agents and jobs, and when each of the runs was named there, oldest first. */
 type Place = { runs: OwnedRun[]; agents: AgentRun[]; jobs: SessionJob[]; marks: { at: number; job: number; run: OwnedRun; isReview: boolean }[] }
 
-/** It was in the middle of a turn at `at`. */
-const worksAt = (a: AgentRun, at: number) => (a.turns ?? [{ startedAt: startOf(a), lastAt: a.lastAt ?? at }]).some((t) => t.startedAt < at && t.lastAt > at)
+/** It was in the middle of a turn at `at`, also one that began right then. */
+const worksAt = (a: AgentRun, at: number) => (a.turns ?? [{ startedAt: startOf(a), lastAt: a.lastAt ?? at }]).some((t) => t.startedAt <= at && t.lastAt > at)
 
 /** An ended run takes no new work. */
 const takes = (run: OwnedRun, at: number) => run.endedAt === undefined || at <= run.endedAt
@@ -181,14 +181,15 @@ function readSessions(repo: BoardRepo, runs: readonly OwnedRun[]) {
    * The task whose work moved to another branch, `to`, in the middle of the job: it is still that task's. Not one that has a PR
    * on a branch of its own, or that was being built when the other branch began: those are two tasks.
    */
-  const movedFrom = ({ agents, jobs, marks }: Place, at: number, to: OwnedRun | undefined): OwnedRun | undefined => {
+  const movedFrom = ({ agents, jobs, marks }: Place, a: AgentRun, to: OwnedRun | undefined): OwnedRun | undefined => {
+    const at = startOf(a)
     const job = jobAt(jobs, at)
     const first = job < 0 ? undefined : marks.find((m) => m.job === job)
     if (!first || first.at > at || first.run === to) return undefined
     const { ref } = first.run
     if (ref === undefined || oneOffKind(ref) === undefined || !takes(first.run, at) || hasPr(first.run)) return undefined
     const began = marks.find((m) => m.run === to)?.at ?? at
-    const isBuilt = agents.some((x) => isType(x, 'engineer') && worksAt(x, began) && !(to && namedBy.get(x)!.some((name) => namesOf(to).includes(name))))
+    const isBuilt = agents.some((x) => isType(x, 'engineer') && worksAt(x, began) && !(to ? namedBy.get(x)!.some((name) => namesOf(to).includes(name)) : x === a || x.branch === a.branch))
     return isBuilt ? undefined : first.run
   }
 
@@ -203,7 +204,7 @@ function readSessions(repo: BoardRepo, runs: readonly OwnedRun[]) {
     // A name of this session's own run that ended by then is no other run's work.
     const run = named ?? (own.length > 0 || isElsewhere ? undefined : (builtBy(place, a, at) ?? runAt(place, at)))
     const isMoved = run ? run.ref !== undefined && oneOffKind(run.ref) !== undefined : isElsewhere && isTask
-    const from = isMoved ? movedFrom(place, at, run) : undefined
+    const from = isMoved ? movedFrom(place, a, run) : undefined
     const all = [...new Set([run, from].flatMap((r) => r?.id ?? []))]
     return all.length === 0 && isElsewhere ? undefined : all
   }
@@ -274,7 +275,7 @@ export type MovedBranch = { id: string; branch: string; isSure: boolean }
 /** It works now, and nothing it wrote is from after `at`, so it can still turn out that it worked then. */
 function mayWorkAt(a: AgentRun, at: number, now: number): boolean {
   const turn = a.turns?.at(-1) ?? { startedAt: startOf(a), lastAt: a.lastAt ?? at }
-  return turn.startedAt < at && turn.lastAt <= at && agentState(a, now) === 'running'
+  return turn.startedAt <= at && turn.lastAt <= at && agentState(a, now) === 'running'
 }
 
 /**
@@ -307,7 +308,7 @@ export function movedBranches(board: BoardRepo, runs: readonly OwnedRun[], now: 
     const a = repo.agents.find((x) => x.id === known.id && x.session === known.session)!
     const at = startOf(a)
     const { holders, place } = holdersOf(a)
-    const run = place && movedFrom(place, at, undefined)
+    const run = place && movedFrom(place, a, undefined)
     const isOneOff = oneOffKind(branch) !== undefined
     const verdict = ((): 'moved' | 'unsure' | 'own' => {
       if (!place || !run || run.endedAt !== undefined) return 'own'

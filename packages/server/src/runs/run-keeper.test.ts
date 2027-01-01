@@ -533,6 +533,7 @@ describe('the agents of a run are those that its sessions started', () => {
       ['the PR of the first branch was closed', moved, { prs: [on(A, 6, { state: 'closed' })] }],
       ['you typed a second command', moved, {}, { jobs: [{ at: 5 }, { at: 18 }] }],
       ['both are built at once', [agent('build', 1, 10, { branch: A, lastAt: 60 }), moved[1]!], {}],
+      ['both builds began at once', [agent('build', 1, 20, { branch: A, lastAt: 60 }), agent('beside', 1, 20, { branch: B, lastAt: 60 })], {}],
       ['the PR of the other branch is from before the job', moved, { prs: [on(B, 7, { openedAt: 2 })] }],
       ['another session worked on it before', [agent('theirs', 2, 12, { branch: B }), ...moved], {}],
       ['another session named it before', moved, {}, {}, { plans: [{ slug: B, at: 12 }] }],
@@ -570,6 +571,9 @@ describe('the agents of a run are those that its sessions started', () => {
       answeredAt = NOW
       const quiet = r()
       quiet.agents[0] = { ...quiet.agents[0]!, ended: false, work: 'on' }
+      expect(await read(quiet)).toEqual([[A, []]])
+      // Nor when it started in the same moment.
+      quiet.agents[0] = { ...quiet.agents[0]!, startedAt: 20, lastAt: 20 }
       expect(await read(quiet)).toEqual([[A, []]])
       expect(await read(r())).toEqual([[A, [B]]])
 
