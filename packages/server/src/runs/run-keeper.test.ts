@@ -515,6 +515,8 @@ describe('the agents of a run are those that its sessions started', () => {
     const cards = runCards(r, rows[0]!, now).slots.map((s) => `${s.key}: ${s.cards.map((c) => `${c.state} ${c.detail}`).join(', ')}`)
     return { state: rows[0]!.state, cards, merges, offered, auto: autoWillSend(r, { repoId: r.id, run: rows[0]!.plan!, lastKey: lastKey! }, now)?.key, finished: rows[0]!.finishedAt !== undefined }
   }
+  /** The slot, the card, and the agent of each card that has one. */
+  const logs = (r: BoardRepo) => runCards(r, listRuns({ generatedAt: NOW, gh: 'ok', repos: [r] }, NOW)[0]!, NOW).slots.flatMap((s) => s.cards.flatMap((c) => (c.log ? [`${s.key} ${c.key} ${c.log.agent}`] : [])))
   let lastKey: string | undefined
   beforeEach(() => void (lastKey = undefined))
   const ended = (time: number): HostedSession['turn'] => ({ state: 'ended', why: 'done', at: time })
@@ -565,6 +567,9 @@ describe('the agents of a run are those that its sessions started', () => {
     expect(await shown(at(s(working, plain), [...first, busy], { prs: [prOf(7, A)], branches: both }))).toMatchObject({ offered: [] })
     expect(await shown(at(s(working, plain), [...first, side, { ...sideReview, lastAt: NOW - 10, ended: false }], { prs: [prOf(7, A), prOf(8, B)], branches: both }))).toMatchObject({ offered: [7] })
 
+    // You typed the side task while the first engineer worked: no PR is there yet, and both engineers show.
+    const early = [{ ...first[0]!, lastAt: NOW - 20, ended: false }, busy]
+    expect(await shown(at(s(working), early, { branches: both }))).toMatchObject({ state: 'running', offered: [], finished: false, cards: ['build: live builds the change, live builds the change', 'review: wait not started, wait not started', 'merge: wait not started, wait not started'] })
     // Both are reviewed. Merge one, then the other.
     const all = [...first, side, sideReview]
     const stop = (time: number, over: Partial<HostedSession> = {}) => s(ended(time), over)
@@ -639,6 +644,9 @@ describe('the agents of a run are those that its sessions started', () => {
     // The second task was typed before the first review: each review has the engineer of its own task, and only its PR waits for that one.
     const [a, b, ra, rb] = [agent('a1', 1, 10), agent('b1', 1, 110), review('a2', 1, 120, A), review('b2', 1, 130, B)]
     expect(await offered([a, b, ra, rb])).toEqual([7, 8])
+    const r = at([hosted(1, {}, { ...typed(5, 100), turn: working })], [a, b, ra, rb], both)
+    await board(r)
+    expect(logs(r)).toEqual(['build engineer a1', `build engineer:${B} b1`, 'review reviewer a2', `review reviewer:${B} b2`])
     expect(await offered([a, { ...b, ...busy }, ra], { prs: [prOf(7, A)], branches: [A] })).toEqual([7])
     // That order says only so much, so an engineer that goes on holds both.
     const again = { ...b, ...busy, turns: [{ startedAt: 110, endedAt: 115, lastAt: 115, tokens: 1 }, { startedAt: NOW - 50, lastAt: NOW - 10, tokens: 1 }] }
@@ -646,6 +654,15 @@ describe('the agents of a run are those that its sessions started', () => {
     // A fix that the same branch's next review checked says nothing of the other PR.
     const fixed = [agent('a1', 1, 10, { branch: A }), review('a2', 1, 20, A), agent('b1', 1, 30, { branch: B }), review('b2', 1, 40, B), agent('fix', 1, 50), review('a3', 1, 60, A)]
     expect(await offered(fixed, both, typed(5))).toEqual([7, 8])
+    // After one more command, a review of the first branch says nothing of the task in between.
+    const between = [a, review('a2', 1, 20, A), b, agent('fix', 1, 140, { branch: A }), review('a3', 1, 150, A)]
+    const third = at([hosted(1, {}, { ...typed(5, 100, 130), turn: working })], between, { prs: [prOf(7, A)], branches: [A] })
+    await board(third)
+    expect(logs(third)).toContain('build engineer:new b1')
+    // gh has not said yet that the first branch has a PR, so nobody can say that its work moved to the second one.
+    const unread = at([hosted(1, {}, { ...typed(5), turn: working })], [agent('a1', 1, 10, { branch: A }), ra, rb], { prs: [prOf(8, B)], branches: [A, B], ghReads: [{ branch: A, read: false }] })
+    await board(unread)
+    expect(logs(unread)).toContain(`review reviewer:${B} b2`)
   })
 
   test("a review of another run's branch is no review of this run's PR", async () => {
@@ -697,6 +714,27 @@ describe('the agents of a run are those that its sessions started', () => {
     r = at(session({ alpha: 50 }), side, { model, prs: both, branches: [] })
     expect(await shown(r)).toMatchObject({ finished: true })
     expect(r.saved).toMatchObject([{ pr: { number: 12 }, prs: [{ number: 12 }, { number: 8 }] }])
+  })
+
+  test('a plan first, then a typed task in its session: the task has cards of its own, and the plan keeps its engineers', async () => {
+    await start(1)
+    const model = buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': plan('Alpha').replace('| planned |', '| active |') })
+    const session = (jobs: number[], turn: HostedSession['turn']) => [hosted(1, { alpha: 5 }, { ...typed(...jobs), turn: turn! })]
+    const planned = [agent('p0', 1, 8), agent('p1', 1, 10, { type: 'pod:sprint-planner', plan: 'alpha' }), agent('p2', 1, 20, { type: 'pod:reviewer', kind: 'plan', plan: 'alpha' })]
+    const task = agent('t1', 1, 110)
+    // Its engineer names no branch, and nothing else is a part yet.
+    let r = at(session([100], { state: 'working', at: NOW - 100 }), [...planned, { ...task, lastAt: NOW - 10, ended: false }], { model })
+    await shown(r)
+    expect(logs(r)).toEqual(['build engineer:p0 p0', 'build engineer:new t1', 'review reviewer p2'])
+    // With no command since, the engineer fixes what the review of the plan found.
+    r = at(session([], { state: 'working', at: NOW - 100 }), [...planned, task], { model })
+    await shown(r)
+    expect(logs(r)).toEqual(['build engineer:p0 p0', 'build fix:1 t1', 'review reviewer p2'])
+    // The review names the branch. What the plan's own engineers do later is no work of the task.
+    const named = [...planned, task, review('t2', 1, 120, B), agent('p3', 1, 130, { plan: 'alpha', type: 'pod:sprint-planner' }), agent('p4', 1, 140)]
+    r = at(session([100], ended(NOW - 100)), named, { model, prs: [prOf(8, B)], branches: [B] })
+    expect(await shown(r)).toMatchObject({ offered: [8], state: 'needs-you' })
+    expect(logs(r).filter((l) => /t1|t2|p0|p4/.test(l))).toEqual(['build engineer:p0 p0', 'build fix:1 p4', `build engineer:${B} t1`, `review reviewer:${B} t2`])
   })
 
   test("a plan whose file is gone still shows its session's task, and its own engineers hold nothing of it", async () => {
