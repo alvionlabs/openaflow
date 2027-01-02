@@ -31,7 +31,8 @@ flowchart TD
 - **State:** `blocked` (for a one-off run: a `BLOCKED` to you that names it), then `needs-you` (`holdsRun`, or a PR in `waitingPrs`), then what the session does (working → running, asks or stopped → needs you), then running by agents and slices, then `idle`.
 - **A draft PR** (`PrStatus.isDraft`, only on an open PR): one that would wait on you, but that is a draft, is in `draftPrs` and not in `waitingPrs`. This holds for a wave, a final PR, one from staging, and a task or fix PR.
   - The Merge card says `PR #N · not ready yet`, and the Next step card `PR #N isn't ready yet`, with a link to the PR. Nothing offers **Merge**.
-  - A stopped run with one reads needs you, because somebody has to mark it ready. A run that works reads running.
+  - A stopped run with one reads needs you. A run that works reads running.
+  - **Who marks it ready:** pod, for a task PR and a final PR (pod 0.33 and later). It leaves a draft when it needs your answer, when the review still fails, or on a conflict. So the card sends you to Claude's last message in the terminal. After an error, an interrupt, or the end of the session, it says that and how to go on. For a wave PR and one from staging, it says to mark the PR ready, because pod never makes those drafts.
   - Nothing is sent past a draft of a wave, a final PR, or a task: no Continue, no Auto-continue, no autopilot command. That holds also when another slice of the wave, or a side task of the run, merged. The exception is a task run with several PRs: as with a ready PR, `continue` goes out for one that merged, so that pod cleans up. The same goes for the final merge beside a draft from staging.
   - Merge comes back on the next read of `gh` (30 s at most), because a change of the flag alone counts as a change.
   - A PR that isn't reviewed yet reads `after review`, draft or not. Checks that were all skipped read as no checks, not as passed.
@@ -266,3 +267,4 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 - 2027-01-01 · task one-session-one-run · changed: a run can have several PRs, each with its own Merge. None is offered while an engineer of the run works. The Finished card and the Archive name them all. · [decision](../decisions.md#2027-01-01--one-session-is-one-run-human)
 - 2027-01-01 · task ci-once-when-ready · added: a draft PR reads `not ready yet` and has no Merge until it is marked ready. Checks that were all skipped no longer read as passed. · [decision](../decisions.md#2027-01-01--ci-runs-once-when-a-pr-is-ready-human)
 - 2027-01-02 · task pod-0-34-0 · changed: a PR that pod marked ready isn't yours until pod's wait for its checks is over. · [decision](../decisions.md#2027-01-02--a-ready-pr-waits-until-pod-is-done-with-its-checks-agent-default--override-anytime)
+- 2027-01-02 · task pod-0-34-0 · changed: the card of a draft that pod left says to read Claude's last message, and no longer to mark the PR ready.

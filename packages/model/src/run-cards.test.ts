@@ -225,7 +225,7 @@ describe('a draft PR', () => {
     const draft = at(STOPPED, DRAFT)
     const { state, card, merges, flow } = read(draft, run)
     expect([state, merges, waitingPrs(draft, NOW)]).toEqual(['needs-you', [], []])
-    expect(card).toMatchObject({ key: `draft:${number}`, tier: 'reply', title: `PR #${number} isn't ready yet`, action: { kind: 'open-terminal' } })
+    expect(card).toMatchObject({ tier: 'reply', title: `PR #${number} isn't ready yet`, action: { kind: 'open-terminal' } })
     expect(mergeOf(flow, key)).toMatchObject({ state: 'you', detail: `PR #${number} · not ready yet` })
     expect(mergeOf(flow, key)).not.toHaveProperty('waitsOnPr')
     // Only the flag changed: the same read without it offers the merge.
@@ -285,6 +285,25 @@ describe('a draft PR', () => {
     }
     // An older pod opens its PR ready: Merge is there as before.
     expect(read(at(WORKING, {}), run).card.action).toMatchObject({ kind: 'merge', number })
+  })
+
+  it.each(ends)('%s that Claude left as a draft says what moves it on, and each stop is a new one', (_, run, __, at) => {
+    const cardOf = (session: Partial<HostedSession>) => read(at(session, DRAFT), run).card
+    const stops: [Partial<HostedSession>, RegExp][] = [
+      [STOPPED, /read its last message/],
+      [ERROR, /API error.*`continue`/],
+      [{ turn: { state: 'ended', why: 'interrupted', at: NOW - MIN } }, /interrupted.*`continue`/],
+      [{ state: 'ended', resume: 'ok' }, /ended.*Resume it/],
+      [{ state: 'ended', resume: 'no folder' }, /ended.*can't start it again/],
+    ]
+    for (const [session, says] of stops) {
+      const { detail, action } = cardOf(session)
+      // Nobody but Claude marks it ready: it may need an answer first.
+      expect([detail, action.kind], String(says)).toEqual([expect.stringMatching(says), 'open-terminal'])
+      expect(detail).not.toContain('marked ready')
+    }
+    expect(cardOf(WORKING).detail).not.toContain('marked ready')
+    expect(cardOf(STOPPED).key).not.toBe(cardOf({ turn: { state: 'ended', why: 'done', at: NOW } }).key)
   })
 
   it('while the run works, nothing asks for the user, and autopilot does not say that it merges', () => {
