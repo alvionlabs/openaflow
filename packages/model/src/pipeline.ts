@@ -441,26 +441,30 @@ export type PlanState = 'blocked' | 'needs-you' | 'running' | 'idle'
 
 /**
  * First match wins: blocked (`isHaltedNow`, or a slice that the docs call blocked) → needs-you (`holdsRun`, a wave PR, the staging PR, or the PR of another branch of the run waiting on you) → what the run's session
- * does (`runTurn`): asks needs you, works is running, and stopped needs you, or is idle once the final PR merged or while another run's agent works on its PR → with no
+ * does (`runTurn`): asks needs you, works is running, and stopped needs you (always with a staging PR that is a draft), or is idle once the final PR merged or while another run's agent works on its PR → with no
  * turn data, running or idle by its agents.
  */
 export function planState(repo: BoardRepo, plan: PlanModel, now: number): PlanState {
   const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
   const slices = current?.waves.flatMap((w) => w.slices) ?? []
   if (isHaltedNow(plan) || slices.some(isBlockedSlice)) return 'blocked'
+  const staging = stagingPr(repo, plan)
   if (
     plan.queue.some((e) => holdsRun(repo, plan, e, now)) ||
     current?.waves.some((w) => waveWaitingPr(repo, plan, current, w, now) !== undefined) ||
-    stagingPr(repo, plan) !== undefined ||
+    (staging !== undefined && !isDraftPr(repo, staging)) ||
     (repo.saved && fixWaitingPrs(repo, plan.slug, now).length > 0)
   )
     return 'needs-you'
   const turn = runTurn(repo, plan.slug, now)
   if (turn?.state === 'asks') return 'needs-you'
   if (turn?.state === 'working') return 'running'
+  // A session that works can still mark it ready. Once the run stands still, somebody has to.
+  const isDraftLeft = staging !== undefined && isDraftPr(repo, staging)
+  if (turn?.state === 'stopped' && isDraftLeft) return 'needs-you'
   if (turn?.state === 'stopped') return (finalMerged(repo, plan) && !hasBranchesLeft(repo, plan.slug)) || planPrElsewhere(repo, plan, now) !== undefined || fixPrBusy(repo, plan.slug, now) !== undefined ? 'idle' : 'needs-you'
   if (planAgentRunning(repo, plan, now) || current?.waves.some((w) => isWaveRunning(repo, plan, current, w, now))) return 'running'
-  return 'idle'
+  return isDraftLeft ? 'needs-you' : 'idle'
 }
 
 /**

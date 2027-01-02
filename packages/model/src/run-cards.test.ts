@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { withAppSession } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { nextStepItems } from './next-steps.ts'
+import { planState } from './pipeline.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { listRows, type RunSummary } from './runs.ts'
@@ -231,6 +232,8 @@ describe('a draft PR', () => {
     const ready = at(STOPPED, {})
     expect(read(ready, run).card.action).toMatchObject({ kind: 'merge', number })
     expect(mergeOf(cardsOf(ready, run), key)).toMatchObject({ state: 'you', waitsOnPr: true })
+    // With no word from a hook, and no agent at work, the run stands still too.
+    if (key === 'main') expect(planState({ ...draft, hosted: [] }, draft.model.plans[0]!, NOW)).toBe('needs-you')
   })
 
   // Each of these has something else that `continue` would go out for, so the draft alone holds it.
@@ -261,7 +264,6 @@ describe('a draft PR', () => {
 
   it('while the run works, nothing asks for the user, and autopilot does not say that it merges', () => {
     for (const [name, run, number, key, at] of cases) {
-      if (name === 'a PR from staging') continue
       const { state, card, merges, flow } = read(at(WORKING, DRAFT), run)
       expect([state, merges], name).toEqual(['running', []])
       expect(card, name).toMatchObject({ tier: 'nothing', status: 'running' })
