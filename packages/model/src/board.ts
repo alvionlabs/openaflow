@@ -77,6 +77,11 @@ export type PrStatus = {
   url?: string
   /** Only on an open draft. GitHub merges none, so nothing offers its merge. */
   isDraft?: true
+  /**
+   * Only on an open PR that was a draft at an earlier read of this server, and is ready now. pod 0.33 marks its PR ready as
+   * its last step, before it waits for the checks.
+   */
+  wasDraft?: true
   checkedAt: number
   /** The head branch, set when the PR was found by its branch (a one-off run's `task-<slug>` or `fix-<slug>`, or a plan's final PR on `<plan-slug>`). */
   branch?: string

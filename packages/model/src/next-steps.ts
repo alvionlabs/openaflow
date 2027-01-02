@@ -23,7 +23,7 @@ import { entryKind, KIND_ORDER, type EntryKind } from './entry-kind.ts'
 import { fixPrBusy, hasBranchesLeft, listedFixRuns, mergedPr, oneOffOf, reviewDoubt, workOf, type ReviewDoubt } from './fix-runs.ts'
 import { autopilotStop, doorNote, planComplete, SUPPORTED_DOCS_VERSION } from './formats.ts'
 import { endedTurn, isAppRun, LATE_PROMPT, NO_ANSWER, rowSessions, runSessions, sessionView, shownSession, stillRunning, terminalSession } from './hosted.ts'
-import { finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
+import { checksWords, finalMerged, heldAutopilotStop, holdsRun, isAnsweredBlocked, isAutopilot, isHaltedNow, reviewStillFails, stopsRun, waveMergedPrs } from './pipeline.ts'
 import { isAnswerable } from './queue-answer.ts'
 import { triage } from './queue-triage.ts'
 import { replyPanel, type ReplyPanelView } from './reply-panel.ts'
@@ -39,7 +39,7 @@ import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { askWords, hasStartText, promptDueAt } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { FINISHES } from './steps.ts'
-import { draftPrs, prElsewhere, waitingPrs, type WaitingPr } from './waiting-prs.ts'
+import { checkingPrs, draftPrs, prElsewhere, waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
 /** An answered entry's note, until pod reads the answer. */
 export const ANSWER_WAITING = 'Waiting for pod to read it.'
@@ -398,14 +398,14 @@ function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run
   }
 }
 
-const draftLink = (pr: WaitingPr): Pick<NextStepItem, 'titleLink'> => (pr.url?.startsWith('https://') ? { titleLink: { text: `PR #${pr.number}`, href: pr.url } } : {})
+const prLink = (pr: WaitingPr): Pick<NextStepItem, 'titleLink'> => (pr.url?.startsWith('https://') ? { titleLink: { text: `PR #${pr.number}`, href: pr.url } } : {})
 
 /** A draft in place of its merge, once the run stands still: somebody has to mark it ready. It keeps what to know before the merge. */
 function draftItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run: RunSummary, now: number): NextStepItem {
   const { mergeSecondary: _, ...item } = prItem(pr, repo, plan, run, now)
   const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
   const action: NextAction = turn && turn.state !== 'working' ? { kind: 'open-terminal', marker: turn.session.marker } : { kind: 'none' }
-  return { ...item, key: `draft:${pr.number}`, tier: 'reply', title: draftTitle(pr.number), ...draftLink(pr), detail: DRAFT_DETAIL, action }
+  return { ...item, key: `draft:${pr.number}`, tier: 'reply', title: draftTitle(pr.number), ...prLink(pr), detail: DRAFT_DETAIL, action }
 }
 
 /** A door entry whose PR gh doesn't say merged or closed: that PR is what you act on, so the entry never takes the card. */
@@ -643,11 +643,12 @@ function mergedOf(run: RunSummary, repo: BoardRepo): number | undefined {
   return run.merged ?? waves.flatMap((w) => waveMergedPrs(repo, w))[0]?.number
 }
 
-function nothingCard(run: RunSummary, repo: BoardRepo, elsewhere: number | undefined, busy: number | undefined, draft: WaitingPr | undefined): NextStepItem {
+function nothingCard(run: RunSummary, repo: BoardRepo, elsewhere: number | undefined, busy: number | undefined, draft: WaitingPr | undefined, checking: WaitingPr | undefined): NextStepItem {
   const status = runStatus(run)
   if (elsewhere !== undefined) return { key: 'nothing', tier: 'nothing', status, title: elsewhereTitle(elsewhere), detail: ELSEWHERE_DETAIL, action: { kind: 'none' } }
   if (busy !== undefined) return { key: 'nothing', tier: 'nothing', status, title: busyTitle(busy), detail: ELSEWHERE_DETAIL, action: { kind: 'none' } }
-  if (draft) return { key: 'nothing', tier: 'nothing', status, title: draftTitle(draft.number), ...draftLink(draft), detail: DRAFT_DETAIL, action: { kind: 'none' } }
+  if (draft) return { key: 'nothing', tier: 'nothing', status, title: draftTitle(draft.number), ...prLink(draft), detail: DRAFT_DETAIL, action: { kind: 'none' } }
+  if (checking) return { key: 'nothing', tier: 'nothing', status, title: checksWords(repo, checking.number), ...prLink(checking), detail: ELSEWHERE_DETAIL, action: { kind: 'none' } }
   const merged = mergedOf(run, repo)
   if (merged !== undefined) return { key: 'nothing', tier: 'nothing', status, title: mergedTitle(merged), ...(run.state === 'running' ? { detail: FINISHES } : {}), action: { kind: 'none' } }
   const begun = run.plan !== undefined && run.state === 'idle' ? begunIn(repo, run.plan) : undefined
@@ -721,11 +722,13 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
   // Its session stands at a stop, while an engineer of a normal terminal works.
   const busy = run.plan !== undefined && isRunStopped(repo, run.plan, now) ? fixPrBusy(repo, run.plan, now) : undefined
   const drafts = run.plan === undefined ? [] : draftPrs(repo, now).filter((pr) => pr.run === run.plan)
-  const isHeldBack = elsewhere !== undefined || drafts.some((pr) => pr.kind === 'final')
+  const checking = run.plan === undefined ? [] : checkingPrs(repo, now).filter((pr) => pr.run === run.plan)
+  const isDraftFinal = drafts.some((pr) => pr.kind === 'final')
+  const isHeldBack = elsewhere !== undefined || isDraftFinal || checking.some((pr) => pr.kind === 'final')
   const isHandBack = (e: QueueItem) => plan !== undefined && planComplete(e)?.slug === plan.slug
   if (isHeldBack) {
     const late = new Set(entries.flatMap((e, i) => (isHandBack(e) ? [keys[i]!] : [])))
-    for (const item of items) if (late.has(item.key)) item.detail = elsewhere !== undefined ? ELSEWHERE_DETAIL : DRAFT_DETAIL
+    for (const item of items) if (late.has(item.key)) item.detail = isDraftFinal && elsewhere === undefined ? DRAFT_DETAIL : ELSEWHERE_DETAIL
   }
   // On a repo row or a one-off run, whose entries join no plan, only a real stop heads the card.
   const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) && !(isHeldBack && isHandBack(e)) ? [] : [keys[i]!])))
@@ -771,7 +774,7 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
   // A repo New session can open in: its live session gets the running card, as a start would.
   const readable = run.state !== 'error' && canOpenNewSession(repo)
   if (shown && readable && run.plan === undefined && (view === 'starting' || view === 'live')) return { card: runningCard(shown, run), rest: sorted }
-  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo, elsewhere, busy, drafts[0])), rest: sorted }
+  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo, elsewhere, busy, drafts[0], checking[0])), rest: sorted }
 }
 
 /** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */

@@ -586,7 +586,7 @@ describe('PRs found by head branch (fix runs)', () => {
     expect(gh.lists_()).toBe(2)
   })
 
-  test('the draft flag alone is a change, both ways, by branch and by number', async () => {
+  test('the draft flag alone is a change, both ways, by branch and by number, and a ready PR keeps that it was one', async () => {
     const isDraft = { value: true as boolean | undefined, state: 'OPEN' }
     const exec: GhExec = async (args) => {
       const pr = { ...item(36, isDraft.state), isDraft: isDraft.value }
@@ -599,19 +599,22 @@ describe('PRs found by head branch (fix runs)', () => {
       Object.assign(isDraft, { value, state })
       c.advance(PR_CACHE_MS)
       const changed = [await byBranch.refresh(REPO, [], ['fix-scroll']), await byNumber.refresh(REPO, [36])]
-      const flags = [byBranch.getBranch(REPO, 'fix-scroll'), byNumber.get(REPO, 36)].map((pr) => pr?.isDraft)
+      const flags = [byBranch.getBranch(REPO, 'fix-scroll'), byNumber.get(REPO, 36)].map((pr) => ({ isDraft: pr?.isDraft, wasDraft: pr?.wasDraft }))
       expect(changed[0]).toBe(changed[1])
-      expect(flags[0]).toBe(flags[1])
-      return { changed: changed[0], isDraft: flags[0] }
+      expect(flags[0]).toEqual(flags[1])
+      return { changed: changed[0], ...flags[0] }
     }
+    // Ready from the start, as an older pod opens it.
+    expect(await read(false)).toEqual({ changed: true })
     expect(await read(true)).toEqual({ changed: true, isDraft: true })
     expect(await read(true)).toEqual({ changed: false, isDraft: true })
-    expect(await read(false)).toEqual({ changed: true, isDraft: undefined })
+    expect(await read(false)).toEqual({ changed: true, wasDraft: true })
+    expect(await read(false)).toEqual({ changed: false, wasDraft: true })
     expect(await read(true)).toEqual({ changed: true, isDraft: true })
-    // An answer with no such field is a PR as before.
-    expect(await read(undefined)).toEqual({ changed: true, isDraft: undefined })
+    // An answer with no such field is a ready PR.
+    expect(await read(undefined)).toEqual({ changed: true, wasDraft: true })
     // GitHub keeps the flag on a draft that was closed. It says nothing then.
-    expect(await read(true, 'CLOSED')).toEqual({ changed: true, isDraft: undefined })
+    expect(await read(true, 'CLOSED')).toEqual({ changed: true })
   })
 
   test('keeps the base branch, so the board can tell a staging merge target', async () => {

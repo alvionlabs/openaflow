@@ -20,19 +20,19 @@ const PR_URL = 'https://github.com/o/r/pull/80'
 /** One row of a sprint's board: code, wave, status, and PR. Its title is `Title <code>`. */
 type Row = [code: string, wave: number, status: string, pr?: string]
 type Sprint = { status: 'planned' | 'active' | 'done'; rows?: Row[] }
-type Docs = { sprints?: Record<string, Sprint>; look?: string; autopilot?: boolean; queue?: string[]; research?: string[]; decisions?: string }
+type Docs = { sprints?: Record<string, Sprint>; look?: string; autopilot?: boolean; queue?: string[]; research?: string[]; decisions?: string; isArchived?: true }
 
 const STAMP = '<!-- autopilot-run: started=2026-10-18T10:00:00Z sprints=1 waves=2 -->'
 const STAGING = '# Decisions\n\n## 2026-10-18 — merge target: staging\n\nDecision: merges land on `pod-staging`; the human moves them to `main`.\n'
 const BUILDING: Record<string, Sprint> = { one: { status: 'active', rows: [['A1', 1, 'merged', '#5'], ['B1', 2, 'pending']] } }
 const BUILT: Record<string, Sprint> = { one: { status: 'done', rows: [['A1', 1, 'merged', '#5'], ['B1', 2, 'merged', '#6']] } }
 
-function modelOf({ sprints = BUILDING, look, autopilot, queue = [], research = [], decisions }: Docs) {
+function modelOf({ sprints = BUILDING, look, autopilot, queue = [], research = [], decisions, isArchived }: Docs) {
   const stamp = autopilot ? [STAMP] : []
   const files: RepoFiles = {
     'pod-docs/README.md': '# pod docs\n\npod docs: 2\n',
-    'pod-docs/plans/alpha.md': [
-      '# Plan: Alpha', '', '_Generated: 2026-10-18 · Status: active_', ...stamp, '',
+    [`pod-docs/plans/${isArchived ? 'archive/' : ''}alpha.md`]: [
+      '# Plan: Alpha', '', `_Generated: 2026-10-18 · Status: ${isArchived ? 'archived' : 'active'}_`, ...stamp, '',
       '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|--------|------|--------|------------|',
       ...Object.entries(sprints).map(([slug, s]) => `| ${slug} | goal | ${s.status} | — |`), '',
       ...(look === undefined ? [] : ['## Look', look, '']), '## Key decisions', '',
@@ -260,6 +260,31 @@ describe('a draft PR', () => {
       expect(runStep(repo, run, NOW)).toBeUndefined()
       expect(runReplies(repo, run, NOW)).toEqual([])
     }
+  })
+
+  // pod 0.33 marks its PR ready only at the end, and waits for the checks in the same turn.
+  const finalOf = (docs: Docs): At => onPlan({ sprints: BUILT, queue: [handBack('pass')], ...docs }, (over) => [gh(80, 'open', 'alpha', over)], [agent('r', 'reviewer', 29, 10, { plan: 'alpha', fixes: 0 })])
+  const ends: [name: string, run: string, number: number, at: At][] = [
+    ['a task', TASK, 36, cases[0]![4]],
+    ['a task with no review', TASK, 36, (session, over) => taskRepo(session, reviewed.slice(0, 1), [gh(36, 'open', TASK, { reviewSkipped: true, ...over })])],
+    ['a final PR', 'alpha', 80, finalOf({})],
+    ['a final PR of an archived plan', 'alpha', 80, finalOf({ isArchived: true })],
+    ['a final PR of autopilot', 'alpha', 80, finalOf({ isArchived: true, autopilot: true })],
+  ]
+  it.each(ends)('%s that is ready is not yours while Claude waits for its checks, and is once it stopped', (_, run, number, at) => {
+    const waits: Partial<PrStatus>[] = [{ checks: 'pending' }, { wasDraft: true, checks: 'none' }, { wasDraft: true, checks: 'pending' }, { wasDraft: true, checks: 'fail' }, { wasDraft: true }]
+    for (const over of waits) {
+      const why = JSON.stringify(over)
+      const repo = at(WORKING, over)
+      const { state, card, merges, flow } = read(repo, run)
+      expect([state, merges, waitingPrs(repo, NOW), runReplies(repo, run, NOW), runStep(repo, run, NOW)], why).toEqual(['running', [], [], [], undefined])
+      expect(card, why).toMatchObject({ tier: 'nothing', status: 'running', title: expect.stringContaining(`PR #${number} · `) })
+      expect(only(flow, 'merge'), why).toMatchObject({ state: 'live', detail: card.title })
+      const stopped = read(at(STOPPED, over), run)
+      expect([stopped.state, stopped.card.action], why).toMatchObject(['needs-you', { kind: 'merge', number }])
+    }
+    // An older pod opens its PR ready: Merge is there as before.
+    expect(read(at(WORKING, {}), run).card.action).toMatchObject({ kind: 'merge', number })
   })
 
   it('while the run works, nothing asks for the user, and autopilot does not say that it merges', () => {

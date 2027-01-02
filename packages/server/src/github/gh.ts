@@ -195,6 +195,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     if (next || answered(r.stdout)) entry.read = true
     if (!next) return false
     const prev = entry.value
+    if (next.state === 'open' && !next.isDraft && prev?.number === next.number && (prev.isDraft || prev.wasDraft)) next.wasDraft = true
     entry.value = next
     return (
       !prev ||

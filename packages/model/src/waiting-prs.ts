@@ -5,8 +5,8 @@
 // Pure. The rules and why are in .openaflow/workflows/claude-pod/state/feature-details/runs-and-pipeline.md.
 
 import type { BoardRepo } from './board.ts'
-import { fixDraftPrs, fixPrElsewhere, fixWaitingPrs, goneRefs, listedFixRuns, oneOffKind } from './fix-runs.ts'
-import { finalDraftPr, finalWaitingPr, hasRow, isRun, planPrElsewhere, stagingDraftPr, stagingWaitingPr, waveDraftPr, waveWaitingPr } from './pipeline.ts'
+import { fixCheckingPrs, fixDraftPrs, fixPrElsewhere, fixWaitingPrs, goneRefs, listedFixRuns, oneOffKind } from './fix-runs.ts'
+import { finalCheckingPr, finalDraftPr, finalWaitingPr, hasRow, isRun, planPrElsewhere, stagingDraftPr, stagingWaitingPr, waveDraftPr, waveWaitingPr } from './pipeline.ts'
 import type { PlanModel } from './run-model.ts'
 import { namesOf, rowOf } from './run-parts.ts'
 
@@ -20,6 +20,8 @@ export type WaitingPr = { kind: 'wave' | 'fix' | 'task' | 'final' | 'staging'; n
 type Reads = { wave: typeof waveWaitingPr; final: typeof finalWaitingPr; staging: typeof stagingWaitingPr; branch: typeof fixWaitingPrs }
 const WAITING: Reads = { wave: waveWaitingPr, final: finalWaitingPr, staging: stagingWaitingPr, branch: fixWaitingPrs }
 const DRAFTS: Reads = { wave: waveDraftPr, final: finalDraftPr, staging: stagingDraftPr, branch: fixDraftPrs }
+const none = () => undefined
+const CHECKING: Reads = { wave: none, final: finalCheckingPr, staging: none, branch: fixCheckingPrs }
 
 /**
  * Every PR of the repo waiting on you to merge: for each listed plan in model order, its current
@@ -31,6 +33,9 @@ export const waitingPrs = (repo: BoardRepo, now: number): WaitingPr[] => handedP
 
 /** The PRs that would wait on you, but that are drafts on GitHub. Nothing offers their merge. */
 export const draftPrs = (repo: BoardRepo, now: number): WaitingPr[] => handedPrs(repo, now, DRAFTS)
+
+/** The PRs that would wait on you, but that pod waits for the checks of. Nothing offers their merge. */
+export const checkingPrs = (repo: BoardRepo, now: number): WaitingPr[] => handedPrs(repo, now, CHECKING)
 
 function handedPrs(repo: BoardRepo, now: number, reads: Reads): WaitingPr[] {
   const out: WaitingPr[] = []
