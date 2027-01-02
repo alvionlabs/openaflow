@@ -210,6 +210,19 @@ test('the newest continue whose turn ended by itself', () => {
   expect(at(says(1, 'do not continue'), ev(2, 'Stop'))).toBeUndefined()
 })
 
+test('the newest time that Claude stopped', () => {
+  const ev = (at: number, name: string, more: Record<string, unknown> = {}) => row(at, { hook_event_name: name, session_id: 'A', ...more })
+  const at = (...rows: string[]) => readHookState(text(start(1, 'A', 'startup'), ev(2, 'UserPromptSubmit', { prompt: 'secret' }), ...rows)).stoppedAt
+  // A start stands still until a prompt comes.
+  expect(at()).toBe(1)
+  // A new turn doesn't take it back.
+  for (const name of ['Stop', 'StopFailure', 'Interrupt']) expect(at(ev(3, name), ev(4, 'UserPromptSubmit', { prompt: 'why?' }), ev(5, 'PreToolUse', { tool_name: 'Bash' })), name).toBe(3)
+  expect(at(ev(3, 'Stop', { background_tasks: [SHELL], session_crons: [] }))).toBe(3)
+  // Work is left, a subagent ended, or a compact came in the middle: Claude goes on.
+  for (const left of [{ background_tasks: [AGENT] }, { session_crons: [WAKE_UP] }]) expect(at(ev(3, 'Stop', left))).toBe(1)
+  expect(at(ev(3, 'Stop', { agent_id: 'a1' }), ev(4, 'SubagentStop', { agent_id: 'a1' }), ev(5, 'SessionStart', { source: 'compact' }))).toBe(1)
+})
+
 test('prompts and questions', () => {
   const ev = (at: number, name: string, more: Record<string, unknown> = {}, session = 'A') => row(at, { hook_event_name: name, session_id: session, ...more })
   const says = (at: number, prompt: string, session = 'A') => ev(at, 'UserPromptSubmit', { prompt }, session)

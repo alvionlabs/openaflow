@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HostedSession } from '@openaflow/model'
+import { buildRepoModel, type HostedSession } from '@openaflow/model'
 import { hashFor } from '../../selection.ts'
 import { hasFilesTab, readTab, saveTab, shownTab, TAB_KEY, tabRequest, tabsFor, toggleTab, type TabStorage } from './tab-memory.ts'
 import { hasTerminalTab } from './terminal/terminal-tab.ts'
@@ -129,14 +129,15 @@ describe('tab memory', () => {
     expect(tabsFor({ terminal: false })).toEqual(['waiting', 'log'])
     expect(tabsFor({ terminal: true, files: false })).toEqual(['waiting', 'log', 'terminal'])
 
-    // A plan run has it; a one-off run (task or fix), a repo row, and a plan the repo doesn't list don't.
-    const plans = [{ slug: 'alpha' }]
-    expect(hasFilesTab({ plan: 'alpha' }, plans)).toBe(true)
-    expect(hasFilesTab({ plan: 'task-a', fix: 'a' }, [{ slug: 'task-a' }])).toBe(false)
-    expect(hasFilesTab({ plan: 'fix-a', fix: 'a' }, [{ slug: 'fix-a' }])).toBe(false)
-    expect(hasFilesTab({}, plans)).toBe(false)
-    expect(hasFilesTab(undefined, plans)).toBe(false)
-    expect(hasFilesTab({ plan: 'beta' }, plans)).toBe(false)
+    // A plan run has it, and a one-off run once it has a report; a repo row and a plan the repo doesn't list don't.
+    const repo = { model: buildRepoModel({ 'pod-docs/README.md': '# pod docs\n\npod docs: 2\n', 'pod-docs/plans/alpha.md': '# Plan: Alpha\n', 'pod-docs/reports/task-a.html': '' }) }
+    expect(hasFilesTab({ plan: 'alpha' }, repo)).toBe(true)
+    expect(hasFilesTab({ plan: 'task-a', fix: 'a' }, repo)).toBe(true)
+    expect(hasFilesTab({ plan: 'task-b', fix: 'b' }, repo)).toBe(false)
+    expect(hasFilesTab({}, repo)).toBe(false)
+    expect(hasFilesTab(undefined, repo)).toBe(false)
+    expect(hasFilesTab({ plan: 'alpha' }, undefined)).toBe(false)
+    expect(hasFilesTab({ plan: 'beta' }, repo)).toBe(false)
 
     // Stored like the others; read closed on a row without the tab, and still stored.
     const s = store()

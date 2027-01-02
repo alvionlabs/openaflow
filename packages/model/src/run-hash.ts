@@ -1,5 +1,5 @@
 // A run's place in the page's URL hash, and the hash read back: `#/<repoId>`, `#/<repoId>/<plan>`, then
-// `/board`, `/board/<code>`, (a one-off run only) `/agent/<id>`, or (a plan run only) `/file/<path>` for the viewer. The web page routes by it, and the desktop shell's
+// `/board`, `/board/<code>`, (a one-off run only) `/agent/<id>`, or `/file/<path>` for the viewer. The web page routes by it, and the desktop shell's
 // toasts open a run by it, so both build the same hash.
 // A saved run with no plan yet is `#/<repoId>/run/<id>`. That form also names the run after it got a plan, or was folded into another.
 
@@ -17,7 +17,7 @@ const SAVED_RUN = /^#\/([^/]+)\/run\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12
 
 /**
  * The hash for a run's view. A run with no plan yet goes by its `id`. It and a repo row only have the pipeline; a slice (`id`) only
- * opens on a plan's board; an agent (`id`) only opens on a fix run; a file (`id`, its path) only on a plan run.
+ * opens on a plan's board; an agent (`id`) only opens on a fix run; a file (`id`, its path) on a run with a plan or a branch.
  * The file's whole path is one encoded segment.
  */
 export function hashFor(r: Pick<RunSummary, 'repoId' | 'plan' | 'fix' | 'id'>, view: View = 'pipeline', id?: string): string {
@@ -25,7 +25,7 @@ export function hashFor(r: Pick<RunSummary, 'repoId' | 'plan' | 'fix' | 'id'>, v
   if (r.plan === undefined) return r.id === undefined ? base : `${base}/run/${enc(r.id)}`
   const run = `${base}/${enc(r.plan)}`
   if (view === 'agent') return r.fix !== undefined && id !== undefined ? `${run}/agent/${enc(id)}` : run
-  if (view === 'file') return r.fix === undefined && id ? `${run}/file/${enc(id)}` : run
+  if (view === 'file') return id ? `${run}/file/${enc(id)}` : run
   if (view !== 'board' || r.fix !== undefined) return run
   return id === undefined ? `${run}/board` : `${run}/board/${enc(id)}`
 }

@@ -1,8 +1,8 @@
 // The viewer screen's view-model (file-viewer §7, §11): which state the screen is in, its back link, its rail, and
 // the frame's address. Pure. The frame's address is built here only, from a view id the server gave and a path that
-// `runFiles` lists, never from other input: the desktop app does not check a frame's first load (D1).
+// `filesOfRun` lists, never from other input: the desktop app does not check a frame's first load (D1).
 
-import { hashFor, runFiles, runName, type Board, type RunFileKind, type RunSummary } from '@openaflow/model'
+import { filesOfRun, hashFor, runName, type Board, type RunFileKind, type RunSummary } from '@openaflow/model'
 import { VIEW_ID, type ViewLink } from '../../view-client.ts'
 
 // The screen's words (§11).
@@ -73,8 +73,8 @@ export function framePath(id: string, path: string): string | undefined {
 export const openUrl = (frame: string, origin: string): string => new URL(frame, origin).href
 
 /**
- * The viewer's state: loading with no Board; gone when the Board has no such run; not in run when `runFiles` doesn't
- * list the path (a one-off run lists none); else ready, with the frame once `link` gives an id.
+ * The viewer's state: loading with no Board; gone when the Board has no such run; not in run when `filesOfRun` doesn't
+ * list the path; else ready, with the frame once `link` gives an id.
  */
 export function viewerView(board: Board | undefined, run: RunSummary | undefined, key: ViewerKey, link?: LinkState): Viewer {
   if (!board) return { kind: 'loading' }
@@ -84,8 +84,8 @@ export function viewerView(board: Board | undefined, run: RunSummary | undefined
   }
   const repo = board.repos.find((r) => r.id === run.repoId)
   const back = { href: hashFor(run), label: runName(run, repo) }
-  const plan = run.fix === undefined && run.plan !== undefined ? repo?.model.plans.find((p) => p.slug === run.plan) : undefined
-  const files = repo && plan ? runFiles(repo.model, plan) : []
+  const own = repo && filesOfRun(repo, run)
+  const files = own?.files ?? []
   const rail = KINDS.map((kind) => ({
     kind,
     heading: HEADINGS[kind],
@@ -94,8 +94,8 @@ export function viewerView(board: Board | undefined, run: RunSummary | undefined
       .map((f) => ({ name: f.name, path: f.path, href: hashFor(run, 'file', f.path), current: f.path === key.file })),
   })).filter((g) => g.rows.length > 0)
   const open = files.find((f) => f.path === key.file)
-  if (!repo || !plan || !open) return { kind: 'not-in-run', back, rail }
-  const ready = { kind: 'ready' as const, back, rail, title: open.name, ask: { repoId: repo.id, stateDir: plan.stateDir ?? 'pod-docs' } }
+  if (!own || !open) return { kind: 'not-in-run', back, rail }
+  const ready = { kind: 'ready' as const, back, rail, title: open.name, ask: { repoId: run.repoId, stateDir: own.stateDir } }
   if (link?.status === 'failed') return { ...ready, error: { message: link.message, retry: link.reload !== true } }
   const frame = link?.status === 'ok' ? framePath(link.id, open.path) : undefined
   return frame === undefined ? ready : { ...ready, frame }

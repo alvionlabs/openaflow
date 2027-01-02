@@ -4,7 +4,7 @@ import { EMPTY, filesView } from './files-tab-view.ts'
 
 type Props = { repo: BoardRepo; run: RunSummary }
 
-/** The Files tab: the plan run's report, design drafts, research, and plan docs, each a link to the viewer. */
+/** The Files tab: a plan run's report, design drafts, research, and plan docs, or a task's report, each a link to the viewer. */
 export function FilesTab({ repo, run }: Props) {
   const id = useId()
   const groups = filesView(repo, run)

@@ -20,19 +20,19 @@ const PR_URL = 'https://github.com/o/r/pull/80'
 /** One row of a sprint's board: code, wave, status, and PR. Its title is `Title <code>`. */
 type Row = [code: string, wave: number, status: string, pr?: string]
 type Sprint = { status: 'planned' | 'active' | 'done'; rows?: Row[] }
-type Docs = { sprints?: Record<string, Sprint>; look?: string; autopilot?: boolean; queue?: string[]; research?: string[]; decisions?: string }
+type Docs = { sprints?: Record<string, Sprint>; look?: string; autopilot?: boolean; queue?: string[]; research?: string[]; decisions?: string; isArchived?: true }
 
 const STAMP = '<!-- autopilot-run: started=2026-10-18T10:00:00Z sprints=1 waves=2 -->'
 const STAGING = '# Decisions\n\n## 2026-10-18 — merge target: staging\n\nDecision: merges land on `pod-staging`; the human moves them to `main`.\n'
 const BUILDING: Record<string, Sprint> = { one: { status: 'active', rows: [['A1', 1, 'merged', '#5'], ['B1', 2, 'pending']] } }
 const BUILT: Record<string, Sprint> = { one: { status: 'done', rows: [['A1', 1, 'merged', '#5'], ['B1', 2, 'merged', '#6']] } }
 
-function modelOf({ sprints = BUILDING, look, autopilot, queue = [], research = [], decisions }: Docs) {
+function modelOf({ sprints = BUILDING, look, autopilot, queue = [], research = [], decisions, isArchived }: Docs) {
   const stamp = autopilot ? [STAMP] : []
   const files: RepoFiles = {
     'pod-docs/README.md': '# pod docs\n\npod docs: 2\n',
-    'pod-docs/plans/alpha.md': [
-      '# Plan: Alpha', '', '_Generated: 2026-10-18 · Status: active_', ...stamp, '',
+    [`pod-docs/plans/${isArchived ? 'archive/' : ''}alpha.md`]: [
+      '# Plan: Alpha', '', `_Generated: 2026-10-18 · Status: ${isArchived ? 'archived' : 'active'}_`, ...stamp, '',
       '## Sprint sequence', '', '| Sprint | Goal | Status | Depends on |', '|--------|------|--------|------------|',
       ...Object.entries(sprints).map(([slug, s]) => `| ${slug} | goal | ${s.status} | — |`), '',
       ...(look === undefined ? [] : ['## Look', look, '']), '## Key decisions', '',
@@ -225,7 +225,7 @@ describe('a draft PR', () => {
     const draft = at(STOPPED, DRAFT)
     const { state, card, merges, flow } = read(draft, run)
     expect([state, merges, waitingPrs(draft, NOW)]).toEqual(['needs-you', [], []])
-    expect(card).toMatchObject({ key: `draft:${number}`, tier: 'reply', title: `PR #${number} isn't ready yet`, action: { kind: 'open-terminal' } })
+    expect(card).toMatchObject({ tier: 'reply', title: `PR #${number} isn't ready yet`, action: { kind: 'open-terminal' } })
     expect(mergeOf(flow, key)).toMatchObject({ state: 'you', detail: `PR #${number} · not ready yet` })
     expect(mergeOf(flow, key)).not.toHaveProperty('waitsOnPr')
     // Only the flag changed: the same read without it offers the merge.
@@ -260,6 +260,103 @@ describe('a draft PR', () => {
       expect(runStep(repo, run, NOW)).toBeUndefined()
       expect(runReplies(repo, run, NOW)).toEqual([])
     }
+  })
+
+  // pod 0.33 marks its PR ready only at the end, and waits for the checks in the same turn.
+  const finalOf = (docs: Docs): At => onPlan({ sprints: BUILT, queue: [handBack('pass')], ...docs }, (over) => [gh(80, 'open', 'alpha', over)], [agent('r', 'reviewer', 29, 10, { plan: 'alpha', fixes: 0 })])
+  const ends: [name: string, run: string, number: number, at: At][] = [
+    ['a task', TASK, 36, cases[0]![4]],
+    ['a task with no review', TASK, 36, (session, over) => taskRepo(session, reviewed.slice(0, 1), [gh(36, 'open', TASK, { reviewSkipped: true, ...over })])],
+    ['a final PR', 'alpha', 80, finalOf({})],
+    ['a final PR of an archived plan', 'alpha', 80, finalOf({ isArchived: true })],
+    ['a final PR of autopilot', 'alpha', 80, finalOf({ isArchived: true, autopilot: true })],
+  ]
+  it.each(ends)('%s that is ready is not yours while Claude waits for its checks, and is once it stopped', (_, run, number, at) => {
+    const waits: Partial<PrStatus>[] = [{ checks: 'pending' }, { draftAt: NOW - 5 * MIN, checks: 'none' }, { draftAt: NOW - 5 * MIN, checks: 'pending' }, { draftAt: NOW - 5 * MIN, checks: 'fail' }, { draftAt: NOW - 5 * MIN }]
+    for (const over of waits) {
+      const why = JSON.stringify(over)
+      const repo = at(WORKING, over)
+      const { state, card, merges, flow } = read(repo, run)
+      expect([state, merges, waitingPrs(repo, NOW), runReplies(repo, run, NOW), runStep(repo, run, NOW)], why).toEqual(['running', [], [], [], undefined])
+      expect(card, why).toMatchObject({ tier: 'nothing', status: 'running', title: expect.stringContaining(`PR #${number} · `) })
+      expect(only(flow, 'merge'), why).toMatchObject({ state: 'live', detail: card.title })
+      const stopped = read(at(STOPPED, over), run)
+      expect([stopped.state, stopped.card.action], why).toMatchObject(['needs-you', { kind: 'merge', number }])
+    }
+    // An older pod opens its PR ready: Merge is there as before.
+    expect(read(at(WORKING, {}), run).card.action).toMatchObject({ kind: 'merge', number })
+  })
+
+  it.each(ends)('%s is yours from the first stop after it became ready, until it is a draft again', (_, run, number, at) => {
+    const ago = (min: number) => NOW - min * MIN
+    /** Claude works, and last stopped `stopped` minutes ago. The PR was last seen as a draft `draft` minutes ago. */
+    const isOffered = (stopped: number, draft: number, over: Partial<PrStatus> = {}) => {
+      const { state, merges } = read(at({ ...WORKING, stoppedAt: ago(stopped) }, { draftAt: ago(draft), ...over }), run)
+      if (merges.length === 0) expect(state).toBe('running')
+      return merges.some((m) => m.action.kind === 'merge' && m.action.number === number)
+    }
+    // The turn that made it ready goes on.
+    expect(isOffered(60, 5)).toBe(false)
+    // It ended, and a question of yours began a new one: also when both came before the read that saw the PR ready.
+    expect(isOffered(3, 5)).toBe(true)
+    // Its checks still run: GitHub can refuse the merge.
+    expect(isOffered(3, 5, { checks: 'pending' })).toBe(false)
+    // You asked for more: it was a draft again after that stop, and is ready again.
+    expect(isOffered(3, 2)).toBe(false)
+    expect(isOffered(1, 2)).toBe(true)
+  })
+
+  it('from the first review to the last check, a PR that pod keeps as a draft is yours only once Claude stopped', () => {
+    const FAILED = { ...DRAFT, checks: 'fail' as const }
+    const CI = { draftAt: NOW - 5 * MIN, checks: 'pending' as const }
+    /** A check failed after the review passed: pod fixes it, and a review checks the fix. */
+    const moments = (make: (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over?: Partial<AgentRun>) => AgentRun): [string, AgentRun[], Partial<PrStatus>, string][] => {
+      const passed = make('r', 'reviewer', 40, 30, { round: 1, fixes: 0 })
+      const fixed = make('f', 'engineer', 8, 3)
+      return [
+        ['under review', [make('r', 'reviewer', 40, 0, { round: 1, ...LIVE })], DRAFT, 'review'],
+        ['passed, and Claude closes it out', [passed], DRAFT, 'merge'],
+        ['waits for the checks', [passed], CI, 'merge'],
+        ['a check failed, and an engineer fixes it', [passed, make('f', 'engineer', 8, 0, LIVE)], FAILED, 'build'],
+        ['the fix is checked', [passed, fixed, make('r2', 'reviewer', 2, 0, { round: 2, ...LIVE })], DRAFT, 'review'],
+        ['waits for the checks again', [passed, fixed, make('r2', 'reviewer', 2, 1, { round: 2, fixes: 0 })], CI, 'merge'],
+      ]
+    }
+    const ofTask = moments(taskAgent).map(([why, agents, over, where]) => [`task: ${why}`, TASK, where, taskRepo(WORKING, [taskAgent('b', 'engineer', 90, 50), ...agents], [gh(36, 'open', TASK, { checks: 'none', ...over })])] as const)
+    const planAgent = (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over: Partial<AgentRun> = {}) => agent(id, type, from, to, { ...(type === 'reviewer' ? { plan: 'alpha', kind: 'plan' } : { branch: 'alpha-fix' }), ...over })
+    const ofPlan = [false, true].flatMap((autopilot) =>
+      moments(planAgent).map(([why, agents, over, where], i) => {
+        // pod archives the plan, and writes the close-out entry, before it marks the PR ready for the first time.
+        const docs: Docs = { sprints: BUILT, autopilot, ...(i < 2 ? {} : { isArchived: true, queue: [handBack('pass')] }) }
+        return [`${autopilot ? 'autopilot' : 'plan'}: ${why}`, 'alpha', where, onPlan(docs, () => [gh(80, 'open', 'alpha', { checks: 'none', ...over })], agents)(WORKING, {})] as const
+      }))
+    for (const [why, run, where, repo] of [...ofTask, ...ofPlan]) {
+      const { state, card, merges, flow } = read(repo, run)
+      expect([state, card.tier, merges, waitingPrs(repo, NOW), runReplies(repo, run, NOW)], why).toEqual(['running', 'nothing', [], [], []])
+      expect(live(flow).map((x) => x.split(':')[0]), why).toEqual([where])
+    }
+    // You asked for one more change, which no review checks: the wait for the checks says so too.
+    const more = taskRepo(WORKING, [...reviewed, taskAgent('more', 'engineer', 8, 3)], [gh(36, 'open', TASK, CI)])
+    expect(read(more, TASK)).toMatchObject({ state: 'running', merges: [], card: { title: 'PR #36 · its checks still run' } })
+  })
+
+  it.each(ends)('%s that Claude left as a draft says what moves it on, and each stop is a new one', (_, run, __, at) => {
+    const cardOf = (session: Partial<HostedSession>) => read(at(session, DRAFT), run).card
+    const stops: [Partial<HostedSession>, RegExp][] = [
+      [STOPPED, /read its last message/],
+      [ERROR, /API error.*`continue`/],
+      [{ turn: { state: 'ended', why: 'interrupted', at: NOW - MIN } }, /interrupted.*`continue`/],
+      [{ state: 'ended', resume: 'ok' }, /ended.*Resume it/],
+      [{ state: 'ended', resume: 'no folder' }, /ended.*can't start it again/],
+    ]
+    for (const [session, says] of stops) {
+      const { detail, action } = cardOf(session)
+      // Nobody but Claude marks it ready: it may need an answer first.
+      expect([detail, action.kind], String(says)).toEqual([expect.stringMatching(says), 'open-terminal'])
+      expect(detail).not.toContain('marked ready')
+    }
+    expect(cardOf(WORKING).detail).not.toContain('marked ready')
+    expect(cardOf(STOPPED).key).not.toBe(cardOf({ turn: { state: 'ended', why: 'done', at: NOW } }).key)
   })
 
   it('while the run works, nothing asks for the user, and autopilot does not say that it merges', () => {

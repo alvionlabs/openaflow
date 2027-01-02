@@ -57,6 +57,8 @@ export type HookState = {
   agents?: AgentLines
   /** The newest `continue` whose turn then ended by itself with no work left, by the prompt's time. */
   continuedAt?: number
+  /** When Claude last stopped, in any session of the file. A start counts: it stands still until a prompt. Missing: no line says so. */
+  stoppedAt?: number
 }
 
 /**
@@ -275,13 +277,18 @@ function readTurn(lines: readonly Line[]): SessionTurn | undefined {
   return ended ? { state: 'ended', why: ended, at, ...(atStart ? { atStart } : {}), ...(shells > 0 ? { shells } : {}) } : { state: 'working', at }
 }
 
+/** The turn is over: it stopped with no work left, or a session started. A compact comes in the middle of one. */
+const endsTurn = ({ event: e, agent, left }: Line): boolean =>
+  e.event === 'SessionStart' ? e.source !== 'compact' : !agent && (e.event === 'StopFailure' || e.event === 'Interrupt' || (e.event === 'Stop' && !left?.work))
+
 /** The questions of every session of the file, from its lines in time order. */
 function readQuestions(lines: readonly Line[]): HookState['questions'] {
   const all: HookState['questions'] = []
   const open = new Map<string, HookState['questions'][number]>()
-  for (const { event: e, agent = MAIN, left } of lines) {
+  for (const line of lines) {
+    const { event: e, agent = MAIN } = line
     if (saysNothing(e)) continue
-    const endsAll = e.event === 'SessionStart' || e.event === 'SessionEnd' || (agent === MAIN && (e.event === 'StopFailure' || e.event === 'Interrupt' || (e.event === 'Stop' && !left?.work)))
+    const endsAll = e.event === 'SessionEnd' || endsTurn(line)
     for (const [of, question] of open) {
       if (!endsAll && of !== agent) continue
       question.to = e.at
@@ -509,6 +516,7 @@ export const readHookState = (text: string): HookState => {
   const commands = readCommands(lines)
   const agents = readAgents(lines)
   const continuedAt = readContinued(lines)
+  const stoppedAt = lines.findLast(endsTurn)?.event.at
   return {
     ...(live ? { live } : {}),
     events,
@@ -521,5 +529,6 @@ export const readHookState = (text: string): HookState => {
     ...(commands.length > 0 ? { commands } : {}),
     ...(agents ? { agents } : {}),
     ...(continuedAt === undefined ? {} : { continuedAt }),
+    ...(stoppedAt === undefined ? {} : { stoppedAt }),
   }
 }

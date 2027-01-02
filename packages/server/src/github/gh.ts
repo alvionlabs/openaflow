@@ -140,6 +140,8 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
   let authAt: number | undefined
   let authInflight: Promise<boolean> | undefined
   const cache = new Map<string, Entry>()
+  /** When a read last saw each PR as a draft. Not in an entry: a PR read by its branch is read by its number later, or the other way round. */
+  const drafts = new Map<string, number>()
 
   const keyOf = (repoPath: string, n: number) => `${n}\u0000${repoPath}`
   const branchKey = (repoPath: string, branch: string) => `branch\u0000${branch}\u0000${repoPath}`
@@ -186,6 +188,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     parse: (stdout: string, at: number) => PrStatus | undefined,
     answered: (stdout: string) => boolean = () => false,
   ): Promise<boolean> => {
+    const askedAt = now()
     const r = await safeExec(args, repoPath)
     const at = now()
     entry.fetchedAt = at
@@ -195,6 +198,11 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     if (next || answered(r.stdout)) entry.read = true
     if (!next) return false
     const prev = entry.value
+    const pr = keyOf(repoPath, next.number)
+    const draftAt = drafts.get(pr)
+    // Claude can stop while gh answers, so it counts from the ask.
+    if (next.isDraft) drafts.set(pr, Math.max(askedAt, draftAt ?? askedAt))
+    else if (next.state === 'open' && draftAt !== undefined) next.draftAt = draftAt
     entry.value = next
     return (
       !prev ||

@@ -6,7 +6,7 @@ The Electron shell's notifier reads the live Board in the main process, so it wo
 
 ## How it works
 
-**A draft PR** of a stopped run is a `reply` item (`draft:<number>`). Once it is ready, its merge is an item of its own, with a toast of its own.
+**A draft PR** of a stopped run is a `reply` item (`draft:<number>:<turn time>`), so each stop on the same draft raises its own toast. Once it is ready, its merge is an item of its own, with a toast of its own.
 
 **Items.** For each run of `listRuns(board, now)`, take `card` plus `rest` of the model's `nextStepItems` (the same items the web's Next step card shows, without its chips), and keep the tiers `blocked`, `trouble` (a send that went wrong), `merge`, and `reply` (a stopped session's card is one). `pending` and `info` never count. These cases give no item of their own:
 
@@ -120,3 +120,4 @@ To uninstall: Settings, Apps, Installed apps, OpenAFlow, Uninstall.
 - 2026-12-27 · task real-test-fixes · fixed (test only): `real-toast` timed out at "the run from the toast" while an OpenAFlow Dev was open, because the click went to that app. The test now makes its own shortcut and CLSID ([known issue](../known-issues/toast-click-activation.md)).
 - 2026-12-27 · real-runs, sprint saved-runs · changed: a toast shows a run's saved name. A run with no plan yet raises none · [saved-runs.md](saved-runs.md)
 - 2027-01-01 · task ci-once-when-ready · added: a toast for a stopped run whose PR is still a draft, and one more when it is ready. · [decision](../decisions.md#2027-01-01--ci-runs-once-when-a-pr-is-ready-human)
+- 2027-01-02 · task pod-0-34-0 · changed: a second stop on the same draft PR raises a toast too.

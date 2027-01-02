@@ -9,10 +9,10 @@ import { autopilotStop, planComplete, type AutopilotStop, type PlanComplete } fr
 import { formatTokens, isDone } from './pod-flow/model.ts'
 import { roundsOf, turnsOf } from './review-rounds.ts'
 import { fixPrBusy, fixWaitingPrs, hasBranchesLeft } from './fix-runs.ts'
-import { ELSEWHERE, NOT_READY, planAgents, runAgents, worksElsewhere } from './run-agents.ts'
+import { CHECKS_RUN, ELSEWHERE, NOT_HANDED, NOT_READY, planAgents, runAgents, worksElsewhere } from './run-agents.ts'
 import { rowOf, runWith } from './run-parts.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
-import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
+import { isHolderStopped, isRunStopped, runTurn, worksSince } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
 import { agentState, IDLE_GAP_MS } from './transcript.ts'
 import { appSessionsOf, canStay } from './found-runs.ts'
@@ -62,6 +62,20 @@ export function pendingHandBack(repo: Pick<BoardRepo, 'prs'>, plan: Pick<PlanMod
 
 /** GitHub says that the PR is a draft, so nobody can merge it yet. With no word from gh, it is no draft. */
 export const isDraftPr = (repo: Pick<BoardRepo, 'prs'>, n: number): boolean => repo.prs.find((p) => p.number === n)?.isDraft === true
+
+/**
+ * pod marks its PR ready as its last step, waits for the checks in the same turn, and puts the PR back to draft when one
+ * fails. So until Claude stops, a PR that became ready in this turn isn't yours yet. A later turn, such as a question of
+ * yours, doesn't take it back. The time of the change isn't known, only when the PR was last seen as a draft (`draftAt`): a
+ * stop after that is taken as the end of the turn that made it ready. Nor is a PR yours whose checks still run while Claude
+ * works: GitHub can refuse its merge, and the server may have started after the PR was a draft.
+ */
+export const waitsForChecks = (repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number): boolean =>
+  pr?.state === 'open' && !pr.isDraft && ((pr.checks === 'pending' && runTurn(repo, run, now)?.state === 'working') || (pr.draftAt !== undefined && worksSince(repo, run, pr.draftAt, now)))
+
+/** What a card says of a PR that Claude didn't hand over yet (`waitsForChecks`). */
+export const checksWords = (repo: Pick<BoardRepo, 'prs'>, n: number): string =>
+  `PR #${n} · ${repo.prs.find((p) => p.number === n)?.checks === 'pending' ? CHECKS_RUN : NOT_HANDED}`
 
 /** Of a PR handed to you: it waits on you only when it is no draft. `isDraft`: the PR only while it is one. */
 const handedPr = (repo: BoardRepo, n: number | undefined, isDraft: boolean): number | undefined => (n !== undefined && isDraftPr(repo, n) === isDraft ? n : undefined)
@@ -374,8 +388,19 @@ export function waveMergedPrs(repo: Pick<BoardRepo, 'prs'>, w: WaveModel): PrSta
 const finalHandedPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined =>
   isRun(repo, plan, now) && !isFinalElsewhere(repo, plan, now) ? pendingHandBack(repo, plan) : undefined
 
-/** The plan's pending hand-back PR, while the plan is on the runs list. */
-export const finalWaitingPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined => handedPr(repo, finalHandedPr(repo, plan, now), false)
+const isFinalChecking = (repo: BoardRepo, plan: PlanModel, n: number, now: number) => waitsForChecks(repo, plan.slug, repo.prs.find((p) => p.number === n), now)
+
+/** The plan's pending hand-back PR, while the plan is on the runs list. Not while pod waits for its checks. */
+export function finalWaitingPr(repo: BoardRepo, plan: PlanModel, now: number): number | undefined {
+  const n = handedPr(repo, finalHandedPr(repo, plan, now), false)
+  return n === undefined || isFinalChecking(repo, plan, n, now) ? undefined : n
+}
+
+/** The same PR while pod waits for its checks. */
+export function finalCheckingPr(repo: BoardRepo, plan: PlanModel, now: number): number | undefined {
+  const n = handedPr(repo, finalHandedPr(repo, plan, now), false)
+  return n !== undefined && isFinalChecking(repo, plan, n, now) ? n : undefined
+}
 
 /** The same PR while it is a draft. */
 export const finalDraftPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined => handedPr(repo, finalHandedPr(repo, plan, now), true)
@@ -776,6 +801,7 @@ function shipStep(ctx: Ctx): Step {
   if (isFinalElsewhere(ctx.repo, ctx.plan, ctx.now)) return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${n} · ${ELSEWHERE}` }
   // No `waitsOnPr`: there is nothing to merge yet. It is still yours once the run stands still.
   if (isDraftPr(ctx.repo, n)) return { key: 'final-pr', label: 'Final PR', state: ctx.state === 'needs-you' ? 'you' : 'wait', detail: `PR #${n} · ${NOT_READY}` }
+  if (isFinalChecking(ctx.repo, ctx.plan, n, ctx.now)) return { key: 'final-pr', label: 'Final PR', state: 'live', detail: checksWords(ctx.repo, n) }
   // The run works past its hand-back, so nothing waits on you now.
   if (ctx.state === 'running') return { key: 'final-pr', label: 'Final PR', state: 'wait', detail: `PR #${n} · open` }
   const step: Step = { key: 'final-pr', label: 'Final PR', state: 'you', detail: `PR #${n} · you merge`, waitsOnPr: true }

@@ -66,6 +66,10 @@ export function engineerWorks(repo: BoardRepo, ref: string, now: number): boolea
 /** What a card says of a PR that would wait on you, but that is still a draft: GitHub doesn't merge one. */
 export const NOT_READY = 'not ready yet'
 
+/** What a card says of a ready PR while pod waits for its checks, and while Claude works on for another reason. */
+export const CHECKS_RUN = 'its checks still run'
+export const NOT_HANDED = 'Claude still works on it'
+
 /** What a card says of a PR that is ready, but whose branch an agent of another run works on. */
 export const ELSEWHERE = 'another session works on it'
 

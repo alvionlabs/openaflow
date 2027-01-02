@@ -157,7 +157,7 @@ export function RunsScreen({ board, stream, runs, selected, view, slice, agent, 
   const header = runHeader(own?.row ?? selected, own?.repo ?? repo, now, board?.transcriptDays)
   const steps = nextSteps(own?.row ?? selected, own?.repo ?? repo, now, toggle)
   const terminal = hasTerminalTab(bridge !== undefined, rowSession)
-  const files = !isFix && hasFilesTab(selected, repo?.model.plans ?? [])
+  const files = hasFilesTab(selected, repo)
   const tabs = tabsFor({ terminal, files })
   const dot = tabDot(rowSession, now)
   const { shown, press, askTerminal, focusTerminal, focusDone } = useOpenTab({ storage: store.current, selected, runKey, view, agent, terminal, files })

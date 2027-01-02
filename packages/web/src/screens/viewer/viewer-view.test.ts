@@ -187,6 +187,12 @@ describe('states', () => {
     expect(none.rail.map((g) => g.heading)).toEqual(['Plan'])
     const oneOff = run('e--a', 'task-x', { fix: 'x' })
     expect(as(viewerView(board, oneOff, key(oneOff, 'reports/alpha.html'), ok), 'not-in-run').rail).toEqual([])
+    // The report that pod wrote after the merge of a task is its one file, in the folder of its workflow.
+    const reported = { ...board, repos: [repoOf('e--w', { '.openaflow/': '', '.openaflow/workflows/pod/': '', ...under('.openaflow/workflows/pod/state', { ...POD_FILES, 'reports/task-y.html': '' }) })] } as Board
+    const task = run('e--w', 'task-y', { fix: 'y' })
+    const report = as(viewerView(reported, task, key(task, 'reports/task-y.html'), ok), 'ready')
+    expect(report).toMatchObject({ ask: { repoId: 'e--w', stateDir: '.openaflow/workflows/pod/state' }, frame: `/view/${ID}/reports/task-y.html` })
+    expect(report.rail.flatMap((g) => g.rows.map((r) => [r.href, r.current]))).toEqual([['#/e--w/task-y/file/reports%2Ftask-y.html', true]])
     // A run whose repo is not on the Board has no files either.
     const lost = run('e--gone', 'alpha')
     expect(viewerView(board, lost, key(lost, 'reports/alpha.html'), ok).kind).toBe('not-in-run')
