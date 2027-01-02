@@ -485,6 +485,31 @@ describe('an ended run takes no new work', () => {
     expect(r.saved![0]).not.toHaveProperty('finishedAt')
   })
 
+  test('the report that pod writes after the merge of a task makes no run, and the run finishes again with its PR', async () => {
+    await board(repo([]))
+    const id = await start(1, 'first')
+    const old = engineer(1, TASK, 50)
+    /** pod's dispatch of a task's report names the task as its plan, and pod claims the ports again. */
+    const reporter = (n: number, ended: boolean): AgentRun => ({ id: `w${n}`, session: session(n), type: 'pod:reporter', plan: TASK, startedAt: NOW + 10, lastAt: NOW + 20, tokens: 1, ended })
+    const claims = [{ portBase: 3100, repoPath: REPO, plan: TASK }]
+    const shown = async (r: BoardRepo, now: number) => {
+      await board(r, keeper, now)
+      return listRuns({ generatedAt: now, gh: 'ok', repos: [r] }, now).map((x) => [x.id, x.plan, x.state, x.merged, x.finishedAt !== undefined])
+    }
+    const one = (turn: HostedSession['turn']) => hosted(1, {}, { turn: turn! })
+    await board(at([one(done)], [old], [], [TASK]))
+    expect(await shown(at([one(done)], [old], [merged(7, 60)], []), NOW)).toEqual([[id, TASK, 'idle', 7, true]])
+
+    const writes = { ...at([one({ state: 'working', at: NOW + 11 })], [old, reporter(1, false)], [merged(7, 60)], []), claims }
+    expect(await shown(writes, NOW + 20)).toEqual([[id, TASK, 'running', 7, false]])
+    expect([waitingPrs(writes, NOW + 20), writes.refs, nextStepItems(listRuns({ generatedAt: NOW, gh: 'ok', repos: [writes] }, NOW + 20)[0], writes, NOW + 20)!.card.title]).toEqual([[], [TASK], 'PR #7 merged'])
+    expect(await shown(at([one({ state: 'ended', why: 'done', at: NOW + 30 })], [old, reporter(1, true)], [merged(7, 60)], []), NOW + 40)).toEqual([[id, TASK, 'idle', 7, true]])
+
+    // You can also ask for it in another session: that one gets no row of the task.
+    const other = at([one(done), hosted(2, {}, { turn: { state: 'working', at: NOW + 50 } })], [old, { ...reporter(2, false), startedAt: NOW + 50, lastAt: NOW + 55 }], [merged(7, 60)], [])
+    expect((await shown(other, NOW + 60)).filter(([, ref]) => ref !== undefined)).toEqual([[id, TASK, 'idle', 7, true]])
+  })
+
   test('one that goes on while a newer run has its name leaves the name to that one', async () => {
     await board(repo([]))
     const [id, next] = [await start(1, 'first'), await start(2, 'second')]

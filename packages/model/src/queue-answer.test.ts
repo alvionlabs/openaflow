@@ -78,6 +78,21 @@ describe('queue answers', () => {
     expect(none).not.toHaveProperty('answer')
   })
 
+  it('an entry that pod accepted for you is settled, and keeps its whole body and your words', () => {
+    // pod 0.30 writes your words after the resolution, and 0.31 accepts the small choices of a PR with its merge.
+    const head = '- `[2027-01-02 · PENDING · engineer → human · plan: alpha]`'
+    const body = 'The button is gray. Recommend: accept — it fits the page.'
+    const [byYou, byMerge, open] = queueOf(
+      [
+        `${head} ${body} **Resolution:** 2027-01-02 — accepted, it fits the page **Answer (human):** ok, the pending one too`,
+        `${head} ${body} **Resolution:** 2027-01-02 — accepted with the merge of PR #7`,
+        `${head} ${body} Update: likely cause removed in PR #7; close after a week with no report. **Resolution:** pending`,
+      ].join('\n'),
+    )
+    expect([byYou, byMerge, open].map((e) => [e?.isPending, e?.needsYou])).toEqual([[false, false], [false, false], [true, true]])
+    expect([byYou?.body, byYou?.answer, byMerge?.body, byMerge?.answer]).toEqual([body, 'ok, the pending one too', body, undefined])
+  })
+
   it('a body that quotes the answer marker stays answerable', () => {
     const body = 'gate 1: claude-pod `main` has no `**Answer (human):**` format yet. To unblock: merge it, then reply `continue`.'
     const quoted = `- \`[2026-10-21 · BLOCKED · orchestrator → human · plan: alpha]\` ${body} **Resolution:** pending`
