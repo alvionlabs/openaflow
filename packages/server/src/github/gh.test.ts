@@ -460,6 +460,9 @@ describe('createGhReader', () => {
 
     test('else pass', async () => {
       expect(await checks([run('SUCCESS'), run('NEUTRAL'), run('SKIPPED'), ctx('SUCCESS')])).toBe('pass')
+      // All skipped, as on a draft: nothing was tested, so nothing passed.
+      expect(await checks([run('SKIPPED'), run('SKIPPED')])).toBe('none')
+      expect(await checks([run('SKIPPED'), run(null, 'QUEUED')])).toBe('pending')
     })
 
     test('real gh output', async () => {

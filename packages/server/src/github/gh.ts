@@ -370,21 +370,25 @@ export function parsePrList(stdout: string, branch: string, checkedAt: number): 
   return [...(open ? [open] : []), ...rest].map((p) => ({ ...p, branch }))
 }
 
-/** The checks of a `statusCheckRollup`: any failed → fail, any not done → pending, none → none, else pass. */
+/** The checks of a `statusCheckRollup`: any failed → fail, any not done → pending, none or all skipped → none, else pass. */
 export function rollupChecks(rollup: unknown): PrStatus['checks'] {
   if (!Array.isArray(rollup) || rollup.length === 0) return 'none'
   let pending = false
+  let isSkipped = true
   for (const item of rollup) {
     const c = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
     if (c.__typename === 'StatusContext' || (c.status === undefined && typeof c.state === 'string')) {
       const s = String(c.state)
       if (FAILED.has(s)) return 'fail'
       if (s !== 'SUCCESS') pending = true
+      isSkipped = false
     } else if (c.status !== 'COMPLETED') {
       pending = true
     } else if (FAILED.has(String(c.conclusion))) {
       return 'fail'
+    } else if (c.conclusion !== 'SKIPPED') {
+      isSkipped = false
     }
   }
-  return pending ? 'pending' : 'pass'
+  return pending ? 'pending' : isSkipped ? 'none' : 'pass'
 }
