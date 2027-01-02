@@ -140,6 +140,8 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
   let authAt: number | undefined
   let authInflight: Promise<boolean> | undefined
   const cache = new Map<string, Entry>()
+  /** The PRs that a read saw as a draft. Not in an entry: a PR read by its branch is read by its number later, or the other way round. */
+  const drafts = new Set<string>()
 
   const keyOf = (repoPath: string, n: number) => `${n}\u0000${repoPath}`
   const branchKey = (repoPath: string, branch: string) => `branch\u0000${branch}\u0000${repoPath}`
@@ -195,7 +197,9 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
     if (next || answered(r.stdout)) entry.read = true
     if (!next) return false
     const prev = entry.value
-    if (next.state === 'open' && !next.isDraft && prev?.number === next.number && (prev.isDraft || prev.wasDraft)) next.wasDraft = true
+    const pr = keyOf(repoPath, next.number)
+    if (next.isDraft) drafts.add(pr)
+    else if (next.state === 'open' && drafts.has(pr)) next.wasDraft = true
     entry.value = next
     return (
       !prev ||

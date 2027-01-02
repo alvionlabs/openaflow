@@ -615,6 +615,16 @@ describe('PRs found by head branch (fix runs)', () => {
     expect(await read(undefined)).toEqual({ changed: true, wasDraft: true })
     // GitHub keeps the flag on a draft that was closed. It says nothing then.
     expect(await read(true, 'CLOSED')).toEqual({ changed: true })
+
+    // pod writes the close-out entry just before it marks the PR ready, and the app then reads the PR by its number.
+    const one = createGhReader({ exec, now: c.now })
+    Object.assign(isDraft, { value: true, state: 'OPEN' })
+    await one.refresh(REPO, [], ['fix-scroll'])
+    isDraft.value = false
+    await one.refresh(REPO, [36])
+    expect(one.get(REPO, 36)?.wasDraft).toBe(true)
+    await one.refresh('/repos/other', [36])
+    expect(one.get('/repos/other', 36)).not.toHaveProperty('wasDraft')
   })
 
   test('keeps the base branch, so the board can tell a staging merge target', async () => {
