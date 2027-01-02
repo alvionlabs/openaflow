@@ -44,6 +44,17 @@ describe('groups', () => {
     expect(groups[0]!.rows[0]!.path).toBe(`${dir}/reports/alpha.html`)
   })
 
+  it('lists the report of a task, and beside a plan those of its side tasks', () => {
+    const repo = repoOf({ 'pod-docs/reports/task-a.html': '', 'pod-docs/reports/task-b.html': '', 'pod-docs/reports/task-z.html': '' })
+    const rows = (r: BoardRepo, x: RunSummary) => filesView(r, x).flatMap((g) => g.rows.map((row) => [g.heading, row.path, row.href]))
+    const task = { ...run('task-a'), fix: 'a' }
+    expect(rows(repo, task)).toEqual([['Report', 'pod-docs/reports/task-a.html', '#/r/task-a/file/reports%2Ftask-a.html']])
+    expect(rows(repo, { ...run('task-none'), fix: 'none' })).toEqual([])
+    const saved = { ...repo, saved: [{ id: 'i', kind: 'work' as const, ref: 'alpha', others: ['task-b'], startedAt: 1, sessions: [] }] }
+    expect(rows(saved, run())[0]).toEqual(['Report', 'pod-docs/reports/task-b.html', '#/r/alpha/file/reports%2Ftask-b.html'])
+    expect(rows(saved, run())).toHaveLength(3)
+  })
+
   it('says "No files yet." with no files, or no plan', () => {
     expect(EMPTY).toBe('No files yet.')
     expect(filesView(repoOf({}), run('missing'))).toEqual([])

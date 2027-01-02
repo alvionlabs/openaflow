@@ -59,8 +59,8 @@ describe('run hash', () => {
     expect(hash).toBe('#/r/p/file/reports%2Fa%20b.html')
     expect(parseHash(hash)).toEqual({ repoId: 'r', plan: 'p', view: 'file', file: 'reports/a b.html' })
     expect(parseHash(hashFor(run('a b', 'p/q'), 'file', 'design-drafts/%x#.png'))).toEqual({ repoId: 'a b', plan: 'p/q', view: 'file', file: 'design-drafts/%x#.png' })
-    // A one-off run, a repo row, or no path: the run's own hash.
-    expect(hashFor(fix, 'file', 'reports/a.html')).toBe('#/r/fix-scroll')
+    // A one-off run can have a report. A repo row, or no path: the run's own hash.
+    expect(hashFor(fix, 'file', 'reports/a.html')).toBe('#/r/fix-scroll/file/reports%2Fa.html')
     expect(hashFor(run('r'), 'file', 'reports/a.html')).toBe('#/r')
     expect(hashFor(plan, 'file')).toBe('#/r/p')
     expect(hashFor(plan, 'file', '')).toBe('#/r/p')

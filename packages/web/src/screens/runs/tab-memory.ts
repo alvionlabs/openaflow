@@ -1,8 +1,8 @@
 // The one open tab under the Next step card (Waiting, Log, Files, or Terminal), remembered per browser, not per run.
 // Nothing stored means every tab is closed. A stored Terminal or Files reads closed on a row without the tab (no hosted
-// session or the browser build; a one-off run or a repo row), and stays stored for the next row that has it. Pure; the screen passes `localStorage`.
+// session or the browser build; a one-off run with no report, or a repo row), and stays stored for the next row that has it. Pure; the screen passes `localStorage`.
 
-import type { RunSummary } from '@openaflow/model'
+import { filesOfRun, type BoardRepo, type RunSummary } from '@openaflow/model'
 import { hashFor, type View } from '../../selection.ts'
 
 export type Tab = 'waiting' | 'log' | 'files' | 'terminal'
@@ -14,7 +14,7 @@ export type TabStorage = {
   removeItem(key: string): void
 }
 
-/** The tabs a row lists, in order: Files only on a plan run (`hasFilesTab`), Terminal last and only on a row that has it (`hasTerminalTab`). */
+/** The tabs a row lists, in order: Files only on a run that has files (`hasFilesTab`), Terminal last and only on a row that has it (`hasTerminalTab`). */
 export const tabsFor = (at: { terminal: boolean; files?: boolean }): Tab[] => [
   'waiting',
   'log',
@@ -22,9 +22,9 @@ export const tabsFor = (at: { terminal: boolean; files?: boolean }): Tab[] => [
   ...(at.terminal ? (['terminal'] as const) : []),
 ]
 
-/** Whether the row has a Files tab: a plan run (not a one-off run or a repo row) whose plan the repo lists. */
-export const hasFilesTab = (run: { plan?: string; fix?: string } | undefined, plans: readonly { slug: string }[]): boolean =>
-  run?.plan !== undefined && run.fix === undefined && plans.some((p) => p.slug === run.plan)
+/** Whether the row has a Files tab: a plan run whose plan the repo lists, or a one-off run with a report. */
+export const hasFilesTab = (run: Pick<RunSummary, 'plan' | 'fix'> | undefined, repo: Pick<BoardRepo, 'model' | 'saved'> | undefined): boolean =>
+  run !== undefined && repo !== undefined && filesOfRun(repo, run) !== undefined
 
 export const TAB_KEY = 'openaflow-tab'
 
