@@ -370,13 +370,40 @@ export function parsePrList(stdout: string, branch: string, checkedAt: number): 
   return [...(open ? [open] : []), ...rest].map((p) => ({ ...p, branch }))
 }
 
-/** The checks of a `statusCheckRollup`: any failed → fail, any not done → pending, none or all skipped → none, else pass. */
+type Item = Record<string, unknown>
+
+/** ms since epoch. NaN for no usable time, such as gh's zero time `0001-01-01T00:00:00Z`. */
+const timeOf = (v: unknown): number => {
+  const ms = typeof v === 'string' ? Date.parse(v) : NaN
+  return ms > 0 ? ms : NaN
+}
+/** One that waits for a runner has no start yet, and is newer than any that has one. */
+const startOf = (c: Item): number => {
+  const ms = timeOf(c.startedAt)
+  if (!Number.isNaN(ms)) return ms
+  return c.status === 'COMPLETED' ? timeOf(c.completedAt) : Number.POSITIVE_INFINITY
+}
+
+/**
+ * A cancelled check that a later run of the same name and workflow replaced. GitHub keeps both on the commit, such as
+ * after ready, draft, ready. A failure always counts, also when a later run passed: `gh pr view` doesn't give the event,
+ * so a failed push run looks the same as an older run of the PR. A later run that was skipped tested nothing, so it
+ * replaces nothing. Nor does one with a name or a time missing.
+ */
+const isReplaced = (c: Item, all: readonly Item[]): boolean =>
+  c.conclusion === 'CANCELLED' &&
+  typeof c.name === 'string' &&
+  typeof c.workflowName === 'string' &&
+  all.some((d) => d.name === c.name && d.workflowName === c.workflowName && d.conclusion !== 'SKIPPED' && startOf(d) > startOf(c))
+
+/** The checks of a `statusCheckRollup`, without the cancelled ones that a later run replaced: any failed → fail, any not done → pending, none or all skipped → none, else pass. */
 export function rollupChecks(rollup: unknown): PrStatus['checks'] {
   if (!Array.isArray(rollup) || rollup.length === 0) return 'none'
   let pending = false
   let isSkipped = true
-  for (const item of rollup) {
-    const c = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+  const items = rollup.map((item) => (item && typeof item === 'object' ? item : {}) as Item)
+  for (const c of items) {
+    if (isReplaced(c, items)) continue
     if (c.__typename === 'StatusContext' || (c.status === undefined && typeof c.state === 'string')) {
       const s = String(c.state)
       if (FAILED.has(s)) return 'fail'

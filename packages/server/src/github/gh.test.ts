@@ -465,6 +465,39 @@ describe('createGhReader', () => {
       expect(await checks([run('SKIPPED'), run(null, 'QUEUED')])).toBe('pending')
     })
 
+    test('a cancelled check gives way to a newer run of it, as after ready, draft, ready, and a failure never does', async () => {
+      const NEVER = '0001-01-01T00:00:00Z'
+      const time = (at: string) => (at === '' || at === NEVER ? at : `2027-01-02T01:${at}Z`)
+      /** A check as `gh pr view` gives it: `from` and `to` are its minutes and seconds. */
+      const at = (conclusion: string, from: string, to: string, over: Record<string, unknown> = {}) => ({
+        ...run(conclusion, conclusion === '' ? 'IN_PROGRESS' : 'COMPLETED'), name: 'unit (windows-latest)', workflowName: 'pod-ci', startedAt: time(from), completedAt: time(to), ...over,
+      })
+      const cancelled = at('CANCELLED', '15:46', '16:17')
+      const failed = at('FAILURE', '15:46', '16:17')
+      const passed = at('SUCCESS', '16:47', '20:00')
+      const skipped = at('SKIPPED', '16:28', '16:27', { name: 'unit (${{ matrix.os }})' })
+      const cases: [string, unknown[], string][] = [
+        ['the new run goes', [cancelled, at('', '16:47', NEVER), skipped], 'pending'],
+        ['the new run passed', [cancelled, passed, skipped], 'pass'],
+        ['the order says nothing', [passed, skipped, cancelled], 'pass'],
+        // gh doesn't say which event a run is of. A failed push run and a later PR run that skips the job look the same.
+        ['a failure, and a later run that passed', [failed, passed], 'fail'],
+        ['a failure, and a later run that was skipped', [failed, { ...passed, conclusion: 'SKIPPED' }, run('SUCCESS')], 'fail'],
+        ['a timeout, and a later run that was skipped', [{ ...failed, conclusion: 'TIMED_OUT' }, { ...passed, conclusion: 'SKIPPED' }, run('SUCCESS')], 'fail'],
+        ['cancelled, and a later run that was skipped', [cancelled, { ...passed, conclusion: 'SKIPPED' }, run('SUCCESS')], 'fail'],
+        ['the new one waits, with no start', [cancelled, at('', '', NEVER, { status: 'QUEUED' })], 'pending'],
+        ['the same with the zero time', [cancelled, at('', NEVER, NEVER, { status: 'QUEUED' })], 'pending'],
+        ['a cancelled one that never started', [at('CANCELLED', NEVER, '16:17'), passed], 'pass'],
+        ['cancelled, and nothing newer', [at('SUCCESS', '15:00', '15:30'), cancelled], 'fail'],
+        ['the same job name in another workflow', [cancelled, { ...passed, workflowName: 'release' }], 'fail'],
+        ['another job of the same workflow', [cancelled, { ...passed, name: 'e2e 1/2 (windows-latest)' }], 'fail'],
+        ['cancelled, with no times', [{ ...cancelled, startedAt: undefined, completedAt: undefined }, passed], 'fail'],
+        ['two with no workflow', [cancelled, passed].map((c) => ({ ...c, workflowName: undefined })), 'fail'],
+        ['two with no name', [cancelled, passed].map((c) => ({ ...c, name: undefined })), 'fail'],
+      ]
+      for (const [what, rollup, says] of cases) expect(await checks(rollup), what).toBe(says)
+    })
+
     test('real gh output', async () => {
       const real = JSON.stringify({
         number: 4,
