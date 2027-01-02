@@ -1771,7 +1771,8 @@ describe('focus after a confirm', () => {
     expect(planned).not.toBe(hashFor(shown.selected!))
     sent[0]!.answer(409, { error: 'nope' })
     await dom.findByRole('alert')
-    expect(planFallback).toHaveBeenLastCalledWith(undefined)
+    // An effect clears it, after the alert is drawn.
+    await dom.waitFor(() => expect(planFallback).toHaveBeenLastCalledWith(undefined))
     expect(navigate).not.toHaveBeenCalled()
     // Done: the page goes to the planned run.
     await press()
@@ -1779,7 +1780,7 @@ describe('focus after a confirm', () => {
     sent[1]!.answer(200, { outcome: 'removed' })
     await gone(dom)
     expect(vi.mocked(navigate!).mock.calls).toEqual([[planned]])
-    expect(planFallback).toHaveBeenLastCalledWith(undefined)
+    await dom.waitFor(() => expect(planFallback).toHaveBeenLastCalledWith(undefined))
   })
 
   it('Remove repo: another run showing closes the confirm, and the settings page stays put after it', async () => {
