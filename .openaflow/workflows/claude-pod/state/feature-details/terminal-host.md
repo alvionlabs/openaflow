@@ -49,7 +49,7 @@ flowchart LR
 - A window hidden to the tray runs its timers once a minute after about 1 minute hidden, so its beats come 60 s apart. `DEAD_PORT_MS` must stay over two of those gaps, or a live hidden window loses flow control.
 - On Windows, never resize a terminal ahead of the console: a screen for 34 rows on a terminal of 30 scrolls four rows away, and the next screen shows them again. Neither xterm's `windowsPty` nor an empty write queue prevents that.
 - On Windows, a new width can still lose some lines above the screen, or show one twice, when long lines wrap or output runs: the console and xterm wrap them differently.
-- Not in CI: `real-layout` (run it by hand), and every real-`claude` proof. The Windows hand checks are in the queue.
+- Not in CI: every real-`claude` proof. The Windows hand checks are in the queue.
 
 ## History
 

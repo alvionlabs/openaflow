@@ -136,6 +136,8 @@ jobs:
         if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-frame-links
         if: steps.gate.outputs.skip != 'true'
+      - run: ${{ matrix.display }} pnpm test:electron real-layout
+        if: steps.gate.outputs.skip != 'true'
       # Toast activation is Windows only, and the test skips elsewhere.
       - run: pnpm test:electron real-toast
         if: steps.gate.outputs.skip != 'true' && runner.os == 'Windows'

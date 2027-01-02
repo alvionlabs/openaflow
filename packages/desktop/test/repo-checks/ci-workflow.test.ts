@@ -41,14 +41,11 @@ const RUNS = "steps.gate.outputs.skip != 'true'"
 /** The two halves of the desktop tests. They run side by side, so neither one needs the other. */
 const HALVES = ['e2e-1', 'e2e-2'] as const
 /** The files both systems run unpackaged. A name ends in `.test` where the bare name would pick a second file too. */
-const UNPACKAGED = ['real-start', 'real-pty-proof', 'real-terminal.test', 'real-session', 'real-terminal-tab', 'real-quit', 'real-resume', 'real-folder-bridge', 'real-settings', 'real-frame-links', 'real-token', 'real-send']
+const UNPACKAGED = ['real-start', 'real-pty-proof', 'real-terminal.test', 'real-session', 'real-terminal-tab', 'real-quit', 'real-resume', 'real-folder-bridge', 'real-settings', 'real-frame-links', 'real-token', 'real-send', 'real-layout']
 /** The exit proof and toast activation are Windows only, and each test skips elsewhere. */
 const WINDOWS_ONLY = ['real-exit', 'real-toast']
 /** The files that also run on the packaged app, most with only some of their tests. real-start runs Electron's own binary on dist/main.cjs, so it can't. */
 const PACKAGED = ['real-pty-proof', 'real-terminal.test', 'real-session', 'real-resume']
-/** Run by hand only. A new real-*.test.ts file goes in a half of pod-ci.yml, or here. */
-const NOT_IN_CI = ['real-layout']
-
 const realFiles = () => readdirSync(join(ROOT, 'packages', 'desktop', 'test', 'real')).filter((f) => /^real-.*\.test\.ts$/.test(f))
 /** The name after `pnpm test:electron` in a step; empty when it names no file, undefined in any other step. */
 const testName = (s: Step) => /test:electron\s*(.*)$/.exec(s.run ?? '')?.[1]
@@ -135,8 +132,8 @@ describe('pod-ci.yml', () => {
     const files = realFiles()
     const picked = (name: string) => files.filter((f) => f.includes(name))
     for (const s of steps) expect(picked(testName(s)!), s.run).toHaveLength(1)
-    // Every file on disk runs in CI or is on the list of those that don't.
-    expect([...UNPACKAGED, ...WINDOWS_ONLY, ...NOT_IN_CI].flatMap(picked).sort()).toEqual(files.sort())
+    // Every file on disk runs in CI. A new one goes in a half of pod-ci.yml.
+    expect([...UNPACKAGED, ...WINDOWS_ONLY].flatMap(picked).sort()).toEqual(files.sort())
   })
 
   test.each(HALVES)('%s sets up both systems for the real app', (half) => {

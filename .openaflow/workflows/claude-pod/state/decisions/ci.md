@@ -16,7 +16,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Jobs, on a ready PR and on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side. When a PR changes only pod's state folder (`.openaflow/workflows/claude-pod/state/`), all six skip the tests and pass (Decision 7) |
 | Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass. **To do by the human, after the merge of Decision 8:** add the four `e2e` checks (see [the step](#a-step-for-the-human-the-ruleset)). Until then, a red `e2e` doesn't block a merge |
 | Time | About as long as the slowest `e2e` job: 340 to 404 s in the green runs of late December 2026, when enough runners are free |
-| Not in CI | `real-layout`, and every real-`claude` proof: run them by hand |
+| Not in CI | Every real-`claude` proof: run it by hand |
 | Cost | Free: the repo is public |
 | Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. When a PR into `main` is ready, GitHub runs everything again, unless the PR changes only the state folder |
 | When `main` is red | Fix it before the next merge |
@@ -27,7 +27,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Job | Runs | Catches |
 |---|---|---|
 | `unit (<os>)` | `pnpm verify`, which runs `pnpm typecheck`, `pnpm test`, and `pnpm build`: a type check of every package, about 2,800 unit tests, and the build. On Windows it also runs the Windows-only tests that skip on Linux (`packages/pty-host/test/real-pty.test.ts`, and the real-jobs part of `packages/desktop/src/windows-jobs.test.ts`). | Logic and type errors, build breaks, and Windows terminal and job-object bugs |
-| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file but `real-layout` runs in one half. `real-exit` and `real-toast` run on Windows only. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then tests from four of the files on the packaged app (of `real-resume`, only `resume args`). | Wiring, process, window, and timing bugs that no unit test sees |
+| `e2e 1/2 (<os>)` and `e2e 2/2 (<os>)` | `pnpm build`, then `real-*` test files one at a time: the real Electron app with a fake `claude` starts sessions, types, quits, crashes on purpose, resumes, and changes settings. Each file runs in one half. `real-exit` and `real-toast` run on Windows only. Half 2 also runs `pnpm package --test-hooks`, which builds the installer, and then tests from four of the files on the packaged app (of `real-resume`, only `resume args`). | Wiring, process, window, and timing bugs that no unit test sees |
 
 `e2e` doesn't run the unit tests, and `unit` never starts the app, so neither one replaces the other.
 
@@ -372,3 +372,4 @@ Re-open these decisions only if one of these happens:
 - 2026-12-26 — Decision 7 follows the docs to `.openaflow/workflows/claude-pod/state/` (task `move-pod-docs`).
 - 2026-12-26 — `real-exit` (Windows only) and `real-token` (both systems) run in half 2, unpackaged (human; task `ci-real-exit-token`). Both ran by hand only, so a change could break them unseen; the human works mostly on Linux, where `real-exit` always skips. `real-token` stays in the other half from `real-toast`, because both use the dev Start-menu shortcut. `real-exit` takes about 45 s on Windows. In the four runs on `main` before this change (52024326866 to 52035368231), half 2 on Windows was 18 to 66 s shorter than half 1, about 43 s on average.
 - 2027-01-01 — Decision 8: a draft runs no tests, and a ready PR runs everything, `e2e` too (task `ci-once-when-ready`, issue #350). The new required checks are still to add to the ruleset.
+- 2027-01-01 — `real-layout` runs in half 1, unpackaged, on both systems (issue #350). It ran by hand only, so nobody saw that it failed on `main` (fixed in #369). Half 1 is the shorter one on Windows now: 303 s on average against 378 s, in the six runs on `main` from 52886627406 to 53220135152 where both Windows halves passed. On Linux, half 1 is the longer one, by about 50 s, but Windows decides the wait. The file takes about 12 s on a Linux machine.
