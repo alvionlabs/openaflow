@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { createExec, createGhReader, NO_PR_ASK_LIMIT, NO_PR_SLOW_MS, PR_CACHE_MS, type ExecResult, type GhExec } from './gh.ts'
 
 const REPO = 'E:\\Projects\\chess-web'
-const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt'
+const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,isDraft'
 
 type Call = { args: string[]; cwd: string }
 
@@ -460,6 +460,42 @@ describe('createGhReader', () => {
 
     test('else pass', async () => {
       expect(await checks([run('SUCCESS'), run('NEUTRAL'), run('SKIPPED'), ctx('SUCCESS')])).toBe('pass')
+      // All skipped, as on a draft: nothing was tested, so nothing passed.
+      expect(await checks([run('SKIPPED'), run('SKIPPED')])).toBe('none')
+      expect(await checks([run('SKIPPED'), run(null, 'QUEUED')])).toBe('pending')
+    })
+
+    test('a cancelled check gives way to a newer run of it, as after ready, draft, ready, and a failure never does', async () => {
+      const NEVER = '0001-01-01T00:00:00Z'
+      const time = (at: string) => (at === '' || at === NEVER ? at : `2027-01-02T01:${at}Z`)
+      /** A check as `gh pr view` gives it: `from` and `to` are its minutes and seconds. */
+      const at = (conclusion: string, from: string, to: string, over: Record<string, unknown> = {}) => ({
+        ...run(conclusion, conclusion === '' ? 'IN_PROGRESS' : 'COMPLETED'), name: 'unit (windows-latest)', workflowName: 'pod-ci', startedAt: time(from), completedAt: time(to), ...over,
+      })
+      const cancelled = at('CANCELLED', '15:46', '16:17')
+      const failed = at('FAILURE', '15:46', '16:17')
+      const passed = at('SUCCESS', '16:47', '20:00')
+      const skipped = at('SKIPPED', '16:28', '16:27', { name: 'unit (${{ matrix.os }})' })
+      const cases: [string, unknown[], string][] = [
+        ['the new run goes', [cancelled, at('', '16:47', NEVER), skipped], 'pending'],
+        ['the new run passed', [cancelled, passed, skipped], 'pass'],
+        ['the order says nothing', [passed, skipped, cancelled], 'pass'],
+        // gh doesn't say which event a run is of. A failed push run and a later PR run that skips the job look the same.
+        ['a failure, and a later run that passed', [failed, passed], 'fail'],
+        ['a failure, and a later run that was skipped', [failed, { ...passed, conclusion: 'SKIPPED' }, run('SUCCESS')], 'fail'],
+        ['a timeout, and a later run that was skipped', [{ ...failed, conclusion: 'TIMED_OUT' }, { ...passed, conclusion: 'SKIPPED' }, run('SUCCESS')], 'fail'],
+        ['cancelled, and a later run that was skipped', [cancelled, { ...passed, conclusion: 'SKIPPED' }, run('SUCCESS')], 'fail'],
+        ['the new one waits, with no start', [cancelled, at('', '', NEVER, { status: 'QUEUED' })], 'pending'],
+        ['the same with the zero time', [cancelled, at('', NEVER, NEVER, { status: 'QUEUED' })], 'pending'],
+        ['a cancelled one that never started', [at('CANCELLED', NEVER, '16:17'), passed], 'pass'],
+        ['cancelled, and nothing newer', [at('SUCCESS', '15:00', '15:30'), cancelled], 'fail'],
+        ['the same job name in another workflow', [cancelled, { ...passed, workflowName: 'release' }], 'fail'],
+        ['another job of the same workflow', [cancelled, { ...passed, name: 'e2e 1/2 (windows-latest)' }], 'fail'],
+        ['cancelled, with no times', [{ ...cancelled, startedAt: undefined, completedAt: undefined }, passed], 'fail'],
+        ['two with no workflow', [cancelled, passed].map((c) => ({ ...c, workflowName: undefined })), 'fail'],
+        ['two with no name', [cancelled, passed].map((c) => ({ ...c, name: undefined })), 'fail'],
+      ]
+      for (const [what, rollup, says] of cases) expect(await checks(rollup), what).toBe(says)
     })
 
     test('real gh output', async () => {
@@ -484,7 +520,7 @@ describe('createGhReader', () => {
 })
 
 describe('PRs found by head branch (fix runs)', () => {
-  const LIST_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,headRefName,title,body'
+  const LIST_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,isDraft,headRefName,title,body'
   const item = (n: number, state: string, head = 'fix-scroll') => ({ number: n, state, url: `https://github.com/o/r/pull/${n}`, statusCheckRollup: [], headRefName: head })
 
   /** A fake `gh` that answers `pr list --head <b>` from `lists`. */
@@ -548,6 +584,34 @@ describe('PRs found by head branch (fix runs)', () => {
     c.advance(10 * 60_000)
     expect(await reader.refresh(REPO, [], ['fix-scroll'])).toBe(false)
     expect(gh.lists_()).toBe(2)
+  })
+
+  test('the draft flag alone is a change, both ways, by branch and by number', async () => {
+    const isDraft = { value: true as boolean | undefined, state: 'OPEN' }
+    const exec: GhExec = async (args) => {
+      const pr = { ...item(36, isDraft.state), isDraft: isDraft.value }
+      return ok(args[0] === 'auth' ? '' : JSON.stringify(args[1] === 'list' ? [pr] : pr))
+    }
+    const c = clock()
+    const byBranch = createGhReader({ exec, now: c.now })
+    const byNumber = createGhReader({ exec, now: c.now })
+    const read = async (value: boolean | undefined, state = 'OPEN') => {
+      Object.assign(isDraft, { value, state })
+      c.advance(PR_CACHE_MS)
+      const changed = [await byBranch.refresh(REPO, [], ['fix-scroll']), await byNumber.refresh(REPO, [36])]
+      const flags = [byBranch.getBranch(REPO, 'fix-scroll'), byNumber.get(REPO, 36)].map((pr) => pr?.isDraft)
+      expect(changed[0]).toBe(changed[1])
+      expect(flags[0]).toBe(flags[1])
+      return { changed: changed[0], isDraft: flags[0] }
+    }
+    expect(await read(true)).toEqual({ changed: true, isDraft: true })
+    expect(await read(true)).toEqual({ changed: false, isDraft: true })
+    expect(await read(false)).toEqual({ changed: true, isDraft: undefined })
+    expect(await read(true)).toEqual({ changed: true, isDraft: true })
+    // An answer with no such field is a PR as before.
+    expect(await read(undefined)).toEqual({ changed: true, isDraft: undefined })
+    // GitHub keeps the flag on a draft that was closed. It says nothing then.
+    expect(await read(true, 'CLOSED')).toEqual({ changed: true, isDraft: undefined })
   })
 
   test('keeps the base branch, so the board can tell a staging merge target', async () => {

@@ -14,6 +14,8 @@ export type MergePreview = {
   checks: PrStatus['checks']
   mergeable: 'mergeable' | 'conflicting' | 'unknown'
   mergeState: string
+  /** Only on an open draft: GitHub merges none. */
+  isDraft?: true
 }
 
 export type MergeOutcome = 'merged' | 'queued' | 'auto-merge' | 'stale' | 'failed' | 'unconfirmed'

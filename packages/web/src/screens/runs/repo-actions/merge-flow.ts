@@ -35,6 +35,7 @@ export const INITIAL: MergeState = { kind: 'idle', seq: 0 }
 function blockReason(p: MergePreview): string | undefined {
   if (p.state === 'merged') return 'This PR is already merged.'
   if (p.state === 'closed') return 'This PR is closed.'
+  if (p.isDraft) return "This PR is a draft, so it isn't ready yet. You can merge it once it is marked ready on GitHub."
   if (p.mergeable === 'conflicting') return 'This PR has conflicts with its base branch. Resolve them on GitHub first.'
   return undefined
 }

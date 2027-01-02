@@ -28,7 +28,7 @@ export type GhReader = {
    * Fetches the PRs that are due, by number and by head branch. `staging` heads are asked about even
    * after a merge (every plan reuses the branch). A head with no open PR slows to NO_PR_SLOW_MS after
    * NO_PR_ASK_LIMIT asks. `true` when the gh status or
-   * any PR's number, state, checks, url, or no-review flag changed.
+   * any PR's number, state, checks, url, draft flag, or no-review flag changed.
    */
   refresh(repoPath: string, numbers: number[], branches?: string[], staging?: string[]): Promise<boolean>
 }
@@ -49,7 +49,7 @@ export const NO_PR_ASK_LIMIT = (2 * 60 * 60_000) / PR_CACHE_MS
 /** How often a branch is asked about after NO_PR_ASK_LIMIT, in clock time, so a PR opened later still shows. */
 export const NO_PR_SLOW_MS = 5 * 60_000
 export const GH_TIMEOUT_MS = 10_000
-const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt'
+const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,isDraft'
 /**
  * `title` names a fix run in its header; `body` holds the no-review marker, read into a flag at parse
  * and never kept. Only PRs found by branch need them.
@@ -202,6 +202,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
       prev.state !== next.state ||
       prev.checks !== next.checks ||
       prev.url !== next.url ||
+      prev.isDraft !== next.isDraft ||
       prev.reviewSkipped !== next.reviewSkipped
     )
   }
@@ -331,6 +332,8 @@ function prOf(data: unknown, n: number, checkedAt: number): PrStatus | undefined
   if (!state) return undefined
   const pr: PrStatus = { number: n, state, checks: rollupChecks(d.statusCheckRollup), checkedAt }
   if (typeof d.url === 'string' && d.url) pr.url = d.url
+  // GitHub keeps the flag on a PR that is closed. It matters only while the PR can still be merged.
+  if (state === 'open' && d.isDraft === true) pr.isDraft = true
   if (typeof d.baseRefName === 'string' && d.baseRefName) pr.base = d.baseRefName
   const mergedAt = typeof d.mergedAt === 'string' ? Date.parse(d.mergedAt) : NaN
   if (Number.isFinite(mergedAt)) pr.mergedAt = mergedAt
@@ -367,21 +370,52 @@ export function parsePrList(stdout: string, branch: string, checkedAt: number): 
   return [...(open ? [open] : []), ...rest].map((p) => ({ ...p, branch }))
 }
 
-/** The checks of a `statusCheckRollup`: any failed → fail, any not done → pending, none → none, else pass. */
+type Item = Record<string, unknown>
+
+/** ms since epoch. NaN for no usable time, such as gh's zero time `0001-01-01T00:00:00Z`. */
+const timeOf = (v: unknown): number => {
+  const ms = typeof v === 'string' ? Date.parse(v) : NaN
+  return ms > 0 ? ms : NaN
+}
+/** One that waits for a runner has no start yet, and is newer than any that has one. */
+const startOf = (c: Item): number => {
+  const ms = timeOf(c.startedAt)
+  if (!Number.isNaN(ms)) return ms
+  return c.status === 'COMPLETED' ? timeOf(c.completedAt) : Number.POSITIVE_INFINITY
+}
+
+/**
+ * A cancelled check that a later run of the same name and workflow replaced. GitHub keeps both on the commit, such as
+ * after ready, draft, ready. A failure always counts, also when a later run passed: `gh pr view` doesn't give the event,
+ * so a failed push run looks the same as an older run of the PR. A later run that was skipped tested nothing, so it
+ * replaces nothing. Nor does one with a name or a time missing.
+ */
+const isReplaced = (c: Item, all: readonly Item[]): boolean =>
+  c.conclusion === 'CANCELLED' &&
+  typeof c.name === 'string' &&
+  typeof c.workflowName === 'string' &&
+  all.some((d) => d.name === c.name && d.workflowName === c.workflowName && d.conclusion !== 'SKIPPED' && startOf(d) > startOf(c))
+
+/** The checks of a `statusCheckRollup`, without the cancelled ones that a later run replaced: any failed → fail, any not done → pending, none or all skipped → none, else pass. */
 export function rollupChecks(rollup: unknown): PrStatus['checks'] {
   if (!Array.isArray(rollup) || rollup.length === 0) return 'none'
   let pending = false
-  for (const item of rollup) {
-    const c = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+  let isSkipped = true
+  const items = rollup.map((item) => (item && typeof item === 'object' ? item : {}) as Item)
+  for (const c of items) {
+    if (isReplaced(c, items)) continue
     if (c.__typename === 'StatusContext' || (c.status === undefined && typeof c.state === 'string')) {
       const s = String(c.state)
       if (FAILED.has(s)) return 'fail'
       if (s !== 'SUCCESS') pending = true
+      isSkipped = false
     } else if (c.status !== 'COMPLETED') {
       pending = true
     } else if (FAILED.has(String(c.conclusion))) {
       return 'fail'
+    } else if (c.conclusion !== 'SKIPPED') {
+      isSkipped = false
     }
   }
-  return pending ? 'pending' : 'pass'
+  return pending ? 'pending' : isSkipped ? 'none' : 'pass'
 }

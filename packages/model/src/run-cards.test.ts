@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { withAppSession } from '../test/load-fixture.ts'
 import type { AgentRun, BoardRepo, HostedSession, PrStatus, SavedRun } from './board.ts'
 import { nextStepItems } from './next-steps.ts'
+import { planState } from './pipeline.ts'
 import { runCards } from './run-cards.ts'
 import { buildRepoModel, type RepoFiles } from './run-model.ts'
 import { listRows, type RunSummary } from './runs.ts'
@@ -196,6 +197,80 @@ describe('a wave PR', () => {
     expect(auto[2]).not.toHaveProperty('waitsOnPr')
     // Once the PR merged, it is done, and the next work follows. Pod's docs still say that the wave is open.
     expect(wave(STOPPED, false, 'merged').map((c) => [c.label, c.state])).toEqual([['Engineer', 'done'], ['Engineer', 'done'], ['Merge', 'done'], ['Engineer', 'you']])
+  })
+})
+
+describe('a draft PR', () => {
+  const handed: Docs = { sprints: { one: { status: 'active', rows: [['A1', 1, 'pushed', '#78']] } } }
+  const reviewed = [taskAgent('b', 'engineer', 90, 50), taskAgent('r', 'reviewer', 29, 10, { fixes: 0 })]
+  type At = (session: Partial<HostedSession>, over: Partial<PrStatus>) => BoardRepo
+  const onPlan = (docs: Docs, prs: (over: Partial<PrStatus>) => PrStatus[], agents: AgentRun[] = []): At => (session, over) =>
+    withAppSession(base(docs, { agents, prs: prs(over), claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }), 'alpha', { sessionId: 's', ...session })
+  const cases: [name: string, run: string, number: number, slot: string, at: At][] = [
+    ['a task', TASK, 36, 'merge', (session, over) => taskRepo(session, reviewed, [gh(36, 'open', TASK, over)])],
+    ['a wave', 'alpha', 78, 'build', onPlan(handed, (over) => [gh(78, 'open', 'one-A1', over)], [builds('a', 'A1', 90, 70)])],
+    ['a wave of a stopped autopilot', 'alpha', 78, 'build', onPlan({ ...handed, autopilot: true }, (over) => [gh(78, 'open', 'one-A1', over)], [builds('a', 'A1', 90, 70)])],
+    ['a final PR', 'alpha', 80, 'merge', onPlan({ sprints: BUILT, queue: [handBack('pass')] }, (over) => [gh(80, 'open', 'alpha', over)])],
+    ['a PR from staging', 'alpha', 91, 'main', onPlan({ sprints: BUILT, decisions: STAGING }, (over) => [gh(80, 'merged', 'alpha', { base: 'pod-staging', mergedAt: NOW - 60 * MIN }), gh(91, 'open', 'pod-staging', over)])],
+  ]
+  const DRAFT = { isDraft: true as const }
+  const read = (repo: BoardRepo, run: string) => {
+    const row = runOf(repo, run)
+    const { card, rest } = nextStepItems(row, repo, NOW)!
+    return { state: row.state, card, merges: [card, ...rest].filter((i) => i.action.kind === 'merge'), flow: cardsOf(repo, run) }
+  }
+  const mergeOf = (flow: CardFlow, key: string) => slot(flow, key).find((c) => c.label.startsWith('Merge'))!
+
+  it.each(cases)('%s offers no merge and says that it is not ready, until it is', (_, run, number, key, at) => {
+    const draft = at(STOPPED, DRAFT)
+    const { state, card, merges, flow } = read(draft, run)
+    expect([state, merges, waitingPrs(draft, NOW)]).toEqual(['needs-you', [], []])
+    expect(card).toMatchObject({ key: `draft:${number}`, tier: 'reply', title: `PR #${number} isn't ready yet`, action: { kind: 'open-terminal' } })
+    expect(mergeOf(flow, key)).toMatchObject({ state: 'you', detail: `PR #${number} · not ready yet` })
+    expect(mergeOf(flow, key)).not.toHaveProperty('waitsOnPr')
+    // Only the flag changed: the same read without it offers the merge.
+    const ready = at(STOPPED, {})
+    expect(read(ready, run).card.action).toMatchObject({ kind: 'merge', number })
+    expect(mergeOf(cardsOf(ready, run), key)).toMatchObject({ state: 'you', waitsOnPr: true })
+    // With no word from a hook, and no agent at work, the run stands still too.
+    if (key === 'main') expect(planState({ ...draft, hosted: [] }, draft.model.plans[0]!, NOW)).toBe('needs-you')
+  })
+
+  // Each of these has something else that `continue` would go out for, so the draft alone holds it.
+  const two: Docs = { sprints: { one: { status: 'active', rows: [['A1', 1, 'pushed', '#78'], ['A2', 1, 'pushed', '#79']] } } }
+  const wavePrs = (over: Partial<PrStatus>) => [gh(78, 'open', 'one-A1', over), gh(79, 'merged', 'one-A2', { mergedAt: NOW - 30 * MIN })]
+  const engineers = [builds('a', 'A1', 90, 70), builds('b', 'A2', 90, 70)]
+  const ANSWERED = '`[2026-10-20 · PENDING · engineer → human · plan: alpha]` decision: pick a size. **Resolution:** pending **Answer (human):** 4'
+  const sideTask: At = (session, over) => {
+    const repo = onPlan(handed, () => [gh(78, 'open', 'one-A1', over), gh(36, 'merged', TASK, { mergedAt: NOW - 30 * MIN })], engineers.slice(0, 1))(session, over)
+    return { ...repo, saved: [{ id: 'run-id', kind: 'work', startedAt: NOW - 100 * MIN, sessions: repo.hosted!.map((s) => s.marker), ref: 'alpha', others: [TASK] }] }
+  }
+  const past: [name: string, run: string, at: At][] = [
+    // A PR from staging isn't here: `continue` for the cleanup after the final merge goes out beside it.
+    ...cases.filter(([name]) => name === 'a task' || name === 'a final PR').map(([name, run, , , at]): [string, string, At] => [name, run, at]),
+    ['a wave with a slice that merged', 'alpha', onPlan(two, wavePrs, engineers)],
+    ['the same wave of a stopped autopilot', 'alpha', onPlan({ ...two, autopilot: true }, wavePrs, engineers)],
+    ['a wave with an answered question', 'alpha', onPlan({ ...handed, queue: [ANSWERED] }, (over) => [gh(78, 'open', 'one-A1', over)], engineers.slice(0, 1))],
+    ['a wave with a side task that merged', 'alpha', sideTask],
+  ]
+
+  it.each(past)('%s gets no word past it', (_, run, at) => {
+    for (const session of [STOPPED, ERROR]) {
+      const repo = at(session, DRAFT)
+      expect(runStep(repo, run, NOW)).toBeUndefined()
+      expect(runReplies(repo, run, NOW)).toEqual([])
+    }
+  })
+
+  it('while the run works, nothing asks for the user, and autopilot does not say that it merges', () => {
+    for (const [name, run, number, key, at] of cases) {
+      const { state, card, merges, flow } = read(at(WORKING, DRAFT), run)
+      expect([state, merges], name).toEqual(['running', []])
+      expect(card, name).toMatchObject({ tier: 'nothing', status: 'running' })
+      // A wave PR of an autopilot that works is pod's own, so the card of the user doesn't name it.
+      if (name !== 'a wave of a stopped autopilot') expect(card.title, name).toBe(`PR #${number} isn't ready yet`)
+      expect(mergeOf(flow, key).detail, name).not.toMatch(/merges?$|is ready$/)
+    }
   })
 })
 

@@ -404,6 +404,7 @@ describe('the stop bar', () => {
     // What it still waits for.
     const waits: [BoardRepo, RunSummary, RegExp][] = [
       [repoOf({ prs: [pr('open')] }), run(), /PR #7 waits for its merge/],
+      [repoOf({ prs: [pr('open', { isDraft: true })] }), run(), /PR #7 is a draft/],
       [repoOf({ prs: [pr('merged', { mergedAt: START })], branches: ['task-clock'] }), run(), /PR #7 merged, but Claude didn't clean up/],
       [repoOf({}, 'planned'), clockPlan, /its plan still has work to do/],
       [repoOf({ prs: [pr('open')] }), run({ state: 'blocked' }), /your answer/],

@@ -75,6 +75,8 @@ export type PrStatus = {
   state: 'open' | 'merged' | 'closed'
   checks: 'pass' | 'fail' | 'pending' | 'none'
   url?: string
+  /** Only on an open draft. GitHub merges none, so nothing offers its merge. */
+  isDraft?: true
   checkedAt: number
   /** The head branch, set when the PR was found by its branch (a one-off run's `task-<slug>` or `fix-<slug>`, or a plan's final PR on `<plan-slug>`). */
   branch?: string

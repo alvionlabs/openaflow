@@ -7,7 +7,8 @@ Board actions change something outside the board: merge a PR that waits on you (
 ## How it works
 
 - **Target from the Board, never from the body.** A request names `repoId` and a PR number or a queue line; the server looks both up on the current Board. A PR must be in the model's `waitingPrs`, an entry must be `isAnswerable`, else `404 not waiting on you`. No `gh` command or file write runs before the checks pass. One merge per repo and PR, and one answer per repo, at a time (`409`).
-- **Merge preview:** `gh pr view` gives title, head sha, mergeability, and checks for the confirm step.
+- **Merge preview:** `gh pr view` gives title, head sha, mergeability, checks, and the draft flag for the confirm step. On a draft, the confirm's Merge is off and says why.
+- **A draft:** it is never in `waitingPrs`, so both routes answer `404`. The Board can be 30 s old, so the merge reads the flag again: a draft → `failed`, no merge.
 - **Merge:** a fresh read first. A failed read → `failed`, no merge. A head that moved since the confirm → `stale`, no merge. Else exactly `gh pr merge <url> --merge --match-head-commit <sha>` (merge commit; never `--admin`, `--auto`, `--squash`, or `--delete-branch`), then a re-read decides the result:
   - `merged` only when GitHub says `MERGED`; `auto-merge` when auto-merge is on; `queued` only when GraphQL shows a merge-queue entry.
   - `unconfirmed` when the call succeeded but GitHub doesn't show a result yet; `failed` with gh's trimmed stderr, or `PR is closed`.
@@ -99,3 +100,4 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 - 2026-12-26 · run-from-board · sends replace resume runs in the action log; a merge card carries its warnings · [report](../reports/run-from-board.html)
 - 2026-12-26 · task-runs-without-claim · Forget is refused, as `still listed`, on a run that stays on the board with no claim.
 - 2026-12-28 · real-runs · removed: Forget run and its check. added: archive and restore log entries. · [report](../reports/real-runs.html), [PR #331](https://github.com/alvionlabs/openaflow/pull/331)
+- 2027-01-01 · task ci-once-when-ready · added: a draft PR can't be merged from the app, also when it went back to draft after the preview. · [decision](../decisions.md#2027-01-01--ci-runs-once-when-a-pr-is-ready-human)

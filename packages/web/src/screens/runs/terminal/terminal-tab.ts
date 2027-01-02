@@ -6,6 +6,7 @@ import {
   finalPr,
   handBackPr,
   isCleanedUp,
+  isDraftPr,
   isFinishedPlan,
   isLeft,
   isRepoRow,
@@ -25,6 +26,7 @@ import {
   type ArchivedRun,
   type BoardRepo,
   type HostedSession,
+  type PrStatus,
   type RunPart,
   type RunSummary,
   type SessionDot,
@@ -126,6 +128,7 @@ export function stopBar(s: HostedSession, now: number, terminals: boolean): Stop
 
 const ONLY_YOU = 'only you can say if it is finished'
 const notYet = (what: string) => `Not finished yet: ${what}.`
+const openPr = ({ number, isDraft }: Pick<PrStatus, 'number' | 'isDraft'>) => notYet(isDraft ? `PR #${number} is a draft` : `PR #${number} waits for its merge`)
 
 /** Whether the run is finished: what it still waits for, or that only the user can say so. */
 export function finishLine(repo: BoardRepo, run: RunSummary, now: number): string {
@@ -138,10 +141,10 @@ export function finishLine(repo: BoardRepo, run: RunSummary, now: number): strin
   const parts = run.plan === undefined ? [] : runParts(repo, run.plan)
   if (number === undefined) return branchLine(repo, run, parts, now) ?? `It has no PR, so ${ONLY_YOU}.`
   if (pr === undefined) return notYet(`the app can't see if PR #${number} merged`)
-  if (pr.state === 'open') return notYet(`PR #${number} waits for its merge`)
+  if (pr.state === 'open') return openPr(pr)
   if (pr.state !== 'merged') return `PR #${number} was closed without a merge, so ${ONLY_YOU}.`
   const staging = plan && stagingPr(repo, plan)
-  if (staging !== undefined) return notYet(`PR #${staging} from staging waits for its merge`)
+  if (staging !== undefined) return notYet(`PR #${staging} from staging ${isDraftPr(repo, staging) ? 'is a draft' : 'waits for its merge'}`)
   if (run.plan !== undefined && !isCleanedUp(repo, run.plan, pr, now)) return notYet(`PR #${number} merged, but Claude didn't clean up after it`)
   return branchLine(repo, run, parts, now) ?? notYet('something of it is still open')
 }
@@ -150,7 +153,7 @@ export function finishLine(repo: BoardRepo, run: RunSummary, now: number): strin
 function branchLine(repo: BoardRepo, run: RunSummary, parts: readonly RunPart[], now: number): string | undefined {
   const prs = parts.flatMap(({ pr, name }) => (pr ? [{ ...pr, name }] : []))
   const open = prs.find((pr) => pr.state === 'open')
-  if (open) return notYet(`PR #${open.number} waits for its merge`)
+  if (open) return openPr(open)
   if (prs.length === 0) return undefined
   const next = parts.find((part) => isLeft(repo, part))
   if (next) return notYet(next.name === undefined ? 'its newest work has no PR yet' : `its branch ${next.name} has no PR yet`)

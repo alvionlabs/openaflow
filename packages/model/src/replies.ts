@@ -4,7 +4,7 @@
 import type { BoardRepo } from './board.ts'
 import { branchPrs, fixAgents, fixWaitingPrs, listedFixRuns } from './fix-runs.ts'
 import { isCleanedUp } from './hosted.ts'
-import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isSliceDone, pendingHandBack, planAgentRunning, planPrElsewhere, stopsRun, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isSliceDone, pendingHandBack, planAgentRunning, planDraftPr, planPrElsewhere, stopsRun, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import { runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
@@ -55,6 +55,9 @@ export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[
   if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) {
+    // Pod waits for the merge of a draft, so nothing else that `continue` would go out for counts, such as a slice of its wave
+    // that merged. Only the answer to a halt moves pod on.
+    if (!isHalted(plan) && planDraftPr(repo, plan, now) !== undefined) return []
     const own = planReplies(repo, plan, now)
     // A question of the plan, or its next step, comes first: pod would read the word as the answer to that.
     return own.length > 0 || !isRun(repo, plan, now) || plan.queue.some((e) => stopsRun(e, plan)) ? own : branchReplies(repo, run, now)
