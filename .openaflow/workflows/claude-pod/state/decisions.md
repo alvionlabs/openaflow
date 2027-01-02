@@ -1415,7 +1415,7 @@ Consequences: a second job in the same session never gets a row of its own. For 
 
 - **Decision:** a draft PR runs no tests. When a PR into `main` becomes ready, all tests run on Windows and Linux, the desktop tests (`e2e`) too, and again on each push after that. A PR that changes only pod's docs still skips them. `main` still runs everything after each merge.
 - **Why:** the desktop tests ran only after the merge, so mistakes showed first on `main`. And a run for each push to unfinished work told nobody anything new.
-- **A red `e2e` blocks the merge.** To do by the human, after the merge: add the four `e2e` checks to the ruleset `protected`.
+- **A red `e2e` blocks the merge.** The human added the four `e2e` checks to the ruleset `protected` on 2027-01-02.
 - **The app offers no Merge for a draft.** Its card says that the PR isn't ready yet.
 - **Accepted:** a run takes about 2 minutes longer, and a Windows problem shows only at the end.
 - **Rejected:** quick tests on drafts; a sign-off with no CI; `e2e` on Windows only; a list of folders that start `e2e`; a merge queue.
