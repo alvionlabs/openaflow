@@ -17,6 +17,7 @@ type View = Partial<{
   mergeStateStatus: string
   statusCheckRollup: unknown[]
   autoMergeRequest: unknown
+  isDraft: boolean
 }>
 
 const view = (over: View = {}): ExecResult => ({
@@ -176,6 +177,14 @@ describe('merge', () => {
     const gh = fakeGh([view({ headRefOid: OTHER })])
     expect(await mergePr(gh.exec, REPO, 7, SHA)).toEqual({ outcome: 'stale', number: 7, headSha: OTHER, ran: false })
     expect(gh.merges()).toEqual([])
+  })
+
+  test('a draft is refused, also when it went back to draft after the preview', async () => {
+    const gh = fakeGh([view({ isDraft: true })])
+    expect(await mergePr(gh.exec, REPO, 7, SHA)).toEqual({ outcome: 'failed', number: 7, message: expect.stringContaining('draft'), ran: false })
+    expect(gh.merges()).toEqual([])
+    expect(VIEW_FIELDS.split(',')).toContain('isDraft')
+    expect(await readPr(gh.exec, REPO, 7)).toMatchObject({ preview: { isDraft: true } })
   })
 
   test('a read that fails before the merge runs no merge', async () => {

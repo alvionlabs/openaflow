@@ -28,7 +28,7 @@ export type GhReader = {
    * Fetches the PRs that are due, by number and by head branch. `staging` heads are asked about even
    * after a merge (every plan reuses the branch). A head with no open PR slows to NO_PR_SLOW_MS after
    * NO_PR_ASK_LIMIT asks. `true` when the gh status or
-   * any PR's number, state, checks, url, or no-review flag changed.
+   * any PR's number, state, checks, url, draft flag, or no-review flag changed.
    */
   refresh(repoPath: string, numbers: number[], branches?: string[], staging?: string[]): Promise<boolean>
 }
@@ -49,7 +49,7 @@ export const NO_PR_ASK_LIMIT = (2 * 60 * 60_000) / PR_CACHE_MS
 /** How often a branch is asked about after NO_PR_ASK_LIMIT, in clock time, so a PR opened later still shows. */
 export const NO_PR_SLOW_MS = 5 * 60_000
 export const GH_TIMEOUT_MS = 10_000
-const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt'
+const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,isDraft'
 /**
  * `title` names a fix run in its header; `body` holds the no-review marker, read into a flag at parse
  * and never kept. Only PRs found by branch need them.
@@ -202,6 +202,7 @@ export function createGhReader(opts: { exec?: GhExec; now?: () => number; ghFoun
       prev.state !== next.state ||
       prev.checks !== next.checks ||
       prev.url !== next.url ||
+      prev.isDraft !== next.isDraft ||
       prev.reviewSkipped !== next.reviewSkipped
     )
   }
@@ -331,6 +332,8 @@ function prOf(data: unknown, n: number, checkedAt: number): PrStatus | undefined
   if (!state) return undefined
   const pr: PrStatus = { number: n, state, checks: rollupChecks(d.statusCheckRollup), checkedAt }
   if (typeof d.url === 'string' && d.url) pr.url = d.url
+  // GitHub keeps the flag on a PR that is closed. It matters only while the PR can still be merged.
+  if (state === 'open' && d.isDraft === true) pr.isDraft = true
   if (typeof d.baseRefName === 'string' && d.baseRefName) pr.base = d.baseRefName
   const mergedAt = typeof d.mergedAt === 'string' ? Date.parse(d.mergedAt) : NaN
   if (Number.isFinite(mergedAt)) pr.mergedAt = mergedAt

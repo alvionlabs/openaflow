@@ -7,10 +7,12 @@ import { rollupChecks, type ExecResult, type GhExec } from './gh.ts'
 
 export const MERGE_TIMEOUT_MS = 60_000
 /** gh 2.92's `pr view --json` has no merge-queue field; the queue is asked with QUEUE_QUERY instead. */
-export const VIEW_FIELDS = 'number,state,url,title,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,autoMergeRequest'
+export const VIEW_FIELDS = 'number,state,url,title,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,autoMergeRequest,isDraft'
 /** GitHub GraphQL: the PR's merge-queue entry, `null` when it isn't in a queue. */
 export const QUEUE_QUERY =
   'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { mergeQueueEntry { state } } } }'
+/** The PR went back to draft after the page offered its merge. GitHub would refuse it with an error in its own words. */
+const DRAFT = "The PR is a draft, so it can't be merged yet."
 const MESSAGE_MAX = 500
 const SHA = /^[0-9a-f]{40}$/
 const STATES: Record<string, MergePreview['state']> = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' }
@@ -70,6 +72,7 @@ function parseView(stdout: string, n: number): ReadResult | undefined {
       checks: rollupChecks(d.statusCheckRollup),
       mergeable: (typeof d.mergeable === 'string' && MERGEABLE[d.mergeable]) || 'unknown',
       mergeState: typeof d.mergeStateStatus === 'string' ? d.mergeStateStatus : '',
+      ...(state === 'open' && d.isDraft === true ? { isDraft: true as const } : {}),
     },
     autoMerge: d.autoMergeRequest !== null && typeof d.autoMergeRequest === 'object',
   }
@@ -99,13 +102,14 @@ async function inMergeQueue(exec: GhExec, repoPath: string, url: string, n: numb
 }
 
 /**
- * Merges PR `n` if its head is still `headSha`: a fresh read, then exactly
+ * Merges PR `n` if it is no draft and its head is still `headSha`: a fresh read, then exactly
  * `gh pr merge <url> --merge --match-head-commit <sha>` (60 s), then always a re-read.
  * `merged` only ever comes from the re-read.
  */
 export async function mergePr(exec: GhExec, repoPath: string, n: number, headSha: string): Promise<MergeRun> {
   const before = await readPr(exec, repoPath, n)
   if (!before.ok) return { outcome: 'failed', number: n, message: before.message, ran: false }
+  if (before.preview.isDraft) return { outcome: 'failed', number: n, message: DRAFT, ran: false }
   if (before.preview.headSha !== headSha) return { outcome: 'stale', number: n, headSha: before.preview.headSha, ran: false }
 
   const call = await safeExec(exec, ['pr', 'merge', before.preview.url, '--merge', '--match-head-commit', headSha], repoPath, MERGE_TIMEOUT_MS)

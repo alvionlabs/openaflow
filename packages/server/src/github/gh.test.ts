@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { createExec, createGhReader, NO_PR_ASK_LIMIT, NO_PR_SLOW_MS, PR_CACHE_MS, type ExecResult, type GhExec } from './gh.ts'
 
 const REPO = 'E:\\Projects\\chess-web'
-const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt'
+const PR_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,isDraft'
 
 type Call = { args: string[]; cwd: string }
 
@@ -484,7 +484,7 @@ describe('createGhReader', () => {
 })
 
 describe('PRs found by head branch (fix runs)', () => {
-  const LIST_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,headRefName,title,body'
+  const LIST_FIELDS = 'number,state,url,statusCheckRollup,baseRefName,mergedAt,createdAt,isDraft,headRefName,title,body'
   const item = (n: number, state: string, head = 'fix-scroll') => ({ number: n, state, url: `https://github.com/o/r/pull/${n}`, statusCheckRollup: [], headRefName: head })
 
   /** A fake `gh` that answers `pr list --head <b>` from `lists`. */
@@ -548,6 +548,34 @@ describe('PRs found by head branch (fix runs)', () => {
     c.advance(10 * 60_000)
     expect(await reader.refresh(REPO, [], ['fix-scroll'])).toBe(false)
     expect(gh.lists_()).toBe(2)
+  })
+
+  test('the draft flag alone is a change, both ways, by branch and by number', async () => {
+    const isDraft = { value: true as boolean | undefined, state: 'OPEN' }
+    const exec: GhExec = async (args) => {
+      const pr = { ...item(36, isDraft.state), isDraft: isDraft.value }
+      return ok(args[0] === 'auth' ? '' : JSON.stringify(args[1] === 'list' ? [pr] : pr))
+    }
+    const c = clock()
+    const byBranch = createGhReader({ exec, now: c.now })
+    const byNumber = createGhReader({ exec, now: c.now })
+    const read = async (value: boolean | undefined, state = 'OPEN') => {
+      Object.assign(isDraft, { value, state })
+      c.advance(PR_CACHE_MS)
+      const changed = [await byBranch.refresh(REPO, [], ['fix-scroll']), await byNumber.refresh(REPO, [36])]
+      const flags = [byBranch.getBranch(REPO, 'fix-scroll'), byNumber.get(REPO, 36)].map((pr) => pr?.isDraft)
+      expect(changed[0]).toBe(changed[1])
+      expect(flags[0]).toBe(flags[1])
+      return { changed: changed[0], isDraft: flags[0] }
+    }
+    expect(await read(true)).toEqual({ changed: true, isDraft: true })
+    expect(await read(true)).toEqual({ changed: false, isDraft: true })
+    expect(await read(false)).toEqual({ changed: true, isDraft: undefined })
+    expect(await read(true)).toEqual({ changed: true, isDraft: true })
+    // An answer with no such field is a PR as before.
+    expect(await read(undefined)).toEqual({ changed: true, isDraft: undefined })
+    // GitHub keeps the flag on a draft that was closed. It says nothing then.
+    expect(await read(true, 'CLOSED')).toEqual({ changed: true, isDraft: undefined })
   })
 
   test('keeps the base branch, so the board can tell a staging merge target', async () => {
