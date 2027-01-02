@@ -12,7 +12,7 @@ import { fixPrBusy, fixWaitingPrs, hasBranchesLeft } from './fix-runs.ts'
 import { CHECKS_RUN, ELSEWHERE, NOT_HANDED, NOT_READY, planAgents, runAgents, worksElsewhere } from './run-agents.ts'
 import { rowOf, runWith } from './run-parts.ts'
 import type { PlanModel, QueueItem, SliceModel, SprintModel, WaveModel } from './run-model.ts'
-import { isHolderStopped, isRunStopped, runTurn } from './run-turn.ts'
+import { isHolderStopped, isRunStopped, runTurn, worksSince } from './run-turn.ts'
 import { PREPARES, WORKS, type StepState } from './steps.ts'
 import { agentState, IDLE_GAP_MS } from './transcript.ts'
 import { appSessionsOf, canStay } from './found-runs.ts'
@@ -65,11 +65,13 @@ export const isDraftPr = (repo: Pick<BoardRepo, 'prs'>, n: number): boolean => r
 
 /**
  * pod marks its PR ready as its last step, waits for the checks in the same turn, and puts the PR back to draft when one
- * fails. So until that turn ends, a ready PR that was a draft isn't yours yet. Nor is one whose checks still run: GitHub can
- * refuse its merge, and the server may have started after the PR was a draft. An older pod opens its PR ready.
+ * fails. So until Claude stops, a PR that became ready in this turn isn't yours yet. A later turn, such as a question of
+ * yours, doesn't take it back. The time of the change isn't known, only when the PR was last seen as a draft (`draftAt`): a
+ * stop after that is taken as the end of the turn that made it ready. Nor is a PR yours whose checks still run while Claude
+ * works: GitHub can refuse its merge, and the server may have started after the PR was a draft.
  */
 export const waitsForChecks = (repo: BoardRepo, run: string, pr: PrStatus | undefined, now: number): boolean =>
-  pr?.state === 'open' && !pr.isDraft && (pr.wasDraft === true || pr.checks === 'pending') && runTurn(repo, run, now)?.state === 'working'
+  pr?.state === 'open' && !pr.isDraft && ((pr.checks === 'pending' && runTurn(repo, run, now)?.state === 'working') || (pr.draftAt !== undefined && worksSince(repo, run, pr.draftAt, now)))
 
 /** What a card says of a PR that Claude didn't hand over yet (`waitsForChecks`). */
 export const checksWords = (repo: Pick<BoardRepo, 'prs'>, n: number): string =>

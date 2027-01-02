@@ -1424,7 +1424,7 @@ Consequences: a second job in the same session never gets a row of its own. For 
 
 ## 2027-01-02 — A ready PR waits until pod is done with its checks (agent default — override anytime)
 Context: pod 0.33 and 0.34 keep a PR a draft until the end, mark it ready, and then wait for its checks in the same turn. A failed check makes it a draft again.
-Decision: while Claude works, **Merge** isn't there for a task PR or a final PR that was a draft, or whose checks still run. It comes when Claude's turn ends.
+Decision: while Claude works, **Merge** isn't there for a task PR or a final PR that became ready in this turn, or whose checks still run. It comes when Claude stops. A later turn doesn't take it away, unless the PR was a draft again or its checks run.
 Consequences: an older pod's PR also waits while its checks run and Claude works. After a restart of the app, a PR that was a draft before counts as one that was ready from the start, until its checks run.
 Replaces: for these PRs, "PRs while pod works" of [2026-12-26](#2026-12-26--defaults-for-runs-stops-and-sends-agent-default--override-anytime).
 Option not chosen: to hide Merge in every turn of Claude. Then a question of yours in the terminal would take the button away from a PR that is ready.

@@ -272,7 +272,7 @@ describe('a draft PR', () => {
     ['a final PR of autopilot', 'alpha', 80, finalOf({ isArchived: true, autopilot: true })],
   ]
   it.each(ends)('%s that is ready is not yours while Claude waits for its checks, and is once it stopped', (_, run, number, at) => {
-    const waits: Partial<PrStatus>[] = [{ checks: 'pending' }, { wasDraft: true, checks: 'none' }, { wasDraft: true, checks: 'pending' }, { wasDraft: true, checks: 'fail' }, { wasDraft: true }]
+    const waits: Partial<PrStatus>[] = [{ checks: 'pending' }, { draftAt: NOW - 5 * MIN, checks: 'none' }, { draftAt: NOW - 5 * MIN, checks: 'pending' }, { draftAt: NOW - 5 * MIN, checks: 'fail' }, { draftAt: NOW - 5 * MIN }]
     for (const over of waits) {
       const why = JSON.stringify(over)
       const repo = at(WORKING, over)
@@ -287,9 +287,28 @@ describe('a draft PR', () => {
     expect(read(at(WORKING, {}), run).card.action).toMatchObject({ kind: 'merge', number })
   })
 
+  it.each(ends)('%s is yours from the first stop after it became ready, until it is a draft again', (_, run, number, at) => {
+    const ago = (min: number) => NOW - min * MIN
+    /** Claude works, and last stopped `stopped` minutes ago. The PR was last seen as a draft `draft` minutes ago. */
+    const isOffered = (stopped: number, draft: number, over: Partial<PrStatus> = {}) => {
+      const { state, merges } = read(at({ ...WORKING, stoppedAt: ago(stopped) }, { draftAt: ago(draft), ...over }), run)
+      if (merges.length === 0) expect(state).toBe('running')
+      return merges.some((m) => m.action.kind === 'merge' && m.action.number === number)
+    }
+    // The turn that made it ready goes on.
+    expect(isOffered(60, 5)).toBe(false)
+    // It ended, and a question of yours began a new one: also when both came before the read that saw the PR ready.
+    expect(isOffered(3, 5)).toBe(true)
+    // Its checks still run: GitHub can refuse the merge.
+    expect(isOffered(3, 5, { checks: 'pending' })).toBe(false)
+    // You asked for more: it was a draft again after that stop, and is ready again.
+    expect(isOffered(3, 2)).toBe(false)
+    expect(isOffered(1, 2)).toBe(true)
+  })
+
   it('from the first review to the last check, a PR that pod keeps as a draft is yours only once Claude stopped', () => {
     const FAILED = { ...DRAFT, checks: 'fail' as const }
-    const CI = { wasDraft: true as const, checks: 'pending' as const }
+    const CI = { draftAt: NOW - 5 * MIN, checks: 'pending' as const }
     /** A check failed after the review passed: pod fixes it, and a review checks the fix. */
     const moments = (make: (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over?: Partial<AgentRun>) => AgentRun): [string, AgentRun[], Partial<PrStatus>, string][] => {
       const passed = make('r', 'reviewer', 40, 30, { round: 1, fixes: 0 })

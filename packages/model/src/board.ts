@@ -78,10 +78,10 @@ export type PrStatus = {
   /** Only on an open draft. GitHub merges none, so nothing offers its merge. */
   isDraft?: true
   /**
-   * Only on an open PR that was a draft at an earlier read of this server, and is ready now. pod 0.33 marks its PR ready as
-   * its last step, before it waits for the checks.
+   * Only on an open PR that is ready now: when this server last asked about it and it was still a draft. pod 0.33 marks its
+   * PR ready as its last step, before it waits for the checks.
    */
-  wasDraft?: true
+  draftAt?: number
   checkedAt: number
   /** The head branch, set when the PR was found by its branch (a one-off run's `task-<slug>` or `fix-<slug>`, or a plan's final PR on `<plan-slug>`). */
   branch?: string
@@ -178,6 +178,8 @@ export type HostedSession = {
   blocked?: 'sideload'
   /** How the live session's turn stands. Absent: no hook line yet. */
   turn?: SessionTurn
+  /** When Claude last stopped in it, or it started: no turn that runs now began before that. Missing: no hook line says so. */
+  stoppedAt?: number
   /** The plans this session named, by a pod command or a plan file, each once with its newest time, oldest first. */
   plans?: { slug: string; at: number }[]
   /** When each job began in it, by a pod command, oldest first. Missing: none that the app knows of. */

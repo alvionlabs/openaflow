@@ -406,6 +406,7 @@ export function hostedSession(r: StoredSession, hook: HookState | undefined): Ho
   if (r.scrollback !== undefined) out.scrollback = r.scrollback
   if (hook?.turn) out.turn = hook.turn
   if (hook?.continuedAt !== undefined) out.continuedAt = hook.continuedAt
+  if (hook?.stoppedAt !== undefined) out.stoppedAt = hook.stoppedAt
   const plans = plansOf(r, sessions, hook)
   if (plans.length > 0) out.plans = plans
   const jobs = [...(r.jobs ?? []), ...(hook?.jobs ?? [])]

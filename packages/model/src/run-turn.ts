@@ -94,3 +94,8 @@ export function runTurn(repo: BoardRepo, name: string, now: number): RunTurn | u
 
 /** The run's session stands still, so nothing of the run is at work, whatever its transcripts and docs say. */
 export const isRunStopped = (repo: BoardRepo, run: string, now: number): boolean => runTurn(repo, run, now)?.state === 'stopped'
+
+/** A session of the run works, and didn't stop since `at`. */
+export const worksSince = (repo: BoardRepo, name: string, at: number, now: number): boolean =>
+  runTurn(repo, name, now)?.state === 'working' &&
+  (repo.hosted ?? []).some((s) => turnNow(repo, s, now) === 'working' && (s.stoppedAt ?? at) <= at && joinedRun(repo, s, now) === rowOf(repo, name))

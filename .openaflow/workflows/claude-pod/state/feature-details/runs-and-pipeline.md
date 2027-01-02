@@ -37,8 +37,10 @@ flowchart TD
   - Merge comes back on the next read of `gh` (30 s at most), because a change of the flag alone counts as a change.
   - A PR that isn't reviewed yet reads `after review`, draft or not. Checks that were all skipped read as no checks, not as passed.
 - **A ready PR that pod still waits for** (`waitsForChecks`): pod 0.33 and later keep a task PR and a final PR a draft until the end. pod then marks the PR ready, waits for its checks in the same turn, and puts it back to draft when one fails.
-  - Until that turn ends, the PR isn't yours: the run reads running, and nothing offers **Merge**. The Merge card and the Next step card say `PR #N · its checks still run`, or `Claude still works on it` when none runs now.
-  - Two things show it: the server saw the PR as a draft before (`PrStatus.wasDraft`, kept in memory), or its checks still run.
+  - Until Claude stops, the PR isn't yours: the run reads running, and nothing offers **Merge**. The Merge card and the Next step card say `PR #N · its checks still run`, or `Claude still works on it` when none runs now.
+  - Two things show it: Claude didn't stop since the server last saw the PR as a draft (`PrStatus.draftAt`, kept in memory for each PR, and `HostedSession.stoppedAt`), or its checks still run while Claude works.
+  - After that first stop, a question of yours doesn't take **Merge** away. When the PR goes back to draft and is ready again, it waits again.
+  - `gh` is read each 30 s. When Claude left a draft, and your answer makes it ready before the next read, the stop seems to come after the change. **Merge** then shows early, until the checks run.
   - A PR that was ready from the start, with no check that runs, is yours while Claude works, as before. So are wave PRs and a PR from staging.
   - When Claude leaves the checks to a background command and ends its turn, the PR is offered, and the card says that a command still runs.
 - **Checks of a PR** (`rollupChecks`): GitHub keeps the checks of every run on a commit. A cancelled one doesn't count once a later run of the same name and workflow is there, unless that one was skipped. So a run that going back to draft cancelled is no failure. Any other failure always counts, also when a later run passed, because `gh` doesn't say which event a run is of. So after a failed run, a PR that goes to draft and back with no new commit still says "A check failed." It never blocks Merge.
