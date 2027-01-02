@@ -199,6 +199,61 @@ describe('a wave PR', () => {
   })
 })
 
+describe('a draft PR', () => {
+  const handed: Docs = { sprints: { one: { status: 'active', rows: [['A1', 1, 'pushed', '#78']] } } }
+  const reviewed = [taskAgent('b', 'engineer', 90, 50), taskAgent('r', 'reviewer', 29, 10, { fixes: 0 })]
+  type At = (session: Partial<HostedSession>, over: Partial<PrStatus>) => BoardRepo
+  const onPlan = (docs: Docs, prs: (over: Partial<PrStatus>) => PrStatus[], agents: AgentRun[] = []): At => (session, over) =>
+    withAppSession(base(docs, { agents, prs: prs(over), claims: [{ portBase: 3000, repoPath: '/r', plan: 'alpha' }] }), 'alpha', { sessionId: 's', ...session })
+  const cases: [name: string, run: string, number: number, slot: string, at: At][] = [
+    ['a task', TASK, 36, 'merge', (session, over) => taskRepo(session, reviewed, [gh(36, 'open', TASK, over)])],
+    ['a wave', 'alpha', 78, 'build', onPlan(handed, (over) => [gh(78, 'open', 'one-A1', over)], [builds('a', 'A1', 90, 70)])],
+    ['a wave of a stopped autopilot', 'alpha', 78, 'build', onPlan({ ...handed, autopilot: true }, (over) => [gh(78, 'open', 'one-A1', over)], [builds('a', 'A1', 90, 70)])],
+    ['a final PR', 'alpha', 80, 'merge', onPlan({ sprints: BUILT, queue: [handBack('pass')] }, (over) => [gh(80, 'open', 'alpha', over)])],
+    ['a PR from staging', 'alpha', 91, 'main', onPlan({ sprints: BUILT, decisions: STAGING }, (over) => [gh(80, 'merged', 'alpha', { base: 'pod-staging', mergedAt: NOW - 60 * MIN }), gh(91, 'open', 'pod-staging', over)])],
+  ]
+  const DRAFT = { isDraft: true as const }
+  const read = (repo: BoardRepo, run: string) => {
+    const row = runOf(repo, run)
+    const { card, rest } = nextStepItems(row, repo, NOW)!
+    return { state: row.state, card, merges: [card, ...rest].filter((i) => i.action.kind === 'merge'), flow: cardsOf(repo, run) }
+  }
+  const mergeOf = (flow: CardFlow, key: string) => slot(flow, key).find((c) => c.label.startsWith('Merge'))!
+
+  it.each(cases)('%s offers no merge and says that it is not ready, until it is', (_, run, number, key, at) => {
+    const draft = at(STOPPED, DRAFT)
+    const { state, card, merges, flow } = read(draft, run)
+    expect([state, merges, waitingPrs(draft, NOW)]).toEqual(['needs-you', [], []])
+    expect(card).toMatchObject({ key: `draft:${number}`, tier: 'reply', title: `PR #${number} isn't ready yet`, action: { kind: 'open-terminal' } })
+    expect(mergeOf(flow, key)).toMatchObject({ state: 'you', detail: `PR #${number} · not ready yet` })
+    expect(mergeOf(flow, key)).not.toHaveProperty('waitsOnPr')
+    // Only the flag changed: the same read without it offers the merge.
+    const ready = at(STOPPED, {})
+    expect(read(ready, run).card.action).toMatchObject({ kind: 'merge', number })
+    expect(mergeOf(cardsOf(ready, run), key)).toMatchObject({ state: 'you', waitsOnPr: true })
+  })
+
+  it.each(cases.filter(([name]) => name !== 'a PR from staging'))('%s gets no word past it', (_, run, _number, _key, at) => {
+    for (const session of [STOPPED, ERROR]) {
+      const repo = at(session, DRAFT)
+      expect(runStep(repo, run, NOW)).toBeUndefined()
+      expect(runReplies(repo, run, NOW)).toEqual([])
+    }
+  })
+
+  it('while the run works, nothing asks for the user, and autopilot does not say that it merges', () => {
+    for (const [name, run, number, key, at] of cases) {
+      if (name === 'a PR from staging') continue
+      const { state, card, merges, flow } = read(at(WORKING, DRAFT), run)
+      expect([state, merges], name).toEqual(['running', []])
+      expect(card, name).toMatchObject({ tier: 'nothing', status: 'running' })
+      // A wave PR of an autopilot that works is pod's own, so the card of the user doesn't name it.
+      if (name !== 'a wave of a stopped autopilot') expect(card.title, name).toBe(`PR #${number} isn't ready yet`)
+      expect(mergeOf(flow, key).detail, name).not.toMatch(/merges?$|is ready$/)
+    }
+  })
+})
+
 describe('work that goes back', () => {
   type MakeAgent = (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over?: Partial<AgentRun>) => AgentRun
   /** Each moment from the first review to the pass: the new cards of the build slot, the review, and the arrow. */

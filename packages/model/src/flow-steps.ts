@@ -7,7 +7,7 @@
 import type { AgentRun, BoardRepo, HostedSession } from './board.ts'
 import { endedTurn, planlessState, rowSessions, runSessions, savedRun, sessionView, shownSession } from './hosted.ts'
 import { finalPr, handBackPr, prByBranch, stagingOf, type Pipeline, type PlanState, type Step } from './pipeline.ts'
-import { runAgents } from './run-agents.ts'
+import { NOT_READY, runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
 import { runTurn, type StopWhy } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
@@ -58,6 +58,7 @@ export function readStaging(ctx: FlowCtx): FlowReading | undefined {
   const shipped = fromPipeline('ship', 'final-pr')(ctx)?.state === 'done'
   if (!shipped) return { state: 'wait', detail: 'after the final PR' }
   const pr = prByBranch(ctx.repo, branch)
+  if (pr?.state === 'open' && pr.isDraft) return { state: ctx.state === 'needs-you' ? 'you' : 'wait', detail: `PR #${pr.number} · ${NOT_READY}` }
   if (pr?.state === 'open') return { state: 'you', detail: `PR #${pr.number} · you merge`, waitsOnPr: true }
   const after = pr?.state === 'merged' && pr.mergedAt !== undefined && final?.mergedAt !== undefined && pr.mergedAt > final.mergedAt
   if (pr && after) return { state: 'done', detail: `merged PR #${pr.number}` }

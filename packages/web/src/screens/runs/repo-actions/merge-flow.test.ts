@@ -190,6 +190,11 @@ describe('merge flow', () => {
   })
 
   it('conflicts block merge', async () => {
+    const draft = await atConfirm({ isDraft: true })
+    expect(confirmView(draft.flow.state())).toMatchObject({ canMerge: false, blockReason: expect.stringContaining('draft') })
+    draft.flow.merge()
+    expect(draft.calls).toHaveLength(1)
+
     const conflicting = await atConfirm({ mergeable: 'conflicting' })
     const v = confirmView(conflicting.flow.state())
     expect(v).toMatchObject({ canMerge: false, showMerge: true })

@@ -29,6 +29,12 @@ flowchart TD
 - **A merged PR** (`RunSummary.merged`): the sidebar, the flow's status word, and the Next step card read it. An idle run with it reads `merged`.
 - **The run's turn** (`runTurn`): over its open sessions, any working, else any asking, else any stopped. No open one → stopped, `session-ended`. A run whose session counts for another run by now, and whose newest agent wrote no end, reads that session's turn once it stopped (`sharedTurn`). No turn data → the run reads by its docs and agents alone.
 - **State:** `blocked` (for a one-off run: a `BLOCKED` to you that names it), then `needs-you` (`holdsRun`, or a PR in `waitingPrs`), then what the session does (working → running, asks or stopped → needs you), then running by agents and slices, then `idle`.
+- **A draft PR** (`PrStatus.isDraft`, only on an open PR): one that would wait on you, but that is a draft, is in `draftPrs` and not in `waitingPrs`. This holds for a wave, a final PR, one from staging, and a task or fix PR.
+  - The Merge card says `PR #N · not ready yet`, and the Next step card `PR #N isn't ready yet`, with a link to the PR. Nothing offers **Merge**.
+  - A stopped run with one reads needs you, because somebody has to mark it ready. A run that works reads running.
+  - Nothing is sent past it: no Continue, no Auto-continue, no autopilot command.
+  - Merge comes back on the next read of `gh` (30 s at most), because a change of the flag alone counts as a change.
+  - A PR that isn't reviewed yet reads `after review`, draft or not. Checks that were all skipped read as no checks, not as passed.
 - **What stops a run** (`stopsRun`): a pending `BLOCKED` to you, the plan's own `plan <slug> complete — final PR …` entry, or pod's note `autopilot stopped: <reason>. Resume: /pod:autopilot <slug>` (pod 0.26.24). Any other `PENDING` never does, whatever its words. A plan-complete entry and an autopilot note stop holding while pod works past them (`holdsRun`), and the note also once the plan is handed back or merged, or goes on with `/pod:code`, which never resolves it.
 - **Card of a stopped run** (`stopItem`), first match: a `BLOCKED`, plan-complete entry, or PR to merge reads as usual; a merged PR gives `continue`; then session ended, API error, interrupt, autopilot at its limit (an older pod, which writes no note), else today's reply or "Claude waits for you in the terminal". A send that went wrong comes right after a `BLOCKED` ([resume.md](resume.md)).
 - **Autopilot** (`PlanModel.autopilot`): its wave PRs are pod's, unless the run is halted or its session stopped.
@@ -252,3 +258,4 @@ How it looks and behaves. The rules that every screen shares are in `DESIGN.md`.
 - 2026-12-30 · task pod-0-29-0 · changed: a PR isn't yours to merge while pod works on what round 2 of the review found, and the third round has its own step ([live-steps.md](live-steps.md)).
 - 2026-12-30 · task pod-0-29-0 · added: an autopilot stop that pod notes in the queue stops the run, with pod's reason and the resume command on one card.
 - 2027-01-01 · task one-session-one-run · changed: a run can have several PRs, each with its own Merge. None is offered while an engineer of the run works. The Finished card and the Archive name them all. · [decision](../decisions.md#2027-01-01--one-session-is-one-run-human)
+- 2027-01-01 · task ci-once-when-ready · added: a draft PR reads `not ready yet` and has no Merge until it is marked ready. Checks that were all skipped no longer read as passed. · [decision](../decisions.md#2027-01-01--ci-runs-once-when-a-pr-is-ready-human)

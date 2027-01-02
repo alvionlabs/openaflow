@@ -8,7 +8,7 @@
 import type { AgentRun, AgentState, BoardRepo, PrStatus } from './board.ts'
 import { appSessionIds, CUT_OFF, cutOffState, isAnsweredBlocked, isOneOffReviewKind, isPlanAgent, isType, NO_REVIEW, NOT_OPEN, REVIEW_PASSED, spend, stopsRun, type PlanState, type Stage, type Step } from './pipeline.ts'
 import { formatTokens } from './pod-flow/model.ts'
-import { AT_WORK, ELSEWHERE, engineerWorks, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
+import { AT_WORK, ELSEWHERE, NOT_READY, engineerWorks, namesRun, runAgents, worksElsewhere } from './run-agents.ts'
 import { isLeft, namesOf, runParts, runWith, type RunPart } from './run-parts.ts'
 import type { QueueItem } from './run-model.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf, type Turn } from './review-rounds.ts'
@@ -175,11 +175,12 @@ const rolesOf = (agents: readonly AgentRun[]) => ({
   reviewers: agents.filter((a) => isType(a, 'reviewer') && a.kind !== 'plan'),
 })
 
-type Stand = 'yours' | 'busy' | 'elsewhere'
+type Stand = 'yours' | 'draft' | 'busy' | 'elsewhere'
 
 /**
  * How the PR of a part stands. `yours`: open, and reviewed or done with no review, with no fix on its way (`isWaiting`). It
- * would be, or its review passed, but `busy`: an engineer of the run works, on any branch; `elsewhere`: an agent of another run works on its branch.
+ * would be, or its review passed, but `busy`: an engineer of the run works, on any branch; `elsewhere`: an agent of another run works on its branch;
+ * `draft`: GitHub doesn't merge it yet.
  */
 function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): Stand | undefined {
   const isYours = isWaiting(part, runTurn(repo, ref, now))
@@ -191,14 +192,20 @@ function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): Stan
     return pr?.state === 'open' && (isYours || isPassed || (isDone(pr, agents) && !needsFixes(agents))) ? 'busy' : undefined
   }
   if (!isYours) return undefined
-  return worksElsewhere(repo, ref, now, (a) => a.branch === part.name || (a.pr !== undefined && a.pr === part.pr?.number)) ? 'elsewhere' : 'yours'
+  return worksElsewhere(repo, ref, now, (a) => a.branch === part.name || (a.pr !== undefined && a.pr === part.pr?.number)) ? 'elsewhere' : part.pr?.isDraft ? 'draft' : 'yours'
 }
 
 const prsThatStand = (repo: BoardRepo, ref: string, now: number, stand: Stand) => fixPartsOf(repo, ref, now).filter((p) => standOf(repo, ref, p, now) === stand)
 
 /** The PRs on the run's branches that wait on you. The Ship step of each reads `you merge` exactly then. `isUnreviewed`: no reviewer joined. */
-export const fixWaitingPrs = (repo: BoardRepo, ref: string, now: number): { pr: PrStatus; isUnreviewed: boolean }[] =>
-  prsThatStand(repo, ref, now, 'yours').map((p) => ({ pr: p.pr!, isUnreviewed: !p.all.some((x) => x.role === 'reviewer') }))
+export const fixWaitingPrs = (repo: BoardRepo, ref: string, now: number): FixHandedPr[] => fixHandedPrs(repo, ref, now, 'yours')
+
+/** Those that would wait on you, but that are drafts. */
+export const fixDraftPrs = (repo: BoardRepo, ref: string, now: number): FixHandedPr[] => fixHandedPrs(repo, ref, now, 'draft')
+
+type FixHandedPr = { pr: PrStatus; isUnreviewed: boolean }
+const fixHandedPrs = (repo: BoardRepo, ref: string, now: number, stand: Stand): FixHandedPr[] =>
+  prsThatStand(repo, ref, now, stand).map((p) => ({ pr: p.pr!, isUnreviewed: !p.all.some((x) => x.role === 'reviewer') }))
 
 /** The first PR on the run's branches that would wait on you, but for an agent of another run on its branch. */
 export const fixPrElsewhere = (repo: BoardRepo, ref: string, now: number): number | undefined => prsThatStand(repo, ref, now, 'elsewhere')[0]?.pr?.number
@@ -293,7 +300,7 @@ const needsFixes = (agents: FixAgent[]): boolean => {
  * there is one; else the newest agent's step; else `build` (pod claims the ports before it
  * dispatches the engineer).
  * State, first match: a stop with no answer that names the run (`stopsRun`) → `blocked`, as its card says; the session asks (`runTurn`) → `needs-you`; an agent running → `running`; the PR waits on you
- * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it, or an engineer of this one in a normal terminal → `idle`; it stopped before the PR merged → `needs-you`; else `idle`.
+ * (`isWaiting`) → `needs-you`; the session works → `running`; the PR would wait, and another run's agent works on it, or an engineer of this one in a normal terminal → `idle`; it stopped, also on a PR that is a draft, before the PR merged → `needs-you`; else `idle`.
  */
 function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
   const turn = runTurn(repo, name, now)
@@ -301,12 +308,12 @@ function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
   const agents = parts.flatMap((p) => p.agents).sort(byStart)
   const running = agents.filter((x) => x.state === 'running')
   const stands = parts.map((p) => standOf(repo, name, p, now))
-  const [waiting, isReady] = [stands.includes('yours'), stands.some((s) => s !== undefined)]
+  const [waiting, isDraft, isReady] = [stands.includes('yours'), stands.includes('draft'), stands.some((s) => s !== undefined)]
   const isBusy = running.length > 0 || (turn?.state !== 'stopped' && stands.includes('busy'))
   const where =
     running.length > 0
       ? phase(running.at(-1)!)
-      : !waiting && parts.some((p) => p.pr?.state === 'open' && p.agents.length > 0)
+      : !waiting && !isDraft && parts.some((p) => p.pr?.state === 'open' && p.agents.length > 0)
         ? 'review'
         : parts.some((p) => p.pr)
           ? 'PR'
@@ -315,7 +322,7 @@ function summary(repo: BoardRepo, name: string, now: number): FixRunSummary {
             : 'build'
   const stopped = turn?.state === 'stopped' && !mergedPr(repo, name)
   const state =
-    turn?.state === 'asks' ? 'needs-you' : isBusy ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady ? 'idle' : stopped ? 'needs-you' : 'idle'
+    turn?.state === 'asks' ? 'needs-you' : isBusy ? 'running' : waiting ? 'needs-you' : turn?.state === 'working' ? 'running' : isReady && !(isDraft && stopped) ? 'idle' : stopped ? 'needs-you' : 'idle'
   const names = namesOf(repo, name)
   const blocked = repo.model.queue.some((e) => names.includes(workOf(e) ?? '') && stopsRun(e) && !isAnsweredBlocked(e))
   const run: FixRunSummary = { plan: name, fix: slugOf(name), where, state: blocked ? 'blocked' : state }
@@ -368,7 +375,9 @@ export function partStages(repo: BoardRepo, ref: string, part: FixPart, now: num
   const run = { agents, state }
   const ship: Step = !pr
     ? { key: 'pr', label: 'PR', state: 'wait', detail: NOT_OPEN }
-    : pr.state === 'open' && !waiting
+    : stand === 'draft'
+      ? { key: 'pr', label: 'PR', state: turn?.state === 'stopped' ? 'you' : 'wait', detail: `PR #${pr.number} · ${NOT_READY}` }
+      : pr.state === 'open' && !waiting
       ? { key: 'pr', label: 'PR', state: 'wait', detail: `PR #${pr.number} · ${stand === 'busy' ? AT_WORK : isReady ? ELSEWHERE : 'after review'}` }
       : { key: 'pr', label: 'PR', state: PR_STEP[pr.state].state, detail: `PR #${pr.number} · ${PR_STEP[pr.state].text}` }
   if (waiting && pr) Object.assign(ship, { waitsOnPr: true, merge: { number: pr.number } })

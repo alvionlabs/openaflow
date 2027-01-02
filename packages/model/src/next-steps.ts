@@ -39,7 +39,7 @@ import { autoWillSend, runStep, sendText, type RunStep } from './send.ts'
 import { askWords, hasStartText, promptDueAt } from './session-turn.ts'
 import { skillCommand } from './skills.ts'
 import { FINISHES } from './steps.ts'
-import { prElsewhere, waitingPrs, type WaitingPr } from './waiting-prs.ts'
+import { draftPrs, prElsewhere, waitingPrs, type WaitingPr } from './waiting-prs.ts'
 
 /** An answered entry's note, until pod reads the answer. */
 export const ANSWER_WAITING = 'Waiting for pod to read it.'
@@ -179,7 +179,7 @@ export type NextAction =
   | { kind: 'finished'; repoId: string; pr?: RunPr; prs?: RunPr[]; terminal?: string }
   | { kind: 'none' }
 export type NextStepItem = {
-  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
+  /** Stable across Boards: `entry:<line>`, `pr:<number>`, `draft:<number>`, `reply:<run>`, `stop:<marker>:<turn time>`, `trouble:<marker>:<time>`; a repeated line gets `#2`, `#3`. */
   key: string
   tier: 'blocked' | 'trouble' | 'merge' | 'reply' | 'pending' | 'info' | 'nothing'
   status: NextStatus
@@ -219,6 +219,9 @@ export const elsewhereTitle = (pr: number) => `Another session works on PR #${pr
 export const ELSEWHERE_DETAIL = 'You can merge it once that work is done.'
 /** The run's PR is ready, but an engineer of the run works: the words of its Merge card. */
 export const busyTitle = (pr: number) => `PR #${pr} · ${AT_WORK}`
+/** The run's PR would wait for your merge, but it is a draft. */
+export const draftTitle = (pr: number) => `PR #${pr} isn't ready yet`
+export const DRAFT_DETAIL = 'It is a draft on GitHub. You can merge it once it is marked ready.'
 /** The run's PR merged, and nothing else is for you to do. */
 export const mergedTitle = (pr: number) => `PR #${pr} merged`
 export const BLOCKED_DETAIL = 'The run is stopped until you answer.'
@@ -393,6 +396,16 @@ function prItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run
     ...(fails || doubt?.is === 'failing' ? { mergeSecondary: true as const } : {}),
     action: { kind: 'merge', repoId: repo.id, number: pr.number },
   }
+}
+
+const draftLink = (pr: WaitingPr): Pick<NextStepItem, 'titleLink'> => (pr.url?.startsWith('https://') ? { titleLink: { text: `PR #${pr.number}`, href: pr.url } } : {})
+
+/** A draft in place of its merge, once the run stands still: somebody has to mark it ready. It keeps what to know before the merge. */
+function draftItem(pr: WaitingPr, repo: BoardRepo, plan: PlanModel | undefined, run: RunSummary, now: number): NextStepItem {
+  const { mergeSecondary: _, ...item } = prItem(pr, repo, plan, run, now)
+  const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)
+  const action: NextAction = turn && turn.state !== 'working' ? { kind: 'open-terminal', marker: turn.session.marker } : { kind: 'none' }
+  return { ...item, key: `draft:${pr.number}`, tier: 'reply', title: draftTitle(pr.number), ...draftLink(pr), detail: DRAFT_DETAIL, action }
 }
 
 /** A door entry whose PR gh doesn't say merged or closed: that PR is what you act on, so the entry never takes the card. */
@@ -630,10 +643,11 @@ function mergedOf(run: RunSummary, repo: BoardRepo): number | undefined {
   return run.merged ?? waves.flatMap((w) => waveMergedPrs(repo, w))[0]?.number
 }
 
-function nothingCard(run: RunSummary, repo: BoardRepo, elsewhere: number | undefined, busy: number | undefined): NextStepItem {
+function nothingCard(run: RunSummary, repo: BoardRepo, elsewhere: number | undefined, busy: number | undefined, draft: WaitingPr | undefined): NextStepItem {
   const status = runStatus(run)
   if (elsewhere !== undefined) return { key: 'nothing', tier: 'nothing', status, title: elsewhereTitle(elsewhere), detail: ELSEWHERE_DETAIL, action: { kind: 'none' } }
   if (busy !== undefined) return { key: 'nothing', tier: 'nothing', status, title: busyTitle(busy), detail: ELSEWHERE_DETAIL, action: { kind: 'none' } }
+  if (draft) return { key: 'nothing', tier: 'nothing', status, title: draftTitle(draft.number), ...draftLink(draft), detail: DRAFT_DETAIL, action: { kind: 'none' } }
   const merged = mergedOf(run, repo)
   if (merged !== undefined) return { key: 'nothing', tier: 'nothing', status, title: mergedTitle(merged), ...(run.state === 'running' ? { detail: FINISHES } : {}), action: { kind: 'none' } }
   const begun = run.plan !== undefined && run.state === 'idle' ? begunIn(repo, run.plan) : undefined
@@ -706,19 +720,24 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
   const elsewhere = run.plan === undefined ? undefined : prElsewhere(repo, run.plan, now)
   // Its session stands at a stop, while an engineer of a normal terminal works.
   const busy = run.plan !== undefined && isRunStopped(repo, run.plan, now) ? fixPrBusy(repo, run.plan, now) : undefined
+  const drafts = run.plan === undefined ? [] : draftPrs(repo, now).filter((pr) => pr.run === run.plan)
+  const isHeldBack = elsewhere !== undefined || drafts.some((pr) => pr.kind === 'final')
   const isHandBack = (e: QueueItem) => plan !== undefined && planComplete(e)?.slug === plan.slug
-  if (elsewhere !== undefined) {
+  if (isHeldBack) {
     const late = new Set(entries.flatMap((e, i) => (isHandBack(e) ? [keys[i]!] : [])))
-    for (const item of items) if (late.has(item.key)) item.detail = ELSEWHERE_DETAIL
+    for (const item of items) if (late.has(item.key)) item.detail = elsewhere !== undefined ? ELSEWHERE_DETAIL : DRAFT_DETAIL
   }
   // On a repo row or a one-off run, whose entries join no plan, only a real stop heads the card.
-  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) && !(elsewhere !== undefined && isHandBack(e)) ? [] : [keys[i]!])))
+  const offCard = new Set(entries.flatMap((e, i) => ((joined.has(e.line) || stops[i]) && !doorWaits(repo, e) && !(isHeldBack && isHandBack(e)) ? [] : [keys[i]!])))
   // A repo row names no plan, so it has no PRs; a fix run's PRs carry its claim name.
   const prs = run.plan === undefined ? [] : waitingPrs(repo, now).filter((pr) => pr.run === run.plan)
   items.push(...prs.map((pr) => prItem(pr, repo, plan, run, now)))
+  // While a session works or asks, that comes first, and it can still mark the PR ready.
+  const turn = run.plan === undefined ? undefined : runTurn(repo, run.plan, now)?.state
+  if ((run.state === 'needs-you' || run.state === 'blocked') && turn !== 'working' && turn !== 'asks') items.push(...drafts.map((pr) => draftItem(pr, repo, plan, run, now)))
   // An answered BLOCKED holds nothing, but pod reads the answer on its reply, so that reply says how to go on.
   const replied = entries.some((e) => joined.has(e.line) && isAnsweredBlocked(e)) && replyPanel(run, repo, now) !== undefined
-  const held = prs.length > 0 || elsewhere !== undefined || busy !== undefined || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line) && !isNoted(e))
+  const held = prs.length > 0 || drafts.length > 0 || elsewhere !== undefined || busy !== undefined || replied || (plan !== undefined && isHaltedNow(plan)) || entries.some((e, i) => stops[i] && joined.has(e.line) && !isNoted(e))
   const trouble = run.plan === undefined ? [] : troubleItems(repo, run)
   if (trouble.length > 0) {
     // Nothing else offers a word then: a second one could follow the first into the terminal.
@@ -752,7 +771,7 @@ function itemsOf(run: RunSummary | undefined, repo: BoardRepo | undefined, now: 
   // A repo New session can open in: its live session gets the running card, as a start would.
   const readable = run.state !== 'error' && canOpenNewSession(repo)
   if (shown && readable && run.plan === undefined && (view === 'starting' || view === 'live')) return { card: runningCard(shown, run), rest: sorted }
-  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo, elsewhere, busy)), rest: sorted }
+  return { card: done(canStart(run, repo, shown) ? startCard(run, repo, now) : nothingCard(run, repo, elsewhere, busy, drafts[0])), rest: sorted }
 }
 
 /** The card with the plan's report, when `runFiles` lists one; the hand-back itself (`handBackKey`) as the card reads done. */

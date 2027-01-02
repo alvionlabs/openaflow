@@ -19,6 +19,7 @@ import {
   isAtWork,
   isAutopilot,
   isBlockedSlice,
+  isDraftPr,
   isDrafting,
   isFinishedPlan,
   isPlanAgent,
@@ -31,6 +32,7 @@ import {
   reviewStillFails,
   sliceAsks,
   spend,
+  waveDraftPr,
   waveHandedPr,
   waveMergedPrs,
   wavePrElsewhere,
@@ -40,13 +42,13 @@ import {
   type Step,
 } from './pipeline.ts'
 import { foundBy, MAX_ROUNDS, roundsOf, turnsOf } from './review-rounds.ts'
-import { ELSEWHERE, planAgents } from './run-agents.ts'
+import { ELSEWHERE, NOT_READY, planAgents } from './run-agents.ts'
 import type { SliceModel, SprintModel } from './run-model.ts'
 import { namesOf } from './run-parts.ts'
 import { isRunStopped, runTurn } from './run-turn.ts'
 import type { RunSummary } from './runs.ts'
 import { sentBack, settleCards, withStill, type CardFlow, type CardLog, type CardState, type FlowBack, type FlowCard, type FlowSlot, type SentBack, type StepsState, type WaitingSession, type Who } from './steps.ts'
-import { planWaitingPrs } from './waiting-prs.ts'
+import { planDraftPrs, planWaitingPrs } from './waiting-prs.ts'
 
 const CLAUDE: Who = { icon: 'claude', name: 'Claude' }
 const WITH_YOU: Who = { icon: 'claude', name: 'Claude, with you' }
@@ -177,14 +179,18 @@ function reviewCards(ctx: Ctx, { names, reviews, fixes, reading, isHandedOver, i
   return isOver ? { review, fixCards } : arrow({ times: 0 })
 }
 
+/** A card that is the user's with no PR to merge, such as a draft, keeps its own words. */
+const ownReason = ({ state, waitsOnPr }: Pick<Step, 'state' | 'waitsOnPr'>): Pick<FlowCard, 'ownReason'> => (state === 'you' && !waitsOnPr ? { ownReason: true } : {})
+
 /** The card of a PR that the user merges, from what the pipeline reads of it. */
 const mergeCard = ({ state, detail, waitsOnPr }: Pick<Step, 'state' | 'detail' | 'waitsOnPr'>, pr: number | undefined): FlowCard => ({
   key: 'merge',
   label: 'Merge',
   who: YOU,
   state,
-  detail: state === 'you' && pr !== undefined ? `PR #${pr} is ready` : detail === NOT_OPEN ? NOT_STARTED : detail,
+  detail: waitsOnPr && pr !== undefined ? `PR #${pr} is ready` : detail === NOT_OPEN ? NOT_STARTED : detail,
   ...(waitsOnPr ? { waitsOnPr } : {}),
+  ...ownReason({ state, ...(waitsOnPr ? { waitsOnPr } : {}) }),
 })
 
 /** gh has not answered yet about the PR on this branch, or it can't: the app doesn't know if there is one. */
@@ -225,7 +231,7 @@ function planFlow(repo: BoardRepo, slug: string, now: number, state: PlanState):
       { key: 'build', cards: withNext(ctx, [...engineers, ...fixCards, ...waveMerges(ctx)], isHandedOver) },
       { key: 'review', cards: [review] },
       { key: 'merge', cards: [mergeAfter(isFailing, () => finalMerge(ctx, isChecking))] },
-      ...(staging ? [{ key: 'main', cards: [{ key: 'main', label: 'Merge to main', who: YOU, ...staging }] }] : []),
+      ...(staging ? [{ key: 'main', cards: [{ key: 'main', label: 'Merge to main', who: YOU, ...staging, ...ownReason(staging) }] }] : []),
     ],
     ...(back ? { back } : {}),
   }
@@ -310,17 +316,23 @@ function sliceState(ctx: PlanCtx, s: SprintModel, x: SliceModel, newest: Work | 
  * The PRs of each wave, one card each. The open one, once the engineers are done: the user merges it, or autopilot does. Each
  * one that merged stays until pod wrote it down. A wave can have a PR for each slice, so one can be merged and the next open.
  */
-function waveMerges({ repo, plan, now }: PlanCtx): FlowCard[] {
+function waveMerges({ repo, plan, now, state }: PlanCtx): FlowCard[] {
   return plan.sprints.flatMap((s) =>
     s.waves.flatMap((w): FlowCard[] => {
-      const card = (n: number, rest: Pick<FlowCard, 'who' | 'state' | 'detail' | 'waitsOnPr' | 'endedAt'>): FlowCard => ({ key: `merge:${s.slug}/${w.wave}/${n}`, label: 'Merge', ...rest })
+      const card = (n: number, rest: Pick<FlowCard, 'who' | 'state' | 'detail' | 'waitsOnPr' | 'ownReason' | 'endedAt'>): FlowCard => ({ key: `merge:${s.slug}/${w.wave}/${n}`, label: 'Merge', ...rest })
       const merged = (s.slug === plan.currentSprint ? waveMergedPrs(repo, w) : []).map((pr) =>
         card(pr.number, { who: isAutopilot(plan) ? CLAUDE : YOU, state: 'done', detail: `merged PR #${pr.number}`, ...(pr.mergedAt === undefined ? {} : { endedAt: pr.mergedAt }) }))
       const yours = waveWaitingPr(repo, plan, s, w, now)
       if (yours !== undefined) return [...merged, card(yours, { who: YOU, state: 'you', detail: `PR #${yours} · you merge`, waitsOnPr: true })]
       const elsewhere = wavePrElsewhere(repo, plan, s, w, now)
       if (elsewhere !== undefined) return [...merged, card(elsewhere, { who: YOU, state: 'held', detail: `PR #${elsewhere} · ${ELSEWHERE}` })]
-      const auto = isAutopilot(plan) ? waveHandedPr(repo, plan, s, w, now) : undefined
+      const handed = waveHandedPr(repo, plan, s, w, now)
+      if (handed !== undefined && isDraftPr(repo, handed)) {
+        const isYours = waveDraftPr(repo, plan, s, w, now) !== undefined
+        const is = isYours && state === 'needs-you' ? 'you' : 'wait'
+        return [...merged, card(handed, { who: isYours ? YOU : CLAUDE, state: is, detail: `PR #${handed} · ${NOT_READY}`, ...ownReason({ state: is }) })]
+      }
+      const auto = isAutopilot(plan) ? handed : undefined
       return auto === undefined ? merged : [...merged, card(auto, { who: CLAUDE, state: 'live', detail: `PR #${auto} · Claude merges` })]
     }),
   )
@@ -404,10 +416,12 @@ const named = (flow: CardFlow, name: string): CardFlow => ({ ...flow, slots: flo
 function otherPlanMerges(repo: BoardRepo, ref: string, now: number): FlowCard[] {
   return repo.model.plans.filter((p) => p.slug !== ref && namesOf(repo, ref).includes(p.slug)).flatMap((plan) => {
     const waiting = planWaitingPrs(repo, plan, now)
+    const drafts = planDraftPrs(repo, plan, now)
     const final = finalPr(repo, plan)
     const card = (n: number, rest: Pick<FlowCard, 'state' | 'detail' | 'waitsOnPr'>): FlowCard => ({ key: `merge:${plan.slug}/${n}`, label: 'Merge', who: YOU, ...rest })
     const ready = waiting.map((pr) => card(pr.number, { state: 'you', detail: `PR #${pr.number} is ready`, waitsOnPr: true }))
-    if (!final || waiting.some((pr) => pr.number === final.number)) return ready
+    ready.push(...drafts.map((pr) => card(pr.number, { state: 'wait', detail: `PR #${pr.number} · ${NOT_READY}` })))
+    if (!final || [...waiting, ...drafts].some((pr) => pr.number === final.number)) return ready
     return [card(final.number, final.state === 'merged' ? { state: 'done', detail: `merged PR #${final.number}` } : { state: 'wait', detail: `PR #${final.number} · ${final.state === 'open' ? 'after review' : 'closed'}` }), ...ready]
   })
 }

@@ -256,7 +256,9 @@ function CardTitle({ title, link }: { title: string; link: NextItem['titleLink']
   return (
     <>
       {title.slice(0, at)}
-      <a href={link.href}>{link.text}</a>
+      <a href={link.href} target="_blank" rel="noreferrer">
+        {link.text}
+      </a>
       {title.slice(at + link.text.length)}
     </>
   )

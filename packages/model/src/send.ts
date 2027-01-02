@@ -10,7 +10,7 @@ import { runReplies, type ReplySignal, type RunReply } from './replies.ts'
 import type { PlanModel, QueueItem } from './run-model.ts'
 import { namesOf } from './run-parts.ts'
 import { runTurn } from './run-turn.ts'
-import { prElsewhere, waitingPrs } from './waiting-prs.ts'
+import { draftPrs, prElsewhere, waitingPrs } from './waiting-prs.ts'
 
 /** What the app may type: a reply to pod, or the run's `/pod:autopilot` command. */
 export type SendWord = 'continue' | 'go' | 'autopilot'
@@ -64,8 +64,8 @@ function choose(repo: BoardRepo, run: string, marker: string, turn: Ended, now: 
   const plan = repo.model.plans.find((p) => p.slug === run)
   const blocked = entriesOf(repo, run, plan).filter(isBlocked)
   // The plan-complete entry counts through its PR, which waits on you until gh says it merged. A PR that an agent holds is
-  // yours once that work is done, so nothing goes out past it either.
-  const isHeld = blocked.some((e) => e.answer === undefined) || waitingPrs(repo, now).some((pr) => pr.run === run) || prElsewhere(repo, run, now) !== undefined || fixPrBusy(repo, run, now) !== undefined
+  // yours once that work is done, and a draft once it is ready, so nothing goes out past them either.
+  const isHeld = blocked.some((e) => e.answer === undefined) || [...waitingPrs(repo, now), ...draftPrs(repo, now)].some((pr) => pr.run === run) || prElsewhere(repo, run, now) !== undefined || fixPrBusy(repo, run, now) !== undefined
   const isFinished = plan ? finalMerged(repo, plan) && !hasBranchesLeft(repo, run) : mergedPr(repo, run) !== undefined
   // Pod's own note of the stop names the command, whatever ended the turn after it.
   const isNoted = plan !== undefined && heldAutopilotStop(repo, plan, now) !== undefined
