@@ -287,6 +287,40 @@ describe('a draft PR', () => {
     expect(read(at(WORKING, {}), run).card.action).toMatchObject({ kind: 'merge', number })
   })
 
+  it('from the first review to the last check, a PR that pod keeps as a draft is yours only once Claude stopped', () => {
+    const FAILED = { ...DRAFT, checks: 'fail' as const }
+    const CI = { wasDraft: true as const, checks: 'pending' as const }
+    /** A check failed after the review passed: pod fixes it, and a review checks the fix. */
+    const moments = (make: (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over?: Partial<AgentRun>) => AgentRun): [string, AgentRun[], Partial<PrStatus>, string][] => {
+      const passed = make('r', 'reviewer', 40, 30, { round: 1, fixes: 0 })
+      const fixed = make('f', 'engineer', 8, 3)
+      return [
+        ['under review', [make('r', 'reviewer', 40, 0, { round: 1, ...LIVE })], DRAFT, 'review'],
+        ['passed, and Claude closes it out', [passed], DRAFT, 'merge'],
+        ['waits for the checks', [passed], CI, 'merge'],
+        ['a check failed, and an engineer fixes it', [passed, make('f', 'engineer', 8, 0, LIVE)], FAILED, 'build'],
+        ['the fix is checked', [passed, fixed, make('r2', 'reviewer', 2, 0, { round: 2, ...LIVE })], DRAFT, 'review'],
+        ['waits for the checks again', [passed, fixed, make('r2', 'reviewer', 2, 1, { round: 2, fixes: 0 })], CI, 'merge'],
+      ]
+    }
+    const ofTask = moments(taskAgent).map(([why, agents, over, where]) => [`task: ${why}`, TASK, where, taskRepo(WORKING, [taskAgent('b', 'engineer', 90, 50), ...agents], [gh(36, 'open', TASK, { checks: 'none', ...over })])] as const)
+    const planAgent = (id: string, type: 'engineer' | 'reviewer', from: number, to: number, over: Partial<AgentRun> = {}) => agent(id, type, from, to, { ...(type === 'reviewer' ? { plan: 'alpha', kind: 'plan' } : { branch: 'alpha-fix' }), ...over })
+    const ofPlan = [false, true].flatMap((autopilot) =>
+      moments(planAgent).map(([why, agents, over, where], i) => {
+        // pod archives the plan, and writes the close-out entry, before it marks the PR ready for the first time.
+        const docs: Docs = { sprints: BUILT, autopilot, ...(i < 2 ? {} : { isArchived: true, queue: [handBack('pass')] }) }
+        return [`${autopilot ? 'autopilot' : 'plan'}: ${why}`, 'alpha', where, onPlan(docs, () => [gh(80, 'open', 'alpha', { checks: 'none', ...over })], agents)(WORKING, {})] as const
+      }))
+    for (const [why, run, where, repo] of [...ofTask, ...ofPlan]) {
+      const { state, card, merges, flow } = read(repo, run)
+      expect([state, card.tier, merges, waitingPrs(repo, NOW), runReplies(repo, run, NOW)], why).toEqual(['running', 'nothing', [], [], []])
+      expect(live(flow).map((x) => x.split(':')[0]), why).toEqual([where])
+    }
+    // You asked for one more change, which no review checks: the wait for the checks says so too.
+    const more = taskRepo(WORKING, [...reviewed, taskAgent('more', 'engineer', 8, 3)], [gh(36, 'open', TASK, CI)])
+    expect(read(more, TASK)).toMatchObject({ state: 'running', merges: [], card: { title: 'PR #36 · its checks still run' } })
+  })
+
   it.each(ends)('%s that Claude left as a draft says what moves it on, and each stop is a new one', (_, run, __, at) => {
     const cardOf = (session: Partial<HostedSession>) => read(at(session, DRAFT), run).card
     const stops: [Partial<HostedSession>, RegExp][] = [

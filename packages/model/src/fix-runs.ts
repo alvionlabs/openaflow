@@ -191,7 +191,8 @@ function standOf(repo: BoardRepo, ref: string, part: FixPart, now: number): Stan
     const isPassed = last?.state === 'ended' && foundBy(last) === 0
     return pr?.state === 'open' && (isYours || isPassed || (isDone(pr, agents) && !needsFixes(agents))) ? 'busy' : undefined
   }
-  if (!isYours) return undefined
+  // A change that you asked for after the review passed: pod waits for the checks of that too, with no new review.
+  if (!isYours && !(waitsForChecks(repo, ref, part.pr, now) && changesAfterPass(part.all).length > 0)) return undefined
   if (worksElsewhere(repo, ref, now, (a) => a.branch === part.name || (a.pr !== undefined && a.pr === part.pr?.number))) return 'elsewhere'
   if (part.pr?.isDraft) return 'draft'
   return waitsForChecks(repo, ref, part.pr, now) ? 'checking' : 'yours'
