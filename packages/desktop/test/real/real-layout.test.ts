@@ -541,7 +541,7 @@ describe.runIf(process.env.OPENAFLOW_REAL_ELECTRON === '1' && packagedApp() === 
         message: { id: `m${i}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name: 'WebFetch', input: { url: `https://${word}.${word}.n${i}.example/` } }] },
       })),
     ]
-    const folder = join(w.dir, 'claude', 'projects', projectDirName(w.repo), 'layout-session', 'subagents')
+    const folder = join(w.dir, 'claude', 'projects', projectDirName(w.repo), '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b00', 'subagents')
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, 'agent-layout.meta.json'), JSON.stringify({ agentType: 'pod:engineer' }))
     writeFileSync(join(folder, 'agent-layout.jsonl'), records.map((r) => `${JSON.stringify(r)}\n`).join(''))
