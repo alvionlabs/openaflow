@@ -233,7 +233,25 @@ describe('a draft PR', () => {
     expect(mergeOf(cardsOf(ready, run), key)).toMatchObject({ state: 'you', waitsOnPr: true })
   })
 
-  it.each(cases.filter(([name]) => name !== 'a PR from staging'))('%s gets no word past it', (_, run, _number, _key, at) => {
+  // Each of these has something else that `continue` would go out for, so the draft alone holds it.
+  const two: Docs = { sprints: { one: { status: 'active', rows: [['A1', 1, 'pushed', '#78'], ['A2', 1, 'pushed', '#79']] } } }
+  const wavePrs = (over: Partial<PrStatus>) => [gh(78, 'open', 'one-A1', over), gh(79, 'merged', 'one-A2', { mergedAt: NOW - 30 * MIN })]
+  const engineers = [builds('a', 'A1', 90, 70), builds('b', 'A2', 90, 70)]
+  const ANSWERED = '`[2026-10-20 · PENDING · engineer → human · plan: alpha]` decision: pick a size. **Resolution:** pending **Answer (human):** 4'
+  const sideTask: At = (session, over) => {
+    const repo = onPlan(handed, () => [gh(78, 'open', 'one-A1', over), gh(36, 'merged', TASK, { mergedAt: NOW - 30 * MIN })], engineers.slice(0, 1))(session, over)
+    return { ...repo, saved: [{ id: 'run-id', kind: 'work', startedAt: NOW - 100 * MIN, sessions: repo.hosted!.map((s) => s.marker), ref: 'alpha', others: [TASK] }] }
+  }
+  const past: [name: string, run: string, at: At][] = [
+    // A PR from staging isn't here: `continue` for the cleanup after the final merge goes out beside it.
+    ...cases.filter(([name]) => name === 'a task' || name === 'a final PR').map(([name, run, , , at]): [string, string, At] => [name, run, at]),
+    ['a wave with a slice that merged', 'alpha', onPlan(two, wavePrs, engineers)],
+    ['the same wave of a stopped autopilot', 'alpha', onPlan({ ...two, autopilot: true }, wavePrs, engineers)],
+    ['a wave with an answered question', 'alpha', onPlan({ ...handed, queue: [ANSWERED] }, (over) => [gh(78, 'open', 'one-A1', over)], engineers.slice(0, 1))],
+    ['a wave with a side task that merged', 'alpha', sideTask],
+  ]
+
+  it.each(past)('%s gets no word past it', (_, run, at) => {
     for (const session of [STOPPED, ERROR]) {
       const repo = at(session, DRAFT)
       expect(runStep(repo, run, NOW)).toBeUndefined()

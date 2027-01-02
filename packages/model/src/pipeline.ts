@@ -420,6 +420,13 @@ export function stagingPr(repo: Pick<BoardRepo, 'model' | 'prs'>, plan: PlanMode
 /** The saved run of this plan or one-off run finished: nothing goes into its session any more, and nothing of it waits on you. */
 export const isFinishedRun = (repo: Pick<BoardRepo, 'saved'>, run: string): boolean => runWith(repo, run)?.finishedAt !== undefined
 
+/** The PR of the plan that pod waits for, while it is a draft: one of a wave of the current sprint, or the final one. */
+export function planDraftPr(repo: BoardRepo, plan: PlanModel, now: number): number | undefined {
+  const current = plan.sprints.find((s) => s.slug === plan.currentSprint)
+  const wave = current?.waves.map((w) => waveDraftPr(repo, plan, current, w, now)).find((n) => n !== undefined)
+  return wave ?? finalDraftPr(repo, plan, now)
+}
+
 const stagingHandedPr = (repo: BoardRepo, plan: PlanModel, now: number): number | undefined =>
   isRun(repo, plan, now) && !isFinishedRun(repo, plan.slug) ? stagingPr(repo, plan) : undefined
 

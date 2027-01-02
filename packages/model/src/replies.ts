@@ -4,7 +4,7 @@
 import type { BoardRepo } from './board.ts'
 import { branchPrs, fixAgents, fixWaitingPrs, listedFixRuns } from './fix-runs.ts'
 import { isCleanedUp } from './hosted.ts'
-import { autopilotHoldsPushed, finalDraftPr, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isSliceDone, pendingHandBack, planAgentRunning, planPrElsewhere, stopsRun, waitsOnWave, waveWaitingPr } from './pipeline.ts'
+import { autopilotHoldsPushed, finalMerged, finalPr, handBackPr, isAutopilot, isBlockedSlice, isFinishedPlan, isFinishedRun, isHalted, isRun, isSliceDone, pendingHandBack, planAgentRunning, planDraftPr, planPrElsewhere, stopsRun, waitsOnWave, waveWaitingPr } from './pipeline.ts'
 import { asksYou } from './queue-answer.ts'
 import { runAgents } from './run-agents.ts'
 import type { PlanModel } from './run-model.ts'
@@ -55,6 +55,9 @@ export function runReplies(repo: BoardRepo, run: string, now: number): RunReply[
   if (turn === 'working' || turn === 'asks') return []
   const plan = repo.model.plans.find((p) => p.slug === run)
   if (plan) {
+    // Pod waits for the merge of a draft, so nothing else that `continue` would go out for counts, such as a slice of its wave
+    // that merged. Only the answer to a halt moves pod on.
+    if (!isHalted(plan) && planDraftPr(repo, plan, now) !== undefined) return []
     const own = planReplies(repo, plan, now)
     // A question of the plan, or its next step, comes first: pod would read the word as the answer to that.
     return own.length > 0 || !isRun(repo, plan, now) || plan.queue.some((e) => stopsRun(e, plan)) ? own : branchReplies(repo, run, now)
@@ -104,8 +107,6 @@ function fnv1a(text: string): string {
 function stopReplies(repo: BoardRepo, plan: PlanModel, now: number): RunReply[] {
   // Another run's agent works on the PR that you would merge next.
   if (planPrElsewhere(repo, plan, now) !== undefined) return []
-  // A draft can't be merged, and pod waits for that merge.
-  if (finalDraftPr(repo, plan, now) !== undefined) return []
   const waiting = pendingHandBack(repo, plan)
   if (waiting !== undefined) return [mergeFirst('final-waiting', waiting), { reply: 'try', signal: 'final-waiting', why: 'Starts the app so you can try it.', key: `try:${plan.slug}` }]
   // handBackPr reads only pending entries, so a merged PR here is a hand-back pod hasn't resolved yet.
