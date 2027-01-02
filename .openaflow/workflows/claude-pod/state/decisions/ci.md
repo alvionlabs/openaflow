@@ -1,6 +1,6 @@
 # CI: what runs, when, and why
 
-_Owner: the human · Last changed: 2026-12-26 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--unit-runs-on-prs-into-main-human), and [decisions.md, 2026-12-26](../decisions.md#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human)_
+_Owner: the human · Last changed: 2027-01-01 · Index entries: [decisions.md, 2026-11-17](../decisions.md#2026-11-17--ci-once-per-sprint-not-per-wave-pr-human), [decisions.md, 2026-11-20](../decisions.md#2026-11-20--ci-keeps-verify-and-electron-on-linux-and-windows-human), [decisions.md, 2026-11-22](../decisions.md#2026-11-22--ci-runs-on-prs-only-not-on-a-push-to-pod-staging-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--ci-runs-on-main-after-each-merge-human), [decisions.md, 2026-12-23](../decisions.md#2026-12-23--unit-runs-on-prs-into-main-human), [decisions.md, 2026-12-26](../decisions.md#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human), and [decisions.md, 2027-01-01](../decisions.md#2027-01-01--ci-runs-once-when-a-pr-is-ready-human)_
 
 This file holds every CI decision in full, with the evidence. `decisions.md` keeps a short entry for each, linked here. Read this file before you propose a change to `.github/workflows/pod-ci.yml`.
 
@@ -9,16 +9,16 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | What | Rule |
 |---|---|
 | Workflow | `.github/workflows/pod-ci.yml` |
-| Runs on | A PR into `main`, and a push to `main` (Decision 6) |
-| Doesn't run on | A PR into any other branch, such as a wave PR, and a push to any other branch |
-| Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only |
-| Jobs on a PR | `unit (<os>)`, on `windows-latest` and `ubuntu-latest`. When the PR changes only pod's state folder (`.openaflow/workflows/claude-pod/state/`), both jobs skip the tests and pass (Decision 7) |
-| Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass |
-| Jobs on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side |
-| Time | On a PR, about as long as `unit` on Windows: 208 to 278 s in recent runs (Linux about 2 min). On `main`, about 4.5 minutes (see [Times](#times-of-the-two-halves)) |
+| Runs on | A PR into `main` that is ready for review, and a push to `main` (Decision 8) |
+| Doesn't run on | A draft PR: its jobs are skipped, on every push. A PR into any other branch, such as a wave PR, and a push to any other branch |
+| Starts | When a PR opens ready, when a draft is marked ready (with no new push), and on each push to a ready PR |
+| Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only. A PR that goes back to draft cancels its run too |
+| Jobs, on a ready PR and on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side. When a PR changes only pod's state folder (`.openaflow/workflows/claude-pod/state/`), all six skip the tests and pass (Decision 7) |
+| Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass. **To do by the human, after the merge of Decision 8:** add the four `e2e` checks (see [the step](#a-step-for-the-human-the-ruleset)). Until then, a red `e2e` doesn't block a merge |
+| Time | About as long as the slowest `e2e` job: 340 to 404 s in the green runs of late December 2026, when enough runners are free |
 | Not in CI | `real-layout`, and every real-`claude` proof: run them by hand |
 | Cost | Free: the repo is public |
-| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. On a PR into `main`, `unit` also runs on GitHub, and tests unless the PR changes only the state folder |
+| Before the merge | The engineer, the wave check, and the reviewer run `pnpm verify` and the `real-*` Electron tests on the machine in use. When a PR into `main` is ready, GitHub runs everything again, unless the PR changes only the state folder |
 | When `main` is red | Fix it before the next merge |
 | Release | `release.yml` publishes a tag only from a commit on `main` whose `pod-ci` run of a push to `main` succeeded. A PR's run never counts |
 
@@ -178,7 +178,7 @@ Seconds for each job, from the two trial runs of 2026-12-23. Each trial had one 
 
 ## Decision 6 — `unit` runs on PRs into `main` (2026-12-23, human)
 
-_Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only the state folder, `unit` skips the tests._
+_Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only the state folder, `unit` skips the tests. Partly replaced on 2027-01-01 by Decision 8: a ready PR runs `e2e` too, and a draft runs nothing._
 
 **Decision:**
 - A PR into `main` runs `unit` on Windows and Linux. A new push cancels that PR's older run.
@@ -205,7 +205,7 @@ _Partly replaced on 2026-12-26 by Decision 7: on a PR that changes only the stat
 
 ## Decision 7 — a PR that changes only `pod-docs/` skips the tests (2026-12-26, human)
 
-_Since 2026-12-26 the folder is `.openaflow/workflows/claude-pod/state/`, called the state folder here. Any other file in `.openaflow/`, such as `workflow.json`, is still tested._
+_Since 2027-01-01 (Decision 8), the gate is in the `e2e` jobs too, and no job starts its steps on a draft. Since 2026-12-26 the folder is `.openaflow/workflows/claude-pod/state/`, called the state folder here. Any other file in `.openaflow/`, such as `workflow.json`, is still tested._
 
 **Decision:**
 - `unit (<os>)` starts on every PR into `main`, under the same name. Its first step, the gate, reads the PR's file list from the API. When every file is in the state folder, the job skips every later step, prints that it did, and passes.
@@ -235,6 +235,65 @@ _Since 2026-12-26 the folder is `.openaflow/workflows/claude-pod/state/`, called
 | Run Windows only after the merge | A Windows break then shows only on `main`, also for code changes |
 | Skip only the state-folder paths that no test reads | `ideas/` is one of the read paths, so #262 and #265 would still be tested |
 | Skip every `**/*.md` | `packages/model/fixtures/` holds `.md` test data, and a shipped workflow file can be Markdown |
+
+## Decision 8 — CI runs once, when a PR is ready, with all tests (2027-01-01, human)
+
+_From issue [#350](https://github.com/alvionlabs/openaflow/issues/350). It replaces two parts of Decision 6: that a PR runs `unit` only, and the accepted cost that an `e2e` break shows only after the merge. From Decision 6 these stay: a wave PR runs nothing, the release counts only a run of `main`, and the rules for forks. Decision 7 stays, and now holds for `e2e` too._
+
+**Decision:**
+- A draft PR runs no tests, however often someone pushes to it.
+- The tests start when the PR becomes ready, with no new push, and again on each push after that.
+- A ready PR into `main` runs everything: `unit` and both halves of `e2e`, on Windows and Linux.
+- A PR that changes only pod's state folder skips the tests in all six jobs, with the gate of Decision 7. When the gate isn't sure, the tests run.
+- A red `e2e` blocks the merge. This needs a change of the ruleset (see below).
+- A PR that goes back to draft cancels the run that is still going.
+- A push to `main` still runs everything, as the last check.
+
+**Why:** the desktop tests ran only after the merge, so a mistake in the app showed first on `main`, when the work was already closed.
+- Of 14 runs on `main` from 2026-12-27 to 2026-12-30, 4 failed, each time only `e2e 2/2 (windows-latest)`. After #365, `main` was red on Windows and Linux.
+- On a Linux machine, nobody runs the desktop tests on Windows before the merge.
+- Agents push often while they build. #364 and #365 had 15 runs together. A run for each push to unfinished work tells nobody anything new.
+
+**How it works:**
+- `pull_request` has the types `opened`, `synchronize`, `reopened`, `ready_for_review`, and `converted_to_draft`. GitHub's default has only the first three.
+- `converted_to_draft` starts a run whose jobs are all skipped. That run joins the PR's concurrency group, so it cancels the one that is going.
+- Each job has `if: github.event.pull_request.draft != true`. On a push there is no PR, so it is true.
+- The gate is the first step of each job. The YAML alias `*gate` repeats it, so there is one script.
+
+**A skipped draft can't count as a pass:**
+- GitHub counts a skipped job as passed. But a skipped matrix job reports one check with the raw name `unit (${{ matrix.os }})`, and not the names that the ruleset requires. So on a commit that was only ever a draft, the required checks are missing, and GitHub waits for them, also in the seconds before the new run starts.
+- A PR that was ready and green, went back to draft, and became ready again with no push still has its green checks until the new run starts. They are of the same commit, so they are true.
+- So the skip for a draft is on the job, and the skip for docs is on the steps. Don't swap them.
+
+**Accepted:**
+- A run takes about 2 minutes longer than `unit` alone.
+- A Windows problem shows only at the end, because agents here work on Linux.
+- `main` can still go red, such as when two PRs pass alone and break together.
+
+**For autopilot:** a final PR into `main` has no result while it is a draft. Mark it ready, then wait until all six checks pass, also while the ruleset requires only two of them. A wave PR still has zero checks.
+
+**Rejected:**
+
+| Option | Why not |
+|---|---|
+| Quick tests on drafts | The agents run them locally, and nobody waits for the result |
+| No CI, with a sign-off from the local machine ([gh-signoff](https://github.com/basecamp/gh-signoff)) | Nothing would test Windows |
+| `e2e` on Windows only | The failure after #365 was on Linux too |
+| A list of folders that start `e2e` | It is easy to forget one. The first list had no core file of #365 |
+| A merge queue, with the slow tests only there | It helps with many PRs and slow tests. Here one person merges, and the app's own **Merge** would have to learn it |
+| Leave it as it is | `main` turns red, and the next work waits or mixes with the repair |
+| One gate job that the three jobs wait for (agent default) | It adds the start of one more runner to each run, and a gate job that fails would skip the tests unless each job has a rule against that |
+
+### A step for the human: the ruleset
+
+Not done yet. Do it after the merge of Decision 8: before that, the open PRs have no `e2e` check and could not merge. In the ruleset `protected` of `main`, also require:
+
+- `e2e 1/2 (windows-latest)`
+- `e2e 1/2 (ubuntu-latest)`
+- `e2e 2/2 (windows-latest)`
+- `e2e 2/2 (ubuntu-latest)`
+
+A PR that was open at that time needs the new `pod-ci.yml`: update its branch from `main`.
 
 ## Evidence: our runs
 
@@ -292,7 +351,8 @@ Re-open these decisions only if one of these happens:
 - A test or a build step starts to read more of the state folder.
 - CI minutes stop being free.
 - `main` is red so often, or for so long, that it blocks other work or a release.
-- A bug that only the `e2e` jobs catch costs more to fix after the merge than the wait that they would add to each PR.
+- The wait for `e2e` on a ready PR holds up work more than a red `main` did.
+- A second person merges, or many PRs are ready at once. Then look at a merge queue again.
 - Merges come so close together that most runs on `main` are cancelled.
 - The two halves are more than about 40 s apart on Windows. Then move a file.
 
@@ -311,3 +371,4 @@ Re-open these decisions only if one of these happens:
 - 2026-12-26 — Decision 7: a PR that changes only `pod-docs/` skips the tests in `unit` (task `ci-skip-docs`).
 - 2026-12-26 — Decision 7 follows the docs to `.openaflow/workflows/claude-pod/state/` (task `move-pod-docs`).
 - 2026-12-26 — `real-exit` (Windows only) and `real-token` (both systems) run in half 2, unpackaged (human; task `ci-real-exit-token`). Both ran by hand only, so a change could break them unseen; the human works mostly on Linux, where `real-exit` always skips. `real-token` stays in the other half from `real-toast`, because both use the dev Start-menu shortcut. `real-exit` takes about 45 s on Windows. In the four runs on `main` before this change (52024326866 to 52035368231), half 2 on Windows was 18 to 66 s shorter than half 1, about 43 s on average.
+- 2027-01-01 — Decision 8: a draft runs no tests, and a ready PR runs everything, `e2e` too (task `ci-once-when-ready`, issue #350). The new required checks are still to add to the ruleset.

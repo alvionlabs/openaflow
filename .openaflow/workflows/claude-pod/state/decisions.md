@@ -932,7 +932,7 @@ _Partly replaced on 2026-12-23: a PR into `main` now runs `unit`, and the **For 
 
 ## 2026-12-23 — unit runs on PRs into main (human)
 
-_Partly replaced on 2026-12-26: on a PR that changes only `pod-docs/`, `unit` skips the tests. See [the 2026-12-26 entry](#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human)._
+_Partly replaced on 2026-12-26: on a PR that changes only `pod-docs/`, `unit` skips the tests. See [the 2026-12-26 entry](#2026-12-26--a-pr-that-changes-only-pod-docs-skips-the-tests-human). Partly replaced on 2027-01-01: a ready PR runs `e2e` too, and a draft runs nothing. See [CI runs once](#2027-01-01--ci-runs-once-when-a-pr-is-ready-human)._
 
 - **Decision:** fast tests before the merge, slow tests after it. A PR into `main` runs `unit` on Windows and Linux, and a new push cancels that PR's older run. A push to `main` runs `unit` and `e2e` as before. A wave PR into a plan branch still runs nothing.
 - **Why:** common practice. GitHub then confirms the tests before the merge, and a Linux break in `unit` shows before it, not after.
@@ -1410,3 +1410,14 @@ Agent defaults:
 - In the middle of a plan, Auto-continue sends nothing for the merge of a side task: the same word would move the plan on.
 Option not chosen: to guess from branch names and times if the work moved or is a second task (PR #364). Three reviews kept finding wrong cases.
 Consequences: a second job in the same session never gets a row of its own. For that, start a new session.
+
+## 2027-01-01 — CI runs once, when a PR is ready (human)
+
+- **Decision:** a draft PR runs no tests. When a PR into `main` becomes ready, all tests run on Windows and Linux, the desktop tests (`e2e`) too, and again on each push after that. A PR that changes only pod's docs still skips them. `main` still runs everything after each merge.
+- **Why:** the desktop tests ran only after the merge, so mistakes showed first on `main`. And a run for each push to unfinished work told nobody anything new.
+- **A red `e2e` blocks the merge.** To do by the human, after the merge: add the four `e2e` checks to the ruleset `protected`.
+- **The app offers no Merge for a draft.** Its card says that the PR isn't ready yet.
+- **Accepted:** a run takes about 2 minutes longer, and a Windows problem shows only at the end.
+- **Rejected:** quick tests on drafts; a sign-off with no CI; `e2e` on Windows only; a list of folders that start `e2e`; a merge queue.
+- **Replaces:** "a PR runs `unit` only" of [unit runs on PRs into main](#2026-12-23--unit-runs-on-prs-into-main-human).
+- **Full record:** [decisions/ci.md](decisions/ci.md), Decision 8.

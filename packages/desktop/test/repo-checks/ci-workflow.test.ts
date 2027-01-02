@@ -14,21 +14,29 @@ const read = (name: string) => {
 
 type Step = { id?: string; name?: string; uses?: string; run?: string; if?: string; shell?: string; 'working-directory'?: string; with?: Record<string, unknown>; env?: Record<string, unknown> }
 type Job = { name?: string; if?: string; permissions?: unknown; 'runs-on'?: string; strategy?: { 'fail-fast'?: boolean; matrix?: Record<string, unknown> }; steps?: Step[] }
-type Workflow = { on?: Record<string, { branches?: string[] } | null>; permissions?: Record<string, string>; concurrency?: { group?: string; 'cancel-in-progress'?: boolean }; jobs?: Record<string, Job> }
+type Workflow = { on?: Record<string, { branches?: string[]; types?: string[] } | null>; permissions?: Record<string, string>; concurrency?: { group?: string; 'cancel-in-progress'?: boolean }; jobs?: Record<string, Job> }
 
 const ci = () => parse(read('pod-ci.yml')) as Workflow
 
-// A PR into main runs the fast checks, and a push to main runs everything (.openaflow/workflows/claude-pod/state/decisions/ci.md, Decision 6).
-// A newer run cancels the older one of the same PR, or of main: github.ref differs between each of them. PRs from forks
+// A ready PR into main and a push to main run everything, and a draft runs nothing (.openaflow/workflows/claude-pod/state/decisions/ci.md, Decision 8).
+// ready_for_review starts the tests with no new push. converted_to_draft starts a run that skips every job, and that run
+// cancels the one that is still going. A newer run cancels the older one of the same PR, or of main: github.ref differs between each of them. PRs from forks
 // run it too, so never pull_request_target, no secret, and a read-only token.
 const expectTriggers = (flow: Workflow) => {
-  expect(flow.on).toEqual({ pull_request: { branches: ['main'] }, push: { branches: ['main'] } })
-  // pull-requests: unit's gate reads the PR's file list.
+  expect(flow.on).toEqual({
+    pull_request: { branches: ['main'], types: ['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft'] },
+    push: { branches: ['main'] },
+  })
+  // pull-requests: the gate reads the PR's file list.
   expect(flow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
   for (const [name, job] of Object.entries(flow.jobs ?? {})) expect(job, name).not.toHaveProperty('permissions')
   expect(read('pod-ci.yml')).not.toMatch(/secrets\./)
   expect(flow.concurrency).toEqual({ group: 'pod-ci-${{ github.ref }}', 'cancel-in-progress': true })
 }
+
+/** On a push there is no PR, so this is true there too. Every other skip is of a step: a skipped matrix job never reports the names that the ruleset requires. */
+const NOT_A_DRAFT = 'github.event.pull_request.draft != true'
+const RUNS = "steps.gate.outputs.skip != 'true'"
 
 /** The two halves of the desktop tests. They run side by side, so neither one needs the other. */
 const HALVES = ['e2e-1', 'e2e-2'] as const
@@ -70,19 +78,26 @@ describe('pod-ci.yml', () => {
     const flow = ci()
     expectTriggers(flow)
     const job = flow.jobs?.unit
-    // On a PR and on main.
-    expect(job?.if).toBeUndefined()
     expect(job?.name).toBe('unit (${{ matrix.os }})')
     expect(job?.['runs-on']).toBe('${{ matrix.os }}')
     expect(job?.strategy?.['fail-fast']).toBe(false)
     expect(job?.strategy?.matrix?.os).toEqual(['windows-latest', 'ubuntu-latest'])
-    const [gate, ...steps] = job?.steps ?? []
-    expect(gate?.id).toBe('gate')
-    expect(gate?.if).toBeUndefined()
+    const steps = (job?.steps ?? []).slice(1)
     // Only pnpm verify: no display, no Electron binary, no sysctl.
     expect(steps.filter((s) => s.run !== undefined).map((s) => s.run)).toEqual(['pnpm install --frozen-lockfile', 'pnpm verify'])
-    // Every later step waits for the gate, and runs when the gate gives no answer.
-    for (const s of steps) expect(s.if, s.uses ?? s.run).toBe("steps.gate.outputs.skip != 'true'")
+  })
+
+  test.each(['unit', ...HALVES])('%s runs on no draft, and the docs-only gate skips each of its steps', (name) => {
+    const jobs = ci().jobs
+    const job = jobs?.[name]
+    expect(job?.if).toBe(NOT_A_DRAFT)
+    const [gate, ...steps] = job?.steps ?? []
+    // The one gate, whose script the tests below run.
+    expect(gate).toEqual(jobs?.unit?.steps?.[0])
+    expect(gate?.id).toBe('gate')
+    expect(gate?.if).toBeUndefined()
+    // Each later step runs when the gate gives no answer.
+    for (const s of steps) expect(s.if?.split(' && ')[0], s.uses ?? s.run).toBe(RUNS)
   })
 
   test('the gate takes event values through env only', () => {
@@ -108,12 +123,12 @@ describe('pod-ci.yml', () => {
   test('each real test file runs exactly once a system, in one of the halves', () => {
     const steps = HALVES.flatMap((half) => ci().jobs?.[half]?.steps ?? []).filter((s) => testName(s) !== undefined)
     const names = (of: Step[]) => of.map((s) => testName(s)).sort()
-    const windowsOnly = steps.filter((s) => s.if !== undefined)
-    expect(names(steps.filter((s) => s.if === undefined && !isPackaged(s)))).toEqual([...UNPACKAGED].sort())
-    expect(names(steps.filter((s) => s.if === undefined && isPackaged(s)))).toEqual([...PACKAGED].sort())
+    const windowsOnly = steps.filter((s) => s.if !== RUNS)
+    expect(names(steps.filter((s) => s.if === RUNS && !isPackaged(s)))).toEqual([...UNPACKAGED].sort())
+    expect(names(steps.filter((s) => s.if === RUNS && isPackaged(s)))).toEqual([...PACKAGED].sort())
     expect(names(windowsOnly)).toEqual(WINDOWS_ONLY)
     for (const s of windowsOnly) {
-      expect(s.if).toBe("runner.os == 'Windows'")
+      expect(s.if).toBe(`${RUNS} && runner.os == 'Windows'`)
       expect(isPackaged(s)).toBe(false)
     }
     // Each name picks one file, so each step's log and result name one file.
@@ -128,8 +143,6 @@ describe('pod-ci.yml', () => {
     const flow = ci()
     expectTriggers(flow)
     const job = flow.jobs?.[half]
-    // On main only: a PR doesn't wait for the desktop tests.
-    expect(job?.if).toBe("github.event_name == 'push'")
     expect(job?.name).toBe(`e2e ${half.slice(-1)}/2 (\${{ matrix.os }})`)
     expect(job?.['runs-on']).toBe('${{ matrix.os }}')
     expect(job?.strategy?.['fail-fast']).toBe(false)
@@ -141,14 +154,14 @@ describe('pod-ci.yml', () => {
     // This job needs Electron's binary, which pnpm's skipped install script would fetch.
     expect(steps[at(/pnpm install --frozen-lockfile/)]?.env?.ELECTRON_SKIP_BINARY_DOWNLOAD).toBeUndefined()
     expect(steps[at(/node node_modules\/electron\/install\.js/)]?.['working-directory']).toBe('packages/desktop')
-    expect(steps[at(/sysctl -w kernel\.apparmor_restrict_unprivileged_userns=0/)]?.if).toBe("runner.os == 'Linux'")
+    expect(steps[at(/sysctl -w kernel\.apparmor_restrict_unprivileged_userns=0/)]?.if).toBe(`${RUNS} && runner.os == 'Linux'`)
     const firstTest = steps.findIndex((s) => testName(s) !== undefined)
     const order = [at(/pnpm install/), at(/electron\/install\.js/), at(/sysctl/), at(/^pnpm build$/), firstTest]
     expect(order.every((i) => i >= 0), JSON.stringify(order)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
 
     // The display for Linux, on every step that Linux runs.
-    for (const s of steps.filter((s) => testName(s) !== undefined && s.if === undefined)) expect(s.run).toMatch(/^\$\{\{ matrix\.display \}\} pnpm test:electron real-[a-z-]+(\.test)?$/)
+    for (const s of steps.filter((s) => testName(s) !== undefined && s.if === RUNS)) expect(s.run).toMatch(/^\$\{\{ matrix\.display \}\} pnpm test:electron real-[a-z-]+(\.test)?$/)
     // A test-hooks build never leaves the runner.
     expect(steps.filter((s) => /upload-artifact|release:check|gh release/.test(`${s.uses ?? ''} ${s.run ?? ''}`))).toEqual([])
   })
@@ -162,7 +175,7 @@ describe('pod-ci.yml', () => {
     expect((jobs?.['e2e-1']?.steps ?? []).filter(isPackaged)).toEqual([])
     const steps = jobs?.['e2e-2']?.steps ?? []
     const pack = steps.findIndex((s) => s.run === 'pnpm package --test-hooks')
-    expect(steps[pack]?.if).toBeUndefined()
+    expect(steps[pack]?.if).toBe(RUNS)
     expect(pack).toBeLessThan(steps.findIndex(isPackaged))
     for (const s of steps.filter(isPackaged)) expect(s.env?.OPENAFLOW_PACKAGED_APP).toBe('${{ github.workspace }}/${{ matrix.app }}')
     const include = (jobs?.['e2e-2']?.strategy?.matrix?.include ?? []) as { app: string }[]
@@ -170,7 +183,7 @@ describe('pod-ci.yml', () => {
   })
 })
 
-// unit always starts, because the ruleset on main requires both unit checks (.openaflow/workflows/claude-pod/state/decisions/ci.md, Decision 7).
+// On a ready PR every job starts, because the ruleset on main requires its checks (.openaflow/workflows/claude-pod/state/decisions/ci.md, Decisions 7 and 8).
 // The gate alone decides whether it tests. Its script runs here as GitHub runs it, with a fake gh that applies the
 // script's own --jq with jq. Git Bash by its full path: a bare `bash` on Windows can be WSL's.
 const BASH = process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe') : 'bash'
@@ -205,7 +218,7 @@ const runGate = (files: PrFile[], o: { event?: string; changed?: number; fail?: 
 }
 
 // A machine without jq skips this; CI has it, so there it never skips.
-describe.skipIf(!hasJq && !process.env.CI)('the docs-only gate of unit', () => {
+describe.skipIf(!hasJq && !process.env.CI)('the docs-only gate', () => {
   const STATE = '.openaflow/workflows/claude-pod/state'
   const DOCS = [{ filename: `${STATE}/decisions.md` }, { filename: `${STATE}/ideas/a b.md` }]
 

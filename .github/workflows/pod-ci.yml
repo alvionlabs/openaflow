@@ -1,18 +1,21 @@
 name: pod-ci
 
 on:
-  # Fast checks before the merge, the full run after it: a PR into main runs unit only, and a push to main runs every
-  # job. A red main is fixed before the next merge. release.yml publishes only from a green run of a push to main, never
-  # from a PR's run. PRs from forks run this file too, so keep pull_request (never pull_request_target), no secrets, and
-  # the read-only token. See .openaflow/workflows/claude-pod/state/decisions/ci.md (Decision 6).
+  # Every job runs on a ready PR into main, and again on a push to main. A draft runs nothing: its jobs are skipped, and
+  # ready_for_review starts them with no new push. converted_to_draft is here only so that the concurrency group below
+  # cancels a run that is still going. A red main is fixed before the next merge. release.yml publishes only from a green
+  # run of a push to main, never from a PR's run. PRs from forks run this file too, so keep pull_request (never
+  # pull_request_target), no secrets, and the read-only token. See
+  # .openaflow/workflows/claude-pod/state/decisions/ci.md (Decision 8).
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
 permissions:
   contents: read
-  # For the gate of unit: it reads the PR's file list.
+  # For the docs-only gate: it reads the PR's file list.
   pull-requests: read
 
 # A newer push cancels the older run of the same PR, or of main. The group holds github.ref, which is
@@ -25,11 +28,14 @@ concurrency:
 jobs:
   # Named unit and e2e (Decision 3 in .openaflow/workflows/claude-pod/state/decisions/ci.md). Linux: see decisions.md
   # in the same state folder (2026-11-14).
-  # A PR that changes only the state folder skips every step after the gate, so the job passes in seconds (Decision 7).
-  # Don't use paths-ignore for this: the ruleset on main requires both unit checks, and a workflow that doesn't start
-  # never reports them.
+  # A PR that changes only the state folder skips every step after the gate, so each job passes in seconds (Decision 7).
+  # Don't use paths-ignore or a job's `if` for this: the ruleset on main requires these checks by name. A workflow that
+  # doesn't start never reports them, and a skipped matrix job reports one check with `${{ matrix.os }}` in its name.
+  # On a draft that is what we want: no required check is there, so none can count once the PR is ready. On a push there
+  # is no PR, so the `if` of each job is true.
   unit:
     name: unit (${{ matrix.os }})
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -39,7 +45,9 @@ jobs:
       # Skips only when every file of the PR is surely in .openaflow/workflows/claude-pod/state/. Any other file in
       # .openaflow/, such as workflow.json, runs the tests. So does a push, an API error, or a list that is not complete
       # (the API stops at 3,000 files). A rename counts both its names.
-      - name: Check for a docs-only PR
+      # The other jobs run this same step, through the YAML alias `*gate`.
+      - &gate
+        name: Check for a docs-only PR
         id: gate
         shell: bash
         env:
@@ -73,14 +81,14 @@ jobs:
       - run: pnpm verify
         if: steps.gate.outputs.skip != 'true'
 
-  # The real Electron app, on a push to main only, in two halves that run side by side and take about the same time on
-  # Windows. Each file runs in one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts
-  # fails on a file in none or in both. One test file a step, so each step's log and result name one file. A step's name
-  # picks every file that holds it, so `real-terminal.test` leaves out real-terminal-tab. On Ubuntu 24.04, Electron's
-  # sandbox needs unprivileged user namespaces, which AppArmor limits.
+  # The real Electron app, in two halves that run side by side and take about the same time on Windows. Each file runs in
+  # one half only, so a new real-*.test.ts file goes in the shorter one; ci-workflow.test.ts fails on a file in none or in
+  # both. One test file a step, so each step's log and result name one file. A step's name picks every file that holds it,
+  # so `real-terminal.test` leaves out real-terminal-tab. On Ubuntu 24.04, Electron's sandbox needs unprivileged user
+  # namespaces, which AppArmor limits.
   e2e-1:
     name: e2e 1/2 (${{ matrix.os }})
-    if: github.event_name == 'push'
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -91,31 +99,46 @@ jobs:
           - os: ubuntu-latest
             display: xvfb-run -a
     steps:
+      - *gate
       - uses: actions/checkout@v7
+        if: steps.gate.outputs.skip != 'true'
       # Version comes from packageManager in package.json.
       - uses: pnpm/action-setup@v6
+        if: steps.gate.outputs.skip != 'true'
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip != 'true'
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.gate.outputs.skip != 'true'
       # pnpm skips Electron's install script, so fetch its binary here.
       - run: node node_modules/electron/install.js
+        if: steps.gate.outputs.skip != 'true'
         working-directory: packages/desktop
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-        if: runner.os == 'Linux'
+        if: steps.gate.outputs.skip != 'true' && runner.os == 'Linux'
       - run: pnpm build
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-start
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-terminal.test
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-session
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-resume
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-folder-bridge
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-settings
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-frame-links
+        if: steps.gate.outputs.skip != 'true'
       # Toast activation is Windows only, and the test skips elsewhere.
       - run: pnpm test:electron real-toast
-        if: runner.os == 'Windows'
+        if: steps.gate.outputs.skip != 'true' && runner.os == 'Windows'
 
   # Some unpackaged files, then a `pnpm package --test-hooks` build, which never leaves the runner, and every packaged run.
   # This is the only place the installer is built before a release. A packaged run covers what packaging can break, not
@@ -123,7 +146,7 @@ jobs:
   # for one, runs Electron's own binary on dist/main.cjs.
   e2e-2:
     name: e2e 2/2 (${{ matrix.os }})
-    if: github.event_name == 'push'
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -136,37 +159,53 @@ jobs:
             display: xvfb-run -a
             app: packages/desktop/release/linux-unpacked/openaflow
     steps:
+      - *gate
       - uses: actions/checkout@v7
+        if: steps.gate.outputs.skip != 'true'
       # Version comes from packageManager in package.json.
       - uses: pnpm/action-setup@v6
+        if: steps.gate.outputs.skip != 'true'
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.skip != 'true'
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.gate.outputs.skip != 'true'
       # pnpm skips Electron's install script, so fetch its binary here.
       - run: node node_modules/electron/install.js
+        if: steps.gate.outputs.skip != 'true'
         working-directory: packages/desktop
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-        if: runner.os == 'Linux'
+        if: steps.gate.outputs.skip != 'true' && runner.os == 'Linux'
       - run: pnpm build
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-quit
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-terminal-tab
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-send
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-token
+        if: steps.gate.outputs.skip != 'true'
       # The exit proof is Windows only, and the test skips elsewhere.
       - run: pnpm test:electron real-exit
-        if: runner.os == 'Windows'
+        if: steps.gate.outputs.skip != 'true' && runner.os == 'Windows'
       - run: pnpm package --test-hooks
+        if: steps.gate.outputs.skip != 'true'
       - run: ${{ matrix.display }} pnpm test:electron real-pty-proof
+        if: steps.gate.outputs.skip != 'true'
         env:
           OPENAFLOW_PACKAGED_APP: ${{ github.workspace }}/${{ matrix.app }}
       - run: ${{ matrix.display }} pnpm test:electron real-terminal.test
+        if: steps.gate.outputs.skip != 'true'
         env:
           OPENAFLOW_PACKAGED_APP: ${{ github.workspace }}/${{ matrix.app }}
       - run: ${{ matrix.display }} pnpm test:electron real-session
+        if: steps.gate.outputs.skip != 'true'
         env:
           OPENAFLOW_PACKAGED_APP: ${{ github.workspace }}/${{ matrix.app }}
       - run: ${{ matrix.display }} pnpm test:electron real-resume
+        if: steps.gate.outputs.skip != 'true'
         env:
           OPENAFLOW_PACKAGED_APP: ${{ github.workspace }}/${{ matrix.app }}
