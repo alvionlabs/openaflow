@@ -14,7 +14,7 @@ This file holds every CI decision in full, with the evidence. `decisions.md` kee
 | Starts | When a PR opens ready, when a draft is marked ready (with no new push), and on each push to a ready PR |
 | Concurrency | One group per PR and one for `main`; a newer push cancels the older run of its own group only. A PR that goes back to draft cancels its run too |
 | Jobs, on a ready PR and on `main` | `unit (<os>)`, `e2e 1/2 (<os>)`, and `e2e 2/2 (<os>)`, each on `windows-latest` and `ubuntu-latest`, all side by side. When a PR changes only pod's state folder (`.openaflow/workflows/claude-pod/state/`), all six skip the tests and pass (Decision 7) |
-| Required checks | The ruleset `protected` is active on `main` and requires `unit (ubuntu-latest)` and `unit (windows-latest)`, with no bypass. **To do by the human, after the merge of Decision 8:** add the four `e2e` checks (see [the step](#a-step-for-the-human-the-ruleset)). Until then, a red `e2e` doesn't block a merge |
+| Required checks | The ruleset `protected` is active on `main` and requires all six checks by name, with no bypass: the two `unit` checks, and since 2027-01-02 the four `e2e` checks (see [the ruleset](#the-ruleset)) |
 | Time | About as long as the slowest `e2e` job: 340 to 404 s in the green runs of late December 2026, when enough runners are free |
 | Not in CI | Every real-`claude` proof: run it by hand |
 | Cost | Free: the repo is public |
@@ -245,7 +245,7 @@ _From issue [#350](https://github.com/alvionlabs/openaflow/issues/350). It repla
 - The tests start when the PR becomes ready, with no new push, and again on each push after that.
 - A ready PR into `main` runs everything: `unit` and both halves of `e2e`, on Windows and Linux.
 - A PR that changes only pod's state folder skips the tests in all six jobs, with the gate of Decision 7. When the gate isn't sure, the tests run.
-- A red `e2e` blocks the merge. This needs a change of the ruleset (see below).
+- A red `e2e` blocks the merge. The ruleset requires it (see below).
 - A PR that goes back to draft cancels the run that is still going.
 - A push to `main` still runs everything, as the last check.
 
@@ -270,7 +270,7 @@ _From issue [#350](https://github.com/alvionlabs/openaflow/issues/350). It repla
 - A Windows problem shows only at the end, because agents here work on Linux.
 - `main` can still go red, such as when two PRs pass alone and break together.
 
-**For autopilot:** a final PR into `main` has no result while it is a draft. Mark it ready, then wait until all six checks pass, also while the ruleset requires only two of them. A wave PR still has zero checks.
+**For autopilot:** a final PR into `main` has no result while it is a draft. Mark it ready, then wait until all six checks pass. A wave PR still has zero checks.
 
 **Rejected:**
 
@@ -284,9 +284,9 @@ _From issue [#350](https://github.com/alvionlabs/openaflow/issues/350). It repla
 | Leave it as it is | `main` turns red, and the next work waits or mixes with the repair |
 | One gate job that the three jobs wait for (agent default) | It adds the start of one more runner to each run, and a gate job that fails would skip the tests unless each job has a rule against that |
 
-### A step for the human: the ruleset
+### The ruleset
 
-Not done yet. Do it after the merge of Decision 8: before that, the open PRs have no `e2e` check and could not merge. In the ruleset `protected` of `main`, also require:
+Done by the human on 2027-01-02, before the merge of PR #370, which was the only open PR. Besides the two `unit` checks, the ruleset `protected` of `main` requires:
 
 - `e2e 1/2 (windows-latest)`
 - `e2e 1/2 (ubuntu-latest)`
@@ -371,5 +371,5 @@ Re-open these decisions only if one of these happens:
 - 2026-12-26 — Decision 7: a PR that changes only `pod-docs/` skips the tests in `unit` (task `ci-skip-docs`).
 - 2026-12-26 — Decision 7 follows the docs to `.openaflow/workflows/claude-pod/state/` (task `move-pod-docs`).
 - 2026-12-26 — `real-exit` (Windows only) and `real-token` (both systems) run in half 2, unpackaged (human; task `ci-real-exit-token`). Both ran by hand only, so a change could break them unseen; the human works mostly on Linux, where `real-exit` always skips. `real-token` stays in the other half from `real-toast`, because both use the dev Start-menu shortcut. `real-exit` takes about 45 s on Windows. In the four runs on `main` before this change (52024326866 to 52035368231), half 2 on Windows was 18 to 66 s shorter than half 1, about 43 s on average.
-- 2027-01-01 — Decision 8: a draft runs no tests, and a ready PR runs everything, `e2e` too (task `ci-once-when-ready`, issue #350). The new required checks are still to add to the ruleset.
+- 2027-01-01 — Decision 8: a draft runs no tests, and a ready PR runs everything, `e2e` too (task `ci-once-when-ready`, issue #350). On 2027-01-02 the human added the four `e2e` checks to the ruleset.
 - 2027-01-01 — `real-layout` runs in half 1, unpackaged, on both systems (issue #350). It ran by hand only, so nobody saw that it failed on `main` (fixed in #369). Half 1 is the shorter one on Windows now: 303 s on average against 378 s, in the six runs on `main` from 52886627406 to 53220135152 where both Windows halves passed. On Linux, half 1 is the longer one, by about 50 s, but Windows decides the wait. The file takes about 12 s on a Linux machine.
